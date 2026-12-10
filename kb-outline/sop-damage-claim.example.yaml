@@ -1,0 +1,49 @@
+# packages/policy/sops/SOP-CLM-01.yaml — example SOP spec (structure inspired by ABCD agent guidelines)
+sop_id: SOP-CLM-01
+version: "2026.12.1"
+intent: damage_claim
+max_tier: R3
+policy_id: claims_refunds
+prompt: prompts/sop_damage_claim.md      # versioned prompt file
+step_budget: { max_tool_calls: 8, max_no_progress_turns: 3 }
+
+preconditions:
+  - sender_verified                       # else → escalate via policy rule CLM-SENDER-VERIFIED
+
+tools_allowed:                            # anything else is blocked
+  - get_order
+  - get_shipment_tracking
+  - get_claims
+  - get_refund_history
+  - get_fx_rate
+  - kb_search
+  - create_claim                          # R1
+  - issue_credit_note                     # R3 (gated)
+  - issue_refund                          # R3 (gated)
+
+required_facts:                           # the gather loop must fill these from tools, not from email text
+  - order: get_order
+  - delivered_at: get_shipment_tracking.last_event(delivered)
+  - affected_lines: "match email SKUs/quantities to order lines; ask if unclear"
+  - affected_lines_value: computed from order line unit prices
+  - evidence_photos_count: attachments with vision_summary.category == 'damage'
+  - prior_claims: get_claims
+  - refund_history: get_refund_history
+
+steps:
+  1: Identify order (SO or PO) within acting buyer; if ambiguous → ask.
+  2: Confirm delivery date from tracking.
+  3: Match affected SKUs and quantities to order lines; never accept quantities above ordered.
+  4: Check for an existing open claim on the same lines (avoid duplicates).
+  5: Evaluate policy → verdict.
+  6: If verdict needs_info → draft clarifying request (photos, shipping marks).
+  7: Propose create_claim (always) + resolution action from verdict (credit_note default).
+  8: Draft reply citing policy chunk and stating only verdict-approved outcomes.
+
+termination:
+  success: claim created and resolution executed or awaiting approval
+  handoff: [verdict escalate, step budget exceeded, conflicting evidence]
+
+reply_requirements:
+  must_include: [claim_id, next_step, timeline_from_policy]
+  must_not_include: [admission_of_liability, amounts_not_in_verdict, carrier_blame_speculation]

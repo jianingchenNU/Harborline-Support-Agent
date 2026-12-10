@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(features/**)",
+      "Write(features/**)",
+      "Edit(.specify/memory/constitution.md)",
+      "Write(.specify/memory/constitution.md)",
+      "Read(.env)",
+      "Read(.env.*)"
+    ]
+  }
+}

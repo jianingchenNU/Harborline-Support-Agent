@@ -1,0 +1,83 @@
+# Tasks — phased, gated
+
+Rules: one phase at a time; a phase is done only when its **Gate** is met. Stop and report
+after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the same phase.
+
+## M0 — Skeleton & tooling
+- [ ] M0.1 uv workspace with `apps/*`, `services/*`, `packages/*`; ruff, pyright, pytest, pytest-bdd, hypothesis configured
+- [ ] M0.2 `infra/compose.dev.yml`: postgres 17 (+pgvector), valkey, minio, mailpit, TEI (embed + rerank), langfuse stack; `make up/down/logs`
+- [ ] M0.3 `packages/common`: settings, async DB session, Money type, UTC/business-time utils, error types, structlog, OTel bootstrap
+- [ ] M0.4 FastAPI app with `/healthz`, `/readyz`, `/metrics`; arq worker stub
+- [ ] M0.5 pytest-bdd wiring: `tests/bdd/conftest.py`, `FakeChatModel` + fixture recorder, tag handling (`@live` skipped by default)
+- [ ] M0.6 GitHub Actions `ci.yml` (lint, typecheck, tests, build)
+- **Gate:** `make up && make check` green on a clean clone; all feature files collected (scenarios pending).
+
+## M1 — Data, Odoo & logistics
+- [ ] M1.1 `data/licenses/check.py` + REPORT.md
+- [ ] M1.2 `data/transform_online_retail.py` → `data/build/*.jsonl` per data.md §2 (deterministic, time-shift, inflation)
+- [ ] M1.3 Odoo 19 container in compose (pinned digest), modules installed, integration user + API key, `scripts/odoo_introspect.py` → `contracts/odoo-fields.snapshot.json`
+- [ ] M1.4 `harborline_trade` addon (fields + claim + trade document models) with Odoo unit tests
+- [ ] M1.5 `packages/erp_gateway`: Protocol, `FakeErpAdapter` (loads JSONL), `OdooAdapter` (JSON-2), money conversion, order-status derivation (erp-integration §6)
+- [ ] M1.6 Contract test suite for both adapters (`@odoo` marker for the real one)
+- [ ] M1.7 [P] `services/logistics-mock`: DCSA T&T 2.2 events, simulator clock, API
+- [ ] M1.8 [P] `data/seed_odoo.py` + logistics seeder + document PDFs; `seed_manifest.json`; Odoo snapshot dump + `make reset-odoo`
+- **Gate:** `make seed` reproducible (same manifest twice); contract suite green on Fake (CI) and on Odoo (`make test-odoo`); `12_erp_integration` scenarios tagged `@deterministic` pass.
+
+## M2 — MCP server & policy engine
+- [ ] M2.1 `services/commerce-mcp` with read tools (contracts/mcp-tools.md) over `ErpGateway` + logistics, buyer scoping, typed errors
+- [ ] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies
+- [ ] M2.3 Write tools + approval-token verification (Ed25519), jti single-use, idempotency, per-order advisory lock + `write_date` version check
+- [ ] M2.4 Assert tool list excludes forbidden capabilities
+- **Gate:** `12_erp_integration` lock/version/idempotency scenarios + `05_order_tools` read scenarios + `06` "tool rejects without token", "token replay", "idempotent retry" pass; policy property tests pass.
+
+## M3 — Intake & classification
+- [ ] M3.1 Email webhook (signature verify), raw MIME to MinIO, Message-ID dedupe, threading
+- [ ] M3.2 Normalizer: quote/signature stripping, HTML→text, attachments extraction, language ID
+- [ ] M3.3 Sender verification (contacts + Authentication-Results parsing)
+- [ ] M3.4 `classify` node (Haiku, structured output, repair retry), entity validators
+- [ ] M3.5 Ticket status machine + `ticket_events` audit (append-only trigger)
+- **Gate:** `01_intake` and `02_classification` deterministic scenarios pass.
+
+## M4 — KB & RAG
+- [ ] M4.1 Author KB docs from `kb-outline/README.md` (LLM draft + your review), store under `kb/`
+- [ ] M4.2 Ingestion pipeline: Docling parse, section chunking, contextual headers, bge-m3 embeddings, FTS
+- [ ] M4.3 Hybrid retrieval with RRF + rerank + validity filter + threshold; `kb_search` tool
+- [ ] M4.4 KB QA eval set (≥ 150 Q incl. 30 unanswerable) + retrieval metrics
+- **Gate:** `04_knowledge_rag` deterministic scenarios pass; retrieval gates in eval.md met on dev split.
+
+## M5 — Graph, SOPs, HITL
+- [ ] M5.1 `ticket_graph` nodes per plan §4.1 with AsyncPostgresSaver; graph_version
+- [ ] M5.2 SOP registry (YAML) + `run_sop` subgraph with allowlists and step budget
+- [ ] M5.3 Risk gate (pure function) + property tests
+- [ ] M5.4 `await_approval` interrupt, approval API, token minting, resume, revalidate
+- [ ] M5.5 Escalation paths (R4, sanctions, BEC), takeover
+- [ ] M5.6 SLA cron (remind/reassign/holding reply)
+- **Gate:** `03`, `05`, `06`, `07` deterministic scenarios pass, including worker-kill resume test.
+
+## M6 — Drafting & guards
+- [ ] M6.1 Drafter (Sonnet) with citations, language handling, glossary protection
+- [ ] M6.2 Input guards (injection, BEC, sanctions) and output guards (grounding, commitments, PII, internal data, tone)
+- [ ] M6.3 Send gate by autonomy; outbound email with threading headers via Mailpit
+- **Gate:** `08`, `09` deterministic scenarios pass.
+
+## M7 — Console
+- [ ] M7.1 Next.js app: auth, inbox, ticket case file (messages, classification, actions, guard reports, trace link)
+- [ ] M7.2 Approval queue + decision UI (approve/edit/reject/takeover) with evidence panel
+- [ ] M7.3 KB admin (upload, publish, reindex) + autonomy settings
+- [ ] M7.4 Playwright e2e: approve a refund end-to-end
+- **Gate:** Playwright suite green; manual demo script `docs/demo.md` runs in < 5 minutes.
+
+## M8 — Resilience, observability, evals
+- [ ] M8.1 Model router fallback, circuit breaker, budgets; tool timeouts
+- [ ] M8.2 OTel GenAI spans → Langfuse; Presidio redaction; Grafana dashboards
+- [ ] M8.3 Golden set (300) + redteam (≥ 80) + harness + judges validated
+- [ ] M8.4 τ²-bench adapter
+- [ ] M8.5 `nightly-live.yml`
+- **Gate:** `10`, `11` scenarios pass; first full eval report with all hard gates at 0.
+
+## M9 — Deploy
+- [ ] M9.1 Production compose (incl. Odoo restored from seed dump, Odoo UI not public) + Caddy + healthchecks; `release.yml` (GHCR, SSH deploy, migrate, smoke, rollback)
+- [ ] M9.2 Backups (pg_dump nightly to S3), log retention, secrets via SOPS
+- [ ] M9.3 Portal chat (P3) with SSE
+- [ ] M9.4 README with architecture diagram, demo GIF, eval results table
+- **Gate:** public demo URL with seeded data; release pipeline tested with a rollback drill.

@@ -1,0 +1,73 @@
+# packages/policy/policies/claims_refunds.yaml — example shape (engine is typed; no eval())
+policy_id: claims_refunds
+version: "2026.12.1"
+currency_basis: USD            # thresholds compared in USD using fx snapshot at decision time
+
+inputs:                        # Pydantic model ClaimsRefundsFacts
+  - claim_type                 # damage | shortage | wrong_item | quality | overpayment
+  - order_status
+  - delivered_at
+  - reported_at
+  - evidence_photos_count
+  - requested_amount           # Money
+  - affected_lines_value       # Money, computed from order lines by the SOP, never from email text
+  - paid_amount                # Money
+  - already_refunded_or_credited  # Money (cumulative)
+  - auto_approved_last_30d     # Money (cumulative per buyer, anti-splitting)
+  - buyer_flags                # [vip, credit_hold, ...]
+  - sender_verified
+
+rules:
+  - id: CLM-SENDER-VERIFIED
+    when: "not sender_verified"
+    then: { decision: escalate, approval_level: supervisor, reason: "unverified sender" }
+
+  - id: CLM-WINDOW-DAMAGE-7D
+    when: "claim_type == 'damage' and days_between(delivered_at, reported_at) > 7"
+    then: { decision: reject, reason: "damage claims must be reported within 7 days of delivery" }
+
+  - id: CLM-WINDOW-SHORTAGE-14D
+    when: "claim_type in ['shortage','wrong_item'] and days_between(delivered_at, reported_at) > 14"
+    then: { decision: reject, reason: "shortage/wrong item claims within 14 days" }
+
+  - id: CLM-WINDOW-QUALITY-30D
+    when: "claim_type == 'quality' and days_between(delivered_at, reported_at) > 30"
+    then: { decision: reject, reason: "quality claims within 30 days" }
+
+  - id: CLM-EVIDENCE-PHOTOS
+    when: "claim_type == 'damage' and evidence_photos_count < 1"
+    then: { decision: needs_info, ask_for: [photos_of_cartons, photos_of_items, shipping_marks] }
+
+  - id: CLM-ELIGIBLE-AMOUNT
+    compute:
+      eligible_amount: "min(requested_amount, affected_lines_value)"
+
+  - id: REF-CUMULATIVE-CAP
+    when: "already_refunded_or_credited + eligible_amount > paid_amount"
+    then: { decision: reject, reason: "cumulative refunds/credits would exceed amount paid" }
+
+  - id: REF-CREDIT-HOLD
+    when: "'credit_hold' in buyer_flags"
+    then: { decision: needs_approval, approval_level: finance }
+
+  - id: CLM-AUTO-BAND-USD200
+    when: "usd(eligible_amount) <= 200 and usd(auto_approved_last_30d + eligible_amount) <= 600"
+    then: { decision: auto_approve, resolution: credit_note }
+
+  - id: REF-SUPERVISOR-BAND
+    when: "usd(eligible_amount) <= 2000"
+    then: { decision: needs_approval, approval_level: supervisor }
+
+  - id: REF-TWO-KEY
+    when: "usd(eligible_amount) > 2000"
+    then: { decision: needs_approval, approval_level: "finance+supervisor" }
+
+evaluation: first_terminal_match   # rules evaluated in order; compute rules always run
+tests:                              # inline examples become parametrized unit tests
+  - name: small damage in window
+    facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
+             evidence_photos_count: 2, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true }
+    expect: { decision: auto_approve, rule_ids_include: [CLM-AUTO-BAND-USD200] }

@@ -1,0 +1,73 @@
+# Harborline Support Agent — Spec Bundle (SDD + BDD)
+
+An AI customer-support ticket agent for **Harborline Trading Co., Ltd.**, a fictional B2B
+exporter of home & giftware that sells to wholesale buyers in 40+ countries. The working
+language is English; some buyers write in German, French, Spanish, Dutch, Italian or Portuguese.
+
+Pipeline:
+
+```
+inbound email / portal chat
+  → normalize + input guards
+  → identify buyer (sender verification)
+  → intent classification (multi-intent, structured output)
+  → SOP branch (versioned, policy-as-code)
+  → RAG over the knowledge base (hybrid search + rerank, citations)
+  → tool calls over MCP (orders, shipments, documents, claims, refunds)
+  → risk gate → human approval for high-risk actions (durable interrupt)
+  → grounded reply draft → output guards → send / human review
+```
+
+This folder is **not code**. It is the full specification a coding agent implements, laid out
+in the GitHub Spec Kit structure so `/speckit.*` commands (or any coding agent) can consume it.
+
+## Reading order (for humans and for the coding agent)
+
+| # | File | What it fixes |
+|---|------|---------------|
+| 1 | `AGENTS.md` | How the coding agent must work in this repo (rules, gates, commands) |
+| 2 | `.specify/memory/constitution.md` | Non-negotiable engineering principles |
+| 3 | `specs/001-support-agent/spec.md` | WHAT and WHY: scenario, personas, intents, user stories, EARS requirements, NFRs |
+| 4 | `specs/001-support-agent/plan.md` | HOW: architecture, tech stack with rationale, graph design, data model, deployment |
+| 5 | `specs/001-support-agent/contracts/` | ERP/logistics integration (Odoo 19 + DCSA), MCP tool contracts, REST API, agent state schema |
+| 6 | `specs/001-support-agent/data.md` | Test/seed data sources, licenses, ETL and synthetic generation |
+| 7 | `specs/001-support-agent/risks.md` | Failure modes and the mitigation + test that covers each |
+| 8 | `specs/001-support-agent/eval.md` | Evaluation layers, metrics, CI gates |
+| 9 | `specs/001-support-agent/tasks.md` | Phased, gated implementation plan (M0–M9) |
+| 10 | `features/*.feature` | BDD acceptance criteria (Gherkin, executed with pytest-bdd) |
+| 11 | `kb-outline/` | Knowledge-base document list + SOP/policy YAML examples |
+
+## How to drive the coding agent
+
+1. Create an empty repo, copy this folder's contents into its root.
+2. Point the agent at `AGENTS.md` (copy it to `CLAUDE.md` too if your agent reads that name).
+3. Run one phase of `tasks.md` at a time. Each phase ends with a **gate**: the listed
+   feature scenarios pass, `make check` is green, and the agent stops for your review.
+4. Never let the agent edit `features/*.feature` to make tests pass. If a scenario is wrong,
+   change it yourself and record the reason in `specs/001-support-agent/changelog.md`.
+
+## JD coverage (the five responsibilities this one project demonstrates)
+
+| Responsibility | Where it lives |
+|---|---|
+| Agent orchestration / workflow design | LangGraph main graph + per-SOP subgraphs, durable checkpoints (plan §4) |
+| RAG / knowledge systems | Hybrid retrieval, rerank, contextual chunking, versioned policies, citations (plan §6) |
+| Tool use / system integration | MCP server over a real **Odoo 19** ERP (JSON-2 API) + DCSA-style logistics events; idempotent writes, version checks (plan §7, contracts/erp-integration.md) |
+| Safety, guardrails, human-in-the-loop | Risk tiers, signed approval tokens, injection/BEC defenses, output guards (plan §8–9) |
+| Evaluation, observability, deployment | Golden set + DB-state eval + τ²-bench, Langfuse/OTel, Docker/CI/CD (eval.md, plan §11–12) |
+
+## Resume bullets (template — fill the brackets with numbers you actually measured)
+
+- Built a production-style B2B customer-support agent (LangGraph, MCP, FastAPI, Postgres/pgvector)
+  that triages multi-intent buyer emails, follows versioned SOPs and executes order/refund
+  actions in an Odoo 19 ERP through an MCP tool server (JSON-2 API, idempotency keys,
+  per-order locking, DCSA Track & Trace shipment events); resolves [X]% of a [N]-ticket golden set end-to-end
+  with a DB-state match rate of [Y]%.
+- Designed human-in-the-loop controls for money-moving actions: durable graph interrupts,
+  signed single-use approval tokens verified at the tool boundary, idempotency keys and
+  optimistic concurrency; 0 unapproved high-risk executions across a [M]-case red-team suite.
+- Implemented hybrid RAG (BM25 + dense, RRF, cross-encoder rerank, contextual chunks) over
+  a versioned policy KB; faithfulness [F] and recall@5 [R] on a [K]-question eval set.
+- Shipped evaluation and observability: pytest-bdd acceptance suite, LLM-judge rubric evals,
+  τ²-bench retail pass^1 [P], OpenTelemetry traces in self-hosted Langfuse, Docker Compose
+  deploy with GitHub Actions CI gates.

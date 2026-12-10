@@ -1,0 +1,300 @@
+# Implementation Plan 001 — Architecture & Technical Design
+
+Status: Draft v1.1 · Pairs with `spec.md` v1.1 · v1.1 change: system of record is Odoo 19 Community (was a self-designed ERP mock); logistics is a separate DCSA-style service. Details: `contracts/erp-integration.md`.
+
+## 1. Architecture overview
+
+```mermaid
+flowchart LR
+  subgraph Channels
+    EM[Email provider<br/>inbound webhook] --> API
+    PC[Buyer portal chat<br/>SSE] --> API
+  end
+  subgraph Core
+    API[apps/api<br/>FastAPI] -->|enqueue| Q[(Valkey queue)]
+    Q --> W[apps/worker<br/>arq + LangGraph]
+    W <--> CP[(Postgres<br/>checkpoints)]
+    W --> RAG[packages/rag<br/>hybrid retrieval]
+    RAG <--> PG[(Postgres 17<br/>pgvector + FTS)]
+    W --> POL[packages/policy<br/>rules engine]
+    W -->|MCP streamable HTTP| MCP[services/commerce-mcp]
+    MCP --> ODOO[Odoo 19 Community<br/>JSON-2 API + harborline_trade addon]
+    MCP --> LOG[services/logistics-mock<br/>DCSA Track & Trace 2.2 events]
+    MCP --> MDB[(mcp schema<br/>idempotency, token jti, locks)]
+    W --> LLM[Model gateway<br/>Claude Sonnet/Haiku 5.5<br/>fallback provider]
+    W --> TEI[TEI: bge-m3 embed<br/>+ bge-reranker-v2-m3]
+    W --> S3[(MinIO / S3<br/>raw MIME, attachments)]
+    W --> OUT[Outbound SMTP<br/>Mailpit dev / provider prod]
+  end
+  subgraph Humans
+    CON[apps/console<br/>Next.js] --> API
+  end
+  W -. OTel .-> LF[Langfuse self-hosted]
+  API -. OTel .-> LF
+  API & W -. metrics .-> PR[Prometheus/Grafana]
+```
+
+Key decisions:
+1. **Workflow + bounded agent hybrid.** Outer LangGraph is deterministic; inside each SOP
+   node a small tool-calling loop with an allowlist and a step budget.
+2. **One Postgres** for app data, LangGraph checkpoints, pgvector and full-text search.
+3. **MCP as the integration boundary** to the ERP, so tools are reusable by other agents
+   (and by Claude Desktop for demos) and safety checks live server-side.
+4. **Approval tokens** make HITL enforceable at the tool boundary, not only in the graph.
+5. **A real ERP behind a port.** Odoo 19 is the system of record; `ErpGateway` hides it so
+   CI runs against an in-memory fake and nightly runs against Odoo. Odoo has no idempotency
+   or approval concept, so commerce-mcp adds them (`contracts/erp-integration.md`).
+
+## 2. Tech stack (choices, why, alternatives considered)
+
+| Concern | Choice | Why | Rejected alternatives |
+|---|---|---|---|
+| System of record (ERP) | **Odoo 19 Community** (self-hosted, LGPL-3), JSON-2 API, small custom addon | Real ERP data model (sale orders, pickings, invoices, credit notes, incoterms, payment terms); widely used by SME exporters; JSON-2 is Odoo's current external API | Self-designed ERP mock (v1.0, looks like a toy), ERPNext (good alternative, similar flow), SAP/NetSuite (not self-hostable) |
+| Logistics data | `logistics-mock` service using **DCSA Track & Trace 2.2** event codes | In real export companies shipment events come from carriers/visibility platforms, not the ERP; DCSA is the container-shipping event standard | Storing ETA as a plain ERP field |
+| Language/runtime | Python 3.12, `uv` workspaces | Agent ecosystem is Python-first; uv is fast, lockfile-based | Poetry (slower), TS-only (weaker eval/ML tooling) |
+| API | FastAPI + Pydantic v2 + SQLAlchemy 2 async + Alembic | Industry default, typed boundaries | Django (heavier), Litestar (smaller ecosystem) |
+| Orchestration | **LangGraph 1.x** (pin latest 1.x at M0), `AsyncPostgresSaver` | Durable execution, `interrupt()`/`Command(resume=…)` HITL, subgraphs, checkpoint history for audit; most widely used for production agent graphs | Temporal (excellent durability but more infra; consider if workflows grow beyond agent runs), OpenAI Agents SDK / PydanticAI (lighter, weaker durable HITL), CrewAI (multi-agent roleplay not needed) |
+| Tool protocol | **MCP**, spec revision 2026-07-28, official Python SDK, Streamable HTTP; client via `langchain-mcp-adapters` | Stateless core scales behind a plain load balancer; standard tool contracts | Direct REST calls from nodes (no reuse, safety logic scattered) |
+| LLMs | Claude Sonnet 5.5 (`claude-sonnet-5-5`) for SOP reasoning + drafting; Claude Haiku 5.5 (`claude-haiku-5-5`) for classification, guards, translation; vision for photos; fallback provider configurable | Strong tool use and instruction following; cheap fast tier for high-volume steps | Single-model setup (cost), local LLM (quality/latency on one GPU) |
+| Model gateway | Thin `ModelRouter` over LangChain `init_chat_model`, with retries, timeouts, fallback, per-ticket budget meter | Swappable providers, uniform tracing | LiteLLM proxy (extra service; acceptable alternative) |
+| Structured output | Native tool/JSON-schema structured output + Pydantic validation + 1 repair retry | Deterministic downstream code | Regex parsing |
+| Embeddings | `BAAI/bge-m3` (1024-d, multilingual) served by Hugging Face TEI | Multilingual buyers, self-hosted, no per-token cost; runs on CPU, faster on GPU | Hosted embeddings (configurable via `EMBEDDINGS_PROVIDER`) |
+| Reranker | `BAAI/bge-reranker-v2-m3` via TEI | Multilingual cross-encoder; big precision gain on policy text | Hosted rerank API (configurable) |
+| Vector + lexical search | Postgres 17 + pgvector (HNSW, cosine) + `tsvector` full-text; RRF fusion in SQL | One datastore, transactional with doc versions | Qdrant/Weaviate (extra infra), Elasticsearch |
+| Doc parsing | Docling for PDF/DOCX, markdown-it for MD | Layout-aware parsing (tables in policies) | Unstructured (heavier), pypdf only (loses tables) |
+| Queue / jobs | Valkey 8 + `arq` (async), cron for SLA timers | Async-native, simple | Celery (sync-first), Kafka (overkill) |
+| Object storage | MinIO (dev) / S3 (prod) | Raw MIME + attachments | DB blobs |
+| PII | Microsoft Presidio (analyzer+anonymizer) | Redact before traces/logs | Regex-only |
+| Language ID | `lingua-py` | Accurate on short texts | langdetect |
+| Observability | OpenTelemetry SDK (GenAI semantic conventions) → **Langfuse** (self-hosted, OTel-native ingestion); Prometheus + Grafana; structlog JSON | Open-source, self-hostable traces + evals + prompt mgmt; standard OTel | LangSmith (SaaS, fine alternative), Phoenix |
+| Evals | pytest + custom harness, LLM-judge rubrics, Langfuse datasets/experiments, τ²-bench adapter | Reproducible, CI-gated | Only ad-hoc manual review |
+| BDD | `pytest-bdd` (Gherkin), tags `@deterministic @live @security @chat` | Same runner as unit tests | behave (separate runner) |
+| Frontend | Next.js (App Router) + TypeScript + shadcn/ui + TanStack Query; SSE for live updates | Industry default for internal consoles | Streamlit (not production UX) |
+| Auth | OIDC-ready; v1: email+password with Argon2 + JWT (short-lived) + refresh; RBAC roles | Simple, swappable for Auth0/Entra later | Building custom SSO |
+| Email | `EmailChannel` adapter: Postmark/SendGrid inbound webhook; SMTP/provider API outbound; Mailpit in dev | Realistic, testable with .eml fixtures | IMAP polling only |
+| Packaging/Deploy | Docker multi-stage images, Docker Compose (dev + single-VM prod) behind Caddy (auto-TLS); GHCR; GitHub Actions; optional Helm chart (P3) | "Actually deployable" on a USD 20–40/month VM | Kubernetes-first (overhead for a portfolio deploy) |
+| Config/secrets | pydantic-settings, `.env` (dev), SOPS-encrypted env files or cloud secret manager (prod) | 12-factor | Secrets in compose files |
+
+## 3. Repository layout
+
+```
+.
+├── apps/
+│   ├── api/                 # FastAPI: webhooks, tickets, approvals, kb admin, auth, SSE
+│   ├── worker/              # arq worker: runs graphs, ingestion, embeddings, SLA cron
+│   └── console/             # Next.js agent console
+├── services/
+│   ├── odoo-addons/harborline_trade/  # small Odoo 19 addon (claims, documents, export fields)
+│   ├── logistics-mock/      # FastAPI, schema `logistics`, DCSA T&T 2.2 events + simulator
+│   └── commerce-mcp/        # MCP server: tools, buyer scoping, tokens, idempotency, locks
+├── packages/
+│   ├── agent/               # LangGraph graphs, nodes, prompts/, sop registry, model router
+│   ├── rag/                 # parsing, chunking, contextualization, indexing, retrieval
+│   ├── policy/              # rules engine + policies/*.yaml + sops/*.yaml
+│   ├── guards/              # input/output guards, PII, injection, sender verification
+│   ├── erp_gateway/         # ErpGateway port + OdooAdapter (JSON-2) + FakeErpAdapter
+│   └── common/              # config, db, schemas, money, time, telemetry, errors
+├── kb/                      # source KB documents (markdown), versioned
+├── data/                    # download/transform/seed scripts (no raw data committed)
+├── evals/                   # golden sets, harness, judges, tau2 adapter, reports/
+├── features/                # Gherkin (read-only for the coding agent)
+├── tests/                   # step defs (tests/bdd), unit, property, integration
+├── infra/                   # compose files, Caddyfile, grafana dashboards, helm/ (P3)
+└── .github/workflows/       # ci.yml, nightly-live.yml, release.yml
+```
+
+## 4. Agent graph design
+
+### 4.1 Main graph `ticket_graph` (one LangGraph thread per ticket: `thread_id = ticket_id`)
+
+```mermaid
+flowchart TD
+  A[normalize] --> B[guard_input]
+  B -->|noise/auto-reply| Z[close_silently]
+  B --> C[identify_sender]
+  C --> D[classify]
+  D -->|low confidence / schema fail| H[human_triage]
+  D --> E[plan_subtasks]
+  E --> F{next subtask?}
+  F -->|yes| G[run_sop  subgraph]
+  G --> R[risk_gate]
+  R -->|auto| X[execute_actions]
+  R -->|needs approval| AP[await_approval  interrupt]
+  AP -->|approved/edited| V[revalidate]
+  V -->|state unchanged| X
+  V -->|changed| G
+  AP -->|rejected| F
+  R -->|R4 / escalate| ESC[escalate]
+  X --> F
+  F -->|no| DR[draft_reply]
+  DR --> OG[guard_output]
+  OG -->|fail once| DR
+  OG -->|fail twice| HR[human_review]
+  OG -->|pass| SG{send gate: autonomy}
+  SG -->|auto| SEND[send_reply]
+  SG -->|review| HR
+  SEND --> UPD[update_ticket]
+  ESC --> UPD
+  H --> UPD
+  HR --> UPD
+  Z --> UPD
+```
+
+Each inbound message starts a new run on the same thread; state from earlier runs
+(summary, facts, pending approvals) is preserved by the checkpointer.
+
+### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
+`TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
+language, text_en, attachments[], classification, subtasks[], current_subtask,
+sop_results[], proposed_actions[], policy_verdicts[], approvals[], executed_actions[],
+retrieved_chunks[], draft, guard_reports[], thread_summary, budget (tokens, usd, steps),
+flags[] (e.g. `cross_account_reference`, `injection_suspected`, `sanctions_hit`).
+
+Reducers: list fields append; `budget` sums; `thread_summary` replaced by summarizer node
+when message history > 6k tokens.
+
+### 4.3 SOP subgraph `run_sop`
+1. Load `SopSpec` (YAML) by intent → allowlist, required facts, prompt template, policy id.
+2. **Gather**: bounded ReAct loop (max 8 tool calls) using only allowlisted MCP tools +
+   `kb_search`. The loop's goal is to fill the SOP's `required_facts` schema.
+3. **Decide**: call `policy.evaluate(policy_id, facts)` → `PolicyVerdict`
+   {decision: auto_approve | needs_approval(level) | reject | escalate, rule_ids,
+   computed amounts, reasons, policy_version}.
+4. **Propose**: build typed `ProposedAction`s (never free text) from the verdict.
+
+### 4.4 Risk gate
+Pure function of (action tier, policy verdict, intent autonomy level, flags, sender
+verification, budget). Output: `auto | approval(level, approvers_required) | escalate | block`.
+Any flag in {injection_suspected, sanctions_hit, cross_account_reference, unverified_sender}
+forces `approval` or `block` for writes. Fully unit- and property-tested.
+
+### 4.5 Human-in-the-loop
+- `await_approval` calls `interrupt(ApprovalPayload)`; API persists `approval_requests` row
+  linked to the checkpoint. Decision endpoint resumes with `Command(resume=Decision)`.
+- On approve, the API's approval service mints an **approval token** (Ed25519-signed JWT)
+  with claims `{apr_id, ticket_id, action_type, entity_id, amount_minor, currency,
+  approver_ids, nbf, exp=+15m, jti}`. `commerce-mcp` verifies signature + scope match +
+  unused `jti` (consumed in the same DB transaction as the write).
+- `revalidate` re-fetches entity versions and re-runs the policy; mismatch → new approval.
+- Approval SLAs via arq cron: remind at 50%, reassign at 100%.
+
+### 4.6 Graph versioning & migrations
+Node names are stable identifiers. Pending interrupts reference them: renaming or removing
+a node with pending approvals can strand those approvals. Rules: (1) never rename nodes in
+place; add new, deprecate old; (2) a deploy checks `approval_requests` pending on deprecated
+nodes and refuses to remove them until drained; (3) graph version stored in state.
+
+## 5. Policy engine (`packages/policy`)
+- Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small
+  typed interpreter (no `eval`). Inputs are Pydantic models; outputs are `PolicyVerdict`.
+- Examples of rules: claim window (damage ≤ 7 days after delivery, shortage ≤ 14,
+  quality ≤ 30), photo evidence required for damage, cumulative refunds ≤ amount paid,
+  auto band ≤ USD 200, two-key above USD 2,000, cancellation free before `IN_PRODUCTION`,
+  fee 15% of affected lines during production, not cancellable after `SHIPPED`.
+- Property tests (Hypothesis): monotonicity (higher amount never lowers approval level),
+  invariants (refund ≤ paid − refunded), currency conversion round-trips.
+
+## 6. RAG design (`packages/rag`)
+- **Corpus**: KB markdown/PDF policies, SOP explanations, product spec sheets, customs/
+  Incoterms guide, FAQ (list in `kb-outline/README.md`), plus product catalog facts
+  served by tools (not embedded).
+- **Ingestion**: parse (Docling) → section-aware chunking (by heading, 300–500 tokens,
+  15% overlap, tables kept whole) → **contextual chunk headers** (doc title, section path,
+  effective dates, 1–2 sentence LLM-generated context prepended before embedding) →
+  embed (bge-m3) → store with `doc_id, version, status, effective_from/to, lang, tags`.
+- **Query**: rewrite (Haiku) into 1–3 English queries + keep original-language query →
+  dense top-30 + full-text top-30 per query → RRF (k=60) → filter by validity → rerank
+  top-20 → keep score ≥ τ_rel (calibrate on eval set; start 0.35) → top ≤ 6.
+- **Grounding**: drafter must cite chunk ids `[kb:<chunk_id>]` and tool results
+  `[tool:<call_id>]`; guard verifies each cited claim is entailed (Haiku NLI-style check).
+- **Freshness**: publishing a new version sets `effective_to` on the old one; reindex job
+  is idempotent per (doc_id, version).
+
+## 7. Tools via MCP
+Full contracts in `contracts/mcp-tools.md`; ERP/logistics mapping in `contracts/erp-integration.md`. Principles:
+- Read tools return minimal projections; write tools need `idempotency_key`,
+  `expected_version`, and (R2+) `approval_token`.
+- `commerce-mcp` authenticates the worker with a service credential (OAuth client
+  credentials or mTLS in prod; static bearer in dev) and passes the **acting buyer_id** in
+  each call; the server enforces that every entity belongs to that buyer.
+- No tool exists for changing Harborline's bank details, for creating new buyers, or for
+  free-form ERP queries.
+- commerce-mcp is the **only** writer to Odoo, using the `svc_support_agent` API key with
+  minimal groups. Writes are serialized per order with a Postgres advisory lock, then the
+  `write_date` version is compared before writing (Odoo has no compare-and-set).
+
+## 8. Guards (`packages/guards`)
+**Input**: size limits; MIME allowlist; HTML → text sanitization; prompt-injection detector
+(heuristics + Haiku classifier on body and attachment text) → flag, never auto-execute;
+BEC heuristics (bank/IBAN/SWIFT keywords + changed-payment language, lookalike domains via
+edit distance to known buyer domains, Reply-To ≠ From); sanctions screening on buyer
+country/consignee vs configurable list (`policies/sanctions.yaml`).
+**Output**: grounding check, commitment check (amounts/dates/discounts must equal
+verdict/tool values), cross-buyer PII check, internal-data denylist (cost price, margin,
+supplier names), tone/rubric check, language check.
+
+## 9. Security
+- Prompts: system prompt fixed; untrusted content wrapped in `<untrusted_email>` /
+  `<retrieved_document>` tags with an instruction hierarchy note; tool args validated
+  against fetched records (e.g. refund amount must equal verdict amount).
+- AuthN/Z: RBAC roles `specialist, supervisor, finance, compliance, admin`; row-level
+  checks in API; CSRF-safe cookie auth for console; rate limits on public endpoints.
+- Webhooks: provider signature verification + replay window 5 min.
+- Secrets: never in images; least-privilege DB roles (`app`, `mcp`, `logistics`, `odoo`, `readonly_eval`); Odoo API key
+  only in commerce-mcp; Odoo web UI not exposed publicly (admin via SSH tunnel or Caddy basic auth).
+- Supply chain: `uv lock`, `pnpm` lockfile, Dependabot, `pip-audit`, Trivy image scan in CI.
+
+## 10. Data model (agent DB, schema `app`)
+- `buyers_cache` (optional read model), `tickets` (id, ticket_no, status, priority,
+  buyer_id, contact_id, language, primary_intent, assignee_id, autonomy_snapshot,
+  created_at, updated_at, sla_due_at)
+- `messages` (id, ticket_id, direction, channel, message_id, in_reply_to, from, to,
+  subject, body_text, body_en, raw_uri, auth_results, received_at)
+- `attachments` (id, message_id, filename, mime, size, uri, sha256, extracted_text, vision_summary)
+- `approval_requests` (id, ticket_id, thread_id, checkpoint_ns, node, action jsonb,
+  verdict jsonb, level, approvers_required, status, requested_at, due_at, decided_at)
+- `approval_decisions` (id, approval_id, user_id, decision, edited_action, comment, at)
+- `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
+  trace_id, at) — DB trigger blocks UPDATE/DELETE
+- `kb_documents`, `kb_chunks` (embedding vector(1024), tsv tsvector, context_header, …)
+- `autonomy_settings`, `users`, `roles`, `eval_runs`, `feedback` (thumbs + reason on drafts)
+- LangGraph checkpoint tables (managed by `AsyncPostgresSaver.setup()`).
+
+Schema `mcp` (owned by commerce-mcp): `idempotency_keys` (key, payload_hash, result, created_at),
+`approval_token_uses` (jti PK, approval_id, used_at), `write_audit` (append-only).
+Schema `logistics` (owned by logistics-mock): `shipments, equipment, events`.
+Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/erp-integration.md`.
+
+## 11. Observability
+- Spans: `ticket.run` (root) → node spans → `gen_ai.*` LLM spans (model, tokens, cost) →
+  `retrieval.*` → `mcp.tool_call` (tool, tier, idempotency_key, outcome).
+- Langfuse: traces, prompt versions, datasets, online scores (guard failures, human edit
+  distance of approved drafts, thumbs).
+- Metrics: tickets by status/intent, auto-resolution rate, approval latency, guard failure
+  rate, escalation rate, cost/ticket, model error rate, queue depth.
+- Grafana dashboards provisioned from `infra/grafana/`.
+
+## 12. Deployment
+- **Local**: `make up` → compose profile `dev` (postgres, valkey, minio, mailpit, tei,
+  langfuse stack, odoo, logistics-mock, commerce-mcp, api, worker, console). TEI can run
+  CPU-only; GPU profile optional. `make up-lite` skips Odoo and uses `FakeErpAdapter`.
+- **Memory budget**: Odoo + its workers ≈ 1–2 GB; full stack fits in 8 GB (16 GB comfortable).
+- **Prod (single VM)**: compose profile `prod` behind Caddy with TLS; managed Postgres
+  optional; Langfuse either self-hosted on the same VM (≥ 8 GB RAM total with Odoo; 16 GB
+  recommended) or Langfuse Cloud to save memory. Odoo restored from the seed dump on first deploy.
+- **CI** (`ci.yml`): lint, typecheck, unit, BDD deterministic, alembic check, build images,
+  Trivy scan, eval smoke (30 golden tickets with fake model replay).
+- **Nightly** (`nightly-live.yml`): `@live` BDD + full eval with real models → report artifact
+  + Langfuse experiment; fails if thresholds in eval.md regress.
+- **Release** (`release.yml`): tag → push images to GHCR → SSH deploy (`docker compose pull
+  && up -d`) → run migrations → smoke test → rollback on failure.
+- Migrations: Alembic for app/mcp/logistics; Odoo addon upgrades via `odoo-bin -u harborline_trade`; checkpointer `setup()` idempotent; deploy refuses if
+  pending approvals reference removed nodes (§4.6).
+
+## 13. Configuration (env)
+`DATABASE_URL, VALKEY_URL, S3_*, ANTHROPIC_API_KEY, FALLBACK_PROVIDER, FALLBACK_API_KEY,
+MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, EMBEDDINGS_URL, RERANK_URL,
+MCP_URL, MCP_SERVICE_TOKEN, ERP_ADAPTER=odoo|fake, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
+LOGISTICS_URL, APPROVAL_SIGNING_KEY (Ed25519, api only),
+APPROVAL_VERIFY_KEY (mcp only), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
+EMAIL_WEBHOOK_SECRET, SMTP_*, BUSINESS_TZ=Asia/Shanghai, BUDGET_USD_PER_TICKET=0.50`.

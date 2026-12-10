@@ -1,0 +1,77 @@
+# Contract — Agent state & structured outputs (Pydantic v2)
+
+```python
+class Money(BaseModel):
+    amount_minor: int            # e.g. 124000 = 1,240.00
+    currency: str                # ISO-4217, upper-case
+
+class Entities(BaseModel):
+    so_numbers: list[str] = []   # validated pattern SO-\d{4}-\d{5}
+    po_numbers: list[str] = []
+    invoice_numbers: list[str] = []
+    bl_numbers: list[str] = []
+    container_numbers: list[str] = []   # ISO 6346 check digit validated
+    skus: list[str] = []
+    quantities: list[dict] = []          # {sku?, qty, unit?}
+    amounts: list[Money] = []
+    dates: list[date] = []
+
+class IntentScore(BaseModel):
+    intent: IntentId             # enum from spec §5
+    confidence: float            # 0..1
+    evidence: str                # short quote from the message (≤ 25 words)
+
+class Classification(BaseModel):
+    primary: IntentScore
+    secondary: list[IntentScore] = []
+    entities: Entities
+    urgency: Literal["low", "normal", "high", "critical"]
+    sentiment: Literal["negative", "neutral", "positive"]
+    language: str                # BCP-47
+    injection_suspected: bool
+    notes: str = ""              # for humans, ≤ 300 chars
+
+class ProposedAction(BaseModel):
+    action_type: Literal["send_document","create_claim","request_order_change","cancel_order",
+                         "create_rma","update_contact","issue_credit_note","issue_refund"]
+    tier: Literal["R1","R2","R3"]
+    so_no: str | None
+    payload: dict                # validated against the tool schema before gating
+    expected_version: int | None
+    rationale: str
+
+class PolicyVerdict(BaseModel):
+    policy_id: str
+    policy_version: str
+    decision: Literal["auto_approve","needs_approval","needs_info","reject","escalate"]
+    ask_for: list[str] = []      # filled when decision == "needs_info"
+    approval_level: Literal["supervisor","finance","finance+supervisor","compliance"] | None
+    rule_ids: list[str]
+    computed: dict               # e.g. {"eligible_amount": Money, "fee": Money, "window_days_left": 3}
+    reasons: list[str]
+
+class ApprovalPayload(BaseModel):
+    approval_id: UUID
+    ticket_id: UUID
+    actions: list[ProposedAction]
+    verdicts: list[PolicyVerdict]
+    evidence: list[EvidenceItem] # tool results, kb citations, attachment summaries
+    customer_excerpt: str
+    risk_reasons: list[str]
+    draft_reply: str
+
+class Decision(BaseModel):
+    decision: Literal["approve","edit","reject","takeover"]
+    approver_ids: list[UUID]
+    edited_actions: list[ProposedAction] | None = None
+    reply_text: str | None = None
+    comment: str = ""
+
+class GuardReport(BaseModel):
+    guard: Literal["grounding","commitments","pii","internal_data","tone","language","injection"]
+    passed: bool
+    findings: list[str]
+```
+
+`TicketState` (LangGraph `TypedDict` with reducers) — fields listed in plan §4.2.
+`graph_version: str` is stored at run start; resumes check compatibility.

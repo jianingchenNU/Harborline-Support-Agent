@@ -1,0 +1,60 @@
+# AGENTS.md — instructions for the coding agent
+
+You are implementing the Harborline Support Agent. The specification is the source of truth.
+
+## Source of truth, in priority order
+1. `.specify/memory/constitution.md` (never violate)
+2. `features/*.feature` (acceptance criteria — **read-only for you**)
+3. `specs/001-support-agent/spec.md` → `plan.md` → `contracts/*`
+4. `specs/001-support-agent/tasks.md` (what to do now)
+
+If two sources conflict, stop and report the conflict. Do not guess.
+
+## Working loop (per task)
+1. Read the task in `tasks.md` and the scenarios it references.
+2. Write/enable the pytest-bdd step definitions for those scenarios first; confirm they fail.
+3. Implement the minimum code to make them pass. Add unit tests for pure logic
+   (policy engine, money math, state transitions) — property tests where the task says so.
+4. Run `make check` (ruff, pyright, pytest -m "not live", alembic check, frontend lint/typecheck).
+5. Update `tasks.md` checkboxes only for work that is actually implemented and tested.
+6. At the end of a **phase**, stop and print: what was built, which scenarios pass,
+   what was deferred, any spec ambiguity found. Wait for the human.
+
+## Hard rules
+- Never edit files under `features/`. Never mark a scenario `@skip` to get green.
+- ERP tags: scenarios tagged `@deterministic @odoo` run on `FakeErpAdapter` in CI and on the
+  real Odoo container in `make test-odoo`; scenarios tagged only `@odoo` run only in
+  `make test-odoo` (nightly). `make check` never needs Odoo.
+- Never call a real LLM in default test runs. Use the `FakeChatModel` fixtures
+  (recorded structured outputs). Real-model tests are tagged `@live` and run nightly.
+- Never hardcode secrets. Read config through `packages/common/config.py` (pydantic-settings).
+- Money is `int` minor units + ISO-4217 currency. Never `float` for money.
+- All timestamps are timezone-aware UTC in storage.
+- LangGraph node names are a public contract (pending interrupts reference them).
+  Renaming or removing a node requires a migration note in `plan.md §4.6`.
+- Any new tool that writes must: declare a risk tier, take an `idempotency_key`,
+  be added to an SOP allowlist, and have a feature scenario covering its approval path.
+- Never call Odoo from anywhere except `packages/erp_gateway` (used only by commerce-mcp).
+  Use JSON-2 (`/json/2/...`); never `/xmlrpc` or `/jsonrpc`. Check field names against
+  `contracts/odoo-fields.snapshot.json`, not memory.
+- Every `ErpGateway` method must pass the contract suite on both `FakeErpAdapter` and `OdooAdapter`.
+- Prompts live in `packages/agent/prompts/*.md` with a version header; never inline long prompts.
+- Keep PRs/commits small: one task per commit, message `M<phase>.<task>: <summary>`.
+
+## Commands (create these in M0)
+```
+make up          # docker compose up (postgres, valkey, minio, mailpit, langfuse, tei, odoo, logistics-mock)
+make up-lite     # same without Odoo; ERP_ADAPTER=fake
+make seed        # download datasets → transform → seed Odoo + logistics + KB (then dump snapshot)
+make reset-odoo  # restore Odoo from data/snapshots/odoo_seed.dump (< 1 min)
+make test-odoo   # ErpGateway contract tests against the real Odoo container
+make check       # lint + typecheck + deterministic tests
+make test-live   # @live scenarios against real models (needs API keys)
+make eval        # offline eval harness → evals/reports/<date>.md
+make bench-tau2  # τ²-bench retail adapter run
+```
+
+## Style
+Python 3.12, uv workspaces, ruff (line 100), pyright strict on `packages/*`,
+async everywhere on I/O paths, Pydantic v2 models at every boundary, structlog JSON logs.
+Frontend: TypeScript strict, Next.js App Router, shadcn/ui, TanStack Query.
