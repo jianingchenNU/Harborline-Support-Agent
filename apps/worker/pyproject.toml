@@ -3,7 +3,7 @@ name = "harborline-worker"
 version = "0.0.0"
 description = "arq worker"
 requires-python = ">=3.12,<3.13"
-dependencies = ["harborline-common"]
+dependencies = ["harborline-common", "arq==0.28.0", "redis==5.3.1"]
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14"]

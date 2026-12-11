@@ -119,6 +119,33 @@ services:
       retries: 10
       start_period: 15m
 
+  # ---- application services (built from this repo) ----
+  api:
+    build: {context: .., dockerfile: apps/api/Dockerfile}
+    image: harborline/api:dev
+    environment: &app-env
+      ENVIRONMENT: dev
+      DATABASE_URL: postgresql+asyncpg://app:${APP_DB_PASSWORD}@postgres:5432/harborline
+      VALKEY_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET:-harborline-messages}
+      BUSINESS_TZ: ${BUSINESS_TZ:-Asia/Shanghai}
+      ERP_ADAPTER: ${ERP_ADAPTER:-fake}
+      OTEL_EXPORTER: ${OTEL_EXPORTER:-none}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    depends_on:
+      postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+    ports: ["127.0.0.1:${API_PORT:-18000}:8000"]
+
+  worker:
+    build: {context: .., dockerfile: apps/worker/Dockerfile}
+    image: harborline/worker:dev
+    environment: *app-env
+    depends_on:
+      postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+
   # ---- obs profile: Langfuse v4 (ClickHouse = observability-only exception, plan.md §2) ----
   clickhouse:
     profiles: [obs]

@@ -7,7 +7,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [x] M0.1 uv workspace with `apps/*`, `services/*`, `packages/*`; ruff, pyright, pytest, pytest-bdd, hypothesis configured
 - [x] M0.2 `infra/compose.dev.yml`: postgres 17 (+pgvector), valkey, minio, mailpit, TEI (embed + rerank), langfuse stack; `make up/down/logs`
 - [x] M0.3 `packages/common`: settings, async DB session, Money type, UTC/business-time utils, error types, structlog, OTel bootstrap
-- [ ] M0.4 FastAPI app with `/healthz`, `/readyz`, `/metrics`; arq worker stub
+- [x] M0.4 FastAPI app with `/healthz`, `/readyz`, `/metrics`; arq worker stub
 - [ ] M0.5 pytest-bdd wiring: `tests/bdd/conftest.py`, `FakeChatModel` + fixture recorder, tag handling (`@live` skipped by default)
 - [ ] M0.6 GitHub Actions `ci.yml` (lint, typecheck, tests, build)
 - **Gate:** `make up && make check` green on a clean clone; all feature files collected (scenarios pending).

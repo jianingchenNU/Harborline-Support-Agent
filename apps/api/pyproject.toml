@@ -3,7 +3,7 @@ name = "harborline-api"
 version = "0.0.0"
 description = "FastAPI app"
 requires-python = ">=3.12,<3.13"
-dependencies = ["harborline-common"]
+dependencies = ["harborline-common", "fastapi==0.167.0", "uvicorn==0.56.0", "prometheus-client==0.26.0", "redis==5.3.1"]
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14"]
