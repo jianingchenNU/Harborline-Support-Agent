@@ -71,3 +71,45 @@ in the GitHub Spec Kit structure so `/speckit.*` commands (or any coding agent) 
 - Shipped evaluation and observability: pytest-bdd acceptance suite, LLM-judge rubric evals,
   τ²-bench retail pass^1 [P], OpenTelemetry traces in self-hosted Langfuse, Docker Compose
   deploy with GitHub Actions CI gates.
+
+## Local ERP (Odoo 19) — bootstrap and API-key rotation
+- `make up` starts the dev stack including Odoo (compose profile `erp`); `make up-lite` starts
+  it without Odoo (use `ERP_ADAPTER=fake`).
+- `make odoo-bootstrap` installs the Odoo modules, creates the integration user
+  `svc_support_agent` and issues its JSON-2 API key into `.secrets/odoo_api_key`
+  (git-ignored, mode 600; expiry in `.secrets/odoo_api_key.expires`). Keys last 90 days.
+- **Rotation:** run `make odoo-bootstrap` again — it revokes the previous key and writes a new
+  one. `/readyz` turns `degraded` when the key expires in under 14 days and `not_ready` once it
+  is missing or expired (only when `ERP_ADAPTER=odoo`).
+- `make odoo-snapshot` refreshes `specs/001-support-agent/contracts/odoo-fields.snapshot.json`
+  (field names are checked against it, never against memory).
+
+## Seed data and fast resets
+- `make seed` (needs `make up`): downloads the pinned datasets, builds `data/build/*.jsonl`,
+  renders the demo PDFs, seeds Odoo and logistics-mock, writes `data/seed_manifest.json`
+  (identical on every run) and snapshots Odoo to `data/snapshots/` (git-ignored).
+- `make reset-odoo`: restores that snapshot in under a minute and re-issues the API key.
+- `make odoo-fresh`: drops and recreates an empty Odoo database and bootstraps it. Run it
+  before a full `make seed` (a reproducible seed starts from empty); the seed itself takes
+  roughly 20–25 minutes, so day to day use `make reset-odoo`.
+- **Trade-off — historical delivery states are written directly.** To keep the seed fast, the
+  seeder writes the delivery state of historical orders straight into `stock.picking` /
+  `stock.move` (assigned or done, with the first departure date) instead of reserving and
+  validating stock through the ORM (≈ 0.8 s per order). Seeded history therefore has no stock
+  quants or valuation entries. Live flows (cancel, return/RMA) still use the ORM, and
+  `make test-odoo` runs a return and a cancel on seeded historical orders to prove they work.
+- `make test-odoo`: reset → seed the feature fixtures (`tests/fixtures/erp`) → contract suite
+  and `@odoo` scenarios against the real Odoo.
+
+## Datasets and licenses
+This is a non-commercial portfolio project. **No dataset is redistributed in this repository:**
+`data/raw/` and `data/build/` are git-ignored, and `make seed` downloads the pinned sources
+(checksums in `data/sources.yaml`) onto your machine. The sources and their licenses
+(including Online Retail II, CC BY 4.0, and the CC BY-NC dataset D3, which is fine for
+non-commercial use) are recorded with retrieval dates and hashes in
+[`data/licenses/REPORT.md`](data/licenses/REPORT.md); regenerate with
+`uv run python data/licenses/check.py`. Customer names, emails and documents in the seeded
+data are synthetic (`.example` domains).
+
+**Attribution (CC BY 4.0).** Online Retail II, Daqing Chen, UCI Machine Learning Repository
+(CC BY 4.0), https://doi.org/10.24432/C5CG6D

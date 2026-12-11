@@ -10,7 +10,13 @@ from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, generate_latest
 from starlette.routing import Route
 
-from api.readiness import ReadinessCheck, database_check, run_checks, valkey_check
+from api.readiness import (
+    ReadinessCheck,
+    database_check,
+    odoo_key_check,
+    run_checks,
+    valkey_check,
+)
 from common.config import Settings, get_settings
 from common.db import create_engine
 
@@ -39,6 +45,8 @@ def create_app(
             "database": database_check(engine),
             "valkey": valkey_check(settings.valkey_url.get_secret_value()),
         }
+        if settings.erp_adapter == "odoo":
+            ready_checks["odoo_api_key"] = odoo_key_check(settings.odoo_api_key_expires_file)
     registry = CollectorRegistry()
     requests_total = Counter(
         "http_requests_total",
@@ -64,11 +72,13 @@ def create_app(
     @app.get("/readyz")
     async def readyz() -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         results = await run_checks(ready_checks)
-        ok = all(v == "ok" for v in results.values())
-        return JSONResponse(
-            {"status": "ready" if ok else "not_ready", "checks": results},
-            status_code=200 if ok else 503,
-        )
+        if any(v == "fail" for v in results.values()):
+            status, code = "not_ready", 503
+        elif any(v != "ok" for v in results.values()):
+            status, code = "degraded", 200  # e.g. Odoo API key expiring soon
+        else:
+            status, code = "ready", 200
+        return JSONResponse({"status": status, "checks": results}, status_code=code)
 
     @app.get("/metrics")
     async def metrics() -> Response:  # pyright: ignore[reportUnusedFunction]

@@ -5,8 +5,10 @@ UV ?= uv
 PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 
 COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
+# Second Alembic env: logistics-mock (schema `logistics`, role `logistics`).
+LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alembic.ini
 
-.PHONY: help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps
+.PHONY: odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -28,35 +30,70 @@ typecheck: ## pyright (strict on packages/*)
 test: ## Deterministic tests (no live models, no Odoo)
 	$(UV) run --frozen pytest -m "$(PYTEST_MARKERS)"
 
-migrate: ## Apply Alembic migrations (schema app)
+migrate: ## Apply Alembic migrations (schema app, then schema logistics)
 	$(UV) run --frozen alembic upgrade head
+	$(LOGISTICS_ALEMBIC) upgrade head
 
-alembic-check: migrate ## Fail if models and migrations differ
+alembic-check: migrate ## Fail if models and migrations differ (both Alembic envs)
 	$(UV) run --frozen alembic check
+	$(LOGISTICS_ALEMBIC) check
 
-check: lint typecheck test alembic-check ## Lint + typecheck + deterministic tests + alembic check
+# migrate runs before test: the integration tests use the migrated schemas.
+check: lint typecheck migrate test alembic-check ## Lint + typecheck + tests + alembic check
 
-.env:
+env: ## Create .env, or append keys new in .env.example (never changes existing lines)
 	./scripts/dev_env.sh
 
-env: .env ## Create .env with generated dev secrets (never overwrites)
+up: env ## Core services + Odoo (profile erp); wait until healthy
+	$(COMPOSE) --profile erp up -d --wait --wait-timeout 1200
 
-up: .env ## Start core services and wait until healthy (no Odoo yet; see tasks M1)
+up-rag: env ## Core + Odoo + TEI embed/rerank (profile rag; default from M4)
+	$(COMPOSE) --profile erp --profile rag up -d --wait --wait-timeout 1200
+
+up-obs: env ## Core + Odoo + Langfuse (profile obs)
+	$(COMPOSE) --profile erp --profile obs up -d --wait --wait-timeout 1200
+
+up-lite: env ## Core services only, no Odoo (use ERP_ADAPTER=fake)
 	$(COMPOSE) up -d --wait --wait-timeout 1200
 
-up-rag: .env ## Core services + TEI embed/rerank (profile rag; default from M4)
-	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1200
-
-up-obs: .env ## Core services + Langfuse (profile obs)
-	$(COMPOSE) --profile obs up -d --wait --wait-timeout 1200
-
-up-lite: up ## Same as up until Odoo arrives in M1 (ERP_ADAPTER=fake)
-
 down: ## Stop all services (volumes kept)
-	$(COMPOSE) --profile obs --profile rag down
+	$(COMPOSE) --profile erp --profile obs --profile rag down
 
 logs: ## Follow logs (SERVICE=name to filter)
-	$(COMPOSE) --profile obs --profile rag logs -f --tail=100 $(SERVICE)
+	$(COMPOSE) --profile erp --profile obs --profile rag logs -f --tail=100 $(SERVICE)
 
 ps: ## Service status
-	$(COMPOSE) --profile obs --profile rag ps
+	$(COMPOSE) --profile erp --profile obs --profile rag ps
+
+data: ## Download pinned datasets (sha256-checked) and build data/build/*.jsonl (data.md §2)
+	$(UV) run --frozen python data/download.py
+	$(UV) run --frozen python data/transform_online_retail.py
+
+odoo-bootstrap: ## Install Odoo modules, integration user + API key (→ .secrets/; also rotates it)
+	$(UV) run --frozen python scripts/odoo_bootstrap.py
+
+odoo-snapshot: ## fields_get over JSON-2 → specs/001-support-agent/contracts/odoo-fields.snapshot.json
+	$(UV) run --frozen python scripts/odoo_introspect.py
+
+test-odoo-addon: ## Odoo unit tests of harborline_trade in a throwaway database (needs make up)
+	./scripts/odoo_test_addon.sh
+
+SEED_NOW ?= 2026-12-09T00:00:00Z
+
+seed: data ## Build data → PDFs → seed Odoo + logistics → data/seed_manifest.json → snapshot (needs make up)
+	$(UV) run --frozen python data/documents.py data/build data/build/docs
+	$(UV) run --frozen python data/seed_odoo.py --build data/build --docs data/build/docs \
+		--logistics --advance-to $(SEED_NOW) --manifest data/seed_manifest.json
+	./scripts/odoo_dump.sh
+
+seed-fixtures: ## Seed the hand-made feature fixtures (tests/fixtures/erp) on top of the seeded Odoo
+	$(UV) run --frozen python data/seed_odoo.py --build tests/fixtures/erp --label fixtures
+
+odoo-fresh: ## Drop and recreate the Odoo database empty, then bootstrap (before a reproducible make seed)
+	./scripts/odoo_fresh.sh
+
+reset-odoo: ## Restore Odoo from data/snapshots (made by make seed) and re-issue the API key
+	./scripts/odoo_reset.sh
+
+test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against the real Odoo (resets first)
+	$(UV) run --frozen pytest -m odoo -q

@@ -1,0 +1,4 @@
+{"ref": "B-10421", "name": "Nordhavn Interiors ApS", "country": "DK", "currency": "EUR", "payment_terms": "30/70 T/T", "incoterm": "FOB", "flags": []}
+{"ref": "B-20001", "name": "Kensington Home Ltd", "country": "GB", "currency": "GBP", "payment_terms": "100% T/T before shipment", "incoterm": "DAP", "flags": []}
+{"ref": "B-30001", "name": "Overdue Imports Inc", "country": "US", "currency": "USD", "payment_terms": "30/70 T/T", "incoterm": "EXW", "flags": ["credit_hold"]}
+{"ref": "B-40001", "name": "Dockside Trading Ltd", "country": "GB", "currency": "GBP", "payment_terms": "100% T/T before shipment", "incoterm": "DAP", "flags": []}

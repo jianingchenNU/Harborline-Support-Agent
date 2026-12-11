@@ -1,7 +1,7 @@
 # Harborline dev stack. Images pinned by digest (researcher-verified 2026-12-10).
 # All published ports bind to 127.0.0.1; host ports come from .env (see .env.example).
-# Profiles: core services have no profile; `rag` adds TEI embed + rerank (default from M4);
-# `obs` adds Langfuse (web, worker, ClickHouse).
+# Profiles: core services have no profile; `erp` adds Odoo 19 (make up; not make up-lite);
+# `rag` adds TEI embed + rerank (default from M4); `obs` adds Langfuse (web, worker, ClickHouse).
 name: ${COMPOSE_PROJECT_NAME:-harborline}
 
 x-langfuse-env: &langfuse-env
@@ -45,6 +45,24 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # One-shot, idempotent: roles/DBs/schemas added after M0 (odoo, logistics). Runs on fresh
+  # and existing volumes. Passwords reach psql via env (\getenv), not the command line.
+  pg-bootstrap:
+    image: pgvector/pgvector:1.0.0-pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      ODOO_DB_PASSWORD: ${ODOO_DB_PASSWORD:?run make env}
+      LOGISTICS_DB_PASSWORD: ${LOGISTICS_DB_PASSWORD:?run make env}
+    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/bootstrap.sql"]
+    volumes:
+      - ./postgres/bootstrap.sql:/bootstrap.sql:ro
+    restart: "no"
 
   valkey:
     image: valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
@@ -159,6 +177,60 @@ services:
       valkey: {condition: service_healthy}
 
   # ---- obs profile: Langfuse v4 (ClickHouse = observability-only exception, plan.md §2) ----
+  # Odoo 19 Community (system of record; erp-integration.md §2). Image pinned by digest
+  # (researcher 2026-12-11). The image entrypoint is bypassed because it passes db_password
+  # as a CLI argument; we append it to a config copy instead. `-i base` first initializes an
+  # empty `odoo` database (no-op later); modules/users come from `make odoo-bootstrap`.
+  odoo:
+    profiles: [erp]
+    image: odoo:19.0-20261203@sha256:bbd1adfd309c51fe0f37bb5393cd7af7daf4b0618abffefea7809659a33d73a0
+    depends_on:
+      postgres: {condition: service_healthy}
+      pg-bootstrap: {condition: service_completed_successfully}
+    environment:
+      ODOO_DB_PASSWORD: ${ODOO_DB_PASSWORD:?run make env}
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        umask 077 && cp /etc/odoo/harborline.conf /tmp/odoo.conf &&
+        printf 'db_password = %s\n' "$$ODOO_DB_PASSWORD" >> /tmp/odoo.conf &&
+        odoo -c /tmp/odoo.conf -i base --no-http --stop-after-init --log-level=warn &&
+        exec odoo -c /tmp/odoo.conf
+    volumes:
+      - odoo-data:/var/lib/odoo
+      - ./odoo/odoo.conf:/etc/odoo/harborline.conf:ro
+      - ../services/odoo-addons:/mnt/extra-addons:ro
+    ports: ["127.0.0.1:${ODOO_PORT:-18069}:8069"]
+    mem_limit: ${ODOO_MEM_LIMIT:-2g}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8069/web/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  # DCSA T&T 2.2 logistics mock (erp-integration.md §7): own role + schema `logistics` in the
+  # harborline database (created by pg-bootstrap). Migrates its schema on start, then serves.
+  logistics-mock:
+    profiles: [erp]
+    build: {context: .., dockerfile: services/logistics-mock/Dockerfile}
+    image: harborline/logistics-mock:dev
+    depends_on:
+      postgres: {condition: service_healthy}
+      pg-bootstrap: {condition: service_completed_successfully}
+    environment:
+      ENVIRONMENT: dev
+      LOGISTICS_DATABASE_URL: postgresql+asyncpg://logistics:${LOGISTICS_DB_PASSWORD:?run make env}@postgres:5432/harborline
+    ports: ["127.0.0.1:${LOGISTICS_PORT:-18070}:8070"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8070/healthz', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
   clickhouse:
     profiles: [obs]
     image: clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a
@@ -217,6 +289,7 @@ services:
 
 volumes:
   pg-data:
+  odoo-data:
   valkey-data:
   minio-data:
   tei-cache:

@@ -1,0 +1,5 @@
+{"ref": "INV-1842-D", "order_ref": "ord-1842", "kind": "deposit", "date": "2026-09-02T09:00:00Z", "currency": "EUR", "amount_minor": 330000}
+{"ref": "INV-1842-B", "order_ref": "ord-1842", "kind": "balance", "date": "2026-10-20T09:00:00Z", "currency": "EUR", "amount_minor": 770000}
+{"ref": "INV-2001-C", "order_ref": "ord-2001", "kind": "commercial", "date": "2026-10-02T09:00:00Z", "currency": "GBP", "amount_minor": 100000}
+{"ref": "INV-3001-D", "order_ref": "ord-3001", "kind": "deposit", "date": "2026-10-16T09:00:00Z", "currency": "USD", "amount_minor": 30000}
+{"ref": "INV-3001-B", "order_ref": "ord-3001", "kind": "balance", "date": "2026-10-16T09:00:00Z", "currency": "USD", "amount_minor": 70000}

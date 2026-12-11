@@ -1,4 +1,5 @@
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -8,7 +9,7 @@ from common.money import Money
 
 REQUIRED = {
     "DATABASE_URL": "postgresql+asyncpg://u:p@localhost/db",
-    "VALKEY_URL": "redis://localhost:6379/0",
+    "VALKEY_URL": "redis://localhost:6379/1",
 }
 
 OPTIONAL = [
@@ -118,6 +119,64 @@ def test_otlp_with_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     assert s.otel_exporter_otlp_endpoint == "http://localhost:4318"
 
 
+# --- M1.0a: Valkey DB 0 is reserved for Langfuse -------------------------------------------
+@pytest.mark.parametrize(
+    "url",
+    [
+        "redis://h:6379/0",
+        "redis://:pw@h:6379/0",
+        "rediss://h/0",
+        "redis://h:6379/1?db=0",
+        "redis://h:6379",
+        "redis://h:6379/",
+    ],
+)
+def test_valkey_db0_rejected(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("VALKEY_URL", url)
+    with pytest.raises(ValidationError, match=r"DB 0.*Langfuse|Langfuse.*DB 0"):
+        make()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "redis://h:6379/1",
+        "redis://h:6379/2",
+        "redis://h:6379/15",
+        "redis://h:6379?db=3",
+        "redis://h:6379/0?db=3",
+    ],
+)
+def test_valkey_db_nonzero_accepted(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("VALKEY_URL", url)
+    assert make().valkey_url.get_secret_value() == url
+
+
+@pytest.mark.parametrize(
+    "url", ["redis://h:6379/abc", "redis://h:6379/1?db=x", "redis://:s3cr3tpw@h:6379/abc"]
+)
+def test_valkey_db_non_integer_rejected(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("VALKEY_URL", url)
+    with pytest.raises(ValidationError):
+        make()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "redis://:s3cr3tpw@h:6379/0",
+        "redis://user:s3cr3tpw@h:6379",
+        "redis://:s3cr3tpw@h:6379/abc",
+    ],
+)
+def test_valkey_error_does_not_leak_password(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("VALKEY_URL", url)
+    with pytest.raises(ValidationError) as exc:
+        make()
+    assert "s3cr3tpw" not in str(exc.value)
+    assert "s3cr3tpw" not in repr(exc.value)
+
+
 def test_get_settings_cached() -> None:
     assert get_settings() is get_settings()
 
@@ -128,3 +187,43 @@ def test_get_settings_cache_clear(monkeypatch: pytest.MonkeyPatch) -> None:
     assert get_settings() is first
     get_settings.cache_clear()
     assert get_settings().s3_bucket == "changed"
+
+
+# --- M1.3: Odoo settings and API key file ---------------------------------------------------
+def test_odoo_defaults() -> None:
+
+    s = make()
+    assert s.odoo_url is None
+    assert s.odoo_db == "odoo"
+    assert s.odoo_api_key_file == Path(".secrets/odoo_api_key")
+    assert s.odoo_api_key_expires_file == Path(".secrets/odoo_api_key.expires")
+
+
+def test_odoo_api_key_absent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ODOO_API_KEY_FILE", str(tmp_path / "missing"))
+    assert make().odoo_api_key() is None
+
+
+def test_odoo_api_key_present_stripped_and_masked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f = tmp_path / "odoo_api_key"
+    f.write_text("  abc123secret\n")
+    monkeypatch.setenv("ODOO_API_KEY_FILE", str(f))
+    key = make().odoo_api_key()
+    assert key is not None
+    assert key.get_secret_value() == "abc123secret"
+    assert "abc123secret" not in repr(key)
+
+
+def test_odoo_api_key_expires_file_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ODOO_API_KEY_FILE", str(tmp_path / "k"))
+    assert make().odoo_api_key_expires_file == tmp_path / "k.expires"
+
+
+def test_odoo_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ODOO_URL", "http://odoo:8069")
+    monkeypatch.setenv("ODOO_DB", "harborline")
+    s = make()
+    assert s.odoo_url == "http://odoo:8069"
+    assert s.odoo_db == "harborline"

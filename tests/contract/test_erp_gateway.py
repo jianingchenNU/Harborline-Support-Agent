@@ -1,0 +1,585 @@
+"""ErpGateway contract suite (M1.6): the same cases run on FakeErpAdapter (CI) and, marked
+`odoo`, on OdooAdapter (`make test-odoo`).
+
+Odoo state is shared across tests, so every test is order-independent: it reads the current
+version right before writing and asserts relative changes. Destructive tests use dedicated
+fixture orders:
+  SO-2026-01842 (B-10421, EUR, SHIPPED, paid in full): credit notes, refunds, RMAs
+  SO-2026-02002 (B-40001, GBP, IN_PRODUCTION): cancelled by exactly one test
+  SO-2026-02003 (B-40001, GBP, IN_PRODUCTION): line changes; stale-version probes
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import SecretStr
+
+from common.errors import Conflict, NotFound, Unavailable, ValidationError
+from common.money import Money
+from erp_gateway.models import ClaimLineInput, LineChange, RmaLineInput
+from erp_gateway.protocol import ErpGateway
+
+B = "B-10421"
+SO = "SO-2026-01842"
+PO = "NH-4471"
+B2 = "B-20001"  # a buyer with no access to B-10421 data
+B4 = "B-40001"  # owner of the destructive-test orders
+SO_CANCEL = "SO-2026-02002"
+SO_LINES = "SO-2026-02003"
+B3 = "B-30001"
+SEEDED = ("USD", "EUR", "GBP", "AUD", "JPY", "BHD")
+
+
+def eur(minor: int) -> Money:
+    return Money(amount_minor=minor, currency="EUR")
+
+
+def _normalise(message: str, *refs: str) -> str:
+    out = message
+    for ref in refs:
+        out = out.replace(ref, "<ref>")
+    return out
+
+
+async def _state(g: Any, buyer: str, so: str) -> dict[str, Any]:
+    order = await g.get_order(buyer, so)
+    return {
+        "version": order.version,
+        "status": order.status,
+        "refunded": order.refunded,
+        "lines": [(ln.sku, ln.qty) for ln in order.lines],
+        "history": len(await g.get_refund_history(buyer, so)),
+        "invoices": len(await g.get_invoices(buyer, so)),
+    }
+
+
+# --- reads --------------------------------------------------------------------------------
+async def test_get_buyer(gateway: ErpGateway) -> None:
+    buyer = await gateway.get_buyer(B)
+    assert (buyer.buyer_id, buyer.company, buyer.country, buyer.currency) == (
+        B,
+        "Nordhavn Interiors ApS",
+        "DK",
+        "EUR",
+    )
+    assert buyer.payment_terms == "30/70 T/T"
+    assert "credit_hold" not in buyer.account_flags
+
+
+async def test_credit_hold_flag_is_visible(gateway: ErpGateway) -> None:
+    assert "credit_hold" in (await gateway.get_buyer(B3)).account_flags
+
+
+async def test_get_buyer_unknown_is_not_found(gateway: ErpGateway) -> None:
+    with pytest.raises(NotFound):
+        await gateway.get_buyer("B-NOPE")
+
+
+async def test_find_contact_by_email_is_trimmed_and_case_insensitive(gateway: ErpGateway) -> None:
+    contact = await gateway.find_contact_by_email("  Anna.Larsen@NORDHAVN.example ")
+    assert contact is not None
+    assert (contact.contact_id, contact.buyer_id, contact.verified) == ("C-10421-1", B, True)
+    assert await gateway.find_contact_by_email("nobody@nowhere.example") is None
+
+
+async def test_unverified_contact_is_reported_unverified(gateway: ErpGateway) -> None:
+    contact = await gateway.find_contact_by_email("someone@elsewhere.example")
+    assert contact is not None
+    assert contact.verified is False
+
+
+async def test_get_order_by_so_and_by_po_is_the_same_order(gateway: ErpGateway) -> None:
+    by_so = await gateway.get_order(B, SO)
+    by_po = await gateway.get_order(B, PO)
+    assert by_so.so_no == by_po.so_no == SO
+    assert by_so.po_no == by_po.po_no == PO
+    assert by_so.buyer_id == B
+    assert by_so.lines == by_po.lines
+    assert by_so.version == by_po.version
+
+
+async def test_get_order_detail(gateway: ErpGateway) -> None:
+    order = await gateway.get_order(B, SO)
+    assert order.status == "SHIPPED"
+    assert order.currency == "EUR"
+    assert order.incoterm == "FOB"
+    assert order.payment_terms == "30/70 T/T"
+    assert order.total == eur(1_100_000)
+    assert order.paid == eur(1_100_000)
+    assert order.refunded.currency == "EUR"
+    assert order.refunded.amount_minor >= 0
+    assert {ln.sku: ln.qty for ln in order.lines} == {"P-100": 100, "P-200": 200}
+    assert sum(ln.subtotal.amount_minor for ln in order.lines) == order.total.amount_minor
+    assert order.created_at.tzinfo is not None
+    assert (order.bl_no, order.pol, order.pod) == ("HLBN26110457", "CNSHA", "DKAAR")
+
+
+async def test_list_orders_is_scoped_and_newest_first(gateway: ErpGateway) -> None:
+    orders = await gateway.list_orders(B)
+    so_nos = [o.so_no for o in orders]
+    assert SO in so_nos
+    assert "SO-2026-01500" in so_nos
+    assert not any(n in so_nos for n in ("SO-2026-02001", "SO-2026-03001"))
+    created = [o.created_at for o in orders]
+    assert created == sorted(created, reverse=True)
+    assert all(o.total.currency == "EUR" for o in orders)
+
+
+async def test_list_orders_filters_and_limits(gateway: ErpGateway) -> None:
+    cancelled = await gateway.list_orders(B, status="CANCELLED")
+    assert [o.so_no for o in cancelled] == ["SO-2026-01500"]
+    assert len(await gateway.list_orders(B, limit=1)) == 1
+    for bad in (0, 21):
+        with pytest.raises(ValidationError):
+            await gateway.list_orders(B, limit=bad)
+
+
+async def test_get_invoices(gateway: ErpGateway) -> None:
+    invoices = [i for i in await gateway.get_invoices(B, SO) if i.kind == "invoice"]
+    assert len(invoices) == 2
+    assert sum(i.amount.amount_minor for i in invoices) == 1_100_000
+    assert all(i.amount.currency == "EUR" for i in invoices)
+    assert all(i.payment_state in ("paid", "in_payment") for i in invoices)
+    assert all(i.residual.amount_minor == 0 for i in invoices)
+    assert len({i.invoice_id for i in invoices}) == 2
+
+
+async def test_list_documents(gateway: ErpGateway) -> None:
+    docs = await gateway.list_documents(B, SO)
+    ci = [d for d in docs if d.doc_type == "CI"]
+    assert [d.number for d in ci] == ["CI-2026-01842"]
+    assert ci[0].issued_at is not None
+
+
+async def test_get_product_and_search(gateway: ErpGateway) -> None:
+    product = await gateway.get_product("P-100")
+    assert product.description == "Oak side table"
+    assert (product.hs_code, product.moq, product.carton_qty) == ("940360", 50, 4)
+    assert product.certifications == ["FSC"]
+    assert product.list_price == Money(amount_minor=5400, currency="USD")
+    with pytest.raises(NotFound):
+        await gateway.get_product("P-NOPE")
+    found = await gateway.search_products("OAK")
+    assert "P-100" in [p.sku for p in found]
+    assert [p.sku for p in await gateway.search_products("p-200")] == ["P-200"]
+    assert len(await gateway.search_products("P-", limit=2)) <= 2
+    for bad in (0, 11):
+        with pytest.raises(ValidationError):
+            await gateway.search_products("P-", limit=bad)
+
+
+async def test_claims_and_refund_history_are_lists(gateway: ErpGateway) -> None:
+    claims = await gateway.get_claims(B, SO)
+    history = await gateway.get_refund_history(B, SO)
+    assert isinstance(claims, list)
+    assert isinstance(history, list)
+    assert all(h.amount.amount_minor > 0 for h in history)
+
+
+async def test_get_fx_rate_is_consistent(gateway: ErpGateway) -> None:
+    for a in SEEDED:
+        for b in SEEDED:
+            fwd = await gateway.get_fx_rate(a, b)
+            back = await gateway.get_fx_rate(b, a)
+            assert (fwd.from_currency, fwd.to_currency) == (a, b)
+            assert isinstance(fwd.as_of, date)
+            assert abs(fwd.rate * back.rate - Decimal(1)) < Decimal("1e-9"), (a, b)
+    assert (await gateway.get_fx_rate("USD", "USD")).rate == 1
+    assert (await gateway.get_fx_rate("USD", "EUR")).rate > 0
+
+
+# --- scoping: no existence leaks ------------------------------------------------------------
+async def test_foreign_order_is_indistinguishable_from_a_missing_one(gateway: ErpGateway) -> None:
+    for foreign, missing in ((SO, "SO-2026-09999"), (PO, "ZZ-0000")):
+        with pytest.raises(NotFound) as real:
+            await gateway.get_order(B2, foreign)
+        with pytest.raises(NotFound) as none:
+            await gateway.get_order(B2, missing)
+        assert _normalise(str(real.value), foreign) == _normalise(str(none.value), missing)
+
+
+ScopedRead = Callable[[ErpGateway, str, str], Awaitable[Any]]
+
+
+async def _invoices(g: ErpGateway, b: str, so: str) -> Any:
+    return await g.get_invoices(b, so)
+
+
+async def _documents(g: ErpGateway, b: str, so: str) -> Any:
+    return await g.list_documents(b, so)
+
+
+async def _claims(g: ErpGateway, b: str, so: str) -> Any:
+    return await g.get_claims(b, so)
+
+
+async def _history(g: ErpGateway, b: str, so: str) -> Any:
+    return await g.get_refund_history(b, so)
+
+
+@pytest.mark.parametrize(
+    "read",
+    [_invoices, _documents, _claims, _history],
+    ids=["invoices", "docs", "claims", "refunds"],
+)
+async def test_foreign_order_children_raise_the_same_not_found(
+    gateway: ErpGateway, read: ScopedRead
+) -> None:
+    with pytest.raises(NotFound) as real:
+        await read(gateway, B2, SO)
+    with pytest.raises(NotFound) as none:
+        await read(gateway, B2, "SO-2026-09999")
+    assert _normalise(str(real.value), SO) == _normalise(str(none.value), "SO-2026-09999")
+
+
+async def test_foreign_contact_is_indistinguishable_from_a_missing_one(
+    gateway: ErpGateway,
+) -> None:
+    with pytest.raises(NotFound) as real:
+        await gateway.update_contact(B2, "C-10421-1", phone="+45 1")
+    with pytest.raises(NotFound) as none:
+        await gateway.update_contact(B2, "C-99999-9", phone="+45 1")
+    assert _normalise(str(real.value), "C-10421-1") == _normalise(str(none.value), "C-99999-9")
+    contact = await gateway.find_contact_by_email("anna.larsen@nordhavn.example")
+    assert contact is not None
+    assert contact.phone != "+45 1"
+
+
+async def test_foreign_writes_are_refused_and_write_nothing(gateway: ErpGateway) -> None:
+    before = await _state(gateway, B, SO)
+    version = before["version"]
+    with pytest.raises(NotFound):
+        await gateway.create_credit_note(
+            B2, SO, expected_version=version, amount=eur(100), reason="x"
+        )
+    with pytest.raises(NotFound):
+        await gateway.cancel_order(B2, SO, expected_version=version, reason_code="x")
+    with pytest.raises(NotFound):
+        await gateway.create_claim(
+            B2,
+            SO,
+            claim_type="damage",
+            lines=[ClaimLineInput(sku="P-100", qty_affected=1)],
+            description="x",
+        )
+    assert await _state(gateway, B, SO) == before
+
+
+# --- versions -----------------------------------------------------------------------------
+async def test_version_is_non_empty_and_stable_across_reads(gateway: ErpGateway) -> None:
+    first = await gateway.get_order(B, SO)
+    second = await gateway.get_order(B, SO)
+    assert isinstance(first.version, str)
+    assert first.version
+    assert first.version == second.version
+
+
+async def test_credit_note_changes_version_and_is_booked(gateway: ErpGateway) -> None:
+    before = await gateway.get_order(B, SO)
+    result = await gateway.create_credit_note(
+        B, SO, expected_version=before.version, amount=eur(115_000), reason="contract: damage"
+    )
+    after = await gateway.get_order(B, SO)
+    assert result.amount == eur(115_000)
+    assert result.order_version == after.version != before.version
+    assert after.refunded.amount_minor == before.refunded.amount_minor + 115_000
+    credit_notes = [i for i in await gateway.get_invoices(B, SO) if i.kind == "credit_note"]
+    assert any(c.number == result.number for c in credit_notes)
+    assert any(c.amount == eur(115_000) for c in credit_notes)
+    history = await gateway.get_refund_history(B, SO)
+    assert any(h.kind == "credit_note" and h.amount == eur(115_000) for h in history)
+
+
+async def test_refund_changes_version_and_is_booked(gateway: ErpGateway) -> None:
+    before = await gateway.get_order(B, SO)
+    refund = await gateway.create_refund(
+        B, SO, expected_version=before.version, amount=eur(2_500), reason="contract: refund"
+    )
+    after = await gateway.get_order(B, SO)
+    assert refund.kind == "refund"
+    assert refund.amount == eur(2_500)
+    assert after.version != before.version
+    assert after.refunded.amount_minor == before.refunded.amount_minor + 2_500
+    history = await gateway.get_refund_history(B, SO)
+    assert any(h.refund_id == refund.refund_id for h in history)
+
+
+async def test_change_order_lines_changes_version_and_quantity(gateway: ErpGateway) -> None:
+    before = await gateway.get_order(B4, SO_LINES)
+    line = before.lines[0]
+    after = await gateway.change_order_lines(
+        B4,
+        SO_LINES,
+        expected_version=before.version,
+        changes=[LineChange(sku=line.sku, new_qty=line.qty + 1)],
+    )
+    assert after.version != before.version
+    reread = await gateway.get_order(B4, SO_LINES)
+    assert reread.version == after.version
+    assert {ln.sku: ln.qty for ln in reread.lines}[line.sku] == line.qty + 1
+    assert reread.total.amount_minor == before.total.amount_minor + line.unit_price.amount_minor
+
+
+async def test_cancel_changes_version_and_status(gateway: ErpGateway) -> None:
+    before = await gateway.get_order(B4, SO_CANCEL)
+    assert before.status != "CANCELLED"
+    after = await gateway.cancel_order(
+        B4, SO_CANCEL, expected_version=before.version, reason_code="buyer_request"
+    )
+    assert after.status == "CANCELLED"
+    assert after.version != before.version
+    assert (await gateway.get_order(B4, SO_CANCEL)).status == "CANCELLED"
+    assert any(o.so_no == SO_CANCEL for o in await gateway.list_orders(B4, status="CANCELLED"))
+
+
+async def test_rma_changes_version(gateway: ErpGateway) -> None:
+    before = await gateway.get_order(B, SO)
+    rma = await gateway.create_rma(
+        B,
+        SO,
+        expected_version=before.version,
+        lines=[RmaLineInput(sku="P-100", qty=1)],
+        reason_code="damaged",
+    )
+    after = await gateway.get_order(B, SO)
+    assert rma.so_no == SO
+    assert rma.order_version == after.version != before.version
+    assert [(ln.sku, ln.qty) for ln in rma.lines] == [("P-100", 1)]
+
+
+async def test_two_back_to_back_writes_give_three_distinct_versions(gateway: ErpGateway) -> None:
+    v0 = (await gateway.get_order(B, SO)).version
+    first = await gateway.create_credit_note(
+        B, SO, expected_version=v0, amount=eur(100), reason="contract: burst 1"
+    )
+    v1 = first.order_version
+    assert v1 == (await gateway.get_order(B, SO)).version
+    second = await gateway.create_credit_note(
+        B, SO, expected_version=v1, amount=eur(100), reason="contract: burst 2"
+    )
+    v2 = second.order_version
+    assert v2 == (await gateway.get_order(B, SO)).version
+    assert len({v0, v1, v2}) == 3
+
+
+async def test_write_with_the_previous_version_conflicts_after_a_write(
+    gateway: ErpGateway,
+) -> None:
+    v0 = (await gateway.get_order(B, SO)).version
+    await gateway.create_refund(B, SO, expected_version=v0, amount=eur(100), reason="contract")
+    with pytest.raises(Conflict) as exc:
+        await gateway.create_refund(B, SO, expected_version=v0, amount=eur(100), reason="contract")
+    assert exc.value.details["current_version"] == (await gateway.get_order(B, SO)).version
+
+
+# --- stale versions: Conflict, nothing written ---------------------------------------------
+Write = Callable[[ErpGateway, str, str, str], Awaitable[Any]]
+
+
+async def _w_lines(g: ErpGateway, b: str, so: str, v: str) -> Any:
+    return await g.change_order_lines(
+        b, so, expected_version=v, changes=[LineChange(sku="P-100", new_qty=1)]
+    )
+
+
+async def _w_cancel(g: ErpGateway, b: str, so: str, v: str) -> Any:
+    return await g.cancel_order(b, so, expected_version=v, reason_code="buyer_request")
+
+
+async def _w_credit(g: ErpGateway, b: str, so: str, v: str) -> Any:
+    return await g.create_credit_note(b, so, expected_version=v, amount=eur(100), reason="r")
+
+
+async def _w_refund(g: ErpGateway, b: str, so: str, v: str) -> Any:
+    return await g.create_refund(b, so, expected_version=v, amount=eur(100), reason="r")
+
+
+async def _w_rma(g: ErpGateway, b: str, so: str, v: str) -> Any:
+    return await g.create_rma(
+        b, so, expected_version=v, lines=[RmaLineInput(sku="P-100", qty=1)], reason_code="damaged"
+    )
+
+
+STALE: list[tuple[Write, str, str]] = [
+    (_w_lines, B4, SO_LINES),
+    (_w_cancel, B4, SO_LINES),
+    (_w_credit, B, SO),
+    (_w_refund, B, SO),
+    (_w_rma, B, SO),
+]
+
+
+@pytest.mark.parametrize(
+    ("write", "buyer", "so"),
+    STALE,
+    ids=["change_order_lines", "cancel_order", "credit_note", "refund", "rma"],
+)
+async def test_stale_version_conflicts_and_nothing_is_written(
+    gateway: ErpGateway, write: Write, buyer: str, so: str
+) -> None:
+    before = await _state(gateway, buyer, so)
+    with pytest.raises(Conflict) as exc:
+        await write(gateway, buyer, so, "stale-version-token")
+    assert exc.value.details["current_version"] == before["version"]
+    assert await _state(gateway, buyer, so) == before
+
+
+# --- validation errors write nothing -------------------------------------------------------
+async def test_currency_mismatch_is_rejected(gateway: ErpGateway) -> None:
+    before = await _state(gateway, B, SO)
+    usd = Money(amount_minor=100, currency="USD")
+    for call in (gateway.create_credit_note, gateway.create_refund):
+        with pytest.raises(ValidationError):
+            await call(B, SO, expected_version=before["version"], amount=usd, reason="r")
+    assert await _state(gateway, B, SO) == before
+
+
+async def test_over_refund_is_rejected(gateway: ErpGateway) -> None:
+    order = await gateway.get_order(B, SO)
+    before = await _state(gateway, B, SO)
+    too_much = eur(order.paid.amount_minor - order.refunded.amount_minor + 1)
+    for call in (gateway.create_credit_note, gateway.create_refund):
+        with pytest.raises(ValidationError):
+            await call(B, SO, expected_version=order.version, amount=too_much, reason="r")
+    assert await _state(gateway, B, SO) == before
+
+
+async def test_non_positive_amount_is_rejected(gateway: ErpGateway) -> None:
+    before = await _state(gateway, B, SO)
+    for minor in (0, -100):
+        with pytest.raises(ValidationError):
+            await gateway.create_credit_note(
+                B, SO, expected_version=before["version"], amount=eur(minor), reason="r"
+            )
+    assert await _state(gateway, B, SO) == before
+
+
+async def test_unknown_sku_is_rejected(gateway: ErpGateway) -> None:
+    before = await _state(gateway, B4, SO_LINES)
+    with pytest.raises(ValidationError):
+        await gateway.change_order_lines(
+            B4,
+            SO_LINES,
+            expected_version=before["version"],
+            changes=[LineChange(sku="P-NOPE", new_qty=1)],
+        )
+    shipped = await _state(gateway, B, SO)
+    with pytest.raises(ValidationError):
+        await gateway.create_rma(
+            B,
+            SO,
+            expected_version=shipped["version"],
+            lines=[RmaLineInput(sku="P-NOPE", qty=1)],
+            reason_code="damaged",
+        )
+    assert await _state(gateway, B4, SO_LINES) == before
+    assert await _state(gateway, B, SO) == shipped
+
+
+async def test_cancel_after_shipment_is_rejected(gateway: ErpGateway) -> None:
+    before = await _state(gateway, B, SO)
+    with pytest.raises(ValidationError):
+        await gateway.cancel_order(
+            B, SO, expected_version=before["version"], reason_code="buyer_request"
+        )
+    assert await _state(gateway, B, SO) == before
+    assert before["status"] == "SHIPPED"
+
+
+async def test_line_change_after_shipment_or_cancellation_is_rejected(
+    gateway: ErpGateway,
+) -> None:
+    for so in (SO, "SO-2026-01500"):
+        before = await _state(gateway, B, so)
+        sku = before["lines"][0][0]
+        with pytest.raises(ValidationError):
+            await gateway.change_order_lines(
+                B, so, expected_version=before["version"], changes=[LineChange(sku=sku, new_qty=1)]
+            )
+        assert await _state(gateway, B, so) == before
+
+
+# --- other writes ---------------------------------------------------------------------------
+async def test_create_claim(gateway: ErpGateway) -> None:
+    before = await _state(gateway, B, SO)
+    claim = await gateway.create_claim(
+        B,
+        SO,
+        claim_type="damage",
+        lines=[ClaimLineInput(sku="P-100", qty_affected=2)],
+        description="contract: two tables arrived cracked",
+    )
+    assert claim.so_no == SO
+    assert claim.claim_type == "damage"
+    assert claim.claim_id
+    assert claim.amount.currency == "EUR"
+    assert any(c.claim_id == claim.claim_id for c in await gateway.get_claims(B, SO))
+    assert (await _state(gateway, B, SO))["lines"] == before["lines"]
+    with pytest.raises(ValidationError):
+        await gateway.create_claim(
+            B,
+            SO,
+            claim_type="damage",
+            lines=[ClaimLineInput(sku="P-300", qty_affected=1)],  # not on the order
+            description="x",
+        )
+
+
+async def test_register_document_sent(gateway: ErpGateway) -> None:
+    from datetime import UTC, datetime
+
+    doc = next(d for d in await gateway.list_documents(B, SO) if d.doc_type == "CI")
+    sent_at = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
+    view = await gateway.register_document_sent(
+        B, SO, doc_id=doc.doc_id, to_email="anna.larsen@nordhavn.example", sent_at=sent_at
+    )
+    assert (view.doc_id, view.sent_to, view.sent_at) == (
+        doc.doc_id,
+        "anna.larsen@nordhavn.example",
+        sent_at,
+    )
+    with pytest.raises(ValidationError):  # not a verified contact of the buyer
+        await gateway.register_document_sent(
+            B, SO, doc_id=doc.doc_id, to_email="someone@elsewhere.example", sent_at=sent_at
+        )
+
+
+async def test_update_contact_changes_only_given_fields(gateway: ErpGateway) -> None:
+    updated = await gateway.update_contact(B, "C-10421-1", phone="+45 5555 0101", role="Buyer")
+    assert (updated.phone, updated.role) == ("+45 5555 0101", "Buyer")
+    assert updated.email == "anna.larsen@nordhavn.example"
+    assert updated.name == "Anna Larsen"
+    again = await gateway.find_contact_by_email("anna.larsen@nordhavn.example")
+    assert again is not None
+    assert again.phone == "+45 5555 0101"
+    with pytest.raises(ValidationError):
+        await gateway.update_contact(B, "C-10421-1")
+
+
+# --- unavailable --------------------------------------------------------------------------
+async def test_fake_timeout_raises_unavailable(fake_gateway: Any) -> None:
+    fake_gateway.fail_next(Unavailable("ERP did not respond within 10 seconds"))
+    with pytest.raises(Unavailable):
+        await fake_gateway.get_order(B, SO)
+    assert (await fake_gateway.get_order(B, SO)).so_no == SO  # the failure was one-shot
+
+
+@pytest.mark.odoo
+async def test_odoo_timeout_raises_unavailable(tmp_path: Path) -> None:
+    from erp_gateway.json2 import Json2Client
+    from erp_gateway.odoo import OdooAdapter
+    from erp_gateway.tracking import FakeLogisticsGateway
+
+    client = Json2Client("http://10.255.255.1:9", "odoo", SecretStr("unused"), timeout=0.5)
+    try:
+        adapter = OdooAdapter(client, FakeLogisticsGateway())
+        with pytest.raises(Unavailable):
+            await adapter.get_order(B, SO)
+    finally:
+        await client.aclose()

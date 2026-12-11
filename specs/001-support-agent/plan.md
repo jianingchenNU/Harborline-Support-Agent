@@ -104,7 +104,9 @@ Key decisions:
   service keeps the image's `tini` + `docker-entrypoint.sh`, so the server still drops root
   to user `valkey`. `api` and `worker` use `restart: unless-stopped`, so they recover when
   Valkey/Postgres restart. Nothing rejects an app `VALKEY_URL` on DB 0; a `.env` generated
-  before v1.1.2 must be regenerated (or its `VALKEY_URL` changed to `/1`).
+  before v1.1.2 must be regenerated (or its `VALKEY_URL` changed to `/1`). From M1,
+  `Settings` refuses a `VALKEY_URL` on DB 0 (or with no DB index, which means 0), so the app
+  does not start against Langfuse's DB.
 - **Trace redaction hook:** `common.telemetry.setup_telemetry(..., redactor=...)` runs a
   `SpanRedactor` on every span before any exporter sees it. M0 ships `noop_redactor`; Presidio
   redaction (Constitution VII, risks A9) plugs in there in M8.2. **All span export must go
@@ -235,7 +237,11 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
   quality ≤ 30), photo evidence required for damage, cumulative refunds ≤ amount paid,
   auto band ≤ USD 200, two-key above USD 2,000, cancellation free before `IN_PRODUCTION`,
   fee 15% of affected lines during production, not cancellable after `SHIPPED`.
-- Property tests (Hypothesis): monotonicity (higher amount never lowers approval level),
+- Approvers (spec Q3): decisions are first-terminal-match; required approvers = union of the
+  matched amount-band rule and every matching flag modifier (`add_approvers`,
+  `blocks_auto_approve`). Flags never replace approvers. An empty set means auto-approve.
+- Property tests (Hypothesis): adding any flag never shrinks the required-approver set;
+  monotonicity (higher amount never lowers approval level),
   invariants (refund ≤ paid − refunded), currency conversion round-trips.
 
 ## 6. RAG design (`packages/rag`)

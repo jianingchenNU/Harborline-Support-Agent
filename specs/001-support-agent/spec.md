@@ -43,7 +43,7 @@ with a complete case file.
 | **Buyer** | Purchasing manager at an importer | Fast, accurate answers; documents for customs; fair claim handling |
 | **Support Specialist (L1)** | Owns tickets | Review drafts, take over, reply, see agent reasoning |
 | **Supervisor (L2)** | Approves R2 actions and R3 actions up to USD 2,000; co-approves R3 above USD 2,000 | Approval queue with evidence, approve/edit/reject fast |
-| **Finance Approver** | Co-approves R3 above USD 2,000 (with a Supervisor); approves any R3 for buyers flagged `credit_hold` | Large refunds/credit notes, credit-hold accounts, payment issues |
+| **Finance Approver** | Co-approves R3 above USD 2,000 (with a Supervisor); is added as an approver on any R3 for buyers flagged `credit_hold` | Large refunds/credit notes, credit-hold accounts, payment issues |
 | **Compliance Officer** | Handles sanctions/fraud/legal | Escalations with full evidence, nothing auto-sent |
 | **KB Editor / Admin** | Maintains policies, SOPs, users | Upload/version docs, set autonomy levels, view evals |
 
@@ -214,8 +214,10 @@ Priority P1 = MVP, P2 = v1, P3 = stretch. Each story lists its acceptance featur
   reject (with reason), or take over. Edits are re-checked by the policy engine.
 - FR-HITL-04 The approver shall not be the user who requested/took over the ticket.
   R3 approval levels (USD equivalent at decision time): not auto-approved and ≤ USD 2,000 →
-  Supervisor; > USD 2,000 → Finance approver plus Supervisor (two keys); buyer flagged
-  `credit_hold` → Finance, regardless of amount. The policy YAML
+  Supervisor; > USD 2,000 → Finance approver plus Supervisor (two keys). Risk flags only
+  **add** approvers, never replace them: required approvers = union(amount band, flag
+  requirements). `credit_hold` adds Finance and blocks auto-approval: ≤ USD 200 → Finance;
+  200–2,000 → Supervisor + Finance; > 2,000 → Finance + Supervisor. The policy YAML
   (`packages/policy/policies/*.yaml`) is the source of truth for these thresholds.
 - FR-HITL-05 On resume, the graph shall re-fetch the entity and compare versions; if the
   state changed, it shall re-run the SOP and request a new approval.
@@ -285,7 +287,8 @@ Priority P1 = MVP, P2 = v1, P3 = stretch. Each story lists its acceptance featur
   **Decided (v1.1.2): yes** — matches `features/06` (auto band books a credit note) and the KB outline.
 - Q2 ~~Portal chat auth: magic link vs SSO?~~ **Decided (v1.1.2): magic link** — matches
   `contracts/rest-api.md` (buyer magic-link JWT).
-- Q3 **Open (raised in v1.1.2 review):** for a `credit_hold` buyer, should an R3 action above
-  USD 2,000 still need two keys (Finance + Supervisor)? Today the policy YAML evaluates
-  `first_terminal_match` and `REF-CREDIT-HOLD` precedes `REF-TWO-KEY`, so Finance alone
-  approves at any amount. Until decided, the YAML (source of truth) governs.
+- Q3 ~~For a `credit_hold` buyer, does an R3 action above USD 2,000 still need two keys?~~
+  **Decided (v1.1.3): yes.** Risk flags only add approvers, never replace them; required
+  approvers = union(amount band, flag requirements). `credit_hold`: ≤ USD 200 → Finance (no
+  auto-approve); 200–2,000 → Supervisor + Finance; > 2,000 → Finance + Supervisor
+  (FR-HITL-04). M2.2 adds a property test: adding any flag never shrinks the approver set.

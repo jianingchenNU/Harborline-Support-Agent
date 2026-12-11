@@ -1,5 +1,55 @@
 # Spec changelog
 
+## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
+- **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
+  `kb-outline/policy-refunds.example.yaml`): required approvers = union(amount band, flag
+  requirements). `credit_hold` adds Finance and blocks auto-approval: ≤ USD 200 → Finance;
+  200–2,000 → Supervisor + Finance; > 2,000 → Finance + Supervisor. `REF-CREDIT-HOLD` is now a
+  non-terminal `approver_modifier`; band rules carry `approvers`. M2.2 must include the
+  property test "adding any flag never shrinks the required-approver set".
+- **Valkey DB 0 reserved for Langfuse:** the app refuses to start when `VALKEY_URL` selects
+  DB 0 (explicitly or by omitting the index) (plan §2.1).
+- **M1 gate restated** (tasks.md): five `@deterministic` scenarios of `12_erp_integration` need
+  commerce-mcp or the graph, which tasks.md schedules later. M1 binds the gateway-level ones
+  (PO via customer reference, status derivation, ETA, money conversion) and the two `@odoo`-only
+  ones; credit-note booked, concurrency, version mismatch and idempotent retry are bound in
+  M2.3, "ERP unavailable" in M5.2. No scenario is skipped.
+- **Odoo 19 behaviour verified** (erp-integration v1.2 §10; owner items 1–5): version token is
+  the addon's integer `x_hl_version` (not `write_date`); bootstrap and bulk historical seeding
+  run as `odoo shell` scripts (JSON-2 refuses private methods), runtime stays JSON-2 only;
+  `date_order` is written after `action_confirm`; accounting documents are seeded in
+  chronological order; products are storable (non-storable consumables skip the "waiting"
+  picking state that IN_PRODUCTION needs). Integration user groups and API key (scope NULL,
+  90 days) recorded in §2. Snapshot mismatch: `carrier_tracking_ref` → addon `x_bl_number`.
+- **ErpGateway (M1.5)**: status precedence and ETA rule written down (erp-integration §6);
+  least-privilege helpers `hl_update_contact` / `hl_create_return` instead of granting
+  Partner Manager / Inventory groups (§10.7); partner currency/incoterm and refund-kind addon
+  fields (§3); mcp-tools.md version note now says `x_hl_version`.
+- **`/readyz` degraded** (rest-api.md Ops): `odoo_api_key` check when `ERP_ADAPTER=odoo`;
+  `degraded` (200) if the key expires in < 14 days, `not_ready` if missing/expired. Rotation:
+  `make odoo-bootstrap`.
+- **Seeding measured (M1.8, laptop, WSL2):** `make seed` 20 min 36 s and 20 min 18 s (two runs
+  from an empty database, byte-identical `data/seed_manifest.json`); `make reset-odoo` 43.6 s;
+  `make test-odoo` 60 s (64 passed). First unoptimized run took 63 min; the 15 min target is a
+  planning estimate, accepted at ≈ 21 min by the owner (day to day: `make reset-odoo`).
+  Historical delivery states are written by SQL (erp-integration §8 step 5; README trade-off);
+  `make test-odoo` runs a return and a cancel on seeded historical orders.
+- **M1.8 findings:** the standard `reversed_entry_id` path always reconciles on post (researcher,
+  19.0 source), so credit notes keep `x_hl_source_invoice_id` (§10.7); the addon helpers
+  `hl_update_contact` / `hl_create_return` now require the acting buyer's partner id and refuse
+  other buyers' records; `change_order_lines` pins the agreed unit price (Odoo re-prices a line
+  when only the quantity is written); `from_odoo` snaps float noise (< 1e-9 relative) to the
+  minor unit and still rejects finer data; `l10n_generic_coa` does not exist in the 19.0 image;
+  seeding runs with superuser-only context `hl_skip_version`.
+- **Gate follow-up:** erp-integration §4 credit-note row now matches §10.7 (direct `out_refund`
+  + `x_hl_source_invoice_id`, not `account.move.reversal`).
+- **Licenses (M1.1):** D3 CC-BY-NC-4.0 accepted by the owner for non-commercial use without
+  redistribution; D4 and D5 are MIT (LICENSE files fetched). README carries the CC BY 4.0
+  attribution for Online Retail II.
+- **Logistics API aligned with DCSA T&T 2.2** (erp-integration §7): events are served at DCSA's
+  `GET /v2/events` with DCSA query parameters (`transportDocumentReference`, …); the previous
+  `GET /v1/events?shipmentRef=` is dropped (DCSA has no such parameter).
+
 ## v1.1.2 — 2026-12-11 (M0 follow-ups; owner decisions)
 - **Version token is an opaque string everywhere**: `agent-state.md` `expected_version: str | None`;
   `mcp-tools.md` and `erp-integration.md §5` say equality-only, never parsed/ordered.

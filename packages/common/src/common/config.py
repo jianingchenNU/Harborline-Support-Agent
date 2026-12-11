@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
+from urllib.parse import parse_qs, urlsplit
 
-from pydantic import SecretStr, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from common.money import Money
@@ -14,7 +16,12 @@ from common.money import Money
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore"
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+        # Settings carry DSNs with passwords: validation errors must never echo input values.
+        hide_input_in_errors=True,
     )
 
     environment: Literal["dev", "test", "prod"] = "dev"
@@ -27,6 +34,10 @@ class Settings(BaseSettings):
     model_reasoning: str = "claude-sonnet-5-5"
     model_fast: str = "claude-haiku-5-5"
     erp_adapter: Literal["odoo", "fake"] = "fake"
+    odoo_url: str | None = None
+    odoo_db: str = "odoo"
+    # Written by `make odoo-bootstrap` (never in .env); read only by the ERP adapter host side.
+    odoo_api_key_file: Path = Path(".secrets/odoo_api_key")
     otel_exporter: Literal["none", "console", "otlp"] = "none"
     otel_exporter_otlp_endpoint: str | None = None
     log_level: str = "INFO"
@@ -36,6 +47,34 @@ class Settings(BaseSettings):
         if self.otel_exporter == "otlp" and not self.otel_exporter_otlp_endpoint:
             raise ValueError("OTEL_EXPORTER=otlp requires OTEL_EXPORTER_OTLP_ENDPOINT")
         return self
+
+    @field_validator("valkey_url", mode="after")
+    @classmethod
+    def _valkey_db_not_zero(cls, value: SecretStr) -> SecretStr:
+        # DB 0 is reserved for Langfuse (plan §2.1). A missing index means DB 0 in redis-py.
+        parts = urlsplit(value.get_secret_value())
+        raw = parts.path.lstrip("/")
+        query_db = parse_qs(parts.query).get("db")
+        if query_db:
+            raw = query_db[-1]
+        if raw == "":
+            raw = "0"
+        if not raw.isdigit():
+            raise ValueError("VALKEY_URL database index must be an integer")
+        if int(raw) == 0:
+            raise ValueError(
+                "VALKEY_URL must not use Valkey DB 0 (reserved for Langfuse); use /1 or higher"
+            )
+        return value
+
+    def odoo_api_key(self) -> SecretStr | None:
+        if not self.odoo_api_key_file.is_file():
+            return None
+        return SecretStr(self.odoo_api_key_file.read_text(encoding="utf-8").strip())
+
+    @property
+    def odoo_api_key_expires_file(self) -> Path:
+        return self.odoo_api_key_file.with_name(self.odoo_api_key_file.name + ".expires")
 
     @property
     def budget_per_ticket(self) -> Money:
