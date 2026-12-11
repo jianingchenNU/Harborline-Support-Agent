@@ -1,4 +1,5 @@
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -186,3 +187,43 @@ def test_get_settings_cache_clear(monkeypatch: pytest.MonkeyPatch) -> None:
     assert get_settings() is first
     get_settings.cache_clear()
     assert get_settings().s3_bucket == "changed"
+
+
+# --- M1.3: Odoo settings and API key file ---------------------------------------------------
+def test_odoo_defaults() -> None:
+
+    s = make()
+    assert s.odoo_url is None
+    assert s.odoo_db == "odoo"
+    assert s.odoo_api_key_file == Path(".secrets/odoo_api_key")
+    assert s.odoo_api_key_expires_file == Path(".secrets/odoo_api_key.expires")
+
+
+def test_odoo_api_key_absent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ODOO_API_KEY_FILE", str(tmp_path / "missing"))
+    assert make().odoo_api_key() is None
+
+
+def test_odoo_api_key_present_stripped_and_masked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f = tmp_path / "odoo_api_key"
+    f.write_text("  abc123secret\n")
+    monkeypatch.setenv("ODOO_API_KEY_FILE", str(f))
+    key = make().odoo_api_key()
+    assert key is not None
+    assert key.get_secret_value() == "abc123secret"
+    assert "abc123secret" not in repr(key)
+
+
+def test_odoo_api_key_expires_file_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ODOO_API_KEY_FILE", str(tmp_path / "k"))
+    assert make().odoo_api_key_expires_file == tmp_path / "k.expires"
+
+
+def test_odoo_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ODOO_URL", "http://odoo:8069")
+    monkeypatch.setenv("ODOO_DB", "harborline")
+    s = make()
+    assert s.odoo_url == "http://odoo:8069"
+    assert s.odoo_db == "harborline"
