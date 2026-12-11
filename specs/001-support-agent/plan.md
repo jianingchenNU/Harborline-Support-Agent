@@ -62,8 +62,8 @@ Key decisions:
 | Reranker | `BAAI/bge-reranker-v2-m3` via TEI | Multilingual cross-encoder; big precision gain on policy text | Hosted rerank API (configurable) |
 | Vector + lexical search | Postgres 17 + pgvector (HNSW, cosine) + `tsvector` full-text; RRF fusion in SQL | One datastore, transactional with doc versions | Qdrant/Weaviate (extra infra), Elasticsearch |
 | Doc parsing | Docling for PDF/DOCX, markdown-it for MD | Layout-aware parsing (tables in policies) | Unstructured (heavier), pypdf only (loses tables) |
-| Queue / jobs | Valkey 8 + `arq` (async), cron for SLA timers | Async-native, simple | Celery (sync-first), Kafka (overkill) |
-| Object storage | MinIO (dev) / S3 (prod) | Raw MIME + attachments | DB blobs |
+| Queue / jobs | Valkey 9 (see §2.1) + `arq` (async), cron for SLA timers | Async-native, simple | Celery (sync-first), Kafka (overkill) |
+| Object storage | MinIO (dev; Chainguard build, see §2.1) / S3 (prod) | Raw MIME + attachments | DB blobs |
 | PII | Microsoft Presidio (analyzer+anonymizer) | Redact before traces/logs | Regex-only |
 | Language ID | `lingua-py` | Accurate on short texts | langdetect |
 | Observability | OpenTelemetry SDK (GenAI semantic conventions) → **Langfuse** (self-hosted, OTel-native ingestion); Prometheus + Grafana; structlog JSON | Open-source, self-hostable traces + evals + prompt mgmt; standard OTel | LangSmith (SaaS, fine alternative), Phoenix |
@@ -74,6 +74,27 @@ Key decisions:
 | Email | `EmailChannel` adapter: Postmark/SendGrid inbound webhook; SMTP/provider API outbound; Mailpit in dev | Realistic, testable with .eml fixtures | IMAP polling only |
 | Packaging/Deploy | Docker multi-stage images, Docker Compose (dev + single-VM prod) behind Caddy (auto-TLS); GHCR; GitHub Actions; optional Helm chart (P3) | "Actually deployable" on a USD 20–40/month VM | Kubernetes-first (overhead for a portfolio deploy) |
 | Config/secrets | pydantic-settings, `.env` (dev), SOPS-encrypted env files or cloud secret manager (prod) | 12-factor | Secrets in compose files |
+
+### 2.1 Infrastructure notes (M0, 2026-12-10; versions researched, pinned in `infra/compose.dev.yml`)
+- **Langfuse v4 needs ClickHouse.** ClickHouse is accepted as an **observability-only exception**
+  to Constitution X: it holds only trace/eval data, never business data, and runs only in the
+  compose profile `obs` (`make up-obs`; off by default until M5). Langfuse shares our Postgres
+  server (own database `langfuse`), Valkey and object store. The app exports OTel spans with a
+  switchable exporter (`OTEL_EXPORTER=none|console|otlp`), so no code changes when obs is on/off.
+- **MinIO community edition is archived** (no maintained official image). Dev uses
+  `cgr.dev/chainguard/minio` (maintained; free tier publishes only `latest`, so pinned by digest).
+  Prod uses any S3-compatible store.
+- **Valkey 9.2.2** (latest stable). arq 0.28 uses only basic commands (WATCH/MULTI/EXEC, PSETEX,
+  ZADD, ZRANGEBYSCORE, INCR; no Lua/EVAL) and Langfuse requires Valkey ≥ 8, so 9.x is compatible.
+  A worker smoke test (enqueue → run) against Valkey guards this; fall back to 8.1.x if it fails.
+  Valkey runs with `maxmemory-policy noeviction` (required by Langfuse; also protects arq jobs).
+- **TEI (bge-m3 embed + bge-reranker-v2-m3 rerank) runs in compose profile `rag`, off by default**
+  (`make up-rag`) until M4, when it joins the default `make up`. Each TEI container has a
+  `mem_limit` (`TEI_MEM_LIMIT`, default 4g; re-measure in M4). Reason: on CPU each model needs
+  several GB of RAM and a ~2 GB first download, which M0–M3 do not use (a `make up` pulling the
+  models crashed the dev box during M0). Model revisions are pinned by Hugging Face commit SHA.
+- **arq 0.28 requires redis-py < 6**, so the workspace pins redis-py 5.x. Revisit if arq blocks a
+  redis-py or Valkey upgrade (alternatives then: Valkey-native client, or another async queue).
 
 ## 3. Repository layout
 

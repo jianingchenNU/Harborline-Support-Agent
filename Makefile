@@ -4,7 +4,9 @@ SHELL := /bin/bash
 UV ?= uv
 PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 
-.PHONY: help sync lint fmt typecheck test check
+COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
+
+.PHONY: help sync lint fmt typecheck test check env up up-rag up-obs up-lite down logs ps
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -27,3 +29,28 @@ test: ## Deterministic tests (no live models, no Odoo)
 	$(UV) run --frozen pytest -m "$(PYTEST_MARKERS)"
 
 check: lint typecheck test ## Lint + typecheck + deterministic tests
+
+.env:
+	./scripts/dev_env.sh
+
+env: .env ## Create .env with generated dev secrets (never overwrites)
+
+up: .env ## Start core services and wait until healthy (no Odoo yet; see tasks M1)
+	$(COMPOSE) up -d --wait --wait-timeout 1200
+
+up-rag: .env ## Core services + TEI embed/rerank (profile rag; default from M4)
+	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1200
+
+up-obs: .env ## Core services + Langfuse (profile obs)
+	$(COMPOSE) --profile obs up -d --wait --wait-timeout 1200
+
+up-lite: up ## Same as up until Odoo arrives in M1 (ERP_ADAPTER=fake)
+
+down: ## Stop all services (volumes kept)
+	$(COMPOSE) --profile obs --profile rag down
+
+logs: ## Follow logs (SERVICE=name to filter)
+	$(COMPOSE) --profile obs --profile rag logs -f --tail=100 $(SERVICE)
+
+ps: ## Service status
+	$(COMPOSE) --profile obs --profile rag ps

@@ -1,5 +1,12 @@
 # Spec changelog
 
+## v1.1.1 — 2026-12-10 (M0)
+- plan.md §2/§2.1: Valkey 9 instead of 8 (researched); Chainguard MinIO build (MinIO CE archived);
+  ClickHouse recorded as an observability-only exception for Langfuse v4 (compose profile `obs`);
+  arq ⇒ redis-py < 6 constraint recorded.
+- plan.md §2.1: TEI services in compose profile `rag` (off by default, `make up-rag`; default from
+  M4) with `mem_limit`.
+
 ## v1.1 — 2026-12-10
 - System of record changed from a self-designed `erp-mock` to **Odoo 19 Community** (JSON-2 API,
   small `harborline_trade` addon). New contract: `contracts/erp-integration.md`.
