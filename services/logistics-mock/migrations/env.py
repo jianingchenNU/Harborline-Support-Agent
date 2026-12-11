@@ -7,8 +7,7 @@ from alembic import context
 from logistics_mock.config import get_settings
 from logistics_mock.db import LOGISTICS_SCHEMA, LogisticsBase
 from sqlalchemy.engine import Connection
-
-from common.db import create_engine
+from sqlalchemy.ext.asyncio import create_async_engine
 
 config = context.config
 if config.config_file_name is not None:
@@ -50,7 +49,14 @@ def _run_sync(connection: Connection) -> None:
 
 
 async def run_migrations_online() -> None:
-    engine = create_engine(get_settings().database_url.get_secret_value())
+    # The `logistics` role's search_path is `logistics` (infra/postgres/bootstrap.sql), which
+    # would make it the default schema: Alembic then reflects our tables as schema None (filtered
+    # by `_include_name`) and `alembic check` reports every table as missing. Connect with
+    # search_path=public so reflection names the schema explicitly, as the models do.
+    engine = create_async_engine(
+        get_settings().database_url.get_secret_value(),
+        connect_args={"server_settings": {"search_path": "public"}},
+    )
     async with engine.connect() as connection:
         await connection.run_sync(_run_sync)
         await connection.commit()
