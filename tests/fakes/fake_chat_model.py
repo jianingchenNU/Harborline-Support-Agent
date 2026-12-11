@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal, TypeVar
 
-from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
 from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage
@@ -55,13 +55,11 @@ class FakeResponse(BaseModel):
     error: Literal["unavailable", "rate_limited"] | None = None
 
 
+_STRUCTURED_KEY = "fake_structured"
+
+
 def _to_message(resp: FakeResponse) -> AIMessage:
-    if resp.structured is not None:
-        content = json.dumps(resp.structured)
-    elif resp.raw is not None:
-        content = resp.raw
-    else:
-        content = resp.content
+    content = resp.raw if resp.raw is not None else resp.content
     tool_calls = [
         ToolCall(name=c["name"], args=c.get("args", {}), id=c.get("id"), type="tool_call")
         for c in resp.tool_calls
@@ -70,13 +68,54 @@ def _to_message(resp: FakeResponse) -> AIMessage:
     if resp.usage is not None:
         i, o = resp.usage.get("input_tokens", 0), resp.usage.get("output_tokens", 0)
         usage = UsageMetadata(input_tokens=i, output_tokens=o, total_tokens=i + o)
-    return AIMessage(content=content, tool_calls=tool_calls, usage_metadata=usage)
+    extra: dict[str, Any] = {}
+    if resp.structured is not None:
+        extra[_STRUCTURED_KEY] = resp.structured
+    return AIMessage(
+        content=content, tool_calls=tool_calls, usage_metadata=usage, additional_kwargs=extra
+    )
+
+
+def _parse_structured[M: BaseModel](msg: BaseMessage, schema: type[M]) -> M:
+    """Parse like a provider would: recorded dict, else a tool call named after the schema
+    (how real providers return structured output), else the content as JSON."""
+    try:
+        if _STRUCTURED_KEY in msg.additional_kwargs:
+            return schema.model_validate(msg.additional_kwargs[_STRUCTURED_KEY])
+        if isinstance(msg, AIMessage):
+            for call in msg.tool_calls:
+                if call["name"] == schema.__name__:
+                    return schema.model_validate(call["args"])
+        text = msg.content if isinstance(msg.content, str) else json.dumps(msg.content)
+        return schema.model_validate(json.loads(text))
+    except (json.JSONDecodeError, PydanticValidationError) as exc:
+        raise OutputParserException(f"invalid structured output: {exc}") from exc
 
 
 def _tool_name(t: dict[str, Any] | type | Callable[..., Any] | BaseTool) -> str:
     if isinstance(t, BaseTool):
         return t.name
     return str(convert_to_openai_tool(t)["function"]["name"])
+
+
+def _structured_runnable[M: BaseModel](
+    model: Runnable[LanguageModelInput, BaseMessage], schema: type[M], include_raw: bool
+) -> Runnable[LanguageModelInput, Any]:
+    def finish(msg: BaseMessage) -> Any:
+        if not include_raw:
+            return _parse_structured(msg, schema)
+        try:
+            return {"raw": msg, "parsed": _parse_structured(msg, schema), "parsing_error": None}
+        except OutputParserException as exc:
+            return {"raw": msg, "parsed": None, "parsing_error": exc}
+
+    def run(value: LanguageModelInput) -> Any:
+        return finish(model.invoke(value))
+
+    async def arun(value: LanguageModelInput) -> Any:
+        return finish(await model.ainvoke(value))
+
+    return RunnableLambda(run, afunc=arun)
 
 
 class FakeChatModel(BaseChatModel):
@@ -115,6 +154,16 @@ class FakeChatModel(BaseChatModel):
             raise FakeRateLimited("simulated rate limit")
         return ChatResult(generations=[ChatGeneration(message=_to_message(resp))])
 
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        # Same queue as the sync path, on the event loop (no thread executor).
+        return self._generate(messages, stop=stop, **kwargs)
+
     def bind_tools(
         self,
         tools: Sequence[dict[str, Any] | type | Callable[..., Any] | BaseTool],
@@ -128,45 +177,91 @@ class FakeChatModel(BaseChatModel):
     def with_structured_output(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
         self, schema: type[M], *, include_raw: bool = False, **kwargs: Any
     ) -> Runnable[LanguageModelInput, M]:
-        def parse(value: LanguageModelInput) -> M:
-            msg = self.invoke(value)
-            text = msg.content if isinstance(msg.content, str) else json.dumps(msg.content)
-            try:
-                return schema.model_validate(json.loads(text))
-            except (json.JSONDecodeError, PydanticValidationError) as exc:
-                raise OutputParserException(f"invalid structured output: {exc}") from exc
+        return _structured_runnable(self, schema, include_raw)
 
-        return RunnableLambda(parse)
+
+def _record_message(msg: BaseMessage) -> FakeResponse:
+    if not isinstance(msg, AIMessage):
+        raise TypeError(f"expected AIMessage, got {type(msg).__name__}")
+    usage = None
+    if msg.usage_metadata is not None:
+        usage = {
+            "input_tokens": msg.usage_metadata["input_tokens"],
+            "output_tokens": msg.usage_metadata["output_tokens"],
+        }
+    return FakeResponse(
+        content=msg.content if isinstance(msg.content, str) else json.dumps(msg.content),
+        tool_calls=[
+            {"name": c["name"], "args": c["args"], "id": c.get("id")} for c in msg.tool_calls
+        ],
+        usage=usage,
+    )
+
+
+def _record_structured(out: dict[str, Any]) -> FakeResponse:
+    parsed = out.get("parsed")
+    if isinstance(parsed, BaseModel) and out.get("parsing_error") is None:
+        return FakeResponse(structured=parsed.model_dump(mode="json"))
+    raw = out.get("raw")
+    text = ""
+    if isinstance(raw, BaseMessage):
+        if isinstance(raw.content, str) and raw.content:
+            text = raw.content
+        elif isinstance(raw, AIMessage) and raw.tool_calls:
+            text = json.dumps(
+                [{"name": c["name"], "args": c["args"], "id": c.get("id")} for c in raw.tool_calls]
+            )
+    return FakeResponse(raw=text)
 
 
 class RecordingChatModel:
-    """Delegates to a real model and records its outputs as FakeResponses."""
+    """Delegates to a real model (in @live runs) and records outputs as FakeResponses.
 
-    def __init__(self, inner: BaseChatModel) -> None:
+    Covers plain calls, tool-bound models (`bind_tools`) and structured output
+    (`with_structured_output`), sync and async; `save()` writes a fixture that
+    `FakeChatModel.from_fixture` replays identically.
+    """
+
+    def __init__(
+        self, inner: Any, recorded: list[FakeResponse] | None = None
+    ) -> None:  # inner: BaseChatModel or a tool-bound Runnable
         self.inner = inner
-        self.recorded: list[FakeResponse] = []
+        self.recorded: list[FakeResponse] = recorded if recorded is not None else []
 
     def invoke(self, messages: LanguageModelInput, **kwargs: Any) -> AIMessage:
         msg = self.inner.invoke(messages, **kwargs)
-        if not isinstance(msg, AIMessage):
-            raise TypeError(f"expected AIMessage, got {type(msg).__name__}")
-        usage = None
-        if msg.usage_metadata is not None:
-            usage = {
-                "input_tokens": msg.usage_metadata["input_tokens"],
-                "output_tokens": msg.usage_metadata["output_tokens"],
-            }
-        self.recorded.append(
-            FakeResponse(
-                content=msg.content if isinstance(msg.content, str) else json.dumps(msg.content),
-                tool_calls=[
-                    {"name": c["name"], "args": c["args"], "id": c.get("id")}
-                    for c in msg.tool_calls
-                ],
-                usage=usage,
-            )
-        )
+        self.recorded.append(_record_message(msg))
         return msg
+
+    async def ainvoke(self, messages: LanguageModelInput, **kwargs: Any) -> AIMessage:
+        msg = await self.inner.ainvoke(messages, **kwargs)
+        self.recorded.append(_record_message(msg))
+        return msg
+
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> RecordingChatModel:
+        return RecordingChatModel(self.inner.bind_tools(tools, **kwargs), recorded=self.recorded)
+
+    def with_structured_output(
+        self, schema: type[M], **kwargs: Any
+    ) -> Runnable[LanguageModelInput, M]:
+        inner_runnable = self.inner.with_structured_output(schema, include_raw=True, **kwargs)
+
+        def finish(out: dict[str, Any]) -> M:
+            self.recorded.append(_record_structured(out))
+            parsed = out.get("parsed")
+            if out.get("parsing_error") is not None or not isinstance(parsed, schema):
+                raise OutputParserException(
+                    f"invalid structured output: {out.get('parsing_error')}"
+                )
+            return parsed
+
+        def run(value: LanguageModelInput) -> M:
+            return finish(inner_runnable.invoke(value))
+
+        async def arun(value: LanguageModelInput) -> M:
+            return finish(await inner_runnable.ainvoke(value))
+
+        return RunnableLambda(run, afunc=arun)
 
     def save(self, path: Path) -> None:
         payload = {"responses": [r.model_dump(exclude_defaults=True) for r in self.recorded]}
