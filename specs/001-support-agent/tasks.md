@@ -22,12 +22,12 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M1.6 Contract test suite for both adapters (`@odoo` marker for the real one)
 - [ ] M1.7 [P] `services/logistics-mock`: DCSA T&T 2.2 events, simulator clock, API
 - [ ] M1.8 [P] `data/seed_odoo.py` + logistics seeder + document PDFs; `seed_manifest.json`; Odoo snapshot dump + `make reset-odoo`
-- **Gate:** `make seed` reproducible (same manifest twice); contract suite green on Fake (CI) and on Odoo (`make test-odoo`); `12_erp_integration` scenarios tagged `@deterministic` pass.
+- **Gate:** `make seed` reproducible (same manifest twice); contract suite green on Fake (CI) and on Odoo (`make test-odoo`); the gateway-level `12_erp_integration` scenarios pass (PO via customer reference, status derivation outline, ETA, money conversion — `@deterministic` on Fake in CI, `@odoo` ones also on Odoo) plus the two `@odoo`-only scenarios in `make test-odoo`. The other `@deterministic` scenarios of `12` need commerce-mcp/graph and are bound in M2.3 (credit note booked, concurrency, version mismatch, idempotent retry) and M5.2 (ERP unavailable → `human_review`/`erp_unavailable`) — changelog v1.1.3.
 
 ## M2 — MCP server & policy engine
 - [ ] M2.1 `services/commerce-mcp` with read tools (contracts/mcp-tools.md) over `ErpGateway` + logistics, buyer scoping, typed errors
-- [ ] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies — **owner must resolve spec §10 Q3 (credit_hold two-key) before starting**
-- [ ] M2.3 Write tools + approval-token verification (Ed25519), jti single-use, idempotency, per-order advisory lock + `write_date` version check
+- [ ] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies; approvers = union(amount band, flag modifiers) (spec Q3); Hypothesis property: adding any flag never shrinks the required-approver set
+- [ ] M2.3 Write tools + approval-token verification (Ed25519), jti single-use, idempotency, per-order advisory lock + version-token check; binds `12_erp_integration` credit-note-booked, concurrency, version-mismatch and idempotent-retry scenarios
 - [ ] M2.4 Assert tool list excludes forbidden capabilities
 - **Gate:** `12_erp_integration` lock/version/idempotency scenarios + `05_order_tools` read scenarios + `06` "tool rejects without token", "token replay", "idempotent retry" pass; policy property tests pass.
 
@@ -48,7 +48,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 
 ## M5 — Graph, SOPs, HITL
 - [ ] M5.1 `ticket_graph` nodes per plan §4.1 with AsyncPostgresSaver; graph_version
-- [ ] M5.2 SOP registry (YAML) + `run_sop` subgraph with allowlists and step budget
+- [ ] M5.2 SOP registry (YAML) + `run_sop` subgraph with allowlists and step budget; binds `12_erp_integration` "ERP unavailable routes to humans"
 - [ ] M5.3 Risk gate (pure function) + property tests
 - [ ] M5.4 `await_approval` interrupt, approval API, token minting, resume, revalidate
 - [ ] M5.5 Escalation paths (R4, sanctions, BEC), takeover

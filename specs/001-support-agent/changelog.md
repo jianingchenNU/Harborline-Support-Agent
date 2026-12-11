@@ -1,5 +1,23 @@
 # Spec changelog
 
+## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
+- **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
+  `kb-outline/policy-refunds.example.yaml`): required approvers = union(amount band, flag
+  requirements). `credit_hold` adds Finance and blocks auto-approval: ≤ USD 200 → Finance;
+  200–2,000 → Supervisor + Finance; > 2,000 → Finance + Supervisor. `REF-CREDIT-HOLD` is now a
+  non-terminal `approver_modifier`; band rules carry `approvers`. M2.2 must include the
+  property test "adding any flag never shrinks the required-approver set".
+- **Valkey DB 0 reserved for Langfuse:** the app refuses to start when `VALKEY_URL` selects
+  DB 0 (explicitly or by omitting the index) (plan §2.1).
+- **M1 gate restated** (tasks.md): five `@deterministic` scenarios of `12_erp_integration` need
+  commerce-mcp or the graph, which tasks.md schedules later. M1 binds the gateway-level ones
+  (PO via customer reference, status derivation, ETA, money conversion) and the two `@odoo`-only
+  ones; credit-note booked, concurrency, version mismatch and idempotent retry are bound in
+  M2.3, "ERP unavailable" in M5.2. No scenario is skipped.
+- **Logistics API aligned with DCSA T&T 2.2** (erp-integration §7): events are served at DCSA's
+  `GET /v2/events` with DCSA query parameters (`transportDocumentReference`, …); the previous
+  `GET /v1/events?shipmentRef=` is dropped (DCSA has no such parameter).
+
 ## v1.1.2 — 2026-12-11 (M0 follow-ups; owner decisions)
 - **Version token is an opaque string everywhere**: `agent-state.md` `expected_version: str | None`;
   `mcp-tools.md` and `erp-integration.md §5` say equality-only, never parsed/ordered.

@@ -112,7 +112,10 @@ POL, POD, vessel/voyage, mode), `equipment` (ISO 6346 container number, size/typ
 - Equipment events: `GTOT` (empty out), `STUF`, `GTIN` (laden in at POL), `LOAD`, `DISC`,
   `GTOT` (laden out at POD), `GTIN` (empty return).
 - Shipment events: document milestones such as `ISSU` for B/L issued.
-API: `GET /v1/shipments?blNumber=`, `GET /v1/events?shipmentRef=&eventType=`,
+API: `GET /v1/shipments?blNumber=`, DCSA T&T 2.2 `GET /v2/events` with the DCSA query
+parameters `transportDocumentReference` (B/L), `carrierBookingReference`, `eventType`,
+`transportEventTypeCode`, `equipmentEventTypeCode`, `equipmentReference` (field names and
+enums from SwaggerHub `dcsaorg/DCSA_TNT/2.2.0`; DCSA has no `shipmentRef` parameter),
 `POST /v1/sim/advance?to=<datetime>` (dev only, moves the simulation clock).
 A simulator generates PLN/EST events at seed time and turns them into ACT events as the
 clock advances; 8% of voyages get a delay (new EST `ARRI` later than PLN).
