@@ -22,7 +22,16 @@ def _live_enabled(config: pytest.Config) -> bool:
     return bool(config.getoption("--live")) or os.environ.get("RUN_LIVE") == "1"
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    # A scenario tagged `@deterministic @odoo` runs on the Fake in CI and on Odoo in
+    # `make test-odoo`. pytest-bdd turns the tags into markers on every parametrized leg, so
+    # the Odoo leg would pass the `not (odoo and not deterministic)` filter of `make check`.
+    # Drop `deterministic` from the Odoo legs only (the Fake leg keeps it).
+    for item in items:
+        callspec = getattr(item, "callspec", None)
+        if callspec is not None and callspec.params.get("backend") == "odoo":
+            item.own_markers = [m for m in item.own_markers if m.name != "deterministic"]
     if _live_enabled(config):
         return
     skip_live = pytest.mark.skip(reason="live: real-model test; use --live or RUN_LIVE=1")

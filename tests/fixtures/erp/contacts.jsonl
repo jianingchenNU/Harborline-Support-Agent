@@ -2,3 +2,4 @@
 {"ref": "C-10421-2", "buyer_ref": "B-10421", "name": "Unverified Person", "email": "someone@elsewhere.example", "verified": false}
 {"ref": "C-20001-1", "buyer_ref": "B-20001", "name": "Oliver Grant", "email": "oliver@kensington.example", "verified": true}
 {"ref": "C-30001-1", "buyer_ref": "B-30001", "name": "Dana Cole", "email": "dana@overdue.example", "verified": true}
+{"ref": "C-40001-1", "buyer_ref": "B-40001", "name": "Priya Shah", "email": "priya@dockside.example", "verified": true}
