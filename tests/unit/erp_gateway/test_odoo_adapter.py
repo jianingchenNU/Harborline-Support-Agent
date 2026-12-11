@@ -542,7 +542,8 @@ async def test_change_order_lines_writes_the_line_command(world: Any) -> None:
     )
     write = odoo.bodies("sale.order", "write")[0]
     assert write["ids"] == [OID]
-    assert write["vals"]["order_line"] == [[1, 101, {"product_uom_qty": 20}]]
+    [[op, line_id, vals]] = write["vals"]["order_line"]
+    assert (op, line_id, vals["product_uom_qty"]) == (1, 101, 20)
 
 
 async def test_change_order_lines_pins_the_current_unit_price_on_the_line_write(

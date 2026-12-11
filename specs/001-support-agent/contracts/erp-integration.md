@@ -31,8 +31,9 @@ flowchart LR
 - Image `odoo:19.0-20261203` pinned by digest in `infra/compose.dev.yml` (compose profile
   `erp`; `make up` starts it, `make up-lite` does not), its own database `odoo` on the shared Postgres
   server (separate DB, separate role). Modules: `sale_management`, `stock`, `account`
-  (Invoicing), `contacts`, `l10n_generic_coa` (generic chart of accounts), plus our addon
-  `harborline_trade`. Company currency USD; multi-currency on (EUR, GBP, AUD, …).
+  (Invoicing), `contacts`, plus our addon `harborline_trade` (`l10n_generic_coa` does not
+  exist in the 19.0 image — Odoo logs "invalid module names" — and the chart that `account`
+  installs by default posts invoices fine; observed in M1.8). Company currency USD; multi-currency on (EUR, GBP, AUD, …).
 - **API:** JSON-2 (`POST /json/2/<model>/<method>`, `Authorization: bearer <api key>`,
   `X-Odoo-Database` header). Body = keyword arguments only, plus the special keys `ids` and
   `context`; private (`_x`) and `@api.private` methods are refused. Do **not** use `/xmlrpc`
@@ -64,7 +65,7 @@ Only what Odoo Community lacks:
 | `res.partner.x_account_flags` (char, comma list) | `vip`, `credit_hold`, `sanctions_review` |
 | `sale.order.x_hl_version`, `account.move.x_hl_version` (int) | Version token (§5, §10.1): +1 per changed record per outermost create/write/unlink/copy call (nested core writes and the lazy recomputes they trigger count once); `sale.order.line` create/write/unlink bumps the parent order; new records start at 1; never writable directly |
 | `res.partner.x_hl_currency_id` (→ res.currency), `x_hl_incoterm_id` (→ account.incoterms) | Buyer trading currency and default incoterm (`get_buyer`; Community has no plain partner field for either) |
-| `account.move.x_hl_refund_kind` (selection credit_note/refund) | Tells cash refunds from credit notes in the refund history |
+| `account.move.x_hl_refund_kind` (selection credit_note/refund), `x_hl_source_invoice_id` (→ account.move) | Tells cash refunds from credit notes; links a credit note to the invoice it credits without auto-reconciling (§10.7) |
 | `res.partner.hl_update_contact(name, phone, function)`, `sale.order.hl_create_return(lines, reason)` | Narrow helpers for writes the least-privilege user's groups cannot do (§10.7) |
 | `stock.picking.x_bl_number` (char) | B/L number (§10, `carrier_tracking_ref` is not available: it comes from the delivery module, which we do not install) |
 | `x_seed_ref` (char, indexed) on seeded models | Idempotent seeding key (§8) |
@@ -160,16 +161,31 @@ runtime still reads and writes **only** over JSON-2. Idempotent through `x_seed_
 3. Buyers (≈600) + contacts; flags.
 4. Orders (≈6,000 over the last 18 months): create → `action_confirm` → **then** write the
    historical `date_order` (`action_confirm` overwrites it with now; §10.3).
-5. Deliveries: products are storable (§10.5); READY_TO_SHIP and later orders get stock and
-   `action_assign`; shipped orders are validated (`button_validate`, `skip_backorder`);
-   set `x_bl_number`.
+5. Deliveries: products are storable (§10.5); confirmation creates the outgoing picking
+   (outgoing types are set to manual reservation during the order phase, then restored).
+   Historical delivery states are then **written directly** (`stock.picking`/`stock.move`
+   `state`, `quantity`, `picked`, `date_done` = first ACT DEPA; READY_TO_SHIP → `assigned`,
+   shipped → `done`) with no quants or valuation entries: reservation and validation through
+   the ORM cost ≈ 0.8 s per order (profiled, M1.8). Set `x_bl_number`. Live flows (cancel,
+   return) still go through the ORM.
 6. Invoices/payments: deposit + balance invoices, payments (5% late, 2% overpaid, 1% partial),
    created and posted in chronological order per journal with `invoice_date` set before
    posting; no lock dates during seeding (§10.4).
 7. Historical credit notes from Online Retail II `C` invoices.
 8. Documents registry + generated PDFs; logistics shipments/events for shipped orders.
 9. Write `seed_manifest.json`; `make seed` must be reproducible (same counts and refs).
-Target seeding time ≤ 15 min on a laptop; also export a Postgres dump
+   Implementation (M1.8): `data/seed_odoo.py` copies the JSONL (and PDFs from
+   `data/documents.py`) into the container and runs `scripts/odoo/seed_shell.py`; the
+   logistics part runs `logistics_mock.load` and advances the simulation clock to
+   `SEED_NOW`; `scripts/odoo_dump.sh` writes the dump + filestore tarball. Generated SO
+   numbers start at `SO-2026-10001`; lower numbers are reserved for feature fixtures
+   (`tests/fixtures/erp`, seeded on top by `make seed-fixtures` for `make test-odoo`).
+   Sale order lines carry no taxes, so seeded totals equal the seed values exactly.
+   The seeder runs with context `hl_skip_version` as superuser: `version_scope` is then a
+   no-op (no `x_hl_version` bumps, no per-call flush). Only `env.su` honours it, so JSON-2
+   callers (never superuser) cannot skip the token (addon tests, M1.8).
+Target seeding time ≤ 15 min on a laptop (planning estimate, not a spec requirement; M1.8
+measured times are in the changelog); also export a Postgres dump
 (`data/snapshots/odoo_seed.dump`, git-ignored) so later resets take < 1 min.
 
 ## 9. Failure handling
@@ -206,8 +222,7 @@ the idempotency record in the `mcp` schema.
    consumable's picking is assigned (`Ready`) immediately at confirmation, so "picking
    waiting" (IN_PRODUCTION, `features/12`) could not be represented. Seeded products are
    therefore **storable** (`type='consu'`, `is_storable=True`): with no stock the picking stays
-   `confirmed`/`waiting`; the seeder adds stock and calls `action_assign` for READY_TO_SHIP and
-   later, and validates pickings of shipped orders.
+   `confirmed`/`waiting`; the seeder writes READY_TO_SHIP and shipped states directly (§8 step 5).
 6. **Fields** verified in `contracts/odoo-fields.snapshot.json` (18 models, taken over JSON-2
    as `svc_support_agent`). Only mismatch with §4: `stock.picking.carrier_tracking_ref`
    (delivery module) → addon field `x_bl_number`.
@@ -216,8 +231,20 @@ the idempotency record in the `mcp` schema.
    neither group is granted (Partner Manager would also widen bank/partner access). The addon
    instead offers `res.partner.hl_update_contact` (contacts only; name/phone/function only)
    and `sale.order.hl_create_return` (done outgoing picking; qty ≤ delivered); both require
-   the salesman group, then write with sudo. Credit notes are created directly as
-   `out_refund` with `reversed_entry_id` (no `sale_line_ids`, so invoiced quantities are
-   untouched); cash refunds add `account.payment.register.action_create_payments`; after both,
+   the salesman group and a required keyword `buyer_id` (the acting buyer's company partner id,
+   looked up by the adapter from `buyer_id` ref); the record must belong to that buyer's
+   commercial partner or the helper raises `AccessError`, because the sudo write would otherwise
+   bypass buyer scoping. They then write with sudo. Credit notes are created directly as
+   `out_refund` linked to the credited invoice by the addon field `x_hl_source_invoice_id`
+   (M1.8: `reversed_entry_id` would auto-reconcile the credit note against the invoice on
+   post — `account_move.py` `_post` → `_reconcile_reversed_moves` — which would count credits
+   as payments and leave nothing for a cash refund to pay. Re-checked on owner request (M1.8,
+   researcher, 19.0 source): the `account.move.reversal` refund mode only creates a *draft* with
+   `reversed_entry_id` (`account_move.py:5555`); posting reconciles unconditionally (`:5785`,
+   `:5834`; context `move_reverse_cancel` only affects cash-basis entries), and no flag or mode
+   disables it. The only escape — post first, then write `reversed_entry_id` — is an unverified
+   workaround on core internals, so the custom link stays); no `sale_line_ids`, so invoiced
+   quantities are untouched. An order's invoices are found by `invoice_origin` = SO number.
+   Cash refunds add `account.payment.register.action_create_payments`; after both,
    the adapter writes `{}` on the order to bump `x_hl_version`. `action_cancel` opens no wizard
    in 19.0 (UserError only when the order is locked).

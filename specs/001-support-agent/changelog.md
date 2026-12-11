@@ -28,6 +28,22 @@
 - **`/readyz` degraded** (rest-api.md Ops): `odoo_api_key` check when `ERP_ADAPTER=odoo`;
   `degraded` (200) if the key expires in < 14 days, `not_ready` if missing/expired. Rotation:
   `make odoo-bootstrap`.
+- **Seeding measured (M1.8, laptop, WSL2):** `make seed` 20 min 36 s and 20 min 18 s (two runs
+  from an empty database, byte-identical `data/seed_manifest.json`); `make reset-odoo` 43.6 s;
+  `make test-odoo` 60 s (64 passed). First unoptimized run took 63 min; the 15 min target is a
+  planning estimate, accepted at ≈ 21 min by the owner (day to day: `make reset-odoo`).
+  Historical delivery states are written by SQL (erp-integration §8 step 5; README trade-off);
+  `make test-odoo` runs a return and a cancel on seeded historical orders.
+- **M1.8 findings:** the standard `reversed_entry_id` path always reconciles on post (researcher,
+  19.0 source), so credit notes keep `x_hl_source_invoice_id` (§10.7); the addon helpers
+  `hl_update_contact` / `hl_create_return` now require the acting buyer's partner id and refuse
+  other buyers' records; `change_order_lines` pins the agreed unit price (Odoo re-prices a line
+  when only the quantity is written); `from_odoo` snaps float noise (< 1e-9 relative) to the
+  minor unit and still rejects finer data; `l10n_generic_coa` does not exist in the 19.0 image;
+  seeding runs with superuser-only context `hl_skip_version`.
+- **Licenses (M1.1):** D3 CC-BY-NC-4.0 accepted by the owner for non-commercial use without
+  redistribution; D4 and D5 are MIT (LICENSE files fetched). README carries the CC BY 4.0
+  attribution for Online Retail II.
 - **Logistics API aligned with DCSA T&T 2.2** (erp-integration §7): events are served at DCSA's
   `GET /v2/events` with DCSA query parameters (`transportDocumentReference`, …); the previous
   `GET /v1/events?shipmentRef=` is dropped (DCSA has no such parameter).

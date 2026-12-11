@@ -19,9 +19,9 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [x] M1.3 Odoo 19 container in compose (pinned digest), modules installed, integration user + API key, `scripts/odoo_introspect.py` → `contracts/odoo-fields.snapshot.json`
 - [x] M1.4 `harborline_trade` addon (fields + claim + trade document models) with Odoo unit tests
 - [x] M1.5 `packages/erp_gateway`: Protocol, `FakeErpAdapter` (loads JSONL), `OdooAdapter` (JSON-2), money conversion, order-status derivation (erp-integration §6)
-- [ ] M1.6 Contract test suite for both adapters (`@odoo` marker for the real one)
-- [ ] M1.7 [P] `services/logistics-mock`: DCSA T&T 2.2 events, simulator clock, API
-- [ ] M1.8 [P] `data/seed_odoo.py` + logistics seeder + document PDFs; `seed_manifest.json`; Odoo snapshot dump + `make reset-odoo`
+- [x] M1.6 Contract test suite for both adapters (`@odoo` marker for the real one)
+- [x] M1.7 [P] `services/logistics-mock`: DCSA T&T 2.2 events, simulator clock, API
+- [x] M1.8 [P] `data/seed_odoo.py` + logistics seeder + document PDFs; `seed_manifest.json`; Odoo snapshot dump + `make reset-odoo`
 - **Gate:** `make seed` reproducible (same manifest twice); contract suite green on Fake (CI) and on Odoo (`make test-odoo`); the gateway-level `12_erp_integration` scenarios pass (PO via customer reference, status derivation outline, ETA, money conversion — `@deterministic` on Fake in CI, `@odoo` ones also on Odoo) plus the two `@odoo`-only scenarios in `make test-odoo`. The other `@deterministic` scenarios of `12` need commerce-mcp/graph and are bound in M2.3 (credit note booked, concurrency, version mismatch, idempotent retry) and M5.2 (ERP unavailable → `human_review`/`erp_unavailable`) — changelog v1.1.3.
 
 ## M2 — MCP server & policy engine

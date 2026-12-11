@@ -47,12 +47,14 @@ def main() -> int:
         for m in (ROOT / "scripts/odoo/modules.txt").read_text(encoding="utf-8").splitlines()
         if m.strip()
     ]
+    key_only = "--key-only" in sys.argv[1:]  # after make reset-odoo: only re-issue the key
     base = ["odoo", "-c", CONF, "-d", db, "--no-http", "--stop-after-init"]
-    print(f"installing modules: {', '.join(modules)}", file=sys.stderr)
-    _exec([*base, "-i", ",".join(modules)])
-    if (ROOT / "services/odoo-addons/harborline_trade/__manifest__.py").exists():
-        print("installing/upgrading harborline_trade", file=sys.stderr)
-        _exec([*base, "-i", "harborline_trade", "-u", "harborline_trade"])
+    if not key_only:
+        print(f"installing modules: {', '.join(modules)}", file=sys.stderr)
+        _exec([*base, "-i", ",".join(modules)])
+        if (ROOT / "services/odoo-addons/harborline_trade/__manifest__.py").exists():
+            print("installing/upgrading harborline_trade", file=sys.stderr)
+            _exec([*base, "-i", "harborline_trade", "-u", "harborline_trade"])
     shell = (ROOT / "scripts/odoo/bootstrap_shell.py").read_text(encoding="utf-8")
     out = _exec(["odoo", "shell", "-c", CONF, "-d", db, "--no-http"], stdin=shell)
     values = dict(line.split("=", 1) for line in out.splitlines() if line.startswith("HL_API_KEY"))
@@ -68,8 +70,9 @@ def main() -> int:
         path.write_text(value + "\n", encoding="utf-8")
     # The running server keeps the registry it loaded at start; restart it so models added by
     # the module installs above are served over JSON-2.
-    print("restarting odoo to reload the registry", file=sys.stderr)
-    subprocess.run([*COMPOSE, "up", "-d", "--wait", "--force-recreate", "odoo"], check=True)  # noqa: S603
+    if not key_only:
+        print("restarting odoo to reload the registry", file=sys.stderr)
+        subprocess.run([*COMPOSE, "up", "-d", "--wait", "--force-recreate", "odoo"], check=True)  # noqa: S603
     print(f"ok: integration user ready; API key written to .secrets/ (expires {expires})")
     return 0
 

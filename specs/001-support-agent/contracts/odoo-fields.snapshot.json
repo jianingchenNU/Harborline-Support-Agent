@@ -1353,6 +1353,13 @@
         "store": true,
         "type": "selection"
       },
+      "x_hl_source_invoice_id": {
+        "readonly": false,
+        "relation": "account.move",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
       "x_hl_version": {
         "readonly": true,
         "required": true,

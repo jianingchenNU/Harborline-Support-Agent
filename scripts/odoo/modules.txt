@@ -2,4 +2,3 @@ sale_management
 stock
 account
 contacts
-l10n_generic_coa

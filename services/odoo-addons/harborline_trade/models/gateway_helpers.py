@@ -17,12 +17,20 @@ def _require_salesman(env):
         raise AccessError(_("Only sales users may call this helper."))
 
 
+def _require_buyer(buyer_id, owner_partner):
+    """The record must belong to the acting buyer (a company partner id); the helpers write
+    with sudo, so this check is what keeps one buyer away from another buyer's records."""
+    if not buyer_id or owner_partner.commercial_partner_id.id != buyer_id:
+        raise AccessError(_("The record does not belong to the acting buyer."))
+
+
 class ResPartnerGatewayHelpers(models.Model):
     _inherit = "res.partner"
 
-    def hl_update_contact(self, name=None, phone=None, function=None):
+    def hl_update_contact(self, *, buyer_id, name=None, phone=None, function=None):
         self.ensure_one()
         _require_salesman(self.env)
+        _require_buyer(buyer_id, self)
         if self.is_company or not self.parent_id:
             raise ValidationError(_("Only contacts of a buyer company can be updated."))
         vals = {
@@ -39,9 +47,10 @@ class ResPartnerGatewayHelpers(models.Model):
 class SaleOrderGatewayHelpers(models.Model):
     _inherit = "sale.order"
 
-    def hl_create_return(self, lines, reason=None):
+    def hl_create_return(self, lines, reason=None, *, buyer_id):
         self.ensure_one()
         _require_salesman(self.env)
+        _require_buyer(buyer_id, self.partner_id)
         with version_scope(self.env):
             return self._hl_create_return(lines, reason)
 
@@ -103,4 +112,9 @@ class AccountMoveRefundKind(models.Model):
         [("credit_note", "Credit note"), ("refund", "Cash refund")],
         string="Harborline refund kind",
         copy=False,
+    )
+    # Link a credit note to the invoice it credits without `reversed_entry_id`, which would
+    # auto-reconcile it against the invoice on post (erp-integration §10.7).
+    x_hl_source_invoice_id = fields.Many2one(
+        "account.move", string="Credited invoice", copy=False, index="btree_not_null"
     )

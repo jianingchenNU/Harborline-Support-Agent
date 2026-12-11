@@ -23,7 +23,12 @@ _state = threading.local()
 
 @contextmanager
 def version_scope(env):
-    """Collect version bumps; apply them once when the outermost scope exits normally."""
+    """Collect version bumps; apply them once when the outermost scope exits normally.
+    Bulk seeding (superuser + context `hl_skip_version`) bypasses it entirely: no bumps and no
+    per-call flush, which otherwise makes confirming thousands of orders quadratic."""
+    if env.su and env.context.get("hl_skip_version") is True:
+        yield {"bump": {}, "created": {}}
+        return
     outer = getattr(_state, "scope", None) is None
     if outer:
         _state.scope = {"bump": {}, "created": {}}
@@ -56,9 +61,14 @@ class HarborlineVersioned(models.AbstractModel):
         if "x_hl_version" in vals:
             raise ValidationError("x_hl_version is maintained by the system and cannot be written.")
 
+    def _hl_skip_version(self):
+        """Bulk seeding in `odoo shell` only: superuser env + context `hl_skip_version`.
+        JSON-2 callers are never superuser, so they cannot skip the concurrency token."""
+        return self.env.su and self.env.context.get("hl_skip_version") is True
+
     def _hl_mark_changed(self):
         """Record that these records changed (bumped once when the outermost scope ends)."""
-        if self.ids:
+        if self.ids and not self._hl_skip_version():
             with version_scope(self.env) as scope:
                 scope["bump"].setdefault(self._name, set()).update(self.ids)
 

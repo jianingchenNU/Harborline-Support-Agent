@@ -91,7 +91,7 @@ _MOVE_FIELDS = (
     "payment_state",
     "invoice_date",
     "invoice_date_due",
-    "reversed_entry_id",
+    "x_hl_source_invoice_id",
     "invoice_origin",
     "ref",
     "create_date",
@@ -125,8 +125,14 @@ _DOC_FIELDS = ("id", "name", "order_id", "doc_type", "issued_at", "sent_at", "se
 FIELDS_USED: dict[str, tuple[str, ...]] = {
     "res.partner": _PARTNER_FIELDS,
     "sale.order": _ORDER_FIELDS,
-    "sale.order.line": (*_LINE_FIELDS, "order_id"),
-    "account.move": (*_MOVE_FIELDS, "partner_id", "currency_id", "invoice_line_ids"),
+    "sale.order.line": (*_LINE_FIELDS, "order_id", "technical_price_unit"),
+    "account.move": (
+        *_MOVE_FIELDS,
+        "partner_id",
+        "commercial_partner_id",
+        "currency_id",
+        "invoice_line_ids",
+    ),
     "account.move.line": ("name", "quantity", "price_unit", "tax_ids"),
     "stock.picking": _PICKING_FIELDS,
     "product.product": _PRODUCT_FIELDS,
@@ -268,13 +274,21 @@ class OdooAdapter:
         return _str(rows[0].get("code")) if rows else None
 
     async def _invoices(self, order: Record) -> tuple[list[Record], list[Record]]:
-        """(posted customer invoices, posted credit notes against them), oldest first."""
-        invoices = [
-            m
-            for m in await self._read("account.move", _ids(order.get("invoice_ids")), _MOVE_FIELDS)
-            if m.get("move_type") == "out_invoice" and m.get("state") == "posted"
-        ]
-        invoices.sort(key=lambda m: (str(m.get("invoice_date") or ""), int(m["id"])))
+        """(posted customer invoices of the order, posted credit notes against them), oldest
+        first. Invoices are linked by `invoice_origin` (the SO number, as Odoo sets it when
+        invoicing from an order); credit notes by the addon's `x_hl_source_invoice_id`."""
+        buyer = _m2o(order.get("partner_id"))
+        invoices = await self._search_read(
+            "account.move",
+            [
+                ("move_type", "=", "out_invoice"),
+                ("state", "=", "posted"),
+                ("invoice_origin", "=", str(order["name"])),
+                ("commercial_partner_id", "=", buyer),
+            ],
+            _MOVE_FIELDS,
+            order="invoice_date asc, id asc",
+        )
         refunds: list[Record] = []
         if invoices:
             refunds = await self._search_read(
@@ -282,7 +296,7 @@ class OdooAdapter:
                 [
                     ("move_type", "=", "out_refund"),
                     ("state", "=", "posted"),
-                    ("reversed_entry_id", "in", [int(m["id"]) for m in invoices]),
+                    ("x_hl_source_invoice_id", "in", [int(m["id"]) for m in invoices]),
                 ],
                 _MOVE_FIELDS,
                 order="id asc",
@@ -758,7 +772,15 @@ class OdooAdapter:
             line = by_sku.get(change.sku)
             if line is None:
                 raise ValidationError(f"sku {change.sku} is not on order {so_no}")
-            commands.append([1, int(line.line_id), {"product_uom_qty": change.new_qty}])
+            # Writing only the quantity makes Odoo re-price the line from the pricelist; pin the
+            # agreed unit price (both fields: `technical_price_unit` feeds the recompute).
+            price = to_odoo(line.unit_price)
+            vals = {
+                "product_uom_qty": change.new_qty,
+                "price_unit": price,
+                "technical_price_unit": price,
+            }
+            commands.append([1, int(line.line_id), vals])
         await self._write("sale.order", [int(order["id"])], {"order_line": commands})
         return await self._reload(buyer_id, so_no)
 
@@ -787,7 +809,7 @@ class OdooAdapter:
                 "move_type": "out_refund",
                 "partner_id": partner,
                 "currency_id": currency_id,
-                "reversed_entry_id": int(invoice["id"]),
+                "x_hl_source_invoice_id": int(invoice["id"]),
                 "invoice_origin": str(ctx.record["name"]),
                 "ref": reason,
                 "x_hl_refund_kind": kind,
@@ -874,10 +896,12 @@ class OdooAdapter:
                 raise ValidationError(f"sku {ln.sku} is not on order {so_no}")
             if ln.qty > line.qty:
                 raise ValidationError(f"return quantity for {ln.sku} exceeds the ordered quantity")
+        buyer = await self._buyer_record(buyer_id)
         result: Any = await self._c.call(
             "sale.order",
             "hl_create_return",
             ids=[int(order["id"])],
+            buyer_id=int(buyer["id"]),
             lines=[{"sku": ln.sku, "qty": ln.qty} for ln in lines],
             reason=reason_code,
         )
@@ -916,7 +940,14 @@ class OdooAdapter:
         params: dict[str, Any] = {
             k: v for k, v in (("name", name), ("phone", phone), ("function", role)) if v
         }
-        await self._c.call("res.partner", "hl_update_contact", ids=[int(rows[0]["id"])], **params)
+        buyer = await self._buyer_record(buyer_id)
+        await self._c.call(
+            "res.partner",
+            "hl_update_contact",
+            ids=[int(rows[0]["id"])],
+            buyer_id=int(buyer["id"]),
+            **params,
+        )
         updated = await self._read("res.partner", [int(rows[0]["id"])], _PARTNER_FIELDS)
         return await self._contact(updated[0])
 

@@ -8,7 +8,7 @@ COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
 # Second Alembic env: logistics-mock (schema `logistics`, role `logistics`).
 LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alembic.ini
 
-.PHONY: help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo
+.PHONY: odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -78,5 +78,22 @@ odoo-snapshot: ## fields_get over JSON-2 → specs/001-support-agent/contracts/o
 test-odoo-addon: ## Odoo unit tests of harborline_trade in a throwaway database (needs make up)
 	./scripts/odoo_test_addon.sh
 
-test-odoo: ## ErpGateway contract suite + @odoo scenarios against the real Odoo (needs make up + seed)
+SEED_NOW ?= 2026-12-09T00:00:00Z
+
+seed: data ## Build data → PDFs → seed Odoo + logistics → data/seed_manifest.json → snapshot (needs make up)
+	$(UV) run --frozen python data/documents.py data/build data/build/docs
+	$(UV) run --frozen python data/seed_odoo.py --build data/build --docs data/build/docs \
+		--logistics --advance-to $(SEED_NOW) --manifest data/seed_manifest.json
+	./scripts/odoo_dump.sh
+
+seed-fixtures: ## Seed the hand-made feature fixtures (tests/fixtures/erp) on top of the seeded Odoo
+	$(UV) run --frozen python data/seed_odoo.py --build tests/fixtures/erp --label fixtures
+
+odoo-fresh: ## Drop and recreate the Odoo database empty, then bootstrap (before a reproducible make seed)
+	./scripts/odoo_fresh.sh
+
+reset-odoo: ## Restore Odoo from data/snapshots (made by make seed) and re-issue the API key
+	./scripts/odoo_reset.sh
+
+test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against the real Odoo (resets first)
 	$(UV) run --frozen pytest -m odoo -q

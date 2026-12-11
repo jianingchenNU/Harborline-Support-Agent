@@ -457,6 +457,9 @@ def _contacts(buyers: list[Buyer], locales: dict[str, str], cfg: TransformConfig
     return result
 
 
+SO_NUMBER_BASE = 10000
+
+
 def _status_for_age(days: float) -> str:
     if days <= 10:
         return "PENDING_DEPOSIT"
@@ -514,7 +517,9 @@ def _orders(
         if not qty:
             continue
         seq += 1
-        so_no = f"SO-2026-{seq:05d}"
+        # 10001+: numbers below 10000 are reserved for hand-made feature fixtures
+        # (e.g. SO-2026-01842), which are seeded into the same Odoo.
+        so_no = f"SO-2026-{SO_NUMBER_BASE + seq:05d}"
         po_seq[ref] += 1
         prefix = (re.sub(r"[^A-Z]", "", _slug(buyer.name).upper())[:2] or "PO").ljust(2, "X")
         order_lines: list[OrderLine] = []
