@@ -26,7 +26,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 
 ## M2 — MCP server & policy engine
 - [ ] M2.1 `services/commerce-mcp` with read tools (contracts/mcp-tools.md) over `ErpGateway` + logistics, buyer scoping, typed errors
-- [ ] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies
+- [ ] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies — **owner must resolve spec §10 Q3 (credit_hold two-key) before starting**
 - [ ] M2.3 Write tools + approval-token verification (Ed25519), jti single-use, idempotency, per-order advisory lock + `write_date` version check
 - [ ] M2.4 Assert tool list excludes forbidden capabilities
 - **Gate:** `12_erp_integration` lock/version/idempotency scenarios + `05_order_tools` read scenarios + `06` "tool rejects without token", "token replay", "idempotent retry" pass; policy property tests pass.
