@@ -1,0 +1,7 @@
+# Pinned dataset downloads (data.md §1). sha256 verified after download; raw files are
+# written to data/raw/ (git-ignored) and never committed.
+online_retail_ii:
+  url: https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip
+  sha256: 572e36277c2390fbfde10664750731e0a86f55e33470d91919085f0408e67bfb
+  member: online_retail_II.xlsx
+  sheets: ["Year 2009-2010", "Year 2010-2011"]

@@ -6,7 +6,7 @@ PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 
 COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
 
-.PHONY: help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps
+.PHONY: help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -60,3 +60,7 @@ logs: ## Follow logs (SERVICE=name to filter)
 
 ps: ## Service status
 	$(COMPOSE) --profile obs --profile rag ps
+
+data: ## Download pinned datasets (sha256-checked) and build data/build/*.jsonl (data.md §2)
+	$(UV) run --frozen python data/download.py
+	$(UV) run --frozen python data/transform_online_retail.py

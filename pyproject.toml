@@ -3,7 +3,7 @@ name = "harborline-support-agent"
 version = "0.0.0"
 description = "Harborline B2B support ticket agent (workspace root)"
 requires-python = ">=3.12,<3.13"
-dependencies = ["harborline-common", "harborline-api", "harborline-worker"]
+dependencies = ["harborline-common", "harborline-api", "harborline-worker", "harborline-erp-gateway"]
 
 [dependency-groups]
 dev = [
@@ -15,6 +15,8 @@ dev = [
     "hypothesis==6.170.40",
     "httpx==0.29.0",
     "pyyaml==6.0.4",
+    "faker==40.69.0",
+    "python-calamine==0.10.0",
     "langchain-core==1.9.4",
 ]
 
@@ -29,6 +31,7 @@ exclude = ["services/.gitkeep"]
 harborline-common = { workspace = true }
 harborline-api = { workspace = true }
 harborline-worker = { workspace = true }
+harborline-erp-gateway = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -41,11 +44,13 @@ select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "DTZ", "RUF", "SIM", "PT"
 ignore = []
 
 [tool.ruff.lint.isort]
-known-first-party = ["common", "api", "worker", "fakes"]
+known-first-party = ["common", "api", "worker", "fakes", "erp_gateway"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
 "**/migrations/**" = ["E501"]
+# Seeded, reproducible simulation data (not security-sensitive randomness).
+"data/**" = ["S311"]
 
 [tool.pyright]
 pythonVersion = "3.12"
