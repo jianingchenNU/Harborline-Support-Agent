@@ -39,8 +39,12 @@ def make_fake(tmp_path: Path, *, empty_events: bool = False) -> tuple[Any, Any]:
     return FakeErpAdapter.from_seed_dir(seed_dir, logistics), logistics
 
 
-def make_odoo(*, empty_events: bool = False) -> tuple[Any, Any, Any]:
-    """(adapter, logistics, client). Logistics is the in-memory fake (Odoo has no shipments)."""
+def make_odoo(
+    *, empty_events: bool = False, logistics_dir: Path | None = None
+) -> tuple[Any, Any, Any]:
+    """(adapter, logistics, client). Logistics is the in-memory fake (Odoo has no shipments);
+    `logistics_dir` loads its shipments/equipment/events from that seed dir (e.g. data/build)
+    instead of the small test fixture."""
     from common.config import Settings
     from erp_gateway.json2 import Json2Client
     from erp_gateway.odoo import OdooAdapter
@@ -50,7 +54,9 @@ def make_odoo(*, empty_events: bool = False) -> tuple[Any, Any, Any]:
     key = settings.odoo_api_key()
     assert settings.odoo_url, "odoo leg needs ODOO_URL"
     assert key is not None, "odoo leg needs the API key file (make odoo-bootstrap)"
-    if empty_events:
+    if logistics_dir is not None:
+        logistics = FakeLogisticsGateway.from_seed_dir(logistics_dir)
+    elif empty_events:
         logistics = FakeLogisticsGateway()
     else:
         logistics = FakeLogisticsGateway.from_seed_dir(ERP_FIXTURE_DIR)

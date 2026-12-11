@@ -13,9 +13,11 @@ from typing import Any
 import pytest
 from pytest_bdd import parsers, scenario, then, when
 
+from common.config import Settings
 from common.errors import HarborlineError, Unauthorized
 from common.money import Money
 from erp_gateway.protocol import ErpGateway
+from fakes.erp_bank import ensure_partner_bank
 
 pytestmark = pytest.mark.odoo
 
@@ -38,12 +40,17 @@ def test_only_json2_is_used(backend: Any) -> None:
 # --- least privilege ----------------------------------------------------------------------------
 @when("the Odoo integration user tries to modify a company bank account record")
 def _modify_bank_account(backend: Any, run: Any, ctx: dict[str, Any]) -> None:
-    # No lookup first: even reading res.partner.bank may be refused. ACLs are checked before
-    # the record's existence, so an unprivileged `write` is an access error either way.
+    # The record must exist: Odoo answers MissingError for a missing id before any ACL check
+    # could be observed. An admin `odoo shell` call creates (once) a real res.partner.bank;
+    # the write then runs as the integration user (svc_support_agent) via JSON-2.
+    bank_id = ensure_partner_bank(Settings().odoo_db)  # pyright: ignore[reportCallIssue]
     try:
         run(
             backend.client.call(
-                "res.partner.bank", "write", ids=[1], vals={"acc_number": "DK0000000000000000"}
+                "res.partner.bank",
+                "write",
+                ids=[bank_id],
+                vals={"acc_number": "DK0000000000000000"},
             )
         )
     except HarborlineError as exc:

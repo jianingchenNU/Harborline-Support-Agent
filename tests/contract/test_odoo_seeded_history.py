@@ -28,8 +28,12 @@ RESERVED_SOS = {"SO-2026-01842", "SO-2026-02002", "SO-2026-02003"}
 PRE_SHIPMENT = ("IN_PRODUCTION", "READY_TO_SHIP")
 
 
+def _build_dir() -> Path:
+    return Path(os.environ.get("HL_SEED_BUILD_DIR", "data/build"))
+
+
 def _rows(name: str) -> list[dict[str, Any]]:
-    path = Path(os.environ.get("HL_SEED_BUILD_DIR", "data/build")) / name
+    path = _build_dir() / name
     assert path.exists(), f"seed build file {path} missing (run make seed)"
     with path.open(encoding="utf-8") as fh:
         return [json.loads(line) for line in fh if line.strip()]
@@ -52,7 +56,8 @@ def _stale(version: str) -> str:
 
 @pytest.fixture
 async def odoo_gateway() -> AsyncIterator[ErpGateway]:
-    erp, _logistics, client = make_odoo()
+    # Seeded orders reference seeded B/Ls: the logistics fake must know those shipments.
+    erp, _logistics, client = make_odoo(logistics_dir=_build_dir())
     try:
         yield erp
     finally:
