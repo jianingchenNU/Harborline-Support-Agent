@@ -21,12 +21,50 @@ class TestFieldsAdded(TransactionCase):
         )
         self.assertFalse(field.copy)
 
+    def test_source_invoice_field(self):
+        field = self.env["account.move"]._fields["x_hl_source_invoice_id"]
+        self.assertEqual(field.type, "many2one")
+        self.assertEqual(field.comodel_name, "account.move")
+        self.assertFalse(field.copy)
+
     def test_partner_currency_and_incoterm_fields(self):
         fields = self.env["res.partner"]._fields
         self.assertEqual(fields["x_hl_currency_id"].type, "many2one")
         self.assertEqual(fields["x_hl_currency_id"].comodel_name, "res.currency")
         self.assertEqual(fields["x_hl_incoterm_id"].type, "many2one")
         self.assertEqual(fields["x_hl_incoterm_id"].comodel_name, "account.incoterms")
+
+
+@tagged("post_install", "-at_install")
+class TestSourceInvoiceDoesNotReconcile(TransactionCase):
+    """Linking a credit note by `x_hl_source_invoice_id` leaves the invoice open, unlike
+    `reversed_entry_id` which auto-reconciles on post (erp-integration §10.7)."""
+
+    def test_posting_a_linked_refund_keeps_the_invoice_residual(self):
+        partner = self.env["res.partner"].create({"name": "HL Buyer Co", "is_company": True})
+        product = self.env["product.product"].create({"name": "HL Widget", "list_price": 10.0})
+        line = (0, 0, {"product_id": product.id, "quantity": 1, "price_unit": 100.0})
+        invoice = self.env["account.move"].create(
+            {"move_type": "out_invoice", "partner_id": partner.id, "invoice_line_ids": [line]}
+        )
+        invoice.action_post()
+        residual = invoice.amount_residual
+        self.assertEqual(residual, invoice.amount_total)
+        refund = self.env["account.move"].create(
+            {
+                "move_type": "out_refund",
+                "partner_id": partner.id,
+                "x_hl_source_invoice_id": invoice.id,
+                "invoice_line_ids": [line],
+            }
+        )
+        refund.action_post()
+        self.assertEqual(refund.state, "posted")
+        self.assertEqual(refund.x_hl_source_invoice_id, invoice)
+        self.assertFalse(refund.reversed_entry_id)
+        invoice.invalidate_recordset(["amount_residual", "payment_state"])
+        self.assertEqual(invoice.amount_residual, residual)
+        self.assertNotEqual(invoice.payment_state, "paid")
 
 
 @tagged("post_install", "-at_install")

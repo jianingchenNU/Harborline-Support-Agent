@@ -97,14 +97,13 @@ def _rows() -> dict[str, list[dict[str, Any]]]:
                 "name": SO,
                 "client_order_ref": "NH-4471",
                 "state": "sale",
-                "partner_id": [31, "Anna Larsen"],
+                "partner_id": [5, "Nordhavn Interiors ApS"],
                 "currency_id": [2, "EUR"],
                 "payment_term_id": [3, "30/70 T/T"],
                 "incoterm": [4, "FOB"],
                 "date_order": "2026-09-01 09:00:00",
                 "amount_total": 11000.0,
                 "order_line": [101, 102],
-                "invoice_ids": [801, 802],
                 "picking_ids": [701],
                 "x_hl_version": 7,
             }
@@ -178,7 +177,7 @@ def _invoice(mid: int, name: str, total: float, date: str) -> dict[str, Any]:
         "currency_id": [2, "EUR"],
         "partner_id": [5, "Nordhavn Interiors ApS"],
         "commercial_partner_id": [5, "Nordhavn Interiors ApS"],
-        "reversed_entry_id": False,
+        "x_hl_source_invoice_id": False,
         "x_hl_refund_kind": False,
     }
 
@@ -275,7 +274,7 @@ class Odoo:
                         amount_residual=0.0,
                         payment_state="not_paid",
                         currency_id=[2, "EUR"],
-                        reversed_entry_id=[vals["reversed_entry_id"], "INV"],
+                        x_hl_source_invoice_id=[vals["x_hl_source_invoice_id"], "INV"],
                     )
                 if model == "harborline.claim":
                     line_ids: list[int] = []
@@ -407,6 +406,43 @@ async def test_get_buyer_reads_currency_and_incoterm_from_the_x_hl_fields(world:
 
 
 # --- version check and writes -----------------------------------------------------------------
+async def test_invoices_are_found_by_origin_and_commercial_partner(world: Any) -> None:
+    odoo, _, adapter = world
+    invoices = await adapter.get_invoices(B, SO)
+    assert [i.number for i in invoices] == ["INV/2026/0001", "INV/2026/0002"]
+    moves = [b for b in odoo.bodies("account.move", "search_read")]
+    assert moves[0]["domain"] == [
+        ["move_type", "=", "out_invoice"],
+        ["state", "=", "posted"],
+        ["invoice_origin", "=", SO],
+        ["commercial_partner_id", "=", 5],
+    ]
+    assert moves[0]["order"] == "invoice_date asc, id asc"
+    assert moves[1]["domain"] == [
+        ["move_type", "=", "out_refund"],
+        ["state", "=", "posted"],
+        ["x_hl_source_invoice_id", "in", [801, 802]],
+    ]
+    assert not [b for b in odoo.bodies("account.move", "read")]  # no invoice_ids read
+
+
+async def test_invoices_of_another_buyer_with_the_same_origin_are_not_listed(world: Any) -> None:
+    odoo, _, adapter = world
+    odoo.rows["account.move"].append(
+        {**_invoice(803, "INV/2026/0003", 1.0, "2026-10-21"), "commercial_partner_id": [6, "X"]}
+    )
+    assert [i.number for i in await adapter.get_invoices(B, SO)] == [
+        "INV/2026/0001",
+        "INV/2026/0002",
+    ]
+
+
+def test_fields_used_include_the_new_fields() -> None:
+    assert "x_hl_source_invoice_id" in FIELDS_USED["account.move"]
+    assert "commercial_partner_id" in FIELDS_USED["account.move"]
+    assert "reversed_entry_id" not in FIELDS_USED["account.move"]
+
+
 @pytest.mark.parametrize("name", ["cancel_order", "create_credit_note", "create_refund"])
 async def test_stale_version_conflicts_before_any_write(world: Any, name: str) -> None:
     odoo, _, adapter = world
@@ -431,7 +467,8 @@ async def test_credit_note_creates_posts_then_bumps_the_order(world: Any) -> Non
     assert seq == ["account.move/create", "account.move/action_post", "sale.order/write"]
     vals = odoo.bodies("account.move", "create")[0]["vals_list"][0]
     assert vals["move_type"] == "out_refund"
-    assert vals["reversed_entry_id"] == 801  # earliest posted invoice
+    assert vals["x_hl_source_invoice_id"] == 801  # earliest posted invoice
+    assert "reversed_entry_id" not in vals  # would auto-reconcile the invoice (erp §10.7)
     assert vals["x_hl_refund_kind"] == "credit_note"
     assert vals["invoice_origin"] == SO
     assert vals["invoice_line_ids"][0][2]["price_unit"] == 1150.0
@@ -458,6 +495,8 @@ async def test_refund_registers_a_payment_after_posting(world: Any) -> None:
     assert seq[-1] == "sale.order/write"
     vals = odoo.bodies("account.move", "create")[0]["vals_list"][0]
     assert vals["x_hl_refund_kind"] == "refund"
+    assert vals["x_hl_source_invoice_id"] == 801
+    assert "reversed_entry_id" not in vals
     wizard = odoo.bodies("account.payment.register", "create")[0]
     refund_id = odoo.rows["account.move"][-1]["id"]
     assert wizard["context"]["active_model"] == "account.move"

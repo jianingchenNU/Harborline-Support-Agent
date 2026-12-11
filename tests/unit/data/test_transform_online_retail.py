@@ -222,6 +222,7 @@ def test_convert_minor_returns_int(amount: int, cur: str) -> None:
 # --------------------------------------------------------------------------- transform output
 
 SO_RE = re.compile(r"^SO-2026-\d{5}$")
+FIRST_GENERATED_SO = 10001  # below 10000 is reserved for the hand-made feature fixtures
 COUNTRY_CURRENCY = {
     "GB": "GBP",
     "DE": "EUR",
@@ -333,6 +334,16 @@ def test_foreign_keys_resolve(built: dict[str, list[Any]]) -> None:
                 assert field == "equipment_ref"
                 continue
             assert value in refs[target], (stem, rec.ref, field, value)
+
+
+def test_generated_so_numbers_start_at_10001_and_are_consecutive(
+    built: dict[str, list[Any]],
+) -> None:
+    numbers = sorted(int(o.so_no.rsplit("-", 1)[1]) for o in built["orders"])
+    assert numbers
+    assert numbers[0] == FIRST_GENERATED_SO
+    assert numbers == list(range(FIRST_GENERATED_SO, FIRST_GENERATED_SO + len(numbers)))
+    assert numbers[-1] <= 99999
 
 
 def test_ref_formats(built: dict[str, list[Any]]) -> None:
