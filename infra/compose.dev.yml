@@ -17,7 +17,7 @@ x-langfuse-env: &langfuse-env
   CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
   CLICKHOUSE_CLUSTER_ENABLED: "false"
   REDIS_HOST: valkey
-  REDIS_PORT: "6379"
+  REDIS_PORT: "6379"  # Langfuse uses Valkey DB 0; the app uses DB 1
   REDIS_AUTH: ${VALKEY_PASSWORD}
   LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
   LANGFUSE_S3_EVENT_UPLOAD_REGION: ${S3_REGION:-us-east-1}
@@ -48,12 +48,18 @@ services:
 
   valkey:
     image: valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+    # Password goes into a config file at start (not on the server command line).
     # noeviction: required by Langfuse and keeps arq jobs from being evicted.
-    command: ["valkey-server", "--requirepass", "${VALKEY_PASSWORD}", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    # DB split: app/arq use DB 1 (VALKEY_URL .../1); Langfuse uses DB 0.
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        umask 077 && printf 'requirepass %s\n' "$$VALKEY_PASSWORD" > /tmp/valkey-auth.conf &&
+        exec valkey-server /tmp/valkey-auth.conf --maxmemory-policy noeviction --appendonly yes
     volumes: [valkey-data:/data]
     ports: ["127.0.0.1:${VALKEY_PORT:-16379}:6379"]
     healthcheck:
-      test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      test: ["CMD-SHELL", "VALKEYCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -126,7 +132,7 @@ services:
     environment: &app-env
       ENVIRONMENT: dev
       DATABASE_URL: postgresql+asyncpg://app:${APP_DB_PASSWORD}@postgres:5432/harborline
-      VALKEY_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/0
+      VALKEY_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/1
       S3_ENDPOINT_URL: http://minio:9000
       S3_BUCKET: ${S3_BUCKET:-harborline-messages}
       BUSINESS_TZ: ${BUSINESS_TZ:-Asia/Shanghai}
