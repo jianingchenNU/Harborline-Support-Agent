@@ -9,7 +9,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [x] M0.3 `packages/common`: settings, async DB session, Money type, UTC/business-time utils, error types, structlog, OTel bootstrap
 - [x] M0.4 FastAPI app with `/healthz`, `/readyz`, `/metrics`; arq worker stub
 - [x] M0.5 pytest-bdd wiring: `tests/bdd/conftest.py`, `FakeChatModel` + fixture recorder, tag handling (`@live` skipped by default)
-- [ ] M0.6 GitHub Actions `ci.yml` (lint, typecheck, tests, build)
+- [x] M0.6 GitHub Actions `ci.yml` (lint, typecheck, tests, build)
 - **Gate:** `make up && make check` green on a clean clone; all feature files collected (scenarios pending).
 
 ## M1 — Data, Odoo & logistics
