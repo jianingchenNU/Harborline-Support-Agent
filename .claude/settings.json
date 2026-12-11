@@ -3,8 +3,9 @@
     "deny": [
       "Edit(features/**)",
       "Edit(.specify/memory/constitution.md)",
-      "Read(.env)",
-      "Read(.env.*)"
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./.secrets/**)"
     ]
   }
 }
