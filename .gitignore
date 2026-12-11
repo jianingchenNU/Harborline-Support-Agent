@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+*.egg-info/
+dist/
+build/
+# Env / secrets
+.env
+.env.*
+!.env.example
+# Data (never commit raw or derived data)
+data/raw/
+data/build/
+data/snapshots/
+# Node
+node_modules/
+# Eval reports output
+evals/reports/*.md
+!evals/reports/.gitkeep

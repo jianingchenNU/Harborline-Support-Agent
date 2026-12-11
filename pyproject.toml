@@ -1,0 +1,69 @@
+[project]
+name = "harborline-support-agent"
+version = "0.0.0"
+description = "Harborline B2B support ticket agent (workspace root)"
+requires-python = ">=3.12,<3.13"
+dependencies = ["harborline-common", "harborline-api", "harborline-worker"]
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.7",
+    "pyright[nodejs]==1.1.414",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-bdd==9.0.1",
+    "hypothesis==6.170.40",
+    "httpx==0.29.0",
+    "langchain-core==1.9.4",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*", "apps/*", "services/*"]
+exclude = ["services/.gitkeep"]
+
+[tool.uv.sources]
+harborline-common = { workspace = true }
+harborline-api = { workspace = true }
+harborline-worker = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["packages/*/src", "apps/*/src", "services/*/src", "tests"]
+extend-exclude = ["features", "specs", ".specify", "kb-outline", "*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "DTZ", "RUF", "SIM", "PT"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+"**/migrations/**" = ["E501"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+include = ["packages", "apps", "services", "tests"]
+exclude = ["**/.venv", "**/node_modules", "**/__pycache__"]
+typeCheckingMode = "standard"
+strict = ["packages"]
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = ["--strict-markers", "--strict-config", "-ra"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+bdd_features_base_dir = "features"
+markers = [
+    "deterministic: runs with FakeChatModel / FakeErpAdapter; gates CI",
+    "live: calls real models; nightly only (make test-live)",
+    "security: security guardrail scenarios",
+    "chat: portal chat scenarios (P3)",
+    "odoo: needs the real Odoo container unless also @deterministic",
+    "integration: needs services from make up (postgres, valkey)",
+]
