@@ -21,6 +21,10 @@
   chronological order; products are storable (non-storable consumables skip the "waiting"
   picking state that IN_PRODUCTION needs). Integration user groups and API key (scope NULL,
   90 days) recorded in §2. Snapshot mismatch: `carrier_tracking_ref` → addon `x_bl_number`.
+- **ErpGateway (M1.5)**: status precedence and ETA rule written down (erp-integration §6);
+  least-privilege helpers `hl_update_contact` / `hl_create_return` instead of granting
+  Partner Manager / Inventory groups (§10.7); partner currency/incoterm and refund-kind addon
+  fields (§3); mcp-tools.md version note now says `x_hl_version`.
 - **`/readyz` degraded** (rest-api.md Ops): `odoo_api_key` check when `ERP_ADAPTER=odoo`;
   `degraded` (200) if the key expires in < 14 days, `not_ready` if missing/expired. Rotation:
   `make odoo-bootstrap`.

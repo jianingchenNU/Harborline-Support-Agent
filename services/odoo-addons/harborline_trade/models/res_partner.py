@@ -10,6 +10,8 @@ class ResPartner(models.Model):
     x_account_flags = fields.Char(
         string="Account flags", help="Comma list: vip, credit_hold, sanctions_review"
     )
+    x_hl_currency_id = fields.Many2one("res.currency", string="Trading currency")
+    x_hl_incoterm_id = fields.Many2one("account.incoterms", string="Default incoterm")
     x_seed_ref = fields.Char(string="Seed reference", copy=False, index="btree_not_null")
 
     _x_seed_ref_uniq = models.UniqueIndex(

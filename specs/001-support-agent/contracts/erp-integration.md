@@ -63,6 +63,9 @@ Only what Odoo Community lacks:
 | `res.partner.x_support_verified` (bool) | Contact may receive account data (spec FR-ID-01) |
 | `res.partner.x_account_flags` (char, comma list) | `vip`, `credit_hold`, `sanctions_review` |
 | `sale.order.x_hl_version`, `account.move.x_hl_version` (int) | Version token (§5, §10.1): +1 per changed record per outermost create/write/unlink/copy call (nested core writes and the lazy recomputes they trigger count once); `sale.order.line` create/write/unlink bumps the parent order; new records start at 1; never writable directly |
+| `res.partner.x_hl_currency_id` (→ res.currency), `x_hl_incoterm_id` (→ account.incoterms) | Buyer trading currency and default incoterm (`get_buyer`; Community has no plain partner field for either) |
+| `account.move.x_hl_refund_kind` (selection credit_note/refund) | Tells cash refunds from credit notes in the refund history |
+| `res.partner.hl_update_contact(name, phone, function)`, `sale.order.hl_create_return(lines, reason)` | Narrow helpers for writes the least-privilege user's groups cannot do (§10.7) |
 | `stock.picking.x_bl_number` (char) | B/L number (§10, `carrier_tracking_ref` is not available: it comes from the delivery module, which we do not install) |
 | `x_seed_ref` (char, indexed) on seeded models | Idempotent seeding key (§8) |
 | `product.template.x_hs_code`, `x_moq`, `x_carton_qty`, `x_certifications` | Export product data |
@@ -119,6 +122,14 @@ Async methods with Pydantic return types: `find_contact_by_email`, `get_buyer`,
 (logistics `DEPA` at POL) → `ARRIVED` (`ARRI` at POD) → `DELIVERED` (`GTOT` laden at POD
 + picking `done`) ; `CANCELLED` (`state='cancel'`) ; `ON_HOLD` (`credit_hold` flag).
 Production progress is simulated by the seed script (picking readiness dates).
+
+Precedence (`erp_gateway.status.derive_order_status`, M1.5; first match wins):
+CANCELLED → DELIVERED → ARRIVED → SHIPPED → ON_HOLD → READY_TO_SHIP (picking `assigned` or
+`done` without a DEPA yet) → PENDING_DEPOSIT (deposit required and unpaid; never under
+"L/C at sight") → IN_PRODUCTION. Only `ACT` events move the status (PLN/EST are forecasts);
+a credit hold stops pre-shipment progress but does not hide physical milestones.
+ETA/ETD (`erp_gateway.tracking`): ARRI/DEPA at POD/POL — the ACT event if any, else the EST
+created last, else the PLN created last.
 
 ## 7. Logistics service (`services/logistics-mock`)
 FastAPI + own schema `logistics`. Entities: `shipment` (carrier booking ref, B/L number,
@@ -200,3 +211,13 @@ the idempotency record in the `mcp` schema.
 6. **Fields** verified in `contracts/odoo-fields.snapshot.json` (18 models, taken over JSON-2
    as `svc_support_agent`). Only mismatch with §4: `stock.picking.carrier_tracking_ref`
    (delivery module) → addon field `x_bl_number`.
+7. **Least privilege vs. two writes** (M1.5). `stock.return.picking` needs
+   `stock.group_stock_user`, and writing `res.partner` needs `base.group_partner_manager`;
+   neither group is granted (Partner Manager would also widen bank/partner access). The addon
+   instead offers `res.partner.hl_update_contact` (contacts only; name/phone/function only)
+   and `sale.order.hl_create_return` (done outgoing picking; qty ≤ delivered); both require
+   the salesman group, then write with sudo. Credit notes are created directly as
+   `out_refund` with `reversed_entry_id` (no `sale_line_ids`, so invoiced quantities are
+   untouched); cash refunds add `account.payment.register.action_create_payments`; after both,
+   the adapter writes `{}` on the order to bump `x_hl_version`. `action_cancel` opens no wizard
+   in 19.0 (UserError only when the order is locked).

@@ -1343,6 +1343,16 @@
         "store": true,
         "type": "many2one"
       },
+      "x_hl_refund_kind": {
+        "readonly": false,
+        "required": false,
+        "selection": [
+          "credit_note",
+          "refund"
+        ],
+        "store": true,
+        "type": "selection"
+      },
       "x_hl_version": {
         "readonly": true,
         "required": true,
@@ -7637,6 +7647,20 @@
         "store": true,
         "type": "char"
       },
+      "x_hl_currency_id": {
+        "readonly": false,
+        "relation": "res.currency",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "x_hl_incoterm_id": {
+        "readonly": false,
+        "relation": "account.incoterms",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
       "x_seed_ref": {
         "readonly": false,
         "required": false,
@@ -9664,6 +9688,20 @@
         "required": false,
         "store": false,
         "type": "char"
+      },
+      "x_hl_currency_id": {
+        "readonly": false,
+        "relation": "res.currency",
+        "required": false,
+        "store": false,
+        "type": "many2one"
+      },
+      "x_hl_incoterm_id": {
+        "readonly": false,
+        "relation": "account.incoterms",
+        "required": false,
+        "store": false,
+        "type": "many2one"
       },
       "x_seed_ref": {
         "readonly": false,
