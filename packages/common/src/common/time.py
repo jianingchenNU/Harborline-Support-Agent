@@ -29,6 +29,10 @@ class BusinessCalendar:
       day's `start`.
     - A deadline landing exactly at `end` stays at `end` (it does not roll to the next day).
     - Adding 0 hours returns the normalized start (so `add(t, 0)` is idempotent).
+
+    Consequence: a deadline that landed exactly at `end` is NOT a fixed point of
+    `add(x, 0)` (that rolls it to the next day's `start`). Never re-normalize a stored
+    deadline with `add_business_hours(deadline, 0)`.
     """
 
     tz: str = "Asia/Shanghai"

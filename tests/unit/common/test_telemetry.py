@@ -90,7 +90,7 @@ def test_redactor_runs_before_every_exporter() -> None:
         return _with_attrs(span, {"email": "[redacted]"})
 
     a, b = InMemorySpanExporter(), InMemorySpanExporter()
-    p = setup_telemetry("svc", "none", extra_exporters=[a, b], redactor=redact)  # pyright: ignore[reportCallIssue]
+    p = setup_telemetry("svc", "none", extra_exporters=[a, b], redactor=redact)
     with p.get_tracer("t").start_as_current_span("op") as sp:
         sp.set_attribute("email", "jo@example.com")
     assert seen

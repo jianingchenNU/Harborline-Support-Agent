@@ -285,3 +285,7 @@ Priority P1 = MVP, P2 = v1, P3 = stretch. Each story lists its acceptance featur
   **Decided (v1.1.2): yes** — matches `features/06` (auto band books a credit note) and the KB outline.
 - Q2 ~~Portal chat auth: magic link vs SSO?~~ **Decided (v1.1.2): magic link** — matches
   `contracts/rest-api.md` (buyer magic-link JWT).
+- Q3 **Open (raised in v1.1.2 review):** for a `credit_hold` buyer, should an R3 action above
+  USD 2,000 still need two keys (Finance + Supervisor)? Today the policy YAML evaluates
+  `first_terminal_match` and `REF-CREDIT-HOLD` precedes `REF-TWO-KEY`, so Finance alone
+  approves at any amount. Until decided, the YAML (source of truth) governs.

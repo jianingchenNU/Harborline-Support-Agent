@@ -171,6 +171,13 @@ class FakeChatModel(BaseChatModel):
         tool_choice: str | None = None,
         **kwargs: Any,
     ) -> Runnable[LanguageModelInput, AIMessage]:
+        """Record the bound tool names and return this same instance.
+
+        Deliberate: an agent loop uses the tool-bound and unbound views of one model, and
+        replay must consume one shared response queue. A later bind_tools overwrites
+        `bound_tool_names`. The fake does not check that replayed tool calls name a bound
+        tool; enforce allowlists at the tool layer and test them there.
+        """
         self.bound_tool_names = [_tool_name(t) for t in tools]
         return self
 
@@ -220,6 +227,11 @@ class RecordingChatModel:
     Covers plain calls, tool-bound models (`bind_tools`) and structured output
     (`with_structured_output`), sync and async; `save()` writes a fixture that
     `FakeChatModel.from_fixture` replays identically.
+
+    Not recorded: provider exceptions (write `error: unavailable|rate_limited` fixtures by
+    hand), `invalid_tool_calls` and `response_metadata`. A structured call that failed via a
+    tool call is recorded as `raw` JSON text, so it replays as the same OutputParserException
+    but with a text body instead of tool_calls.
     """
 
     def __init__(
@@ -242,23 +254,25 @@ class RecordingChatModel:
         return RecordingChatModel(self.inner.bind_tools(tools, **kwargs), recorded=self.recorded)
 
     def with_structured_output(
-        self, schema: type[M], **kwargs: Any
-    ) -> Runnable[LanguageModelInput, M]:
+        self, schema: type[M], *, include_raw: bool = False, **kwargs: Any
+    ) -> Runnable[LanguageModelInput, Any]:
+        # Always ask the inner model for the raw message so failures can be recorded too.
         inner_runnable = self.inner.with_structured_output(schema, include_raw=True, **kwargs)
 
-        def finish(out: dict[str, Any]) -> M:
+        def finish(out: dict[str, Any]) -> Any:
             self.recorded.append(_record_structured(out))
+            if include_raw:
+                return out
             parsed = out.get("parsed")
             if out.get("parsing_error") is not None or not isinstance(parsed, schema):
-                raise OutputParserException(
-                    f"invalid structured output: {out.get('parsing_error')}"
-                )
+                error = out.get("parsing_error")
+                raise OutputParserException(f"invalid structured output: {error}")
             return parsed
 
-        def run(value: LanguageModelInput) -> M:
+        def run(value: LanguageModelInput) -> Any:
             return finish(inner_runnable.invoke(value))
 
-        async def arun(value: LanguageModelInput) -> M:
+        async def arun(value: LanguageModelInput) -> Any:
             return finish(await inner_runnable.ainvoke(value))
 
         return RunnableLambda(run, afunc=arun)

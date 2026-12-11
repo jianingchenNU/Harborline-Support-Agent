@@ -1,4 +1,4 @@
-"""FakeChatModel / RecordingChatModel behaviour (module under test not yet implemented)."""
+"""FakeChatModel / RecordingChatModel behaviour: replay, tool calls, structured output, async."""
 
 from __future__ import annotations
 
@@ -389,3 +389,12 @@ def test_round_trip_failed_structured_replays_as_parser_exception(tmp_path: Path
     replay = FakeChatModel.from_fixture("f", fixtures_dir=tmp_path)
     with pytest.raises(OutputParserException):
         replay.with_structured_output(Classification).invoke(_msgs())
+
+
+def test_recording_structured_include_raw_returns_dict_and_records() -> None:
+    inner = FakeChatModel(responses=[FakeResponse(content="not json")])
+    rec = RecordingChatModel(inner)
+    out = rec.with_structured_output(Classification, include_raw=True).invoke(_msgs())
+    assert out["parsed"] is None
+    assert isinstance(out["parsing_error"], OutputParserException)
+    assert rec.recorded == [FakeResponse(raw="not json")]

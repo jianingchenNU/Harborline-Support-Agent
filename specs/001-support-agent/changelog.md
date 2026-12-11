@@ -24,6 +24,9 @@
   - Odoo field snapshot lives at `specs/001-support-agent/contracts/odoo-fields.snapshot.json`.
 - plan §2.1: `/readyz` scope per phase; Valkey DB split (app DB 1, Langfuse DB 0) and password via
   config file; trace redaction hook; feature-collection check relies on pytest-bdd internals.
+- Data model: `tickets.status_reason` added (plan §10) to carry the `human_review` reason.
+- Flagged, not decided: spec §10 Q3 (two-key rule for `credit_hold` buyers above USD 2,000).
+- tasks.md: M0.7 (M0 follow-ups) recorded.
 
 ## v1.1.1 — 2026-12-10 (M0)
 - plan.md §2/§2.1: Valkey 9 instead of 8 (researched); Chainguard MinIO build (MinIO CE archived);

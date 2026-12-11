@@ -10,6 +10,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [x] M0.4 FastAPI app with `/healthz`, `/readyz`, `/metrics`; arq worker stub
 - [x] M0.5 pytest-bdd wiring: `tests/bdd/conftest.py`, `FakeChatModel` + fixture recorder, tag handling (`@live` skipped by default)
 - [x] M0.6 GitHub Actions `ci.yml` (lint, typecheck, tests, build)
+- [x] M0.7 M0 follow-ups: FakeChatModel/RecordingChatModel tool calls + structured output (sync/async); readiness logging, engine disposal, Money non-finite guard, Valkey DB split + password via config file, OTel redaction hook, business-time rules; spec decisions v1.1.2
 - **Gate:** `make up && make check` green on a clean clone; all feature files collected (scenarios pending).
 
 ## M1 — Data, Odoo & logistics

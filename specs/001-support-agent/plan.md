@@ -100,10 +100,17 @@ Key decisions:
   states the same.
 - **Valkey logical DBs:** the app (arq queue, caches) uses DB 1 (`VALKEY_URL=.../1`); Langfuse
   uses its default DB 0. The Valkey password is written to a config file at container start
-  (not on the server command line); the healthcheck authenticates via env.
+  (not on the server command line); the healthcheck authenticates via env. The compose
+  service keeps the image's `tini` + `docker-entrypoint.sh`, so the server still drops root
+  to user `valkey`. `api` and `worker` use `restart: unless-stopped`, so they recover when
+  Valkey/Postgres restart. Nothing rejects an app `VALKEY_URL` on DB 0; a `.env` generated
+  before v1.1.2 must be regenerated (or its `VALKEY_URL` changed to `/1`).
 - **Trace redaction hook:** `common.telemetry.setup_telemetry(..., redactor=...)` runs a
   `SpanRedactor` on every span before any exporter sees it. M0 ships `noop_redactor`; Presidio
-  redaction (Constitution VII, risks A9) plugs in there in M8.2.
+  redaction (Constitution VII, risks A9) plugs in there in M8.2. **All span export must go
+  through `setup_telemetry`**: an exporter created elsewhere (e.g. a Langfuse SDK exporter)
+  would bypass redaction. Nothing calls `setup_telemetry` yet; apps wire it when they emit
+  spans.
 - **Feature-collection check** (`tests/bdd/test_feature_collection.py`) uses pytest-bdd's
   internal parser API (`pytest_bdd.feature.get_features`, `ScenarioTemplate.render`), which is
   not a public API. pytest-bdd is pinned (9.0.1); re-check this test when upgrading it.
@@ -283,7 +290,7 @@ supplier names), tone/rubric check, language check.
 - Supply chain: `uv lock`, `pnpm` lockfile, Dependabot, `pip-audit`, Trivy image scan in CI.
 
 ## 10. Data model (agent DB, schema `app`)
-- `buyers_cache` (optional read model), `tickets` (id, ticket_no, status, priority,
+- `buyers_cache` (optional read model), `tickets` (id, ticket_no, status, status_reason, priority,
   buyer_id, contact_id, language, primary_intent, assignee_id, autonomy_snapshot,
   created_at, updated_at, sla_due_at)
 - `messages` (id, ticket_id, direction, channel, message_id, in_reply_to, from, to,
