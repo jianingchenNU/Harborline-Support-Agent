@@ -87,7 +87,9 @@ class TestUpdateContact(TransactionCase):
     def test_salesman_can_update_name_phone_function(self):
         contact = self.contact.with_user(self.integration)
         self.assertTrue(
-            contact.hl_update_contact(name="New Name", phone="+45 1234", function="CEO")
+            contact.hl_update_contact(
+                buyer_id=self.company.id, name="New Name", phone="+45 1234", function="CEO"
+            )
         )
         self.contact.invalidate_recordset()
         self.assertEqual(self.contact.name, "New Name")
@@ -96,30 +98,67 @@ class TestUpdateContact(TransactionCase):
 
     def test_only_given_fields_are_written(self):
         self.contact.write({"phone": "111", "function": "Buyer"})
-        self.contact.with_user(self.integration).hl_update_contact(name="Only Name")
+        self.contact.with_user(self.integration).hl_update_contact(
+            buyer_id=self.company.id, name="Only Name"
+        )
         self.contact.invalidate_recordset()
         self.assertEqual((self.contact.phone, self.contact.function), ("111", "Buyer"))
 
     def test_email_is_unchanged_and_cannot_be_passed(self):
-        self.contact.with_user(self.integration).hl_update_contact(name="X")
+        self.contact.with_user(self.integration).hl_update_contact(
+            buyer_id=self.company.id, name="X"
+        )
         self.contact.invalidate_recordset()
         self.assertEqual(self.contact.email, "contact@hl-buyer.example")
         with self.assertRaises(TypeError):
-            self.contact.with_user(self.integration).hl_update_contact(email="evil@example.com")
+            self.contact.with_user(self.integration).hl_update_contact(
+                buyer_id=self.company.id, email="evil@example.com"
+            )
 
     def test_no_field_given_is_rejected(self):
         with self.assertRaises(ValidationError), self.cr.savepoint():
-            self.contact.with_user(self.integration).hl_update_contact()
+            self.contact.with_user(self.integration).hl_update_contact(buyer_id=self.company.id)
 
     def test_company_partner_is_refused(self):
         with self.assertRaises(ValidationError), self.cr.savepoint():
-            self.company.with_user(self.integration).hl_update_contact(name="Renamed Co")
+            self.company.with_user(self.integration).hl_update_contact(
+                buyer_id=self.company.id, name="Renamed Co"
+            )
         self.company.invalidate_recordset()
         self.assertEqual(self.company.name, "HL Buyer GmbH")
 
     def test_user_without_salesman_group_is_refused(self):
         with self.assertRaises(AccessError), self.cr.savepoint():
-            self.contact.with_user(self.plain).hl_update_contact(name="Nope")
+            self.contact.with_user(self.plain).hl_update_contact(
+                buyer_id=self.company.id, name="Nope"
+            )
+        self.contact.invalidate_recordset()
+        self.assertEqual(self.contact.name, "HL Contact")
+
+    def test_other_buyers_contact_is_refused_and_not_written(self):
+        other = self.env["res.partner"].create({"name": "HL Other Buyer", "is_company": True})
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            self.contact.with_user(self.integration).hl_update_contact(
+                buyer_id=other.id, name="Hijacked"
+            )
+        self.contact.invalidate_recordset()
+        self.assertEqual(self.contact.name, "HL Contact")
+
+    def test_missing_buyer_id_is_refused_and_not_written(self):
+        with self.assertRaises(TypeError), self.cr.savepoint():
+            self.contact.with_user(self.integration).hl_update_contact(name="Hijacked")
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            self.contact.with_user(self.integration).hl_update_contact(
+                buyer_id=False, name="Hijacked"
+            )
+        self.contact.invalidate_recordset()
+        self.assertEqual(self.contact.name, "HL Contact")
+
+    def test_buyer_id_of_the_contact_itself_is_not_the_buyer(self):
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            self.contact.with_user(self.integration).hl_update_contact(
+                buyer_id=self.contact.id, name="Self"
+            )
         self.contact.invalidate_recordset()
         self.assertEqual(self.contact.name, "HL Contact")
 
@@ -176,7 +215,7 @@ class TestCreateReturn(TransactionCase):
         self._deliver(order)
         before = self._version(order)
         res = order.with_user(self.integration).hl_create_return(
-            [{"sku": "HL-RET-1", "qty": 4.0}], "damaged"
+            [{"sku": "HL-RET-1", "qty": 4.0}], "damaged", buyer_id=self.company.id
         )
         self.assertEqual(set(res), {"picking_id", "name", "state"})
         ret = self.env["stock.picking"].browse(res["picking_id"])
@@ -193,7 +232,7 @@ class TestCreateReturn(TransactionCase):
         before = self._version(order)
         with self.assertRaises(ValidationError), self.cr.savepoint():
             order.with_user(self.integration).hl_create_return(
-                [{"sku": "HL-RET-1", "qty": 11.0}], "damaged"
+                [{"sku": "HL-RET-1", "qty": 11.0}], "damaged", buyer_id=self.company.id
             )
         self.assertEqual(self._version(order), before)
 
@@ -202,14 +241,14 @@ class TestCreateReturn(TransactionCase):
         self._deliver(order)
         with self.assertRaises(ValidationError), self.cr.savepoint():
             order.with_user(self.integration).hl_create_return(
-                [{"sku": "NOPE", "qty": 1.0}], "damaged"
+                [{"sku": "NOPE", "qty": 1.0}], "damaged", buyer_id=self.company.id
             )
 
     def test_no_done_picking_is_rejected(self):
         order = self._order(10.0)
         with self.assertRaises(ValidationError), self.cr.savepoint():
             order.with_user(self.integration).hl_create_return(
-                [{"sku": "HL-RET-1", "qty": 1.0}], "damaged"
+                [{"sku": "HL-RET-1", "qty": 1.0}], "damaged", buyer_id=self.company.id
             )
 
     def test_user_without_salesman_group_is_refused(self):
@@ -217,5 +256,43 @@ class TestCreateReturn(TransactionCase):
         self._deliver(order)
         with self.assertRaises(AccessError), self.cr.savepoint():
             order.with_user(self.plain).hl_create_return(
+                [{"sku": "HL-RET-1", "qty": 1.0}], "damaged", buyer_id=self.company.id
+            )
+
+    def test_other_buyers_order_is_refused_and_nothing_is_written(self):
+        order = self._order(10.0)
+        self._deliver(order)
+        other = self.env["res.partner"].create({"name": "HL Other Buyer", "is_company": True})
+        before = self._version(order)
+        pickings = self.env["stock.picking"].search_count([("picking_type_code", "=", "incoming")])
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            order.with_user(self.integration).hl_create_return(
+                [{"sku": "HL-RET-1", "qty": 1.0}], "damaged", buyer_id=other.id
+            )
+        self.assertEqual(self._version(order), before)
+        self.assertEqual(
+            self.env["stock.picking"].search_count([("picking_type_code", "=", "incoming")]),
+            pickings,
+        )
+
+    def test_missing_buyer_id_is_refused_and_nothing_is_written(self):
+        order = self._order(10.0)
+        self._deliver(order)
+        before = self._version(order)
+        with self.assertRaises(TypeError), self.cr.savepoint():
+            order.with_user(self.integration).hl_create_return(
                 [{"sku": "HL-RET-1", "qty": 1.0}], "damaged"
+            )
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            order.with_user(self.integration).hl_create_return(
+                [{"sku": "HL-RET-1", "qty": 1.0}], "damaged", buyer_id=False
+            )
+        self.assertEqual(self._version(order), before)
+
+    def test_contact_id_is_not_accepted_as_the_buyer(self):
+        order = self._order(10.0)
+        self._deliver(order)
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            order.with_user(self.integration).hl_create_return(
+                [{"sku": "HL-RET-1", "qty": 1.0}], "damaged", buyer_id=self.contact.id
             )

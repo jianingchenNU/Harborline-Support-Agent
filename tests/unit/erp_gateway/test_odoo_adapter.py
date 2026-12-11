@@ -593,7 +593,36 @@ async def test_update_contact_sends_only_given_fields(world: Any) -> None:
     await adapter.update_contact(B, "C-10421-1", name="Anna L.", role="Buyer")
     body = odoo.bodies("res.partner", "hl_update_contact")[0]
     assert body["ids"] == [31]
-    assert {k: v for k, v in body.items() if k != "ids"} == {"name": "Anna L.", "function": "Buyer"}
+    assert {k: v for k, v in body.items() if k != "ids"} == {
+        "buyer_id": 5,
+        "name": "Anna L.",
+        "function": "Buyer",
+    }
+
+
+async def test_update_contact_passes_the_buyer_partner_not_the_contact_as_buyer_id(
+    world: Any,
+) -> None:
+    odoo, _, adapter = world
+    await adapter.update_contact(B, "C-10421-1", phone="+45 1")
+    body = odoo.bodies("res.partner", "hl_update_contact")[0]
+    assert body["ids"] == [31]
+    assert body["buyer_id"] == 5
+    assert body["buyer_id"] != body["ids"][0]
+
+
+async def test_create_rma_passes_the_acting_buyer_partner_id(world: Any) -> None:
+    odoo, _, adapter = world
+    await adapter.create_rma(
+        B,
+        SO,
+        expected_version="7",
+        lines=[RmaLineInput(sku="P-100", qty=5)],
+        reason_code="damaged",
+    )
+    body = odoo.bodies("sale.order", "hl_create_return")[0]
+    assert body["buyer_id"] == 5
+    assert isinstance(body["buyer_id"], int)
 
 
 async def test_create_claim_body(world: Any) -> None:
