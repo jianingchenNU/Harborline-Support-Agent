@@ -14,6 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+# asyncpg allows at most 32,767 bind parameters per statement; 1,000 rows x ≤11 columns.
+_CHUNK = 1000
+
 
 class UnknownReferenceError(ValueError):
     """An equipment/event row points at a shipment or equipment ref that is not loaded."""
@@ -128,13 +131,15 @@ class SqlEventStore:
         if not shipments:
             return
         rows = [s.model_dump() for s in {s.ref: s for s in shipments}.values()]
-        stmt = insert(ShipmentRow).values(rows)
-        cols = [c for c in rows[0] if c != "ref"]
-        stmt = stmt.on_conflict_do_update(
-            index_elements=[ShipmentRow.ref], set_={c: stmt.excluded[c] for c in cols}
-        )
         async with self._sessions.begin() as session:
-            await session.execute(stmt)
+            for start in range(0, len(rows), _CHUNK):  # stay below the bind-parameter limit
+                chunk = rows[start : start + _CHUNK]
+                stmt = insert(ShipmentRow).values(chunk)
+                cols = [c for c in chunk[0] if c != "ref"]
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=[ShipmentRow.ref], set_={c: stmt.excluded[c] for c in cols}
+                )
+                await session.execute(stmt)
 
     async def upsert_equipment(self, equipment: Sequence[Equipment]) -> None:
         if not equipment:
@@ -150,12 +155,14 @@ class SqlEventStore:
                 }
                 for e in {e.ref: e for e in equipment}.values()
             ]
-            stmt = insert(EquipmentRow).values(rows)
-            cols = [c for c in rows[0] if c != "ref"]
-            stmt = stmt.on_conflict_do_update(
-                index_elements=[EquipmentRow.ref], set_={c: stmt.excluded[c] for c in cols}
-            )
-            await session.execute(stmt)
+            for start in range(0, len(rows), _CHUNK):
+                chunk = rows[start : start + _CHUNK]
+                stmt = insert(EquipmentRow).values(chunk)
+                cols = [c for c in chunk[0] if c != "ref"]
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=[EquipmentRow.ref], set_={c: stmt.excluded[c] for c in cols}
+                )
+                await session.execute(stmt)
 
     async def upsert_events(self, events: Sequence[SimEvent]) -> None:
         if not events:
@@ -182,8 +189,8 @@ class SqlEventStore:
                 }
                 for e in latest
             ]
-            for start in range(0, len(rows), 1000):  # stay far below the bind-parameter limit
-                chunk = rows[start : start + 1000]
+            for start in range(0, len(rows), _CHUNK):  # stay below the bind-parameter limit
+                chunk = rows[start : start + _CHUNK]
                 stmt = insert(EventRow).values(chunk)
                 cols = [c for c in chunk[0] if c != "ref"]
                 stmt = stmt.on_conflict_do_update(
