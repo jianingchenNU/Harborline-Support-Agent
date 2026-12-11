@@ -1,6 +1,7 @@
 # Contract — ERP & logistics integration (Odoo 19 + DCSA logistics service)
 
-Status: v1.1 (replaces the self-designed `erp-mock` of v1.0)
+Status: v1.2 (v1.1 replaced the self-designed `erp-mock`; v1.2 records the M1 verification of
+Odoo 19 behaviour, §10)
 
 ## 1. Why this design
 - **System of record = a real ERP.** Harborline runs **Odoo 19 Community** (LGPL-3,
@@ -27,15 +28,27 @@ flowchart LR
 ```
 
 ## 2. Odoo setup
-- Image `odoo:19` (pin exact digest at M1), its own database `odoo` on the shared Postgres
+- Image `odoo:19.0-20261203` pinned by digest in `infra/compose.dev.yml` (compose profile
+  `erp`; `make up` starts it, `make up-lite` does not), its own database `odoo` on the shared Postgres
   server (separate DB, separate role). Modules: `sale_management`, `stock`, `account`
   (Invoicing), `contacts`, `l10n_generic_coa` (generic chart of accounts), plus our addon
   `harborline_trade`. Company currency USD; multi-currency on (EUR, GBP, AUD, …).
 - **API:** JSON-2 (`POST /json/2/<model>/<method>`, `Authorization: bearer <api key>`,
-  `X-Odoo-Database` header). Do **not** use `/xmlrpc` or `/jsonrpc` (deprecated in 19).
-- **Integration user** `svc_support_agent` with an API key and minimal groups
-  (Sales: User own+all docs read, Inventory read, Invoicing: Billing). It cannot change
-  bank accounts, users, or accounting configuration. The key lives only in commerce-mcp.
+  `X-Odoo-Database` header). Body = keyword arguments only, plus the special keys `ids` and
+  `context`; private (`_x`) and `@api.private` methods are refused. Do **not** use `/xmlrpc`
+  or `/jsonrpc` (deprecated in 19, removed in 22). Client: `erp_gateway.json2.Json2Client`.
+- **Integration user** `svc_support_agent` (internal user) with groups `base.group_user`,
+  `sales_team.group_sale_salesman_all_leads` (which, through `sale_stock`, can also read/write
+  `stock.picking`/`stock.move`) and `account.group_account_invoice` (Billing). It cannot change
+  bank accounts, users, or accounting configuration. API key: scope NULL (what JSON-2's bearer
+  check accepts), 90-day expiry (the `base.group_user` `api_key_duration`), stored only in
+  `.secrets/odoo_api_key` (+ `.expires`); later only commerce-mcp mounts it. Rotation:
+  `make odoo-bootstrap` (revokes the previous key). `/readyz` reports `degraded` when the key
+  expires in < 14 days and `not_ready` when it is missing or expired.
+- **Bootstrap** (`make odoo-bootstrap`, `scripts/odoo_bootstrap.py`): installs the modules
+  (`scripts/odoo/modules.txt`), then runs `scripts/odoo/bootstrap_shell.py` in `odoo shell`
+  (company currency USD, currencies EUR/GBP/AUD/JPY/BHD active, integration user, API key).
+  This uses private ORM methods and therefore runs inside the container, not over JSON-2.
 - **M1 rule:** field names below are the expected Odoo 19 names. Before coding, the agent
   runs `scripts/odoo_introspect.py` (calls `fields_get` on every model listed) and commits
   `specs/001-support-agent/contracts/odoo-fields.snapshot.json` (the `contracts/` path in
@@ -49,6 +62,9 @@ Only what Odoo Community lacks:
 |---|---|
 | `res.partner.x_support_verified` (bool) | Contact may receive account data (spec FR-ID-01) |
 | `res.partner.x_account_flags` (char, comma list) | `vip`, `credit_hold`, `sanctions_review` |
+| `sale.order.x_hl_version`, `account.move.x_hl_version` (int) | Version token (§5, §10.1); incremented on every write; `sale.order.line` create/write/unlink bumps the parent order |
+| `stock.picking.x_bl_number` (char) | B/L number (§10, `carrier_tracking_ref` is not available: it comes from the delivery module, which we do not install) |
+| `x_seed_ref` (char, indexed) on seeded models | Idempotent seeding key (§8) |
 | `product.template.x_hs_code`, `x_moq`, `x_carton_qty`, `x_certifications` | Export product data |
 | `harborline.claim` (+ `harborline.claim.line`) | Damage/shortage/wrong-item/quality claims (Community has no helpdesk) |
 | `harborline.trade.document` | Registry of issued export documents (PI, CI, PL, BL_COPY, COO, TEST_REPORT) linked to `sale.order`, file in `ir.attachment` |
@@ -67,7 +83,7 @@ The addon has its own Odoo unit tests (`odoo-bin --test-tags harborline_trade`).
 | Payment terms | `sale.order.payment_term_id` → `account.payment.term` | 30/70 T/T, 100% before shipment, L/C at sight |
 | Order lines | `sale.order.line` (`product_id`, `product_uom_qty`, `price_unit`) | |
 | Order status | `sale.order.state` + delivery/invoice status + logistics milestone | Derived, see §6 |
-| Delivery / packing | `stock.picking` (outgoing); `carrier_tracking_ref` = B/L number | Link to logistics shipment |
+| Delivery / packing | `stock.picking` (outgoing); `x_bl_number` (addon) = B/L number | Link to logistics shipment; `carrier_tracking_ref` is absent without the delivery module (snapshot) |
 | PI | quotation/order report of `sale.order` | registered as `harborline.trade.document` |
 | CI | customer invoice `account.move` (`move_type='out_invoice'`) | |
 | Paid / balance | invoice `amount_residual`, `payment_state`; `account.payment` | |
@@ -86,7 +102,8 @@ Async methods with Pydantic return types: `find_contact_by_email`, `get_buyer`,
 
 - **Version token:** every entity returned carries `version: str`, an **opaque** token:
   callers compare it for equality only (never parse or order it).
-  `OdooAdapter`: `write_date` of the record (ISO string; for orders, max of order + lines).
+  `OdooAdapter`: the addon's integer `x_hl_version` as a string (§10.1). Not `write_date`:
+  writes in one transaction share it, and the API serializes it to whole seconds.
   `FakeErpAdapter`: monotonically increasing integer as string.
 - **Concurrency:** Odoo has no compare-and-set. commerce-mcp therefore (1) takes a Postgres
   advisory lock in the `mcp` schema keyed by entity (`so_no`), (2) re-reads the version,
@@ -122,15 +139,22 @@ clock advances; 8% of voyages get a delay (new EST `ARRI` later than PLN).
 ETA shown to buyers = latest EST/ACT `ARRI` at POD.
 
 ## 8. Seeding Odoo (`data/seed_odoo.py`)
-Input: the transformed Online Retail II values (data.md §2). Steps via JSON-2, batched
-(`create` with lists of vals, 200 per call), idempotent through `external_id`-style refs
-(`x_seed_ref` field set by the addon on seeded records):
+Input: the transformed Online Retail II values (data.md §2). Historical bulk seeding runs as
+an `odoo shell` script inside the container (it needs private ORM methods such as
+`sale.order._create_invoices` and posts thousands of back-dated documents; §10.2). The agent
+runtime still reads and writes **only** over JSON-2. Idempotent through `x_seed_ref`
+(set by the addon on seeded records), batched (200 records per `create`):
 1. Currencies + rates; incoterms; payment terms; sequence prefix.
 2. Products (≈1,500 most-sold SKUs, enough variety, faster seeding).
 3. Buyers (≈600) + contacts; flags.
-4. Orders (≈6,000 over the last 18 months): create → set `date_order` → `action_confirm`.
-5. Deliveries: validate pickings for shipped orders; set `carrier_tracking_ref`.
-6. Invoices/payments: deposit + balance invoices, payments (5% late, 2% overpaid, 1% partial).
+4. Orders (≈6,000 over the last 18 months): create → `action_confirm` → **then** write the
+   historical `date_order` (`action_confirm` overwrites it with now; §10.3).
+5. Deliveries: products are storable (§10.5); READY_TO_SHIP and later orders get stock and
+   `action_assign`; shipped orders are validated (`button_validate`, `skip_backorder`);
+   set `x_bl_number`.
+6. Invoices/payments: deposit + balance invoices, payments (5% late, 2% overpaid, 1% partial),
+   created and posted in chronological order per journal with `invoice_date` set before
+   posting; no lock dates during seeding (§10.4).
 7. Historical credit notes from Online Retail II `C` invoices.
 8. Documents registry + generated PDFs; logistics shipments/events for shipped orders.
 9. Write `seed_manifest.json`; `make seed` must be reproducible (same counts and refs).
@@ -142,3 +166,34 @@ Odoo/logistics timeouts 10 s → typed `Unavailable`; JSON-2 errors mapped to
 `NotFound | ValidationError | Unauthorized | Unavailable`; access errors on the integration
 user are alerts, never retried. Writes are never auto-retried without first looking up
 the idempotency record in the `mcp` schema.
+
+## 10. Verified Odoo 19 behaviour (M1, researcher against the 19.0 source, 2026-12-11)
+1. **`write_date` precision.** Stored as `timestamp` with microseconds (`cr.now()`), but all
+   writes in one transaction share the value and `fields.Datetime` serializes to whole
+   seconds. It is therefore not a safe version token → the addon adds an integer
+   `x_hl_version` on `sale.order` and `account.move` (incremented in `write()`; order-line
+   changes bump the parent). Contract test: two writes within the same second give different
+   versions.
+2. **Private methods.** JSON-2 (`addons/rpc/controllers/json2.py` → `get_public_method`) refuses
+   names starting with `_` and `@api.private` methods, e.g. `res.users.apikeys._generate`,
+   `sale.order._create_invoices`. Public paths the runtime may use: `action_confirm`,
+   `action_cancel`, `account.move.action_post`, `stock.picking.button_validate`, and wizards
+   created with `create` + `context={'active_model', 'active_ids'}`:
+   `account.move.reversal.refund_moves` (credit note), `account.payment.register`
+   `.action_create_payments`, `sale.advance.payment.inv.create_invoices`. Bootstrap and bulk
+   seeding run as `odoo shell` scripts (§2, §8).
+3. **`action_confirm`** sets `date_order = now`; `date_order` stays writable afterwards, so the
+   seeder writes historical dates after confirming.
+4. **Accounting sequences.** Posting an earlier-dated move after a later one is not an error
+   (the number order just stops following dates), but `_constrains_date_sequence` rejects a
+   sequence prefix whose year/month does not match the date. Seeding therefore posts in date
+   order per journal, sets `invoice_date` before posting, and sets no lock dates.
+5. **Stock.** `type` ∈ {consu, service, combo} plus boolean `is_storable`. A non-storable
+   consumable's picking is assigned (`Ready`) immediately at confirmation, so "picking
+   waiting" (IN_PRODUCTION, `features/12`) could not be represented. Seeded products are
+   therefore **storable** (`type='consu'`, `is_storable=True`): with no stock the picking stays
+   `confirmed`/`waiting`; the seeder adds stock and calls `action_assign` for READY_TO_SHIP and
+   later, and validates pickings of shipped orders.
+6. **Fields** verified in `contracts/odoo-fields.snapshot.json` (18 models, taken over JSON-2
+   as `svc_support_agent`). Only mismatch with §4: `stock.picking.carrier_tracking_ref`
+   (delivery module) → addon field `x_bl_number`.

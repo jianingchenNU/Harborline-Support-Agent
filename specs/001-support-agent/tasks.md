@@ -14,9 +14,9 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - **Gate:** `make up && make check` green on a clean clone; all feature files collected (scenarios pending).
 
 ## M1 — Data, Odoo & logistics
-- [ ] M1.1 `data/licenses/check.py` + REPORT.md
-- [ ] M1.2 `data/transform_online_retail.py` → `data/build/*.jsonl` per data.md §2 (deterministic, time-shift, inflation)
-- [ ] M1.3 Odoo 19 container in compose (pinned digest), modules installed, integration user + API key, `scripts/odoo_introspect.py` → `contracts/odoo-fields.snapshot.json`
+- [x] M1.1 `data/licenses/check.py` + REPORT.md
+- [x] M1.2 `data/transform_online_retail.py` → `data/build/*.jsonl` per data.md §2 (deterministic, time-shift, inflation)
+- [x] M1.3 Odoo 19 container in compose (pinned digest), modules installed, integration user + API key, `scripts/odoo_introspect.py` → `contracts/odoo-fields.snapshot.json`
 - [ ] M1.4 `harborline_trade` addon (fields + claim + trade document models) with Odoo unit tests
 - [ ] M1.5 `packages/erp_gateway`: Protocol, `FakeErpAdapter` (loads JSONL), `OdooAdapter` (JSON-2), money conversion, order-status derivation (erp-integration §6)
 - [ ] M1.6 Contract test suite for both adapters (`@odoo` marker for the real one)

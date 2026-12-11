@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import parse_qs, urlsplit
 
@@ -33,6 +34,10 @@ class Settings(BaseSettings):
     model_reasoning: str = "claude-sonnet-5-5"
     model_fast: str = "claude-haiku-5-5"
     erp_adapter: Literal["odoo", "fake"] = "fake"
+    odoo_url: str | None = None
+    odoo_db: str = "odoo"
+    # Written by `make odoo-bootstrap` (never in .env); read only by the ERP adapter host side.
+    odoo_api_key_file: Path = Path(".secrets/odoo_api_key")
     otel_exporter: Literal["none", "console", "otlp"] = "none"
     otel_exporter_otlp_endpoint: str | None = None
     log_level: str = "INFO"
@@ -61,6 +66,15 @@ class Settings(BaseSettings):
                 "VALKEY_URL must not use Valkey DB 0 (reserved for Langfuse); use /1 or higher"
             )
         return value
+
+    def odoo_api_key(self) -> SecretStr | None:
+        if not self.odoo_api_key_file.is_file():
+            return None
+        return SecretStr(self.odoo_api_key_file.read_text(encoding="utf-8").strip())
+
+    @property
+    def odoo_api_key_expires_file(self) -> Path:
+        return self.odoo_api_key_file.with_name(self.odoo_api_key_file.name + ".expires")
 
     @property
     def budget_per_ticket(self) -> Money:

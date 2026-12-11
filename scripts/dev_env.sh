@@ -1,22 +1,51 @@
 #!/usr/bin/env bash
-# Create .env from .env.example with generated dev secrets. Never overwrites an existing .env.
+# Create .env from .env.example with generated dev secrets, or — if .env exists — append only
+# the keys that are missing (new keys from later phases). Existing lines are never changed.
+# Values: `__GENERATE__` → random 32-byte hex; `__DERIVED__` → computed from other keys below.
+# Secrets are never printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ -f .env ]] && { echo ".env exists; leaving it unchanged"; exit 0; }
 umask 077
+ENV_FILE=${ENV_FILE:-.env}  # override only for testing the script
+
+[[ -f "$ENV_FILE" ]] || : > "$ENV_FILE"
 tmp=$(mktemp)
-while IFS= read -r line; do
-  if [[ $line == *=__GENERATE__ ]]; then
-    echo "${line%%=*}=$(openssl rand -hex 32)"
-  else
-    echo "$line"
-  fi
-done < .env.example > "$tmp"
+trap 'rm -f "$tmp"' EXIT
+cp "$ENV_FILE" "$tmp"
+
+has() { grep -qE "^$1=" "$tmp"; }
 get() { grep -E "^$1=" "$tmp" | head -1 | cut -d= -f2-; }
-sed -i \
-  -e "s|^DATABASE_URL=__DERIVED__|DATABASE_URL=postgresql+asyncpg://app:$(get APP_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline|" \
-  -e "s|^VALKEY_URL=__DERIVED__|VALKEY_URL=redis://:$(get VALKEY_PASSWORD)@127.0.0.1:$(get VALKEY_PORT)/1|" \
-  -e "s|^S3_ENDPOINT_URL=__DERIVED__|S3_ENDPOINT_URL=http://127.0.0.1:$(get S3_PORT)|" \
-  "$tmp"
-mv "$tmp" .env
-echo "wrote .env with generated dev secrets"
+
+derive() {
+  case "$1" in
+    DATABASE_URL) echo "postgresql+asyncpg://app:$(get APP_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
+    VALKEY_URL) echo "redis://:$(get VALKEY_PASSWORD)@127.0.0.1:$(get VALKEY_PORT)/1" ;;
+    S3_ENDPOINT_URL) echo "http://127.0.0.1:$(get S3_PORT)" ;;
+    ODOO_URL) echo "http://127.0.0.1:$(get ODOO_PORT)" ;;
+    *) echo "dev_env.sh: no derivation rule for $1" >&2; exit 1 ;;
+  esac
+}
+
+added=0
+# Pass 1: literal and generated values (derived ones may depend on them).
+while IFS= read -r line; do
+  [[ $line =~ ^([A-Z0-9_]+)=(.*)$ ]] || continue
+  key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
+  has "$key" && continue
+  [[ $value == __DERIVED__ ]] && continue
+  [[ $value == __GENERATE__ ]] && value=$(openssl rand -hex 32)
+  echo "$key=$value" >> "$tmp"
+  added=$((added + 1))
+done < .env.example
+# Pass 2: derived values.
+while IFS= read -r line; do
+  [[ $line =~ ^([A-Z0-9_]+)=__DERIVED__$ ]] || continue
+  key=${BASH_REMATCH[1]}
+  has "$key" && continue
+  echo "$key=$(derive "$key")" >> "$tmp"
+  added=$((added + 1))
+done < .env.example
+
+cp "$tmp" "$ENV_FILE"
+chmod 600 "$ENV_FILE"
+echo "dev_env.sh: $ENV_FILE ready ($added key(s) added; existing values unchanged)"

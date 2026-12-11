@@ -6,7 +6,7 @@ PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 
 COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
 
-.PHONY: help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data
+.PHONY: help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -36,31 +36,36 @@ alembic-check: migrate ## Fail if models and migrations differ
 
 check: lint typecheck test alembic-check ## Lint + typecheck + deterministic tests + alembic check
 
-.env:
+env: ## Create .env, or append keys new in .env.example (never changes existing lines)
 	./scripts/dev_env.sh
 
-env: .env ## Create .env with generated dev secrets (never overwrites)
+up: env ## Core services + Odoo (profile erp); wait until healthy
+	$(COMPOSE) --profile erp up -d --wait --wait-timeout 1200
 
-up: .env ## Start core services and wait until healthy (no Odoo yet; see tasks M1)
+up-rag: env ## Core + Odoo + TEI embed/rerank (profile rag; default from M4)
+	$(COMPOSE) --profile erp --profile rag up -d --wait --wait-timeout 1200
+
+up-obs: env ## Core + Odoo + Langfuse (profile obs)
+	$(COMPOSE) --profile erp --profile obs up -d --wait --wait-timeout 1200
+
+up-lite: env ## Core services only, no Odoo (use ERP_ADAPTER=fake)
 	$(COMPOSE) up -d --wait --wait-timeout 1200
 
-up-rag: .env ## Core services + TEI embed/rerank (profile rag; default from M4)
-	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1200
-
-up-obs: .env ## Core services + Langfuse (profile obs)
-	$(COMPOSE) --profile obs up -d --wait --wait-timeout 1200
-
-up-lite: up ## Same as up until Odoo arrives in M1 (ERP_ADAPTER=fake)
-
 down: ## Stop all services (volumes kept)
-	$(COMPOSE) --profile obs --profile rag down
+	$(COMPOSE) --profile erp --profile obs --profile rag down
 
 logs: ## Follow logs (SERVICE=name to filter)
-	$(COMPOSE) --profile obs --profile rag logs -f --tail=100 $(SERVICE)
+	$(COMPOSE) --profile erp --profile obs --profile rag logs -f --tail=100 $(SERVICE)
 
 ps: ## Service status
-	$(COMPOSE) --profile obs --profile rag ps
+	$(COMPOSE) --profile erp --profile obs --profile rag ps
 
 data: ## Download pinned datasets (sha256-checked) and build data/build/*.jsonl (data.md §2)
 	$(UV) run --frozen python data/download.py
 	$(UV) run --frozen python data/transform_online_retail.py
+
+odoo-bootstrap: ## Install Odoo modules, integration user + API key (→ .secrets/; also rotates it)
+	$(UV) run --frozen python scripts/odoo_bootstrap.py
+
+odoo-snapshot: ## fields_get over JSON-2 → specs/001-support-agent/contracts/odoo-fields.snapshot.json
+	$(UV) run --frozen python scripts/odoo_introspect.py

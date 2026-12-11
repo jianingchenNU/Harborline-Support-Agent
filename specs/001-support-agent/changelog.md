@@ -14,6 +14,16 @@
   (PO via customer reference, status derivation, ETA, money conversion) and the two `@odoo`-only
   ones; credit-note booked, concurrency, version mismatch and idempotent retry are bound in
   M2.3, "ERP unavailable" in M5.2. No scenario is skipped.
+- **Odoo 19 behaviour verified** (erp-integration v1.2 §10; owner items 1–5): version token is
+  the addon's integer `x_hl_version` (not `write_date`); bootstrap and bulk historical seeding
+  run as `odoo shell` scripts (JSON-2 refuses private methods), runtime stays JSON-2 only;
+  `date_order` is written after `action_confirm`; accounting documents are seeded in
+  chronological order; products are storable (non-storable consumables skip the "waiting"
+  picking state that IN_PRODUCTION needs). Integration user groups and API key (scope NULL,
+  90 days) recorded in §2. Snapshot mismatch: `carrier_tracking_ref` → addon `x_bl_number`.
+- **`/readyz` degraded** (rest-api.md Ops): `odoo_api_key` check when `ERP_ADAPTER=odoo`;
+  `degraded` (200) if the key expires in < 14 days, `not_ready` if missing/expired. Rotation:
+  `make odoo-bootstrap`.
 - **Logistics API aligned with DCSA T&T 2.2** (erp-integration §7): events are served at DCSA's
   `GET /v2/events` with DCSA query parameters (`transportDocumentReference`, …); the previous
   `GET /v1/events?shipmentRef=` is dropped (DCSA has no such parameter).

@@ -71,3 +71,15 @@ in the GitHub Spec Kit structure so `/speckit.*` commands (or any coding agent) 
 - Shipped evaluation and observability: pytest-bdd acceptance suite, LLM-judge rubric evals,
   τ²-bench retail pass^1 [P], OpenTelemetry traces in self-hosted Langfuse, Docker Compose
   deploy with GitHub Actions CI gates.
+
+## Local ERP (Odoo 19) — bootstrap and API-key rotation
+- `make up` starts the dev stack including Odoo (compose profile `erp`); `make up-lite` starts
+  it without Odoo (use `ERP_ADAPTER=fake`).
+- `make odoo-bootstrap` installs the Odoo modules, creates the integration user
+  `svc_support_agent` and issues its JSON-2 API key into `.secrets/odoo_api_key`
+  (git-ignored, mode 600; expiry in `.secrets/odoo_api_key.expires`). Keys last 90 days.
+- **Rotation:** run `make odoo-bootstrap` again — it revokes the previous key and writes a new
+  one. `/readyz` turns `degraded` when the key expires in under 14 days and `not_ready` once it
+  is missing or expired (only when `ERP_ADAPTER=odoo`).
+- `make odoo-snapshot` refreshes `specs/001-support-agent/contracts/odoo-fields.snapshot.json`
+  (field names are checked against it, never against memory).
