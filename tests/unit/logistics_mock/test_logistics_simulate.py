@@ -34,7 +34,7 @@ def acts(events: list[SimEvent]) -> list[SimEvent]:
 def key(e: SimEvent) -> tuple[object, ...]:
     return (
         e.shipment_ref,
-        e.equipment_ref,
+        e.equipment_ref or "",
         e.event_type,
         e.classifier,
         e.code,
