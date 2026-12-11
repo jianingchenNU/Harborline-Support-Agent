@@ -83,3 +83,53 @@ async def test_sql_store_clock(store: SqlEventStore) -> None:
     assert await store.get_clock() == T0
     await store.set_clock(T0 + timedelta(days=2))
     assert await store.get_clock() == T0 + timedelta(days=2)
+
+
+async def test_sql_store_bulk_upsert_exceeds_bind_parameter_limit(store: SqlEventStore) -> None:
+    """Real seed size (5,309 shipments, 35,867 events) must stay under asyncpg's 32,767 args."""
+    n = uuid.uuid4().hex[:8]
+    n_shipments, n_events = 4_000, 10_000
+    shipments = [
+        shipment(
+            ref=f"B-SHP-{n}-{i}",
+            order_ref=f"B-ORD-{n}-{i}",
+            bl_number=f"B-BL-{n}-{i}",
+            carrier_booking_ref=f"B-BK-{n}-{i}",
+        )
+        for i in range(n_shipments)
+    ]
+    equipments = [
+        equipment(
+            ref=f"B-EQ-{n}-{i}",
+            shipment_ref=f"B-SHP-{n}-{i}",
+            container_number=f"B{n[:6]}{i:04d}"[:11],
+        )
+        for i in range(n_shipments)
+    ]
+    events = [
+        sim_event(
+            f"B-EV-{n}-{i}",
+            "EQUIPMENT",
+            "ACT",
+            "LOAD",
+            T0 + timedelta(minutes=i),
+            empty="LADEN",
+            equipment_ref=f"B-EQ-{n}-{i % n_shipments}",
+            shipment_ref=f"B-SHP-{n}-{i % n_shipments}",
+        )
+        for i in range(n_events)
+    ]
+    prefix = f"B-SHP-{n}-"
+
+    async def counts() -> tuple[int, int]:
+        ships = [s for s in await store.list_shipments() if s.ref.startswith(prefix)]
+        evs = [e for e in await store.list_events() if e.shipment_ref.startswith(prefix)]
+        return len(ships), len(evs)
+
+    for _ in range(2):  # the second pass must be an idempotent no-growth upsert
+        await store.upsert_shipments(shipments)
+        await store.upsert_equipment(equipments)
+        await store.upsert_events(events)
+        assert await counts() == (n_shipments, n_events)
+    assert len(await store.list_equipment(f"B-SHP-{n}-0")) == 1
+    assert len(await store.list_equipment(f"B-SHP-{n}-{n_shipments - 1}")) == 1
