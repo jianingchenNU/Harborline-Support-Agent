@@ -51,11 +51,15 @@ services:
     # Password goes into a config file at start (not on the server command line).
     # noeviction: required by Langfuse and keeps arq jobs from being evicted.
     # DB split: app/arq use DB 1 (VALKEY_URL .../1); Langfuse uses DB 0.
-    entrypoint: ["sh", "-c"]
+    # Keep the image's tini + docker-entrypoint.sh so the server drops root to user `valkey`.
+    entrypoint: ["tini", "--", "sh", "-c"]
     command:
       - >-
-        umask 077 && printf 'requirepass %s\n' "$$VALKEY_PASSWORD" > /tmp/valkey-auth.conf &&
-        exec valkey-server /tmp/valkey-auth.conf --maxmemory-policy noeviction --appendonly yes
+        umask 077 && rm -f /tmp/valkey-auth.conf &&
+        printf 'requirepass %s\n' "$$VALKEY_PASSWORD" > /tmp/valkey-auth.conf &&
+        chown valkey:valkey /tmp/valkey-auth.conf &&
+        exec docker-entrypoint.sh /tmp/valkey-auth.conf --maxmemory-policy noeviction
+        --appendonly yes
     volumes: [valkey-data:/data]
     ports: ["127.0.0.1:${VALKEY_PORT:-16379}:6379"]
     healthcheck:
@@ -129,6 +133,7 @@ services:
   api:
     build: {context: .., dockerfile: apps/api/Dockerfile}
     image: harborline/api:dev
+    restart: unless-stopped  # recover if Valkey/Postgres restart underneath (NFR-05)
     environment: &app-env
       ENVIRONMENT: dev
       DATABASE_URL: postgresql+asyncpg://app:${APP_DB_PASSWORD}@postgres:5432/harborline
@@ -147,6 +152,7 @@ services:
   worker:
     build: {context: .., dockerfile: apps/worker/Dockerfile}
     image: harborline/worker:dev
+    restart: unless-stopped  # recover if Valkey/Postgres restart underneath (NFR-05)
     environment: *app-env
     depends_on:
       postgres: {condition: service_healthy}
