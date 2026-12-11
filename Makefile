@@ -6,7 +6,7 @@ PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 
 COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
 
-.PHONY: help sync lint fmt typecheck test check env up up-rag up-obs up-lite down logs ps
+.PHONY: help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -28,7 +28,13 @@ typecheck: ## pyright (strict on packages/*)
 test: ## Deterministic tests (no live models, no Odoo)
 	$(UV) run --frozen pytest -m "$(PYTEST_MARKERS)"
 
-check: lint typecheck test ## Lint + typecheck + deterministic tests
+migrate: ## Apply Alembic migrations (schema app)
+	$(UV) run --frozen alembic upgrade head
+
+alembic-check: migrate ## Fail if models and migrations differ
+	$(UV) run --frozen alembic check
+
+check: lint typecheck test alembic-check ## Lint + typecheck + deterministic tests + alembic check
 
 .env:
 	./scripts/dev_env.sh

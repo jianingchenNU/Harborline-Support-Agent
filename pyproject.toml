@@ -39,6 +39,9 @@ extend-exclude = ["features", "specs", ".specify", "kb-outline", "*.md"]
 select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "DTZ", "RUF", "SIM", "PT"]
 ignore = []
 
+[tool.ruff.lint.isort]
+known-first-party = ["common", "api", "worker"]
+
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
 "**/migrations/**" = ["E501"]
