@@ -22,6 +22,7 @@ derive() {
     VALKEY_URL) echo "redis://:$(get VALKEY_PASSWORD)@127.0.0.1:$(get VALKEY_PORT)/1" ;;
     S3_ENDPOINT_URL) echo "http://127.0.0.1:$(get S3_PORT)" ;;
     ODOO_URL) echo "http://127.0.0.1:$(get ODOO_PORT)" ;;
+    LOGISTICS_DATABASE_URL) echo "postgresql+asyncpg://logistics:$(get LOGISTICS_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
     *) echo "dev_env.sh: no derivation rule for $1" >&2; exit 1 ;;
   esac
 }

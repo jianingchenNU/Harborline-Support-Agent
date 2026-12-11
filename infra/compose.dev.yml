@@ -210,6 +210,27 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # DCSA T&T 2.2 logistics mock (erp-integration.md §7): own role + schema `logistics` in the
+  # harborline database (created by pg-bootstrap). Migrates its schema on start, then serves.
+  logistics-mock:
+    profiles: [erp]
+    build: {context: .., dockerfile: services/logistics-mock/Dockerfile}
+    image: harborline/logistics-mock:dev
+    depends_on:
+      postgres: {condition: service_healthy}
+      pg-bootstrap: {condition: service_completed_successfully}
+    environment:
+      ENVIRONMENT: dev
+      LOGISTICS_DATABASE_URL: postgresql+asyncpg://logistics:${LOGISTICS_DB_PASSWORD:?run make env}@postgres:5432/harborline
+    ports: ["127.0.0.1:${LOGISTICS_PORT:-18070}:8070"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8070/healthz', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
   clickhouse:
     profiles: [obs]
     image: clickhouse/clickhouse-server:26.3.62.3@sha256:de3e47c64078aa196dae2349e048fc98ba81947f651f5c20e06e46baea8ae40a

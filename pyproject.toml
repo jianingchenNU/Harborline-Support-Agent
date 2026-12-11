@@ -3,7 +3,7 @@ name = "harborline-support-agent"
 version = "0.0.0"
 description = "Harborline B2B support ticket agent (workspace root)"
 requires-python = ">=3.12,<3.13"
-dependencies = ["harborline-common", "harborline-api", "harborline-worker", "harborline-erp-gateway"]
+dependencies = ["harborline-common", "harborline-api", "harborline-worker", "harborline-erp-gateway", "harborline-logistics-mock"]
 
 [dependency-groups]
 dev = [
@@ -32,6 +32,7 @@ harborline-common = { workspace = true }
 harborline-api = { workspace = true }
 harborline-worker = { workspace = true }
 harborline-erp-gateway = { workspace = true }
+harborline-logistics-mock = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -45,6 +46,9 @@ ignore = []
 
 [tool.ruff.lint.isort]
 known-first-party = ["common", "api", "worker", "fakes", "erp_gateway"]
+# logistics-mock is a separately deployed service: callers and tests import it like a
+# third-party package (its own sources follow the same rule).
+known-third-party = ["logistics_mock"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]
@@ -70,7 +74,7 @@ exclude = [
     "services/odoo-addons",
 ]
 typeCheckingMode = "standard"
-strict = ["packages"]
+strict = ["packages", "services/logistics-mock"]
 venvPath = "."
 venv = ".venv"
 
