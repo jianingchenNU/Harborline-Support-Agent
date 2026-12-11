@@ -203,6 +203,61 @@ class TestVersionToken(HarborlineCase):
         with self.assertRaises(ValidationError):
             self.order.write({"x_hl_version": 0})
 
+    def test_skip_context_as_superuser_does_not_bump(self):
+        order = self._make_order()
+        before = self._version(order)
+        su_order = order.sudo().with_context(hl_skip_version=True)
+        self.assertTrue(su_order.env.su)
+        su_order.write({"note": "bulk"})
+        self.assertEqual(self._version(order), before)
+
+    def test_skip_context_as_superuser_skips_line_changes(self):
+        order = self._make_order()
+        before = self._version(order)
+        su_order = order.sudo().with_context(hl_skip_version=True)
+        su_order.order_line[:1].write({"product_uom_qty": 11})
+        self.env["sale.order.line"].sudo().with_context(hl_skip_version=True).create(
+            {
+                "order_id": order.id,
+                "product_id": self.product_a.id,
+                "product_uom_qty": 1,
+            }
+        )
+        su_order.order_line[:1].unlink()
+        self.assertEqual(self._version(order), before)
+
+    def test_superuser_without_context_still_bumps(self):
+        order = self._make_order()
+        before = self._version(order)
+        order.sudo().write({"note": "no ctx"})
+        self.assertEqual(self._version(order), before + 1)
+        order.sudo().with_context(hl_skip_version=False).write({"note": "false ctx"})
+        self.assertEqual(self._version(order), before + 2)
+
+    def test_skip_context_ignored_for_non_superuser(self):
+        user = new_test_user(
+            self.env,
+            login="hl_skip_ctx_user",
+            groups="base.group_user,sales_team.group_sale_salesman_all_leads",
+        )
+        order = self._make_order()
+        before = self._version(order)
+        user_order = order.with_user(user).with_context(hl_skip_version=True)
+        self.assertFalse(user_order.env.su)
+        user_order.write({"note": "by user"})
+        self.assertEqual(self._version(order), before + 1)
+
+    def test_skip_context_does_not_allow_direct_version_write_for_non_superuser(self):
+        user = new_test_user(
+            self.env,
+            login="hl_skip_ctx_user2",
+            groups="base.group_user,sales_team.group_sale_salesman_all_leads",
+        )
+        order = self._make_order()
+        user_order = order.with_user(user).with_context(hl_skip_version=True)
+        with self.assertRaises(ValidationError), self.cr.savepoint():
+            user_order.write({"x_hl_version": 99})
+
     def test_version_never_decreases(self):
         before = self._version(self.order)
         with self.assertRaises(ValidationError), self.cr.savepoint():
