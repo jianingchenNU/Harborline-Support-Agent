@@ -48,7 +48,8 @@ known-first-party = ["common", "api", "worker", "fakes"]
 
 [tool.pyright]
 pythonVersion = "3.12"
-include = ["packages", "apps", "services", "tests"]
+include = ["packages", "apps", "services", "tests", "data", "scripts"]
+extraPaths = ["tests", "data"]
 exclude = ["**/.venv", "**/node_modules", "**/__pycache__"]
 typeCheckingMode = "standard"
 strict = ["packages"]
@@ -59,7 +60,7 @@ venv = ".venv"
 minversion = "9.0"
 testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config", "-ra", "-p", "pytester"]
-pythonpath = ["tests"]
+pythonpath = ["tests", "data"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 bdd_features_base_dir = "features"
