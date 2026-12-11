@@ -1,0 +1,27 @@
+# Dataset license sources (data.md §1). `expected` = SPDX id we believe applies; null = verify.
+# Run `uv run python data/licenses/check.py` to refresh data/licenses/REPORT.md.
+- id: D1
+  name: UCI Online Retail II (id 502)
+  url: https://archive.ics.uci.edu/dataset/502/online+retail+ii
+  kind: html
+  expected: CC-BY-4.0
+- id: D2
+  name: Bitext customer-support LLM chatbot training dataset
+  url: https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/raw/main/README.md
+  kind: hf_card
+  expected: CDLA-Sharing-1.0
+- id: D3
+  name: Customer support tickets (Tobi-Bueck)
+  url: https://huggingface.co/datasets/Tobi-Bueck/customer-support-tickets/raw/main/README.md
+  kind: hf_card
+  expected: null
+- id: D4
+  name: ABCD — Action-Based Conversations Dataset (ASAPP)
+  url: https://raw.githubusercontent.com/asappresearch/abcd/master/LICENSE
+  kind: license_file
+  expected: null
+- id: D5
+  name: tau2-bench (Sierra Research)
+  url: https://raw.githubusercontent.com/sierra-research/tau2-bench/main/LICENSE
+  kind: license_file
+  expected: null

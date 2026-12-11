@@ -14,6 +14,7 @@ dev = [
     "pytest-bdd==9.0.1",
     "hypothesis==6.170.40",
     "httpx==0.29.0",
+    "pyyaml==6.0.4",
     "langchain-core==1.9.4",
 ]
 
