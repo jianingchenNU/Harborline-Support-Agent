@@ -14,14 +14,14 @@
   name: Customer support tickets (Tobi-Bueck)
   url: https://huggingface.co/datasets/Tobi-Bueck/customer-support-tickets/raw/main/README.md
   kind: hf_card
-  expected: null
+  expected: CC-BY-NC-4.0
 - id: D4
   name: ABCD — Action-Based Conversations Dataset (ASAPP)
   url: https://raw.githubusercontent.com/asappresearch/abcd/master/LICENSE
   kind: license_file
-  expected: null
+  expected: MIT
 - id: D5
   name: tau2-bench (Sierra Research)
   url: https://raw.githubusercontent.com/sierra-research/tau2-bench/main/LICENSE
   kind: license_file
-  expected: null
+  expected: MIT
