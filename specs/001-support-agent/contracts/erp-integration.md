@@ -91,7 +91,7 @@ The addon has its own Odoo unit tests (`odoo-bin --test-tags harborline_trade`).
 | PI | quotation/order report of `sale.order` | registered as `harborline.trade.document` |
 | CI | customer invoice `account.move` (`move_type='out_invoice'`) | |
 | Paid / balance | invoice `amount_residual`, `payment_state`; `account.payment` | |
-| Credit note | `account.move` `move_type='out_refund'` via `account.move.reversal` | |
+| Credit note | `account.move` `move_type='out_refund'`, created directly and linked to the credited invoice by the addon field `x_hl_source_invoice_id` | Not via `account.move.reversal`: posting a `reversed_entry_id` credit note auto-reconciles it (§10.7) |
 | Cash refund | outbound `account.payment` reconciled with the credit note | |
 | Cancellation | `sale.order.action_cancel` | Fee booked as a separate invoice line if policy says so |
 | FX rates | `res.currency.rate` | Policy reads rates through the gateway |

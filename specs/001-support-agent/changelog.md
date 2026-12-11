@@ -41,6 +41,8 @@
   when only the quantity is written); `from_odoo` snaps float noise (< 1e-9 relative) to the
   minor unit and still rejects finer data; `l10n_generic_coa` does not exist in the 19.0 image;
   seeding runs with superuser-only context `hl_skip_version`.
+- **Gate follow-up:** erp-integration §4 credit-note row now matches §10.7 (direct `out_refund`
+  + `x_hl_source_invoice_id`, not `account.move.reversal`).
 - **Licenses (M1.1):** D3 CC-BY-NC-4.0 accepted by the owner for non-commercial use without
   redistribution; D4 and D5 are MIT (LICENSE files fetched). README carries the CC BY 4.0
   attribution for Online Retail II.
