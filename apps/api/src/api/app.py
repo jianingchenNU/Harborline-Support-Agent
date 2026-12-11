@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -14,23 +15,30 @@ from common.config import Settings, get_settings
 from common.db import create_engine
 
 
-def _default_checks(settings: Settings) -> dict[str, ReadinessCheck]:
-    engine = create_engine(settings.database_url.get_secret_value())
-    return {
-        "database": database_check(engine),
-        "valkey": valkey_check(settings.valkey_url.get_secret_value()),
-    }
-
-
 def create_app(
     settings: Settings | None = None,
     *,
     checks: Mapping[str, ReadinessCheck] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
-    ready_checks = dict(checks) if checks is not None else _default_checks(settings)
 
-    app = FastAPI(title="Harborline Support Agent API", version="0.0.0")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        engine = getattr(app.state, "engine", None)
+        if engine is not None:
+            await engine.dispose()
+
+    app = FastAPI(title="Harborline Support Agent API", version="0.0.0", lifespan=lifespan)
+    if checks is not None:
+        ready_checks = dict(checks)
+    else:
+        engine = create_engine(settings.database_url.get_secret_value())
+        app.state.engine = engine  # disposed on shutdown (lifespan)
+        ready_checks = {
+            "database": database_check(engine),
+            "valkey": valkey_check(settings.valkey_url.get_secret_value()),
+        }
     registry = CollectorRegistry()
     requests_total = Counter(
         "http_requests_total",

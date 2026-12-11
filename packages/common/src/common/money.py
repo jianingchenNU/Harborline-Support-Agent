@@ -53,6 +53,10 @@ class PrecisionError(ValueError):
     """Value has more decimal places than the currency allows."""
 
 
+class NonFiniteError(ValueError):
+    """NaN or Infinity at the money boundary."""
+
+
 class CurrencyMismatchError(ValueError):
     """Arithmetic or comparison across different currencies."""
 
@@ -68,10 +72,14 @@ def _require_decimal(value: object, what: str) -> Decimal:
     if isinstance(value, float):
         raise TypeError(f"{what} must not be float; use Decimal or str")
     if isinstance(value, Decimal):
-        return value
-    if isinstance(value, str):
-        return Decimal(value)
-    raise TypeError(f"{what} must be Decimal or str, got {type(value).__name__}")
+        dec = value
+    elif isinstance(value, str):
+        dec = Decimal(value)
+    else:
+        raise TypeError(f"{what} must be Decimal or str, got {type(value).__name__}")
+    if not dec.is_finite():
+        raise NonFiniteError(f"{what} must be finite, got {dec}")
+    return dec
 
 
 class Money(BaseModel):
@@ -156,6 +164,7 @@ def convert(
 __all__ = [
     "CurrencyMismatchError",
     "Money",
+    "NonFiniteError",
     "PrecisionError",
     "UnknownCurrencyError",
     "convert",

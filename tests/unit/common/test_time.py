@@ -212,3 +212,36 @@ def test_prop_add_result_utc_and_after(s: datetime, d: timedelta) -> None:
     res = BusinessCalendar().add_business_hours(s, d)
     assert res.utcoffset() == timedelta(0)
     assert res >= s
+
+
+# --- M0.7: start normalisation rules -------------------------------------------------------
+@pytest.mark.parametrize(
+    ("start", "expected"),
+    [
+        (sh(*MON, 18), sh(2026, 1, 6, 9)),
+        (sh(*MON, 20), sh(2026, 1, 6, 9)),
+        (sh(*MON, 10), sh(*MON, 10)),
+        (sh(*SAT, 12), sh(*NEXT_MON, 9)),
+        (sh(*FRI, 18), sh(*NEXT_MON, 9)),
+        (sh(*MON, 8), sh(*MON, 9)),
+    ],
+)
+def test_add_zero_returns_normalized_start(start: datetime, expected: datetime) -> None:
+    assert BusinessCalendar().add_business_hours(start, timedelta(0)) == expected
+
+
+def test_start_on_holiday_rolls_to_next_business_day_open() -> None:
+    cal = BusinessCalendar(holidays=frozenset({date(*MON)}))
+    assert cal.add_business_hours(sh(*MON, 10), timedelta(0)) == sh(2026, 1, 6, 9)
+
+
+def test_end_exactly_at_close_stays_at_close() -> None:
+    res = BusinessCalendar().add_business_hours(sh(*MON, 9), timedelta(hours=9))
+    assert res == sh(*MON, 18)
+
+
+@given(st.integers(0, 60 * 24 * 40).map(lambda m: sh(2026, 1, 5) + timedelta(minutes=m)))
+def test_prop_add_zero_idempotent(s: datetime) -> None:
+    cal = BusinessCalendar()
+    once = cal.add_business_hours(s, timedelta(0))
+    assert cal.add_business_hours(once, timedelta(0)) == once

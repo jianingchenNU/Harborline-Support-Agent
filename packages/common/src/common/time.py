@@ -20,6 +20,17 @@ def ensure_utc(dt: datetime) -> datetime:
 
 @dataclass(frozen=True)
 class BusinessCalendar:
+    """Business-hours calendar for SLAs (spec A3, FR-SLA-01, FR-HITL-06).
+
+    Rules:
+    - Business time is [start, end) on workdays that are not holidays; `end` itself is not
+      business time.
+    - A start at or after `end` (or on a non-business day/holiday) rolls to the next business
+      day's `start`.
+    - A deadline landing exactly at `end` stays at `end` (it does not roll to the next day).
+    - Adding 0 hours returns the normalized start (so `add(t, 0)` is idempotent).
+    """
+
     tz: str = "Asia/Shanghai"
     start: dtime = dtime(9)
     end: dtime = dtime(18)
@@ -48,6 +59,7 @@ class BusinessCalendar:
         raise ValueError("no business day within 10 years; check workdays/holidays")
 
     def is_business_time(self, dt: datetime) -> bool:
+        """True if `dt` (aware) falls in [start, end) on a business day."""
         local = ensure_utc(dt).astimezone(self._zone)
         d = local.date()
         return self._is_workday(d) and self._open(d) <= local < self._close(d)
@@ -63,6 +75,7 @@ class BusinessCalendar:
         return self._open(self._next_workday(d))
 
     def add_business_hours(self, start: datetime, delta: timedelta) -> datetime:
+        """Deadline `delta` business time after `start` (aware UTC result; see class rules)."""
         if delta < timedelta(0):
             raise ValueError("delta must be >= 0")
         cur = self._roll_forward(ensure_utc(start).astimezone(self._zone))
@@ -75,6 +88,7 @@ class BusinessCalendar:
             cur = self._open(self._next_workday(cur.date()))
 
     def business_time_between(self, a: datetime, b: datetime) -> timedelta:
+        """Business time elapsed in [a, b]; requires a <= b."""
         a_l = ensure_utc(a).astimezone(self._zone)
         b_l = ensure_utc(b).astimezone(self._zone)
         if a_l > b_l:

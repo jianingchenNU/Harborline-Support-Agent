@@ -5,6 +5,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from common import money as money_mod
 from common.money import (
     CurrencyMismatchError,
     Money,
@@ -249,3 +250,35 @@ def test_prop_convert_monotone(x: int, y: int, rate: Decimal, frm: str, to: str)
 def test_prop_neg_involution(m: Money) -> None:
     assert (-m).__neg__() == m
     assert m + (-m) == Money.zero(m.currency)
+
+
+# --- M0.7: non-finite inputs ---------------------------------------------------------------
+NON_FINITE = ["NaN", "sNaN", "Infinity", "-Infinity"]
+
+
+@pytest.mark.parametrize("raw", NON_FINITE)
+def test_from_decimal_non_finite_decimal(raw: str) -> None:
+    with pytest.raises(money_mod.NonFiniteError):
+        Money.from_decimal(Decimal(raw), "USD")
+
+
+@pytest.mark.parametrize("raw", NON_FINITE)
+def test_from_decimal_non_finite_str(raw: str) -> None:
+    with pytest.raises(money_mod.NonFiniteError):
+        Money.from_decimal(raw, "USD")
+
+
+@pytest.mark.parametrize("raw", NON_FINITE)
+def test_quantize_non_finite(raw: str) -> None:
+    with pytest.raises(money_mod.NonFiniteError):
+        Money.quantize(Decimal(raw), "USD")
+
+
+@pytest.mark.parametrize("raw", NON_FINITE)
+def test_convert_non_finite_rate(raw: str) -> None:
+    with pytest.raises(money_mod.NonFiniteError):
+        convert(Money(amount_minor=100, currency="USD"), Decimal(raw), "EUR")
+
+
+def test_non_finite_error_is_value_error() -> None:
+    assert issubclass(money_mod.NonFiniteError, ValueError)

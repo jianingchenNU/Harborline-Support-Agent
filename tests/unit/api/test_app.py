@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
+from structlog.testing import capture_logs
 
 from api import readiness
 from api.app import create_app
@@ -148,3 +149,57 @@ def test_check_factories_return_callables() -> None:
     engine = create_async_engine("postgresql+asyncpg://u:p@h/db")
     assert callable(database_check(engine))
     assert callable(valkey_check("redis://h:6379/0"))
+
+
+# --- M0.7: readiness logging and engine disposal -------------------------------------------
+async def test_failed_check_logs_type_not_message() -> None:
+    with capture_logs() as logs:
+        async with _client({"database": _boom, "valkey": _ok}) as c:
+            await c.get("/readyz")
+    failed = [e for e in logs if e["event"] == "readiness.check_failed"]
+    assert len(failed) == 1
+    assert failed[0]["log_level"] == "warning"
+    assert failed[0]["check"] == "database"
+    assert failed[0]["error_type"] == "RuntimeError"
+    assert "hunter2" not in repr(logs)
+
+
+async def test_timed_out_check_logs_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(readiness, "CHECK_TIMEOUT_S", 0.05)
+    with capture_logs() as logs:
+        async with _client({"valkey": _slow}) as c:
+            await c.get("/readyz")
+    failed = [e for e in logs if e["event"] == "readiness.check_failed"]
+    assert [(e["check"], e["error_type"]) for e in failed] == [("valkey", "TimeoutError")]
+
+
+async def test_ok_checks_log_nothing() -> None:
+    with capture_logs() as logs:
+        async with _client({"database": _ok}) as c:
+            await c.get("/readyz")
+    assert not [e for e in logs if e["event"] == "readiness.check_failed"]
+
+
+class _StubEngine:
+    def __init__(self) -> None:
+        self.disposed = 0
+
+    async def dispose(self) -> None:
+        self.disposed += 1
+
+
+async def test_default_checks_engine_disposed_on_shutdown(monkeypatch: pytest.MonkeyPatch) -> None:
+    from api import app as app_module
+
+    stub = _StubEngine()
+    monkeypatch.setattr(app_module, "create_engine", lambda *_a, **_k: stub)
+    app = create_app(SETTINGS)
+    assert app.state.engine is stub
+    async with app.router.lifespan_context(app):
+        assert stub.disposed == 0
+    assert stub.disposed == 1
+
+
+def test_explicit_checks_create_no_engine() -> None:
+    app = create_app(SETTINGS, checks={})
+    assert not hasattr(app.state, "engine")
