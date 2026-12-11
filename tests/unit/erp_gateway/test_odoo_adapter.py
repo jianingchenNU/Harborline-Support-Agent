@@ -18,6 +18,7 @@ from common.errors import Conflict, NotFound, Unavailable, ValidationError
 from common.money import Money
 from erp_gateway.json2 import Json2Client
 from erp_gateway.models import ClaimLineInput, LineChange, RmaLineInput
+from erp_gateway.money import to_odoo
 from erp_gateway.odoo import FIELDS_USED, OdooAdapter
 from erp_gateway.snapshot import missing_fields
 from erp_gateway.tracking import FakeLogisticsGateway
@@ -542,6 +543,26 @@ async def test_change_order_lines_writes_the_line_command(world: Any) -> None:
     write = odoo.bodies("sale.order", "write")[0]
     assert write["ids"] == [OID]
     assert write["vals"]["order_line"] == [[1, 101, {"product_uom_qty": 20}]]
+
+
+async def test_change_order_lines_pins_the_current_unit_price_on_the_line_write(
+    world: Any,
+) -> None:
+    """Odoo re-prices a line from the pricelist when only the quantity is written."""
+    odoo, _, adapter = world
+    pre_shipment(odoo)
+    await adapter.change_order_lines(
+        B, SO, expected_version="7", changes=[LineChange(sku="P-100", new_qty=20)]
+    )
+    write = odoo.bodies("sale.order", "write")[0]
+    (command,) = write["vals"]["order_line"]
+    assert command[:2] == [1, 101]
+    assert command[2] == {
+        "product_uom_qty": 20,
+        "price_unit": to_odoo(eur(5000)),
+        "technical_price_unit": to_odoo(eur(5000)),
+    }
+    assert {"price_unit", "technical_price_unit"} <= set(FIELDS_USED["sale.order.line"])
 
 
 async def test_change_order_lines_validation_never_writes(world: Any) -> None:
