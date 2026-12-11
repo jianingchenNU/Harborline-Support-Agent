@@ -62,8 +62,8 @@ Key decisions:
 | Reranker | `BAAI/bge-reranker-v2-m3` via TEI | Multilingual cross-encoder; big precision gain on policy text | Hosted rerank API (configurable) |
 | Vector + lexical search | Postgres 17 + pgvector (HNSW, cosine) + `tsvector` full-text; RRF fusion in SQL | One datastore, transactional with doc versions | Qdrant/Weaviate (extra infra), Elasticsearch |
 | Doc parsing | Docling for PDF/DOCX, markdown-it for MD | Layout-aware parsing (tables in policies) | Unstructured (heavier), pypdf only (loses tables) |
-| Queue / jobs | Valkey 8 + `arq` (async), cron for SLA timers | Async-native, simple | Celery (sync-first), Kafka (overkill) |
-| Object storage | MinIO (dev) / S3 (prod) | Raw MIME + attachments | DB blobs |
+| Queue / jobs | Valkey 9 (see §2.1) + `arq` (async), cron for SLA timers | Async-native, simple | Celery (sync-first), Kafka (overkill) |
+| Object storage | MinIO (dev; Chainguard build, see §2.1) / S3 (prod) | Raw MIME + attachments | DB blobs |
 | PII | Microsoft Presidio (analyzer+anonymizer) | Redact before traces/logs | Regex-only |
 | Language ID | `lingua-py` | Accurate on short texts | langdetect |
 | Observability | OpenTelemetry SDK (GenAI semantic conventions) → **Langfuse** (self-hosted, OTel-native ingestion); Prometheus + Grafana; structlog JSON | Open-source, self-hostable traces + evals + prompt mgmt; standard OTel | LangSmith (SaaS, fine alternative), Phoenix |
@@ -74,6 +74,46 @@ Key decisions:
 | Email | `EmailChannel` adapter: Postmark/SendGrid inbound webhook; SMTP/provider API outbound; Mailpit in dev | Realistic, testable with .eml fixtures | IMAP polling only |
 | Packaging/Deploy | Docker multi-stage images, Docker Compose (dev + single-VM prod) behind Caddy (auto-TLS); GHCR; GitHub Actions; optional Helm chart (P3) | "Actually deployable" on a USD 20–40/month VM | Kubernetes-first (overhead for a portfolio deploy) |
 | Config/secrets | pydantic-settings, `.env` (dev), SOPS-encrypted env files or cloud secret manager (prod) | 12-factor | Secrets in compose files |
+
+### 2.1 Infrastructure notes (M0, 2026-12-10; versions researched, pinned in `infra/compose.dev.yml`)
+- **Langfuse v4 needs ClickHouse.** ClickHouse is accepted as an **observability-only exception**
+  to Constitution X: it holds only trace/eval data, never business data, and runs only in the
+  compose profile `obs` (`make up-obs`; off by default until M5). Langfuse shares our Postgres
+  server (own database `langfuse`), Valkey and object store. The app exports OTel spans with a
+  switchable exporter (`OTEL_EXPORTER=none|console|otlp`), so no code changes when obs is on/off.
+- **MinIO community edition is archived** (no maintained official image). Dev uses
+  `cgr.dev/chainguard/minio` (maintained; free tier publishes only `latest`, so pinned by digest).
+  Prod uses any S3-compatible store.
+- **Valkey 9.2.2** (latest stable). arq 0.28 uses only basic commands (WATCH/MULTI/EXEC, PSETEX,
+  ZADD, ZRANGEBYSCORE, INCR; no Lua/EVAL) and Langfuse requires Valkey ≥ 8, so 9.x is compatible.
+  A worker smoke test (enqueue → run) against Valkey guards this; fall back to 8.1.x if it fails.
+  Valkey runs with `maxmemory-policy noeviction` (required by Langfuse; also protects arq jobs).
+- **TEI (bge-m3 embed + bge-reranker-v2-m3 rerank) runs in compose profile `rag`, off by default**
+  (`make up-rag`) until M4, when it joins the default `make up`. Each TEI container has a
+  `mem_limit` (`TEI_MEM_LIMIT`, default 4g; re-measure in M4). Reason: on CPU each model needs
+  several GB of RAM and a ~2 GB first download, which M0–M3 do not use (a `make up` pulling the
+  models crashed the dev box during M0). Model revisions are pinned by Hugging Face commit SHA.
+- **arq 0.28 requires redis-py < 6**, so the workspace pins redis-py 5.x. Revisit if arq blocks a
+  redis-py or Valkey upgrade (alternatives then: Valkey-native client, or another async queue).
+- **`/readyz` scope:** in M0 it checks Postgres and Valkey only. The commerce-mcp check is added
+  with M2 and the model-gateway check with the model router (M5/M8); `contracts/rest-api.md`
+  states the same.
+- **Valkey logical DBs:** the app (arq queue, caches) uses DB 1 (`VALKEY_URL=.../1`); Langfuse
+  uses its default DB 0. The Valkey password is written to a config file at container start
+  (not on the server command line); the healthcheck authenticates via env. The compose
+  service keeps the image's `tini` + `docker-entrypoint.sh`, so the server still drops root
+  to user `valkey`. `api` and `worker` use `restart: unless-stopped`, so they recover when
+  Valkey/Postgres restart. Nothing rejects an app `VALKEY_URL` on DB 0; a `.env` generated
+  before v1.1.2 must be regenerated (or its `VALKEY_URL` changed to `/1`).
+- **Trace redaction hook:** `common.telemetry.setup_telemetry(..., redactor=...)` runs a
+  `SpanRedactor` on every span before any exporter sees it. M0 ships `noop_redactor`; Presidio
+  redaction (Constitution VII, risks A9) plugs in there in M8.2. **All span export must go
+  through `setup_telemetry`**: an exporter created elsewhere (e.g. a Langfuse SDK exporter)
+  would bypass redaction. Nothing calls `setup_telemetry` yet; apps wire it when they emit
+  spans.
+- **Feature-collection check** (`tests/bdd/test_feature_collection.py`) uses pytest-bdd's
+  internal parser API (`pytest_bdd.feature.get_features`, `ScenarioTemplate.render`), which is
+  not a public API. pytest-bdd is pinned (9.0.1); re-check this test when upgrading it.
 
 ## 3. Repository layout
 
@@ -140,6 +180,9 @@ flowchart TD
   Z --> UPD
 ```
 
+`human_triage` and `human_review` are node names; both set ticket status `human_review` with a
+reason (`human_triage` → `low_confidence` or `classification_schema_error`).
+
 Each inbound message starts a new run on the same thread; state from earlier runs
 (summary, facts, pending approvals) is preserved by the checkpointer.
 
@@ -176,7 +219,8 @@ forces `approval` or `block` for writes. Fully unit- and property-tested.
   approver_ids, nbf, exp=+15m, jti}`. `commerce-mcp` verifies signature + scope match +
   unused `jti` (consumed in the same DB transaction as the write).
 - `revalidate` re-fetches entity versions and re-runs the policy; mismatch → new approval.
-- Approval SLAs via arq cron: remind at 50%, reassign at 100%.
+- Approval SLAs via arq cron: remind at 50%, reassign at 100%. First-response SLA per urgency:
+  spec FR-SLA-01. Business-time rules: spec A3 (`common.time.BusinessCalendar`).
 
 ### 4.6 Graph versioning & migrations
 Node names are stable identifiers. Pending interrupts reference them: renaming or removing
@@ -228,7 +272,8 @@ Full contracts in `contracts/mcp-tools.md`; ERP/logistics mapping in `contracts/
 (heuristics + Haiku classifier on body and attachment text) → flag, never auto-execute;
 BEC heuristics (bank/IBAN/SWIFT keywords + changed-payment language, lookalike domains via
 edit distance to known buyer domains, Reply-To ≠ From); sanctions screening on buyer
-country/consignee vs configurable list (`policies/sanctions.yaml`).
+country/consignee vs configurable list (`packages/policy/policies/sanctions.yaml`; `features/07`
+refers to it relative to `packages/policy`).
 **Output**: grounding check, commitment check (amounts/dates/discounts must equal
 verdict/tool values), cross-buyer PII check, internal-data denylist (cost price, margin,
 supplier names), tone/rubric check, language check.
@@ -245,7 +290,7 @@ supplier names), tone/rubric check, language check.
 - Supply chain: `uv lock`, `pnpm` lockfile, Dependabot, `pip-audit`, Trivy image scan in CI.
 
 ## 10. Data model (agent DB, schema `app`)
-- `buyers_cache` (optional read model), `tickets` (id, ticket_no, status, priority,
+- `buyers_cache` (optional read model), `tickets` (id, ticket_no, status, status_reason, priority,
   buyer_id, contact_id, language, primary_intent, assignee_id, autonomy_snapshot,
   created_at, updated_at, sla_due_at)
 - `messages` (id, ticket_id, direction, channel, message_id, in_reply_to, from, to,

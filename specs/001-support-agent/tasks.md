@@ -4,12 +4,13 @@ Rules: one phase at a time; a phase is done only when its **Gate** is met. Stop 
 after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the same phase.
 
 ## M0 — Skeleton & tooling
-- [ ] M0.1 uv workspace with `apps/*`, `services/*`, `packages/*`; ruff, pyright, pytest, pytest-bdd, hypothesis configured
-- [ ] M0.2 `infra/compose.dev.yml`: postgres 17 (+pgvector), valkey, minio, mailpit, TEI (embed + rerank), langfuse stack; `make up/down/logs`
-- [ ] M0.3 `packages/common`: settings, async DB session, Money type, UTC/business-time utils, error types, structlog, OTel bootstrap
-- [ ] M0.4 FastAPI app with `/healthz`, `/readyz`, `/metrics`; arq worker stub
-- [ ] M0.5 pytest-bdd wiring: `tests/bdd/conftest.py`, `FakeChatModel` + fixture recorder, tag handling (`@live` skipped by default)
-- [ ] M0.6 GitHub Actions `ci.yml` (lint, typecheck, tests, build)
+- [x] M0.1 uv workspace with `apps/*`, `services/*`, `packages/*`; ruff, pyright, pytest, pytest-bdd, hypothesis configured
+- [x] M0.2 `infra/compose.dev.yml`: postgres 17 (+pgvector), valkey, minio, mailpit, TEI (embed + rerank), langfuse stack; `make up/down/logs`
+- [x] M0.3 `packages/common`: settings, async DB session, Money type, UTC/business-time utils, error types, structlog, OTel bootstrap
+- [x] M0.4 FastAPI app with `/healthz`, `/readyz`, `/metrics`; arq worker stub
+- [x] M0.5 pytest-bdd wiring: `tests/bdd/conftest.py`, `FakeChatModel` + fixture recorder, tag handling (`@live` skipped by default)
+- [x] M0.6 GitHub Actions `ci.yml` (lint, typecheck, tests, build)
+- [x] M0.7 M0 follow-ups: FakeChatModel/RecordingChatModel tool calls + structured output (sync/async); readiness logging, engine disposal, Money non-finite guard, Valkey DB split + password via config file, OTel redaction hook, business-time rules; spec decisions v1.1.2
 - **Gate:** `make up && make check` green on a clean clone; all feature files collected (scenarios pending).
 
 ## M1 — Data, Odoo & logistics
@@ -25,7 +26,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 
 ## M2 — MCP server & policy engine
 - [ ] M2.1 `services/commerce-mcp` with read tools (contracts/mcp-tools.md) over `ErpGateway` + logistics, buyer scoping, typed errors
-- [ ] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies
+- [ ] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies — **owner must resolve spec §10 Q3 (credit_hold two-key) before starting**
 - [ ] M2.3 Write tools + approval-token verification (Ed25519), jti single-use, idempotency, per-order advisory lock + `write_date` version check
 - [ ] M2.4 Assert tool list excludes forbidden capabilities
 - **Gate:** `12_erp_integration` lock/version/idempotency scenarios + `05_order_tools` read scenarios + `06` "tool rejects without token", "token replay", "idempotent retry" pass; policy property tests pass.

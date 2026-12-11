@@ -1,5 +1,40 @@
 # Spec changelog
 
+## v1.1.2 — 2026-12-11 (M0 follow-ups; owner decisions)
+- **Version token is an opaque string everywhere**: `agent-state.md` `expected_version: str | None`;
+  `mcp-tools.md` and `erp-integration.md §5` say equality-only, never parsed/ordered.
+  (`features/06` "version 7" is the Fake adapter's token `"7"`.)
+- **R3 approval levels** (spec FR-HITL-04, §3 personas): not auto-approved and ≤ USD 2,000 →
+  Supervisor; > USD 2,000 → Finance + Supervisor; `credit_hold` → Finance. Policy YAML is the
+  source of truth (matches `kb-outline/policy-refunds.example.yaml`).
+- **Ticket status `human_review` only, always with a reason**; `human_triage` is the graph node
+  that sets `low_confidence` / `classification_schema_error` (FR-CLS-02, plan §4.1, rest-api
+  status machine; risks C1 now says `human_review`/`model_unavailable`).
+- **First-response SLA** (new FR-SLA-01), business hours: critical 1, high 2, normal 8, low 24.
+- **Business-time rules** (spec A3): start at/after 18:00 rolls to next business day 09:00; an end
+  exactly at 18:00 stays; adding 0 hours returns the normalized start.
+- Resolved under the rule "choose the option consistent with features/ and the constitution":
+  - Schema failure reason is `classification_schema_error` (as `features/02`), not `low_confidence`.
+  - Model outage → `human_review` / `model_unavailable` (as `features/10`), risks C1 updated.
+  - FR-INT-04 loop guard also covers `X-Autoreply` (as `features/01`).
+  - Q1 decided: credit note is the default for claims < USD 500 (as `features/06`, KB outline).
+  - Q2 decided: portal chat uses magic-link auth (as `contracts/rest-api.md`).
+  - Sanctions list lives at `packages/policy/policies/sanctions.yaml` (`features/07` path is
+    relative to `packages/policy`).
+  - Odoo field snapshot lives at `specs/001-support-agent/contracts/odoo-fields.snapshot.json`.
+- plan §2.1: `/readyz` scope per phase; Valkey DB split (app DB 1, Langfuse DB 0) and password via
+  config file; trace redaction hook; feature-collection check relies on pytest-bdd internals.
+- Data model: `tickets.status_reason` added (plan §10) to carry the `human_review` reason.
+- Flagged, not decided: spec §10 Q3 (two-key rule for `credit_hold` buyers above USD 2,000).
+- tasks.md: M0.7 (M0 follow-ups) recorded.
+
+## v1.1.1 — 2026-12-10 (M0)
+- plan.md §2/§2.1: Valkey 9 instead of 8 (researched); Chainguard MinIO build (MinIO CE archived);
+  ClickHouse recorded as an observability-only exception for Langfuse v4 (compose profile `obs`);
+  arq ⇒ redis-py < 6 constraint recorded.
+- plan.md §2.1: TEI services in compose profile `rag` (off by default, `make up-rag`; default from
+  M4) with `mem_limit`.
+
 ## v1.1 — 2026-12-10
 - System of record changed from a self-designed `erp-mock` to **Odoo 19 Community** (JSON-2 API,
   small `harborline_trade` addon). New contract: `contracts/erp-integration.md`.

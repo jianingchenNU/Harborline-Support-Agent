@@ -37,7 +37,8 @@ class ProposedAction(BaseModel):
     tier: Literal["R1","R2","R3"]
     so_no: str | None
     payload: dict                # validated against the tool schema before gating
-    expected_version: int | None
+    expected_version: str | None # opaque version token from a read (erp-integration §5);
+                                 # compared for equality only, never parsed or ordered
     rationale: str
 
 class PolicyVerdict(BaseModel):

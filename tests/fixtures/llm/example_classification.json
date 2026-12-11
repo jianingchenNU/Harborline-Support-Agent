@@ -1,0 +1,8 @@
+{
+  "responses": [
+    {
+      "structured": {"intent": "order_status", "confidence": 0.93},
+      "usage": {"input_tokens": 120, "output_tokens": 18}
+    }
+  ]
+}

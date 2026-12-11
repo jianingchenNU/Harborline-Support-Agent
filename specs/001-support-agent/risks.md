@@ -42,7 +42,7 @@ LLM Applications category it maps to.
 
 | # | Failure mode | Mitigation | Test |
 |---|---|---|---|
-| C1 | LLM provider outage / 429 | Retries with jitter, fallback provider, circuit breaker; if all fail → `human_triage` with reason | `10` |
+| C1 | LLM provider outage / 429 | Retries with jitter, fallback provider, circuit breaker; if all fail → status `human_review` with reason `model_unavailable` | `10` |
 | C2 | MCP/ERP unavailable or slow | 10 s timeouts, typed `Unavailable`, retry policy for reads only; writes never auto-retried without idempotency | `10` |
 | C3 | Worker crash mid-run | LangGraph Postgres checkpoints; arq job retry resumes from last checkpoint | integration test (kill worker) |
 | C4 | Duplicate webhooks | Message-ID uniqueness, 200 on duplicate | `01` |
