@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -27,3 +29,26 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "live" in item.keywords:
             item.add_marker(skip_live)
+
+
+# --- ERP gateway fixtures (M1.5): FakeErpAdapter over tests/fixtures/erp, no network ---------
+ERP_FIXTURE_DIR = Path(__file__).parent / "fixtures" / "erp"
+
+
+@pytest.fixture
+def erp_seed_dir() -> Path:
+    return ERP_FIXTURE_DIR
+
+
+@pytest.fixture
+def logistics(erp_seed_dir: Path) -> Any:
+    from erp_gateway.tracking import FakeLogisticsGateway
+
+    return FakeLogisticsGateway.from_seed_dir(erp_seed_dir)
+
+
+@pytest.fixture
+def erp(erp_seed_dir: Path, logistics: Any) -> Any:
+    from erp_gateway.fake import FakeErpAdapter
+
+    return FakeErpAdapter.from_seed_dir(erp_seed_dir, logistics)

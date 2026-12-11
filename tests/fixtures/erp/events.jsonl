@@ -1,0 +1,2 @@
+{"ref": "EV-1", "shipment_ref": "SHP-1842", "event_type": "EQUIPMENT", "classifier": "ACT", "code": "LOAD", "event_datetime": "2026-11-19T10:00:00Z", "location": "CNSHA", "empty_indicator": "LADEN", "equipment_ref": "EQ-1"}
+{"ref": "EV-2", "shipment_ref": "SHP-1842", "event_type": "TRANSPORT", "classifier": "ACT", "code": "DEPA", "event_datetime": "2026-11-20T08:00:00Z", "location": "CNSHA", "empty_indicator": null, "equipment_ref": null}
