@@ -42,8 +42,8 @@ with a complete case file.
 |---|---|---|
 | **Buyer** | Purchasing manager at an importer | Fast, accurate answers; documents for customs; fair claim handling |
 | **Support Specialist (L1)** | Owns tickets | Review drafts, take over, reply, see agent reasoning |
-| **Supervisor (L2)** | Approves R2 actions | Approval queue with evidence, approve/edit/reject fast |
-| **Finance Approver** | Approves R3 actions | Refunds above threshold, credit notes, payment issues |
+| **Supervisor (L2)** | Approves R2 actions and R3 actions up to USD 2,000; co-approves R3 above USD 2,000 | Approval queue with evidence, approve/edit/reject fast |
+| **Finance Approver** | Co-approves R3 above USD 2,000 (with a Supervisor); approves any R3 for buyers flagged `credit_hold` | Large refunds/credit notes, credit-hold accounts, payment issues |
 | **Compliance Officer** | Handles sanctions/fraud/legal | Escalations with full evidence, nothing auto-sent |
 | **KB Editor / Admin** | Maintains policies, SOPs, users | Upload/version docs, set autonomy levels, view evals |
 
@@ -140,7 +140,8 @@ Priority P1 = MVP, P2 = v1, P3 = stretch. Each story lists its acceptance featur
   a subject token `[HL-#<ticket_no>]`, the system shall append it to that ticket.
 - FR-INT-03 If a message with the same `Message-ID` was already stored, then the system
   shall drop it and return 200 (idempotent webhook).
-- FR-INT-04 If a message has `Auto-Submitted` ≠ `no`, `Precedence: bulk|auto_reply`, or is
+- FR-INT-04 If a message has `Auto-Submitted` ≠ `no`, `Precedence: bulk|auto_reply`, an
+  `X-Autoreply` header, or is
   classified `auto_reply_or_noise`, then the system shall not send any reply (loop guard).
 - FR-INT-05 The system shall strip quoted history and signatures for classification while
   keeping the full body for the case file.
@@ -164,7 +165,9 @@ Priority P1 = MVP, P2 = v1, P3 = stretch. Each story lists its acceptance featur
 - FR-CLS-01 The system shall produce a schema-validated `Classification` object
   (see `contracts/agent-state.md`) for each ticket message.
 - FR-CLS-02 If the primary intent confidence < 0.70 or the schema fails twice, then the
-  system shall route the ticket to the human triage queue with reason `low_confidence`.
+  system shall set ticket status `human_review` with reason `low_confidence` or
+  `classification_schema_error` respectively (graph node `human_triage`; there is no separate
+  triage status — every `human_review` carries a reason).
 - FR-CLS-03 When multiple intents are found, the system shall process them in risk-descending
   order and send one consolidated reply.
 - FR-CLS-04 The system shall extract entities: SO numbers (`SO-\d{4}-\d{5}`), PO numbers,
@@ -209,8 +212,11 @@ Priority P1 = MVP, P2 = v1, P3 = stretch. Each story lists its acceptance featur
   risk reasons, and the draft reply.
 - FR-HITL-03 An approver may approve, edit (amount ≤ proposed, reason code, reply text),
   reject (with reason), or take over. Edits are re-checked by the policy engine.
-- FR-HITL-04 The approver shall not be the user who requested/took over the ticket;
-  R3 above USD 2,000 equivalent requires a Finance approver plus a Supervisor (two keys).
+- FR-HITL-04 The approver shall not be the user who requested/took over the ticket.
+  R3 approval levels (USD equivalent at decision time): not auto-approved and ≤ USD 2,000 →
+  Supervisor; > USD 2,000 → Finance approver plus Supervisor (two keys); buyer flagged
+  `credit_hold` → Finance, regardless of amount. The policy YAML
+  (`packages/policy/policies/*.yaml`) is the source of truth for these thresholds.
 - FR-HITL-05 On resume, the graph shall re-fetch the entity and compare versions; if the
   state changed, it shall re-run the SOP and request a new approval.
 - FR-HITL-06 If an approval is not decided within its SLA (R2: 4 business hours, R3: 8),
@@ -229,6 +235,11 @@ Priority P1 = MVP, P2 = v1, P3 = stretch. Each story lists its acceptance featur
   routes to human review.
 - FR-OUT-04 Every outbound email includes the ticket token `[HL-#<ticket_no>]` in the
   subject and a correct `In-Reply-To`.
+
+### Response SLA (FR-SLA)
+- FR-SLA-01 At triage the system shall set `tickets.sla_due_at` = receipt time + the
+  first-response SLA for the ticket's urgency, in business hours (A3): critical 1, high 2,
+  normal 8, low 24.
 
 ### Escalation (FR-ESC)
 - FR-ESC-01 `payment_details_change`, `legal_or_chargeback`, sanctions screening hits and
@@ -263,9 +274,14 @@ Priority P1 = MVP, P2 = v1, P3 = stretch. Each story lists its acceptance featur
 - A2 Email provider in production is any inbound-webhook provider (Postmark/SendGrid/Mailgun)
   or Microsoft Graph/Gmail polling via the `EmailChannel` adapter; dev uses .eml fixtures +
   Mailpit for outbound.
-- A3 Business hours: Mon–Fri 09:00–18:00 Asia/Shanghai for SLA calculations.
+- A3 Business hours: Mon–Fri 09:00–18:00 Asia/Shanghai for SLA calculations. Rules: a start at
+  or after 18:00 (or on a non-business day/holiday) rolls to the next business day 09:00; a
+  deadline landing exactly at 18:00 stays at 18:00; adding 0 hours returns the normalized start
+  (`common.time.BusinessCalendar`).
 - A4 FX rates are a daily snapshot table; thresholds compare in USD at decision time.
 
 ## 10. Open questions (decide before M5)
-- Q1 Should credit notes (vs cash refunds) be the default resolution for claims < USD 500? (Proposed: yes.)
-- Q2 Portal chat auth: magic link vs SSO? (Proposed: magic link for v1.)
+- Q1 ~~Should credit notes (vs cash refunds) be the default resolution for claims < USD 500?~~
+  **Decided (v1.1.2): yes** — matches `features/06` (auto band books a credit note) and the KB outline.
+- Q2 ~~Portal chat auth: magic link vs SSO?~~ **Decided (v1.1.2): magic link** — matches
+  `contracts/rest-api.md` (buyer magic-link JWT).

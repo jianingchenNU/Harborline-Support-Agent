@@ -38,7 +38,8 @@ flowchart LR
   bank accounts, users, or accounting configuration. The key lives only in commerce-mcp.
 - **M1 rule:** field names below are the expected Odoo 19 names. Before coding, the agent
   runs `scripts/odoo_introspect.py` (calls `fields_get` on every model listed) and commits
-  `contracts/odoo-fields.snapshot.json`. If a name differs, update this table, not the code
+  `specs/001-support-agent/contracts/odoo-fields.snapshot.json` (the `contracts/` path in
+  AGENTS.md and tasks.md means this folder). If a name differs, update this table, not the code
   comments.
 
 ## 3. Custom addon `harborline_trade` (small, in `services/odoo-addons/harborline_trade`)
@@ -83,7 +84,8 @@ Async methods with Pydantic return types: `find_contact_by_email`, `get_buyer`,
 `create_claim`, `register_document_sent`, `change_order_lines`, `cancel_order`,
 `create_credit_note`, `create_refund`, `create_rma`, `update_contact`.
 
-- **Version token:** every entity returned carries `version: str`.
+- **Version token:** every entity returned carries `version: str`, an **opaque** token:
+  callers compare it for equality only (never parse or order it).
   `OdooAdapter`: `write_date` of the record (ISO string; for orders, max of order + lines).
   `FakeErpAdapter`: monotonically increasing integer as string.
 - **Concurrency:** Odoo has no compare-and-set. commerce-mcp therefore (1) takes a Postgres

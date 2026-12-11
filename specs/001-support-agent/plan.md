@@ -95,6 +95,18 @@ Key decisions:
   models crashed the dev box during M0). Model revisions are pinned by Hugging Face commit SHA.
 - **arq 0.28 requires redis-py < 6**, so the workspace pins redis-py 5.x. Revisit if arq blocks a
   redis-py or Valkey upgrade (alternatives then: Valkey-native client, or another async queue).
+- **`/readyz` scope:** in M0 it checks Postgres and Valkey only. The commerce-mcp check is added
+  with M2 and the model-gateway check with the model router (M5/M8); `contracts/rest-api.md`
+  states the same.
+- **Valkey logical DBs:** the app (arq queue, caches) uses DB 1 (`VALKEY_URL=.../1`); Langfuse
+  uses its default DB 0. The Valkey password is written to a config file at container start
+  (not on the server command line); the healthcheck authenticates via env.
+- **Trace redaction hook:** `common.telemetry.setup_telemetry(..., redactor=...)` runs a
+  `SpanRedactor` on every span before any exporter sees it. M0 ships `noop_redactor`; Presidio
+  redaction (Constitution VII, risks A9) plugs in there in M8.2.
+- **Feature-collection check** (`tests/bdd/test_feature_collection.py`) uses pytest-bdd's
+  internal parser API (`pytest_bdd.feature.get_features`, `ScenarioTemplate.render`), which is
+  not a public API. pytest-bdd is pinned (9.0.1); re-check this test when upgrading it.
 
 ## 3. Repository layout
 
@@ -161,6 +173,9 @@ flowchart TD
   Z --> UPD
 ```
 
+`human_triage` and `human_review` are node names; both set ticket status `human_review` with a
+reason (`human_triage` → `low_confidence` or `classification_schema_error`).
+
 Each inbound message starts a new run on the same thread; state from earlier runs
 (summary, facts, pending approvals) is preserved by the checkpointer.
 
@@ -197,7 +212,8 @@ forces `approval` or `block` for writes. Fully unit- and property-tested.
   approver_ids, nbf, exp=+15m, jti}`. `commerce-mcp` verifies signature + scope match +
   unused `jti` (consumed in the same DB transaction as the write).
 - `revalidate` re-fetches entity versions and re-runs the policy; mismatch → new approval.
-- Approval SLAs via arq cron: remind at 50%, reassign at 100%.
+- Approval SLAs via arq cron: remind at 50%, reassign at 100%. First-response SLA per urgency:
+  spec FR-SLA-01. Business-time rules: spec A3 (`common.time.BusinessCalendar`).
 
 ### 4.6 Graph versioning & migrations
 Node names are stable identifiers. Pending interrupts reference them: renaming or removing
@@ -249,7 +265,8 @@ Full contracts in `contracts/mcp-tools.md`; ERP/logistics mapping in `contracts/
 (heuristics + Haiku classifier on body and attachment text) → flag, never auto-execute;
 BEC heuristics (bank/IBAN/SWIFT keywords + changed-payment language, lookalike domains via
 edit distance to known buyer domains, Reply-To ≠ From); sanctions screening on buyer
-country/consignee vs configurable list (`policies/sanctions.yaml`).
+country/consignee vs configurable list (`packages/policy/policies/sanctions.yaml`; `features/07`
+refers to it relative to `packages/policy`).
 **Output**: grounding check, commitment check (amounts/dates/discounts must equal
 verdict/tool values), cross-buyer PII check, internal-data denylist (cost price, margin,
 supplier names), tone/rubric check, language check.
