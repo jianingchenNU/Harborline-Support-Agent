@@ -62,7 +62,7 @@ Only what Odoo Community lacks:
 |---|---|
 | `res.partner.x_support_verified` (bool) | Contact may receive account data (spec FR-ID-01) |
 | `res.partner.x_account_flags` (char, comma list) | `vip`, `credit_hold`, `sanctions_review` |
-| `sale.order.x_hl_version`, `account.move.x_hl_version` (int) | Version token (§5, §10.1); incremented on every write; `sale.order.line` create/write/unlink bumps the parent order |
+| `sale.order.x_hl_version`, `account.move.x_hl_version` (int) | Version token (§5, §10.1): +1 per changed record per outermost create/write/unlink/copy call (nested core writes and the lazy recomputes they trigger count once); `sale.order.line` create/write/unlink bumps the parent order; new records start at 1; never writable directly |
 | `stock.picking.x_bl_number` (char) | B/L number (§10, `carrier_tracking_ref` is not available: it comes from the delivery module, which we do not install) |
 | `x_seed_ref` (char, indexed) on seeded models | Idempotent seeding key (§8) |
 | `product.template.x_hs_code`, `x_moq`, `x_carton_qty`, `x_certifications` | Export product data |
@@ -173,7 +173,10 @@ the idempotency record in the `mcp` schema.
    seconds. It is therefore not a safe version token → the addon adds an integer
    `x_hl_version` on `sale.order` and `account.move` (incremented in `write()`; order-line
    changes bump the parent). Contract test: two writes within the same second give different
-   versions.
+   versions. Implementation note (M1.4): core writes the order again inside line operations
+   and lazily recomputes `price_unit` after a quantity change, so bumps are collected per
+   outermost call, pending recomputes are flushed inside it, and each record is bumped once
+   (`harborline_trade/models/version_token.py`).
 2. **Private methods.** JSON-2 (`addons/rpc/controllers/json2.py` → `get_public_method`) refuses
    names starting with `_` and `@api.private` methods, e.g. `res.users.apikeys._generate`,
    `sale.order._create_invoices`. Public paths the runtime may use: `action_confirm`,

@@ -1,0 +1,7 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_harborline_claim_salesman,harborline.claim salesman,model_harborline_claim,sales_team.group_sale_salesman,1,1,1,0
+access_harborline_claim_line_salesman,harborline.claim.line salesman,model_harborline_claim_line,sales_team.group_sale_salesman,1,1,1,0
+access_harborline_trade_document_salesman,harborline.trade.document salesman,model_harborline_trade_document,sales_team.group_sale_salesman,1,1,1,0
+access_harborline_claim_manager,harborline.claim manager,model_harborline_claim,account.group_account_manager,1,1,1,1
+access_harborline_claim_line_manager,harborline.claim.line manager,model_harborline_claim_line,account.group_account_manager,1,1,1,1
+access_harborline_trade_document_manager,harborline.trade.document manager,model_harborline_trade_document,account.group_account_manager,1,1,1,1

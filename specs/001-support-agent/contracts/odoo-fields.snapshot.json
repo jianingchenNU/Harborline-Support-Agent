@@ -1342,6 +1342,18 @@
         "required": false,
         "store": true,
         "type": "many2one"
+      },
+      "x_hl_version": {
+        "readonly": true,
+        "required": true,
+        "store": true,
+        "type": "integer"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
       }
     },
     "account.move.line": {
@@ -2733,6 +2745,12 @@
         "required": false,
         "store": true,
         "type": "many2one"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
       }
     },
     "account.payment.register": {
@@ -3272,6 +3290,308 @@
         "required": false,
         "store": true,
         "type": "many2one"
+      }
+    },
+    "harborline.claim": {
+      "amount_requested": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "monetary"
+      },
+      "claim_type": {
+        "readonly": false,
+        "required": true,
+        "selection": [
+          "damage",
+          "overpayment",
+          "quality",
+          "shortage",
+          "wrong_item"
+        ],
+        "store": true,
+        "type": "selection"
+      },
+      "create_date": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "datetime"
+      },
+      "create_uid": {
+        "readonly": true,
+        "relation": "res.users",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "currency_id": {
+        "readonly": true,
+        "relation": "res.currency",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "description": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "text"
+      },
+      "display_name": {
+        "readonly": true,
+        "required": false,
+        "store": false,
+        "type": "char"
+      },
+      "id": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "integer"
+      },
+      "line_ids": {
+        "readonly": false,
+        "relation": "harborline.claim.line",
+        "required": false,
+        "store": true,
+        "type": "one2many"
+      },
+      "name": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
+      "order_id": {
+        "readonly": false,
+        "relation": "sale.order",
+        "required": true,
+        "store": true,
+        "type": "many2one"
+      },
+      "partner_id": {
+        "readonly": true,
+        "relation": "res.partner",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "reported_at": {
+        "readonly": false,
+        "required": true,
+        "store": true,
+        "type": "datetime"
+      },
+      "state": {
+        "readonly": false,
+        "required": true,
+        "selection": [
+          "approved",
+          "draft",
+          "rejected",
+          "resolved",
+          "submitted"
+        ],
+        "store": true,
+        "type": "selection"
+      },
+      "write_date": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "datetime"
+      },
+      "write_uid": {
+        "readonly": true,
+        "relation": "res.users",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
+      }
+    },
+    "harborline.claim.line": {
+      "amount": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "monetary"
+      },
+      "claim_id": {
+        "readonly": false,
+        "relation": "harborline.claim",
+        "required": true,
+        "store": true,
+        "type": "many2one"
+      },
+      "create_date": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "datetime"
+      },
+      "create_uid": {
+        "readonly": true,
+        "relation": "res.users",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "currency_id": {
+        "readonly": true,
+        "relation": "res.currency",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "display_name": {
+        "readonly": true,
+        "required": false,
+        "store": false,
+        "type": "char"
+      },
+      "id": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "integer"
+      },
+      "order_line_id": {
+        "readonly": false,
+        "relation": "sale.order.line",
+        "required": true,
+        "store": true,
+        "type": "many2one"
+      },
+      "product_id": {
+        "readonly": true,
+        "relation": "product.product",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "quantity": {
+        "readonly": false,
+        "required": true,
+        "store": true,
+        "type": "float"
+      },
+      "write_date": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "datetime"
+      },
+      "write_uid": {
+        "readonly": true,
+        "relation": "res.users",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      }
+    },
+    "harborline.trade.document": {
+      "attachment_id": {
+        "readonly": false,
+        "relation": "ir.attachment",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "create_date": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "datetime"
+      },
+      "create_uid": {
+        "readonly": true,
+        "relation": "res.users",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "display_name": {
+        "readonly": true,
+        "required": false,
+        "store": false,
+        "type": "char"
+      },
+      "doc_type": {
+        "readonly": false,
+        "required": true,
+        "selection": [
+          "BL_COPY",
+          "CI",
+          "COO",
+          "PI",
+          "PL",
+          "TEST_REPORT"
+        ],
+        "store": true,
+        "type": "selection"
+      },
+      "id": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "integer"
+      },
+      "issued_at": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "datetime"
+      },
+      "name": {
+        "readonly": false,
+        "required": true,
+        "store": true,
+        "type": "char"
+      },
+      "order_id": {
+        "readonly": false,
+        "relation": "sale.order",
+        "required": true,
+        "store": true,
+        "type": "many2one"
+      },
+      "sent_at": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "datetime"
+      },
+      "sent_to": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
+      "write_date": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "datetime"
+      },
+      "write_uid": {
+        "readonly": true,
+        "relation": "res.users",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
       }
     },
     "ir.attachment": {
@@ -4514,6 +4834,36 @@
         "required": false,
         "store": true,
         "type": "many2one"
+      },
+      "x_carton_qty": {
+        "readonly": false,
+        "required": false,
+        "store": false,
+        "type": "integer"
+      },
+      "x_certifications": {
+        "readonly": false,
+        "required": false,
+        "store": false,
+        "type": "char"
+      },
+      "x_hs_code": {
+        "readonly": false,
+        "required": false,
+        "store": false,
+        "type": "char"
+      },
+      "x_moq": {
+        "readonly": false,
+        "required": false,
+        "store": false,
+        "type": "integer"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": false,
+        "type": "char"
       }
     },
     "product.template": {
@@ -5355,6 +5705,36 @@
         "required": false,
         "store": true,
         "type": "many2one"
+      },
+      "x_carton_qty": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "integer"
+      },
+      "x_certifications": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
+      "x_hs_code": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
+      "x_moq": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "integer"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
       }
     },
     "res.currency": {
@@ -7250,6 +7630,24 @@
         "required": false,
         "store": true,
         "type": "many2one"
+      },
+      "x_account_flags": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
+      "x_support_verified": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "boolean"
       },
       "zip": {
         "readonly": false,
@@ -9261,6 +9659,24 @@
         "store": true,
         "type": "many2one"
       },
+      "x_account_flags": {
+        "readonly": false,
+        "required": false,
+        "store": false,
+        "type": "char"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": false,
+        "type": "char"
+      },
+      "x_support_verified": {
+        "readonly": false,
+        "required": false,
+        "store": false,
+        "type": "boolean"
+      },
       "zip": {
         "readonly": false,
         "required": false,
@@ -10022,6 +10438,18 @@
         "required": false,
         "store": true,
         "type": "many2one"
+      },
+      "x_hl_version": {
+        "readonly": true,
+        "required": true,
+        "store": true,
+        "type": "integer"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
       }
     },
     "sale.order.line": {
@@ -10638,6 +11066,12 @@
         "required": false,
         "store": true,
         "type": "many2one"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
       }
     },
     "stock.move": {
@@ -11891,6 +12325,18 @@
         "required": false,
         "store": true,
         "type": "many2one"
+      },
+      "x_bl_number": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
+      "x_seed_ref": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
       }
     }
   },

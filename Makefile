@@ -6,7 +6,7 @@ PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 
 COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
 
-.PHONY: help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot
+.PHONY: help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -69,3 +69,6 @@ odoo-bootstrap: ## Install Odoo modules, integration user + API key (→ .secret
 
 odoo-snapshot: ## fields_get over JSON-2 → specs/001-support-agent/contracts/odoo-fields.snapshot.json
 	$(UV) run --frozen python scripts/odoo_introspect.py
+
+test-odoo-addon: ## Odoo unit tests of harborline_trade in a throwaway database (needs make up)
+	./scripts/odoo_test_addon.sh

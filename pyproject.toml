@@ -51,6 +51,11 @@ known-first-party = ["common", "api", "worker", "fakes", "erp_gateway"]
 "**/migrations/**" = ["E501"]
 # Seeded, reproducible simulation data (not security-sensitive randomness).
 "data/**" = ["S311"]
+# Odoo addon idioms: __init__ imports register models (order matters: no isort), the manifest
+# is a bare dict expression, and _inherit lists are class attributes.
+"services/odoo-addons/**/__init__.py" = ["F401", "I001"]
+"services/odoo-addons/**/__manifest__.py" = ["B018"]
+"services/odoo-addons/**" = ["RUF012"]
 
 [tool.pyright]
 pythonVersion = "3.12"

@@ -66,6 +66,10 @@ def main() -> int:
         path.touch(mode=0o600, exist_ok=True)
         path.chmod(0o600)
         path.write_text(value + "\n", encoding="utf-8")
+    # The running server keeps the registry it loaded at start; restart it so models added by
+    # the module installs above are served over JSON-2.
+    print("restarting odoo to reload the registry", file=sys.stderr)
+    subprocess.run([*COMPOSE, "up", "-d", "--wait", "--force-recreate", "odoo"], check=True)  # noqa: S603
     print(f"ok: integration user ready; API key written to .secrets/ (expires {expires})")
     return 0
 
