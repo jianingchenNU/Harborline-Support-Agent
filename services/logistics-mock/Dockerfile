@@ -32,6 +32,9 @@ COPY services/logistics-mock/migrations ./migrations
 ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1
 USER app
 EXPOSE 8070
-HEALTHCHECK --interval=10s --timeout=3s --retries=10 CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8070/healthz\", timeout=2).status == 200 else 1)"]
+HEALTHCHECK --interval=10s --timeout=3s --start-period=90s --retries=10 CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8070/healthz\", timeout=2).status == 200 else 1)"]
 # Seed with: docker compose exec logistics-mock python -m logistics_mock.load <dir>
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn logistics_mock.asgi:app --host 0.0.0.0 --port 8070"]
+# After a host reboot the Docker daemon restarts containers in arbitrary order (compose
+# `depends_on` is not applied), so Postgres may not resolve yet: retry the migration (bounded)
+# instead of crashing into the restart loop.
+CMD ["sh", "-c", "n=0; until alembic upgrade head; do n=$((n+1)); [ $n -ge 30 ] && exit 1; echo 'database not ready, retrying in 2s' >&2; sleep 2; done; exec uvicorn logistics_mock.asgi:app --host 0.0.0.0 --port 8070"]

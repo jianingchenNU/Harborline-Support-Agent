@@ -221,6 +221,7 @@ services:
       pg-bootstrap: {condition: service_completed_successfully}
     environment:
       ENVIRONMENT: dev
+      LOGISTICS_ENABLE_SIM_ADVANCE: "true"  # dev only: `make seed` advances the simulator clock
       LOGISTICS_DATABASE_URL: postgresql+asyncpg://logistics:${LOGISTICS_DB_PASSWORD:?run make env}@postgres:5432/harborline
     ports: ["127.0.0.1:${LOGISTICS_PORT:-18070}:8070"]
     healthcheck:
@@ -228,7 +229,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-      start_period: 20s
+      start_period: 90s
     restart: unless-stopped
 
   clickhouse:

@@ -35,6 +35,8 @@ If two sources conflict, stop and report the conflict. Do not guess.
 - Any new tool that writes must: declare a risk tier, take an `idempotency_key`,
   be added to an SOP allowlist, and have a feature scenario covering its approval path.
 - Never call Odoo from anywhere except `packages/erp_gateway` (used only by commerce-mcp).
+  Exception: one-time bootstrap and bulk seeding under `scripts/odoo/` may use `odoo shell`;
+  runtime code reaches Odoo only through `packages/erp_gateway` (JSON-2).
   Use JSON-2 (`/json/2/...`); never `/xmlrpc` or `/jsonrpc`. Check field names against
   `contracts/odoo-fields.snapshot.json`, not memory.
 - Every `ErpGateway` method must pass the contract suite on both `FakeErpAdapter` and `OdooAdapter`.
