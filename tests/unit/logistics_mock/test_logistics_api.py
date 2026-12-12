@@ -28,8 +28,12 @@ from fakes.logistics_builders import (
 DB = "postgresql+asyncpg://logistics:x@localhost:5432/harborline"
 
 
-def settings(environment: str = "dev") -> LogisticsSettings:
-    return LogisticsSettings(database_url=DB, environment=environment)  # pyright: ignore[reportArgumentType]
+def settings(environment: str = "dev", *, sim_advance: bool = False) -> LogisticsSettings:
+    return LogisticsSettings(  # pyright: ignore[reportCallIssue]
+        database_url=DB,  # pyright: ignore[reportArgumentType]
+        environment=environment,  # pyright: ignore[reportArgumentType]
+        enable_sim_advance=sim_advance,  # pyright: ignore[reportCallIssue]
+    )
 
 
 async def make_store(clock: datetime | None = None) -> InMemoryEventStore:
@@ -285,12 +289,44 @@ async def test_sim_advance_accepts_z_suffix() -> None:
         assert datetime.fromisoformat(r.json()["now"]) == datetime(2026, 11, 5, tzinfo=UTC)
 
 
-async def test_sim_advance_is_404_in_prod() -> None:
-    store = await make_store(T0)
-    app = create_app(store=store, settings=settings("prod"))
+async def _advance_status(cfg: LogisticsSettings) -> tuple[int, datetime | None, datetime]:
+    t0 = T0
+    store = await make_store(t0)
+    app = create_app(store=store, settings=cfg)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://logistics"
     ) as c:
         r = await c.post("/v1/sim/advance", params={"to": "2026-11-05T00:00:00Z"})
-        assert r.status_code == 404
-        assert await store.get_clock() == T0
+    return r.status_code, await store.get_clock(), t0
+
+
+async def test_sim_advance_is_disabled_by_default() -> None:
+    status, clock, t0 = await _advance_status(settings())
+    assert status == 404
+    assert clock == t0
+
+
+async def test_sim_advance_is_disabled_by_default_in_every_environment() -> None:
+    for env in ("dev", "test", "prod"):
+        status, clock, t0 = await _advance_status(settings(env))
+        assert (status, clock) == (404, t0), env
+
+
+async def test_sim_advance_flag_enables_it() -> None:
+    status, clock, _ = await _advance_status(settings(sim_advance=True))
+    assert status == 200
+    assert clock == datetime(2026, 11, 5, tzinfo=UTC)
+
+
+async def test_sim_advance_flag_alone_decides_even_in_prod() -> None:
+    status, clock, _ = await _advance_status(settings("prod", sim_advance=True))
+    assert status == 200
+    assert clock == datetime(2026, 11, 5, tzinfo=UTC)
+
+
+def test_sim_advance_flag_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOGISTICS_DATABASE_URL", DB)
+    monkeypatch.delenv("LOGISTICS_ENABLE_SIM_ADVANCE", raising=False)
+    assert LogisticsSettings().enable_sim_advance is False  # pyright: ignore[reportCallIssue]
+    monkeypatch.setenv("LOGISTICS_ENABLE_SIM_ADVANCE", "true")
+    assert LogisticsSettings().enable_sim_advance is True  # pyright: ignore[reportCallIssue]

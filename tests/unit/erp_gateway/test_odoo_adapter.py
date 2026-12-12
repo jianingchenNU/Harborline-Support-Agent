@@ -294,6 +294,7 @@ class Odoo:
                         )
                     row.update(
                         line_ids=line_ids,
+                        reported_at="2026-12-01 10:00:00",  # required, defaulted by Odoo
                         name="CLM-2026-0001",
                         order_id=[vals["order_id"], SO],
                         currency_id=[2, "EUR"],
@@ -662,6 +663,79 @@ async def test_create_claim_body(world: Any) -> None:
     assert vals["line_ids"] == [[0, 0, {"order_line_id": 101, "quantity": 3, "amount": 150.0}]]
     assert claim.claim_id == "CLM-2026-0001"
     assert (claim.so_no, claim.amount) == (SO, eur(15000))
+
+
+# --- missing or invalid Odoo data must raise, never be defaulted ---------------------------------
+def _seed_claim(
+    odoo: Odoo, *, quantity: Any = 3.0, reported_at: Any = "2026-12-01 10:00:00"
+) -> None:
+    odoo.rows["harborline.claim"].append(
+        {
+            "id": 901,
+            "name": "CLM-2026-0009",
+            "order_id": [OID, SO],
+            "claim_type": "damage",
+            "state": "submitted",
+            "reported_at": reported_at,
+            "description": "x",
+            "amount_requested": 150.0,
+            "currency_id": [2, "EUR"],
+            "line_ids": [951],
+        }
+    )
+    odoo.rows["harborline.claim.line"].append(
+        {
+            "id": 951,
+            "claim_id": [901, "CLM-2026-0009"],
+            "order_line_id": [101, "line"],
+            "product_id": [201, "Oak side table"],
+            "quantity": quantity,
+            "amount": 150.0,
+        }
+    )
+
+
+async def test_claim_with_integer_valued_float_quantity_is_read(world: Any) -> None:
+    odoo, _, adapter = world
+    _seed_claim(odoo, quantity=3.0)
+    (claim,) = await adapter.get_claims(B, SO)
+    assert claim.lines[0].qty_affected == 3
+    assert claim.opened_at.isoformat() == "2026-12-01T10:00:00+00:00"
+
+
+@pytest.mark.parametrize("quantity", [False, None, 0, 0.0, -2.0, 2.5, 0.4])
+async def test_claim_quantity_missing_zero_negative_or_fractional_raises(
+    world: Any, quantity: Any
+) -> None:
+    odoo, _, adapter = world
+    _seed_claim(odoo, quantity=quantity)
+    with pytest.raises(ValidationError, match="quantity"):
+        await adapter.get_claims(B, SO)
+
+
+@pytest.mark.parametrize("reported_at", [False, None, ""])
+async def test_claim_without_opened_time_raises_instead_of_inventing_now(
+    world: Any, reported_at: Any
+) -> None:
+    odoo, _, adapter = world
+    _seed_claim(odoo, reported_at=reported_at)
+    with pytest.raises(ValidationError, match="reported_at"):
+        await adapter.get_claims(B, SO)
+
+
+async def test_order_line_integer_valued_float_quantity_is_read(world: Any) -> None:
+    odoo, _, adapter = world
+    odoo.rows["sale.order.line"][0]["product_uom_qty"] = 3.0
+    order = await adapter.get_order(B, SO)
+    assert {ln.sku: ln.qty for ln in order.lines}["P-100"] == 3
+
+
+@pytest.mark.parametrize("qty", [2.5, 0.4, False, None])
+async def test_order_line_non_integer_or_missing_quantity_raises(world: Any, qty: Any) -> None:
+    odoo, _, adapter = world
+    odoo.rows["sale.order.line"][0]["product_uom_qty"] = qty
+    with pytest.raises(ValidationError, match="product_uom_qty"):
+        await adapter.get_order(B, SO)
 
 
 # --- failure mapping and field names ------------------------------------------------------------

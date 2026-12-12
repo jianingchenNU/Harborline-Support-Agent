@@ -296,3 +296,52 @@ class TestCreateReturn(TransactionCase):
             order.with_user(self.integration).hl_create_return(
                 [{"sku": "HL-RET-1", "qty": 1.0}], "damaged", buyer_id=self.contact.id
             )
+
+    # Cumulative rule: already returned (any non-cancelled earlier return) + new request must
+    # never exceed the total delivered over the order's done outgoing pickings, per SKU.
+    def _returns(self, order):
+        order.invalidate_recordset(["picking_ids"])
+        return order.picking_ids.filtered(lambda p: p.picking_type_code == "incoming")
+
+    def _return(self, order, qty):
+        return order.with_user(self.integration).hl_create_return(
+            [{"sku": "HL-RET-1", "qty": qty}], "damaged", buyer_id=self.company.id
+        )
+
+    def test_second_return_that_together_exceeds_delivered_is_refused(self):
+        order = self._order(10.0)
+        self._deliver(order)
+        self._return(order, 6.0)
+        before = self._version(order)
+        returns = self._returns(order)
+        with self.assertRaises(ValidationError), self.cr.savepoint():
+            self._return(order, 5.0)
+        self.assertEqual(self._returns(order), returns)
+        self.assertEqual(self._version(order), before)
+
+    def test_two_returns_within_delivered_both_succeed(self):
+        order = self._order(10.0)
+        self._deliver(order)
+        first = self._return(order, 6.0)
+        before = self._version(order)
+        second = self._return(order, 4.0)
+        self.assertNotEqual(first["picking_id"], second["picking_id"])
+        self.assertEqual(len(self._returns(order)), 2)
+        self.assertEqual(self._version(order), before + 1)
+        with self.assertRaises(ValidationError), self.cr.savepoint():
+            self._return(order, 1.0)
+
+    def test_a_cancelled_earlier_return_does_not_count(self):
+        order = self._order(10.0)
+        self._deliver(order)
+        first = self._return(order, 8.0)
+        self.env["stock.picking"].browse(first["picking_id"]).action_cancel()
+        second = self._return(order, 9.0)
+        self.assertEqual(
+            sum(
+                self.env["stock.picking"]
+                .browse(second["picking_id"])
+                .move_ids.mapped("product_uom_qty")
+            ),
+            9.0,
+        )
