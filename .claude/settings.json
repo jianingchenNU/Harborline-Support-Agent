@@ -5,6 +5,9 @@
       "Edit(.specify/memory/constitution.md)",
       "Read(./.env)",
       "Read(./.env.local)",
+      "Read(./.env.prod)",
+      "Read(./.env.production)",
+      "Read(./.env.*.local)",
       "Read(./.secrets/**)"
     ]
   }
