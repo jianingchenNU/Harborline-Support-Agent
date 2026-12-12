@@ -156,6 +156,28 @@ def _m2o(value: Any) -> int | None:
     return None
 
 
+def _claim_opened_at(claim: Record) -> datetime:
+    opened = _dt(claim.get("reported_at"))
+    if opened is None:
+        raise ValidationError(
+            f"claim {claim.get('name') or claim.get('id')}: reported_at is missing"
+        )
+    return opened
+
+
+def _whole_qty(value: Any, what: str, *, positive: bool = False) -> int:
+    """A whole-number quantity from Odoo's float. Missing, fractional or (when `positive`)
+    non-positive data raises: policy decisions must run on true facts, not on defaults."""
+    if value is None or value is False or isinstance(value, str):
+        raise ValidationError(f"{what} is missing in Odoo")
+    number = float(value)
+    if number != number or number in (float("inf"), float("-inf")) or number != int(number):
+        raise ValidationError(f"{what} {value!r} is not a whole number")
+    if positive and number <= 0:
+        raise ValidationError(f"{what} {value!r} must be positive")
+    return int(number)
+
+
 def _m2o_name(value: Any) -> str | None:
     if isinstance(value, list) and len(value) > 1:  # pyright: ignore[reportUnknownArgumentType]
         return str(value[1])  # pyright: ignore[reportUnknownArgumentType]
@@ -374,7 +396,7 @@ class OdooAdapter:
                     line_id=str(ln["id"]),
                     sku=skus.get(pid, str(pid)),
                     description=str(ln.get("name") or ""),
-                    qty=round(float(ln.get("product_uom_qty") or 0)),
+                    qty=_whole_qty(ln.get("product_uom_qty"), "product_uom_qty"),
                     unit_price=from_odoo(ln.get("price_unit") or 0.0, currency),
                     subtotal=from_odoo(ln.get("price_subtotal") or 0.0, currency),
                 )
@@ -628,11 +650,13 @@ class OdooAdapter:
             claim_type=r["claim_type"],
             status=r.get("state") or "draft",
             amount=from_odoo(r.get("amount_requested") or 0.0, currency),
-            opened_at=_dt(r.get("reported_at")) or datetime.now(UTC),
+            opened_at=_claim_opened_at(r),
             lines=[
                 ClaimLineInput(
                     sku=skus.get(_m2o(ln.get("product_id")) or 0, ""),
-                    qty_affected=max(1, round(float(ln.get("quantity") or 0))),
+                    qty_affected=_whole_qty(
+                        ln.get("quantity"), "claim line quantity", positive=True
+                    ),
                     amount=from_odoo(ln["amount"], currency) if ln.get("amount") else None,
                 )
                 for ln in lines

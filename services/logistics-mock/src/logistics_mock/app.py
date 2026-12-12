@@ -197,7 +197,7 @@ def create_app(
             for e in out[:limit]
         ]
 
-    if settings.environment != "prod":
+    if settings.enable_sim_advance:
 
         @app.post("/v1/sim/advance")
         async def sim_advance(  # pyright: ignore[reportUnusedFunction]

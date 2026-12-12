@@ -230,7 +230,7 @@ async def test_bad_enum_is_400(client: httpx.AsyncClient, params: dict[str, str]
 
 async def test_events_visible_only_after_created_datetime() -> None:
     store = await make_store(T0 + timedelta(days=2))
-    app = create_app(store=store, settings=settings())
+    app = create_app(store=store, settings=settings(sim_advance=True))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://logistics"
     ) as c:
@@ -250,7 +250,7 @@ async def test_sim_advance_creates_acts_and_moves_clock() -> None:
     plan = plan_events([24, 48, 12, 6, 24, 24 * 14, 12, 24])
     await store.upsert_events(plan)
     await store.set_clock(T0)
-    app = create_app(store=store, settings=settings())
+    app = create_app(store=store, settings=settings(sim_advance=True))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://logistics"
     ) as c:
@@ -280,7 +280,7 @@ async def test_sim_advance_creates_acts_and_moves_clock() -> None:
 
 async def test_sim_advance_accepts_z_suffix() -> None:
     store = await make_store(T0)
-    app = create_app(store=store, settings=settings())
+    app = create_app(store=store, settings=settings(sim_advance=True))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://logistics"
     ) as c:

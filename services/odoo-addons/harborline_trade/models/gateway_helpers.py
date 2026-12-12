@@ -54,6 +54,31 @@ class SaleOrderGatewayHelpers(models.Model):
         with version_scope(self.env):
             return self._hl_create_return(lines, reason)
 
+    def _hl_check_cumulative_return(self, wanted):
+        """Per SKU: earlier returns (any state but cancelled) + this request <= delivered."""
+        pickings = self.sudo().picking_ids
+        delivered, returned = {}, {}
+        for picking in pickings.filtered(lambda p: p.state != "cancel"):
+            if picking.picking_type_code == "outgoing" and picking.state == "done":
+                bucket = delivered
+            elif picking.picking_type_code == "incoming":
+                bucket = returned
+            else:
+                continue
+            for move in picking.move_ids.filtered(lambda m: m.state != "cancel"):
+                sku = move.product_id.default_code
+                bucket[sku] = bucket.get(sku, 0.0) + move.product_uom_qty
+        for sku, qty in wanted.items():
+            if returned.get(sku, 0.0) + qty > delivered.get(sku, 0.0):
+                raise ValidationError(
+                    _(
+                        "Return quantity for %s exceeds delivered (%s delivered, %s returned).",
+                        sku,
+                        delivered.get(sku, 0.0),
+                        returned.get(sku, 0.0),
+                    )
+                )
+
     def _hl_create_return(self, lines, reason):
         pickings = self.sudo().picking_ids.filtered(
             lambda p: p.picking_type_code == "outgoing" and p.state == "done"
@@ -69,6 +94,7 @@ class SaleOrderGatewayHelpers(models.Model):
             wanted[sku] = wanted.get(sku, 0.0) + qty
         if not wanted:
             raise ValidationError(_("A return needs at least one line."))
+        self._hl_check_cumulative_return(wanted)
         wizard = (
             self.env["stock.return.picking"]
             .sudo()

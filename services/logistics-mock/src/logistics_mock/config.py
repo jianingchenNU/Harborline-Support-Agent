@@ -27,6 +27,9 @@ class LogisticsSettings(BaseSettings):
     environment: Literal["dev", "test", "prod"] = "dev"
     # Initial simulation clock for the loader when the seed has no ACT event (optional).
     sim_start: AwareDatetime | None = Field(default=None, validation_alias="LOGISTICS_SIM_START")
+    # `POST /v1/sim/advance` moves the simulated clock: off unless explicitly enabled (dev compose
+    # sets it so `make seed` can advance the clock). The environment name does not decide this.
+    enable_sim_advance: bool = Field(default=False, validation_alias="LOGISTICS_ENABLE_SIM_ADVANCE")
     log_level: str = "INFO"
 
 
