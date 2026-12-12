@@ -145,7 +145,9 @@ API: `GET /v1/shipments?blNumber=`, DCSA T&T 2.2 `GET /v2/events` with the DCSA 
 parameters `transportDocumentReference` (B/L), `carrierBookingReference`, `eventType`,
 `transportEventTypeCode`, `equipmentEventTypeCode`, `equipmentReference` (field names and
 enums from SwaggerHub `dcsaorg/DCSA_TNT/2.2.0`; DCSA has no `shipmentRef` parameter),
-`POST /v1/sim/advance?to=<datetime>` (dev only, moves the simulation clock).
+`POST /v1/sim/advance?to=<datetime>` (moves the simulation clock; **disabled by default**, served
+only when `LOGISTICS_ENABLE_SIM_ADVANCE=true`, which the dev compose file sets for `make seed`;
+the environment name does not decide this).
 A simulator generates PLN/EST events at seed time and turns them into ACT events as the
 clock advances; 8% of voyages get a delay (new EST `ARRI` later than PLN).
 ETA shown to buyers = latest EST/ACT `ARRI` at POD.
@@ -230,7 +232,8 @@ the idempotency record in the `mcp` schema.
    `stock.group_stock_user`, and writing `res.partner` needs `base.group_partner_manager`;
    neither group is granted (Partner Manager would also widen bank/partner access). The addon
    instead offers `res.partner.hl_update_contact` (contacts only; name/phone/function only)
-   and `sale.order.hl_create_return` (done outgoing picking; qty ≤ delivered); both require
+   and `sale.order.hl_create_return` (done outgoing picking; per SKU, non-cancelled earlier
+   returns + this request ≤ delivered); both require
    the salesman group and a required keyword `buyer_id` (the acting buyer's company partner id,
    looked up by the adapter from `buyer_id` ref); the record must belong to that buyer's
    commercial partner or the helper raises `AccessError`, because the sudo write would otherwise

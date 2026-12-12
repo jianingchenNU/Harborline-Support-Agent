@@ -43,6 +43,15 @@
   seeding runs with superuser-only context `hl_skip_version`.
 - **Gate follow-up:** erp-integration §4 credit-note row now matches §10.7 (direct `out_refund`
   + `x_hl_source_invoice_id`, not `account.move.reversal`).
+- **Post-review follow-ups (owner decisions):** `hl_create_return` counts earlier returns per SKU
+  (cancelled returns excluded; §10.7); the adapter raises `ValidationError` for a missing,
+  fractional or non-positive claim line quantity, a missing claim `reported_at` and a missing or
+  fractional order-line quantity instead of defaulting; `POST /v1/sim/advance` is off unless
+  `LOGISTICS_ENABLE_SIM_ADVANCE=true` (set in the dev compose file; §7); logistics-mock retries its
+  migration at start (bounded, 30 × 2 s) with a 90 s start period, because after a host reboot the
+  Docker daemon restarts containers without honouring `depends_on`; AGENTS.md records the
+  one-time bootstrap / bulk-seeding `odoo shell` exception under `scripts/odoo/`. M2's first task
+  adds `x_hl_idempotency_key` (unique constraint on Odoo records we create) to every gateway write.
 - **Licenses (M1.1):** D3 CC-BY-NC-4.0 accepted by the owner for non-commercial use without
   redistribution; D4 and D5 are MIT (LICENSE files fetched). README carries the CC BY 4.0
   attribution for Online Retail II.
