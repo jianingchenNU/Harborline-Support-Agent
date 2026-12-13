@@ -47,4 +47,6 @@ async def test_company_identity_is_harborline_ningbo(odoo_client: Any) -> None:
     assert company["zip"] == "315100"
     assert await _name_of(odoo_client, "res.country", company["country_id"]) == "China"
     # Odoo names China's states in Chinese: 浙江省 is Zhejiang.
-    assert await _name_of(odoo_client, "res.country.state", company["state_id"]) == "浙江省"
+    # The many2one display name carries the country code: "浙江省 (CN)".
+    state = await _name_of(odoo_client, "res.country.state", company["state_id"])
+    assert state.startswith("浙江省")
