@@ -31,21 +31,31 @@ Odoo see identical business data.
 
 Steps (deterministic, `SEED=20261209`):
 1. Load both sheets; drop rows without Customer ID; keep StockCode/Description/Price.
+   **StockCode is text:** numeric spreadsheet cells arrive as floats and are cast to integer
+   strings (`37446.0` → `"37446"`); alphanumeric codes (`85123A`) are kept exactly. A SKU never
+   ends in `.0`.
 2. **Catalog**: unique StockCode → products (keep the ≈1,500 most-sold for Odoo). Price GBP
    → USD list price with a fixed rate × an inflation factor 2010→2026 (default 1.55,
    configurable); add `moq` (round to carton), `carton_qty` (6/12/24/48 by price band),
    `hs_code` via a hand-written keyword→HS map (`data/hs_map.yaml`, e.g. mugs 6912,
    candles 3406, cushions 9404, bags 4202, metal signs 8310, paper party goods 4823),
    `certifications` by category (LFGB/FDA food-contact for kitchenware, EN71 for toys, REACH).
+   `moq` = median raw line quantity × the wholesale multiplier, rounded up to a carton multiple.
 3. **Buyers**: Customer ID → `buyers` with Faker company names per country locale,
    currency by country (EUR/GBP/USD/AUD/…), payment terms (30/70 T/T, 100% T/T before
-   shipment, L/C at sight), default Incoterm (FOB Ningbo / CIF / DDP), and flags
-   (`vip`, `credit_hold`) for ≈3%.
+   shipment, L/C at sight — for buyers this only encodes **L/C capability**, ≈30% of buyers),
+   default Incoterm (FOB Ningbo / CIF / DDP), and flags (`vip`, `credit_hold`) for ≈3%.
 4. **Contacts**: 1–3 per buyer at `@<slug>.example` domains; ≈85% `verified`.
 5. **Orders**: group invoices per customer per 21-day window → one SO with a buyer PO
    number; **time-shift** dates so the latest month lands in the last 60 days before "now";
    status assigned by age (pending deposit → in production → ready → shipped → delivered).
-6. **Shipments** (logistics-mock): mode by order value (sea FCL/LCL, air, express), carrier
+   **Wholesale calibration (Ningbo exporter):** each line quantity = raw quantity × 12, rounded
+   up to the product's carton multiple, so the median order is ≈ USD 11.5k (p10 ≈ 3.8k, p90 ≈
+   47k; raw D1 median ≈ 0.9k). **Payment terms per order, by USD value:** < 5k → 100% T/T before
+   shipment; 5k–30k → 30/70 T/T; ≥ 30k → L/C at sight for L/C-capable buyers, else 30/70 T/T
+   (measured: 80% 30/70, 16% 100% T/T, 4% L/C). Credit notes scale by the same multiplier.
+6. **Shipments** (logistics-mock): mode by order value (≥ USD 15k → sea FCL, ≥ 3k → sea LCL,
+   ≥ 1k → air, else express; 93% of shipments and ≈ all value go by sea), carrier
    from a fixed list, B/L numbers, valid ISO 6346 container numbers, planned DCSA events
    (GTOT empty → STUF → GTIN → LOAD → DEPA → ARRI → DISC → GTOT laden) with realistic
    transit times by destination region; 8% of voyages get a delay.

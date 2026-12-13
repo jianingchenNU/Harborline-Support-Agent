@@ -29,6 +29,7 @@ TITLES = {
     "TEST_REPORT": "TEST REPORT",
 }
 SELLER = "Harborline Trading Co., Ltd. (fictional company, demo data)"
+SELLER_ADDRESS = "188 Jiangnan Road, Yinzhou District, Ningbo 315100, Zhejiang, China"
 MAX_LINES = 12
 
 
@@ -53,6 +54,7 @@ def render_pdf(
     c.setFont("Helvetica", 9)
     for text in (
         SELLER,
+        SELLER_ADDRESS,
         f"Document no.: {doc.number}",
         f"Issued: {doc.issued_at.strftime('%Y-%m-%d %H:%M')} UTC",
         f"Sales order: {order.so_no}    Buyer PO: {order.po_no or '-'}",

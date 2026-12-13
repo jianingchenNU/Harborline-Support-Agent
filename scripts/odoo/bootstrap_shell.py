@@ -9,6 +9,15 @@ import datetime
 LOGIN = "svc_support_agent"
 KEY_NAME = "harborline commerce-mcp"
 CURRENCIES = ["USD", "EUR", "GBP", "AUD", "JPY", "BHD"]
+# The selling company (fictional): shown on Odoo documents; data/documents.py prints the same
+# address on the seeded PDFs.
+COMPANY_NAME = "Harborline Trading Co., Ltd."
+COMPANY_STREET = "188 Jiangnan Road"
+COMPANY_STREET2 = "Yinzhou District"
+COMPANY_CITY = "Ningbo"
+COMPANY_ZIP = "315100"
+COMPANY_STATE_CODE = "ZJ"
+COMPANY_COUNTRY_CODE = "CN"
 GROUPS = [
     "base.group_user",
     "sales_team.group_sale_salesman_all_leads",
@@ -19,6 +28,21 @@ company = env.company
 usd = env.ref("base.USD")
 if company.currency_id != usd:
     company.currency_id = usd
+country = env["res.country"].search([("code", "=", COMPANY_COUNTRY_CODE)], limit=1)
+state = env["res.country.state"].search(
+    [("code", "=", COMPANY_STATE_CODE), ("country_id", "=", country.id)], limit=1
+)
+company.write({"name": COMPANY_NAME, "email": "sales@harborline.example"})
+company.partner_id.write(
+    {
+        "street": COMPANY_STREET,
+        "street2": COMPANY_STREET2,
+        "city": COMPANY_CITY,
+        "zip": COMPANY_ZIP,
+        "state_id": state.id,
+        "country_id": country.id,
+    }
+)
 env["res.currency"].with_context(active_test=False).search([("name", "in", CURRENCIES)]).write(
     {"active": True}
 )

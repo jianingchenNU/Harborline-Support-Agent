@@ -42,9 +42,11 @@ from erp_gateway.seed import (
     Order,
     OrderLine,
     Payment,
+    PaymentTerms,
     Product,
     SeedRecord,
     Shipment,
+    ShipMode,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -70,11 +72,21 @@ class TransformConfig:
     partial_rate: float = 0.01
     verified_rate: float = 0.85
     cancel_rate: float = 0.02
-    # Shipment mode by order value in USD minor units (data.md §2 step 6): above fcl → SEA_FCL,
-    # above lcl → SEA_LCL, above air → AIR, else EXPRESS. Only sea shipments have containers.
-    sea_fcl_min_usd_minor: int = 300_000
-    sea_lcl_min_usd_minor: int = 60_000
-    air_min_usd_minor: int = 25_000
+    # Shipment mode by order value in USD minor units (data.md §2 step 6): from fcl → SEA_FCL,
+    # from lcl → SEA_LCL, from air → AIR, else EXPRESS. Only sea shipments have containers.
+    sea_fcl_min_usd_minor: int = 1_500_000
+    sea_lcl_min_usd_minor: int = 300_000
+    air_min_usd_minor: int = 100_000
+    # Wholesale calibration (a Ningbo exporter, not a UK web shop): D1 quantities are multiplied,
+    # then rounded up to carton multiples. With 12 the median order is ≈ USD 11k (p10 ≈ 3.8k,
+    # p90 ≈ 47k) against ≈ 0.9k for the raw data.
+    wholesale_multiplier: int = 12
+    # Payment terms by order value (USD minor): below tt_full_max → 100% T/T before shipment;
+    # up to lc_min → 30/70 T/T; from lc_min → L/C at sight, only for L/C-capable buyers
+    # (buyer.payment_terms == "L/C at sight"), else 30/70 T/T.
+    tt_full_max_usd_minor: int = 500_000
+    lc_min_usd_minor: int = 3_000_000
+    lc_buyer_rate: float = 0.30
     # Units of currency per 1 USD (fixed snapshot; same convention as common.money.convert;
     # also seeded as Odoo res.currency.rate with USD as company currency).
     fx: dict[str, Decimal] = field(
@@ -249,6 +261,35 @@ def round_to_carton(qty: int, carton: int) -> int:
     return max(carton, -(-qty // carton) * carton)
 
 
+def payment_terms_for(order_usd_minor: int, lc_capable: bool, cfg: TransformConfig) -> PaymentTerms:
+    """Terms by order value (see `TransformConfig`); L/C at sight only for L/C-capable buyers."""
+    if order_usd_minor < cfg.tt_full_max_usd_minor:
+        return "100% T/T before shipment"
+    if order_usd_minor >= cfg.lc_min_usd_minor and lc_capable:
+        return "L/C at sight"
+    return "30/70 T/T"
+
+
+def shipment_mode_for(order_usd_minor: int, cfg: TransformConfig) -> ShipMode:
+    if order_usd_minor >= cfg.sea_fcl_min_usd_minor:
+        return "SEA_FCL"
+    if order_usd_minor >= cfg.sea_lcl_min_usd_minor:
+        return "SEA_LCL"
+    if order_usd_minor >= cfg.air_min_usd_minor:
+        return "AIR"
+    return "EXPRESS"
+
+
+def stock_code_from_cell(value: object) -> str:
+    """StockCode cell → SKU string exactly as in the source: numeric cells arrive from the
+    spreadsheet as floats (37446.0) and must become '37446'; '85123A' stays as is."""
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        raise TypeError(f"expected a StockCode cell (number or text), got {type(value).__name__}")
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
 def hs_code_for(description: str, hs_map: dict[str, str]) -> str | None:
     text = description.lower()
     for keyword, code in hs_map.items():
@@ -390,7 +431,9 @@ def _products(normal: list[RawRow], cfg: TransformConfig, hs_map: dict[str, str]
                 sku=code,
                 name=name.title(),
                 list_price_usd_minor=price,
-                moq=round_to_carton(int(statistics.median(line_qty[code])), carton),
+                moq=round_to_carton(
+                    int(statistics.median(line_qty[code]) * cfg.wholesale_multiplier), carton
+                ),
                 carton_qty=carton,
                 hs_code=hs,
                 certifications=certs,
@@ -426,7 +469,12 @@ def _buyers(normal: list[RawRow], cfg: TransformConfig) -> tuple[list[Buyer], di
                 name=fake.company(),
                 country=alpha2,
                 currency=currency,
-                payment_terms=rng.choice(PAYMENT_TERMS),
+                # L/C capability: only these buyers may pay by L/C (see payment_terms_for).
+                payment_terms=(
+                    "L/C at sight"
+                    if rng.random() < cfg.lc_buyer_rate
+                    else rng.choice(("30/70 T/T", "100% T/T before shipment"))
+                ),
                 incoterm=rng.choice(INCOTERMS),
                 flags=flags,  # pyright: ignore[reportArgumentType]
             )
@@ -523,22 +571,26 @@ def _orders(
         po_seq[ref] += 1
         prefix = (re.sub(r"[^A-Z]", "", _slug(buyer.name).upper())[:2] or "PO").ljust(2, "X")
         order_lines: list[OrderLine] = []
+        usd_minor = 0
         for n, sku in enumerate(sorted(qty), start=1):
             product = product_by_sku[sku]
             price = convert_minor(product.list_price_usd_minor, buyer.currency, cfg.fx)
+            order_qty = round_to_carton(qty[sku] * cfg.wholesale_multiplier, product.carton_qty)
+            usd_minor += order_qty * product.list_price_usd_minor
             order_lines.append(
                 OrderLine(
                     ref=f"{so_no}-L{n:03d}",
                     order_ref=so_no,
                     product_ref=product.ref,
-                    qty=qty[sku],
+                    qty=order_qty,
                     price_unit_minor=price,
-                    subtotal_minor=price * qty[sku],
+                    subtotal_minor=price * order_qty,
                 )
             )
         age_days = (cfg.now - start).total_seconds() / 86400
         status = _status_for_age(age_days)
-        if buyer.payment_terms == "L/C at sight" and status == "PENDING_DEPOSIT":
+        terms = payment_terms_for(usd_minor, buyer.payment_terms == "L/C at sight", cfg)
+        if terms == "L/C at sight" and status == "PENDING_DEPOSIT":
             status = "IN_PRODUCTION"  # no deposit under L/C
         if status in ("PENDING_DEPOSIT", "IN_PRODUCTION") and (
             _rng(cfg, so_no, "cancel").random() < cfg.cancel_rate
@@ -553,7 +605,7 @@ def _orders(
                 date_order=start,
                 currency=buyer.currency,
                 incoterm=buyer.incoterm,
-                payment_terms=buyer.payment_terms,
+                payment_terms=terms,
                 status=status,  # pyright: ignore[reportArgumentType]
                 amount_total_minor=sum(line.subtotal_minor for line in order_lines),
             )
@@ -660,7 +712,9 @@ def _credit_notes(
             continue
         order = max(earlier, key=lambda o: (o.date_order, o.ref))
         usd = sum(
-            product_by_sku[r.stock_code].list_price_usd_minor * abs(r.quantity)
+            product_by_sku[r.stock_code].list_price_usd_minor
+            * abs(r.quantity)
+            * cfg.wholesale_multiplier
             for r in rows
             if r.stock_code in product_by_sku
         )
@@ -710,14 +764,7 @@ def _logistics(
             / cfg.fx[o.currency]
             / (Decimal(10) ** (minor_units(o.currency) - 2))
         )
-        if usd_value > cfg.sea_fcl_min_usd_minor:
-            mode = "SEA_FCL"
-        elif usd_value > cfg.sea_lcl_min_usd_minor:
-            mode = "SEA_LCL"
-        elif usd_value > cfg.air_min_usd_minor:
-            mode = "AIR"
-        else:
-            mode = "EXPRESS"
+        mode = shipment_mode_for(int(usd_value), cfg)
         sea = mode.startswith("SEA")
         if sea:
             carrier, owner = SEA_CARRIERS[rng.randrange(len(SEA_CARRIERS))]
@@ -906,7 +953,7 @@ def read_online_retail(xlsx: Path, sheets: Sequence[str]) -> Iterator[RawRow]:
                 continue
             yield RawRow(
                 invoice=str(row[idx["Invoice"]]),
-                stock_code=str(row[idx["StockCode"]]).strip(),
+                stock_code=stock_code_from_cell(row[idx["StockCode"]]),
                 description=str(row[idx["Description"]] or "").strip(),
                 quantity=_cell_int(row[idx["Quantity"]]),
                 invoice_date=when,

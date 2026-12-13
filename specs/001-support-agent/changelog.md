@@ -52,6 +52,15 @@
   Docker daemon restarts containers without honouring `depends_on`; AGENTS.md records the
   one-time bootstrap / bulk-seeding `odoo shell` exception under `scripts/odoo/`. M2's first task
   adds `x_hl_idempotency_key` (unique constraint on Odoo records we create) to every gateway write.
+- **Seed realism (owner review of the seeded Odoo):** (1) numeric StockCodes were read as floats
+  (`[20750.0]`): SKUs are now integer strings, `85123A` kept exactly, covered by tests and a
+  check that the feature SKUs 37446 / 85123A / 20977 exist; (2) wholesale calibration for a Ningbo
+  exporter: quantities × 12 rounded up to carton multiples (median order USD ≈ 11.5k, p10 3.8k,
+  p90 47k; raw data ≈ 0.9k), payment terms per order by value (< 5k 100% T/T, 5k–30k 30/70, ≥ 30k
+  L/C for L/C-capable buyers only — ≈ 30% of buyers, otherwise 30/70), shipment mode thresholds
+  FCL ≥ 15k / LCL ≥ 3k / air ≥ 1k (93% of shipments by sea); buyer `payment_terms` now means L/C
+  capability (data.md §2); (3) the company is "Harborline Trading Co., Ltd.", 188 Jiangnan Road,
+  Yinzhou District, Ningbo 315100, Zhejiang, China, set by `odoo-bootstrap` and printed on the PDFs.
 - **Licenses (M1.1):** D3 CC-BY-NC-4.0 accepted by the owner for non-commercial use without
   redistribution; D4 and D5 are MIT (LICENSE files fetched). README carries the CC BY 4.0
   attribution for Online Retail II.
