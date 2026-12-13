@@ -27,7 +27,9 @@ EXPECTED = {
     "COMPANY_STREET2": "Yinzhou District",
     "COMPANY_CITY": "Ningbo",
     "COMPANY_ZIP": "315100",
-    "COMPANY_STATE_CODE": "ZJ",
+    # Odoo 19's China states use the GB/T 2260 abbreviation as code and the Chinese name
+    # (observed in the seeded DB: id 877, code "浙", name "浙江省" = Zhejiang); there is no "ZJ".
+    "COMPANY_STATE_CODE": "浙",
     "COMPANY_COUNTRY_CODE": "CN",
 }
 ADDRESS_LINE = "188 Jiangnan Road, Yinzhou District, Ningbo 315100, Zhejiang, China"
