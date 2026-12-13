@@ -65,10 +65,8 @@ def cfg() -> Any:
         max_orders=60,
         flag_rate=0.5,
         delay_rate=0.5,
-        # low thresholds so the sample's order values (~$65-$2,400) hit every shipment mode
-        sea_fcl_min_usd_minor=100_000,
-        sea_lcl_min_usd_minor=40_000,
-        air_min_usd_minor=15_000,
+        # default wholesale thresholds: with wholesale_multiplier=12 the sample's order values
+        # (~$780-$28,500) already hit EXPRESS, AIR, SEA_LCL and SEA_FCL.
     )
 
 
