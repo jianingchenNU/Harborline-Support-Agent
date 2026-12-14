@@ -84,6 +84,12 @@
   byte-identical `data/seed_manifest.json` (23 min 01 s and 24 min 04 s; 1,860 credit notes, all
   within what their orders paid); `make reset-odoo` 44.1 s; `make test-odoo` 66 passed in 65 s;
   `make dump` after `make test-odoo` is refused by the guard (marker cleared; snapshot untouched).
+- **Dump guard hardened (gate review):** `make seed` now passes `--require-empty`: before seeding it
+  counts seeded `sale_order`/`res_partner` rows and refuses (pointing at `make odoo-fresh`) if any
+  exist, so a used database can no longer be marked and dumped as fresh (the seeder skips existing
+  rows). The guard fingerprints `$ODOO_DB` like the dump and reset scripts. The fingerprint covers
+  the ten tables the runtime writes to and is best-effort for the rest; `seed-fixtures` and
+  `test-odoo` clear the marker explicitly.
 - **Licenses (M1.1):** D3 CC-BY-NC-4.0 accepted by the owner for non-commercial use without
   redistribution; D4 and D5 are MIT (LICENSE files fetched). README carries the CC BY 4.0
   attribution for Online Retail II.

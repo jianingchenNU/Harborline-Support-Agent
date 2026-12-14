@@ -76,6 +76,18 @@ class SeedRunner:
         self._run = run
         self._db = db
 
+    def psql_scalar(self, sql: str) -> int:
+        proc = self._run(
+            [
+                *self._compose, "exec", "-T", "postgres",
+                "psql", "-U", "postgres", "-d", self._db, "-tA", "-c", sql,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )  # fmt: skip
+        return int(str(proc.stdout).strip())
+
     def copy_in(self, service: str, src: Path, dest: str) -> None:
         self._run([*self._compose, "cp", str(src), f"{service}:{dest}"], check=True)
 
@@ -113,6 +125,22 @@ class SeedRunner:
             text=True,
         )
         return str(proc.stdout)
+
+
+SEEDED_ROWS_SQL = (
+    "select (select count(*) from sale_order where x_seed_ref is not null) "
+    "+ (select count(*) from res_partner where x_seed_ref is not null)"
+)
+
+
+def require_empty_database(runner: SeedRunner) -> None:
+    """`make seed` must start from an unseeded database: the seeder skips rows that already
+    exist, so a used database would be marked and dumped as if it were fresh."""
+    found = runner.psql_scalar(SEEDED_ROWS_SQL)
+    if found > 0:
+        raise SeedError(
+            f"database already holds {found} seeded rows; run `make odoo-fresh` before `make seed`"
+        )
 
 
 def seed_odoo(runner: SeedRunner, build: Path, docs: Path | None, label: str) -> dict[str, int]:
@@ -175,11 +203,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--docs", type=Path, default=None)
     parser.add_argument("--label", default="build")
     parser.add_argument("--logistics", action="store_true")
+    parser.add_argument("--require-empty", action="store_true")
     parser.add_argument("--advance-to", default=None)
     parser.add_argument("--manifest", type=Path, default=None)
     args = parser.parse_args(argv)
     os.chdir(ROOT)
     runner = SeedRunner(COMPOSE, db=os.environ.get("ODOO_DB", "odoo"))
+    if args.require_empty:
+        require_empty_database(runner)
     totals = seed_odoo(runner, args.build, args.docs, args.label)
     logistics = seed_logistics(runner, args.build, args.advance_to) if args.logistics else {}
     if args.manifest is not None:

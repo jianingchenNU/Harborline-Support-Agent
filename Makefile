@@ -83,7 +83,7 @@ SEED_NOW ?= 2026-12-09T00:00:00Z
 seed: data ## Build data → PDFs → seed Odoo + logistics → data/seed_manifest.json → snapshot (needs make up)
 	$(UV) run --frozen python data/documents.py data/build data/build/docs
 	$(UV) run --frozen python data/seed_odoo.py --build data/build --docs data/build/docs \
-		--logistics --advance-to $(SEED_NOW) --manifest data/seed_manifest.json
+		--logistics --require-empty --advance-to $(SEED_NOW) --manifest data/seed_manifest.json
 	$(UV) run --frozen python data/snapshot_guard.py mark
 	$(MAKE) dump
 

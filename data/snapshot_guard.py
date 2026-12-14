@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -107,13 +108,14 @@ def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
     parser.add_argument("action", choices=("mark", "check", "clear"))
     parser.add_argument("--marker", type=Path, default=DEFAULT_MARKER)
     args = parser.parse_args(argv)
+    db = os.environ.get("ODOO_DB", "odoo")
     try:
         if args.action == "clear":
             clear(args.marker)
         elif args.action == "mark":
-            mark(args.marker, current_fingerprint(run=run))
+            mark(args.marker, current_fingerprint(run=run, db=db))
         else:
-            check(args.marker, current_fingerprint(run=run))
+            check(args.marker, current_fingerprint(run=run, db=db))
     except GuardError as exc:
         print(f"snapshot guard: {exc}", file=sys.stderr)
         return 1
