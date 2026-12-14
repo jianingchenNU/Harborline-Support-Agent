@@ -343,6 +343,7 @@ class FakeErpAdapter:
             country=b.country,
             currency=b.currency,
             payment_terms=b.payment_terms,
+            lc_capable=b.lc_capable,
             default_incoterm=b.incoterm,
             account_flags=sorted(b.flags),
         )

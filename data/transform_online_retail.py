@@ -380,7 +380,7 @@ def transform(
     invoices, payments = _invoices_payments(orders, cfg)
     credit_notes = _credit_notes(
         [r for r in cancels if f"B-{r.customer_id}" in buyer_ids],
-        shifted, orders, invoices, product_by_sku, cfg,
+        shifted, orders, invoices, payments, product_by_sku, cfg,
     )  # fmt: skip
     shipments, equipment, events = _logistics(orders, {b.ref: b for b in buyers}, cfg)
     documents = _documents(orders, shipments, events)
@@ -469,12 +469,8 @@ def _buyers(normal: list[RawRow], cfg: TransformConfig) -> tuple[list[Buyer], di
                 name=fake.company(),
                 country=alpha2,
                 currency=currency,
-                # L/C capability: only these buyers may pay by L/C (see payment_terms_for).
-                payment_terms=(
-                    "L/C at sight"
-                    if rng.random() < cfg.lc_buyer_rate
-                    else rng.choice(("30/70 T/T", "100% T/T before shipment"))
-                ),
+                payment_terms=rng.choice(("30/70 T/T", "100% T/T before shipment")),
+                lc_capable=rng.random() < cfg.lc_buyer_rate,
                 incoterm=rng.choice(INCOTERMS),
                 flags=flags,  # pyright: ignore[reportArgumentType]
             )
@@ -589,7 +585,7 @@ def _orders(
             )
         age_days = (cfg.now - start).total_seconds() / 86400
         status = _status_for_age(age_days)
-        terms = payment_terms_for(usd_minor, buyer.payment_terms == "L/C at sight", cfg)
+        terms = payment_terms_for(usd_minor, buyer.lc_capable, cfg)
         if terms == "L/C at sight" and status == "PENDING_DEPOSIT":
             status = "IN_PRODUCTION"  # no deposit under L/C
         if status in ("PENDING_DEPOSIT", "IN_PRODUCTION") and (
@@ -689,6 +685,7 @@ def _credit_notes(
     shifted: dict[int, datetime],
     orders: list[Order],
     invoices: list[Invoice],
+    payments: list[Payment],
     product_by_sku: dict[str, Product],
     cfg: TransformConfig,
 ) -> list[CreditNote]:
@@ -698,6 +695,11 @@ def _credit_notes(
     first_invoice: dict[str, datetime] = {}
     for inv in sorted(invoices, key=lambda i: i.date):
         first_invoice.setdefault(inv.order_ref, inv.date)
+    # Invariant: per order, sum(credit notes) <= amount paid (data/sanity.py checks it).
+    invoice_order = {i.ref: i.order_ref for i in invoices}
+    capacity: dict[str, int] = defaultdict(int)
+    for pay in payments:
+        capacity[invoice_order[pay.invoice_ref]] += pay.amount_minor
     orders_by_buyer: dict[str, list[Order]] = defaultdict(list)
     for o in orders:
         if o.ref in first_invoice:
@@ -720,7 +722,14 @@ def _credit_notes(
         )
         if usd <= 0:
             continue
-        amount = min(convert_minor(usd, order.currency, cfg.fx), order.amount_total_minor)
+        amount = min(
+            convert_minor(usd, order.currency, cfg.fx),
+            order.amount_total_minor,
+            capacity[order.ref],
+        )
+        if amount <= 0:
+            continue  # nothing left to credit on this order
+        capacity[order.ref] -= amount
         result.append(
             CreditNote(
                 ref=f"CN-{number}",

@@ -79,6 +79,8 @@ class Buyer(SeedRecord):
     payment_terms: PaymentTerms
     incoterm: Incoterm
     flags: list[BuyerFlag]
+    # May pay by L/C at sight (only these buyers get L/C orders); `payment_terms` stays the default.
+    lc_capable: bool = False
 
 
 class Contact(SeedRecord):

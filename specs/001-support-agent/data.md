@@ -42,8 +42,8 @@ Steps (deterministic, `SEED=20261209`):
    `certifications` by category (LFGB/FDA food-contact for kitchenware, EN71 for toys, REACH).
    `moq` = median raw line quantity × the wholesale multiplier, rounded up to a carton multiple.
 3. **Buyers**: Customer ID → `buyers` with Faker company names per country locale,
-   currency by country (EUR/GBP/USD/AUD/…), payment terms (30/70 T/T, 100% T/T before
-   shipment, L/C at sight — for buyers this only encodes **L/C capability**, ≈30% of buyers),
+   currency by country (EUR/GBP/USD/AUD/…), **default** payment terms (30/70 T/T or 100% T/T
+   before shipment) and a separate `lc_capable` flag (≈30% of buyers may pay by L/C at sight),
    default Incoterm (FOB Ningbo / CIF / DDP), and flags (`vip`, `credit_hold`) for ≈3%.
 4. **Contacts**: 1–3 per buyer at `@<slug>.example` domains; ≈85% `verified`.
 5. **Orders**: group invoices per customer per 21-day window → one SO with a buyer PO
@@ -52,8 +52,11 @@ Steps (deterministic, `SEED=20261209`):
    **Wholesale calibration (Ningbo exporter):** each line quantity = raw quantity × 12, rounded
    up to the product's carton multiple, so the median order is ≈ USD 11.5k (p10 ≈ 3.8k, p90 ≈
    47k; raw D1 median ≈ 0.9k). **Payment terms per order, by USD value:** < 5k → 100% T/T before
-   shipment; 5k–30k → 30/70 T/T; ≥ 30k → L/C at sight for L/C-capable buyers, else 30/70 T/T
-   (measured: 80% 30/70, 16% 100% T/T, 4% L/C). Credit notes scale by the same multiplier.
+   shipment; 5k–30k → 30/70 T/T; ≥ 30k → L/C at sight for `lc_capable` buyers, else 30/70 T/T
+   (measured: 80% 30/70, 16% 100% T/T, 4% L/C). Credit notes scale by the same multiplier and are
+   **capped by what the order has paid**: per order, sum(credit notes) ≤ sum(payments) (a note
+   with no remaining capacity is dropped). `data/sanity.py` checks this plus order totals and
+   note references; `make seed` refuses a build that fails it.
 6. **Shipments** (logistics-mock): mode by order value (≥ USD 15k → sea FCL, ≥ 3k → sea LCL,
    ≥ 1k → air, else express; 93% of shipments and ≈ all value go by sea), carrier
    from a fixed list, B/L numbers, valid ISO 6346 container numbers, planned DCSA events

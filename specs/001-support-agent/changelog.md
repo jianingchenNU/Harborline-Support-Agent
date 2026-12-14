@@ -68,6 +68,18 @@
   43.4 s; `make test-odoo` 65 passed in 61 s. China's states in Odoo 19 use the GB/T 2260
   abbreviation as code and Chinese names (Zhejiang = `浙` / `浙江省`), so the bootstrap looks the
   state up by `浙`, not `ZJ`.
+- **Review follow-ups (owner decisions):** (1) credit notes are capped by what the order has paid
+  (per order sum(credit notes) ≤ sum(payments); the previous cap was per note and left 23 orders of
+  the real build over-credited or credited while unpaid); `data/sanity.py` checks the invariant,
+  order totals and note references, and `make seed` refuses a build that fails it (data.md §2);
+  (2) the buyer's L/C capability is its own field — addon `res.partner.x_lc_capable` (bool, default
+  False, read-only for the integration user: only the superuser or system admins may write it),
+  seed `Buyer.lc_capable`, and `get_buyer_profile` returns `lc_capable` next to `payment_terms`;
+  buyer `payment_terms` goes back to meaning the buyer's real default terms (30/70 or 100% T/T),
+  superseding the earlier entry; (3) the bootstrap fails unless the country and state lookups each
+  match exactly one record; (4) `make dump` refuses unless the database is in the fresh-seed state:
+  `make seed` writes a marker holding a fingerprint of the seeded tables, `make dump` verifies it,
+  and `seed-fixtures` / `test-odoo` clear it (`data/snapshot_guard.py`).
 - **Licenses (M1.1):** D3 CC-BY-NC-4.0 accepted by the owner for non-commercial use without
   redistribution; D4 and D5 are MIT (LICENSE files fetched). README carries the CC BY 4.0
   attribution for Online Retail II.

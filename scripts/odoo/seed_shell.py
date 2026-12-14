@@ -184,6 +184,7 @@ for batch in chunks(new, 500):
                 "property_payment_term_id": terms[r["payment_terms"]].id,
                 "property_product_pricelist": pricelists[r["currency"]].id,
                 "x_account_flags": ",".join(r["flags"]) or False,
+                "x_lc_capable": bool(r.get("lc_capable", False)),
                 "x_seed_ref": r["ref"],
             }
             for r in batch

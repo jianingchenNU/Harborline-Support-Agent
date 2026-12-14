@@ -20,6 +20,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from sanity import check_build
+
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = [
     "docker",
@@ -114,6 +116,12 @@ class SeedRunner:
 
 
 def seed_odoo(runner: SeedRunner, build: Path, docs: Path | None, label: str) -> dict[str, int]:
+    # Refuse a build that breaks an invariant (e.g. credit notes above what was paid) before
+    # anything is sent to Odoo.
+    violations = check_build(build)
+    if violations:
+        shown = "; ".join(violations[:5]) + (" ..." if len(violations) > 5 else "")
+        raise SeedError(f"build fails the sanity check ({len(violations)}): {shown}")
     # `docker cp` leaves files owned by root and the services run unprivileged: clean up as root.
     runner.exec_in(
         "odoo", ["rm", "-rf", f"{CONTAINER_DIR}/{label}", f"{CONTAINER_DIR}/{label}-docs"], user="0"

@@ -37,7 +37,8 @@ class BuyerProfile(_Model):
     company: str
     country: str
     currency: str
-    payment_terms: str
+    payment_terms: str  # the buyer's default terms (orders may differ)
+    lc_capable: bool  # may pay by L/C at sight
     default_incoterm: str | None
     account_flags: list[str]
 

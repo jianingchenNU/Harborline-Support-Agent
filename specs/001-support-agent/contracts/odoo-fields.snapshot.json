@@ -7668,6 +7668,12 @@
         "store": true,
         "type": "many2one"
       },
+      "x_lc_capable": {
+        "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "boolean"
+      },
       "x_seed_ref": {
         "readonly": false,
         "required": false,
@@ -9709,6 +9715,12 @@
         "required": false,
         "store": false,
         "type": "many2one"
+      },
+      "x_lc_capable": {
+        "readonly": false,
+        "required": false,
+        "store": false,
+        "type": "boolean"
       },
       "x_seed_ref": {
         "readonly": false,

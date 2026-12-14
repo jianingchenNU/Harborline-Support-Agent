@@ -61,6 +61,7 @@ _PARTNER_FIELDS = (
     "property_payment_term_id",
     "x_support_verified",
     "x_account_flags",
+    "x_lc_capable",
     "x_hl_currency_id",
     "x_hl_incoterm_id",
 )
@@ -501,6 +502,7 @@ class OdooAdapter:
             country=str(b.get("country_code") or ""),
             currency=await self._currency_name(b.get("x_hl_currency_id")),
             payment_terms=_m2o_name(b.get("property_payment_term_id")) or "",
+            lc_capable=b.get("x_lc_capable") is True,
             default_incoterm=await self._incoterm_code(b.get("x_hl_incoterm_id")),
             account_flags=flags,
         )
