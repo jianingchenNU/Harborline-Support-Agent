@@ -407,6 +407,35 @@ async def test_get_buyer_reads_currency_and_incoterm_from_the_x_hl_fields(world:
     assert "res.partner/read" in odoo.methods() or "res.partner/search_read" in odoo.methods()
 
 
+@pytest.mark.parametrize(
+    ("row_value", "expected"), [(True, True), (False, False), ("__missing__", False)]
+)
+async def test_get_buyer_reads_x_lc_capable(world: Any, row_value: Any, expected: bool) -> None:
+    odoo, _, adapter = world
+    buyer_row = next(r for r in odoo.rows["res.partner"] if r["ref"] == B)
+    if row_value == "__missing__":
+        buyer_row.pop("x_lc_capable", None)
+    else:
+        buyer_row["x_lc_capable"] = row_value
+    b = await adapter.get_buyer(B)
+    assert b.lc_capable is expected
+    assert type(b.lc_capable) is bool
+    assert b.payment_terms == "30/70 T/T"  # default terms are still property_payment_term_id
+
+
+async def test_get_buyer_requests_x_lc_capable_from_odoo(world: Any) -> None:
+    odoo, _, adapter = world
+    await adapter.get_buyer(B)
+    requested = [
+        f for body in odoo.bodies("res.partner", "search_read") for f in body.get("fields", [])
+    ]
+    assert "x_lc_capable" in requested
+
+
+def test_x_lc_capable_is_a_used_partner_field() -> None:
+    assert "x_lc_capable" in FIELDS_USED["res.partner"]
+
+
 # --- version check and writes -----------------------------------------------------------------
 async def test_invoices_are_found_by_origin_and_commercial_partner(world: Any) -> None:
     odoo, _, adapter = world

@@ -7,7 +7,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from seed_odoo import SeedError, SeedRunner, build_manifest, parse_shell_output, write_manifest
+import seed_odoo as seed_odoo_module
+from seed_odoo import (
+    SeedError,
+    SeedRunner,
+    build_manifest,
+    parse_shell_output,
+    seed_odoo,
+    write_manifest,
+)
+from test_sanity import _invoice, _line, _note, _order, _payment, good_build, write
 
 COMPOSE = ["docker", "compose", "-f", "c.yml"]
 
@@ -135,3 +144,49 @@ def test_every_call_uses_an_argv_list_never_a_shell_string(tmp_path: Path) -> No
     runner.odoo_shell(script, {})
     assert all(isinstance(argv, list) for argv, _ in run.calls)
     assert all(not kw.get("shell") for _, kw in run.calls)
+
+
+# --------------------------------------------------------------------------- sanity gate
+
+
+def polluted_build(tmp_path: Path) -> Path:
+    """Two notes of 465120 on a fully paid 465120 order (the real defect)."""
+    inv = _invoice()
+    return write(
+        tmp_path / "polluted",
+        orders=[_order()],
+        order_lines=[_line(qty=4651, price=100), _line(n=2, qty=1, price=20)],
+        invoices=[inv],
+        payments=[_payment(inv.ref, 465_120)],
+        credit_notes=[_note(1, 465_120), _note(2, 465_120)],
+    )
+
+
+def test_seed_odoo_refuses_a_polluted_build_before_any_docker_call(tmp_path: Path) -> None:
+    run = FakeRun()
+    runner = SeedRunner(COMPOSE, run=run)
+    with pytest.raises(SeedError) as exc:
+        seed_odoo(runner, polluted_build(tmp_path), None, "build")
+    assert "SO-2026-10001 credited 930240 > paid 465120" in str(exc.value)
+    assert run.calls == []
+
+
+def test_seed_odoo_accepts_a_clean_build(tmp_path: Path) -> None:
+    run = FakeRun(stdout='HL_SEED_RESULT={"orders": 1}\nHL_SEED_TOTALS={"orders": 1}\n')
+    totals = seed_odoo(SeedRunner(COMPOSE, run=run), good_build(tmp_path), None, "build")
+    assert totals == {"orders": 1}
+    assert run.calls  # it went on to talk to the container
+
+
+def test_main_refuses_a_polluted_build_before_any_docker_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = FakeRun()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        seed_odoo_module, "SeedRunner", lambda compose, db="odoo": SeedRunner(compose, run=run)
+    )
+    with pytest.raises(SeedError) as exc:
+        seed_odoo_module.main(["--build", str(polluted_build(tmp_path)), "--logistics"])
+    assert "credited" in str(exc.value)
+    assert run.calls == []

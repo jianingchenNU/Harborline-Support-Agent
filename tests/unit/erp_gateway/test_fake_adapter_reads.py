@@ -38,6 +38,32 @@ async def test_get_buyer(erp: Any) -> None:
         await erp.get_buyer("B-99999")
 
 
+async def test_get_buyer_reports_lc_capability_from_the_seed(erp: Any) -> None:
+    capable = await erp.get_buyer(B)
+    assert capable.lc_capable is True
+    assert capable.payment_terms == "30/70 T/T"  # default terms stay the buyer's real default
+    for other in ("B-20001", "B-30001", "B-40001"):
+        assert (await erp.get_buyer(other)).lc_capable is False
+
+
+async def test_get_buyer_lc_capable_defaults_to_false_when_the_seed_omits_it(
+    tmp_path: Any,
+) -> None:
+    import json
+
+    from erp_gateway.fake import FakeErpAdapter
+    from erp_gateway.tracking import FakeLogisticsGateway
+    from fakes.erp_backends import copy_fixture_dir
+
+    seed = copy_fixture_dir(tmp_path / "erp")
+    rows = [json.loads(line) for line in (seed / "buyers.jsonl").read_text().splitlines()]
+    for r in rows:
+        r.pop("lc_capable")
+    (seed / "buyers.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    adapter = FakeErpAdapter.from_seed_dir(seed, FakeLogisticsGateway.from_seed_dir(seed))
+    assert (await adapter.get_buyer(B)).lc_capable is False
+
+
 async def test_get_order_by_so_number_and_by_po(erp: Any) -> None:
     by_so = await erp.get_order(B, SO)
     by_po = await erp.get_order(B, "NH-4471")

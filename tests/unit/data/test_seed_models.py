@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from erp_gateway.seed import SEED_FILES, CreditNote, Invoice, Product
+from erp_gateway.seed import SEED_FILES, Buyer, CreditNote, Invoice, Product
 
 NOW = datetime(2026, 12, 9, tzinfo=UTC)
 
@@ -99,3 +99,33 @@ def test_records_are_frozen() -> None:
     inv = _invoice()
     with pytest.raises(ValidationError):
         inv.amount_minor = 5  # type: ignore[misc]
+
+
+def _buyer(**over: Any) -> Buyer:
+    base: dict[str, Any] = {
+        "ref": "B-1",
+        "name": "Acme GmbH",
+        "country": "DE",
+        "currency": "EUR",
+        "payment_terms": "30/70 T/T",
+        "incoterm": "FOB",
+        "flags": [],
+    }
+    return Buyer(**{**base, **over})
+
+
+def test_buyer_lc_capable_defaults_to_false() -> None:
+    assert _buyer().lc_capable is False
+    assert Buyer.model_fields["lc_capable"].default is False
+
+
+def test_buyer_lc_capable_roundtrips_through_json() -> None:
+    b = _buyer(lc_capable=True)
+    assert b.lc_capable is True
+    assert Buyer.model_validate_json(b.model_dump_json()).lc_capable is True
+    assert '"lc_capable":true' in b.model_dump_json()
+
+
+def test_buyer_lc_capable_is_strict_bool() -> None:
+    with pytest.raises(ValidationError):
+        _buyer(lc_capable="maybe")

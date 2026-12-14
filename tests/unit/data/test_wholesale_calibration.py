@@ -253,7 +253,7 @@ def test_terms_are_decided_per_order_from_value_and_buyer(
     values = _usd_values(big)
     seen: Counter[str] = Counter()
     for o in big["orders"]:
-        capable = buyers[o.buyer_ref].payment_terms == LC
+        capable = buyers[o.buyer_ref].lc_capable
         assert o.payment_terms == payment_terms_for(values[o.ref], capable, CFG), o.ref
         seen[o.payment_terms] += 1
     assert set(seen) == {TT100, TT3070, LC}  # the sample exercises all three
@@ -261,17 +261,43 @@ def test_terms_are_decided_per_order_from_value_and_buyer(
 
 def test_only_lc_capable_buyers_have_lc_orders(big: dict[str, list[Any]]) -> None:
     buyers = {b.ref: b for b in big["buyers"]}
-    for o in big["orders"]:
-        if o.payment_terms == LC:
-            assert buyers[o.buyer_ref].payment_terms == LC, o.ref
+    lc_orders = [o for o in big["orders"] if o.payment_terms == LC]
+    assert lc_orders
+    for o in lc_orders:
+        assert buyers[o.buyer_ref].lc_capable is True, o.ref
     assert {b.payment_terms for b in buyers.values()} <= set(PAYMENT_TERMS)
 
 
-def test_lc_buyer_share_is_near_configured_rate(big: dict[str, list[Any]]) -> None:
-    share = sum(b.payment_terms == LC for b in big["buyers"]) / len(big["buyers"])
+def test_no_buyer_default_terms_is_lc(
+    big: dict[str, list[Any]], built: dict[str, list[Any]]
+) -> None:
+    """The buyer's default terms are a real T/T default; L/C capability is a separate flag."""
+    for out in (big, built):
+        assert out["buyers"]
+        assert {b.payment_terms for b in out["buyers"]} <= {TT3070, TT100}
+    assert {b.payment_terms for b in big["buyers"]} == {TT3070, TT100}
+
+
+def test_lc_capable_is_a_bool_and_share_is_near_configured_rate(
+    big: dict[str, list[Any]],
+) -> None:
+    assert all(type(b.lc_capable) is bool for b in big["buyers"])
+    share = sum(b.lc_capable for b in big["buyers"]) / len(big["buyers"])
     assert 0.20 <= share <= 0.40
-    # non-capable buyers default to one of the two T/T terms
-    assert {b.payment_terms for b in big["buyers"] if b.payment_terms != LC} <= {TT3070, TT100}
+
+
+def test_lc_capability_is_independent_of_default_terms(big: dict[str, list[Any]]) -> None:
+    capable = {b.payment_terms for b in big["buyers"] if b.lc_capable}
+    assert capable == {TT3070, TT100}  # capable buyers have T/T defaults of both kinds
+
+
+def test_lc_capability_follows_the_configured_rate() -> None:
+    none = transform(synthetic_rows(60), TransformConfig(lc_buyer_rate=0.0), HS)
+    allc = transform(synthetic_rows(60), TransformConfig(lc_buyer_rate=1.0), HS)
+    assert not any(b.lc_capable for b in none["buyers"])
+    assert not any(o.payment_terms == LC for o in none["orders"])
+    assert all(b.lc_capable for b in allc["buyers"])
+    assert any(o.payment_terms == LC for o in allc["orders"])
 
 
 def test_lc_orders_start_in_production_not_pending_deposit(big: dict[str, list[Any]]) -> None:
@@ -303,7 +329,7 @@ def test_fixture_terms_and_modes_follow_the_pure_functions(
     buyers = {b.ref: b for b in built["buyers"]}
     values = _usd_values(built)
     for o in built["orders"]:
-        capable = buyers[o.buyer_ref].payment_terms == LC
+        capable = buyers[o.buyer_ref].lc_capable
         assert o.payment_terms == payment_terms_for(values[o.ref], capable, CFG)
     for s in built["shipments"]:
         assert s.mode == shipment_mode_for(values[s.order_ref], CFG)

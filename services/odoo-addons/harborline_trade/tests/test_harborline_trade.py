@@ -63,6 +63,7 @@ class TestFields(HarborlineCase):
             "res.partner": {
                 "x_support_verified": "boolean",
                 "x_account_flags": "char",
+                "x_lc_capable": "boolean",
                 "x_seed_ref": "char",
             },
             "product.template": {
@@ -123,6 +124,17 @@ class TestFields(HarborlineCase):
         self.assertTrue(self.env["stock.picking"]._fields["x_bl_number"].index)
         self.assertTrue(self.env["harborline.claim"]._fields["amount_requested"].store)
         self.assertTrue(self.env["harborline.claim"]._fields["partner_id"].store)
+
+    def test_lc_capable_field_properties(self):
+        field = self.env["res.partner"]._fields["x_lc_capable"]
+        self.assertEqual(field.string, "L/C capable")
+        self.assertFalse(field.copy)
+
+    def test_lc_capable_defaults_to_false_and_is_not_copied(self):
+        self.assertIs(self.company_partner.x_lc_capable, False)
+        self.assertIs(self.contact.x_lc_capable, False)
+        self.company_partner.x_lc_capable = True
+        self.assertFalse(self.company_partner.copy().x_lc_capable)
 
     def test_claim_selections(self):
         claim_types = dict(self.env["harborline.claim"]._fields["claim_type"].selection)
@@ -482,4 +494,35 @@ class TestIntegrationUserAccess(HarborlineCase):
         with self.assertRaises(AccessError):
             self.env["res.partner.bank"].with_user(self.integration).create(
                 {"acc_number": "DE11111111111111111111", "partner_id": self.company_partner.id}
+            )
+
+    def test_admin_can_set_lc_capable(self):
+        admin = new_test_user(self.env, login="hl_lc_admin", groups="base.group_system")
+        partner = self.company_partner.with_user(admin)
+        partner.write({"x_lc_capable": True})
+        self.assertTrue(partner.x_lc_capable)
+        partner.write({"x_lc_capable": False})
+        self.assertFalse(partner.x_lc_capable)
+
+    def test_seeder_superuser_can_set_lc_capable_on_create_and_write(self):
+        # the seed shell runs with the superuser environment
+        sudo = self.env["res.partner"].sudo()
+        created = sudo.create({"name": "LC Seeded", "is_company": True, "x_lc_capable": True})
+        self.assertTrue(created.x_lc_capable)
+        created.write({"x_lc_capable": False})
+        self.assertFalse(created.x_lc_capable)
+
+    def test_integration_user_can_read_but_not_write_lc_capable(self):
+        self.company_partner.x_lc_capable = True
+        partner = self.company_partner.with_user(self.integration)
+        self.assertTrue(partner.x_lc_capable)  # the gateway reads it
+        with self.assertRaises(AccessError):
+            partner.write({"x_lc_capable": False})
+        self.company_partner.invalidate_recordset(["x_lc_capable"])
+        self.assertTrue(self.company_partner.x_lc_capable)
+
+    def test_integration_user_cannot_create_a_partner_with_lc_capable(self):
+        with self.assertRaises(AccessError):
+            self.env["res.partner"].with_user(self.integration).create(
+                {"name": "LC Sneaky", "is_company": True, "x_lc_capable": True}
             )

@@ -72,6 +72,17 @@ async def test_get_buyer(gateway: ErpGateway) -> None:
     assert "credit_hold" not in buyer.account_flags
 
 
+async def test_buyer_profile_reports_lc_capability(gateway: ErpGateway) -> None:
+    capable = await gateway.get_buyer(B)
+    assert isinstance(capable.lc_capable, bool)
+    assert capable.lc_capable is True  # fixture/seed: B-10421 is L/C capable
+    assert capable.payment_terms == "30/70 T/T"  # capability does not change default terms
+    for other in (B2, B3, B4):
+        profile = await gateway.get_buyer(other)
+        assert isinstance(profile.lc_capable, bool)
+        assert profile.lc_capable is False
+
+
 async def test_credit_hold_flag_is_visible(gateway: ErpGateway) -> None:
     assert "credit_hold" in (await gateway.get_buyer(B3)).account_flags
 
