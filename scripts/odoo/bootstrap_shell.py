@@ -16,7 +16,7 @@ COMPANY_STREET = "188 Jiangnan Road"
 COMPANY_STREET2 = "Yinzhou District"
 COMPANY_CITY = "Ningbo"
 COMPANY_ZIP = "315100"
-COMPANY_STATE_CODE = "ZJ"
+COMPANY_STATE_CODE = "浙"  # Zhejiang; Odoo 19 China states: GB/T 2260 code, Chinese name (浙江省)
 COMPANY_COUNTRY_CODE = "CN"
 GROUPS = [
     "base.group_user",

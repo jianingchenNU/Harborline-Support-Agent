@@ -61,6 +61,13 @@
   FCL ≥ 15k / LCL ≥ 3k / air ≥ 1k (93% of shipments by sea); buyer `payment_terms` now means L/C
   capability (data.md §2); (3) the company is "Harborline Trading Co., Ltd.", 188 Jiangnan Road,
   Yinzhou District, Ningbo 315100, Zhejiang, China, set by `odoo-bootstrap` and printed on the PDFs.
+- **Seed re-measured after the realism changes:** three runs from an empty database give a
+  byte-identical `data/seed_manifest.json` (counts: 5,976 orders, 10,130 invoices, 1,865 credit
+  notes, 9,741 payments); the clean run took 23 min 10 s (another took 37 min 38 s for an unknown
+  reason; the third was suspended overnight, so its wall-clock is meaningless). `make reset-odoo`
+  43.4 s; `make test-odoo` 65 passed in 61 s. China's states in Odoo 19 use the GB/T 2260
+  abbreviation as code and Chinese names (Zhejiang = `浙` / `浙江省`), so the bootstrap looks the
+  state up by `浙`, not `ZJ`.
 - **Licenses (M1.1):** D3 CC-BY-NC-4.0 accepted by the owner for non-commercial use without
   redistribution; D4 and D5 are MIT (LICENSE files fetched). README carries the CC BY 4.0
   attribution for Online Retail II.

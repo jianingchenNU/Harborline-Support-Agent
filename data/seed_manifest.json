@@ -1,16 +1,16 @@
 {
   "logistics": {
-    "equipment": 4136,
-    "events": 35840,
+    "equipment": 6241,
+    "events": 48476,
     "shipments": 5309
   },
   "odoo": {
     "documents": 27196,
-    "moves": 9224,
+    "moves": 11995,
     "order_lines": 174167,
     "orders": 5976,
     "partners": 1795,
-    "payments": 7140,
+    "payments": 9741,
     "pickings_done": 5309,
     "products": 1500
   },
@@ -18,33 +18,33 @@
     "counts": {
       "buyers": 600,
       "contacts": 1195,
-      "credit_notes": 1811,
+      "credit_notes": 1865,
       "documents": 27196,
-      "equipment": 4136,
-      "events": 35840,
+      "equipment": 6241,
+      "events": 48476,
       "fx_rates": 4,
-      "invoices": 7413,
+      "invoices": 10130,
       "order_lines": 174167,
       "orders": 5976,
-      "payments": 7140,
+      "payments": 9741,
       "products": 1500,
       "shipments": 5309
     },
     "seed": 20261209,
     "sha256": {
-      "buyers": "1358dd527fa16e2e018f4dd03ba5a9d769416c04a760e19fae3fffc9969ec4bb",
+      "buyers": "dfebf698e6a43f128335e2603691dfd4248b0352c1fdc8b53e0daf7d5454982a",
       "contacts": "d849a89f7609a954b1817023ab417566064596f2916ebd6576d6a53f2ae53c8e",
-      "credit_notes": "2c825f197efdbba9fe16868e2a3e2507c557c86ffc074c3e6e522feb320e7fcc",
-      "documents": "bad4dd7c1efd994a0928f47073dee0f5f2854692eaa472951dda8a90e6985d84",
-      "equipment": "b7fea1e0497f9d7c9008588e450e87bc614a2b0593fd730ce0526065251ce47a",
-      "events": "9ad610758268596103de23735a6c75df6c3e607500e726414b218532e20f2cf4",
+      "credit_notes": "acf04b0e66fa4fa2eca4526ab243e247d7ed1362e41736de880dccb6db3b0d84",
+      "documents": "8b2a1a0d1c6065cb35535be1fd3939439b803d72e7a69fa5ea96bc9047f8018b",
+      "equipment": "99b9e5226fe6baef7b83777c84c24a5b6ed01bb755debfbce2be9bbb71a79d33",
+      "events": "b3432102131f094ff482a392713b2196a75afd0743e5df9bd858a382a50fad63",
       "fx_rates": "f07c7564e23072f869632760e6fd483b3bc5a34f93fe1ca2fc9c81819e46ba73",
-      "invoices": "6af60f9a7c97fcfe81dcacd3ea92cd2dc7905bd95fde710bbfad8d120f43e7f2",
-      "order_lines": "15c40edc25b20679071b5bc4588a3304128ac7411ebf90db9cd2fbd9ead205b3",
-      "orders": "c2de175d6218d19c2913b8f6ec145772e401578d66ac2c84e566691708b71a45",
-      "payments": "c1cb0264b9e9cd2923c29272da7cb4681304cfeacb8b91d8501464e0facac722",
-      "products": "fc6d2fd360d6971611c3d2d905c4d2dd4a29ab6036d2a650d7a502fa4871f5e5",
-      "shipments": "f77c19aa4cb24166fc903fdc4b0c063722306f8ccefa37729e58b069a2d05ca9"
+      "invoices": "f5b18221b0f2fd3a5c82f7e16b4b7956dcf7fe498ee51beab06f5ba5097c4aec",
+      "order_lines": "30fb11035848977400e7ac96ae25fe5d285b216646dfc13f3acd9934aa92b991",
+      "orders": "e22ba73db51309fa8c172316e4bfb2ded10741032b256c6671dd0cda6de25614",
+      "payments": "a98d7f5e99ccd8523258a301df10bfab047d78ae8eb8b4b081f0e8c7cc656b70",
+      "products": "3e89e4d582b0e747f54513eeb9c5fe9f38ee2a5b15a4ef0d81de7738eb2eb37b",
+      "shipments": "8405a265a693a54828a7db7cbf6b53563bcae9ac20e89bb06cd051cdbb00629e"
     }
   }
 }
