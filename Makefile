@@ -8,7 +8,7 @@ COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
 # Second Alembic env: logistics-mock (schema `logistics`, role `logistics`).
 LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alembic.ini
 
-.PHONY: odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo
+.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -84,9 +84,14 @@ seed: data ## Build data → PDFs → seed Odoo + logistics → data/seed_manife
 	$(UV) run --frozen python data/documents.py data/build data/build/docs
 	$(UV) run --frozen python data/seed_odoo.py --build data/build --docs data/build/docs \
 		--logistics --advance-to $(SEED_NOW) --manifest data/seed_manifest.json
+	$(UV) run --frozen python data/snapshot_guard.py mark
+	$(MAKE) dump
+
+dump: ## Snapshot the Odoo DB + filestore (refuses unless the DB is in the fresh-seed state)
 	./scripts/odoo_dump.sh
 
 seed-fixtures: ## Seed the hand-made feature fixtures (tests/fixtures/erp) on top of the seeded Odoo
+	$(UV) run --frozen python data/snapshot_guard.py clear
 	$(UV) run --frozen python data/seed_odoo.py --build tests/fixtures/erp --label fixtures
 
 odoo-fresh: ## Drop and recreate the Odoo database empty, then bootstrap (before a reproducible make seed)
@@ -96,4 +101,5 @@ reset-odoo: ## Restore Odoo from data/snapshots (made by make seed) and re-issue
 	./scripts/odoo_reset.sh
 
 test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against the real Odoo (resets first)
+	$(UV) run --frozen python data/snapshot_guard.py clear
 	$(UV) run --frozen pytest -m odoo -q

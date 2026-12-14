@@ -24,13 +24,25 @@ GROUPS = [
     "account.group_account_invoice",
 ]
 
+
+def _find_one(env, model, domain, what):
+    """Exactly one record or a clear failure (a silent miss once left the address empty)."""
+    found = env[model].search(domain)
+    if len(found) != 1:
+        raise RuntimeError(f"bootstrap: expected exactly one {what}, found {len(found)}")
+    return found[0]
+
+
 company = env.company
 usd = env.ref("base.USD")
 if company.currency_id != usd:
     company.currency_id = usd
-country = env["res.country"].search([("code", "=", COMPANY_COUNTRY_CODE)], limit=1)
-state = env["res.country.state"].search(
-    [("code", "=", COMPANY_STATE_CODE), ("country_id", "=", country.id)], limit=1
+country = _find_one(env, "res.country", [("code", "=", COMPANY_COUNTRY_CODE)], "country CN")
+state = _find_one(
+    env,
+    "res.country.state",
+    [("code", "=", COMPANY_STATE_CODE), ("country_id", "=", country.id)],
+    f"state {COMPANY_STATE_CODE} of CN",
 )
 company.write({"name": COMPANY_NAME, "email": "sales@harborline.example"})
 company.partner_id.write(
