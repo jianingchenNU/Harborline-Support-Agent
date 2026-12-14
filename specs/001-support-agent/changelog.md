@@ -80,6 +80,10 @@
   match exactly one record; (4) `make dump` refuses unless the database is in the fresh-seed state:
   `make seed` writes a marker holding a fingerprint of the seeded tables, `make dump` verifies it,
   and `seed-fixtures` / `test-odoo` clear it (`data/snapshot_guard.py`).
+- **Re-measured after these follow-ups:** two fresh seeds from an empty database give a
+  byte-identical `data/seed_manifest.json` (23 min 01 s and 24 min 04 s; 1,860 credit notes, all
+  within what their orders paid); `make reset-odoo` 44.1 s; `make test-odoo` 66 passed in 65 s;
+  `make dump` after `make test-odoo` is refused by the guard (marker cleared; snapshot untouched).
 - **Licenses (M1.1):** D3 CC-BY-NC-4.0 accepted by the owner for non-commercial use without
   redistribution; D4 and D5 are MIT (LICENSE files fetched). README carries the CC BY 4.0
   attribution for Online Retail II.
