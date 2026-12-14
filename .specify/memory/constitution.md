@@ -1,6 +1,7 @@
 # Constitution — Harborline Support Agent
 
-Version 1.1.1 · Ratified 2026-12-09 · Amended 2026-12-12 (Principle X: seeding exception)
+Version 1.1.1 · Ratified 2026-12-09 · Amended 2026-12-13 (Principle X: one-time 
+bootstrap/seeding may use odoo shell; see contracts/erp-integration.md §8)
 
 These principles override convenience. A change to this file needs a version bump and a
 written reason.
