@@ -39,6 +39,10 @@ class ProposedAction(BaseModel):
     payload: dict                # validated against the tool schema before gating
     expected_version: str | None # opaque version token from a read (erp-integration §5);
                                  # compared for equality only, never parsed or ordered
+    idempotency_key: str         # fixed by the worker when it PROPOSES the action (1–200
+                                 # chars) and kept through approval, edits and retries: the
+                                 # approval token carries it as claim `idk` (M2.3), so the
+                                 # tool call must use exactly this key
     rationale: str
 
 class PolicyVerdict(BaseModel):

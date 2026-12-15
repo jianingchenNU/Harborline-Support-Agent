@@ -545,6 +545,21 @@ class OdooAdapter:
             return None
         return await self._contact(rows[0])
 
+    async def get_contact(self, buyer_id: str, contact_id: str) -> Contact:
+        rows = await self._search_read(
+            "res.partner",
+            [
+                ("ref", "=", contact_id),
+                ("is_company", "=", False),
+                ("commercial_partner_id.ref", "=", buyer_id),
+            ],
+            _PARTNER_FIELDS,
+            limit=1,
+        )
+        if not rows:
+            raise NotFound(f"contact {contact_id} not found")
+        return await self._contact(rows[0])
+
     async def _contact(self, row: Record) -> Contact:
         buyer_id = ""
         parent = _m2o(row.get("commercial_partner_id")) or _m2o(row.get("parent_id"))

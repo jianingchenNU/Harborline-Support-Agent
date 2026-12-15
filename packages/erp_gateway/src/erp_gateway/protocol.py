@@ -35,6 +35,9 @@ class ErpGateway(Protocol):
     # --- reads -----------------------------------------------------------------------------
     async def find_contact_by_email(self, email: str) -> Contact | None: ...
     async def get_buyer(self, buyer_id: str) -> BuyerProfile: ...
+    # The acting buyer's contact by id; another buyer's contact is `NotFound` (M2.3: the write
+    # tools resolve `to_contact_id` / `contact_id` with it before any write).
+    async def get_contact(self, buyer_id: str, contact_id: str) -> Contact: ...
     async def list_orders(
         self,
         buyer_id: str,

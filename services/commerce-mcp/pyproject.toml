@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "harborline-common",
     "harborline-erp-gateway",
+    "harborline-policy",
     "mcp==2.3.0",
     "pyjwt[crypto]==2.15.1",
     "pydantic==2.14.4",
@@ -13,11 +14,15 @@ dependencies = [
     "starlette==1.10.0",
     "uvicorn==0.56.0",
     "structlog==26.1.0",
+    "sqlalchemy[asyncio]==2.1.10",
+    "asyncpg==0.32.0",
+    "alembic==1.20.1",
 ]
 
 [tool.uv.sources]
 harborline-common = { workspace = true }
 harborline-erp-gateway = { workspace = true }
+harborline-policy = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14"]

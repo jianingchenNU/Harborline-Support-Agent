@@ -103,7 +103,7 @@ The addon has its own Odoo unit tests (`odoo-bin --test-tags harborline_trade`).
 
 ## 5. `ErpGateway` port (Python Protocol in `packages/erp_gateway`)
 Async methods with Pydantic return types: `find_contact_by_email`, `get_buyer`,
-`list_orders`, `get_order(ref)`, `get_invoices(so_no)`, `list_documents`, `get_product`,
+`get_contact(buyer_id, contact_id)` (M2.3; another buyer's contact → `NotFound`), `list_orders`, `get_order(ref)`, `get_invoices(so_no)`, `list_documents`, `get_product`,
 `search_products`, `get_claims`, `get_refund_history`, `get_fx_rate`,
 `create_claim`, `register_document_sent`, `change_order_lines`, `cancel_order`,
 `create_credit_note`, `create_refund`, `create_rma`, `update_contact`, `lookup_idempotency(key)`.
@@ -119,7 +119,8 @@ Async methods with Pydantic return types: `find_contact_by_email`, `get_buyer`,
   writes in one transaction share it, and the API serializes it to whole seconds.
   `FakeErpAdapter`: monotonically increasing integer as string.
 - **Concurrency:** Odoo has no compare-and-set. commerce-mcp therefore (1) takes a Postgres
-  advisory lock in the `mcp` schema keyed by entity (`so_no`), (2) re-reads the version,
+  advisory lock in the `mcp` schema keyed by entity (`(entity_type, entity_id)`, e.g.
+  `("sale.order", so_no)`; session-level, held across the ERP call), (2) re-reads the version,
   (3) compares with `expected_version`, (4) writes, (5) releases. All Odoo writes go through
   commerce-mcp, so this serializes writers. The remaining gap (a human editing in the Odoo
   UI between steps 2 and 4) is documented in risks.md B12 and accepted for v1.
@@ -305,7 +306,13 @@ stored result; not found → retry with the same key (§11).
 - **Cross-system:** the `mcp` schema and Odoo share no transaction. commerce-mcp's own
   `mcp.idempotency_keys` dedupes tool calls and records pending/completed; the Odoo ledger is
   the source of truth for whether an ERP write was applied. After a timeout commerce-mcp calls
-  `lookup_idempotency` before any retry.
+  `lookup_idempotency` before any retry. As implemented in M2.3 (`contracts/mcp-tools.md`
+  "Write tools", check order): the pending mcp row and the approval token's jti are committed
+  together before the ERP call; a pending row whose key is in the ledger is completed from it
+  (the result is re-read by repeating the gateway call with the same key and arguments, which
+  the ledger answers without writing); a pending row not in the ledger is "in progress" for
+  30 s, then treated as not applied (the spent token is not re-armed: a new approval is
+  needed). A lost mcp row is rebuilt from the ledger the same way.
 - **Fake:** `FakeErpAdapter` keeps the same ledger in memory (an `asyncio.Lock` per key).
   Test hook `fail_after_commit(exc)`: the next write is applied with its ledger row, then
   `exc` is raised (the "committed but timed out" case).

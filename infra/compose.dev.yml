@@ -59,6 +59,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       ODOO_DB_PASSWORD: ${ODOO_DB_PASSWORD:?run make env}
       LOGISTICS_DB_PASSWORD: ${LOGISTICS_DB_PASSWORD:?run make env}
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:?run make env}
     entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/bootstrap.sql"]
     volumes:
       - ./postgres/bootstrap.sql:/bootstrap.sql:ro

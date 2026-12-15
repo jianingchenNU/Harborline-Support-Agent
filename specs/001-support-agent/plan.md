@@ -222,10 +222,22 @@ forces `approval` or `block` for writes. Fully unit- and property-tested.
 ### 4.5 Human-in-the-loop
 - `await_approval` calls `interrupt(ApprovalPayload)`; API persists `approval_requests` row
   linked to the checkpoint. Decision endpoint resumes with `Command(resume=Decision)`.
-- On approve, the API's approval service mints an **approval token** (Ed25519-signed JWT)
-  with claims `{apr_id, ticket_id, action_type, entity_id, amount_minor, currency,
-  approver_ids, nbf, exp=+15m, jti}`. `commerce-mcp` verifies signature + scope match +
-  unused `jti` (consumed in the same DB transaction as the write).
+- On approve, the API's approval service mints an **approval token** (Ed25519-signed JWT,
+  header `alg: EdDSA` + `kid`) with claims `{iss: "harborline-api", aud: "commerce-mcp", iat,
+  nbf, exp (exp − iat ≤ 15 min), jti, apr_id, ticket_id, action_type (the tool name),
+  entity_type, entity_id, amount_minor, currency (both null for scopes without an amount:
+  cancel_order, request_order_change, create_rma, update_contact), idk (the idempotency key
+  the worker fixed when it proposed the action), approver_ids, approver_roles ⊆ {supervisor,
+  finance}}` (M2.3). `commerce-mcp` verifies signature/kid/iss/aud and time (leeway 30 s), then
+  that the `jti` is unused ("token already used" is reported before a scope mismatch), then
+  the scope (action, entity, amount + currency, ticket, idk) and that `approver_roles` cover
+  the approvers of its own policy re-evaluation. The `jti` is inserted in the same mcp
+  transaction as the pending idempotency row, committed BEFORE the ERP call (the mcp schema
+  and Odoo share no transaction); an ERP failure therefore spends the token and a retry
+  that did not land needs a new approval (`contracts/mcp-tools.md` "Write tools").
+- Keys: the API signs with the private key (`APPROVAL_SIGNING_KEY_FILE`, PKCS8 PEM);
+  commerce-mcp verifies with a JWKS (`APPROVAL_VERIFY_KEYS_FILE`; several `kid`s allow
+  rotation). Dev keys: `scripts/approval_keys.py ensure` (called by `make env`).
 - `revalidate` re-fetches entity versions and re-runs the policy; mismatch → new approval.
 - Approval SLAs via arq cron: remind at 50%, reassign at 100%. First-response SLA per urgency:
   spec FR-SLA-01. Business-time rules: spec A3 (`common.time.BusinessCalendar`).
@@ -276,8 +288,9 @@ Full contracts in `contracts/mcp-tools.md`; ERP/logistics mapping in `contracts/
 - No tool exists for changing Harborline's bank details, for creating new buyers, or for
   free-form ERP queries.
 - commerce-mcp is the **only** writer to Odoo, using the `svc_support_agent` API key with
-  minimal groups. Writes are serialized per order with a Postgres advisory lock, then the
-  `write_date` version is compared before writing (Odoo has no compare-and-set).
+  minimal groups. Writes are serialized per entity with a Postgres advisory lock, then the
+  `x_hl_version` version is compared before writing (Odoo has no compare-and-set); check order
+  in `contracts/mcp-tools.md` "Write tools" (M2.3).
 
 ## 8. Guards (`packages/guards`)
 **Input**: size limits; MIME allowlist; HTML → text sanitization; prompt-injection detector
@@ -317,8 +330,16 @@ supplier names), tone/rubric check, language check.
 - `autonomy_settings`, `users`, `roles`, `eval_runs`, `feedback` (thumbs + reason on drafts)
 - LangGraph checkpoint tables (managed by `AsyncPostgresSaver.setup()`).
 
-Schema `mcp` (owned by commerce-mcp): `idempotency_keys` (key, payload_hash, result, created_at),
-`approval_token_uses` (jti PK, approval_id, used_at), `write_audit` (append-only).
+Schema `mcp` (owned by role `mcp`, own Alembic env `services/commerce-mcp/migrations`, M2.3):
+`idempotency_keys` (key PK, tool, payload_hash, status pending|completed, result jsonb,
+created_at, completed_at, decision), `approval_token_uses` (jti PK, apr_id, idempotency_key, used_at),
+`write_audit` (append-only, trigger refuses UPDATE/DELETE/TRUNCATE: id, at, tool, tier,
+acting_buyer_id, ticket_id, idempotency_key, entity_type, entity_id, outcome ("ok" or the error
+type), error_type, decision, policy_id, policy_version, rule_ids, approvers, jti, apr_id,
+amount_minor, currency, recovered; the per-buyer auto-approved 30-day total is summed from it),
+`claim_evidence` (claim_id, uri, created_at; PK both) — the evidence photo count of a claim.
+The per-entity write lock is a session-level `pg_advisory_lock(hashtext('mcp:'||entity_type),
+hashtext(entity_id))` on a dedicated connection, held across the ERP call.
 `mcp.idempotency_keys` dedupes tool calls and records pending/completed; the Odoo ledger
 `harborline.idempotency.log` is the source of truth for whether an ERP write was applied (no
 shared transaction; `contracts/erp-integration.md` §11).
@@ -356,6 +377,6 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, EMBEDDINGS_URL, RERANK_URL,
 MCP_URL, MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
-APPROVAL_SIGNING_KEY (Ed25519, api only),
-APPROVAL_VERIFY_KEY (mcp only), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
+APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),
+APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (role `mcp`, mcp only), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
 EMAIL_WEBHOOK_SECRET, SMTP_*, BUSINESS_TZ=Asia/Shanghai, BUDGET_USD_PER_TICKET=0.50`.

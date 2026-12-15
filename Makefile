@@ -7,6 +7,8 @@ PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
 # Second Alembic env: logistics-mock (schema `logistics`, role `logistics`).
 LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alembic.ini
+# Third Alembic env: commerce-mcp (schema `mcp`, role `mcp`).
+MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
 .PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks
 
@@ -33,13 +35,15 @@ typecheck: ## pyright (strict on packages/*)
 test: ## Deterministic tests (no live models, no Odoo)
 	$(UV) run --frozen pytest -m "$(PYTEST_MARKERS)"
 
-migrate: ## Apply Alembic migrations (schema app, then schema logistics)
+migrate: ## Apply Alembic migrations (schemas app, logistics, mcp)
 	$(UV) run --frozen alembic upgrade head
 	$(LOGISTICS_ALEMBIC) upgrade head
+	$(MCP_ALEMBIC) upgrade head
 
-alembic-check: migrate ## Fail if models and migrations differ (both Alembic envs)
+alembic-check: migrate ## Fail if models and migrations differ (all three Alembic envs)
 	$(UV) run --frozen alembic check
 	$(LOGISTICS_ALEMBIC) check
+	$(MCP_ALEMBIC) check
 
 # migrate runs before test: the integration tests use the migrated schemas.
 check: lint typecheck migrate test alembic-check ## Lint + typecheck + tests + alembic check

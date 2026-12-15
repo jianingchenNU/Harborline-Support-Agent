@@ -67,27 +67,113 @@ Outputs are exact projections (no extra keys). List results are wrapped in an ob
 | `issue_credit_note` | R3 | `so_no, expected_version, amount, reason_code, claim_id?` + `approval_token?` | |
 | `issue_refund` | R3 | `so_no, expected_version, amount, method(original_method), reason_code, claim_id?` + `approval_token?` | |
 
-**Server-side checks for every write** (in one DB transaction):
-1. Schema validation; buyer ownership.
-2. `expected_version == current version` else `Conflict` (includes current version).
-3. Idempotency: if key seen with same payload hash → return original result;
-   different payload → `ValidationError(idempotency_key_reuse)`. `mcp.idempotency_keys` dedupes
-   tool calls and records pending/completed; the Odoo ledger `harborline.idempotency.log`
-   (`ErpGateway.lookup_idempotency`, erp-integration.md §11) is the source of truth for whether
-   the ERP write was applied (the two share no transaction).
-4. Token rule: if tier ≥ R2 and the server-side policy re-evaluation does not return
-   `auto_approve` within the L3 band, a token is required. Token must verify (Ed25519),
-   be unexpired, match `action_type, entity_id, amount, currency, ticket_id`, and its `jti`
-   must not be in `approval_token_uses`; insert `jti` atomically.
-5. Invariants: `refunded + credit_noted + amount ≤ paid`; currency equals order currency.
-6. Append to `mcp.write_audit`.
+Every write requires `_meta.acting_buyer_id` AND `_meta.ticket_id` (missing → `Unauthorized`)
+and an `idempotency_key` (1–200 chars, fixed by the worker when it proposes the action; agent-state
+`ProposedAction.idempotency_key`). Annotations: `readOnlyHint=false`, `idempotentHint=true`,
+`destructiveHint` true for R2/R3. Input shapes (M2.3): `request_order_change` takes exactly one of
+`changes[{sku, new_qty}]` or `ship_to {line1, line2?, city, postal_code?, region?, country}`
+(a ship-to change is policy-checked — a sanctioned destination escalates — but the gateway has no
+ship-to write, so an approvable one is refused as `ValidationError` before any token is spent);
+`update_contact.fields` allows only `name, phone, role` (an `email` key is a `ValidationError`);
+`send_document` resolves `to_contact_id` through `ErpGateway.get_contact` (another buyer's
+contact → `NotFound`, an unverified one → `ValidationError`) and sends the first issued document
+of `doc_type`; money amounts must be positive and in the order currency (`ValidationError`).
 
-Implementation note (v1.1): steps 2–3 run inside a per-order Postgres advisory lock in the
-`mcp` schema; the version is the addon's integer `x_hl_version` (see `erp-integration.md §5`, §10.1). Writes then
-call Odoo through `ErpGateway`, one JSON-2 helper call per write (M2.0; erp-integration §11):
-`issue_credit_note` → `sale.order.hl_book_credit_note` (a posted `out_refund` linked by
-`x_hl_source_invoice_id`, not `account.move.reversal`, §10.7); `issue_refund` →
-`hl_book_refund` (credit note + outbound `account.payment`).
+Results (exact projections; a replay of the same key returns the stored result unchanged):
+`send_document` → `{doc_id, type, number, issued_at, sent_at, sent_to}`; `create_claim` →
+`{claim_id, so_no, type, status, amount, opened_at, lines[{sku, qty_affected}]}`;
+`request_order_change` → `{so_no, status, version, lines[{sku, desc, qty, unit_price}]}`;
+`cancel_order` → `{so_no, status, version, fee}` (`fee` = the policy's `computed.fee`; null only
+when the result was rebuilt from the ERP ledger after the mcp row was lost); `create_rma` →
+`{rma_id, so_no, lines[{sku, qty}], state, order_version}`; `update_contact` → `{contact_id,
+buyer_id, name, phone, role, verified}`; `issue_credit_note` → `{credit_note_id, number, amount,
+invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}`.
+
+**Server-side checks for every write, in this order (M2.3, as implemented in
+`services/commerce-mcp/src/commerce_mcp/writes.py`):**
+1. Schema validation; `_meta` (acting buyer, ticket id); buyer ownership through gateway reads
+   (`NotFound` for another buyer's order/contact). Failures here leave no trace (no audit row).
+2. Idempotency, BEFORE the version and the token: the `mcp.idempotency_keys` row — completed with
+   the same payload hash → the stored result (even if the order moved on and the token is spent);
+   another hash or another tool → `ValidationError(idempotency_key_reuse)`; pending → ask the ERP
+   ledger (`ErpGateway.lookup_idempotency`, erp-integration §11): found → complete the row from
+   it and return it; not found and the row is younger than 30 s → `Conflict` "in progress"
+   (`retryable=true`); older → the attempt never reached the ERP, continue. No mcp row → the ERP
+   ledger: found → rebuild the row as completed and return the ERP's result (lost mcp database).
+   The payload hash is sha256 over canonical `{tool, buyer_id, args}` without
+   `expected_version`, `idempotency_key` and `approval_token`. A ledger result is re-read by
+   repeating the gateway call with the same key and arguments (the ledger answers it without a
+   write); `send_document` reads the registered document back instead.
+3. Per-entity lock `(entity_type, entity_id)` (`sale.order`/so_no, `res.partner`/contact_id):
+   session-level Postgres advisory lock held across the ERP call; then step 2 again under it.
+4. Version: re-read under the lock; `expected_version` ≠ current → `Conflict` with
+   `details.current_version`. Nothing is written and no token is spent.
+5. Policy, re-evaluated server-side with facts ONLY from gateway/store reads (request fields such
+   as `paid_amount` or `evidence_photos_count` are never facts): `issue_credit_note`/`issue_refund`
+   → `claims_refunds` (order status, paid, refunded/credited, buyer flags, `fx_to_usd` from
+   `get_fx_rate(order currency → USD)`; with `claim_id`: the claim must be on the order, its type,
+   `reported_at` = opened date, `affected_lines_value` = Σ claim line qty × the ERP order line
+   unit price (never the claim's stored amount), `evidence_photos_count` = URIs recorded in
+   `mcp.claim_evidence` by `create_claim`, `delivered_at` = date of the order's latest ACT
+   EQUIPMENT GTOT at the POD from logistics; without `claim_id`: `claim_type = overpayment`,
+   `affected_lines_value` = the requested amount, `reported_at` = today, no delivery date, no
+   evidence; `auto_approved_last_30d` = the buyer's auto-approved successful writes in
+   `mcp.write_audit` over 30 days, converted to the order currency; `sender_verified` = true
+   because the acting buyer comes from the worker's verified sender). `cancel_order` →
+   `cancellation` (status, order total, flags, fx; the fee is returned). `request_order_change`
+   → `order_change` (status, `qty`|`ship_to`, value delta = Σ (new_qty − qty) × ERP unit price,
+   destination country from `ship_to`). reject / escalate / needs_info → `PolicyRejected` with
+   `details {decision, policy_id, policy_version, rule_ids, reasons, ask_for}`; an engine error
+   fails closed (`PolicyRejected` "policy could not be evaluated").
+6. Approval token: required for R2/R3 unless the verdict is `auto_approve`; `create_rma` and
+   `update_contact` (no policy) always need one (approver role: supervisor). A token sent with
+   an auto-approved call is ignored and not spent. Order inside the step: signature / `alg`
+   EdDSA / `kid` / `iss` / `aud` → expiry and lifetime → `jti` not in `approval_token_uses`
+   (else `Unauthorized` "token already used" — reported before a scope mismatch, features/06)
+   → scope: `action_type` = tool, `entity_type`, `entity_id`, `amount_minor` + `currency` (both
+   null for cancel_order, request_order_change, create_rma, update_contact), `ticket_id` = the
+   call's `_meta.ticket_id`, `idk` = the call's `idempotency_key` → `approver_roles` ⊇ the
+   verdict's approvers (else `Unauthorized` "approval does not cover required approvers").
+7. Invariants: amount ≤ the policy's `computed.eligible_amount` and refunded + credited + amount
+   ≤ paid, else `PolicyRejected`; currency = order currency (checked in step 1).
+8. `begin_write`: ONE mcp transaction inserts the pending idempotency row and the token's `jti`,
+   committed BEFORE the ERP call (a spent `jti` → `Unauthorized` "token already used").
+9. The gateway write with the SAME `idempotency_key` (one JSON-2 helper call; the ERP writes the
+   change and its ledger row in one transaction).
+10. `complete_write` (row → completed with the result); `create_claim` records `evidence_uris`.
+11. One `mcp.write_audit` row (append-only) for the executed write and for every failure after
+    step 1 (`outcome` = "ok" or the error type; decision, policy id/version, rule ids, approver
+    ids, jti, apr_id, amount, `recovered`). The pending row stores the decision the write ran
+    under (`mcp.idempotency_keys.decision`). A result recovered from the ERP ledger is audited
+    once with `recovered=true` and that original decision, so an auto-approved write that timed
+    out after the ERP committed still counts toward the 30-day auto-approved cap (fail closed);
+    a later replay of the completed key writes no audit row, so it counts exactly once.
+    Limitation: when the mcp row itself was lost, the decision is unknown and the recovery is
+    audited as `ledger_recovered` (not counted toward the cap).
+
+**Cross-system atomicity.** The `mcp` schema and Odoo share no transaction. Because the jti and
+the pending row commit before the ERP call, an ERP failure at step 9 returns the error, leaves
+the row pending and the token spent. A retry with the same key and token gets the ERP's result
+if the write landed (timeout after commit, via the ledger); if it did not land, the retry (after
+the 30 s pending window) reaches step 6 and is refused "token already used": a new approval is
+needed — a spent approval is never silently re-armed. R1 writes (no token) simply re-run after
+the pending window.
+
+**Approval tokens** (plan §4.5): Ed25519 JWT, header `alg: EdDSA` (the only accepted algorithm;
+`none`/HS*/RS* are refused) and a `kid` from the verify JWKS (`APPROVAL_VERIFY_KEYS_FILE`;
+several kids for rotation). Claims, all required: `iss` = `harborline-api`, `aud` =
+`commerce-mcp`, `iat`, `nbf`, `exp` (exp − iat ≤ 900 s; 30 s leeway on expiry), `jti`, `apr_id`,
+`ticket_id`, `action_type`, `entity_type`, `entity_id`, `amount_minor`, `currency`, `idk`,
+`approver_ids` (non-empty), `approver_roles` (non-empty ⊆ {supervisor, finance}). Every failure
+is `Unauthorized` with a fixed message ("invalid approval token", "approval token expired",
+"approval token lifetime too long", "approval token scope mismatch", "token already used");
+the token and its claims are never echoed or logged.
+
+Implementation note (v1.1): the version is the addon's integer `x_hl_version` (see
+`erp-integration.md §5`, §10.1). Writes call Odoo through `ErpGateway`, one JSON-2 helper call
+per write (M2.0; erp-integration §11): `issue_credit_note` → `sale.order.hl_book_credit_note`
+(a posted `out_refund` linked by `x_hl_source_invoice_id`, not `account.move.reversal`, §10.7);
+`issue_refund` → `hl_book_refund` (credit note + outbound `account.payment`).
 
 ## Explicitly absent capabilities
 `change_company_bank_details`, `change_contact_email`, `create_buyer`, `raw_sql`,

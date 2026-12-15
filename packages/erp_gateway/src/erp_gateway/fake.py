@@ -355,6 +355,13 @@ class FakeErpAdapter:
         needle = email.strip().lower()
         return next((c for c in self._contacts.values() if c.email.lower() == needle), None)
 
+    async def get_contact(self, buyer_id: str, contact_id: str) -> Contact:
+        self._enter("get_contact")
+        contact = self._contacts.get(contact_id)
+        if contact is None or contact.buyer_id != buyer_id:
+            raise NotFound(f"contact {contact_id} not found")
+        return contact
+
     async def get_buyer(self, buyer_id: str) -> BuyerProfile:
         self._enter("get_buyer")
         b = self._buyers.get(buyer_id)

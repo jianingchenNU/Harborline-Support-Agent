@@ -68,6 +68,27 @@
   already-defined name (cancellation fee waiver). Open: the sanctions list's hash is not part of
   `order_change`'s `policy_version`.
 
+- **Write tools (M2.3)** (mcp-tools.md "Write tools"; plan §4.5, §10, §13; erp-integration §5,
+  §11; agent-state `ProposedAction.idempotency_key`): the eight write tools with the
+  owner-approved check order — ownership → idempotency (mcp row, then the ERP ledger) → entity
+  lock → version → server-side policy (facts from ERP/store reads only) → token → invariants →
+  pending row + jti committed before the ERP call → one gateway write with the same key →
+  complete → append-only `write_audit`. Owner decisions: the token binds the idempotency key
+  (`idk`) and carries `approver_roles`, `kid`, `iss`/`aud`, EdDSA only, lifetime ≤ 15 min, 30 s
+  leeway; the jti is checked before the scope so a replay reports "token already used"; an ERP
+  failure spends the token (a retry that did not land needs a new approval); the lock key is
+  `(entity_type, entity_id)`; evidence photos are counted from `mcp.claim_evidence`; the delivery
+  date is the order's ACT EQUIPMENT GTOT at the POD; a credit/refund without `claim_id` is
+  judged as `overpayment`. New: schema `mcp` (role `mcp`, third Alembic env), `MCP_DATABASE_URL`,
+  `APPROVAL_VERIFY_KEYS_FILE` / `APPROVAL_SIGNING_KEY_FILE` (dev keys from
+  `scripts/approval_keys.py`, run by `make env`), `ErpGateway.get_contact(buyer_id, contact_id)`
+  (both adapters) for `send_document`/`update_contact`. Open: ship-to changes pass the policy but
+  have no ERP write yet (refused as `ValidationError`); a `cancel_order` result rebuilt from the
+  ERP ledger has `fee: null`. A write recovered from the ERP ledger keeps its original decision
+  (stored on the pending `mcp.idempotency_keys` row; audit `recovered=true`, migration m0002)
+  and counts once toward the 30-day auto-approved cap; limitation: if the mcp row itself was
+  lost, the recovery is audited as `ledger_recovered` and is not counted.
+
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
   `kb-outline/policy-refunds.example.yaml`): required approvers = union(amount band, flag

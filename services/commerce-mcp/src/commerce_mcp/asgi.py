@@ -3,8 +3,11 @@
 Wires the tools to real dependencies from `common.config.Settings`:
 ERP_ADAPTER=odoo → `OdooAdapter` over JSON-2 (API key from ODOO_API_KEY_FILE);
 ERP_ADAPTER=fake → `FakeErpAdapter` over the JSONL seed in ERP_FAKE_SEED_DIR;
-logistics → `HttpLogisticsGateway(LOGISTICS_URL)`. Refuses to start without
-MCP_SERVICE_TOKEN (fail closed: /mcp is never served unauthenticated).
+logistics → `HttpLogisticsGateway(LOGISTICS_URL)`; the mcp store → `PgMcpStore` over
+MCP_DATABASE_URL (the in-memory store only for ERP_ADAPTER=fake dev runs without it); approval
+tokens are verified with the JWKS in APPROVAL_VERIFY_KEYS_FILE. Refuses to start without
+MCP_SERVICE_TOKEN (fail closed: /mcp is never served unauthenticated), and with ERP_ADAPTER=odoo
+without MCP_DATABASE_URL or the verify keys (real writes need durable idempotency and keys).
 """
 
 from __future__ import annotations
@@ -15,13 +18,17 @@ from starlette.applications import Starlette
 
 from commerce_mcp.app import create_app
 from commerce_mcp.deps import Deps
+from commerce_mcp.store import InMemoryMcpStore, McpStore, PgMcpStore
+from commerce_mcp.tokens import KeySet
 from common.config import Settings, get_settings
+from common.db import create_engine
 from common.logging import configure_logging
 from erp_gateway.fake import FakeErpAdapter
 from erp_gateway.json2 import Json2Client
 from erp_gateway.logistics_http import HttpLogisticsGateway
 from erp_gateway.odoo import OdooAdapter
 from erp_gateway.protocol import ErpGateway
+from policy import default_registry
 
 
 def build_app(settings: Settings) -> Starlette:
@@ -46,8 +53,32 @@ def build_app(settings: Settings) -> Starlette:
             raise RuntimeError(f"ERP_FAKE_SEED_DIR {settings.erp_fake_seed_dir} does not exist")
         erp = FakeErpAdapter.from_seed_dir(settings.erp_fake_seed_dir, logistics)
 
+    store: McpStore
+    if settings.mcp_database_url is not None:
+        engine = create_engine(settings.mcp_database_url.get_secret_value())
+        closers.append(engine.dispose)
+        store = PgMcpStore(engine)
+    elif settings.erp_adapter == "odoo":
+        raise RuntimeError("ERP_ADAPTER=odoo needs MCP_DATABASE_URL (durable idempotency)")
+    else:
+        store = InMemoryMcpStore()
+
+    keys_file = settings.approval_verify_keys_file
+    if keys_file is not None and keys_file.is_file():
+        keys = KeySet.from_jwks_file(keys_file)
+    elif settings.erp_adapter == "odoo":
+        raise RuntimeError("ERP_ADAPTER=odoo needs APPROVAL_VERIFY_KEYS_FILE (approval tokens)")
+    else:
+        keys = KeySet.empty()  # every approval token is refused
+
     return create_app(
-        Deps(erp=erp, logistics=logistics),
+        Deps(
+            erp=erp,
+            logistics=logistics,
+            store=store,
+            keys=keys,
+            policies=default_registry(),  # validated and self-tested at startup
+        ),
         service_token=settings.mcp_service_token,
         allowed_hosts=settings.mcp_allowed_hosts,
         on_shutdown=closers,

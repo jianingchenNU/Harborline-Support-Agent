@@ -23,6 +23,7 @@ derive() {
     S3_ENDPOINT_URL) echo "http://127.0.0.1:$(get S3_PORT)" ;;
     ODOO_URL) echo "http://127.0.0.1:$(get ODOO_PORT)" ;;
     LOGISTICS_DATABASE_URL) echo "postgresql+asyncpg://logistics:$(get LOGISTICS_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
+    MCP_DATABASE_URL) echo "postgresql+asyncpg://mcp:$(get MCP_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
     *) echo "dev_env.sh: no derivation rule for $1" >&2; exit 1 ;;
   esac
 }
@@ -50,3 +51,11 @@ done < .env.example
 cp "$tmp" "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 echo "dev_env.sh: $ENV_FILE ready ($added key(s) added; existing values unchanged)"
+
+# Approval-token signing/verify keys (Ed25519) in .secrets/: created once, never overwritten,
+# never printed (scripts/approval_keys.py).
+if command -v uv >/dev/null 2>&1; then
+  uv run --frozen python scripts/approval_keys.py ensure --dir .secrets
+else
+  echo "dev_env.sh: uv not found; run 'uv run --frozen python scripts/approval_keys.py ensure --dir .secrets'" >&2
+fi

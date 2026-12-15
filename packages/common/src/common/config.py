@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     # the Host header values the MCP endpoint accepts (DNS-rebinding guard; `host:*` = any port).
     mcp_service_token: SecretStr | None = None
     mcp_allowed_hosts: list[str] = ["127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*"]
+    # commerce-mcp's own Postgres role/schema `mcp` (idempotency, token uses, write audit).
+    # Unset → the in-memory store (ERP_ADAPTER=fake dev runs only).
+    mcp_database_url: SecretStr | None = None
+    # Approval tokens (Ed25519, plan §4.5): commerce-mcp verifies with the public JWKS; only
+    # the API signs (private key, PKCS8 PEM). Both written by scripts/approval_keys.py in dev.
+    approval_verify_keys_file: Path | None = None
+    approval_signing_key_file: Path | None = None
     otel_exporter: Literal["none", "console", "otlp"] = "none"
     otel_exporter_otlp_endpoint: str | None = None
     log_level: str = "INFO"
