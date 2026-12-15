@@ -385,6 +385,45 @@ class WriteEnv:
         out = await self.ok("get_refund_history", {"so_no": so_no})
         return list(out["refunds"])
 
+    # --- approval tokens ------------------------------------------------------------------
+    def order_version(self, so_no: str = SO) -> str:
+        """The fake's current order version (what an approver sees), without a tool call. Only
+        for FakeErpAdapter; against Odoo pass `version=` (e.g. `run(env.version(so_no))`)."""
+        orders: dict[str, Any] | None = getattr(self.erp, "_orders", None)
+        assert orders is not None, "order_version needs the fake; pass version= explicitly"
+        return str(orders[so_no].version)
+
+    def contact_version(self, contact_id: str = CONTACT) -> str:
+        """`commerce_mcp.writes.contact_version` of the contact as the fake holds it now."""
+        contacts: dict[str, Any] = getattr(self.erp, "_contacts")  # noqa: B009
+        writes = importlib.import_module("commerce_mcp.writes")
+        return str(writes.contact_version(contacts[contact_id]))
+
+    @staticmethod
+    def money_hash_args(
+        tool: str,
+        so_no: str,
+        amount: Money | None,
+        *,
+        reason_code: str = "goods_damaged",
+        claim_id: str | None = None,
+    ) -> dict[str, Any]:
+        """The payload-hash arguments of issue_credit_note / issue_refund (all declared
+        arguments except idempotency_key, approval_token, expected_version)."""
+        args: dict[str, Any] = {
+            "so_no": so_no,
+            "amount": amount,
+            "reason_code": reason_code,
+            "claim_id": claim_id,
+        }
+        if tool == "issue_refund":
+            args["method"] = "original_method"
+        return args
+
+    def payload_hash(self, tool: str, args: dict[str, Any], buyer: str = BUYER) -> str:
+        writes = importlib.import_module("commerce_mcp.writes")
+        return str(writes.payload_hash(tool, buyer, args))
+
     def scope(
         self,
         tool: str,
@@ -395,15 +434,37 @@ class WriteEnv:
         ticket: str = TICKET,
         entity_type: str = "sale.order",
         entity_id: str | None = None,
+        version: str | None = None,
+        args: dict[str, Any] | None = None,
+        claim_id: str | None = None,
+        reason_code: str = "goods_damaged",
+        buyer: str = BUYER,
     ) -> Any:
+        """The approval scope. `version` defaults to the entity's current version, `args` (the
+        hashed arguments) to the credit/refund arguments built from `amount`/`claim_id`/
+        `reason_code`; other tools must pass `args`."""
         tokens = importlib.import_module("commerce_mcp.tokens")
+        entity = entity_id or so_no
+        if version is None:
+            version = (
+                self.order_version(entity)
+                if entity_type == "sale.order"
+                else self.contact_version(entity)
+            )
+        if args is None:
+            assert tool in {"issue_credit_note", "issue_refund"}, f"{tool}: pass args="
+            args = self.money_hash_args(
+                tool, so_no, amount, reason_code=reason_code, claim_id=claim_id
+            )
         return tokens.ApprovalScope(
             action_type=tool,
             entity_type=entity_type,
-            entity_id=entity_id or so_no,
+            entity_id=entity,
             amount=amount,
             ticket_id=ticket,
             idempotency_key=key,
+            version=version,
+            payload_hash=self.payload_hash(tool, args, buyer),
         )
 
     def token(

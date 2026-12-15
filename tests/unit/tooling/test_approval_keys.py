@@ -71,6 +71,8 @@ def test_jwks_verifies_token_signed_with_pem(tmp_path: Path) -> None:
         amount=Money(amount_minor=100, currency="USD"),
         ticket_id="T-1",
         idempotency_key="idk-1",
+        version="1",
+        payload_hash="ph-1",
     )
     iat = int(NOW.timestamp())
     claims: dict[str, Any] = {
@@ -88,6 +90,8 @@ def test_jwks_verifies_token_signed_with_pem(tmp_path: Path) -> None:
         "amount_minor": 100,
         "currency": "USD",
         "idk": "idk-1",
+        "ver": "1",
+        "ph": "ph-1",
         "approver_ids": ["sam"],
         "approver_roles": ["supervisor"],
     }

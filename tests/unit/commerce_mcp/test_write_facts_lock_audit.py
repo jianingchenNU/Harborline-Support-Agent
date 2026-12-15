@@ -46,7 +46,7 @@ async def test_amount_above_the_erp_claim_value_is_rejected_even_with_a_matching
     env: WriteEnv,
 ) -> None:
     claim_id = await env.open_claim("K-claim", qty=12)  # ERP claim lines: 12 x EUR 8.00 = EUR 96.00
-    token = env.token("issue_credit_note", "K-over", amount=eur("1150.00"))
+    token = env.token("issue_credit_note", "K-over", amount=eur("1150.00"), claim_id=claim_id)
     args = await env.credit_args("K-over", eur("1150.00"), token=token, claim_id=claim_id)
     error = await env.err("issue_credit_note", args)
     assert error["type"] == "PolicyRejected"
@@ -57,7 +57,7 @@ async def test_amount_above_the_erp_claim_value_is_rejected_even_with_a_matching
 async def test_claim_value_comes_from_erp_prices_not_from_the_claim_amount(env: WriteEnv) -> None:
     # 23 tables x EUR 50.00 = EUR 1,150.00 from the order lines; the claim itself stores amount 0
     claim_id = await env.open_claim("K-claim", sku=TABLE_SKU, qty=23)
-    token = env.token("issue_credit_note", "K-ok", amount=eur("1150.00"))
+    token = env.token("issue_credit_note", "K-ok", amount=eur("1150.00"), claim_id=claim_id)
     args = await env.credit_args("K-ok", eur("1150.00"), token=token, claim_id=claim_id)
     out = await env.ok("issue_credit_note", args)
     assert out["amount"] == money_json(eur("1150.00"))

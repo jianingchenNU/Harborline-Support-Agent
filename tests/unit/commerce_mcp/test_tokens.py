@@ -34,6 +34,8 @@ def _scope(**over: Any) -> Any:
         "amount": Money(amount_minor=12_500, currency="USD"),
         "ticket_id": "T-1001",
         "idempotency_key": "idk-abc-123",
+        "version": "7",
+        "payload_hash": "ph-abc-123",
     }
     base.update(over)
     return _tokens().ApprovalScope(**base)
@@ -142,6 +144,19 @@ def test_missing_required_claim(signer: TestSigner, claim: str) -> None:
         _verify(token, signer)
 
 
+@pytest.mark.parametrize("claim", ["ver", "ph"])
+@pytest.mark.parametrize("bad", [None, "", "  ", 7, ["7"]], ids=repr)
+def test_ver_and_ph_must_be_non_empty_strings(signer: TestSigner, claim: str, bad: Any) -> None:
+    token = signer.mint(_scope(), roles=ROLES, now=NOW, **{claim: bad})
+    with pytest.raises(Unauthorized, match="invalid approval token"):
+        _verify(token, signer)
+
+
+def test_grant_carries_ver_and_ph_in_its_scope(signer: TestSigner) -> None:
+    grant = _verify(signer.mint(_scope(), roles=ROLES, now=NOW), signer)
+    assert grant.scope.version == "7" and grant.scope.payload_hash == "ph-abc-123"
+
+
 @pytest.mark.parametrize("bad_roles", [["root"], ["supervisor", "root"], ["Supervisor"], []])
 def test_unknown_or_empty_roles(signer: TestSigner, bad_roles: list[str]) -> None:
     token = signer.mint(_scope(), roles=bad_roles, now=NOW)
@@ -200,6 +215,8 @@ _MISMATCHES = [
     pytest.param({"amount": None}, id="amount_none_vs_set"),
     pytest.param({"ticket_id": "T-9999"}, id="ticket_id"),
     pytest.param({"idempotency_key": "idk-other"}, id="idk"),
+    pytest.param({"version": "8"}, id="ver"),
+    pytest.param({"payload_hash": "ph-other"}, id="ph"),
 ]
 
 

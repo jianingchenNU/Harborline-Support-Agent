@@ -3,7 +3,7 @@ forge bad tokens. Test code only; the production verifier is `commerce_mcp.token
 
 `TestSigner(kid=...)`: `.keyset()` -> KeySet, `.jwks()` -> dict, `.mint(scope, roles=...)` -> str.
 `scope` is duck-typed (`commerce_mcp.tokens.ApprovalScope`: action_type, entity_type, entity_id,
-amount (Money | None), ticket_id, idempotency_key)."""
+amount (Money | None), ticket_id, idempotency_key, version, payload_hash)."""
 
 from __future__ import annotations
 
@@ -38,6 +38,8 @@ REQUIRED_CLAIMS = (
     "amount_minor",
     "currency",
     "idk",
+    "ver",
+    "ph",
     "approver_ids",
     "approver_roles",
 )
@@ -119,6 +121,8 @@ class TestSigner:
             "amount_minor": None if amount is None else amount.amount_minor,
             "currency": None if amount is None else amount.currency,
             "idk": scope.idempotency_key,
+            "ver": scope.version,
+            "ph": scope.payload_hash,
             "approver_ids": list(approver_ids),
             "approver_roles": list(roles),
         }

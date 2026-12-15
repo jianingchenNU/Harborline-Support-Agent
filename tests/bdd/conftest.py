@@ -146,7 +146,8 @@ def _plan_credit_note(
     """A credit-note call ready to run: fresh key, the order's current version, a supervisor
     token scoped to (tool, order, amount, ticket, key)."""
     key = idem_key("bdd")
-    token = mcp.token(tool, key, so_no=so_no, amount=amount)
+    # the approver saw the order as it is now (read through the tool: works on Fake and Odoo)
+    token = mcp.token(tool, key, so_no=so_no, amount=amount, version=run(mcp.version(so_no)))
     args = run(mcp.credit_args(key, amount, so_no=so_no, token=token))
     return {"tool": tool, "so_no": so_no, "amount": amount, "key": key, "args": args}
 

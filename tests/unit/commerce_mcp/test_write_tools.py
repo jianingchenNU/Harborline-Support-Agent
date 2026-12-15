@@ -35,6 +35,21 @@ R3 = {"issue_credit_note", "issue_refund"}
 WRITE_TOOLS = R1 | R2 | R3
 
 
+def hash_args(tool: str, call: dict[str, Any]) -> dict[str, Any]:
+    """The payload-hash arguments of a call: every declared argument (absent optional ones as
+    None) except expected_version, idempotency_key and approval_token."""
+    declared: dict[str, list[str]] = {
+        "request_order_change": ["so_no", "changes", "ship_to"],
+        "cancel_order": ["so_no", "reason_code"],
+        "create_rma": ["so_no", "lines", "reason_code"],
+        "update_contact": ["contact_id", "fields"],
+    }
+    out = {name: call.get(name) for name in declared[tool]}
+    if tool == "update_contact":  # ContactFieldsIn always carries all three fields
+        out["fields"] = {"name": None, "phone": None, "role": None, **(out["fields"] or {})}
+    return out
+
+
 @pytest.fixture
 def env(tmp_path: Path) -> WriteEnv:
     return WriteEnv(tmp_path)
@@ -214,7 +229,12 @@ async def test_auto_approve_band_executes_without_a_token(env: WriteEnv) -> None
 
 
 async def test_token_scope_mismatch_on_amount_is_unauthorized(env: WriteEnv) -> None:
-    token = env.token("issue_credit_note", "K-scope", amount=eur("900.00"))
+    token = env.token(
+        "issue_credit_note",
+        "K-scope",
+        amount=eur("900.00"),
+        args=env.money_hash_args("issue_credit_note", SO, eur("1150.00")),  # only amount differs
+    )
     args = await env.credit_args("K-scope", eur("1150.00"), token=token)
     error = await env.err("issue_credit_note", args)
     assert error["type"] == "Unauthorized"
@@ -240,6 +260,9 @@ async def test_token_bound_to_every_scope_field(env: WriteEnv, change: dict[str,
         so_no=scope_kw["so_no"],
         amount=eur("1150.00"),
         ticket=scope_kw.get("ticket", "HL-#100231"),
+        # only the field under test differs from the call: version and payload hash match it
+        version=env.order_version(SO),
+        args=env.money_hash_args(scope_kw["tool"], SO, eur("1150.00")),
     )
     args = await env.credit_args("K-bound", eur("1150.00"), token=token)
     error = await env.err("issue_credit_note", args)
@@ -299,7 +322,9 @@ async def test_cancel_in_production_returns_the_policy_fee_and_needs_approval(
     args = {**minimal_args("cancel_order", key="K-cxl", version=version)}
     error = await env.err("cancel_order", args)
     assert error["type"] == "Unauthorized"  # CXL-FEE-IN-PRODUCTION: a supervisor approves
-    token = env.token("cancel_order", "K-cxl", so_no=SO_PROD, amount=None)
+    token = env.token(
+        "cancel_order", "K-cxl", so_no=SO_PROD, amount=None, args=hash_args("cancel_order", args)
+    )
     out = await env.ok("cancel_order", {**args, "approval_token": token})
     assert set(out) >= {"so_no", "status", "version", "fee"}
     assert out["so_no"] == SO_PROD and out["status"] == "CANCELLED"
@@ -360,7 +385,13 @@ async def test_order_change_in_production_needs_a_token(env: WriteEnv) -> None:
 async def test_order_change_qty_with_a_supervisor_token_executes_once(env: WriteEnv) -> None:
     version = await env.version(SO_PROD)
     args = minimal_args("request_order_change", key="K-qty-ok", version=version)
-    token = env.token("request_order_change", "K-qty-ok", so_no=SO_PROD, amount=None)
+    token = env.token(
+        "request_order_change",
+        "K-qty-ok",
+        so_no=SO_PROD,
+        amount=None,
+        args=hash_args("request_order_change", args),
+    )
     before = len(env.audit())
     out = await env.ok("request_order_change", {**args, "approval_token": token})
     assert out
@@ -380,7 +411,12 @@ async def test_update_contact_always_needs_a_token(env: WriteEnv) -> None:
     error = await env.err("update_contact", minimal_args("update_contact", key="K-uc"))
     assert error["type"] == "Unauthorized"
     token = env.token(
-        "update_contact", "K-uc", entity_type="res.partner", entity_id=CONTACT, amount=None
+        "update_contact",
+        "K-uc",
+        entity_type="res.partner",
+        entity_id=CONTACT,
+        amount=None,
+        args=hash_args("update_contact", minimal_args("update_contact", key="K-uc")),
     )
     out = await env.ok(
         "update_contact", {**minimal_args("update_contact", key="K-uc"), "approval_token": token}
@@ -403,7 +439,12 @@ async def test_create_rma_always_needs_a_token(env: WriteEnv) -> None:
     error = await env.err("create_rma", minimal_args("create_rma", key="K-rma"))
     assert error["type"] == "Unauthorized"
     assert "create_rma" not in env.erp.calls
-    token = env.token("create_rma", "K-rma", amount=None)
+    token = env.token(
+        "create_rma",
+        "K-rma",
+        amount=None,
+        args=hash_args("create_rma", minimal_args("create_rma", key="K-rma")),
+    )
     out = await env.ok(
         "create_rma", {**minimal_args("create_rma", key="K-rma"), "approval_token": token}
     )
