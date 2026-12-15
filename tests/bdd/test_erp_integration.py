@@ -8,14 +8,15 @@ concurrency) or to test_erp_integration_odoo.py and stay unbound.
 
 from __future__ import annotations
 
+import importlib
 from datetime import date
 from typing import Any
 
+from mcp import Client
 from pytest_bdd import given, parsers, scenario, then, when
 
 from common.money import Money
 from erp_gateway.money import SEEDED_CURRENCIES, from_odoo, to_odoo
-from erp_gateway.tracking import get_shipment_tracking
 from fakes.erp_builders import maybe_await, milestone, utc
 
 FEATURE = "12_erp_integration.feature"
@@ -105,14 +106,28 @@ def _est_arrival(logistics: Any, run: Any, ctx: dict[str, Any], on: str) -> None
     run(maybe_await(logistics.add_event(ctx["bl_no"], ev)))
 
 
+async def _tracking_via_mcp(erp: Any, logistics: Any, buyer: str, so_no: str) -> dict[str, Any]:
+    """The ETA scenario goes through the commerce-mcp tool (in-memory MCP client), not the
+    gateway helper: the acting buyer travels in `_meta`, the result is the tool's projection."""
+    server_mod = importlib.import_module("commerce_mcp.server")
+    server = server_mod.build_server(server_mod.Deps(erp=erp, logistics=logistics))
+    async with Client(server, raise_exceptions=True) as client:
+        result = await client.call_tool(
+            "get_shipment_tracking", {"so_no": so_no}, meta={"acting_buyer_id": buyer}
+        )
+    assert not result.is_error, result.structured_content
+    assert result.structured_content is not None
+    return result.structured_content
+
+
 @when(parsers.parse('"get_shipment_tracking" is called for "{so_no}"'))
 def _call_tracking(erp: Any, logistics: Any, run: Any, ctx: dict[str, Any], so_no: str) -> None:
-    ctx["tracking"] = run(get_shipment_tracking(erp, logistics, ctx["buyer"], so_no))
+    ctx["tracking"] = run(_tracking_via_mcp(erp, logistics, ctx["buyer"], so_no))
 
 
 @then(parsers.parse('the eta is "{eta}"'))
 def _eta_is(ctx: dict[str, Any], eta: str) -> None:
-    assert ctx["tracking"].eta == date.fromisoformat(eta)
+    assert date.fromisoformat(ctx["tracking"]["eta"]) == date.fromisoformat(eta)
 
 
 @then(
@@ -121,9 +136,11 @@ def _eta_is(ctx: dict[str, Any], eta: str) -> None:
     )
 )
 def _events_have_codes(ctx: dict[str, Any], first: str, second: str) -> None:
-    events = ctx["tracking"].events
+    events = ctx["tracking"]["events"]
     for code in (first, second):
-        assert any(e.event_code == code and e.classifier in {"PLN", "EST", "ACT"} for e in events)
+        assert any(
+            e["eventCode"] == code and e["classifier"] in {"PLN", "EST", "ACT"} for e in events
+        )
 
 
 # --- scenario: money ----------------------------------------------------------------------------

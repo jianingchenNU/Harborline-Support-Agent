@@ -1,0 +1,20 @@
+[project]
+name = "harborline-policy"
+version = "0.0.0"
+description = "Policy engine: versioned YAML rules, typed interpreter (no eval), PolicyVerdict"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "harborline-common",
+    "pydantic==2.14.4",
+    "pyyaml==6.0.4",
+]
+
+[tool.uv.sources]
+harborline-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "policy"
