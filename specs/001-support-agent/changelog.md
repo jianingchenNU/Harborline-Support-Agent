@@ -21,6 +21,23 @@
   back), and `ir.default` create/write (hence `set`) refuses rows for the field unless the
   caller is the superuser or `base.group_system`. Explicit `False` on create stays allowed.
   Addon 19.0.1.2.0.
+- **Reset upgrades the addon:** `make reset-odoo` runs `-u harborline_trade` and restarts Odoo
+  after restoring the dump, so `make test-odoo` tests the checked-out addon, not the version
+  in the snapshot (erp-integration §8).
+- **Seed tooling (M2.0e):** `data/seed_odoo.py` and `data/snapshot_guard.py` report failures as
+  one line (`seed: error: …`, `snapshot guard: …`; for a failed command: program, exit code
+  and the first stderr line, never stdout); the dump guard is documented in README and
+  erp-integration §8; `logistics-mock` retries its migration only on connection errors (DNS,
+  refused, `57P0x` "starting up"/shutdown), other errors fail at once with the real message;
+  git pre-commit hook (`make hooks`). mcp-tools.md implementation note no longer says
+  `account.move.reversal`.
+- **Correction (v1.1.3 seed entries):** the source hashes in `data/seed_manifest.json` that
+  changed were not stated. From git: the seed-realism reseed (2cb6986 → 3572bbb) changed every
+  source hash except `contacts` and `fx_rates`; the review-follow-up reseed (→ aadc129) changed
+  `buyers`, `credit_notes`, `invoices`, `orders` and `payments` (credit-note cap, L/C field).
+- **`05_order_tools` binding moved (owner decision):** its scenarios assert replies, SSE and
+  ticket status, which need the graph (M5) and drafting (M6). M2 proves the read tools at
+  contract level through MCP; `05` is bound in M5/M6 (tasks.md M2 gate). No scenario skipped.
 
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;

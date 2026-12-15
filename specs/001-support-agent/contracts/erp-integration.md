@@ -198,6 +198,14 @@ runtime still reads and writes **only** over JSON-2. Idempotent through `x_seed_
 Target seeding time ≤ 15 min on a laptop (planning estimate, not a spec requirement; M1.8
 measured times are in the changelog); also export a Postgres dump
 (`data/snapshots/odoo_seed.dump`, git-ignored) so later resets take < 1 min.
+**Dump guard** (`data/snapshot_guard.py`, M1.8; documented M2.0): `make seed` runs the seeder
+with `--require-empty` (refuses if seeded `sale_order`/`res_partner` rows exist) and then writes
+a marker with a fingerprint (row count, max id, max `write_date`) of the tables the runtime
+writes to in `$ODOO_DB`; `make dump` recomputes it and refuses on a mismatch or a missing marker;
+`make seed-fixtures` and `make test-odoo` clear the marker. Recovery: `make odoo-fresh && make
+seed`. `make reset-odoo` restores the dump, then runs `-u harborline_trade` and restarts Odoo,
+so a snapshot made with an older addon is upgraded to the checked-out one (M2.0). Seed and
+guard errors are reported as one line (`seed: error: …`, `snapshot guard: …`), no traceback.
 
 ## 9. Failure handling
 Odoo/logistics timeouts 10 s → typed `Unavailable`; JSON-2 errors mapped to

@@ -29,7 +29,8 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies; approvers = union(amount band, flag modifiers) (spec Q3); Hypothesis property: adding any flag never shrinks the required-approver set
 - [ ] M2.3 Write tools + approval-token verification (Ed25519), jti single-use, idempotency, per-order advisory lock + version-token check; binds `12_erp_integration` credit-note-booked, concurrency, version-mismatch and idempotent-retry scenarios
 - [ ] M2.4 Assert tool list excludes forbidden capabilities
-- **Gate:** `12_erp_integration` lock/version/idempotency scenarios + `05_order_tools` read scenarios + `06` "tool rejects without token", "token replay", "idempotent retry" pass; policy property tests pass.
+- [x] M2.0 M1 follow-ups: Odoo idempotency ledger (`harborline.idempotency.log`, one helper call per write), logistics migration retry on connection errors only, `x_lc_capable` default bypass closed, seed one-line errors + dump-guard docs, reset upgrades the addon, pre-commit hook (`make hooks`)
+- **Gate:** `12_erp_integration` lock/version/idempotency scenarios + `06` "tool rejects without token", "token replay", "token scope mismatch", "idempotent retry" pass; read tools proven through MCP at contract level (`05_order_tools` scenarios need the graph and drafting and are bound in M5/M6 — changelog v1.1.4); policy property tests pass.
 
 ## M3 — Intake & classification
 - [ ] M3.1 Email webhook (signature verify), raw MIME to MinIO, Message-ID dedupe, threading
