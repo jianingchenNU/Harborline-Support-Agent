@@ -15,5 +15,11 @@ DB=${ODOO_DB:-odoo}
 "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh odoo \
   -c "rm -rf /var/lib/odoo/filestore/$DB && mkdir -p /var/lib/odoo/filestore && tar xzf - -C /var/lib/odoo/filestore" <"$FILES"
 "${COMPOSE[@]}" up -d --wait odoo >/dev/null
+# The snapshot holds the addon version it was dumped with: upgrade harborline_trade to the code
+# in this checkout (new models, fields, triggers), then restart so the server loads the schema.
+"${COMPOSE[@]}" exec -T odoo odoo -c /tmp/odoo.conf -d "$DB" --no-http --stop-after-init \
+  -u harborline_trade >/dev/null
+"${COMPOSE[@]}" restart odoo >/dev/null
+"${COMPOSE[@]}" up -d --wait odoo >/dev/null
 uv run --frozen python scripts/odoo_bootstrap.py --key-only
 echo "reset-odoo: restored $DB from $DUMP"
