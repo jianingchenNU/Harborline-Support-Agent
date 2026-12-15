@@ -8,7 +8,7 @@ COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
 # Second Alembic env: logistics-mock (schema `logistics`, role `logistics`).
 LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alembic.ini
 
-.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo
+.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -23,6 +23,9 @@ lint: ## ruff lint + format check
 fmt: ## Apply ruff formatting and safe fixes
 	$(UV) run --frozen ruff check --fix .
 	$(UV) run --frozen ruff format .
+
+hooks: ## Install the git pre-commit hook (ruff on staged Python files)
+	git config core.hooksPath scripts/git-hooks
 
 typecheck: ## pyright (strict on packages/*)
 	$(UV) run --frozen pyright

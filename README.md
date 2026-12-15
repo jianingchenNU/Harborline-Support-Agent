@@ -72,6 +72,12 @@ in the GitHub Spec Kit structure so `/speckit.*` commands (or any coding agent) 
   τ²-bench retail pass^1 [P], OpenTelemetry traces in self-hosted Langfuse, Docker Compose
   deploy with GitHub Actions CI gates.
 
+## Development
+
+Run `make hooks` once after cloning. It installs a git pre-commit hook that runs
+`ruff check` and `ruff format --check` on the staged Python files. If it fails, run
+`make fmt` and re-stage. `make check` is the full gate (lint, typecheck, tests, alembic check).
+
 ## Local ERP (Odoo 19) — bootstrap and API-key rotation
 - `make up` starts the dev stack including Odoo (compose profile `erp`); `make up-lite` starts
   it without Odoo (use `ERP_ADAPTER=fake`).
