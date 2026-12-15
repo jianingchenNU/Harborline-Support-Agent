@@ -65,3 +65,15 @@ def test_reset_odoo_does_not_clear_the_marker() -> None:
     assert "odoo_reset.sh" in reset
     assert "snapshot_guard" not in reset
     assert "snapshot_guard" not in (ROOT / "scripts" / "odoo_reset.sh").read_text(encoding="utf-8")
+
+
+def test_reset_upgrades_the_addon_after_restoring_the_snapshot() -> None:
+    """A snapshot made with an older harborline_trade must not be tested as-is: after the
+    restore, reset-odoo upgrades the addon and restarts Odoo before re-issuing the key."""
+    script = (ROOT / "scripts" / "odoo_reset.sh").read_text(encoding="utf-8")
+    restore = script.index("pg_restore")
+    upgrade = script.index("-u harborline_trade")
+    restart = script.index("restart odoo", upgrade)
+    key = script.index("odoo_bootstrap.py --key-only")
+    assert restore < upgrade < restart < key
+    assert "--stop-after-init" in script[upgrade - 200 : upgrade + 200]
