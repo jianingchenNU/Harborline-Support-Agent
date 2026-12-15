@@ -105,16 +105,18 @@ def test_require_empty_database_returns_silently_when_zero() -> None:
 
 
 def test_main_require_empty_non_empty_db_stops_after_one_call(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     run = Recorder("5\n")
     _patch_runner(monkeypatch, run, tmp_path)
-    with pytest.raises(SeedError) as exc:
-        seed_odoo_module.main(
-            ["--build", str(good_build(tmp_path)), "--logistics", "--require-empty"]
-        )
-    assert "make odoo-fresh" in str(exc.value)
-    assert "5" in str(exc.value)
+    code = seed_odoo_module.main(
+        ["--build", str(good_build(tmp_path)), "--logistics", "--require-empty"]
+    )
+    err = capsys.readouterr().err
+    assert code == 1
+    assert err.strip().splitlines()[-1].startswith("seed: error:")
+    assert "make odoo-fresh" in err
+    assert "5" in err
     assert len(run.calls) == 1
     assert "psql" in run.calls[0]
 

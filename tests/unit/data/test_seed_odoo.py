@@ -179,14 +179,16 @@ def test_seed_odoo_accepts_a_clean_build(tmp_path: Path) -> None:
 
 
 def test_main_refuses_a_polluted_build_before_any_docker_call(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     run = FakeRun()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         seed_odoo_module, "SeedRunner", lambda compose, db="odoo": SeedRunner(compose, run=run)
     )
-    with pytest.raises(SeedError) as exc:
-        seed_odoo_module.main(["--build", str(polluted_build(tmp_path)), "--logistics"])
-    assert "credited" in str(exc.value)
+    code = seed_odoo_module.main(["--build", str(polluted_build(tmp_path)), "--logistics"])
+    err = capsys.readouterr().err
+    assert code == 1
+    assert err.strip().splitlines()[-1].startswith("seed: error:")
+    assert "credited" in err
     assert run.calls == []
