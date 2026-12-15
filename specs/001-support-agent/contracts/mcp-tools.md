@@ -207,6 +207,15 @@ per write (M2.0; erp-integration §11): `issue_credit_note` → `sale.order.hl_b
 `change_company_bank_details`, `change_contact_email`, `create_buyer`, `raw_sql`,
 `apply_discount` — these must not exist. A BDD scenario asserts the tool list.
 
+Enforcement (M2.4): `commerce_mcp.server` holds `FORBIDDEN_TOOLS` (the five above) and
+`ALLOWED_TOOLS` (exactly the 12 read + 8 write tools of this contract). `build_server` runs the
+startup guard `check_tool_names` over the registered tool names and raises (the server refuses
+to start) if any tool is forbidden or outside the allow-list; the error names every offending
+tool. `update_contact.fields` admits only `name`, `phone`, `role` (`additionalProperties:
+false`), so an email change is a `ValidationError`. Adding a tool requires updating
+`ALLOWED_TOOLS` and this contract in the same change; a write tool must also meet the AGENTS.md
+write-tool rules (risk tier, `idempotency_key`, SOP allowlist, approval-path scenario).
+
 ## Internal (non-MCP) agent tools
 `kb_search(query, lang?, top_k≤6)` → chunks with ids, doc titles, versions, scores.
 `ticket_history(ticket_id)` → prior messages summary + prior actions.

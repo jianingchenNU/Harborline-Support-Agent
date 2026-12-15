@@ -113,6 +113,12 @@
     books a credit note (netting credits against invoices would let the same overpayment be
     paid twice); `max(total, invoiced)` keeps a deposit from counting as an overpayment.
 
+- **Tool allow-list (M2.4)** (mcp-tools.md "Explicitly absent capabilities"): `tools/list`
+  is exactly the contract's 20 tools; `commerce_mcp.server` adds `FORBIDDEN_TOOLS`,
+  `ALLOWED_TOOLS` and the startup guard `check_tool_names`, called by `build_server` — a
+  forbidden or unlisted tool makes the server refuse to start, naming every offender. Adding a
+  tool means updating `ALLOWED_TOOLS` and the contract (and, for writes, the AGENTS.md rules).
+
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
   `kb-outline/policy-refunds.example.yaml`): required approvers = union(amount band, flag

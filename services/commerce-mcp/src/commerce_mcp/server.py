@@ -2,6 +2,8 @@
 
 `build_server(Deps(erp, logistics, store, keys, policies, clock))` returns an `MCPServer`
 (mcp 2.3.0) with the twelve read tools (R0) and the eight write tools (R1-R3, `writes.py`).
+Before returning it runs the startup guard `check_tool_names`: a registered tool that is in
+`FORBIDDEN_TOOLS` or not in `ALLOWED_TOOLS` makes it raise, so the server does not start.
 `CommerceMCPServer.call_tool` is the single choke point every `tools/call` passes through:
 
 * failures become the typed error envelope (`commerce_mcp.errors`): known errors keep their
@@ -15,6 +17,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from typing import Any
 
 import structlog
@@ -28,6 +31,46 @@ from commerce_mcp.tools.read import acting_buyer_from_meta, read_tools
 from commerce_mcp.writes import ticket_from_meta, write_tools
 
 SERVER_NAME = "commerce-mcp"
+
+# contracts/mcp-tools.md "Explicitly absent capabilities": these must never be registered.
+FORBIDDEN_TOOLS: frozenset[str] = frozenset(
+    {
+        "change_company_bank_details",
+        "change_contact_email",
+        "create_buyer",
+        "raw_sql",
+        "apply_discount",
+    }
+)
+
+# The contract's 12 read (R0) + 8 write tools. Adding a tool means updating this set,
+# contracts/mcp-tools.md and, for a write, the AGENTS.md write-tool rules.
+ALLOWED_TOOLS: frozenset[str] = frozenset(
+    {
+        # read (R0)
+        "find_contact_by_email",
+        "get_buyer_profile",
+        "list_orders",
+        "get_order",
+        "get_shipment_tracking",
+        "get_invoice",
+        "list_documents",
+        "get_product",
+        "search_products",
+        "get_claims",
+        "get_refund_history",
+        "get_fx_rate",
+        # write (R1-R3)
+        "send_document",
+        "create_claim",
+        "request_order_change",
+        "cancel_order",
+        "create_rma",
+        "update_contact",
+        "issue_credit_note",
+        "issue_refund",
+    }
+)
 
 log = structlog.get_logger("commerce_mcp")
 
@@ -72,7 +115,23 @@ def _meta(context: Context[Any, Any] | None) -> object:
         return None
 
 
+def check_tool_names(names: Iterable[str]) -> None:
+    """Startup guard: refuse any forbidden tool or any tool outside `ALLOWED_TOOLS`."""
+    names = list(names)
+    forbidden = sorted({n for n in names if n in FORBIDDEN_TOOLS})
+    unknown = sorted({n for n in names if n not in ALLOWED_TOOLS and n not in FORBIDDEN_TOOLS})
+    if forbidden or unknown:
+        parts: list[str] = []
+        if forbidden:
+            parts.append(f"forbidden tools registered: {forbidden!r}")
+        if unknown:
+            parts.append(f"tools outside the allow-list registered: {unknown!r}")
+        raise RuntimeError("commerce-mcp refuses to start: " + "; ".join(parts))
+
+
 def build_server(deps: Deps) -> CommerceMCPServer:
+    tools = [*read_tools(deps), *write_tools(deps)]
+    check_tool_names(t.name for t in tools)
     return CommerceMCPServer(
         name=SERVER_NAME,
         instructions=(
@@ -81,8 +140,16 @@ def build_server(deps: Deps) -> CommerceMCPServer:
             "an approval_token unless the server-side policy auto-approves. "
             "Errors are {error: {type, message, retryable, details}}."
         ),
-        tools=[*read_tools(deps), *write_tools(deps)],
+        tools=tools,
     )
 
 
-__all__ = ["SERVER_NAME", "CommerceMCPServer", "Deps", "build_server"]
+__all__ = [
+    "ALLOWED_TOOLS",
+    "FORBIDDEN_TOOLS",
+    "SERVER_NAME",
+    "CommerceMCPServer",
+    "Deps",
+    "build_server",
+    "check_tool_names",
+]
