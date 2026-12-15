@@ -116,14 +116,24 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    unit price (never the claim's stored amount), `evidence_photos_count` = URIs recorded in
    `mcp.claim_evidence` by `create_claim`, `delivered_at` = date of the order's latest ACT
    EQUIPMENT GTOT at the POD from logistics; without `claim_id`: `claim_type = overpayment`,
-   `affected_lines_value` = the requested amount, `reported_at` = today, no delivery date, no
+   `affected_lines_value` = the overpaid amount from the ERP, `max(0, paid − max(order total,
+   Σ amounts of the order's invoices of kind "invoice") − refunded)` (refunded = every credit
+   note and refund already issued on the order), never the requested amount; a request above
+   it is rejected (`REF-OVERPAYMENT-EXCEEDS`, decision `reject`), so a correctly paid order has
+   nothing to refund without a claim. `max(total, invoiced)`: a deposit paid before invoicing is
+   not an overpayment. Prior credits/refunds are subtracted, not netted against the invoices:
+   every refund books a credit note too, so "invoices net of credits" would leave the overpaid
+   amount unchanged after an overpayment refund and let it be paid again; claim credits are
+   settled through the claim path (`claim_id`). `reported_at` = today, no delivery date, no
    evidence; `auto_approved_last_30d` = the buyer's auto-approved successful writes in
    `mcp.write_audit` over 30 days, converted to the order currency; `sender_verified` = true
    because the acting buyer comes from the worker's verified sender). `cancel_order` →
    `cancellation` (status, order total, flags, fx; the fee is returned). `request_order_change`
    → `order_change` (status, `qty`|`ship_to`, value delta = Σ (new_qty − qty) × ERP unit price,
-   destination country from `ship_to`). reject / escalate / needs_info → `PolicyRejected` with
-   `details {decision, policy_id, policy_version, rule_ids, reasons, ask_for}`; an engine error
+   destination country from `ship_to`, screened against the `sanctions.yaml` the policy loaded;
+   its bytes are part of `order_change`'s `policy_version`). reject / escalate / needs_info →
+   `PolicyRejected` with `details {decision, policy_id, policy_version, rule_ids, reasons,
+   ask_for}`; an engine error
    fails closed (`PolicyRejected` "policy could not be evaluated").
 6. Approval token: required for R2/R3 unless the verdict is `auto_approve`; `create_rma` and
    `update_contact` (no policy) always need one (approver role: supervisor). A token sent with
@@ -132,8 +142,13 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    (else `Unauthorized` "token already used" — reported before a scope mismatch, features/06)
    → scope: `action_type` = tool, `entity_type`, `entity_id`, `amount_minor` + `currency` (both
    null for cancel_order, request_order_change, create_rma, update_contact), `ticket_id` = the
-   call's `_meta.ticket_id`, `idk` = the call's `idempotency_key` → `approver_roles` ⊇ the
-   verdict's approvers (else `Unauthorized` "approval does not cover required approvers").
+   call's `_meta.ticket_id`, `idk` = the call's `idempotency_key`, `ver` = the entity's current
+   version (orders: the version re-read in step 4, which equals `expected_version`; contacts:
+   `contact_version` of the contact re-read under the lock), `ph` = this call's payload hash
+   (step 2) → `approver_roles` ⊇ the verdict's approvers (else `Unauthorized` "approval does
+   not cover required approvers"). A scope mismatch (including a stale `ver` or different
+   arguments) is `Unauthorized` "approval token scope mismatch" and does NOT spend the token
+   (the jti is only burned at step 8); nothing is written.
 7. Invariants: amount ≤ the policy's `computed.eligible_amount` and refunded + credited + amount
    ≤ paid, else `PolicyRejected`; currency = order currency (checked in step 1).
 8. `begin_write`: ONE mcp transaction inserts the pending idempotency row and the token's `jti`,
@@ -164,7 +179,20 @@ the pending window.
 several kids for rotation). Claims, all required: `iss` = `harborline-api`, `aud` =
 `commerce-mcp`, `iat`, `nbf`, `exp` (exp − iat ≤ 900 s; 30 s leeway on expiry), `jti`, `apr_id`,
 `ticket_id`, `action_type`, `entity_type`, `entity_id`, `amount_minor`, `currency`, `idk`,
-`approver_ids` (non-empty), `approver_roles` (non-empty ⊆ {supervisor, finance}). Every failure
+`ver`, `ph`, `approver_ids` (non-empty), `approver_roles` (non-empty ⊆ {supervisor, finance}).
+`ver` and `ph` are non-empty strings (M2.3 review):
+- `ver` — the entity version the approver saw. Sale orders: the order's `version` (ERP
+  `x_hl_version`). Contacts (`update_contact`; `res.partner` has no ERP version):
+  `commerce_mcp.writes.contact_version(contact)` = `"c:"` + the first 16 hex digits of sha256
+  over canonical JSON (sorted keys, no spaces) of `{name, email, phone, role, verified}`. An
+  approval of an older state is a scope mismatch; the approver must re-approve the new state.
+- `ph` — the approved arguments: `commerce_mcp.writes.payload_hash(tool, buyer_id, args)`, the
+  same hash as the idempotency row (canonical `{tool, buyer_id, args}`; `args` = the tool's
+  declared arguments except `expected_version`, `idempotency_key`, `approval_token`, absent
+  optional ones as null, nested models with all their fields). It binds order-change lines and
+  ship-to, the cancel reason, RMA lines and reason, contact fields, and the money tools' amount,
+  reason code, claim id and method.
+Every failure
 is `Unauthorized` with a fixed message ("invalid approval token", "approval token expired",
 "approval token lifetime too long", "approval token scope mismatch", "token already used");
 the token and its claims are never echoed or logged.

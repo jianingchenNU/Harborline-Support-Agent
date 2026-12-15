@@ -11,7 +11,9 @@ inputs:                        # Pydantic model ClaimsRefundsFacts
   - reported_at
   - evidence_photos_count
   - requested_amount           # Money
-  - affected_lines_value       # Money, computed from order lines by the SOP, never from email text
+  - affected_lines_value       # Money from the ERP, never from email text: the claim lines'
+                               # value, or for an overpayment the overpaid amount
+                               # max(0, paid - max(total, invoiced) - refunded)
   - paid_amount                # Money
   - already_refunded_or_credited  # Money (cumulative)
   - auto_approved_last_30d     # Money (cumulative per buyer, anti-splitting)
@@ -39,6 +41,12 @@ rules:
   - id: CLM-EVIDENCE-PHOTOS
     when: "claim_type == 'damage' and evidence_photos_count < 1"
     then: { decision: needs_info, ask_for: [photos_of_cartons, photos_of_items, shipping_marks] }
+
+  # An overpayment refund/credit (no claim) may give back at most what the ERP shows as
+  # overpaid (affected_lines_value); asking for more is refused, not trimmed.
+  - id: REF-OVERPAYMENT-EXCEEDS
+    when: "claim_type == 'overpayment' and requested_amount > affected_lines_value"
+    then: { decision: reject, reason: "requested amount exceeds the overpaid amount" }
 
   - id: CLM-ELIGIBLE-AMOUNT
     compute:
@@ -126,3 +134,28 @@ tests:                              # run by the loader; a failing example fails
              buyer_flags: [], sender_verified: true,
              order_status: DELIVERED, fx_to_usd: "1.08" }
     expect: { decision: reject, rule_ids_include: [CLM-WINDOW-DAMAGE-7D] }
+  - name: overpayment refund up to the overpaid amount needs a supervisor
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 1150.00",
+             affected_lines_value: "EUR 1150.00", paid_amount: "EUR 19550.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [REF-SUPERVISOR-BAND], rule_ids_exclude: [REF-OVERPAYMENT-EXCEEDS] }
+  - name: overpayment refund above the overpaid amount is rejected
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 1150.01",
+             affected_lines_value: "EUR 1150.00", paid_amount: "EUR 19550.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: reject, approvers: [], rule_ids_include: [REF-OVERPAYMENT-EXCEEDS] }
+  - name: correctly paid order has nothing to refund without a claim
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 0.01",
+             affected_lines_value: "EUR 0.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: reject, rule_ids_include: [REF-OVERPAYMENT-EXCEEDS] }

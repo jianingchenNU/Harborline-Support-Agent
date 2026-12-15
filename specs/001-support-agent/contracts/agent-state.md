@@ -39,6 +39,16 @@ class ProposedAction(BaseModel):
     payload: dict                # validated against the tool schema before gating
     expected_version: str | None # opaque version token from a read (erp-integration §5);
                                  # compared for equality only, never parsed or ordered
+    approval_version: str | None # the approval token's claim `ver` (M2.3 review): for order
+                                 # tools = expected_version; for update_contact =
+                                 # commerce_mcp.writes.contact_version(get_contact(...));
+                                 # bound when PROPOSING; a newer ERP state needs a new approval
+    payload_hash: str            # the token's claim `ph`: commerce_mcp.writes.payload_hash(
+                                 # action_type, acting buyer_id, payload) — that function is
+                                 # the contract (canonical {tool, buyer_id, args}; args = the
+                                 # tool's declared arguments except expected_version,
+                                 # idempotency_key, approval_token; absent optional ones as
+                                 # null). Recomputed when an approver edits the payload
     idempotency_key: str         # fixed by the worker when it PROPOSES the action (1–200
                                  # chars) and kept through approval, edits and retries: the
                                  # approval token carries it as claim `idk` (M2.3), so the

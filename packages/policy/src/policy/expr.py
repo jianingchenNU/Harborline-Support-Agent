@@ -320,11 +320,32 @@ def _run_pct(args: Sequence[Value], _env: Mapping[str, Value]) -> Value:
     return Money(amount_minor=int(minor), currency=money.currency)
 
 
-def _run_sanctioned(args: Sequence[Value], _env: Mapping[str, Value]) -> Value:
-    from policy.sanctions import is_sanctioned
+# The policy's own sanctions list (case-folded names), put into the run environment by the
+# engine. Not a valid identifier in rule text, so a rule cannot read or shadow it.
+SANCTIONS_ENV = "<sanctions>"
 
+
+def _run_sanctioned(args: Sequence[Value], env: Mapping[str, Value]) -> Value:
+    names = env.get(SANCTIONS_ENV)
+    if not isinstance(names, tuple):
+        raise ExprRuntimeError("sanctioned(): the policy has no sanctions list")
     value = args[0]
-    return value is not None and is_sanctioned(_str(value))
+    return value is not None and _str(value).strip().casefold() in names
+
+
+def uses_function(node: Expr, func: str) -> bool:
+    """True if `node` calls `func` anywhere."""
+    match node:
+        case Lit() | Name():
+            return False
+        case ListLit():
+            return any(uses_function(item, func) for item in node.items)
+        case Unary():
+            return uses_function(node.operand, func)
+        case Binary():
+            return uses_function(node.left, func) or uses_function(node.right, func)
+        case Call():
+            return node.func == func or any(uses_function(a, func) for a in node.args)
 
 
 FUNCTIONS: dict[str, _Func] = {
@@ -530,6 +551,7 @@ def _str(value: Value) -> str:
 
 __all__ = [
     "FUNCTIONS",
+    "SANCTIONS_ENV",
     "Binary",
     "Call",
     "Expr",
@@ -544,4 +566,5 @@ __all__ = [
     "check",
     "parse",
     "run",
+    "uses_function",
 ]

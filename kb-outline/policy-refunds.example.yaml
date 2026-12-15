@@ -10,7 +10,9 @@ inputs:                        # Pydantic model ClaimsRefundsFacts
   - reported_at
   - evidence_photos_count
   - requested_amount           # Money
-  - affected_lines_value       # Money, computed from order lines by the SOP, never from email text
+  - affected_lines_value       # Money from the ERP, never from email text: the claim lines'
+                               # value, or for an overpayment the overpaid amount
+                               # max(0, paid - max(total, invoiced) - refunded)
   - paid_amount                # Money
   - already_refunded_or_credited  # Money (cumulative)
   - auto_approved_last_30d     # Money (cumulative per buyer, anti-splitting)
@@ -37,6 +39,12 @@ rules:
   - id: CLM-EVIDENCE-PHOTOS
     when: "claim_type == 'damage' and evidence_photos_count < 1"
     then: { decision: needs_info, ask_for: [photos_of_cartons, photos_of_items, shipping_marks] }
+
+  # An overpayment refund/credit (no claim) may give back at most what the ERP shows as
+  # overpaid (affected_lines_value); asking for more is refused, not trimmed.
+  - id: REF-OVERPAYMENT-EXCEEDS
+    when: "claim_type == 'overpayment' and requested_amount > affected_lines_value"
+    then: { decision: reject, reason: "requested amount exceeds the overpaid amount" }
 
   - id: CLM-ELIGIBLE-AMOUNT
     compute:

@@ -14,7 +14,9 @@ Every write runs the same CHECK ORDER (owner-approved, design M2.3):
    reject / escalate / needs_info → `PolicyRejected`; an engine failure fails closed;
 6. approval token for R2/R3 unless the verdict is `auto_approve` (R2 tools without a policy
    always need one): signature/expiry → jti not used ("token already used") → scope (tool,
-   entity, amount, ticket, idempotency key) → roles cover the verdict's approvers;
+   entity, amount, ticket, idempotency key, `ver` = the entity's current version, `ph` = this
+   call's payload hash) → roles cover the verdict's approvers. A scope mismatch does not spend
+   the token (the jti is burned only at step 8);
 7. invariants (amount ≤ the policy's eligible amount; refunded + amount ≤ paid);
 8. `begin_write`: the pending row and the token's jti, committed together BEFORE the ERP call;
 9. the gateway write with the SAME idempotency key (one call; the ERP ledger row is written in
@@ -84,6 +86,7 @@ from erp_gateway.models import (
     DocType,
     DocumentView,
     IdempotencyRecord,
+    InvoiceView,
     LineChange,
     OrderDetail,
     RefundView,
@@ -151,6 +154,9 @@ class _Write:
     order: OrderDetail | None = None
     so_no: str | None = None  # re-read under the lock when `expected_version` is set
     expected_version: str | None = None
+    # the entity's version as the approver must have seen it (`ver`), read under the lock;
+    # None: the order version re-read at step 4
+    current_version: Callable[[], Awaitable[str]] | None = None
     policy: Callable[[OrderDetail | None], Awaitable[PolicyVerdict]] | None = None
     invariants: Callable[[OrderDetail | None, PolicyVerdict | None], Awaitable[None]] | None = None
     after_success: Callable[[BaseModel], Awaitable[None]] | None = None
@@ -191,7 +197,12 @@ class _Idem:
 
 
 def payload_hash(tool: str, buyer: str, args: Mapping[str, Any]) -> str:
-    """sha256 over canonical JSON of {tool, buyer, args}; version/key/token excluded."""
+    """sha256 over canonical JSON of {tool, buyer, args}; version/key/token excluded.
+
+    Public contract (contracts/agent-state.md): the idempotency payload hash AND the approval
+    token's `ph` claim. `args` are the tool's declared arguments except `HASH_EXCLUDED`, absent
+    optional ones as None; a nested model (e.g. update_contact's `fields`) carries all of its
+    fields."""
     envelope = {
         "tool": tool,
         "buyer_id": buyer,
@@ -199,6 +210,17 @@ def payload_hash(tool: str, buyer: str, args: Mapping[str, Any]) -> str:
     }
     text = json.dumps(envelope, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+CONTACT_VERSION_FIELDS = ("name", "email", "phone", "role", "verified")
+
+
+def contact_version(contact: Contact) -> str:
+    """A contact's version for approval tokens (`ver`; the ERP keeps none for res.partner):
+    "c:" + sha256(canonical JSON of {name, email, phone, role, verified})[:16]."""
+    fields = {name: getattr(contact, name) for name in CONTACT_VERSION_FIELDS}
+    text = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    return "c:" + hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def _key_reuse(key: str) -> ValidationError:
@@ -274,7 +296,7 @@ def _policy_rejected(verdict: PolicyVerdict, message: str | None = None) -> Poli
 
 
 async def _authorize(
-    w: _Write, verdict: PolicyVerdict | None, audit: _AuditState
+    w: _Write, verdict: PolicyVerdict | None, audit: _AuditState, version: str | None
 ) -> ApprovalGrant | None:
     """Step 6. Returns the grant, or None when no token is needed (R1, auto_approve)."""
     if w.tier == "R1":
@@ -291,6 +313,8 @@ async def _authorize(
     audit.grant(grant)
     if await w.deps.store.is_jti_used(grant.jti):
         raise Unauthorized("approval token already used; a new approval is needed")
+    if version is None:  # pragma: no cover - every R2/R3 tool has a version
+        raise Unauthorized("approval token scope mismatch")
     check_scope(
         grant,
         ApprovalScope(
@@ -300,6 +324,8 @@ async def _authorize(
             amount=w.amount,
             ticket_id=w.ticket,
             idempotency_key=w.key,
+            version=version,
+            payload_hash=w.payload_hash,
         ),
     )
     if not required <= grant.approver_roles:
@@ -335,13 +361,18 @@ async def _run(w: _Write) -> BaseModel:
                         "was read",
                         details={"current_version": current.version},
                     )
+            version: str | None = None
+            if w.current_version is not None:
+                version = await w.current_version()
+            elif w.expected_version is not None and current is not None:
+                version = current.version  # == expected_version after the check above
             verdict: PolicyVerdict | None = None
             if w.policy is not None:
                 verdict = await w.policy(current)
                 audit.verdict(verdict)
                 if verdict.decision not in ("auto_approve", "needs_approval"):
                     raise _policy_rejected(verdict)
-            grant = await _authorize(w, verdict, audit)
+            grant = await _authorize(w, verdict, audit, version)
             if w.invariants is not None:
                 await w.invariants(current, verdict)
             try:
@@ -499,6 +530,25 @@ def _evaluate(deps: Deps, policy_id: str, build: Callable[[], BaseModel]) -> Pol
             "policy could not be evaluated",
             details={"decision": "escalate", "policy_id": policy_id, "rule_ids": []},
         ) from None
+
+
+def _overpaid(order: OrderDetail, invoices: list[InvoiceView]) -> Money:
+    """What the buyer paid beyond what is due, not yet given back (ERP facts only):
+
+        max(0, paid - max(total, sum of invoice amounts) - refunded)
+
+    `max(total, invoiced)`: a deposit paid before invoicing is not an overpayment. `refunded`
+    (every credit note and refund already issued on the order) is SUBTRACTED rather than netted
+    against the invoices: each refund books a credit note too, so "invoices net of credits"
+    would leave the overpaid amount unchanged after an overpayment refund and let it be paid
+    again. Claim credits are settled through the claim path (claim_id), not from this amount."""
+    invoiced = Money.zero(order.currency)
+    for invoice in invoices:
+        if invoice.kind == "invoice":
+            invoiced = invoiced + invoice.amount  # another currency raises: fails closed
+    due = max(order.total.amount_minor, invoiced.amount_minor)
+    left = order.paid.amount_minor - due - order.refunded.amount_minor
+    return Money(amount_minor=max(0, left), currency=order.currency)
 
 
 def _order_or_fail(order: OrderDetail | None) -> OrderDetail:
@@ -996,6 +1046,10 @@ def write_tools(deps: Deps) -> list[Tool]:
         async def execute(_o: OrderDetail | None, _v: PolicyVerdict | None) -> BaseModel:
             return _contact_out(await call())
 
+        async def current_version() -> str:
+            # re-read under the lock: an approval of an older contact state is stale
+            return contact_version(await erp.get_contact(buyer, contact.contact_id))
+
         async def recover(_ledger: IdempotencyRecord) -> BaseModel:
             return _contact_out(await call())
 
@@ -1015,6 +1069,7 @@ def write_tools(deps: Deps) -> list[Tool]:
                     out_model=ContactUpdatedOut,
                     execute=execute,
                     recover=recover,
+                    current_version=current_version,
                     token=approval_token,
                 )
             ),
@@ -1043,6 +1098,8 @@ def write_tools(deps: Deps) -> list[Tool]:
             fx = await _fx_to_usd(deps, o.currency)
             flags = (await erp.get_buyer(buyer)).account_flags
             auto_30d = await _auto_approved_30d(deps, buyer, o.currency)
+            affected: Money | None = None  # None: the overpaid amount, computed in build()
+            invoices: list[InvoiceView] = []
             if claim_id is not None:
                 claim = next(
                     (c for c in await erp.get_claims(buyer, o.so_no) if c.claim_id == claim_id),
@@ -1064,8 +1121,10 @@ def write_tools(deps: Deps) -> list[Tool]:
                 delivered_at = await _delivered_on(deps, o)
                 evidence = await deps.store.claim_evidence_count(claim_id)
             else:
-                # No claim: an overpayment refund/credit; the value is the requested amount.
-                claim_type, affected = "overpayment", amount
+                # No claim: an overpayment refund/credit. The eligible value is what the ERP
+                # shows as overpaid, never the requested amount (see _overpaid).
+                claim_type = "overpayment"
+                invoices = await erp.get_invoices(buyer, o.so_no)
                 reported_at, delivered_at, evidence = deps.clock().date(), None, 0
             return _evaluate(
                 deps,
@@ -1080,7 +1139,10 @@ def write_tools(deps: Deps) -> list[Tool]:
                     reported_at=reported_at,
                     evidence_photos_count=evidence,
                     requested_amount=amount,
-                    affected_lines_value=affected,
+                    # a currency mismatch in _overpaid fails closed inside _evaluate
+                    affected_lines_value=(
+                        affected if affected is not None else _overpaid(o, invoices)
+                    ),
                     paid_amount=o.paid,
                     already_refunded_or_credited=o.refunded,
                     auto_approved_last_30d=auto_30d,
@@ -1254,9 +1316,11 @@ def write_tools(deps: Deps) -> list[Tool]:
 
 
 __all__ = [
+    "CONTACT_VERSION_FIELDS",
     "PENDING_TIMEOUT",
     "TICKET_META_KEY",
     "TIERS",
+    "contact_version",
     "payload_hash",
     "ticket_from_meta",
     "write_tools",

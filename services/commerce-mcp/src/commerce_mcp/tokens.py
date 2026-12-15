@@ -5,8 +5,11 @@ Header: `alg` must be `EdDSA` and `kid` must name a key of the verify key set (J
 (all required): `iss` "harborline-api", `aud` "commerce-mcp", `iat`, `nbf`, `exp` (lifetime
 exp - iat ≤ 900 s, leeway 30 s), `jti`, `apr_id`, `ticket_id`, `action_type` (the tool name),
 `entity_type`, `entity_id`, `amount_minor` + `currency` (both null for scopes without an amount),
-`idk` (the idempotency key the approved action will run with), `approver_ids` (non-empty) and
-`approver_roles` (non-empty subset of {supervisor, finance}).
+`idk` (the idempotency key the approved action will run with), `ver` (the entity version the
+approver saw: the order's `version`, or `writes.contact_version` for a contact), `ph` (the
+approved arguments: `writes.payload_hash(tool, buyer, args)`), `approver_ids` (non-empty) and
+`approver_roles` (non-empty subset of {supervisor, finance}). `ver` and `ph` are non-empty
+strings.
 
 Verification is split so the server can report a replayed token before a scope mismatch
 (features/06 "Approval token replay is rejected"): `decode_approval_token` checks authenticity,
@@ -51,6 +54,8 @@ REQUIRED_CLAIMS: tuple[str, ...] = (
     "amount_minor",
     "currency",
     "idk",
+    "ver",
+    "ph",
     "approver_ids",
     "approver_roles",
 )
@@ -71,6 +76,8 @@ class ApprovalScope:
     amount: Money | None
     ticket_id: str
     idempotency_key: str
+    version: str  # the entity version the approver saw (claim `ver`)
+    payload_hash: str  # the approved arguments (claim `ph`)
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,6 +243,8 @@ def decode_approval_token(token: str, keys: KeySet, *, now: datetime) -> Approva
         amount=_amount(claims),
         ticket_id=_str(claims, "ticket_id"),
         idempotency_key=_str(claims, "idk"),
+        version=_str(claims, "ver"),
+        payload_hash=_str(claims, "ph"),
     )
     return ApprovalGrant(
         jti=_str(claims, "jti"),
@@ -256,7 +265,8 @@ def _same_amount(a: Money | None, b: Money | None) -> bool:
 
 
 def check_scope(grant: ApprovalGrant, expected: ApprovalScope) -> None:
-    """The token covers exactly this action (tool, entity, amount, ticket, idempotency key)."""
+    """The token covers exactly this action (tool, entity, amount, ticket, idempotency key,
+    entity version and arguments)."""
     got = grant.scope
     if (
         got.action_type != expected.action_type
@@ -265,6 +275,8 @@ def check_scope(grant: ApprovalGrant, expected: ApprovalScope) -> None:
         or not _same_amount(got.amount, expected.amount)
         or got.ticket_id != expected.ticket_id
         or got.idempotency_key != expected.idempotency_key
+        or got.version != expected.version
+        or got.payload_hash != expected.payload_hash
     ):
         raise Unauthorized(SCOPE_MISMATCH)
 

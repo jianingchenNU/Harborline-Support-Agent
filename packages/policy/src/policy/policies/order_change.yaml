@@ -1,5 +1,7 @@
 # Order change policy (quantity / ship-to changes before the order is ready to ship).
-# Facts: OrderChangeFacts. A ship-to change is screened against sanctions.yaml.
+# Facts: OrderChangeFacts. A ship-to change is screened against sanctions.yaml (the file next to
+# this one); its bytes are part of this policy's policy_version. The inline tests below screen
+# against the fixed self-test list {Restrictedland} instead (engine.INLINE_TEST_SANCTIONS).
 policy_id: order_change
 version: "2026.12.1"
 currency_basis: USD

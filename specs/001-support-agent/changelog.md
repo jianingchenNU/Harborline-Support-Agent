@@ -65,8 +65,7 @@
   on hold; finance + supervisor on hold; no cancellation from SHIPPED on), `order_change`
   (rejected from READY_TO_SHIP or when cancelled; sanctions hit → escalate `sanctions_hit`;
   else Supervisor), `sanctions.yaml`. A compute rule may carry `when` only to re-assign an
-  already-defined name (cancellation fee waiver). Open: the sanctions list's hash is not part of
-  `order_change`'s `policy_version`.
+  already-defined name (cancellation fee waiver).
 
 - **Write tools (M2.3)** (mcp-tools.md "Write tools"; plan §4.5, §10, §13; erp-integration §5,
   §11; agent-state `ProposedAction.idempotency_key`): the eight write tools with the
@@ -88,6 +87,31 @@
   (stored on the pending `mcp.idempotency_keys` row; audit `recovered=true`, migration m0002)
   and counts once toward the 30-day auto-approved cap; limitation: if the mcp row itself was
   lost, the recovery is audited as `ledger_recovered` and is not counted.
+
+- **M2.3 owner-review fixes (2026-12-15)** (mcp-tools.md "Write tools" step 6 and "Approval
+  tokens"; plan §4.5; agent-state `ProposedAction`; plan §5):
+  - Approval tokens bind the state and the arguments the approver saw: new required claims
+    `ver` (the entity version — the order's `version`; for `update_contact`
+    `commerce_mcp.writes.contact_version(contact)` = `"c:"` + sha256 of the contact's
+    `{name, email, phone, role, verified}`, first 16 hex digits) and `ph`
+    (`commerce_mcp.writes.payload_hash(tool, buyer_id, args)`, the idempotency payload hash).
+    The server compares `ver` with the version it re-read under the lock and `ph` with the
+    call's hash; a mismatch is "approval token scope mismatch", checked after the jti, so the
+    token is not spent and nothing is written. The worker records both when it proposes the
+    action; an approver's edit (e.g. a lower amount) changes `ph`.
+  - The sanctions list is part of `order_change`'s `policy_version`: a policy whose rules call
+    `sanctioned()` loads `sanctions.yaml` from its own directory, folds the list's bytes into
+    its content hash (`"<declared>+" + sha256(policy bytes + sanctions bytes)[:12]`) and screens
+    against exactly that list (the registry no longer reads a module-level list). Other
+    policies' versions do not depend on it. Inline policy tests screen against a fixed
+    self-test list (`Restrictedland`), so compliance can edit the list without editing policy
+    tests. `PolicyRegistry.from_dir` always skips `sanctions.yaml`.
+  - A refund/credit note without `claim_id` (overpayment) is capped by what the ERP shows as
+    overpaid: `affected_lines_value = max(0, paid − max(total, Σ invoice amounts) − refunded)`
+    (was: the requested amount); a larger request is rejected by the new `claims_refunds` rule
+    `REF-OVERPAYMENT-EXCEEDS`. Prior credits/refunds are subtracted because every refund also
+    books a credit note (netting credits against invoices would let the same overpayment be
+    paid twice); `max(total, invoiced)` keeps a deposit from counting as an overpayment.
 
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;

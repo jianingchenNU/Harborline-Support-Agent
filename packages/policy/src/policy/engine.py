@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -47,6 +47,7 @@ from policy._yaml import (
 )
 from policy.errors import PolicyError
 from policy.facts import FACTS_BY_POLICY, PolicyFacts
+from policy.sanctions import SANCTIONS_FILE_NAME, load_sanctions
 
 Decision = Literal["auto_approve", "needs_approval", "reject", "needs_info", "escalate"]
 DECISIONS: frozenset[str] = frozenset(
@@ -112,10 +113,14 @@ Rule = ComputeRule | ModifierRule | TerminalRule
 class Policy:
     policy_id: str
     version: str
-    policy_version: str  # f"{version}+{sha256(file bytes)[:12]}"
+    # f"{version}+{sha256(file bytes [+ sanctions.yaml bytes])[:12]}": the sanctions list is
+    # folded in only for a policy whose rules call sanctioned()
+    policy_version: str
     facts_model: type[PolicyFacts]
     rules: tuple[Rule, ...]
     source: Path
+    # the case-folded list sanctioned() screens against (None: the policy does not screen)
+    sanctions: frozenset[str] | None = None
     rule_index: Mapping[str, int] = field(default_factory=dict[str, int])  # id -> file position
 
     def __post_init__(self) -> None:
@@ -130,7 +135,7 @@ class Policy:
         return _evaluate(self, facts)
 
 
-def _facts_env(facts: PolicyFacts) -> dict[str, ex.Value]:
+def _facts_env(policy: Policy, facts: PolicyFacts) -> dict[str, ex.Value]:
     env: dict[str, ex.Value] = {}
     for name in type(facts).model_fields:
         value: object = getattr(facts, name)
@@ -138,6 +143,8 @@ def _facts_env(facts: PolicyFacts) -> dict[str, ex.Value]:
             env[name] = tuple(cast(list[str], value))
         else:
             env[name] = cast(ex.Value, value)
+    if policy.sanctions is not None:
+        env[ex.SANCTIONS_ENV] = tuple(sorted(policy.sanctions))
     return env
 
 
@@ -190,7 +197,7 @@ class _Run:
 
 
 def _evaluate(policy: Policy, facts: PolicyFacts) -> PolicyVerdict:
-    env = _facts_env(facts)
+    env = _facts_env(policy, facts)
     state = _Run(policy)
     # Pass 1: every compute and approver_modifier rule, in file order, wherever it sits
     # relative to the terminal rules (Q3: EVERY matching modifier counts).
@@ -395,10 +402,30 @@ def load_policy(path: Path | str) -> Policy:
         seen.add(parsed.id)
         rules.append(parsed)
 
-    digest = hashlib.sha256(raw).hexdigest()[:12]
-    policy = Policy(policy_id, version, f"{version}+{digest}", facts_model, tuple(rules), path)
+    hashed = raw
+    sanctions: frozenset[str] | None = None
+    if any(_rule_calls(r, "sanctioned") for r in rules):
+        # screen against the list next to the policy file, and version the policy with it
+        sanctions_path = path.parent / SANCTIONS_FILE_NAME
+        if not sanctions_path.is_file():
+            raise PolicyError(f"{where}: sanctioned() needs {SANCTIONS_FILE_NAME} next to it")
+        sanctions, sanctions_raw = load_sanctions(sanctions_path)
+        hashed = raw + sanctions_raw
+    digest = hashlib.sha256(hashed).hexdigest()[:12]
+    policy = Policy(
+        policy_id, version, f"{version}+{digest}", facts_model, tuple(rules), path, sanctions
+    )
     _run_inline_tests(policy, data.get("tests", []), where)
     return policy
+
+
+def _rule_calls(rule: Rule, func: str) -> bool:
+    match rule:
+        case ComputeRule():
+            nodes = [n for _, n in rule.assignments] + ([rule.when] if rule.when else [])
+        case ModifierRule() | TerminalRule():
+            nodes = [rule.when]
+    return any(ex.uses_function(n, func) for n in nodes)
 
 
 # --- inline tests -----------------------------------------------------------------------------
@@ -435,7 +462,15 @@ def _test_facts(policy: Policy, raw: object, where: str) -> PolicyFacts:
         raise PolicyError(f"{where}: invalid facts: {exc}") from None
 
 
+# Inline tests check the rules, not the list: a policy that screens runs its examples against
+# this fixed list (the scenarios' fictitious destination), so compliance can edit sanctions.yaml
+# without editing policy tests. Production evaluation always uses the loaded list.
+INLINE_TEST_SANCTIONS: frozenset[str] = frozenset({"restrictedland"})
+
+
 def _run_inline_tests(policy: Policy, raw_tests: object, where: str) -> None:
+    if policy.sanctions is not None:
+        policy = replace(policy, sanctions=INLINE_TEST_SANCTIONS)
     for index, raw in enumerate(as_list(raw_tests, f"{where}: tests")):
         test = as_mapping(raw, f"{where}: test #{index + 1}")
         name = as_str(test.get("name"), f"{where}: test #{index + 1}: name")

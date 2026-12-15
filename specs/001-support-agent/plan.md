@@ -227,11 +227,16 @@ forces `approval` or `block` for writes. Fully unit- and property-tested.
   nbf, exp (exp − iat ≤ 15 min), jti, apr_id, ticket_id, action_type (the tool name),
   entity_type, entity_id, amount_minor, currency (both null for scopes without an amount:
   cancel_order, request_order_change, create_rma, update_contact), idk (the idempotency key
-  the worker fixed when it proposed the action), approver_ids, approver_roles ⊆ {supervisor,
-  finance}}` (M2.3). `commerce-mcp` verifies signature/kid/iss/aud and time (leeway 30 s), then
-  that the `jti` is unused ("token already used" is reported before a scope mismatch), then
-  the scope (action, entity, amount + currency, ticket, idk) and that `approver_roles` cover
-  the approvers of its own policy re-evaluation. The `jti` is inserted in the same mcp
+  the worker fixed when it proposed the action), ver (the entity version the approver saw:
+  the order's `version`, or `commerce_mcp.writes.contact_version` for a contact), ph (the
+  approved arguments: `commerce_mcp.writes.payload_hash(tool, buyer_id, args)`), approver_ids,
+  approver_roles ⊆ {supervisor, finance}}` (M2.3; `ver`/`ph` from the M2.3 owner review).
+  `commerce-mcp` verifies signature/kid/iss/aud and time (leeway 30 s), then that the `jti` is
+  unused ("token already used" is reported before a scope mismatch), then the scope (action,
+  entity, amount + currency, ticket, idk, ver = the entity's current version, ph = the call's
+  payload hash; a mismatch does not spend the token) and that `approver_roles` cover the
+  approvers of its own policy re-evaluation. A token for an older version or other arguments
+  is therefore useless: the approver re-approves the current state. The `jti` is inserted in the same mcp
   transaction as the pending idempotency row, committed BEFORE the ERP call (the mcp schema
   and Odoo share no transaction); an ERP failure therefore spends the token and a retry
   that did not land needs a new approval (`contracts/mcp-tools.md` "Write tools").
@@ -253,11 +258,17 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
   typed interpreter (no `eval`). Inputs are Pydantic models; outputs are `PolicyVerdict`.
 - Examples of rules: claim window (damage ≤ 7 days after delivery, shortage ≤ 14,
   quality ≤ 30), photo evidence required for damage, cumulative refunds ≤ amount paid,
-  auto band ≤ USD 200, two-key above USD 2,000, cancellation free before `IN_PRODUCTION`,
+  auto band ≤ USD 200, two-key above USD 2,000, an overpayment refund/credit (no claim) ≤ the
+  ERP's overpaid amount `max(0, paid − max(total, invoiced) − refunded)`, cancellation free before `IN_PRODUCTION`,
   fee 15% of affected lines during production, not cancellable after `SHIPPED`.
 - Approvers (spec Q3): decisions are first-terminal-match; required approvers = union of the
   matched amount-band rule and every matching flag modifier (`add_approvers`,
   `blocks_auto_approve`). Flags never replace approvers. An empty set means auto-approve.
+- `policy_version = "<declared version>+" + sha256(policy file bytes)[:12]`; a policy whose
+  rules call `sanctioned()` (order_change) loads `sanctions.yaml` from its own directory, hashes
+  `policy bytes + sanctions bytes` and screens against exactly that list, so an audit row names
+  the list that screened the destination (M2.3 review). Inline `tests:` screen against the
+  fixed self-test list `{Restrictedland}`.
 - Property tests (Hypothesis): adding any flag never shrinks the required-approver set;
   monotonicity (higher amount never lowers approval level),
   invariants (refund ≤ paid − refunded), currency conversion round-trips.

@@ -8,10 +8,12 @@ from pathlib import Path
 
 from policy.engine import Policy, PolicyVerdict, load_policy
 from policy.errors import PolicyError
+from policy.sanctions import SANCTIONS_FILE_NAME
 
 POLICIES_DIR = Path(__file__).resolve().parent / "policies"
-# Data files in the shipped directory that are not policies.
-NON_POLICY_FILES = frozenset({"sanctions.yaml"})
+# Data files in a policy directory that are not policies (sanctions.yaml is read by the policies
+# that call sanctioned(), see load_policy).
+NON_POLICY_FILES = frozenset({SANCTIONS_FILE_NAME})
 
 
 class PolicyRegistry:
@@ -27,8 +29,10 @@ class PolicyRegistry:
 
     @classmethod
     def from_dir(cls, path: Path | str, *, exclude: Iterable[str] = ()) -> PolicyRegistry:
-        """Load every *.yaml file in `path` (sorted, fail fast on the first invalid one)."""
-        skip = frozenset(exclude)
+        """Load every *.yaml file in `path` except the data files (`NON_POLICY_FILES`, plus
+        `exclude`), sorted, fail fast on the first invalid one. A policy that calls sanctioned()
+        reads `path/sanctions.yaml`."""
+        skip = NON_POLICY_FILES | frozenset(exclude)
         files = sorted(p for p in Path(path).glob("*.yaml") if p.name not in skip)
         return cls(load_policy(p) for p in files)
 
@@ -47,10 +51,8 @@ class PolicyRegistry:
 
 @cache
 def default_registry() -> PolicyRegistry:
-    """The shipped policies (validated and self-tested on first use; call at startup)."""
-    from policy.sanctions import sanctioned_destinations
-
-    sanctioned_destinations()  # fail fast on a broken sanctions list too
+    """The shipped policies (validated and self-tested on first use; call at startup). The
+    order_change policy loads and versions the shipped sanctions.yaml."""
     return PolicyRegistry.from_dir(POLICIES_DIR, exclude=NON_POLICY_FILES)
 
 
@@ -61,4 +63,4 @@ def evaluate(
     return (registry or default_registry()).evaluate(policy_id, facts)
 
 
-__all__ = ["POLICIES_DIR", "PolicyRegistry", "default_registry", "evaluate"]
+__all__ = ["NON_POLICY_FILES", "POLICIES_DIR", "PolicyRegistry", "default_registry", "evaluate"]
