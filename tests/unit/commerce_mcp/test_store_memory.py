@@ -77,6 +77,24 @@ async def test_begin_write_creates_pending_row(store: Any) -> None:
     assert rec.created_at.tzinfo is not None
 
 
+async def test_begin_write_stores_the_original_decision(store: Any) -> None:
+    key, other = f"k-{_u()}", f"k-{_u()}"
+    await store.begin_write(
+        key=key, tool="issue_credit_note", payload_hash="h", jti=None, apr_id=None,
+        decision="auto_approve",
+    )  # fmt: skip
+    await store.begin_write(key=other, tool="t", payload_hash="h", jti=None, apr_id=None)
+    assert (await store.get_idempotency(key)).decision == "auto_approve"
+    assert (await store.get_idempotency(other)).decision is None
+    await store.complete_write(key, {"ok": True})
+    assert (await store.get_idempotency(key)).decision == "auto_approve"
+
+
+async def test_audit_entry_recovered_defaults_to_false() -> None:
+    assert audit().recovered is False
+    assert audit(recovered=True).recovered is True
+
+
 async def test_complete_write_stores_result(store: Any) -> None:
     key = f"k-{_u()}"
     await store.begin_write(key=key, tool="cancel_order", payload_hash="h", jti=None, apr_id=None)

@@ -11,17 +11,22 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from common.errors import Unavailable
 from fakes.mcp_write_env import (
+    BUYER,
     SO,
     SO_2,
     TABLE_SKU,
     WriteEnv,
     eur,
+    fail_write,
+    maybe_await,
     money_json,
 )
 
@@ -235,3 +240,69 @@ async def test_failed_erp_write_is_audited_with_the_error_type(env: WriteEnv) ->
     entries = env.audit()
     assert len(entries) == before + 1
     assert entries[-1].outcome == "Unavailable" and entries[-1].jti == "jti-failed"
+
+
+# --- recovery keeps the anti-splitting cap fail-closed ----
+_SINCE = datetime(2000, 1, 1, tzinfo=UTC)
+
+
+async def _auto_total(env: WriteEnv) -> list[tuple[int, str]]:
+    got = await maybe_await(env.store.auto_approved_total(BUYER, _SINCE))
+    return sorted((m.amount_minor, m.currency) for m in got)
+
+
+async def test_auto_approved_write_recovered_after_timeout_still_counts_once(
+    env: WriteEnv,
+) -> None:
+    claim_id = await env.open_claim("K-claim", qty=12)  # EUR 96.00: the auto band
+    args = await env.credit_args("K-auto-late", eur("96.00"), claim_id=claim_id)
+    fail_write(
+        env.erp, "create_credit_note", Unavailable("erp timeout", retryable=True), after_commit=True
+    )
+    assert (await env.err("issue_credit_note", args))["type"] == "Unavailable"
+    assert len(await env.credit_notes()) == 1  # the ERP applied it
+
+    original = await env.ok("issue_credit_note", args)  # recovery retry, same key
+    assert original["amount"] == money_json(eur("96.00"))
+    assert await _auto_total(env) == [(9600, "EUR")]
+
+    again = await env.ok("issue_credit_note", args)  # a second identical replay
+    assert again == original
+    assert await _auto_total(env) == [(9600, "EUR")]  # still once
+    assert len(await env.credit_notes()) == 1
+
+    recovered = [e for e in env.audit() if e.idempotency_key == "K-auto-late" and e.recovered]
+    assert recovered, "the recovery must be audited with recovered=True"
+    assert all(e.decision == "auto_approve" for e in recovered)
+    assert all(e.outcome == "ok" for e in recovered)
+
+
+async def test_lost_mcp_database_recovery_is_audited_as_ledger_recovered(env: WriteEnv) -> None:
+    # documented limitation: with the mcp row gone, the original decision is unknown
+    claim_id = await env.open_claim("K-claim", qty=12)
+    args = await env.credit_args("K-auto-lost", eur("96.00"), claim_id=claim_id)
+    original = await env.ok("issue_credit_note", args)
+
+    store = env.restart_with_new_store()
+    assert await maybe_await(store.get_idempotency("K-auto-lost")) is None
+    assert await env.ok("issue_credit_note", args) == original
+    entries = [e for e in env.audit() if e.idempotency_key == "K-auto-lost"]
+    assert entries, "the recovery must be audited"
+    assert all(e.decision == "ledger_recovered" and e.recovered is True for e in entries)
+
+
+async def test_needs_approval_write_recovered_after_timeout_keeps_its_decision_and_is_not_counted(
+    env: WriteEnv,
+) -> None:
+    token = env.token("issue_credit_note", "K-sup-late", amount=eur("1150.00"))
+    args = await env.credit_args("K-sup-late", eur("1150.00"), token=token)
+    fail_write(
+        env.erp, "create_credit_note", Unavailable("erp timeout", retryable=True), after_commit=True
+    )
+    await env.err("issue_credit_note", args)
+    await env.ok("issue_credit_note", args)
+
+    recovered = [e for e in env.audit() if e.idempotency_key == "K-sup-late" and e.recovered]
+    assert recovered
+    assert all(e.decision == "needs_approval" for e in recovered)
+    assert await _auto_total(env) == []

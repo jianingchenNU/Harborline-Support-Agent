@@ -100,6 +100,33 @@ async def test_find_contact_by_email_is_trimmed_and_case_insensitive(gateway: Er
     assert await gateway.find_contact_by_email("nobody@nowhere.example") is None
 
 
+async def test_get_contact_returns_the_buyers_own_contact(gateway: ErpGateway) -> None:
+    contact = await gateway.get_contact(B, "C-10421-1")
+    by_email = await gateway.find_contact_by_email("anna.larsen@nordhavn.example")
+    assert by_email is not None
+    assert contact == by_email  # phone/role may be changed by other tests: compare to the lookup
+    assert (contact.contact_id, contact.buyer_id, contact.verified) == ("C-10421-1", B, True)
+    assert contact.name
+    assert contact.email.lower() == "anna.larsen@nordhavn.example"
+
+
+async def test_get_contact_of_another_buyer_is_indistinguishable_from_a_missing_one(
+    gateway: ErpGateway,
+) -> None:
+    with pytest.raises(NotFound) as foreign:
+        await gateway.get_contact(B2, "C-10421-1")
+    with pytest.raises(NotFound) as missing:
+        await gateway.get_contact(B2, "C-99999-9")
+    assert _normalise(str(foreign.value), "C-10421-1") == _normalise(
+        str(missing.value), "C-99999-9"
+    )
+
+
+async def test_get_contact_unknown_id_is_not_found(gateway: ErpGateway) -> None:
+    with pytest.raises(NotFound):
+        await gateway.get_contact(B, "C-99999-9")
+
+
 async def test_unverified_contact_is_reported_unverified(gateway: ErpGateway) -> None:
     contact = await gateway.find_contact_by_email("someone@elsewhere.example")
     assert contact is not None

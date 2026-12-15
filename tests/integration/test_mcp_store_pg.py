@@ -1,16 +1,16 @@
 # ruff: noqa: PT018
 """commerce_mcp.store.PgMcpStore against the dev Postgres (role/schema `mcp`).
 
-Needs `make up` + `make migrate` (the commerce-mcp migration applied) and MCP_DATABASE_URL in the
-environment. Same semantics as tests/unit/commerce_mcp/test_store_memory.py, plus the guarantees
-only Postgres gives: jti primary key under concurrency, append-only write_audit (trigger), and the
+Needs `make up` + `make migrate` (the commerce-mcp migration applied) and MCP_DATABASE_URL in .env
+(read through common.config.Settings). Same semantics as
+tests/unit/commerce_mcp/test_store_memory.py, plus the guarantees only Postgres gives: jti
+primary key under concurrency, append-only write_audit (trigger), and the
 session-level advisory entity lock across separate connections. Assumes PgMcpStore(engine)."""
 
 from __future__ import annotations
 
 import asyncio
 import importlib
-import os
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -21,6 +21,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from common.config import Settings
 from common.db import create_engine
 
 pytestmark = pytest.mark.integration
@@ -33,10 +34,10 @@ def _mod() -> Any:
 
 
 def _url() -> str:
-    url = os.environ.get("MCP_DATABASE_URL")
-    if not url:
-        pytest.fail("MCP_DATABASE_URL is not set (run `make up`, `make migrate`, dev_env.sh)")
-    return url
+    secret = Settings().mcp_database_url  # pyright: ignore[reportCallIssue]
+    if secret is None:
+        pytest.fail("MCP_DATABASE_URL is not configured (.env; run `make up`, `make migrate`)")
+    return secret.get_secret_value()
 
 
 def _u() -> str:
@@ -94,6 +95,19 @@ async def test_begin_complete_get(store: Any) -> None:
     rec = await store.get_idempotency(key)
     assert rec.status == "completed"
     assert rec.result == {"refund_id": "R-1", "amount": {"amount_minor": 5}}
+
+
+async def test_begin_write_stores_the_original_decision(store: Any) -> None:
+    key, other = f"k-{_u()}", f"k-{_u()}"
+    await store.begin_write(
+        key=key, tool="issue_credit_note", payload_hash="h", jti=None, apr_id=None,
+        decision="auto_approve",
+    )  # fmt: skip
+    await store.begin_write(key=other, tool="t", payload_hash="h", jti=None, apr_id=None)
+    assert (await store.get_idempotency(key)).decision == "auto_approve"
+    assert (await store.get_idempotency(other)).decision is None
+    await store.complete_write(key, {"ok": True})
+    assert (await store.get_idempotency(key)).decision == "auto_approve"  # survives completion
 
 
 async def test_jti_reuse_leaves_no_pending_row(store: Any) -> None:
