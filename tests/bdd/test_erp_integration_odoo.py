@@ -1,4 +1,5 @@
-"""features/12_erp_integration.feature: the two `@odoo`-only scenarios (`make test-odoo`).
+"""features/12_erp_integration.feature: the two `@odoo`-only scenarios and the Odoo leg of the
+`@deterministic @odoo` credit-note scenario (`make test-odoo`; steps in tests/bdd/conftest.py).
 
 Precondition (done by `make test-odoo`): Odoo restored from the seed dump with the fixture set
 seeded on top. These never run in `make check` (marker `odoo` without `deterministic`).
@@ -35,6 +36,12 @@ def test_integration_user_least_privilege(backend: Any) -> None:
 @scenario(FEATURE, "Only the JSON-2 API is used")
 def test_only_json2_is_used(backend: Any) -> None:
     # `backend` is requested explicitly so conftest's pytest_generate_tests can pick the legs.
+    ...
+
+
+@scenario(FEATURE, "Credit note is booked in the ERP as a customer refund document")
+def test_credit_note_is_booked_in_odoo(backend: Any) -> None:
+    # `backend` is requested explicitly so conftest's pytest_generate_tests can pick the leg.
     ...
 
 

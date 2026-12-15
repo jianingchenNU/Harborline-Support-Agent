@@ -1,0 +1,527 @@
+# ruff: noqa: PT018
+"""Test harness for the commerce-mcp WRITE tools (M2.3). Test-only.
+
+`WriteEnv` builds a private ERP seed (the shared tests/fixtures/erp plus the data the 06/12
+feature backgrounds need), the in-memory MCP store, a TestSigner keyset and the server, and
+calls tools through the SDK's in-memory `Client`.
+
+Seed arranged on top of tests/fixtures/erp (all of buyer B-10421, EUR):
+
+* SO-2026-01842: DELIVERED (ACT EQUIPMENT GTOT laden at POD `delivered_on`), paid EUR 18,400.00
+  (one commercial invoice, fully paid), refunded 0 (or `existing_credit_minor`), order version
+  `version` (the fake bumps its integer version on every `set_order_state`; 1 + 6 = 7). Lines:
+  SKU 37446 (mug) 100 x EUR 8.00 and SKU P-100 352 x EUR 50.00.
+* SO-2026-01901: a second, independent order (paid EUR 5,000.00) for lock-independence tests.
+* SO-2026-01950: IN_PRODUCTION, one line P-100 20 x EUR 50.00 = EUR 1,000.00.
+* SO-2026-01960: PENDING_DEPOSIT, same line.
+* FX: 1 EUR = 1.08 USD (units_per_usd 0.925925925925926).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import inspect
+import json
+from collections.abc import Awaitable, Iterable
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from mcp import Client
+
+from common.errors import Unavailable
+from common.money import Money
+from fakes.approval_tokens import TestSigner
+from fakes.erp_backends import copy_fixture_dir
+from fakes.erp_builders import state
+
+BUYER = "B-10421"
+OTHER_BUYER = "B-20001"
+TICKET = "HL-#100231"
+SO = "SO-2026-01842"
+SO_2 = "SO-2026-01901"
+SO_PROD = "SO-2026-01950"
+SO_PENDING = "SO-2026-01960"
+FOREIGN_SO = "SO-2026-02001"  # B-20001's
+FOREIGN_CONTACT = "C-20001-1"
+CONTACT = "C-10421-1"
+MUG_SKU = "37446"
+TABLE_SKU = "P-100"  # EUR 50.00 each on the seeded orders
+EVIDENCE = ["s3://harborline-evidence/HL-100231/photo-1.jpg"]
+ERROR_TYPES = {"NotFound", "Conflict", "PolicyRejected", "Unauthorized", "Unavailable"} | {
+    "ValidationError"
+}
+
+
+def eur(amount: str | int) -> Money:
+    """eur("1150.00") or eur(115000) (minor units)."""
+    if isinstance(amount, int):
+        return Money(amount_minor=amount, currency="EUR")
+    whole, _, frac = amount.replace(",", "").partition(".")
+    return Money(amount_minor=int(whole) * 100 + int((frac + "00")[:2]), currency="EUR")
+
+
+def money_json(m: Money) -> dict[str, Any]:
+    return {"amount_minor": m.amount_minor, "currency": m.currency}
+
+
+async def maybe_await(value: Any) -> Any:
+    if inspect.isawaitable(value):
+        return await value
+    return value
+
+
+class TestClock:
+    """Frozen at construction time (real UTC now) + an adjustable offset."""
+
+    __test__ = False
+
+    def __init__(self) -> None:
+        self._base = datetime.now(UTC)
+        self._offset = timedelta(0)
+
+    def __call__(self) -> datetime:
+        return self._base + self._offset
+
+    def advance(self, seconds: float) -> None:
+        self._offset += timedelta(seconds=seconds)
+
+
+def _read(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh if line.strip()]
+
+
+def _write(path: Path, rows: Iterable[dict[str, Any]]) -> None:
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+
+def build_seed(
+    dest: Path, *, delivered_on: date, paid_minor: int = 1_840_000, existing_credit_minor: int = 0
+) -> Path:
+    """Copy tests/fixtures/erp to `dest` and arrange the write-test data (see module doc)."""
+    seed = copy_fixture_dir(dest)
+    drop = "ord-1842"
+
+    # fx: 1 EUR = 1.08 USD
+    fx = _read(seed / "fx_rates.jsonl")
+    for row in fx:
+        if row["currency"] == "EUR":
+            row["units_per_usd"] = "0.925925925925926"
+    _write(seed / "fx_rates.jsonl", fx)
+
+    contacts = _read(seed / "contacts.jsonl")
+    contacts.append(
+        {
+            "ref": "C-10421-3",
+            "buyer_ref": BUYER,
+            "name": "Anna Berg",
+            "email": "anna.berg@nordhavn.example",
+            "verified": True,
+        }
+    )
+    _write(seed / "contacts.jsonl", contacts)
+
+    products = _read(seed / "products.jsonl")
+    products.append(
+        {
+            "ref": "prod-mug",
+            "sku": MUG_SKU,
+            "name": "Ceramic mug 350ml",
+            "list_price_usd_minor": 900,
+            "moq": 100,
+            "carton_qty": 24,
+            "hs_code": "691110",
+            "certifications": [],
+            "category": "tableware",
+        }
+    )
+    _write(seed / "products.jsonl", products)
+
+    def order(ref: str, so_no: str, po: str, status: str, total: int) -> dict[str, Any]:
+        return {
+            "ref": ref,
+            "so_no": so_no,
+            "buyer_ref": BUYER,
+            "po_no": po,
+            "date_order": "2026-09-01T09:00:00Z",
+            "currency": "EUR",
+            "incoterm": "FOB",
+            "payment_terms": "30/70 T/T",
+            "status": status,
+            "amount_total_minor": total,
+        }
+
+    orders = [o for o in _read(seed / "orders.jsonl") if o["ref"] != drop]
+    orders.append(order("ord-1842", SO, "NH-4471", "DELIVERED", 1_840_000))
+    orders.append(order("ord-1901", SO_2, "NH-4501", "DELIVERED", 500_000))
+    orders.append(order("ord-1950", SO_PROD, "NH-4550", "IN_PRODUCTION", 100_000))
+    orders.append(order("ord-1960", SO_PENDING, "NH-4560", "PENDING_DEPOSIT", 100_000))
+    _write(seed / "orders.jsonl", orders)
+
+    def line(ref: str, order_ref: str, product: str, qty: int, price: int) -> dict[str, Any]:
+        return {
+            "ref": ref,
+            "order_ref": order_ref,
+            "product_ref": product,
+            "qty": qty,
+            "price_unit_minor": price,
+            "subtotal_minor": qty * price,
+        }
+
+    lines = [ln for ln in _read(seed / "order_lines.jsonl") if ln["order_ref"] != drop]
+    lines += [
+        line("OL-1842-1", "ord-1842", "prod-mug", 100, 800),
+        line("OL-1842-2", "ord-1842", "prod-100", 352, 5000),
+        line("OL-1901-1", "ord-1901", "prod-100", 100, 5000),
+        line("OL-1950-1", "ord-1950", "prod-100", 20, 5000),
+        line("OL-1960-1", "ord-1960", "prod-100", 20, 5000),
+    ]
+    _write(seed / "order_lines.jsonl", lines)
+
+    def invoice(ref: str, order_ref: str, amount: int) -> dict[str, Any]:
+        return {
+            "ref": ref,
+            "order_ref": order_ref,
+            "kind": "commercial",
+            "date": "2026-11-19T09:00:00Z",
+            "currency": "EUR",
+            "amount_minor": amount,
+        }
+
+    invoices = [i for i in _read(seed / "invoices.jsonl") if i["order_ref"] != drop]
+    invoices += [
+        invoice("INV-1842-C", "ord-1842", paid_minor),
+        invoice("INV-1901-C", "ord-1901", 500_000),
+    ]
+    _write(seed / "invoices.jsonl", invoices)
+
+    def payment(ref: str, invoice_ref: str, amount: int) -> dict[str, Any]:
+        return {
+            "ref": ref,
+            "invoice_ref": invoice_ref,
+            "date": "2026-11-25T09:00:00Z",
+            "currency": "EUR",
+            "amount_minor": amount,
+            "anomaly": None,
+        }
+
+    payments = [
+        p
+        for p in _read(seed / "payments.jsonl")
+        if p["invoice_ref"] not in {"INV-1842-D", "INV-1842-B"}
+    ]
+    payments += [
+        payment("PAY-1842-C", "INV-1842-C", paid_minor),
+        payment("PAY-1901-C", "INV-1901-C", 500_000),
+    ]
+    _write(seed / "payments.jsonl", payments)
+
+    if existing_credit_minor:
+        _write(
+            seed / "credit_notes.jsonl",
+            [
+                {
+                    "ref": "CN-1842-OLD",
+                    "order_ref": "ord-1842",
+                    "date": "2026-11-30T09:00:00Z",
+                    "currency": "EUR",
+                    "amount_minor": existing_credit_minor,
+                    "reason": "earlier goodwill credit",
+                    "source_invoice": "INV-1842-C",
+                }
+            ],
+        )
+
+    events = _read(seed / "events.jsonl")
+    events.append(
+        {
+            "ref": "EV-GTOT",
+            "shipment_ref": "SHP-1842",
+            "event_type": "EQUIPMENT",
+            "classifier": "ACT",
+            "code": "GTOT",
+            "event_datetime": f"{delivered_on.isoformat()}T12:00:00Z",
+            "location": "DKAAR",
+            "empty_indicator": "LADEN",
+            "equipment_ref": "EQ-1",
+        }
+    )
+    _write(seed / "events.jsonl", events)
+    return seed
+
+
+def fail_write(
+    erp: Any, method: str, exc: Exception | None = None, *, after_commit: bool = False
+) -> None:
+    """Arm the fake so the NEXT `erp.<method>` call (a write) fails: before anything is applied
+    (`fail_next`) or, with `after_commit`, after it was fully applied (ledger row included)
+    and the caller sees `exc` ("committed but timed out"). One shot. The hooks are armed at
+    the write itself, not up front, so the tool's gateway reads before it are unaffected."""
+    error = exc or Unavailable("erp timeout", retryable=True)
+    original = getattr(erp, method)
+
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        setattr(erp, method, original)  # one shot
+        (erp.fail_after_commit if after_commit else erp.fail_next)(error)
+        return await original(*args, **kwargs)
+
+    setattr(erp, method, wrapper)
+
+
+class WriteEnv:
+    """The write-tool server under test plus handles on the fake ERP, store and signer."""
+
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        erp: Any = None,
+        logistics: Any = None,
+        store: Any = None,
+        signer: TestSigner | None = None,
+        clock: TestClock | None = None,
+        delivered_on: date | None = None,
+        version: int = 7,
+        existing_credit_minor: int = 0,
+        paid_minor: int = 1_840_000,
+    ) -> None:
+        self.clock = clock or TestClock()
+        self.signer = signer or TestSigner()
+        self.delivered_on = delivered_on or (self.clock().date() - timedelta(days=3))
+        if erp is None:
+            from erp_gateway.fake import FakeErpAdapter
+            from erp_gateway.tracking import FakeLogisticsGateway
+
+            seed_dir = build_seed(
+                tmp_path / "erp_write",
+                delivered_on=self.delivered_on,
+                paid_minor=paid_minor,
+                existing_credit_minor=existing_credit_minor,
+            )
+            logistics = FakeLogisticsGateway.from_seed_dir(seed_dir)
+            erp = FakeErpAdapter.from_seed_dir(seed_dir, logistics)
+            # the fake's order version is an integer starting at 1; each set_order_state bumps it
+            for _ in range(version - 1):
+                erp.set_order_state(SO, state(picking="done"))
+        self.erp = erp
+        self.logistics = logistics
+        self.store_mod = importlib.import_module("commerce_mcp.store")
+        self.store = store if store is not None else self.store_mod.InMemoryMcpStore()
+        self.server = self._build()
+
+    def _build(self) -> Any:
+        server_mod = importlib.import_module("commerce_mcp.server")
+        policy_mod = importlib.import_module("policy")
+        return server_mod.build_server(
+            server_mod.Deps(
+                erp=self.erp,
+                logistics=self.logistics,
+                store=self.store,
+                keys=self.signer.keyset(),
+                policies=policy_mod.default_registry(),
+                clock=self.clock,
+            )
+        )
+
+    def restart_with_new_store(self) -> Any:
+        """ "The mcp database was lost": same ERP, same keys, a brand-new empty store."""
+        self.store = self.store_mod.InMemoryMcpStore()
+        self.server = self._build()
+        return self.store
+
+    # --- calling --------------------------------------------------------------------------
+    async def call(
+        self,
+        tool: str,
+        args: dict[str, Any] | None = None,
+        *,
+        buyer: str | None = BUYER,
+        ticket: str | None = TICKET,
+    ) -> Any:
+        meta: Any = {}
+        if buyer is not None:
+            meta["acting_buyer_id"] = buyer
+        if ticket is not None:
+            meta["ticket_id"] = ticket
+        async with Client(self.server, raise_exceptions=True) as client:
+            return await client.call_tool(tool, args or {}, meta=meta)
+
+    async def ok(self, tool: str, args: dict[str, Any] | None = None, **kw: Any) -> Any:
+        result = await self.call(tool, args, **kw)
+        assert not result.is_error, result.structured_content or result.content
+        assert result.structured_content is not None
+        return result.structured_content
+
+    async def err(self, tool: str, args: dict[str, Any] | None = None, **kw: Any) -> dict[str, Any]:
+        result = await self.call(tool, args, **kw)
+        assert result.is_error, f"{tool} should fail, got {result.structured_content}"
+        sc = result.structured_content
+        assert isinstance(sc, dict) and set(sc) == {"error"}, sc
+        error: dict[str, Any] = sc["error"]
+        assert set(error) == {"type", "message", "retryable", "details"}, error
+        assert error["type"] in ERROR_TYPES
+        for block in result.content:
+            text = getattr(block, "text", "")
+            assert "Traceback" not in text and 'File "' not in text
+        return error
+
+    async def list_tools(self) -> dict[str, Any]:
+        async with Client(self.server, raise_exceptions=True) as client:
+            return {t.name: t for t in (await client.list_tools()).tools}
+
+    # --- helpers --------------------------------------------------------------------------
+    async def version(self, so_no: str = SO, buyer: str = BUYER) -> str:
+        return (await self.ok("get_order", {"ref": so_no}, buyer=buyer))["version"]
+
+    async def credit_notes(self, so_no: str = SO) -> list[dict[str, Any]]:
+        out = await self.ok("get_refund_history", {"so_no": so_no})
+        return [r for r in out["refunds"] if r["kind"] == "credit_note"]
+
+    async def refunds(self, so_no: str = SO) -> list[dict[str, Any]]:
+        out = await self.ok("get_refund_history", {"so_no": so_no})
+        return list(out["refunds"])
+
+    def scope(
+        self,
+        tool: str,
+        key: str,
+        *,
+        so_no: str = SO,
+        amount: Money | None = None,
+        ticket: str = TICKET,
+        entity_type: str = "sale.order",
+        entity_id: str | None = None,
+    ) -> Any:
+        tokens = importlib.import_module("commerce_mcp.tokens")
+        return tokens.ApprovalScope(
+            action_type=tool,
+            entity_type=entity_type,
+            entity_id=entity_id or so_no,
+            amount=amount,
+            ticket_id=ticket,
+            idempotency_key=key,
+        )
+
+    def token(
+        self,
+        tool: str,
+        key: str,
+        *,
+        so_no: str = SO,
+        amount: Money | None = None,
+        roles: Iterable[str] = ("supervisor",),
+        approver_ids: tuple[str, ...] = ("sam",),
+        jti: str | None = None,
+        **scope_kw: Any,
+    ) -> str:
+        return self.signer.mint(
+            self.scope(tool, key, so_no=so_no, amount=amount, **scope_kw),
+            roles=list(roles),
+            approver_ids=approver_ids,
+            jti=jti,
+            now=self.clock(),
+        )
+
+    async def credit_args(
+        self,
+        key: str,
+        amount: Money,
+        *,
+        so_no: str = SO,
+        version: str | None = None,
+        token: str | None = None,
+        claim_id: str | None = None,
+        reason_code: str = "goods_damaged",
+    ) -> dict[str, Any]:
+        args: dict[str, Any] = {
+            "so_no": so_no,
+            "expected_version": version if version is not None else await self.version(so_no),
+            "amount": money_json(amount),
+            "reason_code": reason_code,
+            "idempotency_key": key,
+        }
+        if token is not None:
+            args["approval_token"] = token
+        if claim_id is not None:
+            args["claim_id"] = claim_id
+        return args
+
+    async def refund_args(
+        self,
+        key: str,
+        amount: Money,
+        *,
+        so_no: str = SO,
+        version: str | None = None,
+        token: str | None = None,
+    ) -> dict[str, Any]:
+        args = await self.credit_args(key, amount, so_no=so_no, version=version, token=token)
+        args["method"] = "original_method"
+        return args
+
+    async def open_claim(
+        self,
+        key: str,
+        *,
+        sku: str = MUG_SKU,
+        qty: int = 12,
+        claim_type: str = "damage",
+        evidence: list[str] | None = None,
+        so_no: str = SO,
+    ) -> str:
+        """create_claim (R1, no token); returns the claim_id."""
+        out = await self.ok(
+            "create_claim",
+            {
+                "so_no": so_no,
+                "type": claim_type,
+                "lines": [{"sku": sku, "qty_affected": qty}],
+                "description": "Cartons arrived crushed",
+                "evidence_uris": EVIDENCE if evidence is None else evidence,
+                "idempotency_key": key,
+            },
+        )
+        return str(out["claim_id"])
+
+    # --- store inspection -----------------------------------------------------------------
+    def audit(self) -> list[Any]:
+        """Entries of the in-memory write_audit, oldest first. Assumption: the store exposes
+        them as the attribute `audit` (a list of AuditEntry)."""
+        entries = getattr(self.store, "audit", None)
+        assert entries is not None, "InMemoryMcpStore must expose its audit entries as .audit"
+        return list(entries)
+
+    async def idem(self, key: str) -> Any:
+        return await maybe_await(self.store.get_idempotency(key))
+
+
+async def gather(*calls: Awaitable[Any]) -> list[Any]:
+    return list(await asyncio.gather(*calls))
+
+
+__all__: list[str] = [
+    "BUYER",
+    "CONTACT",
+    "EVIDENCE",
+    "FOREIGN_CONTACT",
+    "FOREIGN_SO",
+    "MUG_SKU",
+    "OTHER_BUYER",
+    "SO",
+    "SO_2",
+    "SO_PENDING",
+    "SO_PROD",
+    "TABLE_SKU",
+    "TICKET",
+    "TestClock",
+    "WriteEnv",
+    "eur",
+    "fail_write",
+    "gather",
+    "maybe_await",
+    "money_json",
+]

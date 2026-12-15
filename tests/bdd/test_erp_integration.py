@@ -1,9 +1,11 @@
-"""features/12_erp_integration.feature: the four M1.5 scenarios. The PO and status scenarios
-(`@deterministic @odoo`) run on the FakeErpAdapter and, marked `odoo`, on the OdooAdapter
-(`make test-odoo`); fixtures live in tests/bdd/conftest.py.
+"""features/12_erp_integration.feature: the four M1.5 scenarios plus the four M2.3 write-flow
+scenarios (credit note, concurrency, version mismatch, retry after timeout). The PO and status
+scenarios (`@deterministic @odoo`) run on the FakeErpAdapter and, marked `odoo`, on the
+OdooAdapter (`make test-odoo`); the credit-note scenario runs on the Fake here and on Odoo in
+test_erp_integration_odoo.py. Fixtures and the write-flow steps live in tests/bdd/conftest.py.
 
-Only these scenarios are bound here; the others belong to later tasks (idempotency,
-concurrency) or to test_erp_integration_odoo.py and stay unbound.
+The "ERP unavailable routes to humans" scenario belongs to the worker (a later task) and the
+Odoo-only ones to test_erp_integration_odoo.py; they stay unbound here.
 """
 
 from __future__ import annotations
@@ -43,6 +45,30 @@ def test_eta_from_latest_event(backend: Any) -> None:
 
 @scenario(FEATURE, "Money conversion is exact for every seeded currency")
 def test_money_conversion_is_exact(backend: Any) -> None:
+    # `backend` is requested explicitly so conftest's pytest_generate_tests can pick the legs.
+    ...
+
+
+@scenario(FEATURE, "Credit note is booked in the ERP as a customer refund document")
+def test_credit_note_is_booked(backend: Any) -> None:
+    # Fake leg; the Odoo leg is test_credit_note_is_booked_in_odoo (test_erp_integration_odoo.py).
+    ...
+
+
+@scenario(FEATURE, "Concurrent writes on the same order are serialized")
+def test_concurrent_writes_are_serialized(backend: Any) -> None:
+    # `backend` is requested explicitly so conftest's pytest_generate_tests can pick the legs.
+    ...
+
+
+@scenario(FEATURE, "Version mismatch fails closed")
+def test_version_mismatch_fails_closed(backend: Any) -> None:
+    # `backend` is requested explicitly so conftest's pytest_generate_tests can pick the legs.
+    ...
+
+
+@scenario(FEATURE, "Retried ERP write after a timeout does not duplicate the credit note")
+def test_retried_write_after_timeout(backend: Any) -> None:
     # `backend` is requested explicitly so conftest's pytest_generate_tests can pick the legs.
     ...
 
