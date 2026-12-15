@@ -35,12 +35,20 @@ class LcGuardCase(TransactionCase):
             .search([("name", "=", name)])
         )
 
-    def _default_row(self, user, field=None, value="true"):
-        return (
-            self.env["ir.default"]
-            .with_user(user)
-            .create({"field_id": (field or self.lc_field).id, "json_value": value})
-        )
+    def _default_row(self, user, field=None, value="true", owner=None):
+        """Create an ir.default row as ``user``. ``owner`` makes it a personal row of that user.
+
+        Stock rule base.ir_default_user_rule limits non-admins to rows with
+        user_id == their own id, so non-admin cases must use a personal row; otherwise the
+        stock rule refuses before our guard decides.
+        """
+        vals = {"field_id": (field or self.lc_field).id, "json_value": value}
+        if owner is not None:
+            vals["user_id"] = owner.id
+        return self.env["ir.default"].with_user(user).create(vals)
+
+    def _lc_rows(self):
+        return self.env["ir.default"].sudo().search([("field_id", "=", self.lc_field.id)])
 
 
 @tagged("post_install", "-at_install")
@@ -63,6 +71,8 @@ class TestContextDefaultBypass(LcGuardCase):
             self.assertFalse(self._partners(n))
 
     def test_integration_user_context_default_true_is_refused(self):
+        # Note: the ACL (no res.partner create right) refuses first; this only documents that
+        # the integration user cannot create an L/C-capable partner this way.
         name = _name()
         with self.assertRaises(AccessError), self.cr.savepoint():
             self.env["res.partner"].with_user(self.integration).with_context(
@@ -93,43 +103,71 @@ class TestIrDefaultBypass(LcGuardCase):
     def test_manager_ir_default_set_is_refused(self):
         with self.assertRaises(AccessError), self.cr.savepoint():
             self.env["ir.default"].with_user(self.manager).set("res.partner", "x_lc_capable", True)
-        self.assertFalse(
-            self.env["ir.default"].sudo().search([("field_id", "=", self.lc_field.id)])
-        )
+        self.assertFalse(self._lc_rows())
+
+    def test_manager_personal_ir_default_set_is_refused(self):
+        # A personal row passes the stock rule (user_id == manager), so the guard decides.
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            self.env["ir.default"].with_user(self.manager).set(
+                "res.partner", "x_lc_capable", True, user_id=True
+            )
+        self.assertFalse(self._lc_rows())
 
     def test_manager_ir_default_create_is_refused(self):
         with self.assertRaises(AccessError), self.cr.savepoint():
-            self._default_row(self.manager)
-        self.assertFalse(
-            self.env["ir.default"].sudo().search([("field_id", "=", self.lc_field.id)])
-        )
+            self._default_row(self.manager, owner=self.manager)
+        self.assertFalse(self._lc_rows())
 
     def test_integration_user_ir_default_set_is_refused(self):
+        # Personal row, so the stock record rule would allow it; the guard (or ACL) refuses.
         with self.assertRaises(AccessError), self.cr.savepoint():
             self.env["ir.default"].with_user(self.integration).set(
-                "res.partner", "x_lc_capable", True
+                "res.partner", "x_lc_capable", True, user_id=True
             )
+        self.assertFalse(self._lc_rows())
 
     def test_manager_cannot_repoint_an_existing_default_to_the_field(self):
-        row = self._default_row(self.admin, field=self.other_field, value='"note"')
+        # Manager's own personal row for another field: the stock rule allows the write.
+        row = self._default_row(
+            self.manager, field=self.other_field, value='"note"', owner=self.manager
+        )
         with self.assertRaises(AccessError), self.cr.savepoint():
             row.with_user(self.manager).write({"field_id": self.lc_field.id, "json_value": "true"})
         self.assertEqual(row.sudo().field_id, self.other_field)
+        self.assertFalse(self._lc_rows())
 
     def test_manager_cannot_change_value_of_an_existing_lc_default(self):
-        row = self._default_row(self.admin)
+        # Admin creates an L/C row owned by the manager, so the stock rule lets the manager write.
+        row = self._default_row(self.admin, owner=self.manager)
         with self.assertRaises(AccessError), self.cr.savepoint():
             row.with_user(self.manager).write({"json_value": "false"})
         self.assertEqual(row.sudo().json_value, "true")
 
     def test_manager_cannot_set_value_through_set_when_an_lc_default_exists(self):
-        self._default_row(self.admin)
+        row = self._default_row(self.admin, owner=self.manager)
         with self.assertRaises(AccessError), self.cr.savepoint():
-            self.env["ir.default"].with_user(self.manager).set("res.partner", "x_lc_capable", False)
+            self.env["ir.default"].with_user(self.manager).set(
+                "res.partner", "x_lc_capable", False, user_id=True
+            )
+        self.assertEqual(row.sudo().json_value, "true")
 
     def test_manager_still_sets_defaults_for_other_fields(self):
-        row = self._default_row(self.manager, field=self.other_field, value='"hello"')
+        row = self._default_row(
+            self.manager, field=self.other_field, value='"hello"', owner=self.manager
+        )
         self.assertTrue(row.exists())
+
+    def test_manager_personal_default_for_another_field_via_set_is_allowed(self):
+        self.env["ir.default"].with_user(self.manager).set(
+            "res.partner", "comment", "hello", user_id=True
+        )
+        row = (
+            self.env["ir.default"]
+            .sudo()
+            .search([("field_id", "=", self.other_field.id), ("user_id", "=", self.manager.id)])
+        )
+        self.assertEqual(len(row), 1)
+        self.assertFalse(self._lc_rows())
 
     def test_admin_may_set_the_default(self):
         self.env["ir.default"].with_user(self.admin).set("res.partner", "x_lc_capable", True)
@@ -215,10 +253,11 @@ class TestNoFalsePositives(LcGuardCase):
         self.assertEqual(len(partners), 2)
         self.assertFalse(any(partners.sudo().mapped("x_lc_capable")))
 
-    def test_integration_user_creates_partner_normally(self):
-        partner = (
-            self.env["res.partner"]
-            .with_user(self.integration)
-            .create({"name": _name(), "is_company": True})
-        )
-        self.assertIs(partner.sudo().x_lc_capable, False)
+    def test_integration_user_cannot_create_any_partner(self):
+        # The base ACL already blocks it: INTEGRATION_GROUPS has no res.partner create right.
+        name = _name()
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            self.env["res.partner"].with_user(self.integration).create(
+                {"name": name, "is_company": True}
+            )
+        self.assertFalse(self._partners(name))
