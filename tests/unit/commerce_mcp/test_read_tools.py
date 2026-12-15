@@ -442,7 +442,10 @@ async def test_foreign_entity_is_indistinguishable_from_missing(
     f_ref, m_ref = next(iter(foreign.values())), next(iter(missing.values()))
     assert _anonymise(foreign_err["message"], f_ref) == _anonymise(missing_err["message"], m_ref)
     assert foreign_err["details"] == missing_err["details"]
-    # The owner sees it.
+    # The owner sees it. The foreign fixture order has no shipment (tracking of an order
+    # without one is NotFound for its owner too), so for tracking prove ownership via get_order.
+    if tool == "get_shipment_tracking":
+        tool, foreign = "get_order", {"ref": foreign["so_no"]}
     assert (await env.call(tool, foreign, buyer=OTHER_BUYER)).is_error is False
 
 
