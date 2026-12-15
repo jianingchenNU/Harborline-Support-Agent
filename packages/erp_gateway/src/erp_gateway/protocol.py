@@ -17,6 +17,7 @@ from erp_gateway.models import (
     CreditNoteResult,
     DocumentView,
     FxQuote,
+    IdempotencyRecord,
     InvoiceView,
     LineChange,
     OrderDetail,
@@ -54,6 +55,11 @@ class ErpGateway(Protocol):
     ) -> FxQuote: ...
 
     # --- writes ----------------------------------------------------------------------------
+    # Every write takes a required `idempotency_key` and is ONE call into the ERP, which writes
+    # the business change and its idempotency-ledger row in one transaction (§11). The ledger
+    # is checked before the version: a retry with the same key and arguments returns the
+    # stored result; the same key with other arguments is `ValidationError(idempotency_key_reuse)`.
+    async def lookup_idempotency(self, key: str) -> IdempotencyRecord | None: ...
     async def create_claim(
         self,
         buyer_id: str,
@@ -62,21 +68,55 @@ class ErpGateway(Protocol):
         claim_type: ClaimType,
         lines: list[ClaimLineInput],
         description: str,
+        idempotency_key: str,
     ) -> ClaimView: ...
     async def register_document_sent(
-        self, buyer_id: str, so_no: str, *, doc_id: str, to_email: str, sent_at: datetime
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        doc_id: str,
+        to_email: str,
+        sent_at: datetime,
+        idempotency_key: str,
     ) -> DocumentView: ...
     async def change_order_lines(
-        self, buyer_id: str, so_no: str, *, expected_version: str, changes: list[LineChange]
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        expected_version: str,
+        changes: list[LineChange],
+        idempotency_key: str,
     ) -> OrderDetail: ...
     async def cancel_order(
-        self, buyer_id: str, so_no: str, *, expected_version: str, reason_code: str
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        expected_version: str,
+        reason_code: str,
+        idempotency_key: str,
     ) -> OrderDetail: ...
     async def create_credit_note(
-        self, buyer_id: str, so_no: str, *, expected_version: str, amount: Money, reason: str
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        expected_version: str,
+        amount: Money,
+        reason: str,
+        idempotency_key: str,
     ) -> CreditNoteResult: ...
     async def create_refund(
-        self, buyer_id: str, so_no: str, *, expected_version: str, amount: Money, reason: str
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        expected_version: str,
+        amount: Money,
+        reason: str,
+        idempotency_key: str,
     ) -> RefundView: ...
     async def create_rma(
         self,
@@ -86,6 +126,7 @@ class ErpGateway(Protocol):
         expected_version: str,
         lines: list[RmaLineInput],
         reason_code: str,
+        idempotency_key: str,
     ) -> RmaView: ...
     async def update_contact(
         self,
@@ -95,6 +136,7 @@ class ErpGateway(Protocol):
         name: str | None = None,
         phone: str | None = None,
         role: str | None = None,
+        idempotency_key: str,
     ) -> Contact: ...
 
 

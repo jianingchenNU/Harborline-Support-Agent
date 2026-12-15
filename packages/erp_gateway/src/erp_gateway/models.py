@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt
 
@@ -166,6 +166,19 @@ class RmaView(_Model):
     order_version: str
 
 
+class IdempotencyRecord(_Model):
+    """A row of the ERP idempotency ledger (Odoo `harborline.idempotency.log`). `operation` is
+    the gateway method name; `result` is the JSON summary the write returned."""
+
+    key: str
+    operation: str
+    res_model: str
+    res_ids: list[str]
+    payload_hash: str
+    result: dict[str, Any]
+    created_at: AwareDatetime
+
+
 class FxQuote(_Model):
     from_currency: str
     to_currency: str
@@ -184,6 +197,7 @@ __all__ = [
     "DocType",
     "DocumentView",
     "FxQuote",
+    "IdempotencyRecord",
     "InvoiceView",
     "LineChange",
     "OrderDetail",

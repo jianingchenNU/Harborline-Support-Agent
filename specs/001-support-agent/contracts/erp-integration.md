@@ -1,7 +1,7 @@
 # Contract — ERP & logistics integration (Odoo 19 + DCSA logistics service)
 
-Status: v1.2 (v1.1 replaced the self-designed `erp-mock`; v1.2 records the M1 verification of
-Odoo 19 behaviour, §10)
+Status: v1.3 (v1.1 replaced the self-designed `erp-mock`; v1.2 records the M1 verification of
+Odoo 19 behaviour, §10; v1.3 adds the idempotency ledger and one helper call per write, §11)
 
 ## 1. Why this design
 - **System of record = a real ERP.** Harborline runs **Odoo 19 Community** (LGPL-3,
@@ -68,6 +68,9 @@ Only what Odoo Community lacks:
 | `res.partner.x_hl_currency_id` (→ res.currency), `x_hl_incoterm_id` (→ account.incoterms) | Buyer trading currency and default incoterm (`get_buyer`; Community has no plain partner field for either) |
 | `account.move.x_hl_refund_kind` (selection credit_note/refund), `x_hl_source_invoice_id` (→ account.move) | Tells cash refunds from credit notes; links a credit note to the invoice it credits without auto-reconciling (§10.7) |
 | `res.partner.hl_update_contact(name, phone, function)`, `sale.order.hl_create_return(lines, reason)` | Narrow helpers for writes the least-privilege user's groups cannot do (§10.7) |
+| `sale.order.hl_create_claim`, `hl_register_document_sent`, `hl_change_order_lines`, `hl_cancel_order`, `hl_book_credit_note`, `hl_book_refund` | With the two above: one buyer-scoped helper per gateway write; each takes `buyer_id`, `idempotency_key`, `payload_hash` (+ `expected_version` where the write is versioned) and runs through the ledger (§11) |
+| `harborline.idempotency.log` (`key` unique, `operation`, `res_model`, `res_ids` JSON, `payload_hash`, `result` JSON, `create_date`) | Append-only idempotency ledger (§11). Integration user: read-only; no one may create/write/unlink through the ORM; a DB trigger refuses UPDATE/DELETE |
+| `x_hl_idempotency_key` (char, `copy=False`) on `harborline.claim`, `account.move`, `account.payment`, `stock.picking` | Key of the write that created the record (traceability; the ledger is the source of truth) |
 | `stock.picking.x_bl_number` (char) | B/L number (§10, `carrier_tracking_ref` is not available: it comes from the delivery module, which we do not install) |
 | `x_seed_ref` (char, indexed) on seeded models | Idempotent seeding key (§8) |
 | `product.template.x_hs_code`, `x_moq`, `x_carton_qty`, `x_certifications` | Export product data |
@@ -103,7 +106,12 @@ Async methods with Pydantic return types: `find_contact_by_email`, `get_buyer`,
 `list_orders`, `get_order(ref)`, `get_invoices(so_no)`, `list_documents`, `get_product`,
 `search_products`, `get_claims`, `get_refund_history`, `get_fx_rate`,
 `create_claim`, `register_document_sent`, `change_order_lines`, `cancel_order`,
-`create_credit_note`, `create_refund`, `create_rma`, `update_contact`.
+`create_credit_note`, `create_refund`, `create_rma`, `update_contact`, `lookup_idempotency(key)`.
+
+- **Idempotency (M2.0):** every write takes a required keyword `idempotency_key` and is **one**
+  JSON-2 call to an addon helper, which writes the business change and its ledger row in one
+  transaction (§11). `lookup_idempotency(key)` returns the `IdempotencyRecord` (operation,
+  `res_model`, `res_ids`, `payload_hash`, `result`, `created_at`) or `None`.
 
 - **Version token:** every entity returned carries `version: str`, an **opaque** token:
   callers compare it for equality only (never parse or order it).
@@ -194,8 +202,9 @@ measured times are in the changelog); also export a Postgres dump
 ## 9. Failure handling
 Odoo/logistics timeouts 10 s → typed `Unavailable`; JSON-2 errors mapped to
 `NotFound | ValidationError | Unauthorized | Unavailable`; access errors on the integration
-user are alerts, never retried. Writes are never auto-retried without first looking up
-the idempotency record in the `mcp` schema.
+user are alerts, never retried. Writes are never auto-retried without first looking up the key
+in the Odoo idempotency ledger (`lookup_idempotency`): found → the write was applied, return the
+stored result; not found → retry with the same key (§11).
 
 ## 10. Verified Odoo 19 behaviour (M1, researcher against the 19.0 source, 2026-12-11)
 1. **`write_date` precision.** Stored as `timestamp` with microseconds (`cr.now()`), but all
@@ -250,5 +259,48 @@ the idempotency record in the `mcp` schema.
    workaround on core internals, so the custom link stays); no `sale_line_ids`, so invoiced
    quantities are untouched. An order's invoices are found by `invoice_origin` = SO number.
    Cash refunds add `account.payment.register.action_create_payments`; after both,
-   the adapter writes `{}` on the order to bump `x_hl_version`. `action_cancel` opens no wizard
+   the order's `x_hl_version` is bumped once (since M2.0 all of this runs inside
+   `hl_book_credit_note` / `hl_book_refund`, §11). `action_cancel` opens no wizard
    in 19.0 (UserError only when the order is locked).
+
+## 11. Idempotency ledger (M2.0)
+- **Model** `harborline.idempotency.log`, one row per key. Every write helper runs its business
+  logic through `_hl_run(key, payload_hash, operation, res_model, fn)`: one JSON-2 request is
+  one transaction (commit on success, full rollback on an exception), so the write and its row
+  commit or roll back together. A failed write leaves no row and the key stays usable.
+- **Order of checks:** caller group + buyer ownership → ledger → `expected_version` →
+  validation → write. Same key + same `payload_hash` → the stored `result`, nothing written,
+  even when the order has moved on since (never `Conflict`). Same key + other hash →
+  `ValidationError(idempotency_key_reuse)`. A version mismatch inside a helper raises
+  `hl_version_conflict … current_version=N`, which the adapter maps to `Conflict`. The adapter
+  also reads the ledger first (`search_read`) so it can skip its own version/validation
+  pre-checks for a duplicate; the helper's check is the authoritative one.
+- **`payload_hash`** = `erp_gateway.idempotency.payload_hash(operation, buyer_id, args)`: sha256
+  of the canonical JSON of `{operation, buyer_id, args}` (sorted keys, compact separators; Money
+  as `amount_minor` + `currency`, models through their fields, datetimes as UTC ISO 8601).
+  `expected_version` and `idempotency_key` are excluded. The ledger stores the helper name as
+  `operation` (e.g. `hl_book_credit_note`); `lookup_idempotency` returns the gateway name.
+- **Concurrency:** `_hl_run` takes `pg_advisory_xact_lock(hashtextextended(key, 0))` before
+  the lookup, so same-key calls serialize. Odoo runs at REPEATABLE READ, so a waiter whose
+  snapshot is older than the other commit cannot see the row (and a plain duplicate INSERT
+  would be a non-retried unique violation). The row is therefore inserted with
+  `ON CONFLICT (key) DO NOTHING`, which PostgreSQL turns into a serialization failure in that
+  case; Odoo's `service.model.retrying` re-runs the whole request (up to 5× on serialization
+  failure / deadlock / lock not available) in a fresh transaction, which then returns the
+  stored result. `fn` is safe to re-run because everything it did rolled back. Verified
+  against the dev Odoo: four concurrent same-key calls → one write, four equal results.
+- **Append-only:** ACL grants read to `sales_team.group_sale_salesman` and nothing else;
+  `write`/`unlink` raise `AccessError` even under sudo; rows are inserted only inside `_hl_run`.
+  The superuser bypasses ACLs and record rules (`env.su`), but not those overrides, and a
+  trigger (created in the model's `init()`) refuses UPDATE/DELETE in the database. A future
+  column added with a default must disable the trigger in its migration.
+- **Cross-system:** the `mcp` schema and Odoo share no transaction. commerce-mcp's own
+  `mcp.idempotency_keys` dedupes tool calls and records pending/completed; the Odoo ledger is
+  the source of truth for whether an ERP write was applied. After a timeout commerce-mcp calls
+  `lookup_idempotency` before any retry.
+- **Fake:** `FakeErpAdapter` keeps the same ledger in memory (an `asyncio.Lock` per key).
+  Test hook `fail_after_commit(exc)`: the next write is applied with its ledger row, then
+  `exc` is raised (the "committed but timed out" case).
+- **Known limit:** `hl_create_return` keeps its M1 result shape (`picking_id`, `name`,
+  `state`), so a duplicate `create_rma` reports the order's current version, not the version
+  right after the original write.

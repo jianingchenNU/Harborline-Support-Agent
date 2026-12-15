@@ -39,7 +39,12 @@ MODELS = [
     "account.payment.register",
     "ir.attachment",
 ]
-ADDON_MODELS = ["harborline.claim", "harborline.claim.line", "harborline.trade.document"]
+ADDON_MODELS = [
+    "harborline.claim",
+    "harborline.claim.line",
+    "harborline.trade.document",
+    "harborline.idempotency.log",
+]
 ATTRIBUTES = ["type", "relation", "required", "readonly", "store", "selection"]
 
 

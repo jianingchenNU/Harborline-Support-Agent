@@ -1,19 +1,27 @@
 """`ErpGateway` over Odoo 19 JSON-2 (contracts/erp-integration.md §2 to §6, §10).
 
-Only public methods are called (`search_read`, `read`, `create`, `write`, `action_post`,
-`action_cancel`, `action_create_payments` and the addon helpers `hl_update_contact`,
-`hl_create_return`). Every field used is listed in `FIELDS_USED` and checked against
-`contracts/odoo-fields.snapshot.json` by a unit test (never from memory).
+Reads use `search_read` / `read`. Every write is ONE call to a buyer-scoped addon helper
+(`hl_create_claim`, `hl_register_document_sent`, `hl_change_order_lines`, `hl_cancel_order`,
+`hl_book_credit_note`, `hl_book_refund`, `hl_create_return`, `hl_update_contact`) that takes
+`idempotency_key` + `payload_hash` and writes the business change and its
+`harborline.idempotency.log` row in the same transaction (erp-integration.md §11). Before the
+version check the adapter looks the key up in the ledger: a duplicate returns the stored result
+(even when the order moved on), a reuse with other arguments is rejected. Every field used is
+listed in `FIELDS_USED` and checked against `contracts/odoo-fields.snapshot.json` by a unit test
+(never from memory).
 """
 
 from __future__ import annotations
 
+import json
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from common.errors import Conflict, NotFound, ValidationError
 from common.money import Money
+from erp_gateway.idempotency import payload_hash
 from erp_gateway.json2 import Json2Client
 from erp_gateway.models import (
     BuyerProfile,
@@ -24,6 +32,7 @@ from erp_gateway.models import (
     CreditNoteResult,
     DocumentView,
     FxQuote,
+    IdempotencyRecord,
     InvoiceView,
     LineChange,
     OrderDetail,
@@ -122,6 +131,30 @@ _CLAIM_FIELDS = (
 )
 _CLAIM_LINE_FIELDS = ("id", "order_line_id", "product_id", "quantity", "amount")
 _DOC_FIELDS = ("id", "name", "order_id", "doc_type", "issued_at", "sent_at", "sent_to")
+_LEDGER = "harborline.idempotency.log"
+_LEDGER_FIELDS = (
+    "id",
+    "key",
+    "operation",
+    "res_model",
+    "res_ids",
+    "payload_hash",
+    "result",
+    "create_date",
+)
+# The ledger stores the addon helper's name; the port speaks in gateway operations.
+_OPERATION_OF_HELPER: dict[str, str] = {
+    "hl_create_claim": "create_claim",
+    "hl_register_document_sent": "register_document_sent",
+    "hl_change_order_lines": "change_order_lines",
+    "hl_cancel_order": "cancel_order",
+    "hl_book_credit_note": "create_credit_note",
+    "hl_book_refund": "create_refund",
+    "hl_create_return": "create_rma",
+    "hl_update_contact": "update_contact",
+}
+# Raised by a helper when `expected_version` no longer matches (checked after the ledger).
+_VERSION_CONFLICT = re.compile(r"hl_version_conflict\b.*?current_version=(\w+)")
 
 FIELDS_USED: dict[str, tuple[str, ...]] = {
     "res.partner": _PARTNER_FIELDS,
@@ -144,6 +177,7 @@ FIELDS_USED: dict[str, tuple[str, ...]] = {
     "harborline.claim": _CLAIM_FIELDS,
     "harborline.claim.line": _CLAIM_LINE_FIELDS,
     "harborline.trade.document": _DOC_FIELDS,
+    _LEDGER: _LEDGER_FIELDS,
 }
 
 
@@ -242,13 +276,54 @@ class OdooAdapter:
         result: Any = await self._c.call(model, "read", ids=ids, fields=list(fields))
         return list(result or [])
 
-    async def _create(self, model: str, vals: Record, *, context: Record | None = None) -> int:
-        result: Any = await self._c.call(model, "create", vals_list=[vals], context=context)
-        ids = _ids(result) if isinstance(result, list) else [int(result)]
-        return ids[0]
+    async def _helper(
+        self,
+        model: str,
+        method: str,
+        record_id: int,
+        *,
+        buyer_partner_id: int,
+        key: str,
+        phash: str,
+        **params: Any,
+    ) -> Record:
+        """One idempotent addon helper call; returns the helper's (ledger) result dict."""
+        try:
+            result: Any = await self._c.call(
+                model,
+                method,
+                ids=[record_id],
+                buyer_id=buyer_partner_id,
+                idempotency_key=key,
+                payload_hash=phash,
+                **params,
+            )
+        except ValidationError as exc:
+            m = _VERSION_CONFLICT.search(exc.message)
+            if m is None:
+                raise
+            raise Conflict(
+                f"record {record_id} changed since it was read",
+                details={"current_version": m.group(1)},
+            ) from None
+        if not isinstance(result, dict):
+            raise ValidationError(f"{model}.{method} returned no result")
+        return cast(Record, result)
 
-    async def _write(self, model: str, ids: list[int], vals: Record) -> None:
-        await self._c.call(model, "write", ids=ids, vals=vals)
+    async def _ledger_hit(self, key: str, phash: str) -> Record | None:
+        """The stored result for `key`, or None if the key is new. The ledger is consulted
+        before the version check, so a retry of an applied write is never a Conflict."""
+        if not key:
+            raise ValidationError("idempotency_key is required")
+        record = await self.lookup_idempotency(key)
+        if record is None:
+            return None
+        if record.payload_hash != phash:
+            raise ValidationError(
+                "idempotency_key_reuse: the key was used with a different payload",
+                details={"idempotency_key": key},
+            )
+        return record.result
 
     # --- lookups ---------------------------------------------------------------------------
     async def _buyer_record(self, buyer_id: str) -> Record:
@@ -453,11 +528,6 @@ class OdooAdapter:
     async def _reload(self, buyer_id: str, so_no: str) -> OrderDetail:
         order = await self._order_record(buyer_id, so_no)
         return await self._detail(buyer_id, await self._context(buyer_id, order))
-
-    async def _bump(self, order: Record) -> str:
-        await self._write("sale.order", [int(order["id"])], {})
-        rows = await self._read("sale.order", [int(order["id"])], ("id", "x_hl_version"))
-        return str(rows[0].get("x_hl_version") or 1)
 
     # --- reads -----------------------------------------------------------------------------
     async def find_contact_by_email(self, email: str) -> Contact | None:
@@ -709,6 +779,33 @@ class OdooAdapter:
             raise ValidationError(f"no FX rate for {currency}")
         return Decimal(repr(float(rows[0]["rate"]))), _d(rows[0].get("name")) or day
 
+    # --- idempotency ledger ------------------------------------------------------------------
+    async def lookup_idempotency(self, key: str) -> IdempotencyRecord | None:
+        rows = await self._search_read(_LEDGER, [("key", "=", key)], _LEDGER_FIELDS, limit=1)
+        if not rows:
+            return None
+        row = rows[0]
+        created = _dt(row.get("create_date"))
+        if created is None:
+            raise ValidationError(f"idempotency record {key}: create_date is missing")
+        try:
+            res_ids: Any = json.loads(str(row.get("res_ids") or "[]"))
+            result: Any = json.loads(str(row.get("result") or "{}"))
+        except ValueError:
+            raise ValidationError(f"idempotency record {key} is not valid JSON") from None
+        if not isinstance(res_ids, list) or not isinstance(result, dict):
+            raise ValidationError(f"idempotency record {key} has an unexpected shape")
+        operation = str(row.get("operation") or "")
+        return IdempotencyRecord(
+            key=str(row["key"]),
+            operation=_OPERATION_OF_HELPER.get(operation, operation),
+            res_model=str(row.get("res_model") or ""),
+            res_ids=[str(i) for i in cast(list[Any], res_ids)],
+            payload_hash=str(row.get("payload_hash") or ""),
+            result=cast(dict[str, Any], result),
+            created_at=created,
+        )
+
     # --- writes ----------------------------------------------------------------------------
     async def create_claim(
         self,
@@ -718,180 +815,277 @@ class OdooAdapter:
         claim_type: ClaimType,
         lines: list[ClaimLineInput],
         description: str,
+        idempotency_key: str,
     ) -> ClaimView:
         order = await self._order_record(buyer_id, so_no)
         currency = await self._currency_name(order.get("currency_id"))
-        if not lines:
-            raise ValidationError("a claim needs at least one line")
-        by_sku = {ln.sku: ln for ln in await self._lines(order, currency)}
-        commands: list[Any] = []
-        for ln in lines:
-            line = by_sku.get(ln.sku)
-            if line is None:
-                raise ValidationError(f"sku {ln.sku} is not on order {so_no}")
-            if ln.amount is not None and ln.amount.currency != currency:
-                raise ValidationError("claim amount currency differs from order currency")
-            commands.append(
-                [
-                    0,
-                    0,
+        phash = payload_hash(
+            "create_claim",
+            buyer_id,
+            {"so_no": so_no, "claim_type": claim_type, "lines": lines, "description": description},
+        )
+        result = await self._ledger_hit(idempotency_key, phash)
+        if result is None:
+            if not lines:
+                raise ValidationError("a claim needs at least one line")
+            by_sku = {ln.sku: ln for ln in await self._lines(order, currency)}
+            payload: list[Record] = []
+            for ln in lines:
+                line = by_sku.get(ln.sku)
+                if line is None:
+                    raise ValidationError(f"sku {ln.sku} is not on order {so_no}")
+                if ln.amount is not None and ln.amount.currency != currency:
+                    raise ValidationError("claim amount currency differs from order currency")
+                payload.append(
                     {
                         "order_line_id": int(line.line_id),
                         "quantity": ln.qty_affected,
                         "amount": to_odoo(ln.amount) if ln.amount else 0.0,
-                    },
-                ]
+                    }
+                )
+            buyer = await self._buyer_record(buyer_id)
+            result = await self._helper(
+                "sale.order",
+                "hl_create_claim",
+                int(order["id"]),
+                buyer_partner_id=int(buyer["id"]),
+                key=idempotency_key,
+                phash=phash,
+                claim_type=claim_type,
+                lines=payload,
+                description=description,
             )
-        claim_id = await self._create(
-            "harborline.claim",
-            {
-                "order_id": int(order["id"]),
-                "claim_type": claim_type,
-                "description": description,
-                "state": "submitted",
-                "line_ids": commands,
-            },
-        )
-        rows = await self._read("harborline.claim", [claim_id], _CLAIM_FIELDS)
-        return await self._claim_view(rows[0], so_no, currency)
+        rows = await self._read("harborline.claim", [int(result["claim_id"])], _CLAIM_FIELDS)
+        if not rows:
+            raise NotFound(f"claim {result['claim_id']} not found")
+        return await self._claim_view(rows[0], str(order["name"]), currency)
 
     async def register_document_sent(
-        self, buyer_id: str, so_no: str, *, doc_id: str, to_email: str, sent_at: datetime
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        doc_id: str,
+        to_email: str,
+        sent_at: datetime,
+        idempotency_key: str,
     ) -> DocumentView:
         order = await self._order_record(buyer_id, so_no)
-        docs = await self._search_read(
-            "harborline.trade.document",
-            [
-                ("order_id", "=", int(order["id"])),
-                ("id", "=", int(doc_id) if doc_id.isdigit() else 0),
-            ],
-            _DOC_FIELDS,
-            limit=1,
+        phash = payload_hash(
+            "register_document_sent",
+            buyer_id,
+            {"so_no": so_no, "doc_id": doc_id, "to_email": to_email, "sent_at": sent_at},
         )
-        if not docs:
+        result = await self._ledger_hit(idempotency_key, phash)
+        if result is None:
+            docs = await self._search_read(
+                "harborline.trade.document",
+                [
+                    ("order_id", "=", int(order["id"])),
+                    ("id", "=", int(doc_id) if doc_id.isdigit() else 0),
+                ],
+                _DOC_FIELDS,
+                limit=1,
+            )
+            if not docs:
+                raise NotFound(f"document {doc_id} not found")
+            contact = await self.find_contact_by_email(to_email)
+            if contact is None or contact.buyer_id != buyer_id or not contact.verified:
+                raise ValidationError("documents go only to verified contacts of the buyer")
+            buyer = await self._buyer_record(buyer_id)
+            result = await self._helper(
+                "sale.order",
+                "hl_register_document_sent",
+                int(order["id"]),
+                buyer_partner_id=int(buyer["id"]),
+                key=idempotency_key,
+                phash=phash,
+                doc_id=int(docs[0]["id"]),
+                to_email=to_email.strip().lower(),
+                sent_at=_odoo_dt(sent_at),
+            )
+        rows = await self._read("harborline.trade.document", [int(result["doc_id"])], _DOC_FIELDS)
+        if not rows:
             raise NotFound(f"document {doc_id} not found")
-        contact = await self.find_contact_by_email(to_email)
-        if contact is None or contact.buyer_id != buyer_id or not contact.verified:
-            raise ValidationError("documents go only to verified contacts of the buyer")
-        email = to_email.strip().lower()
-        await self._write(
-            "harborline.trade.document",
-            [int(docs[0]["id"])],
-            {"sent_at": _odoo_dt(sent_at), "sent_to": email},
-        )
-        rows = await self._read("harborline.trade.document", [int(docs[0]["id"])], _DOC_FIELDS)
-        return self._doc_view(rows[0])
+        view = self._doc_view(rows[0])
+        # A duplicate reports what was registered then, not a later resend.
+        stored = {k: result[k] for k in ("sent_at", "sent_to") if result.get(k)}
+        if stored:
+            view = view.model_copy(
+                update={
+                    "sent_at": _dt(stored.get("sent_at")) or view.sent_at,
+                    "sent_to": _str(stored.get("sent_to")) or view.sent_to,
+                }
+            )
+        return view
 
     async def change_order_lines(
-        self, buyer_id: str, so_no: str, *, expected_version: str, changes: list[LineChange]
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        expected_version: str,
+        changes: list[LineChange],
+        idempotency_key: str,
     ) -> OrderDetail:
         order = await self._order_record(buyer_id, so_no)
-        self._check_version(order, expected_version)
-        if not changes:
-            raise ValidationError("no changes given")
-        ctx = await self._context(buyer_id, order)
-        if ctx.status in _NO_LINE_CHANGES:
-            raise ValidationError("order lines can no longer be changed")
-        by_sku = {ln.sku: ln for ln in await self._lines(order, ctx.currency)}
-        commands: list[Any] = []
-        for change in changes:
-            line = by_sku.get(change.sku)
-            if line is None:
-                raise ValidationError(f"sku {change.sku} is not on order {so_no}")
-            # Writing only the quantity makes Odoo re-price the line from the pricelist; pin the
-            # agreed unit price (both fields: `technical_price_unit` feeds the recompute).
-            price = to_odoo(line.unit_price)
-            vals = {
-                "product_uom_qty": change.new_qty,
-                "price_unit": price,
-                "technical_price_unit": price,
-            }
-            commands.append([1, int(line.line_id), vals])
-        await self._write("sale.order", [int(order["id"])], {"order_line": commands})
+        phash = payload_hash("change_order_lines", buyer_id, {"so_no": so_no, "changes": changes})
+        if await self._ledger_hit(idempotency_key, phash) is None:
+            self._check_version(order, expected_version)
+            if not changes:
+                raise ValidationError("no changes given")
+            ctx = await self._context(buyer_id, order)
+            if ctx.status in _NO_LINE_CHANGES:
+                raise ValidationError("order lines can no longer be changed")
+            by_sku = {ln.sku: ln for ln in await self._lines(order, ctx.currency)}
+            payload: list[Record] = []
+            for change in changes:
+                line = by_sku.get(change.sku)
+                if line is None:
+                    raise ValidationError(f"sku {change.sku} is not on order {so_no}")
+                # Writing only the quantity makes Odoo re-price the line from the pricelist; the
+                # helper pins the agreed unit price (`price_unit` and `technical_price_unit`).
+                payload.append(
+                    {
+                        "line_id": int(line.line_id),
+                        "qty": change.new_qty,
+                        "price_unit": to_odoo(line.unit_price),
+                    }
+                )
+            buyer = await self._buyer_record(buyer_id)
+            await self._helper(
+                "sale.order",
+                "hl_change_order_lines",
+                int(order["id"]),
+                buyer_partner_id=int(buyer["id"]),
+                key=idempotency_key,
+                phash=phash,
+                expected_version=expected_version,
+                changes=payload,
+            )
         return await self._reload(buyer_id, so_no)
 
     async def cancel_order(
-        self, buyer_id: str, so_no: str, *, expected_version: str, reason_code: str
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        expected_version: str,
+        reason_code: str,
+        idempotency_key: str,
     ) -> OrderDetail:
         order = await self._order_record(buyer_id, so_no)
-        self._check_version(order, expected_version)
-        ctx = await self._context(buyer_id, order)
-        if ctx.status in _SHIPPED_OR_LATER or ctx.status == "CANCELLED":
-            raise ValidationError(f"order in status {ctx.status} cannot be cancelled")
-        await self._c.call("sale.order", "action_cancel", ids=[int(order["id"])])
+        phash = payload_hash("cancel_order", buyer_id, {"so_no": so_no, "reason_code": reason_code})
+        if await self._ledger_hit(idempotency_key, phash) is None:
+            self._check_version(order, expected_version)
+            ctx = await self._context(buyer_id, order)
+            if ctx.status in _SHIPPED_OR_LATER or ctx.status == "CANCELLED":
+                raise ValidationError(f"order in status {ctx.status} cannot be cancelled")
+            buyer = await self._buyer_record(buyer_id)
+            await self._helper(
+                "sale.order",
+                "hl_cancel_order",
+                int(order["id"]),
+                buyer_partner_id=int(buyer["id"]),
+                key=idempotency_key,
+                phash=phash,
+                expected_version=expected_version,
+                reason_code=reason_code,
+            )
         return await self._reload(buyer_id, so_no)
 
-    async def _book_credit_note(
-        self, ctx: _OrderContext, amount: Money, reason: str, kind: str
-    ) -> Record:
-        if not ctx.invoices:
-            raise ValidationError(f"order {ctx.record['name']} has no invoice to credit")
-        invoice = ctx.invoices[0]
-        partner = _m2o(ctx.record.get("partner_id"))
-        currency_id = _m2o(ctx.record.get("currency_id"))
-        move_id = await self._create(
-            "account.move",
-            {
-                "move_type": "out_refund",
-                "partner_id": partner,
-                "currency_id": currency_id,
-                "x_hl_source_invoice_id": int(invoice["id"]),
-                "invoice_origin": str(ctx.record["name"]),
-                "ref": reason,
-                "x_hl_refund_kind": kind,
-                "invoice_line_ids": [
-                    [
-                        0,
-                        0,
-                        {
-                            "name": reason,
-                            "quantity": 1,
-                            "price_unit": to_odoo(amount),
-                            "tax_ids": [[6, 0, []]],
-                        },
-                    ]
-                ],
-            },
+    async def _book(
+        self,
+        method: str,
+        operation: str,
+        buyer_id: str,
+        so_no: str,
+        *,
+        expected_version: str,
+        amount: Money,
+        reason: str,
+        key: str,
+    ) -> tuple[Record, Record]:
+        """Credit note or cash refund via one helper call: (helper result, the posted move)."""
+        order = await self._order_record(buyer_id, so_no)
+        phash = payload_hash(
+            operation, buyer_id, {"so_no": so_no, "amount": amount, "reason": reason}
         )
-        await self._c.call("account.move", "action_post", ids=[move_id])
-        rows = await self._read("account.move", [move_id], _MOVE_FIELDS)
-        return {**rows[0], "_invoice_number": str(invoice.get("name") or "")}
+        result = await self._ledger_hit(key, phash)
+        if result is None:
+            self._check_version(order, expected_version)
+            ctx = await self._context(buyer_id, order)
+            self._check_amount(ctx, amount)
+            if not ctx.invoices:
+                raise ValidationError(f"order {order['name']} has no invoice to credit")
+            buyer = await self._buyer_record(buyer_id)
+            result = await self._helper(
+                "sale.order",
+                method,
+                int(order["id"]),
+                buyer_partner_id=int(buyer["id"]),
+                key=key,
+                phash=phash,
+                expected_version=expected_version,
+                amount=to_odoo(amount),
+                reason=reason,
+                source_invoice_id=int(ctx.invoices[0]["id"]),  # the earliest posted invoice
+            )
+        moves = await self._read("account.move", [int(result["move_id"])], _MOVE_FIELDS)
+        if not moves:
+            raise NotFound(f"credit note {result['move_id']} not found")
+        return result, moves[0]
 
     async def create_credit_note(
-        self, buyer_id: str, so_no: str, *, expected_version: str, amount: Money, reason: str
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        expected_version: str,
+        amount: Money,
+        reason: str,
+        idempotency_key: str,
     ) -> CreditNoteResult:
-        order = await self._order_record(buyer_id, so_no)
-        self._check_version(order, expected_version)
-        ctx = await self._context(buyer_id, order)
-        self._check_amount(ctx, amount)
-        move = await self._book_credit_note(ctx, amount, reason, "credit_note")
-        version = await self._bump(order)
+        result, move = await self._book(
+            "hl_book_credit_note",
+            "create_credit_note",
+            buyer_id,
+            so_no,
+            expected_version=expected_version,
+            amount=amount,
+            reason=reason,
+            key=idempotency_key,
+        )
+        source = _m2o(move.get("x_hl_source_invoice_id"))
+        invoices = await self._read("account.move", [source] if source else [], ("id", "name"))
         return CreditNoteResult(
             credit_note_id=str(move["id"]),
             number=str(move.get("name") or ""),
             amount=amount,
-            invoice_number=str(move["_invoice_number"]),
-            order_version=version,
+            invoice_number=str(invoices[0].get("name") or "") if invoices else "",
+            order_version=str(result["order_version"]),
         )
 
     async def create_refund(
-        self, buyer_id: str, so_no: str, *, expected_version: str, amount: Money, reason: str
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        expected_version: str,
+        amount: Money,
+        reason: str,
+        idempotency_key: str,
     ) -> RefundView:
-        order = await self._order_record(buyer_id, so_no)
-        self._check_version(order, expected_version)
-        ctx = await self._context(buyer_id, order)
-        self._check_amount(ctx, amount)
-        move = await self._book_credit_note(ctx, amount, reason, "refund")
-        context = {
-            "active_model": "account.move",
-            "active_ids": [int(move["id"])],
-            "dont_redirect_to_payments": True,
-        }
-        wizard = await self._create("account.payment.register", {}, context=context)
-        await self._c.call(
-            "account.payment.register", "action_create_payments", ids=[wizard], context=context
+        _, move = await self._book(
+            "hl_book_refund",
+            "create_refund",
+            buyer_id,
+            so_no,
+            expected_version=expected_version,
+            amount=amount,
+            reason=reason,
+            key=idempotency_key,
         )
-        await self._bump(order)
         return RefundView(
             refund_id=str(move["id"]),
             kind="refund",
@@ -909,35 +1103,49 @@ class OdooAdapter:
         expected_version: str,
         lines: list[RmaLineInput],
         reason_code: str,
+        idempotency_key: str,
     ) -> RmaView:
         order = await self._order_record(buyer_id, so_no)
-        self._check_version(order, expected_version)
-        if not lines:
-            raise ValidationError("an RMA needs at least one line")
-        ctx = await self._context(buyer_id, order)
-        known = {ln.sku: ln for ln in await self._lines(order, ctx.currency)}
-        for ln in lines:
-            line = known.get(ln.sku)
-            if line is None:
-                raise ValidationError(f"sku {ln.sku} is not on order {so_no}")
-            if ln.qty > line.qty:
-                raise ValidationError(f"return quantity for {ln.sku} exceeds the ordered quantity")
-        buyer = await self._buyer_record(buyer_id)
-        result: Any = await self._c.call(
-            "sale.order",
-            "hl_create_return",
-            ids=[int(order["id"])],
-            buyer_id=int(buyer["id"]),
-            lines=[{"sku": ln.sku, "qty": ln.qty} for ln in lines],
-            reason=reason_code,
+        phash = payload_hash(
+            "create_rma", buyer_id, {"so_no": so_no, "lines": lines, "reason_code": reason_code}
         )
-        rows = await self._read("sale.order", [int(order["id"])], ("id", "x_hl_version"))
+        result = await self._ledger_hit(idempotency_key, phash)
+        if result is None:
+            self._check_version(order, expected_version)
+            if not lines:
+                raise ValidationError("an RMA needs at least one line")
+            ctx = await self._context(buyer_id, order)
+            known = {ln.sku: ln for ln in await self._lines(order, ctx.currency)}
+            for ln in lines:
+                line = known.get(ln.sku)
+                if line is None:
+                    raise ValidationError(f"sku {ln.sku} is not on order {so_no}")
+                if ln.qty > line.qty:
+                    raise ValidationError(
+                        f"return quantity for {ln.sku} exceeds the ordered quantity"
+                    )
+            buyer = await self._buyer_record(buyer_id)
+            result = await self._helper(
+                "sale.order",
+                "hl_create_return",
+                int(order["id"]),
+                buyer_partner_id=int(buyer["id"]),
+                key=idempotency_key,
+                phash=phash,
+                expected_version=expected_version,
+                lines=[{"sku": ln.sku, "qty": ln.qty} for ln in lines],
+                reason=reason_code,
+            )
+        version = result.get("order_version")
+        if version is None:
+            rows = await self._read("sale.order", [int(order["id"])], ("id", "x_hl_version"))
+            version = rows[0].get("x_hl_version") or 1
         return RmaView(
             rma_id=str(result.get("name") or result.get("picking_id")),
             so_no=so_no,
             lines=list(lines),
             state=str(result.get("state") or ""),
-            order_version=str(rows[0].get("x_hl_version") or 1),
+            order_version=str(version),
         )
 
     async def update_contact(
@@ -948,6 +1156,7 @@ class OdooAdapter:
         name: str | None = None,
         phone: str | None = None,
         role: str | None = None,
+        idempotency_key: str,
     ) -> Contact:
         rows = await self._search_read(
             "res.partner",
@@ -961,21 +1170,32 @@ class OdooAdapter:
         )
         if not rows:
             raise NotFound(f"contact {contact_id} not found")
-        if not (name or phone or role):
-            raise ValidationError("nothing to update")
-        params: dict[str, Any] = {
-            k: v for k, v in (("name", name), ("phone", phone), ("function", role)) if v
-        }
-        buyer = await self._buyer_record(buyer_id)
-        await self._c.call(
-            "res.partner",
-            "hl_update_contact",
-            ids=[int(rows[0]["id"])],
-            buyer_id=int(buyer["id"]),
-            **params,
+        phash = payload_hash(
+            "update_contact",
+            buyer_id,
+            {"contact_id": contact_id, "name": name, "phone": phone, "role": role},
         )
+        result = await self._ledger_hit(idempotency_key, phash)
+        if result is None:
+            if not (name or phone or role):
+                raise ValidationError("nothing to update")
+            params: dict[str, Any] = {
+                k: v for k, v in (("name", name), ("phone", phone), ("function", role)) if v
+            }
+            buyer = await self._buyer_record(buyer_id)
+            result = await self._helper(
+                "res.partner",
+                "hl_update_contact",
+                int(rows[0]["id"]),
+                buyer_partner_id=int(buyer["id"]),
+                key=idempotency_key,
+                phash=phash,
+                **params,
+            )
         updated = await self._read("res.partner", [int(rows[0]["id"])], _PARTNER_FIELDS)
-        return await self._contact(updated[0])
+        # A duplicate reports the values written then, not later edits by someone else.
+        stored = {k: result[k] for k in ("name", "phone", "function") if k in result}
+        return await self._contact({**updated[0], **stored})
 
 
 class _OrderContext:

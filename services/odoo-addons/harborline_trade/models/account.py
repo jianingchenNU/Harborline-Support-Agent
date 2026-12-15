@@ -8,6 +8,9 @@ class AccountMove(models.Model):
     _inherit = ["account.move", "harborline.versioned.mixin"]
 
     x_seed_ref = fields.Char(string="Seed reference", copy=False, index="btree_not_null")
+    x_hl_idempotency_key = fields.Char(
+        string="Idempotency key", copy=False, readonly=True, index="btree_not_null"
+    )
 
     _x_seed_ref_uniq = models.UniqueIndex(
         "(x_seed_ref) WHERE x_seed_ref IS NOT NULL", "Seed reference must be unique."
@@ -38,6 +41,9 @@ class AccountPayment(models.Model):
     _inherit = "account.payment"
 
     x_seed_ref = fields.Char(string="Seed reference", copy=False, index="btree_not_null")
+    x_hl_idempotency_key = fields.Char(
+        string="Idempotency key", copy=False, readonly=True, index="btree_not_null"
+    )
 
     _x_seed_ref_uniq = models.UniqueIndex(
         "(x_seed_ref) WHERE x_seed_ref IS NOT NULL", "Seed reference must be unique."

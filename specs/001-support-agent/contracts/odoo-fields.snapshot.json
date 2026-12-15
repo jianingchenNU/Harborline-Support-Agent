@@ -1343,6 +1343,12 @@
         "store": true,
         "type": "many2one"
       },
+      "x_hl_idempotency_key": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
       "x_hl_refund_kind": {
         "readonly": false,
         "required": false,
@@ -2763,6 +2769,12 @@
         "store": true,
         "type": "many2one"
       },
+      "x_hl_idempotency_key": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
       "x_seed_ref": {
         "readonly": false,
         "required": false,
@@ -3426,6 +3438,12 @@
         "store": true,
         "type": "many2one"
       },
+      "x_hl_idempotency_key": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
       "x_seed_ref": {
         "readonly": false,
         "required": false,
@@ -3498,6 +3516,82 @@
         "required": true,
         "store": true,
         "type": "float"
+      },
+      "write_date": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "datetime"
+      },
+      "write_uid": {
+        "readonly": true,
+        "relation": "res.users",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      }
+    },
+    "harborline.idempotency.log": {
+      "create_date": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "datetime"
+      },
+      "create_uid": {
+        "readonly": true,
+        "relation": "res.users",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "display_name": {
+        "readonly": true,
+        "required": false,
+        "store": false,
+        "type": "char"
+      },
+      "id": {
+        "readonly": true,
+        "required": false,
+        "store": true,
+        "type": "integer"
+      },
+      "key": {
+        "readonly": true,
+        "required": true,
+        "store": true,
+        "type": "char"
+      },
+      "operation": {
+        "readonly": true,
+        "required": true,
+        "store": true,
+        "type": "char"
+      },
+      "payload_hash": {
+        "readonly": true,
+        "required": true,
+        "store": true,
+        "type": "char"
+      },
+      "res_ids": {
+        "readonly": true,
+        "required": true,
+        "store": true,
+        "type": "text"
+      },
+      "res_model": {
+        "readonly": true,
+        "required": true,
+        "store": true,
+        "type": "char"
+      },
+      "result": {
+        "readonly": true,
+        "required": true,
+        "store": true,
+        "type": "text"
       },
       "write_date": {
         "readonly": true,
@@ -12385,6 +12479,12 @@
       },
       "x_bl_number": {
         "readonly": false,
+        "required": false,
+        "store": true,
+        "type": "char"
+      },
+      "x_hl_idempotency_key": {
+        "readonly": true,
         "required": false,
         "store": true,
         "type": "char"

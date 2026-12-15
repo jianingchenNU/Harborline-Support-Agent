@@ -1,5 +1,20 @@
 # Spec changelog
 
+## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
+- **ERP idempotency ledger** (erp-integration v1.3 §3, §5, §9, §11; mcp-tools check 3; plan §10):
+  the owner replaced per-record idempotency-key fields with an append-only ledger
+  `harborline.idempotency.log` in the addon (`x_hl_idempotency_key` on created records is kept
+  for traceability only). Every gateway write is one JSON-2 call to a buyer-scoped helper
+  (`hl_create_claim`, `hl_register_document_sent`, `hl_change_order_lines`, `hl_cancel_order`,
+  `hl_book_credit_note`, `hl_book_refund`, plus `hl_create_return`, `hl_update_contact`) that
+  writes the change and its ledger row in one transaction. The ledger is checked before the
+  version (a retry after the order moved on returns the stored result); a reused key with
+  another payload hash is `idempotency_key_reuse`; `lookup_idempotency` precedes any retry.
+  Researcher findings (19.0 source): one request = one transaction; `retrying()` re-runs a
+  request on serialization failure; at REPEATABLE READ a waiter cannot see a row committed
+  after its snapshot, so `_hl_run` takes `pg_advisory_xact_lock` on the key and inserts with
+  `ON CONFLICT DO NOTHING` (a serialization failure → retried). Addon 19.0.1.1.0.
+
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
   `kb-outline/policy-refunds.example.yaml`): required approvers = union(amount band, flag

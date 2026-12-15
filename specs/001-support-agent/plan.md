@@ -313,6 +313,9 @@ supplier names), tone/rubric check, language check.
 
 Schema `mcp` (owned by commerce-mcp): `idempotency_keys` (key, payload_hash, result, created_at),
 `approval_token_uses` (jti PK, approval_id, used_at), `write_audit` (append-only).
+`mcp.idempotency_keys` dedupes tool calls and records pending/completed; the Odoo ledger
+`harborline.idempotency.log` is the source of truth for whether an ERP write was applied (no
+shared transaction; `contracts/erp-integration.md` §11).
 Schema `logistics` (owned by logistics-mock): `shipments, equipment, events`.
 Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/erp-integration.md`.
 

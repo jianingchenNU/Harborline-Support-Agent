@@ -5,3 +5,4 @@ access_harborline_trade_document_salesman,harborline.trade.document salesman,mod
 access_harborline_claim_manager,harborline.claim manager,model_harborline_claim,account.group_account_manager,1,1,1,1
 access_harborline_claim_line_manager,harborline.claim.line manager,model_harborline_claim_line,account.group_account_manager,1,1,1,1
 access_harborline_trade_document_manager,harborline.trade.document manager,model_harborline_trade_document,account.group_account_manager,1,1,1,1
+access_harborline_idempotency_log_salesman,harborline.idempotency.log salesman (read only),model_harborline_idempotency_log,sales_team.group_sale_salesman,1,0,0,0
