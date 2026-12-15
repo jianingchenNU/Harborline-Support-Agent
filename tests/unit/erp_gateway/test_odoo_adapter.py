@@ -7,6 +7,7 @@ paths, request bodies and the order of calls (reads first, no write before the v
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -16,12 +17,14 @@ from pydantic import SecretStr
 
 from common.errors import Conflict, NotFound, Unavailable, ValidationError
 from common.money import Money
+from erp_gateway.idempotency import payload_hash
 from erp_gateway.json2 import Json2Client
-from erp_gateway.models import ClaimLineInput, LineChange, RmaLineInput
+from erp_gateway.models import ClaimLineInput, IdempotencyRecord, LineChange, RmaLineInput
 from erp_gateway.money import to_odoo
 from erp_gateway.odoo import FIELDS_USED, OdooAdapter
 from erp_gateway.snapshot import missing_fields
 from erp_gateway.tracking import FakeLogisticsGateway
+from fakes.erp_builders import idem_key
 
 SNAPSHOT = Path(__file__).resolve().parents[3] / (
     "specs/001-support-agent/contracts/odoo-fields.snapshot.json"
@@ -41,7 +44,14 @@ ALLOWED_METHODS = {
     "action_create_payments",
     "hl_update_contact",
     "hl_create_return",
+    "hl_create_claim",
+    "hl_register_document_sent",
+    "hl_change_order_lines",
+    "hl_cancel_order",
+    "hl_book_credit_note",
+    "hl_book_refund",
 }
+HL_WRITES = {m for m in ALLOWED_METHODS if m.startswith("hl_")}
 
 
 def eur(minor: int) -> Money:
@@ -160,6 +170,7 @@ def _rows() -> dict[str, list[dict[str, Any]]]:
             }
         ],
         "res.currency.rate": [],
+        "harborline.idempotency.log": [],
     }
 
 
@@ -254,7 +265,18 @@ class Odoo:
         _, _, _, model, method = request.url.path.split("/")
         body: dict[str, Any] = json.loads(request.content or b"{}")
         self.calls.append((model, method, body))
-        return httpx.Response(200, json=self._serve(model, method, body))
+        try:
+            return httpx.Response(200, json=self._serve(model, method, body))
+        except _OdooError as exc:
+            return httpx.Response(
+                422,
+                json={
+                    "name": "odoo.exceptions.ValidationError",
+                    "message": str(exc),
+                    "arguments": [str(exc)],
+                    "debug": "",
+                },
+            )
 
     def _serve(self, model: str, method: str, body: dict[str, Any]) -> Any:
         rows = self.rows.get(model, [])
@@ -320,9 +342,115 @@ class Odoo:
             return True
         if method == "action_create_payments":
             return {}
-        if method == "hl_create_return":
-            return {"picking_id": 777, "name": "WH/IN/00001", "state": "assigned"}
+        if method in HL_WRITES:
+            return self._hl_write(model, method, body)
         return True
+
+    # --- the addon's idempotent write helpers (one call per gateway write) -----------------
+    # Assumed wire contract (tests/unit/erp_gateway/test_odoo_adapter.py is the only place it
+    # is written down for the mock): a helper returns the JSON `result` dict that the ledger
+    # stores; create-ish helpers return the primary record id and `order_version` (the
+    # `x_hl_version` after the write) so that a duplicate returns the original identity.
+    def ledger(self) -> list[dict[str, Any]]:
+        return self.rows["harborline.idempotency.log"]
+
+    def _hl_write(self, model: str, method: str, body: dict[str, Any]) -> dict[str, Any]:
+        key, phash = body["idempotency_key"], body["payload_hash"]
+        hit = next((r for r in self.ledger() if r["key"] == key), None)
+        if hit is not None:
+            if hit["payload_hash"] != phash:
+                raise _OdooError(f"idempotency_key_reuse: {key}")
+            stored: dict[str, Any] = json.loads(hit["result"])
+            return stored
+        res_ids, result = self._hl_apply(model, method, body)
+        self.ledger().append(
+            {
+                "id": len(self.ledger()) + 1,
+                "key": key,
+                "operation": method,
+                "res_model": model,
+                "res_ids": json.dumps(res_ids),
+                "payload_hash": phash,
+                "result": json.dumps(result),
+                "create_date": "2026-12-01 10:00:00",
+            }
+        )
+        return result
+
+    def _bump(self) -> int:
+        self.order["x_hl_version"] += 1
+        return int(self.order["x_hl_version"])
+
+    def _hl_apply(
+        self, model: str, method: str, body: dict[str, Any]
+    ) -> tuple[list[int], dict[str, Any]]:
+        if method == "hl_create_return":
+            return [777], {
+                "picking_id": 777,
+                "name": "WH/IN/00001",
+                "state": "assigned",
+                "order_version": self._bump(),
+            }
+        if method in ("hl_book_credit_note", "hl_book_refund"):
+            self.next_id += 1
+            kind = "refund" if method == "hl_book_refund" else "credit_note"
+            self.rows["account.move"].append(
+                {
+                    "id": self.next_id,
+                    "name": f"RINV/2026/{self.next_id}",
+                    "move_type": "out_refund",
+                    "state": "posted",
+                    "payment_state": "paid" if kind == "refund" else "not_paid",
+                    "amount_total": body["amount"],
+                    "amount_residual": 0.0,
+                    "invoice_date": "2026-12-01",
+                    "invoice_date_due": "2026-12-01",
+                    "invoice_origin": SO,
+                    "currency_id": [2, "EUR"],
+                    "partner_id": [5, "Nordhavn Interiors ApS"],
+                    "commercial_partner_id": [5, "Nordhavn Interiors ApS"],
+                    "x_hl_source_invoice_id": [801, "INV"],
+                    "x_hl_refund_kind": kind,
+                    "create_date": "2026-12-01 10:00:00",
+                }
+            )
+            return [self.next_id], {"move_id": self.next_id, "order_version": self._bump()}
+        if method == "hl_create_claim":
+            self._serve(
+                "harborline.claim",
+                "create",
+                {
+                    "vals_list": [
+                        {
+                            "order_id": OID,
+                            "claim_type": body["claim_type"],
+                            "description": body["description"],
+                            "state": "submitted",
+                            "line_ids": [
+                                [0, 0, {"order_line_id": 101, "quantity": 3, "amount": 150.0}]
+                            ],
+                        }
+                    ]
+                },
+            )
+            claim_id = int(self.rows["harborline.claim"][-1]["id"])
+            return [claim_id], {"claim_id": claim_id}
+        if method == "hl_cancel_order":
+            self.order["state"] = "cancel"
+            return [OID], {"order_version": self._bump()}
+        if method == "hl_change_order_lines":
+            return [OID], {"order_version": self._bump()}
+        if method == "hl_register_document_sent":
+            return [301], {"doc_id": 301}
+        # hl_update_contact
+        for r in self.rows["res.partner"]:
+            if r["id"] in body["ids"]:
+                r.update({k: v for k, v in body.items() if k in ("name", "phone", "function")})
+        return list(body["ids"]), {"contact_id": body["ids"][0]}
+
+
+class _OdooError(Exception):
+    """An Odoo ValidationError raised by a mocked addon helper."""
 
 
 def make(odoo: Odoo | None = None) -> tuple[Odoo, Json2Client, OdooAdapter]:
@@ -484,57 +612,63 @@ async def test_stale_version_conflicts_before_any_write(world: Any, name: str) -
     else:
         kwargs.update(amount=eur(100), reason="r")
     with pytest.raises(Conflict) as exc:
-        await getattr(adapter, name)(B, SO, **kwargs)
+        await getattr(adapter, name)(B, SO, idempotency_key=idem_key(), **kwargs)
     assert exc.value.details["current_version"] == "7"
     assert odoo.writes() == []
 
 
-async def test_credit_note_creates_posts_then_bumps_the_order(world: Any) -> None:
+async def test_credit_note_is_one_helper_call(world: Any) -> None:
     odoo, _, adapter = world
     res = await adapter.create_credit_note(
-        B, SO, expected_version="7", amount=eur(115000), reason="short shipment"
+        B,
+        SO,
+        expected_version="7",
+        amount=eur(115000),
+        reason="short shipment",
+        idempotency_key="k-cn-1",
     )
-    seq = [m for m in odoo.methods() if m.split("/")[1] in WRITE_METHODS | {"action_post"}]
-    assert seq == ["account.move/create", "account.move/action_post", "sale.order/write"]
-    vals = odoo.bodies("account.move", "create")[0]["vals_list"][0]
-    assert vals["move_type"] == "out_refund"
-    assert vals["x_hl_source_invoice_id"] == 801  # earliest posted invoice
-    assert "reversed_entry_id" not in vals  # would auto-reconcile the invoice (erp §10.7)
-    assert vals["x_hl_refund_kind"] == "credit_note"
-    assert vals["invoice_origin"] == SO
-    assert vals["invoice_line_ids"][0][2]["price_unit"] == 1150.0
-    assert vals["invoice_line_ids"][0][2]["quantity"] == 1
-    bump = odoo.bodies("sale.order", "write")[0]
-    assert (bump["ids"], bump["vals"]) == ([OID], {})
+    assert [m for m in odoo.methods() if m.split("/")[1] in WRITE_METHODS | {"action_post"}] == []
+    assert odoo.writes() == ["sale.order/hl_book_credit_note"]
+    body = odoo.bodies("sale.order", "hl_book_credit_note")[0]
+    assert body["ids"] == [OID]
+    assert body["buyer_id"] == 5  # the company partner id, not a contact
+    assert body["idempotency_key"] == "k-cn-1"
+    assert body["payload_hash"] == payload_hash(
+        "create_credit_note",
+        B,
+        {"so_no": SO, "amount": eur(115000), "reason": "short shipment"},
+    )
+    assert body["amount"] == 1150.0
+    assert body["reason"] == "short shipment"
+    assert body["source_invoice_id"] == 801  # earliest posted invoice
     assert res.amount == eur(115000)
     assert res.order_version == "8"
     assert res.number
     assert res.invoice_number == "INV/2026/0001"
 
 
-async def test_refund_registers_a_payment_after_posting(world: Any) -> None:
+async def test_refund_is_one_helper_call(world: Any) -> None:
     odoo, _, adapter = world
     refund = await adapter.create_refund(
-        B, SO, expected_version="7", amount=eur(5000), reason="goodwill"
+        B,
+        SO,
+        expected_version="7",
+        amount=eur(5000),
+        reason="goodwill",
+        idempotency_key="k-rf-1",
     )
-    seq = [m for m in odoo.methods() if m.split("/")[1] in WRITE_METHODS | {"action_post"}]
-    assert seq[:2] == ["account.move/create", "account.move/action_post"]
-    assert "account.payment.register/create" in seq
-    assert odoo.methods().index("account.payment.register/action_create_payments") > (
-        odoo.methods().index("account.payment.register/create")
+    assert odoo.writes() == ["sale.order/hl_book_refund"]  # no wizard, no separate posting
+    body = odoo.bodies("sale.order", "hl_book_refund")[0]
+    assert body["ids"] == [OID]
+    assert body["buyer_id"] == 5
+    assert body["idempotency_key"] == "k-rf-1"
+    assert body["payload_hash"] == payload_hash(
+        "create_refund", B, {"so_no": SO, "amount": eur(5000), "reason": "goodwill"}
     )
-    assert seq[-1] == "sale.order/write"
-    vals = odoo.bodies("account.move", "create")[0]["vals_list"][0]
-    assert vals["x_hl_refund_kind"] == "refund"
-    assert vals["x_hl_source_invoice_id"] == 801
-    assert "reversed_entry_id" not in vals
-    wizard = odoo.bodies("account.payment.register", "create")[0]
-    refund_id = odoo.rows["account.move"][-1]["id"]
-    assert wizard["context"]["active_model"] == "account.move"
-    assert wizard["context"]["active_ids"] == [refund_id]
-    pay = odoo.bodies("account.payment.register", "action_create_payments")[0]
-    assert pay["context"]["dont_redirect_to_payments"] is True
-    assert (refund.kind, refund.amount) == ("refund", eur(5000))
+    assert body["amount"] == 50.0
+    assert body["reason"] == "goodwill"
+    assert body["source_invoice_id"] == 801
+    assert (refund.kind, refund.amount, refund.reason) == ("refund", eur(5000), "goodwill")
 
 
 @pytest.mark.parametrize(
@@ -545,54 +679,68 @@ async def test_refund_registers_a_payment_after_posting(world: Any) -> None:
 async def test_invalid_amounts_fail_validation_without_any_write(world: Any, amount: Money) -> None:
     odoo, _, adapter = world
     with pytest.raises(ValidationError):
-        await adapter.create_credit_note(B, SO, expected_version="7", amount=amount, reason="r")
+        await adapter.create_credit_note(
+            B, SO, expected_version="7", amount=amount, reason="r", idempotency_key=idem_key()
+        )
     assert odoo.writes() == []
 
 
 async def test_cancel_pre_shipment_order(world: Any) -> None:
     odoo, _, adapter = world
     pre_shipment(odoo)
-    out = await adapter.cancel_order(B, SO, expected_version="7", reason_code="buyer_request")
-    assert odoo.bodies("sale.order", "action_cancel")[0]["ids"] == [OID]
+    out = await adapter.cancel_order(
+        B, SO, expected_version="7", reason_code="buyer_request", idempotency_key="k-cx-1"
+    )
+    assert odoo.writes() == ["sale.order/hl_cancel_order"]
+    body = odoo.bodies("sale.order", "hl_cancel_order")[0]
+    assert body["ids"] == [OID]
+    assert (body["buyer_id"], body["idempotency_key"]) == (5, "k-cx-1")
     assert out.status == "CANCELLED"
 
 
 async def test_cancel_shipped_order_is_rejected_before_writing(world: Any) -> None:
     odoo, _, adapter = world
     with pytest.raises(ValidationError):
-        await adapter.cancel_order(B, SO, expected_version="7", reason_code="x")
+        await adapter.cancel_order(
+            B, SO, expected_version="7", reason_code="x", idempotency_key=idem_key()
+        )
     assert odoo.writes() == []
 
 
-async def test_change_order_lines_writes_the_line_command(world: Any) -> None:
+async def test_change_order_lines_is_one_helper_call(world: Any) -> None:
     odoo, _, adapter = world
     pre_shipment(odoo)
     await adapter.change_order_lines(
-        B, SO, expected_version="7", changes=[LineChange(sku="P-100", new_qty=20)]
+        B,
+        SO,
+        expected_version="7",
+        changes=[LineChange(sku="P-100", new_qty=20)],
+        idempotency_key="k-ln-1",
     )
-    write = odoo.bodies("sale.order", "write")[0]
-    assert write["ids"] == [OID]
-    [[op, line_id, vals]] = write["vals"]["order_line"]
-    assert (op, line_id, vals["product_uom_qty"]) == (1, 101, 20)
+    assert odoo.writes() == ["sale.order/hl_change_order_lines"]
+    body = odoo.bodies("sale.order", "hl_change_order_lines")[0]
+    assert body["ids"] == [OID]
+    assert (body["buyer_id"], body["idempotency_key"]) == (5, "k-ln-1")
+    assert re.fullmatch(r"[0-9a-f]{64}", body["payload_hash"])
+    (change,) = body["changes"]  # key names are the helper's; the values are the contract
+    assert {101, 20} <= set(change.values())
 
 
-async def test_change_order_lines_pins_the_current_unit_price_on_the_line_write(
+async def test_change_order_lines_pins_the_current_unit_price_in_the_helper_call(
     world: Any,
 ) -> None:
     """Odoo re-prices a line from the pricelist when only the quantity is written."""
     odoo, _, adapter = world
     pre_shipment(odoo)
     await adapter.change_order_lines(
-        B, SO, expected_version="7", changes=[LineChange(sku="P-100", new_qty=20)]
+        B,
+        SO,
+        expected_version="7",
+        changes=[LineChange(sku="P-100", new_qty=20)],
+        idempotency_key=idem_key(),
     )
-    write = odoo.bodies("sale.order", "write")[0]
-    (command,) = write["vals"]["order_line"]
-    assert command[:2] == [1, 101]
-    assert command[2] == {
-        "product_uom_qty": 20,
-        "price_unit": to_odoo(eur(5000)),
-        "technical_price_unit": to_odoo(eur(5000)),
-    }
+    (change,) = odoo.bodies("sale.order", "hl_change_order_lines")[0]["changes"]
+    assert to_odoo(eur(5000)) in set(change.values())
     assert {"price_unit", "technical_price_unit"} <= set(FIELDS_USED["sale.order.line"])
 
 
@@ -600,12 +748,20 @@ async def test_change_order_lines_validation_never_writes(world: Any) -> None:
     odoo, _, adapter = world
     with pytest.raises(ValidationError):  # shipped
         await adapter.change_order_lines(
-            B, SO, expected_version="7", changes=[LineChange(sku="P-100", new_qty=1)]
+            B,
+            SO,
+            expected_version="7",
+            changes=[LineChange(sku="P-100", new_qty=1)],
+            idempotency_key=idem_key(),
         )
     pre_shipment(odoo)
     with pytest.raises(ValidationError):  # unknown sku
         await adapter.change_order_lines(
-            B, SO, expected_version="7", changes=[LineChange(sku="NOPE", new_qty=1)]
+            B,
+            SO,
+            expected_version="7",
+            changes=[LineChange(sku="NOPE", new_qty=1)],
+            idempotency_key=idem_key(),
         )
     assert odoo.writes() == []
 
@@ -618,11 +774,15 @@ async def test_create_rma_calls_the_addon_helper(world: Any) -> None:
         expected_version="7",
         lines=[RmaLineInput(sku="P-100", qty=5)],
         reason_code="damaged",
+        idempotency_key="k-rma-1",
     )
+    assert odoo.writes() == ["sale.order/hl_create_return"]
     body = odoo.bodies("sale.order", "hl_create_return")[0]
     assert body["ids"] == [OID]
     assert body["lines"] == [{"sku": "P-100", "qty": 5}]
     assert body["reason"] == "damaged"
+    assert body["idempotency_key"] == "k-rma-1"
+    assert re.fullmatch(r"[0-9a-f]{64}", body["payload_hash"])
     assert rma.so_no == SO
     assert rma.lines == [RmaLineInput(sku="P-100", qty=5)]
 
@@ -636,27 +796,29 @@ async def test_create_rma_unknown_sku_is_rejected_without_writing(world: Any) ->
             expected_version="7",
             lines=[RmaLineInput(sku="NOPE", qty=1)],
             reason_code="damaged",
+            idempotency_key=idem_key(),
         )
     assert odoo.writes() == []
 
 
 async def test_update_contact_sends_only_given_fields(world: Any) -> None:
     odoo, _, adapter = world
-    await adapter.update_contact(B, "C-10421-1", name="Anna L.", role="Buyer")
+    await adapter.update_contact(
+        B, "C-10421-1", name="Anna L.", role="Buyer", idempotency_key=idem_key()
+    )
     body = odoo.bodies("res.partner", "hl_update_contact")[0]
     assert body["ids"] == [31]
-    assert {k: v for k, v in body.items() if k != "ids"} == {
-        "buyer_id": 5,
-        "name": "Anna L.",
-        "function": "Buyer",
-    }
+    rest = {k: v for k, v in body.items() if k not in ("ids", "idempotency_key", "payload_hash")}
+    assert rest == {"buyer_id": 5, "name": "Anna L.", "function": "Buyer"}
+    assert body["idempotency_key"]
+    assert re.fullmatch(r"[0-9a-f]{64}", body["payload_hash"])
 
 
 async def test_update_contact_passes_the_buyer_partner_not_the_contact_as_buyer_id(
     world: Any,
 ) -> None:
     odoo, _, adapter = world
-    await adapter.update_contact(B, "C-10421-1", phone="+45 1")
+    await adapter.update_contact(B, "C-10421-1", phone="+45 1", idempotency_key=idem_key())
     body = odoo.bodies("res.partner", "hl_update_contact")[0]
     assert body["ids"] == [31]
     assert body["buyer_id"] == 5
@@ -671,13 +833,14 @@ async def test_create_rma_passes_the_acting_buyer_partner_id(world: Any) -> None
         expected_version="7",
         lines=[RmaLineInput(sku="P-100", qty=5)],
         reason_code="damaged",
+        idempotency_key=idem_key(),
     )
     body = odoo.bodies("sale.order", "hl_create_return")[0]
     assert body["buyer_id"] == 5
     assert isinstance(body["buyer_id"], int)
 
 
-async def test_create_claim_body(world: Any) -> None:
+async def test_create_claim_is_one_helper_call(world: Any) -> None:
     odoo, _, adapter = world
     claim = await adapter.create_claim(
         B,
@@ -685,13 +848,144 @@ async def test_create_claim_body(world: Any) -> None:
         claim_type="damage",
         lines=[ClaimLineInput(sku="P-100", qty_affected=3, amount=eur(15000))],
         description="cracked",
+        idempotency_key="k-cl-1",
     )
-    vals = odoo.bodies("harborline.claim", "create")[0]["vals_list"][0]
-    assert (vals["order_id"], vals["claim_type"], vals["state"]) == (OID, "damage", "submitted")
-    assert vals["description"] == "cracked"
-    assert vals["line_ids"] == [[0, 0, {"order_line_id": 101, "quantity": 3, "amount": 150.0}]]
+    assert odoo.writes() == ["sale.order/hl_create_claim"]
+    body = odoo.bodies("sale.order", "hl_create_claim")[0]
+    assert body["ids"] == [OID]
+    assert (body["buyer_id"], body["idempotency_key"]) == (5, "k-cl-1")
+    assert (body["claim_type"], body["description"]) == ("damage", "cracked")
+    assert len(body["lines"]) == 1
+    assert re.fullmatch(r"[0-9a-f]{64}", body["payload_hash"])
     assert claim.claim_id == "CLM-2026-0001"
     assert (claim.so_no, claim.amount) == (SO, eur(15000))
+
+
+# --- idempotency ledger (erp-integration §3, §9) -------------------------------------------------
+def _credit_notes(odoo: Odoo) -> list[dict[str, Any]]:
+    return [m for m in odoo.rows["account.move"] if m["move_type"] == "out_refund"]
+
+
+async def test_lookup_idempotency_reads_the_ledger_row_by_key(world: Any) -> None:
+    odoo, _, adapter = world
+    odoo.ledger().append(
+        {
+            "id": 5,
+            "key": "k-found",
+            "operation": "create_credit_note",
+            "res_model": "account.move",
+            "res_ids": "[801, 802]",
+            "payload_hash": "ab" * 32,
+            "result": json.dumps({"move_id": 801, "order_version": 8}),
+            "create_date": "2026-12-01 10:00:00",
+        }
+    )
+    rec = await adapter.lookup_idempotency("k-found")
+    assert isinstance(rec, IdempotencyRecord)
+    assert rec.key == "k-found"
+    assert rec.operation == "create_credit_note"
+    assert rec.res_model == "account.move"
+    assert rec.res_ids == ["801", "802"]
+    assert rec.payload_hash == "ab" * 32
+    assert rec.result == {"move_id": 801, "order_version": 8}
+    assert rec.created_at.isoformat() == "2026-12-01T10:00:00+00:00"
+    (body,) = odoo.bodies("harborline.idempotency.log", "search_read")
+    assert ["key", "=", "k-found"] in body["domain"]
+    assert odoo.writes() == []
+
+
+async def test_lookup_idempotency_unknown_key_is_none(world: Any) -> None:
+    odoo, _, adapter = world
+    assert await adapter.lookup_idempotency("k-nope") is None
+    assert odoo.writes() == []
+
+
+async def test_duplicate_credit_note_writes_once_and_returns_the_original(world: Any) -> None:
+    odoo, _, adapter = world
+    args: dict[str, Any] = {"amount": eur(115000), "reason": "short", "idempotency_key": "k-dup"}
+    first = await adapter.create_credit_note(B, SO, expected_version="7", **args)
+    again = await adapter.create_credit_note(B, SO, expected_version="7", **args)
+    assert len(_credit_notes(odoo)) == 1
+    assert len(odoo.ledger()) == 1
+    assert (again.credit_note_id, again.number, again.order_version) == (
+        first.credit_note_id,
+        first.number,
+        first.order_version,
+    )
+
+
+async def test_duplicate_after_the_version_moved_returns_the_stored_result(world: Any) -> None:
+    odoo, _, adapter = world
+    first = await adapter.create_credit_note(
+        B, SO, expected_version="7", amount=eur(100), reason="r", idempotency_key="k-first"
+    )
+    await adapter.create_credit_note(  # another write moves the order version on
+        B,
+        SO,
+        expected_version=first.order_version,
+        amount=eur(200),
+        reason="r",
+        idempotency_key="k-second",
+    )
+    again = await adapter.create_credit_note(  # retry with the original, now stale, version
+        B, SO, expected_version="7", amount=eur(100), reason="r", idempotency_key="k-first"
+    )
+    assert again.credit_note_id == first.credit_note_id
+    assert again.order_version == first.order_version == "8"
+    assert len(_credit_notes(odoo)) == 2
+    assert [r["key"] for r in odoo.ledger()] == ["k-first", "k-second"]
+
+
+async def test_the_payload_hash_ignores_the_expected_version(world: Any) -> None:
+    odoo, _, adapter = world
+    args: dict[str, Any] = {"amount": eur(100), "reason": "r"}
+    await adapter.create_credit_note(B, SO, expected_version="7", idempotency_key="k-h1", **args)
+    await adapter.create_credit_note(B, SO, expected_version="8", idempotency_key="k-h2", **args)
+    first, second = odoo.bodies("sale.order", "hl_book_credit_note")[:2]
+    assert first["payload_hash"] == second["payload_hash"]
+
+
+async def test_same_key_with_a_different_payload_is_rejected(world: Any) -> None:
+    odoo, _, adapter = world
+    await adapter.create_credit_note(
+        B, SO, expected_version="7", amount=eur(100), reason="r", idempotency_key="k-reuse"
+    )
+    with pytest.raises(ValidationError, match="idempotency_key_reuse"):
+        await adapter.create_credit_note(
+            B, SO, expected_version="8", amount=eur(999), reason="r", idempotency_key="k-reuse"
+        )
+    assert len(_credit_notes(odoo)) == 1
+    assert len(odoo.ledger()) == 1
+
+
+async def test_different_args_give_different_hashes_and_same_args_the_same(world: Any) -> None:
+    odoo, _, adapter = world
+    for key, minor in (("k-a", 100), ("k-b", 200), ("k-c", 100)):
+        await adapter.create_refund(
+            B,
+            SO,
+            expected_version=str(odoo.order["x_hl_version"]),
+            amount=eur(minor),
+            reason="r",
+            idempotency_key=key,
+        )
+    a, b, c = (x["payload_hash"] for x in odoo.bodies("sale.order", "hl_book_refund"))
+    assert a != b
+    assert a == c
+
+
+async def test_a_rejected_write_leaves_no_ledger_row(world: Any) -> None:
+    odoo, _, adapter = world
+    with pytest.raises(ValidationError):
+        await adapter.create_credit_note(
+            B, SO, expected_version="7", amount=eur(0), reason="r", idempotency_key="k-bad"
+        )
+    with pytest.raises(Conflict):
+        await adapter.create_credit_note(
+            B, SO, expected_version="6", amount=eur(100), reason="r", idempotency_key="k-bad"
+        )
+    assert odoo.ledger() == []
+    assert await adapter.lookup_idempotency("k-bad") is None
 
 
 # --- missing or invalid Odoo data must raise, never be defaulted ---------------------------------

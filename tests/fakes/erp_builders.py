@@ -67,3 +67,11 @@ async def maybe_await(value: Any) -> Any:
 
 def day(d: date) -> str:
     return d.isoformat()
+
+
+def idem_key(label: str = "t") -> str:
+    """A fresh idempotency key. Odoo state is shared and persistent across runs, so a key must
+    never repeat between tests or runs."""
+    import uuid
+
+    return f"{label}-{uuid.uuid4().hex}"

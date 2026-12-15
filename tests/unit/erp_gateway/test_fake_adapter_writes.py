@@ -12,7 +12,7 @@ import pytest
 from common.errors import Conflict, NotFound, Unavailable, ValidationError
 from common.money import Money
 from erp_gateway.models import ClaimLineInput, LineChange, RmaLineInput
-from fakes.erp_builders import maybe_await, state
+from fakes.erp_builders import idem_key, maybe_await, state
 
 B = "B-10421"
 SO = "SO-2026-01842"  # SHIPPED, EUR, paid 1,100,000
@@ -39,25 +39,40 @@ Write = Callable[[Any, str, str, str], Awaitable[Any]]
 
 async def _lines(e: Any, b: str, so: str, v: str) -> Any:
     return await e.change_order_lines(
-        b, so, expected_version=v, changes=[LineChange(sku="P-100", new_qty=5)]
+        b,
+        so,
+        expected_version=v,
+        changes=[LineChange(sku="P-100", new_qty=5)],
+        idempotency_key=idem_key(),
     )
 
 
 async def _cancel(e: Any, b: str, so: str, v: str) -> Any:
-    return await e.cancel_order(b, so, expected_version=v, reason_code="buyer_request")
+    return await e.cancel_order(
+        b, so, expected_version=v, reason_code="buyer_request", idempotency_key=idem_key()
+    )
 
 
 async def _credit(e: Any, b: str, so: str, v: str) -> Any:
-    return await e.create_credit_note(b, so, expected_version=v, amount=eur(100), reason="r")
+    return await e.create_credit_note(
+        b, so, expected_version=v, amount=eur(100), reason="r", idempotency_key=idem_key()
+    )
 
 
 async def _refund(e: Any, b: str, so: str, v: str) -> Any:
-    return await e.create_refund(b, so, expected_version=v, amount=eur(100), reason="r")
+    return await e.create_refund(
+        b, so, expected_version=v, amount=eur(100), reason="r", idempotency_key=idem_key()
+    )
 
 
 async def _rma(e: Any, b: str, so: str, v: str) -> Any:
     return await e.create_rma(
-        b, so, expected_version=v, lines=[RmaLineInput(sku="P-100", qty=1)], reason_code="damaged"
+        b,
+        so,
+        expected_version=v,
+        lines=[RmaLineInput(sku="P-100", qty=1)],
+        reason_code="damaged",
+        idempotency_key=idem_key(),
     )
 
 
@@ -107,7 +122,11 @@ async def test_successful_write_changes_the_version(
 async def test_change_order_lines_updates_quantity_and_total(erp: Any) -> None:
     v = (await erp.get_order(B2, SO2)).version
     out = await erp.change_order_lines(
-        B2, SO2, expected_version=v, changes=[LineChange(sku="P-100", new_qty=20)]
+        B2,
+        SO2,
+        expected_version=v,
+        changes=[LineChange(sku="P-100", new_qty=20)],
+        idempotency_key=idem_key(),
     )
     assert out.lines[0].qty == 20
     assert out.total == Money(amount_minor=200000, currency="GBP")
@@ -123,6 +142,7 @@ async def test_change_order_lines_unknown_sku_is_rejected(erp: Any) -> None:
             SO2,
             expected_version=before[0].version,
             changes=[LineChange(sku="NOPE", new_qty=1)],
+            idempotency_key=idem_key(),
         )
     assert await snapshot(erp, B2, SO2) == before
 
@@ -132,7 +152,11 @@ async def test_change_order_lines_rejected_from_ready_to_ship_on(erp: Any) -> No
     v = (await erp.get_order(B2, SO2)).version
     with pytest.raises(ValidationError):
         await erp.change_order_lines(
-            B2, SO2, expected_version=v, changes=[LineChange(sku="P-100", new_qty=1)]
+            B2,
+            SO2,
+            expected_version=v,
+            changes=[LineChange(sku="P-100", new_qty=1)],
+            idempotency_key=idem_key(),
         )
 
 
@@ -141,14 +165,20 @@ async def test_change_order_lines_rejected_on_cancelled_and_shipped(erp: Any) ->
         v = (await erp.get_order(buyer, so)).version
         with pytest.raises(ValidationError):
             await erp.change_order_lines(
-                buyer, so, expected_version=v, changes=[LineChange(sku="P-100", new_qty=1)]
+                buyer,
+                so,
+                expected_version=v,
+                changes=[LineChange(sku="P-100", new_qty=1)],
+                idempotency_key=idem_key(),
             )
 
 
 # --- cancel_order ---------------------------------------------------------------------------
 async def test_cancel_order(erp: Any) -> None:
     v = (await erp.get_order(B2, SO2)).version
-    out = await erp.cancel_order(B2, SO2, expected_version=v, reason_code="buyer_request")
+    out = await erp.cancel_order(
+        B2, SO2, expected_version=v, reason_code="buyer_request", idempotency_key=idem_key()
+    )
     assert out.status == "CANCELLED"
     assert (await erp.get_order(B2, SO2)).status == "CANCELLED"
 
@@ -156,7 +186,9 @@ async def test_cancel_order(erp: Any) -> None:
 async def test_cancel_shipped_order_is_rejected(erp: Any) -> None:
     before = await snapshot(erp, B, SO)
     with pytest.raises(ValidationError):
-        await erp.cancel_order(B, SO, expected_version=before[0].version, reason_code="x")
+        await erp.cancel_order(
+            B, SO, expected_version=before[0].version, reason_code="x", idempotency_key=idem_key()
+        )
     assert await snapshot(erp, B, SO) == before
 
 
@@ -164,7 +196,12 @@ async def test_cancel_shipped_order_is_rejected(erp: Any) -> None:
 async def test_create_credit_note(erp: Any) -> None:
     order = await erp.get_order(B, SO)
     res = await erp.create_credit_note(
-        B, SO, expected_version=order.version, amount=eur(115000), reason="short shipment"
+        B,
+        SO,
+        expected_version=order.version,
+        amount=eur(115000),
+        reason="short shipment",
+        idempotency_key=idem_key(),
     )
     assert res.amount == eur(115000)
     assert res.number
@@ -182,16 +219,28 @@ async def test_create_credit_note(erp: Any) -> None:
 
 async def test_credit_note_cannot_exceed_paid_in_total(erp: Any) -> None:
     v = (await erp.get_order(B, SO)).version
-    res = await erp.create_credit_note(B, SO, expected_version=v, amount=eur(1000000), reason="r")
+    res = await erp.create_credit_note(
+        B, SO, expected_version=v, amount=eur(1000000), reason="r", idempotency_key=idem_key()
+    )
     before = await snapshot(erp, B, SO)
     with pytest.raises(ValidationError):
         await erp.create_credit_note(
-            B, SO, expected_version=res.order_version, amount=eur(100001), reason="r"
+            B,
+            SO,
+            expected_version=res.order_version,
+            amount=eur(100001),
+            reason="r",
+            idempotency_key=idem_key(),
         )
     assert await snapshot(erp, B, SO) == before
     # the exact remainder is allowed
     await erp.create_credit_note(
-        B, SO, expected_version=res.order_version, amount=eur(100000), reason="r"
+        B,
+        SO,
+        expected_version=res.order_version,
+        amount=eur(100000),
+        reason="r",
+        idempotency_key=idem_key(),
     )
 
 
@@ -212,13 +261,22 @@ async def test_invalid_money_amounts_are_rejected_without_writing(
     before = await snapshot(erp, B, SO)
     method = erp.create_credit_note if kind == "credit_note" else erp.create_refund
     with pytest.raises(ValidationError):
-        await method(B, SO, expected_version=before[0].version, amount=amount, reason="r")
+        await method(
+            B,
+            SO,
+            expected_version=before[0].version,
+            amount=amount,
+            reason="r",
+            idempotency_key=idem_key(),
+        )
     assert await snapshot(erp, B, SO) == before
 
 
 async def test_create_refund_is_listed_and_counted(erp: Any) -> None:
     v = (await erp.get_order(B, SO)).version
-    refund = await erp.create_refund(B, SO, expected_version=v, amount=eur(5000), reason="goodwill")
+    refund = await erp.create_refund(
+        B, SO, expected_version=v, amount=eur(5000), reason="goodwill", idempotency_key=idem_key()
+    )
     assert refund.kind == "refund"
     assert refund.amount == eur(5000)
     assert refund.reason == "goodwill"
@@ -228,10 +286,17 @@ async def test_create_refund_is_listed_and_counted(erp: Any) -> None:
 
 async def test_refunded_total_counts_credit_notes_and_refunds_together(erp: Any) -> None:
     v = (await erp.get_order(B, SO)).version
-    res = await erp.create_credit_note(B, SO, expected_version=v, amount=eur(600000), reason="r")
+    res = await erp.create_credit_note(
+        B, SO, expected_version=v, amount=eur(600000), reason="r", idempotency_key=idem_key()
+    )
     with pytest.raises(ValidationError):
         await erp.create_refund(
-            B, SO, expected_version=res.order_version, amount=eur(500001), reason="r"
+            B,
+            SO,
+            expected_version=res.order_version,
+            amount=eur(500001),
+            reason="r",
+            idempotency_key=idem_key(),
         )
 
 
@@ -239,7 +304,12 @@ async def test_refunded_total_counts_credit_notes_and_refunds_together(erp: Any)
 async def test_create_rma(erp: Any) -> None:
     v = (await erp.get_order(B, SO)).version
     rma = await erp.create_rma(
-        B, SO, expected_version=v, lines=[RmaLineInput(sku="P-100", qty=5)], reason_code="damaged"
+        B,
+        SO,
+        expected_version=v,
+        lines=[RmaLineInput(sku="P-100", qty=5)],
+        reason_code="damaged",
+        idempotency_key=idem_key(),
     )
     assert rma.so_no == SO
     assert rma.lines == [RmaLineInput(sku="P-100", qty=5)]
@@ -255,6 +325,7 @@ async def test_create_rma_unknown_sku_is_rejected(erp: Any) -> None:
             expected_version=before[0].version,
             lines=[RmaLineInput(sku="NOPE", qty=1)],
             reason_code="damaged",
+            idempotency_key=idem_key(),
         )
     assert await snapshot(erp, B, SO) == before
 
@@ -270,6 +341,7 @@ async def test_create_claim_sums_line_amounts(erp: Any) -> None:
             ClaimLineInput(sku="P-200", qty_affected=1, amount=eur(3000)),
         ],
         description="cracked in transit",
+        idempotency_key=idem_key(),
     )
     assert (claim.so_no, claim.claim_type) == (SO, "damage")
     assert claim.amount == eur(18000)
@@ -284,6 +356,7 @@ async def test_create_claim_without_amounts_is_zero(erp: Any) -> None:
         claim_type="shortage",
         lines=[ClaimLineInput(sku="P-100", qty_affected=2)],
         description="two short",
+        idempotency_key=idem_key(),
     )
     assert claim.amount == eur(0)
 
@@ -296,6 +369,7 @@ async def test_create_claim_rejects_sku_not_on_order_and_other_buyer(erp: Any) -
             claim_type="damage",
             lines=[ClaimLineInput(sku="P-300", qty_affected=1)],
             description="d",
+            idempotency_key=idem_key(),
         )
     with pytest.raises(NotFound):
         await erp.create_claim(
@@ -304,6 +378,7 @@ async def test_create_claim_rejects_sku_not_on_order_and_other_buyer(erp: Any) -
             claim_type="damage",
             lines=[ClaimLineInput(sku="P-100", qty_affected=1)],
             description="d",
+            idempotency_key=idem_key(),
         )
     assert await erp.get_claims(B, SO) == []
 
@@ -312,7 +387,12 @@ async def test_create_claim_rejects_sku_not_on_order_and_other_buyer(erp: Any) -
 async def test_register_document_sent(erp: Any) -> None:
     when = (await erp.get_order(B, SO)).created_at.replace(year=2026, month=12, day=1)
     doc = await erp.register_document_sent(
-        B, SO, doc_id="DOC-1842-CI", to_email="anna.larsen@nordhavn.example", sent_at=when
+        B,
+        SO,
+        doc_id="DOC-1842-CI",
+        to_email="anna.larsen@nordhavn.example",
+        sent_at=when,
+        idempotency_key=idem_key(),
     )
     assert (doc.doc_id, doc.sent_to, doc.sent_at) == (
         "DOC-1842-CI",
@@ -327,7 +407,12 @@ async def test_register_document_sent_requires_verified_contact_of_the_buyer(erp
     for email in ("someone@elsewhere.example", "oliver@kensington.example", "x@y.example"):
         with pytest.raises(ValidationError):
             await erp.register_document_sent(
-                B, SO, doc_id="DOC-1842-CI", to_email=email, sent_at=when
+                B,
+                SO,
+                doc_id="DOC-1842-CI",
+                to_email=email,
+                sent_at=when,
+                idempotency_key=idem_key(),
             )
     assert (await erp.list_documents(B, SO))[0].sent_at is None
 
@@ -336,22 +421,29 @@ async def test_register_document_sent_rejects_a_document_of_another_order(erp: A
     when = (await erp.get_order(B, SO)).created_at
     with pytest.raises((NotFound, ValidationError)):
         await erp.register_document_sent(
-            B, SO, doc_id="DOC-2001-PI", to_email="anna.larsen@nordhavn.example", sent_at=when
+            B,
+            SO,
+            doc_id="DOC-2001-PI",
+            to_email="anna.larsen@nordhavn.example",
+            sent_at=when,
+            idempotency_key=idem_key(),
         )
 
 
 async def test_update_contact(erp: Any) -> None:
-    c = await erp.update_contact(B, "C-10421-1", name="Anna L.", phone="+45 1234", role="Buyer")
+    c = await erp.update_contact(
+        B, "C-10421-1", name="Anna L.", phone="+45 1234", role="Buyer", idempotency_key=idem_key()
+    )
     assert (c.name, c.phone, c.role) == ("Anna L.", "+45 1234", "Buyer")
     assert c.email == "anna.larsen@nordhavn.example"
-    partial = await erp.update_contact(B, "C-10421-1", phone="+45 9999")
+    partial = await erp.update_contact(B, "C-10421-1", phone="+45 9999", idempotency_key=idem_key())
     assert (partial.name, partial.phone, partial.role) == ("Anna L.", "+45 9999", "Buyer")
 
 
 async def test_update_contact_cannot_change_email_or_cross_buyers(erp: Any) -> None:
     assert "email" not in inspect.signature(erp.update_contact).parameters
     with pytest.raises(NotFound):
-        await erp.update_contact(B2, "C-10421-1", name="Hacker")
+        await erp.update_contact(B2, "C-10421-1", name="Hacker", idempotency_key=idem_key())
     assert (await erp.find_contact_by_email("anna.larsen@nordhavn.example")).name == "Anna Larsen"
 
 
@@ -361,7 +453,7 @@ async def test_concurrent_writes_with_the_same_version_serialize(erp: Any) -> No
 
     async def attempt() -> Any:
         return await erp.create_credit_note(
-            B, SO, expected_version=v, amount=eur(115000), reason="r"
+            B, SO, expected_version=v, amount=eur(115000), reason="r", idempotency_key=idem_key()
         )
 
     results = await asyncio.gather(attempt(), attempt(), return_exceptions=True)
@@ -379,6 +471,11 @@ async def test_fail_next_on_a_write_writes_nothing(erp: Any) -> None:
     erp.fail_next(Unavailable("timeout"))
     with pytest.raises(Unavailable):
         await erp.create_credit_note(
-            B, SO, expected_version=before[0].version, amount=eur(100), reason="r"
+            B,
+            SO,
+            expected_version=before[0].version,
+            amount=eur(100),
+            reason="r",
+            idempotency_key=idem_key(),
         )
     assert await snapshot(erp, B, SO) == before

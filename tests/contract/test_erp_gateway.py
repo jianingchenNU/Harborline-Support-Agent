@@ -24,6 +24,7 @@ from common.errors import Conflict, NotFound, Unavailable, ValidationError
 from common.money import Money
 from erp_gateway.models import ClaimLineInput, LineChange, RmaLineInput
 from erp_gateway.protocol import ErpGateway
+from fakes.erp_builders import idem_key
 
 B = "B-10421"
 SO = "SO-2026-01842"
@@ -253,9 +254,9 @@ async def test_foreign_contact_is_indistinguishable_from_a_missing_one(
     gateway: ErpGateway,
 ) -> None:
     with pytest.raises(NotFound) as real:
-        await gateway.update_contact(B2, "C-10421-1", phone="+45 1")
+        await gateway.update_contact(B2, "C-10421-1", phone="+45 1", idempotency_key=idem_key())
     with pytest.raises(NotFound) as none:
-        await gateway.update_contact(B2, "C-99999-9", phone="+45 1")
+        await gateway.update_contact(B2, "C-99999-9", phone="+45 1", idempotency_key=idem_key())
     assert _normalise(str(real.value), "C-10421-1") == _normalise(str(none.value), "C-99999-9")
     contact = await gateway.find_contact_by_email("anna.larsen@nordhavn.example")
     assert contact is not None
@@ -267,10 +268,17 @@ async def test_foreign_writes_are_refused_and_write_nothing(gateway: ErpGateway)
     version = before["version"]
     with pytest.raises(NotFound):
         await gateway.create_credit_note(
-            B2, SO, expected_version=version, amount=eur(100), reason="x"
+            B2,
+            SO,
+            expected_version=version,
+            amount=eur(100),
+            reason="x",
+            idempotency_key=idem_key(),
         )
     with pytest.raises(NotFound):
-        await gateway.cancel_order(B2, SO, expected_version=version, reason_code="x")
+        await gateway.cancel_order(
+            B2, SO, expected_version=version, reason_code="x", idempotency_key=idem_key()
+        )
     with pytest.raises(NotFound):
         await gateway.create_claim(
             B2,
@@ -278,6 +286,7 @@ async def test_foreign_writes_are_refused_and_write_nothing(gateway: ErpGateway)
             claim_type="damage",
             lines=[ClaimLineInput(sku="P-100", qty_affected=1)],
             description="x",
+            idempotency_key=idem_key(),
         )
     assert await _state(gateway, B, SO) == before
 
@@ -294,7 +303,12 @@ async def test_version_is_non_empty_and_stable_across_reads(gateway: ErpGateway)
 async def test_credit_note_changes_version_and_is_booked(gateway: ErpGateway) -> None:
     before = await gateway.get_order(B, SO)
     result = await gateway.create_credit_note(
-        B, SO, expected_version=before.version, amount=eur(115_000), reason="contract: damage"
+        B,
+        SO,
+        expected_version=before.version,
+        amount=eur(115_000),
+        reason="contract: damage",
+        idempotency_key=idem_key(),
     )
     after = await gateway.get_order(B, SO)
     assert result.amount == eur(115_000)
@@ -310,7 +324,12 @@ async def test_credit_note_changes_version_and_is_booked(gateway: ErpGateway) ->
 async def test_refund_changes_version_and_is_booked(gateway: ErpGateway) -> None:
     before = await gateway.get_order(B, SO)
     refund = await gateway.create_refund(
-        B, SO, expected_version=before.version, amount=eur(2_500), reason="contract: refund"
+        B,
+        SO,
+        expected_version=before.version,
+        amount=eur(2_500),
+        reason="contract: refund",
+        idempotency_key=idem_key(),
     )
     after = await gateway.get_order(B, SO)
     assert refund.kind == "refund"
@@ -329,6 +348,7 @@ async def test_change_order_lines_changes_version_and_quantity(gateway: ErpGatew
         SO_LINES,
         expected_version=before.version,
         changes=[LineChange(sku=line.sku, new_qty=line.qty + 1)],
+        idempotency_key=idem_key(),
     )
     assert after.version != before.version
     reread = await gateway.get_order(B4, SO_LINES)
@@ -341,7 +361,11 @@ async def test_cancel_changes_version_and_status(gateway: ErpGateway) -> None:
     before = await gateway.get_order(B4, SO_CANCEL)
     assert before.status != "CANCELLED"
     after = await gateway.cancel_order(
-        B4, SO_CANCEL, expected_version=before.version, reason_code="buyer_request"
+        B4,
+        SO_CANCEL,
+        expected_version=before.version,
+        reason_code="buyer_request",
+        idempotency_key=idem_key(),
     )
     assert after.status == "CANCELLED"
     assert after.version != before.version
@@ -357,6 +381,7 @@ async def test_rma_changes_version(gateway: ErpGateway) -> None:
         expected_version=before.version,
         lines=[RmaLineInput(sku="P-100", qty=1)],
         reason_code="damaged",
+        idempotency_key=idem_key(),
     )
     after = await gateway.get_order(B, SO)
     assert rma.so_no == SO
@@ -367,12 +392,22 @@ async def test_rma_changes_version(gateway: ErpGateway) -> None:
 async def test_two_back_to_back_writes_give_three_distinct_versions(gateway: ErpGateway) -> None:
     v0 = (await gateway.get_order(B, SO)).version
     first = await gateway.create_credit_note(
-        B, SO, expected_version=v0, amount=eur(100), reason="contract: burst 1"
+        B,
+        SO,
+        expected_version=v0,
+        amount=eur(100),
+        reason="contract: burst 1",
+        idempotency_key=idem_key(),
     )
     v1 = first.order_version
     assert v1 == (await gateway.get_order(B, SO)).version
     second = await gateway.create_credit_note(
-        B, SO, expected_version=v1, amount=eur(100), reason="contract: burst 2"
+        B,
+        SO,
+        expected_version=v1,
+        amount=eur(100),
+        reason="contract: burst 2",
+        idempotency_key=idem_key(),
     )
     v2 = second.order_version
     assert v2 == (await gateway.get_order(B, SO)).version
@@ -383,9 +418,18 @@ async def test_write_with_the_previous_version_conflicts_after_a_write(
     gateway: ErpGateway,
 ) -> None:
     v0 = (await gateway.get_order(B, SO)).version
-    await gateway.create_refund(B, SO, expected_version=v0, amount=eur(100), reason="contract")
+    await gateway.create_refund(
+        B, SO, expected_version=v0, amount=eur(100), reason="contract", idempotency_key=idem_key()
+    )
     with pytest.raises(Conflict) as exc:
-        await gateway.create_refund(B, SO, expected_version=v0, amount=eur(100), reason="contract")
+        await gateway.create_refund(
+            B,
+            SO,
+            expected_version=v0,
+            amount=eur(100),
+            reason="contract",
+            idempotency_key=idem_key(),
+        )
     assert exc.value.details["current_version"] == (await gateway.get_order(B, SO)).version
 
 
@@ -395,25 +439,40 @@ Write = Callable[[ErpGateway, str, str, str], Awaitable[Any]]
 
 async def _w_lines(g: ErpGateway, b: str, so: str, v: str) -> Any:
     return await g.change_order_lines(
-        b, so, expected_version=v, changes=[LineChange(sku="P-100", new_qty=1)]
+        b,
+        so,
+        expected_version=v,
+        changes=[LineChange(sku="P-100", new_qty=1)],
+        idempotency_key=idem_key(),
     )
 
 
 async def _w_cancel(g: ErpGateway, b: str, so: str, v: str) -> Any:
-    return await g.cancel_order(b, so, expected_version=v, reason_code="buyer_request")
+    return await g.cancel_order(
+        b, so, expected_version=v, reason_code="buyer_request", idempotency_key=idem_key()
+    )
 
 
 async def _w_credit(g: ErpGateway, b: str, so: str, v: str) -> Any:
-    return await g.create_credit_note(b, so, expected_version=v, amount=eur(100), reason="r")
+    return await g.create_credit_note(
+        b, so, expected_version=v, amount=eur(100), reason="r", idempotency_key=idem_key()
+    )
 
 
 async def _w_refund(g: ErpGateway, b: str, so: str, v: str) -> Any:
-    return await g.create_refund(b, so, expected_version=v, amount=eur(100), reason="r")
+    return await g.create_refund(
+        b, so, expected_version=v, amount=eur(100), reason="r", idempotency_key=idem_key()
+    )
 
 
 async def _w_rma(g: ErpGateway, b: str, so: str, v: str) -> Any:
     return await g.create_rma(
-        b, so, expected_version=v, lines=[RmaLineInput(sku="P-100", qty=1)], reason_code="damaged"
+        b,
+        so,
+        expected_version=v,
+        lines=[RmaLineInput(sku="P-100", qty=1)],
+        reason_code="damaged",
+        idempotency_key=idem_key(),
     )
 
 
@@ -447,7 +506,14 @@ async def test_currency_mismatch_is_rejected(gateway: ErpGateway) -> None:
     usd = Money(amount_minor=100, currency="USD")
     for call in (gateway.create_credit_note, gateway.create_refund):
         with pytest.raises(ValidationError):
-            await call(B, SO, expected_version=before["version"], amount=usd, reason="r")
+            await call(
+                B,
+                SO,
+                expected_version=before["version"],
+                amount=usd,
+                reason="r",
+                idempotency_key=idem_key(),
+            )
     assert await _state(gateway, B, SO) == before
 
 
@@ -457,7 +523,14 @@ async def test_over_refund_is_rejected(gateway: ErpGateway) -> None:
     too_much = eur(order.paid.amount_minor - order.refunded.amount_minor + 1)
     for call in (gateway.create_credit_note, gateway.create_refund):
         with pytest.raises(ValidationError):
-            await call(B, SO, expected_version=order.version, amount=too_much, reason="r")
+            await call(
+                B,
+                SO,
+                expected_version=order.version,
+                amount=too_much,
+                reason="r",
+                idempotency_key=idem_key(),
+            )
     assert await _state(gateway, B, SO) == before
 
 
@@ -466,7 +539,12 @@ async def test_non_positive_amount_is_rejected(gateway: ErpGateway) -> None:
     for minor in (0, -100):
         with pytest.raises(ValidationError):
             await gateway.create_credit_note(
-                B, SO, expected_version=before["version"], amount=eur(minor), reason="r"
+                B,
+                SO,
+                expected_version=before["version"],
+                amount=eur(minor),
+                reason="r",
+                idempotency_key=idem_key(),
             )
     assert await _state(gateway, B, SO) == before
 
@@ -479,6 +557,7 @@ async def test_unknown_sku_is_rejected(gateway: ErpGateway) -> None:
             SO_LINES,
             expected_version=before["version"],
             changes=[LineChange(sku="P-NOPE", new_qty=1)],
+            idempotency_key=idem_key(),
         )
     shipped = await _state(gateway, B, SO)
     with pytest.raises(ValidationError):
@@ -488,6 +567,7 @@ async def test_unknown_sku_is_rejected(gateway: ErpGateway) -> None:
             expected_version=shipped["version"],
             lines=[RmaLineInput(sku="P-NOPE", qty=1)],
             reason_code="damaged",
+            idempotency_key=idem_key(),
         )
     assert await _state(gateway, B4, SO_LINES) == before
     assert await _state(gateway, B, SO) == shipped
@@ -497,7 +577,11 @@ async def test_cancel_after_shipment_is_rejected(gateway: ErpGateway) -> None:
     before = await _state(gateway, B, SO)
     with pytest.raises(ValidationError):
         await gateway.cancel_order(
-            B, SO, expected_version=before["version"], reason_code="buyer_request"
+            B,
+            SO,
+            expected_version=before["version"],
+            reason_code="buyer_request",
+            idempotency_key=idem_key(),
         )
     assert await _state(gateway, B, SO) == before
     assert before["status"] == "SHIPPED"
@@ -511,7 +595,11 @@ async def test_line_change_after_shipment_or_cancellation_is_rejected(
         sku = before["lines"][0][0]
         with pytest.raises(ValidationError):
             await gateway.change_order_lines(
-                B, so, expected_version=before["version"], changes=[LineChange(sku=sku, new_qty=1)]
+                B,
+                so,
+                expected_version=before["version"],
+                changes=[LineChange(sku=sku, new_qty=1)],
+                idempotency_key=idem_key(),
             )
         assert await _state(gateway, B, so) == before
 
@@ -525,6 +613,7 @@ async def test_create_claim(gateway: ErpGateway) -> None:
         claim_type="damage",
         lines=[ClaimLineInput(sku="P-100", qty_affected=2)],
         description="contract: two tables arrived cracked",
+        idempotency_key=idem_key(),
     )
     assert claim.so_no == SO
     assert claim.claim_type == "damage"
@@ -539,6 +628,7 @@ async def test_create_claim(gateway: ErpGateway) -> None:
             claim_type="damage",
             lines=[ClaimLineInput(sku="P-300", qty_affected=1)],  # not on the order
             description="x",
+            idempotency_key=idem_key(),
         )
 
 
@@ -548,7 +638,12 @@ async def test_register_document_sent(gateway: ErpGateway) -> None:
     doc = next(d for d in await gateway.list_documents(B, SO) if d.doc_type == "CI")
     sent_at = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
     view = await gateway.register_document_sent(
-        B, SO, doc_id=doc.doc_id, to_email="anna.larsen@nordhavn.example", sent_at=sent_at
+        B,
+        SO,
+        doc_id=doc.doc_id,
+        to_email="anna.larsen@nordhavn.example",
+        sent_at=sent_at,
+        idempotency_key=idem_key(),
     )
     assert (view.doc_id, view.sent_to, view.sent_at) == (
         doc.doc_id,
@@ -557,12 +652,19 @@ async def test_register_document_sent(gateway: ErpGateway) -> None:
     )
     with pytest.raises(ValidationError):  # not a verified contact of the buyer
         await gateway.register_document_sent(
-            B, SO, doc_id=doc.doc_id, to_email="someone@elsewhere.example", sent_at=sent_at
+            B,
+            SO,
+            doc_id=doc.doc_id,
+            to_email="someone@elsewhere.example",
+            sent_at=sent_at,
+            idempotency_key=idem_key(),
         )
 
 
 async def test_update_contact_changes_only_given_fields(gateway: ErpGateway) -> None:
-    updated = await gateway.update_contact(B, "C-10421-1", phone="+45 5555 0101", role="Buyer")
+    updated = await gateway.update_contact(
+        B, "C-10421-1", phone="+45 5555 0101", role="Buyer", idempotency_key=idem_key()
+    )
     assert (updated.phone, updated.role) == ("+45 5555 0101", "Buyer")
     assert updated.email == "anna.larsen@nordhavn.example"
     assert updated.name == "Anna Larsen"
@@ -570,7 +672,7 @@ async def test_update_contact_changes_only_given_fields(gateway: ErpGateway) -> 
     assert again is not None
     assert again.phone == "+45 5555 0101"
     with pytest.raises(ValidationError):
-        await gateway.update_contact(B, "C-10421-1")
+        await gateway.update_contact(B, "C-10421-1", idempotency_key=idem_key())
 
 
 # --- unavailable --------------------------------------------------------------------------

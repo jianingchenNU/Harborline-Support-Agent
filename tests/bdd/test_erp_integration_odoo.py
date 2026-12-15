@@ -18,6 +18,7 @@ from common.errors import HarborlineError, Unauthorized
 from common.money import Money
 from erp_gateway.protocol import ErpGateway
 from fakes.erp_bank import ensure_partner_bank
+from fakes.erp_builders import idem_key
 
 pytestmark = pytest.mark.odoo
 
@@ -84,13 +85,16 @@ def _representative_sequence(backend: Any, run: Any) -> None:
         await erp.list_documents("B-10421", order.so_no)
         await erp.get_product("P-100")
         await erp.get_fx_rate("USD", "EUR")
-        await erp.update_contact("B-10421", "C-10421-1", phone="+45 5555 0102")
+        await erp.update_contact(
+            "B-10421", "C-10421-1", phone="+45 5555 0102", idempotency_key=idem_key()
+        )
         await erp.create_credit_note(
             "B-10421",
             order.so_no,
             expected_version=order.version,
             amount=Money(amount_minor=100, currency="EUR"),
             reason="json2-only probe",
+            idempotency_key=idem_key(),
         )
         await erp.register_document_sent(
             "B-10421",
@@ -98,6 +102,7 @@ def _representative_sequence(backend: Any, run: Any) -> None:
             doc_id=next(d.doc_id for d in await erp.list_documents("B-10421", order.so_no)),
             to_email="anna.larsen@nordhavn.example",
             sent_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+            idempotency_key=idem_key(),
         )
 
     run(sequence())
