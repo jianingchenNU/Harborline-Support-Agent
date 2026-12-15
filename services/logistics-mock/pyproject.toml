@@ -1,0 +1,28 @@
+[project]
+name = "harborline-logistics-mock"
+version = "0.0.0"
+description = "DCSA Track & Trace 2.2 logistics mock: events API, simulation clock, seed loader"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "harborline-common",
+    "harborline-erp-gateway",
+    "fastapi==0.167.0",
+    "uvicorn==0.56.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "sqlalchemy[asyncio]==2.1.10",
+    "asyncpg==0.32.0",
+    "alembic==1.20.1",
+    "structlog==26.1.0",
+]
+
+[tool.uv.sources]
+harborline-common = { workspace = true }
+harborline-erp-gateway = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "logistics_mock"

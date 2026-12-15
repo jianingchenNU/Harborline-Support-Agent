@@ -46,23 +46,31 @@ rules:
     when: "already_refunded_or_credited + eligible_amount > paid_amount"
     then: { decision: reject, reason: "cumulative refunds/credits would exceed amount paid" }
 
+  # Approver modifier (non-terminal, spec Q3): flags only ADD approvers, never replace them.
   - id: REF-CREDIT-HOLD
+    kind: approver_modifier
     when: "'credit_hold' in buyer_flags"
-    then: { decision: needs_approval, approval_level: finance }
+    then: { add_approvers: [finance], blocks_auto_approve: true }
 
-  - id: CLM-AUTO-BAND-USD200
+  - id: CLM-AUTO-BAND-USD200       # band approvers: none
     when: "usd(eligible_amount) <= 200 and usd(auto_approved_last_30d + eligible_amount) <= 600"
-    then: { decision: auto_approve, resolution: credit_note }
+    then: { decision: auto_approve, resolution: credit_note, approvers: [] }
 
   - id: REF-SUPERVISOR-BAND
     when: "usd(eligible_amount) <= 2000"
-    then: { decision: needs_approval, approval_level: supervisor }
+    then: { decision: needs_approval, approvers: [supervisor] }
 
   - id: REF-TWO-KEY
     when: "usd(eligible_amount) > 2000"
-    then: { decision: needs_approval, approval_level: "finance+supervisor" }
+    then: { decision: needs_approval, approvers: [finance, supervisor] }
 
 evaluation: first_terminal_match   # rules evaluated in order; compute rules always run
+# Approvers = union(approvers of the matched band rule, add_approvers of EVERY matching
+# approver_modifier). If any matching modifier has blocks_auto_approve, an auto_approve band
+# match is skipped and evaluation continues to the next band rule; if the band set is still
+# empty, the decision becomes needs_approval with the modifier approvers only.
+# Non-empty set → needs_approval; PolicyVerdict.approval_level is the canonical join
+# ({finance, supervisor} → "finance+supervisor"). Spec FR-HITL-04 / Q3.
 tests:                              # inline examples become parametrized unit tests
   - name: small damage in window
     facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
@@ -71,3 +79,19 @@ tests:                              # inline examples become parametrized unit t
              already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
              buyer_flags: [], sender_verified: true }
     expect: { decision: auto_approve, rule_ids_include: [CLM-AUTO-BAND-USD200] }
+  - name: credit_hold small amount needs finance, never auto
+    facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
+             evidence_photos_count: 2, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [credit_hold], sender_verified: true }
+    expect: { decision: needs_approval, approvers: [finance],
+              rule_ids_include: [REF-CREDIT-HOLD] }
+  - name: credit_hold above two-key keeps both keys
+    facts: { claim_type: quality, delivered_at: 2026-12-01, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 4000.00",
+             affected_lines_value: "EUR 4000.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [credit_hold], sender_verified: true }
+    expect: { decision: needs_approval, approvers: [finance, supervisor],
+              rule_ids_include: [REF-CREDIT-HOLD, REF-TWO-KEY] }

@@ -1,0 +1,101 @@
+"""The `ErpGateway` port (contracts/erp-integration.md §5). Both adapters implement it and
+pass the same contract suite. Buyer-facing methods take the acting `buyer_id` first; records
+of other buyers raise `NotFound` exactly like missing ones."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Protocol
+
+from common.money import Money
+from erp_gateway.models import (
+    BuyerProfile,
+    ClaimLineInput,
+    ClaimType,
+    ClaimView,
+    Contact,
+    CreditNoteResult,
+    DocumentView,
+    FxQuote,
+    InvoiceView,
+    LineChange,
+    OrderDetail,
+    OrderSummary,
+    ProductSummary,
+    ProductView,
+    RefundView,
+    RmaLineInput,
+    RmaView,
+)
+from erp_gateway.status import OrderStatus
+
+
+class ErpGateway(Protocol):
+    # --- reads -----------------------------------------------------------------------------
+    async def find_contact_by_email(self, email: str) -> Contact | None: ...
+    async def get_buyer(self, buyer_id: str) -> BuyerProfile: ...
+    async def list_orders(
+        self,
+        buyer_id: str,
+        *,
+        status: OrderStatus | None = None,
+        since: datetime | None = None,
+        limit: int = 20,
+    ) -> list[OrderSummary]: ...
+    async def get_order(self, buyer_id: str, ref: str) -> OrderDetail: ...
+    async def get_invoices(self, buyer_id: str, so_no: str) -> list[InvoiceView]: ...
+    async def list_documents(self, buyer_id: str, so_no: str) -> list[DocumentView]: ...
+    async def get_product(self, sku: str) -> ProductView: ...
+    async def search_products(self, query: str, *, limit: int = 10) -> list[ProductSummary]: ...
+    async def get_claims(self, buyer_id: str, so_no: str) -> list[ClaimView]: ...
+    async def get_refund_history(self, buyer_id: str, so_no: str) -> list[RefundView]: ...
+    async def get_fx_rate(
+        self, from_currency: str, to_currency: str, on: date | None = None
+    ) -> FxQuote: ...
+
+    # --- writes ----------------------------------------------------------------------------
+    async def create_claim(
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        claim_type: ClaimType,
+        lines: list[ClaimLineInput],
+        description: str,
+    ) -> ClaimView: ...
+    async def register_document_sent(
+        self, buyer_id: str, so_no: str, *, doc_id: str, to_email: str, sent_at: datetime
+    ) -> DocumentView: ...
+    async def change_order_lines(
+        self, buyer_id: str, so_no: str, *, expected_version: str, changes: list[LineChange]
+    ) -> OrderDetail: ...
+    async def cancel_order(
+        self, buyer_id: str, so_no: str, *, expected_version: str, reason_code: str
+    ) -> OrderDetail: ...
+    async def create_credit_note(
+        self, buyer_id: str, so_no: str, *, expected_version: str, amount: Money, reason: str
+    ) -> CreditNoteResult: ...
+    async def create_refund(
+        self, buyer_id: str, so_no: str, *, expected_version: str, amount: Money, reason: str
+    ) -> RefundView: ...
+    async def create_rma(
+        self,
+        buyer_id: str,
+        so_no: str,
+        *,
+        expected_version: str,
+        lines: list[RmaLineInput],
+        reason_code: str,
+    ) -> RmaView: ...
+    async def update_contact(
+        self,
+        buyer_id: str,
+        contact_id: str,
+        *,
+        name: str | None = None,
+        phone: str | None = None,
+        role: str | None = None,
+    ) -> Contact: ...
+
+
+__all__ = ["ErpGateway"]

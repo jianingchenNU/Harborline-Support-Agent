@@ -1,6 +1,7 @@
 # Constitution — Harborline Support Agent
 
-Version 1.1.0 · Ratified 2026-12-09 · Amended 2026-12-10 (Principle X: Odoo as system of record)
+Version 1.1.1 · Ratified 2026-12-09 · Amended 2026-12-13 (Principle X: one-time 
+bootstrap/seeding may use odoo shell; see contracts/erp-integration.md §8)
 
 These principles override convenience. A change to this file needs a version bump and a
 written reason.
@@ -55,4 +56,6 @@ Unverified senders get no account data. Retention limits apply to messages and t
 Prefer one Postgres server (relational + pgvector + full-text + checkpoints) over adding a
 new datastore. Add infrastructure only with a measured reason. Exception, accepted on
 purpose: the system of record is a real ERP (Odoo 19), which keeps its own database on the
-same Postgres server and is reached only through the `ErpGateway` port.
+same Postgres server and is reached only through the `ErpGateway` port.Exception: one-time 
+bootstrap and bulk seeding scripts under scripts/odoo/ may use `odoo shell`; runtime code
+never does.

@@ -1,0 +1,50 @@
+{
+  "logistics": {
+    "equipment": 6241,
+    "events": 48476,
+    "shipments": 5309
+  },
+  "odoo": {
+    "documents": 27196,
+    "moves": 12011,
+    "order_lines": 174167,
+    "orders": 5976,
+    "partners": 1795,
+    "payments": 9762,
+    "pickings_done": 5309,
+    "products": 1500
+  },
+  "source": {
+    "counts": {
+      "buyers": 600,
+      "contacts": 1195,
+      "credit_notes": 1860,
+      "documents": 27196,
+      "equipment": 6241,
+      "events": 48476,
+      "fx_rates": 4,
+      "invoices": 10151,
+      "order_lines": 174167,
+      "orders": 5976,
+      "payments": 9762,
+      "products": 1500,
+      "shipments": 5309
+    },
+    "seed": 20261209,
+    "sha256": {
+      "buyers": "b3ef211f145aa485f7fb888bfaa8249e0d9f6bea82c72e39809f4030530ccbd9",
+      "contacts": "d849a89f7609a954b1817023ab417566064596f2916ebd6576d6a53f2ae53c8e",
+      "credit_notes": "b71292633b95a33a6d7659620ada983f35fe4023405c90e7314b58842cc924c3",
+      "documents": "8b2a1a0d1c6065cb35535be1fd3939439b803d72e7a69fa5ea96bc9047f8018b",
+      "equipment": "99b9e5226fe6baef7b83777c84c24a5b6ed01bb755debfbce2be9bbb71a79d33",
+      "events": "b3432102131f094ff482a392713b2196a75afd0743e5df9bd858a382a50fad63",
+      "fx_rates": "f07c7564e23072f869632760e6fd483b3bc5a34f93fe1ca2fc9c81819e46ba73",
+      "invoices": "da1bd84c45cad6a85581b5d44f5124ebd98b7444a9fdcc4d2667ef360a672441",
+      "order_lines": "30fb11035848977400e7ac96ae25fe5d285b216646dfc13f3acd9934aa92b991",
+      "orders": "e423f16f97151ac871c44776e8fccc328cb3290ef10f453509ac1d943bc239cd",
+      "payments": "a8908ab8adb5eb717cfc6742bba26524614daef5c7b53185b4b44f1ec91e708d",
+      "products": "3e89e4d582b0e747f54513eeb9c5fe9f38ee2a5b15a4ef0d81de7738eb2eb37b",
+      "shipments": "8405a265a693a54828a7db7cbf6b53563bcae9ac20e89bb06cd051cdbb00629e"
+    }
+  }
+}

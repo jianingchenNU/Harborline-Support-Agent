@@ -17,7 +17,7 @@ from common.config import Settings
 SETTINGS = Settings(
     _env_file=None,  # pyright: ignore[reportCallIssue]
     database_url="postgresql+asyncpg://u:p@h/db",
-    valkey_url="redis://h:6379/0",
+    valkey_url="redis://h:6379/1",
 )
 
 
@@ -148,7 +148,7 @@ def test_check_factories_return_callables() -> None:
 
     engine = create_async_engine("postgresql+asyncpg://u:p@h/db")
     assert callable(database_check(engine))
-    assert callable(valkey_check("redis://h:6379/0"))
+    assert callable(valkey_check("redis://h:6379/1"))
 
 
 # --- M0.7: readiness logging and engine disposal -------------------------------------------

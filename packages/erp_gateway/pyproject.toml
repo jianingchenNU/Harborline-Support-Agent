@@ -1,0 +1,20 @@
+[project]
+name = "harborline-erp-gateway"
+version = "0.0.0"
+description = "ErpGateway port, Fake and Odoo (JSON-2) adapters, seed record models"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "harborline-common",
+    "pydantic==2.14.4",
+    "httpx==0.29.0",
+]
+
+[tool.uv.sources]
+harborline-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "erp_gateway"

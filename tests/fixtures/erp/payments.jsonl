@@ -1,0 +1,4 @@
+{"ref": "PAY-1842-D", "invoice_ref": "INV-1842-D", "date": "2026-09-05T09:00:00Z", "currency": "EUR", "amount_minor": 330000, "anomaly": null}
+{"ref": "PAY-1842-B", "invoice_ref": "INV-1842-B", "date": "2026-10-25T09:00:00Z", "currency": "EUR", "amount_minor": 770000, "anomaly": null}
+{"ref": "PAY-2001-C", "invoice_ref": "INV-2001-C", "date": "2026-10-05T09:00:00Z", "currency": "GBP", "amount_minor": 100000, "anomaly": null}
+{"ref": "PAY-3001-D", "invoice_ref": "INV-3001-D", "date": "2026-10-20T09:00:00Z", "currency": "USD", "amount_minor": 30000, "anomaly": null}

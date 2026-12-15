@@ -1,5 +1,102 @@
 # Spec changelog
 
+## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
+- **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
+  `kb-outline/policy-refunds.example.yaml`): required approvers = union(amount band, flag
+  requirements). `credit_hold` adds Finance and blocks auto-approval: ≤ USD 200 → Finance;
+  200–2,000 → Supervisor + Finance; > 2,000 → Finance + Supervisor. `REF-CREDIT-HOLD` is now a
+  non-terminal `approver_modifier`; band rules carry `approvers`. M2.2 must include the
+  property test "adding any flag never shrinks the required-approver set".
+- **Valkey DB 0 reserved for Langfuse:** the app refuses to start when `VALKEY_URL` selects
+  DB 0 (explicitly or by omitting the index) (plan §2.1).
+- **M1 gate restated** (tasks.md): five `@deterministic` scenarios of `12_erp_integration` need
+  commerce-mcp or the graph, which tasks.md schedules later. M1 binds the gateway-level ones
+  (PO via customer reference, status derivation, ETA, money conversion) and the two `@odoo`-only
+  ones; credit-note booked, concurrency, version mismatch and idempotent retry are bound in
+  M2.3, "ERP unavailable" in M5.2. No scenario is skipped.
+- **Odoo 19 behaviour verified** (erp-integration v1.2 §10; owner items 1–5): version token is
+  the addon's integer `x_hl_version` (not `write_date`); bootstrap and bulk historical seeding
+  run as `odoo shell` scripts (JSON-2 refuses private methods), runtime stays JSON-2 only;
+  `date_order` is written after `action_confirm`; accounting documents are seeded in
+  chronological order; products are storable (non-storable consumables skip the "waiting"
+  picking state that IN_PRODUCTION needs). Integration user groups and API key (scope NULL,
+  90 days) recorded in §2. Snapshot mismatch: `carrier_tracking_ref` → addon `x_bl_number`.
+- **ErpGateway (M1.5)**: status precedence and ETA rule written down (erp-integration §6);
+  least-privilege helpers `hl_update_contact` / `hl_create_return` instead of granting
+  Partner Manager / Inventory groups (§10.7); partner currency/incoterm and refund-kind addon
+  fields (§3); mcp-tools.md version note now says `x_hl_version`.
+- **`/readyz` degraded** (rest-api.md Ops): `odoo_api_key` check when `ERP_ADAPTER=odoo`;
+  `degraded` (200) if the key expires in < 14 days, `not_ready` if missing/expired. Rotation:
+  `make odoo-bootstrap`.
+- **Seeding measured (M1.8, laptop, WSL2):** `make seed` 20 min 36 s and 20 min 18 s (two runs
+  from an empty database, byte-identical `data/seed_manifest.json`); `make reset-odoo` 43.6 s;
+  `make test-odoo` 60 s (64 passed). First unoptimized run took 63 min; the 15 min target is a
+  planning estimate, accepted at ≈ 21 min by the owner (day to day: `make reset-odoo`).
+  Historical delivery states are written by SQL (erp-integration §8 step 5; README trade-off);
+  `make test-odoo` runs a return and a cancel on seeded historical orders.
+- **M1.8 findings:** the standard `reversed_entry_id` path always reconciles on post (researcher,
+  19.0 source), so credit notes keep `x_hl_source_invoice_id` (§10.7); the addon helpers
+  `hl_update_contact` / `hl_create_return` now require the acting buyer's partner id and refuse
+  other buyers' records; `change_order_lines` pins the agreed unit price (Odoo re-prices a line
+  when only the quantity is written); `from_odoo` snaps float noise (< 1e-9 relative) to the
+  minor unit and still rejects finer data; `l10n_generic_coa` does not exist in the 19.0 image;
+  seeding runs with superuser-only context `hl_skip_version`.
+- **Gate follow-up:** erp-integration §4 credit-note row now matches §10.7 (direct `out_refund`
+  + `x_hl_source_invoice_id`, not `account.move.reversal`).
+- **Post-review follow-ups (owner decisions):** `hl_create_return` counts earlier returns per SKU
+  (cancelled returns excluded; §10.7); the adapter raises `ValidationError` for a missing,
+  fractional or non-positive claim line quantity, a missing claim `reported_at` and a missing or
+  fractional order-line quantity instead of defaulting; `POST /v1/sim/advance` is off unless
+  `LOGISTICS_ENABLE_SIM_ADVANCE=true` (set in the dev compose file; §7); logistics-mock retries its
+  migration at start (bounded, 30 × 2 s) with a 90 s start period, because after a host reboot the
+  Docker daemon restarts containers without honouring `depends_on`; AGENTS.md records the
+  one-time bootstrap / bulk-seeding `odoo shell` exception under `scripts/odoo/`. M2's first task
+  adds `x_hl_idempotency_key` (unique constraint on Odoo records we create) to every gateway write.
+- **Seed realism (owner review of the seeded Odoo):** (1) numeric StockCodes were read as floats
+  (`[20750.0]`): SKUs are now integer strings, `85123A` kept exactly, covered by tests and a
+  check that the feature SKUs 37446 / 85123A / 20977 exist; (2) wholesale calibration for a Ningbo
+  exporter: quantities × 12 rounded up to carton multiples (median order USD ≈ 11.5k, p10 3.8k,
+  p90 47k; raw data ≈ 0.9k), payment terms per order by value (< 5k 100% T/T, 5k–30k 30/70, ≥ 30k
+  L/C for L/C-capable buyers only — ≈ 30% of buyers, otherwise 30/70), shipment mode thresholds
+  FCL ≥ 15k / LCL ≥ 3k / air ≥ 1k (93% of shipments by sea); buyer `payment_terms` now means L/C
+  capability (data.md §2); (3) the company is "Harborline Trading Co., Ltd.", 188 Jiangnan Road,
+  Yinzhou District, Ningbo 315100, Zhejiang, China, set by `odoo-bootstrap` and printed on the PDFs.
+- **Seed re-measured after the realism changes:** three runs from an empty database give a
+  byte-identical `data/seed_manifest.json` (counts: 5,976 orders, 10,130 invoices, 1,865 credit
+  notes, 9,741 payments); the clean run took 23 min 10 s (another took 37 min 38 s for an unknown
+  reason; the third was suspended overnight, so its wall-clock is meaningless). `make reset-odoo`
+  43.4 s; `make test-odoo` 65 passed in 61 s. China's states in Odoo 19 use the GB/T 2260
+  abbreviation as code and Chinese names (Zhejiang = `浙` / `浙江省`), so the bootstrap looks the
+  state up by `浙`, not `ZJ`.
+- **Review follow-ups (owner decisions):** (1) credit notes are capped by what the order has paid
+  (per order sum(credit notes) ≤ sum(payments); the previous cap was per note and left 23 orders of
+  the real build over-credited or credited while unpaid); `data/sanity.py` checks the invariant,
+  order totals and note references, and `make seed` refuses a build that fails it (data.md §2);
+  (2) the buyer's L/C capability is its own field — addon `res.partner.x_lc_capable` (bool, default
+  False, read-only for the integration user: only the superuser or system admins may write it),
+  seed `Buyer.lc_capable`, and `get_buyer_profile` returns `lc_capable` next to `payment_terms`;
+  buyer `payment_terms` goes back to meaning the buyer's real default terms (30/70 or 100% T/T),
+  superseding the earlier entry; (3) the bootstrap fails unless the country and state lookups each
+  match exactly one record; (4) `make dump` refuses unless the database is in the fresh-seed state:
+  `make seed` writes a marker holding a fingerprint of the seeded tables, `make dump` verifies it,
+  and `seed-fixtures` / `test-odoo` clear it (`data/snapshot_guard.py`).
+- **Re-measured after these follow-ups:** two fresh seeds from an empty database give a
+  byte-identical `data/seed_manifest.json` (23 min 01 s and 24 min 04 s; 1,860 credit notes, all
+  within what their orders paid); `make reset-odoo` 44.1 s; `make test-odoo` 66 passed in 65 s;
+  `make dump` after `make test-odoo` is refused by the guard (marker cleared; snapshot untouched).
+- **Dump guard hardened (gate review):** `make seed` now passes `--require-empty`: before seeding it
+  counts seeded `sale_order`/`res_partner` rows and refuses (pointing at `make odoo-fresh`) if any
+  exist, so a used database can no longer be marked and dumped as fresh (the seeder skips existing
+  rows). The guard fingerprints `$ODOO_DB` like the dump and reset scripts. The fingerprint covers
+  the ten tables the runtime writes to and is best-effort for the rest; `seed-fixtures` and
+  `test-odoo` clear the marker explicitly.
+- **Licenses (M1.1):** D3 CC-BY-NC-4.0 accepted by the owner for non-commercial use without
+  redistribution; D4 and D5 are MIT (LICENSE files fetched). README carries the CC BY 4.0
+  attribution for Online Retail II.
+- **Logistics API aligned with DCSA T&T 2.2** (erp-integration §7): events are served at DCSA's
+  `GET /v2/events` with DCSA query parameters (`transportDocumentReference`, …); the previous
+  `GET /v1/events?shipmentRef=` is dropped (DCSA has no such parameter).
+
 ## v1.1.2 — 2026-12-11 (M0 follow-ups; owner decisions)
 - **Version token is an opaque string everywhere**: `agent-state.md` `expected_version: str | None`;
   `mcp-tools.md` and `erp-integration.md §5` say equality-only, never parsed/ordered.

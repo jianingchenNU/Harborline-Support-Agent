@@ -1,0 +1,7 @@
+{"ref": "OL-1842-1", "order_ref": "ord-1842", "product_ref": "prod-100", "qty": 100, "price_unit_minor": 5000, "subtotal_minor": 500000}
+{"ref": "OL-1842-2", "order_ref": "ord-1842", "product_ref": "prod-200", "qty": 200, "price_unit_minor": 3000, "subtotal_minor": 600000}
+{"ref": "OL-1500-1", "order_ref": "ord-1500", "product_ref": "prod-300", "qty": 1, "price_unit_minor": 10000, "subtotal_minor": 10000}
+{"ref": "OL-2001-1", "order_ref": "ord-2001", "product_ref": "prod-100", "qty": 10, "price_unit_minor": 10000, "subtotal_minor": 100000}
+{"ref": "OL-3001-1", "order_ref": "ord-3001", "product_ref": "prod-300", "qty": 5, "price_unit_minor": 20000, "subtotal_minor": 100000}
+{"ref": "OL-2002-1", "order_ref": "ord-2002", "product_ref": "prod-100", "qty": 5, "price_unit_minor": 10000, "subtotal_minor": 50000}
+{"ref": "OL-2003-1", "order_ref": "ord-2003", "product_ref": "prod-100", "qty": 5, "price_unit_minor": 10000, "subtotal_minor": 50000}

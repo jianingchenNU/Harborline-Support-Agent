@@ -43,6 +43,9 @@ jobs:
         run: ./scripts/dev_env.sh
       - name: Start Postgres + Valkey (same compose as local)
         run: docker compose --env-file .env -f infra/compose.dev.yml up -d --wait postgres valkey
+      - name: Bootstrap roles/schemas (logistics role + schema; one-shot)
+        run: docker compose --env-file .env -f infra/compose.dev.yml run --rm pg-bootstrap
+      - run: make migrate
       - run: make test
       - run: make alembic-check
       - name: Service logs on failure
@@ -53,14 +56,17 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        app: [api, worker]
+        include:
+          - {app: api, dockerfile: apps/api/Dockerfile}
+          - {app: worker, dockerfile: apps/worker/Dockerfile}
+          - {app: logistics-mock, dockerfile: services/logistics-mock/Dockerfile}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: apps/${{ matrix.app }}/Dockerfile
+          file: ${{ matrix.dockerfile }}
           push: false
           tags: harborline/${{ matrix.app }}:ci
           cache-from: type=gha,scope=${{ matrix.app }}

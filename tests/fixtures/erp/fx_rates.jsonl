@@ -1,0 +1,6 @@
+{"ref": "fx-USD", "currency": "USD", "units_per_usd": "1"}
+{"ref": "fx-EUR", "currency": "EUR", "units_per_usd": "0.92"}
+{"ref": "fx-GBP", "currency": "GBP", "units_per_usd": "0.79"}
+{"ref": "fx-AUD", "currency": "AUD", "units_per_usd": "1.5"}
+{"ref": "fx-JPY", "currency": "JPY", "units_per_usd": "150"}
+{"ref": "fx-BHD", "currency": "BHD", "units_per_usd": "0.376"}
