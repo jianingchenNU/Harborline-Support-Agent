@@ -102,20 +102,31 @@ async def test_extra_fact_fields_in_the_request_never_change_the_verdict(
 
 async def test_forged_paid_amount_cannot_get_past_the_cumulative_cap(tmp_path: Path) -> None:
     env = WriteEnv(tmp_path, existing_credit_minor=1_750_000)  # EUR 17,500 already credited
-    token = env.token("issue_credit_note", "K-cap", amount=eur("1150.00"))
-    args = await env.credit_args("K-cap", eur("1150.00"), token=token)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", "K-cap", amount=eur("1150.00"), claim_id=claim_id)
+    args = await env.credit_args("K-cap", eur("1150.00"), token=token, claim_id=claim_id)
     forged = {**args, "paid_amount": {"amount_minor": 99_999_999, "currency": "EUR"}}
     for call in (args, forged):
         error = await env.err("issue_credit_note", call)
         assert error["type"] in {"ValidationError", "PolicyRejected"}
+        if error["type"] == "PolicyRejected":
+            assert "REF-CUMULATIVE-CAP" in error["details"]["rule_ids"]
     assert len(await env.credit_notes()) == 1  # only the seeded EUR 17,500 note
 
 
 async def test_cumulative_cap_rejects_with_the_rule_id(tmp_path: Path) -> None:
     env = WriteEnv(tmp_path, existing_credit_minor=1_750_000)  # paid 18,400; credits 17,500
-    token = env.token("issue_credit_note", "K-cap", amount=eur("1150.00"), roles=["supervisor"])
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token(
+        "issue_credit_note",
+        "K-cap",
+        amount=eur("1150.00"),
+        roles=["supervisor"],
+        claim_id=claim_id,
+    )
     error = await env.err(
-        "issue_credit_note", await env.credit_args("K-cap", eur("1150.00"), token=token)
+        "issue_credit_note",
+        await env.credit_args("K-cap", eur("1150.00"), token=token, claim_id=claim_id),
     )
     assert error["type"] == "PolicyRejected"
     assert "REF-CUMULATIVE-CAP" in error["details"]["rule_ids"]
@@ -143,11 +154,14 @@ async def test_concurrent_credit_notes_on_one_order_serialize(env: WriteEnv) -> 
     version = await env.version()
     calls = []
     for key in ("K-a", "K-b"):
-        token = env.token("issue_credit_note", key, amount=eur("1150.00"))
+        claim_id = await env.claim_for(SO, eur("1150.00"))
+        token = env.token("issue_credit_note", key, amount=eur("1150.00"), claim_id=claim_id)
         calls.append(
             env.call(
                 "issue_credit_note",
-                await env.credit_args(key, eur("1150.00"), version=version, token=token),
+                await env.credit_args(
+                    key, eur("1150.00"), version=version, token=token, claim_id=claim_id
+                ),
             )
         )
     results = await asyncio.gather(*calls)
@@ -163,9 +177,17 @@ async def test_concurrent_credit_notes_on_one_order_serialize(env: WriteEnv) -> 
 
 
 async def test_concurrent_writes_on_different_orders_both_succeed(env: WriteEnv) -> None:
+    claim_1 = await env.claim_for(SO, eur("96.00"))
+    claim_2 = await env.claim_for(SO_2, eur("96.00"))
     results = await asyncio.gather(
-        env.call("issue_credit_note", await env.credit_args("K-1", eur("96.00"), so_no=SO)),
-        env.call("issue_credit_note", await env.credit_args("K-2", eur("96.00"), so_no=SO_2)),
+        env.call(
+            "issue_credit_note",
+            await env.credit_args("K-1", eur("96.00"), so_no=SO, claim_id=claim_1),
+        ),
+        env.call(
+            "issue_credit_note",
+            await env.credit_args("K-2", eur("96.00"), so_no=SO_2, claim_id=claim_2),
+        ),
     )
     assert [r.is_error for r in results] == [False, False]
     assert len(await env.credit_notes(SO)) == 1 and len(await env.credit_notes(SO_2)) == 1
@@ -189,9 +211,15 @@ async def test_executed_auto_write_appends_one_audit_entry(env: WriteEnv) -> Non
 
 async def test_executed_token_write_records_the_jti(env: WriteEnv) -> None:
     jti = "11111111-2222-3333-4444-555555555555"
-    token = env.token("issue_credit_note", "K-tok", amount=eur("1150.00"), jti=jti)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token(
+        "issue_credit_note", "K-tok", amount=eur("1150.00"), jti=jti, claim_id=claim_id
+    )
     before = len(env.audit())
-    await env.ok("issue_credit_note", await env.credit_args("K-tok", eur("1150.00"), token=token))
+    await env.ok(
+        "issue_credit_note",
+        await env.credit_args("K-tok", eur("1150.00"), token=token, claim_id=claim_id),
+    )
     entries = env.audit()
     assert len(entries) == before + 1
     entry = entries[-1]
@@ -209,12 +237,15 @@ async def test_each_refused_write_appends_exactly_one_audit_entry(
 ) -> None:
     env = WriteEnv(tmp_path, existing_credit_minor=1_750_000 if scenario == "cap" else 0)
     version = "1" if scenario == "stale" else None
+    claim_id = await env.claim_for(SO, eur("1150.00"))
     token = (
-        env.token("issue_credit_note", "K-r", amount=eur("1150.00"))
+        env.token("issue_credit_note", "K-r", amount=eur("1150.00"), claim_id=claim_id)
         if scenario != "no_token"
         else None
     )
-    args = await env.credit_args("K-r", eur("1150.00"), version=version, token=token)
+    args = await env.credit_args(
+        "K-r", eur("1150.00"), version=version, token=token, claim_id=claim_id
+    )
     before = len(env.audit())
     error = await env.err("issue_credit_note", args)
     assert error["type"] == outcome
@@ -233,10 +264,16 @@ async def test_failed_erp_write_is_audited_with_the_error_type(env: WriteEnv) ->
     from common.errors import Unavailable
     from fakes.mcp_write_env import fail_write
 
-    token = env.token("issue_credit_note", "K-f", amount=eur("1150.00"), jti="jti-failed")
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token(
+        "issue_credit_note", "K-f", amount=eur("1150.00"), jti="jti-failed", claim_id=claim_id
+    )
     fail_write(env.erp, "create_credit_note", Unavailable("erp timeout", retryable=True))
     before = len(env.audit())
-    await env.err("issue_credit_note", await env.credit_args("K-f", eur("1150.00"), token=token))
+    await env.err(
+        "issue_credit_note",
+        await env.credit_args("K-f", eur("1150.00"), token=token, claim_id=claim_id),
+    )
     entries = env.audit()
     assert len(entries) == before + 1
     assert entries[-1].outcome == "Unavailable" and entries[-1].jti == "jti-failed"
@@ -294,8 +331,9 @@ async def test_lost_mcp_database_recovery_is_audited_as_ledger_recovered(env: Wr
 async def test_needs_approval_write_recovered_after_timeout_keeps_its_decision_and_is_not_counted(
     env: WriteEnv,
 ) -> None:
-    token = env.token("issue_credit_note", "K-sup-late", amount=eur("1150.00"))
-    args = await env.credit_args("K-sup-late", eur("1150.00"), token=token)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", "K-sup-late", amount=eur("1150.00"), claim_id=claim_id)
+    args = await env.credit_args("K-sup-late", eur("1150.00"), token=token, claim_id=claim_id)
     fail_write(
         env.erp, "create_credit_note", Unavailable("erp timeout", retryable=True), after_commit=True
     )

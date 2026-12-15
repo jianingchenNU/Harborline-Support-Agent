@@ -23,8 +23,11 @@ def env(tmp_path: Path) -> WriteEnv:
 
 
 async def _credit_1150(env: WriteEnv, key: str, *, version: str | None = None) -> dict[str, object]:
-    token = env.token("issue_credit_note", key, amount=eur("1150.00"))
-    args = await env.credit_args(key, eur("1150.00"), version=version, token=token)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", key, amount=eur("1150.00"), claim_id=claim_id)
+    args = await env.credit_args(
+        key, eur("1150.00"), version=version, token=token, claim_id=claim_id
+    )
     return await env.ok("issue_credit_note", args)
 
 
@@ -35,12 +38,20 @@ async def test_retry_after_the_version_moved_returns_the_original_result(
 ) -> None:
     amount = eur("1150.00") if with_token else eur("96.00")
     version = await env.version()
-    token = env.token("issue_credit_note", "K-1", amount=amount) if with_token else None
-    args = await env.credit_args("K-1", amount, version=version, token=token)
+    claim_id = await env.claim_for(SO, amount)
+    token = (
+        env.token("issue_credit_note", "K-1", amount=amount, claim_id=claim_id)
+        if with_token
+        else None
+    )
+    args = await env.credit_args("K-1", amount, version=version, token=token, claim_id=claim_id)
     original = await env.ok("issue_credit_note", args)
 
     # another write in between moves the order version
-    await env.ok("issue_credit_note", await env.credit_args("K-between", eur("96.00")))
+    between = await env.claim_for(SO, eur("96.00"))
+    await env.ok(
+        "issue_credit_note", await env.credit_args("K-between", eur("96.00"), claim_id=between)
+    )
     assert await env.version() != version
 
     again = await env.ok("issue_credit_note", args)  # same key, same args, stale version
@@ -50,8 +61,11 @@ async def test_retry_after_the_version_moved_returns_the_original_result(
 
 
 async def test_same_key_with_a_different_payload_is_a_key_reuse(env: WriteEnv) -> None:
-    await env.ok("issue_credit_note", await env.credit_args("K-reuse", eur("96.00")))
-    other = await env.credit_args("K-reuse", eur("97.00"))
+    claim_id = await env.claim_for(SO, eur("97.00"))
+    await env.ok(
+        "issue_credit_note", await env.credit_args("K-reuse", eur("96.00"), claim_id=claim_id)
+    )
+    other = await env.credit_args("K-reuse", eur("97.00"), claim_id=claim_id)
     error = await env.err("issue_credit_note", other)
     assert error["type"] == "ValidationError"
     assert "idempotency_key_reuse" in error["message"] or "idempotency_key_reuse" in str(
@@ -61,8 +75,13 @@ async def test_same_key_with_a_different_payload_is_a_key_reuse(env: WriteEnv) -
 
 
 async def test_same_key_on_a_different_tool_is_a_key_reuse(env: WriteEnv) -> None:
-    await env.ok("issue_credit_note", await env.credit_args("K-tool", eur("96.00")))
-    error = await env.err("issue_refund", await env.refund_args("K-tool", eur("96.00")))
+    claim_id = await env.claim_for(SO, eur("96.00"))
+    await env.ok(
+        "issue_credit_note", await env.credit_args("K-tool", eur("96.00"), claim_id=claim_id)
+    )
+    error = await env.err(
+        "issue_refund", await env.refund_args("K-tool", eur("96.00"), claim_id=claim_id)
+    )
     assert error["type"] == "ValidationError"
     assert len(await env.refunds()) == 1
 
@@ -71,12 +90,18 @@ async def test_stale_version_with_a_new_key_conflicts_and_does_not_burn_the_toke
     env: WriteEnv,
 ) -> None:
     stale = await env.version()
-    await env.ok("issue_credit_note", await env.credit_args("K-first", eur("96.00")))
+    first = await env.claim_for(SO, eur("96.00"))
+    await env.ok(
+        "issue_credit_note", await env.credit_args("K-first", eur("96.00"), claim_id=first)
+    )
     current = await env.version()
     assert current != stale
 
-    token = env.token("issue_credit_note", "K-new", amount=eur("1150.00"))
-    args = await env.credit_args("K-new", eur("1150.00"), version=stale, token=token)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", "K-new", amount=eur("1150.00"), claim_id=claim_id)
+    args = await env.credit_args(
+        "K-new", eur("1150.00"), version=stale, token=token, claim_id=claim_id
+    )
     error = await env.err("issue_credit_note", args)
     assert error["type"] == "Conflict"
     assert error["details"]["current_version"] == current
@@ -90,8 +115,9 @@ async def test_stale_version_with_a_new_key_conflicts_and_does_not_burn_the_toke
 
 # --- cross-system atomicity ----
 async def test_gateway_failure_leaves_a_pending_row_and_a_burned_token(env: WriteEnv) -> None:
-    token = env.token("issue_credit_note", "K-fail", amount=eur("1150.00"))
-    args = await env.credit_args("K-fail", eur("1150.00"), token=token)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", "K-fail", amount=eur("1150.00"), claim_id=claim_id)
+    args = await env.credit_args("K-fail", eur("1150.00"), token=token, claim_id=claim_id)
     fail_write(env.erp, "create_credit_note", Unavailable("erp timeout", retryable=True))
 
     error = await env.err("issue_credit_note", args)
@@ -115,8 +141,9 @@ async def test_gateway_failure_leaves_a_pending_row_and_a_burned_token(env: Writ
 async def test_young_pending_row_is_reported_as_in_progress(env: WriteEnv) -> None:
     # Design-derived (not in the owner's list): inside PENDING_TIMEOUT (30 s) a pending row whose
     # ERP ledger entry is missing means "another call may still be running".
-    token = env.token("issue_credit_note", "K-young", amount=eur("1150.00"))
-    args = await env.credit_args("K-young", eur("1150.00"), token=token)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", "K-young", amount=eur("1150.00"), claim_id=claim_id)
+    args = await env.credit_args("K-young", eur("1150.00"), token=token, claim_id=claim_id)
     fail_write(env.erp, "create_credit_note", Unavailable("erp timeout", retryable=True))
     await env.err("issue_credit_note", args)
 
@@ -129,8 +156,9 @@ async def test_young_pending_row_is_reported_as_in_progress(env: WriteEnv) -> No
 async def test_timeout_after_the_erp_committed_is_recovered_from_the_erp_ledger(
     env: WriteEnv,
 ) -> None:
-    token = env.token("issue_credit_note", "K-late", amount=eur("1150.00"))
-    args = await env.credit_args("K-late", eur("1150.00"), token=token)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", "K-late", amount=eur("1150.00"), claim_id=claim_id)
+    args = await env.credit_args("K-late", eur("1150.00"), token=token, claim_id=claim_id)
     fail_write(
         env.erp, "create_credit_note", Unavailable("erp timeout", retryable=True), after_commit=True
     )
@@ -151,9 +179,13 @@ async def test_timeout_after_the_erp_committed_is_recovered_from_the_erp_ledger(
 
 
 async def test_replaying_a_used_token_with_a_new_key_is_unauthorized(env: WriteEnv) -> None:
-    token = env.token("issue_credit_note", "K-orig", amount=eur("1150.00"))
-    await env.ok("issue_credit_note", await env.credit_args("K-orig", eur("1150.00"), token=token))
-    replay = await env.credit_args("K-replay", eur("1150.00"), token=token)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", "K-orig", amount=eur("1150.00"), claim_id=claim_id)
+    await env.ok(
+        "issue_credit_note",
+        await env.credit_args("K-orig", eur("1150.00"), token=token, claim_id=claim_id),
+    )
+    replay = await env.credit_args("K-replay", eur("1150.00"), token=token, claim_id=claim_id)
     error = await env.err("issue_credit_note", replay)
     # order: signature, expiry, jti used, then scope: the replay is reported as a replay
     assert error["type"] == "Unauthorized"
@@ -162,8 +194,9 @@ async def test_replaying_a_used_token_with_a_new_key_is_unauthorized(env: WriteE
 
 
 async def test_lost_mcp_database_is_recovered_from_the_erp_ledger(env: WriteEnv) -> None:
-    token = env.token("issue_credit_note", "K-lost", amount=eur("1150.00"))
-    args = await env.credit_args("K-lost", eur("1150.00"), token=token)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", "K-lost", amount=eur("1150.00"), claim_id=claim_id)
+    args = await env.credit_args("K-lost", eur("1150.00"), token=token, claim_id=claim_id)
     original = await env.ok("issue_credit_note", args)
 
     env.restart_with_new_store()  # the mcp schema is gone: no idempotency row, no jti
@@ -177,9 +210,17 @@ async def test_lost_mcp_database_is_recovered_from_the_erp_ledger(env: WriteEnv)
 
 async def test_other_orders_are_untouched_by_a_failed_write(env: WriteEnv) -> None:
     fail_write(env.erp, "create_credit_note", Unavailable("erp timeout", retryable=True))
-    token = env.token("issue_credit_note", "K-x", amount=eur("1150.00"))
-    await env.err("issue_credit_note", await env.credit_args("K-x", eur("1150.00"), token=token))
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", "K-x", amount=eur("1150.00"), claim_id=claim_id)
+    await env.err(
+        "issue_credit_note",
+        await env.credit_args("K-x", eur("1150.00"), token=token, claim_id=claim_id),
+    )
     # a different order on the same buyer is not blocked by the pending row
-    out = await env.ok("issue_credit_note", await env.credit_args("K-y", eur("96.00"), so_no=SO_2))
+    other = await env.claim_for(SO_2, eur("96.00"))
+    out = await env.ok(
+        "issue_credit_note",
+        await env.credit_args("K-y", eur("96.00"), so_no=SO_2, claim_id=other),
+    )
     assert out["amount"] == money_json(eur("96.00"))
     assert SO != SO_2

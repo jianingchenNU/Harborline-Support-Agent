@@ -160,9 +160,16 @@ async def test_token_is_bound_to_the_arguments_of_other_tools_too(
 
 async def test_credit_note_token_does_not_cover_another_reason_or_claim(env: WriteEnv) -> None:
     key, jti = "K-cn-ph", "jti-cn-ph-0000"
-    token = env.token("issue_credit_note", key, amount=eur("1150.00"), jti=jti)
-    args = await env.credit_args(key, eur("1150.00"), token=token, reason_code="other_reason")
-    assert_scope_mismatch(await env.err("issue_credit_note", args))
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    other_claim = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", key, amount=eur("1150.00"), jti=jti, claim_id=claim_id)
+    other_reason = await env.credit_args(
+        key, eur("1150.00"), token=token, claim_id=claim_id, reason_code="other_reason"
+    )
+    assert_scope_mismatch(await env.err("issue_credit_note", other_reason))
+    assert not await used(env, jti)  # a scope mismatch does not spend the token
+    another_claim = await env.credit_args(key, eur("1150.00"), token=token, claim_id=other_claim)
+    assert_scope_mismatch(await env.err("issue_credit_note", another_claim))
     assert not await used(env, jti)
     assert await env.credit_notes() == []
 

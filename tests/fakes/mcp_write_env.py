@@ -236,7 +236,49 @@ def build_seed(
             ],
         )
 
+    # SO_2 is delivered too (its claims need a delivery date for the claim windows)
+    shipments = _read(seed / "shipments.jsonl")
+    shipments.append(
+        {
+            "ref": "SHP-1901",
+            "order_ref": "ord-1901",
+            "bl_number": "HLBN26110901",
+            "carrier_booking_ref": "BK-778901",
+            "carrier": "Maersk",
+            "mode": "SEA_FCL",
+            "pol": "CNSHA",
+            "pod": "DKAAR",
+            "vessel": "MAERSK EDINBURGH",
+            "voyage": "612E",
+            "delayed": False,
+        }
+    )
+    _write(seed / "shipments.jsonl", shipments)
+    equipment = _read(seed / "equipment.jsonl")
+    equipment.append(
+        {
+            "ref": "EQ-2",
+            "shipment_ref": "SHP-1901",
+            "container_number": "MSKU7654321",
+            "iso_equipment_code": "22G1",
+        }
+    )
+    _write(seed / "equipment.jsonl", equipment)
+
     events = _read(seed / "events.jsonl")
+    events.append(
+        {
+            "ref": "EV-GTOT-1901",
+            "shipment_ref": "SHP-1901",
+            "event_type": "EQUIPMENT",
+            "classifier": "ACT",
+            "code": "GTOT",
+            "event_datetime": f"{delivered_on.isoformat()}T12:00:00Z",
+            "location": "DKAAR",
+            "empty_indicator": "LADEN",
+            "equipment_ref": "EQ-2",
+        }
+    )
     events.append(
         {
             "ref": "EV-GTOT",
@@ -309,6 +351,7 @@ class WriteEnv:
                 erp.set_order_state(SO, state(picking="done"))
         self.erp = erp
         self.logistics = logistics
+        self._claims = 0
         self.store_mod = importlib.import_module("commerce_mcp.store")
         self.store = store if store is not None else self.store_mod.InMemoryMcpStore()
         self.server = self._build()
@@ -519,8 +562,11 @@ class WriteEnv:
         so_no: str = SO,
         version: str | None = None,
         token: str | None = None,
+        claim_id: str | None = None,
     ) -> dict[str, Any]:
-        args = await self.credit_args(key, amount, so_no=so_no, version=version, token=token)
+        args = await self.credit_args(
+            key, amount, so_no=so_no, version=version, token=token, claim_id=claim_id
+        )
         args["method"] = "original_method"
         return args
 
@@ -547,6 +593,93 @@ class WriteEnv:
             },
         )
         return str(out["claim_id"])
+
+    async def deliver(self, so_no: str, *, days_ago: int = 3) -> None:
+        """Make the order's delivery known to the claim windows: an ACT EQUIPMENT GTOT laden at
+        the POD, `days_ago` days before the clock, in the logistics gateway (a fake on both ERP
+        backends). For orders arranged through a backend (features/12), whose seed has no
+        delivery event."""
+        from fakes.erp_builders import milestone
+
+        order = await self.erp.get_order(BUYER, so_no)
+        assert order.bl_no and order.pod, f"{so_no} has no shipment to deliver"
+        at = self.clock() - timedelta(days=days_ago)
+        await maybe_await(
+            self.logistics.add_event(
+                order.bl_no, milestone("EQUIPMENT", "ACT", "GTOT", order.pod, at, empty="LADEN")
+            )
+        )
+
+    async def claim_for(
+        self,
+        so_no: str,
+        value: Money,
+        *,
+        claim_type: str = "damage",
+        sku: str | None = None,
+        evidence: bool = True,
+        via_tool: bool = False,
+    ) -> str:
+        """Arrange the claim behind a credit/refund (a refund without `claim_id` is an
+        overpayment refund, limited to the ERP's overpaid amount).
+
+        Opens a claim whose ERP line value (qty x the order's unit price of `sku`, default the
+        first order line that can carry `value`) is at least `value`, with photo evidence.
+        Shipped claims_refunds verdict for it: damage reported within the window with evidence:
+        auto_approve up to USD 200 (EUR 185.18), supervisor up to USD 2,000, finance + supervisor
+        above. Returns the claim_id.
+
+        Default: straight on the fake ERP and the store, so the tool audit and the MCP idempotency
+        rows stay untouched; the claim is dated within the claim window of the delivery
+        (`delivered_on` + 3 days, never in the future). `via_tool`: through the `create_claim`
+        tool (R1, no token; works on Odoo as well, where the claim is dated now)."""
+        order = await self.erp.get_order(BUYER, so_no)
+        candidates = [
+            ln
+            for ln in order.lines
+            if (sku is None or ln.sku == sku)
+            and ln.qty * ln.unit_price.amount_minor >= value.amount_minor
+        ]
+        assert candidates, f"{so_no} has no line worth {value}"
+        line = min(candidates, key=lambda ln: ln.unit_price.amount_minor)
+        qty = -(-value.amount_minor // line.unit_price.amount_minor)  # ceil
+        self._claims += 1
+        key = f"claim-for-{so_no}-{self._claims}-{id(self)}"
+        if via_tool:
+            out = await self.ok(
+                "create_claim",
+                {
+                    "so_no": so_no,
+                    "type": claim_type,
+                    "lines": [{"sku": line.sku, "qty_affected": qty}],
+                    "description": "Cartons arrived crushed",
+                    "evidence_uris": EVIDENCE if evidence else [],
+                    "idempotency_key": key,
+                },
+            )
+            return str(out["claim_id"])
+        from erp_gateway.models import ClaimLineInput  # test-only, lazy like the other imports
+
+        claim = await self.erp.create_claim(
+            BUYER,
+            so_no,
+            claim_type=claim_type,
+            lines=[ClaimLineInput(sku=line.sku, qty_affected=qty)],
+            description="Cartons arrived crushed",
+            idempotency_key=key,
+        )
+        stored = self.erp._orders[so_no]  # fake only
+        opened = min(
+            self.clock(),
+            datetime.combine(self.delivered_on + timedelta(days=3), datetime.min.time(), UTC),
+        )
+        stored.claims[:] = [
+            c.model_copy(update={"opened_at": opened}) if c.claim_id == claim.claim_id else c
+            for c in stored.claims
+        ]
+        if evidence:
+            await maybe_await(self.store.record_claim_evidence(claim.claim_id, EVIDENCE))
+        return str(claim.claim_id)
 
     # --- store inspection -----------------------------------------------------------------
     def audit(self) -> list[Any]:

@@ -27,6 +27,7 @@ from fakes.erp_builders import idem_key, maybe_await, state
 from fakes.fake_chat_model import FakeChatModel
 from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
 
+CLAIM_TYPE = "damage"  # the order's claim window is arranged in _plan_credit_note
 ODOO_AND_FAKE = {"test_buyer_po_is_resolved", "test_order_status_is_derived"}
 ODOO_ONLY = {
     "test_integration_user_least_privilege",
@@ -146,9 +147,16 @@ def _plan_credit_note(
     """A credit-note call ready to run: fresh key, the order's current version, a supervisor
     token scoped to (tool, order, amount, ticket, key)."""
     key = idem_key("bdd")
+    # a credit note without a claim is an overpayment refund (limited to what the ERP shows as
+    # overpaid, nothing on a correctly paid order): arrange the claim the approver approved
+    # (create_claim is R1: no token, works on Fake and Odoo)
+    run(mcp.deliver(so_no))  # the claim windows count from the delivery
+    claim_id = run(mcp.claim_for(so_no, amount, claim_type=CLAIM_TYPE, via_tool=True))
     # the approver saw the order as it is now (read through the tool: works on Fake and Odoo)
-    token = mcp.token(tool, key, so_no=so_no, amount=amount, version=run(mcp.version(so_no)))
-    args = run(mcp.credit_args(key, amount, so_no=so_no, token=token))
+    token = mcp.token(
+        tool, key, so_no=so_no, amount=amount, version=run(mcp.version(so_no)), claim_id=claim_id
+    )
+    args = run(mcp.credit_args(key, amount, so_no=so_no, token=token, claim_id=claim_id))
     return {"tool": tool, "so_no": so_no, "amount": amount, "key": key, "args": args}
 
 

@@ -209,7 +209,8 @@ async def test_create_claim_without_evidence_counts_zero(env: WriteEnv) -> None:
 # --- R2/R3: the token rule ----
 @pytest.mark.parametrize("tool", ["issue_credit_note", "issue_refund"])
 async def test_money_write_above_auto_band_needs_a_token(env: WriteEnv, tool: str) -> None:
-    args = minimal_args(tool, key="K-notoken")
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    args = {**minimal_args(tool, key="K-notoken"), "claim_id": claim_id}
     error = await env.err(tool, args)
     assert error["type"] == "Unauthorized"
     assert await env.refunds() == []
@@ -229,13 +230,16 @@ async def test_auto_approve_band_executes_without_a_token(env: WriteEnv) -> None
 
 
 async def test_token_scope_mismatch_on_amount_is_unauthorized(env: WriteEnv) -> None:
+    claim_id = await env.claim_for(SO, eur("1150.00"))
     token = env.token(
         "issue_credit_note",
         "K-scope",
         amount=eur("900.00"),
-        args=env.money_hash_args("issue_credit_note", SO, eur("1150.00")),  # only amount differs
+        claim_id=claim_id,
+        # only amount differs
+        args=env.money_hash_args("issue_credit_note", SO, eur("1150.00"), claim_id=claim_id),
     )
-    args = await env.credit_args("K-scope", eur("1150.00"), token=token)
+    args = await env.credit_args("K-scope", eur("1150.00"), token=token, claim_id=claim_id)
     error = await env.err("issue_credit_note", args)
     assert error["type"] == "Unauthorized"
     assert await env.credit_notes() == []
@@ -254,6 +258,7 @@ async def test_token_scope_mismatch_on_amount_is_unauthorized(env: WriteEnv) -> 
 async def test_token_bound_to_every_scope_field(env: WriteEnv, change: dict[str, Any]) -> None:
     scope_kw: dict[str, Any] = {"so_no": SO, "tool": "issue_credit_note", "key": "K-bound"}
     scope_kw.update(change)
+    claim_id = await env.claim_for(SO, eur("1150.00"))
     token = env.token(
         scope_kw["tool"],
         scope_kw["key"],
@@ -262,18 +267,21 @@ async def test_token_bound_to_every_scope_field(env: WriteEnv, change: dict[str,
         ticket=scope_kw.get("ticket", "HL-#100231"),
         # only the field under test differs from the call: version and payload hash match it
         version=env.order_version(SO),
-        args=env.money_hash_args(scope_kw["tool"], SO, eur("1150.00")),
+        args=env.money_hash_args(scope_kw["tool"], SO, eur("1150.00"), claim_id=claim_id),
+        claim_id=claim_id,
     )
-    args = await env.credit_args("K-bound", eur("1150.00"), token=token)
+    args = await env.credit_args("K-bound", eur("1150.00"), token=token, claim_id=claim_id)
     error = await env.err("issue_credit_note", args)
     assert error["type"] == "Unauthorized"
     assert await env.credit_notes() == []
 
 
 async def test_valid_supervisor_token_executes_the_credit_note(env: WriteEnv) -> None:
-    token = env.token("issue_credit_note", "K-sup", amount=eur("1150.00"))
+    claim_id = await env.claim_for(SO, eur("1150.00"))
+    token = env.token("issue_credit_note", "K-sup", amount=eur("1150.00"), claim_id=claim_id)
     out = await env.ok(
-        "issue_credit_note", await env.credit_args("K-sup", eur("1150.00"), token=token)
+        "issue_credit_note",
+        await env.credit_args("K-sup", eur("1150.00"), token=token, claim_id=claim_id),
     )
     assert out["amount"] == money_json(eur("1150.00"))
     assert [n["amount"] for n in await env.credit_notes()] == [money_json(eur("1150.00"))]
@@ -281,8 +289,11 @@ async def test_valid_supervisor_token_executes_the_credit_note(env: WriteEnv) ->
 
 async def test_token_roles_must_cover_the_verdict(env: WriteEnv) -> None:
     # EUR 2,400 = USD 2,592 > 2,000: finance AND supervisor. A supervisor-only token is not enough.
-    token = env.token("issue_refund", "K-2k", amount=eur("2400.00"), roles=["supervisor"])
-    args = await env.refund_args("K-2k", eur("2400.00"), token=token)
+    claim_id = await env.claim_for(SO, eur("2400.00"))
+    token = env.token(
+        "issue_refund", "K-2k", amount=eur("2400.00"), roles=["supervisor"], claim_id=claim_id
+    )
+    args = await env.refund_args("K-2k", eur("2400.00"), token=token, claim_id=claim_id)
     error = await env.err("issue_refund", args)
     assert error["type"] == "Unauthorized"
     assert await env.refunds() == []
@@ -290,14 +301,16 @@ async def test_token_roles_must_cover_the_verdict(env: WriteEnv) -> None:
 
 
 async def test_two_key_token_executes_once(env: WriteEnv) -> None:
+    claim_id = await env.claim_for(SO, eur("2400.00"))
     token = env.token(
         "issue_refund",
         "K-2k",
         amount=eur("2400.00"),
         roles=["finance", "supervisor"],
         approver_ids=("fei", "sam"),
+        claim_id=claim_id,
     )
-    args = await env.refund_args("K-2k", eur("2400.00"), token=token)
+    args = await env.refund_args("K-2k", eur("2400.00"), token=token, claim_id=claim_id)
     first = await env.ok("issue_refund", args)
     again = await env.ok("issue_refund", args)  # same key: the original result
     assert again == first

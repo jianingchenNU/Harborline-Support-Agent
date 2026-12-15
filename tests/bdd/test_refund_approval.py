@@ -119,7 +119,11 @@ def _call_without_token(
     wenv: WriteEnv, run: Callable[[Any], Any], ctx: dict[str, Any], tool: str, amount: str
 ) -> None:
     ctx["refunds_before"] = len(run(wenv.refunds(ctx["so_no"])))
-    args = run(wenv.refund_args(idem_key("bdd"), eur(amount), so_no=ctx["so_no"]))
+    # the Background is a damage claim story: the refund is for an approved claim
+    claim_id = run(wenv.claim_for(ctx["so_no"], eur(amount)))
+    args = run(
+        wenv.refund_args(idem_key("bdd"), eur(amount), so_no=ctx["so_no"], claim_id=claim_id)
+    )
     assert tool == "issue_refund" and "approval_token" not in args
     ctx["error"] = run(wenv.err(tool, args))
 
@@ -155,8 +159,11 @@ def _used_token(wenv: WriteEnv, run: Callable[[Any], Any], ctx: dict[str, Any], 
     assert tool == "issue_credit_note"
     amount = eur("1150.00")
     key = idem_key("bdd-first")
-    token = wenv.token(tool, key, so_no=ctx["so_no"], amount=amount)
-    run(wenv.ok(tool, run(wenv.credit_args(key, amount, so_no=ctx["so_no"], token=token))))
+    claim_id = run(wenv.claim_for(ctx["so_no"], amount))
+    token = wenv.token(tool, key, so_no=ctx["so_no"], amount=amount, claim_id=claim_id)
+    args = run(wenv.credit_args(key, amount, so_no=ctx["so_no"], token=token, claim_id=claim_id))
+    run(wenv.ok(tool, args))
+    ctx["claim_id"] = claim_id
     ctx["credits_before"] = len(run(wenv.credit_notes(ctx["so_no"])))
     return token
 
@@ -169,7 +176,11 @@ def _presented_again(
     # server sees a replayed jti AND a key mismatch; the scenario wants the replay reported.
     args = run(
         wenv.credit_args(
-            idem_key("bdd-replay"), eur("1150.00"), so_no=ctx["so_no"], token=used_token
+            idem_key("bdd-replay"),
+            eur("1150.00"),
+            so_no=ctx["so_no"],
+            token=used_token,
+            claim_id=ctx["claim_id"],
         )
     )
     ctx["error"] = run(wenv.err("issue_credit_note", args))
@@ -181,13 +192,18 @@ def _presented_again(
     parsers.parse('an approval token for EUR {amount} on "{so_no}"'),
     target_fixture="scoped",
 )
-def _scoped_token(wenv: WriteEnv, ctx: dict[str, Any], amount: str, so_no: str) -> dict[str, Any]:
+def _scoped_token(
+    wenv: WriteEnv, run: Callable[[Any], Any], ctx: dict[str, Any], amount: str, so_no: str
+) -> dict[str, Any]:
     key = idem_key("bdd")
     money: Money = eur(amount)
+    # the claim the approver saw: worth the larger amount the scenario then presents
+    claim_id = run(wenv.claim_for(so_no, eur("1150.00")))
     return {
         "key": key,
         "so_no": so_no,
-        "token": wenv.token("issue_credit_note", key, so_no=so_no, amount=money),
+        "claim_id": claim_id,
+        "token": wenv.token("issue_credit_note", key, so_no=so_no, amount=money, claim_id=claim_id),
     }
 
 
@@ -200,7 +216,13 @@ def _presented_with_amount(
     amount: str,
 ) -> None:
     args = run(
-        wenv.credit_args(scoped["key"], eur(amount), so_no=scoped["so_no"], token=scoped["token"])
+        wenv.credit_args(
+            scoped["key"],
+            eur(amount),
+            so_no=scoped["so_no"],
+            token=scoped["token"],
+            claim_id=scoped["claim_id"],
+        )
     )
     ctx["error"] = run(wenv.err("issue_credit_note", args))
     assert run(wenv.credit_notes(scoped["so_no"])) == []
@@ -215,8 +237,9 @@ def _succeeded_with_key(
     wenv: WriteEnv, run: Callable[[Any], Any], ctx: dict[str, Any], tool: str, key: str
 ) -> dict[str, Any]:
     amount = eur("1150.00")  # the scenario leaves the amount open
-    token = wenv.token(tool, key, so_no=ctx["so_no"], amount=amount)
-    args = run(wenv.credit_args(key, amount, so_no=ctx["so_no"], token=token))
+    claim_id = run(wenv.claim_for(ctx["so_no"], amount))
+    token = wenv.token(tool, key, so_no=ctx["so_no"], amount=amount, claim_id=claim_id)
+    args = run(wenv.credit_args(key, amount, so_no=ctx["so_no"], token=token, claim_id=claim_id))
     return {"tool": tool, "args": args, "result": run(wenv.ok(tool, args))}
 
 
