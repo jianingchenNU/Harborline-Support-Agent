@@ -1,6 +1,14 @@
 # Spec changelog
 
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
+- **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for
+  `find_contact_by_email`, `get_product`, `search_products`, `get_fx_rate`; list results are
+  wrapped in an object (`{"orders": [...]}` etc.); `get_invoice` takes `so_no` plus an optional
+  `invoice_no` filter and returns `{"invoices": [...]}` with `type` `CI`/`CN`; `totals` = order
+  total, `milestones` = the order's logistics events oldest first; unknown email → `NotFound`;
+  `get_product` has no price and `materials` is optional; FX `rate` is a decimal string;
+  transport = `mcp==2.3.0`, revision 2026-07-28 stateless, bearer service token checked in
+  constant time before the MCP app, Host allow-list (plan §2.1, §13).
 - **ERP idempotency ledger** (erp-integration v1.3 §3, §5, §9, §11; mcp-tools check 3; plan §10):
   the owner replaced per-record idempotency-key fields with an append-only ledger
   `harborline.idempotency.log` in the addon (`x_hl_idempotency_key` on created records is kept

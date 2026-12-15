@@ -38,6 +38,14 @@ class Settings(BaseSettings):
     odoo_db: str = "odoo"
     # Written by `make odoo-bootstrap` (never in .env); read only by the ERP adapter host side.
     odoo_api_key_file: Path = Path(".secrets/odoo_api_key")
+    # FakeErpAdapter seed (JSONL written by `make seed`); used only when ERP_ADAPTER=fake.
+    erp_fake_seed_dir: Path = Path("data/build")
+    # logistics-mock base URL, e.g. http://127.0.0.1:${LOGISTICS_PORT} on the host.
+    logistics_url: str | None = None
+    # commerce-mcp: bearer token callers must present on /mcp (required to serve /mcp), and
+    # the Host header values the MCP endpoint accepts (DNS-rebinding guard; `host:*` = any port).
+    mcp_service_token: SecretStr | None = None
+    mcp_allowed_hosts: list[str] = ["127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*"]
     otel_exporter: Literal["none", "console", "otlp"] = "none"
     otel_exporter_otlp_endpoint: str | None = None
     log_level: str = "INFO"
