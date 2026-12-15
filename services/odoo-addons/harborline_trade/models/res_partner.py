@@ -26,21 +26,29 @@ class ResPartner(models.Model):
         "(x_seed_ref) WHERE x_seed_ref IS NOT NULL", "Seed reference must be unique."
     )
 
-    def _hl_check_lc_capable(self, vals_list):
+    def _hl_may_set_lc_capable(self):
         """Only the superuser (seeding) and system admins may set the L/C capability; the
         integration user reads it but cannot grant itself payment terms."""
-        if self.env.su or self.env.user.has_group("base.group_system"):
-            return
-        if any("x_lc_capable" in vals for vals in vals_list):
-            raise AccessError(_("Only administrators can change L/C capability."))
+        return self.env.su or self.env.user.has_group("base.group_system")
+
+    def _hl_refuse_lc_capable(self):
+        raise AccessError(_("Only administrators can change L/C capability."))
 
     @api.model_create_multi
     def create(self, vals_list):
-        self._hl_check_lc_capable(vals_list)
-        return super().create(vals_list)
+        may_set = self._hl_may_set_lc_capable()
+        if not may_set and any(vals.get("x_lc_capable") for vals in vals_list):
+            self._hl_refuse_lc_capable()
+        partners = super().create(vals_list)
+        # Defaults are merged inside super() (context default_x_lc_capable, ir.default rows),
+        # so check the created records too; raising rolls the whole create back (M2.0d).
+        if not may_set and any(partners.sudo().mapped("x_lc_capable")):
+            self._hl_refuse_lc_capable()
+        return partners
 
     def write(self, vals):
-        self._hl_check_lc_capable([vals])
+        if "x_lc_capable" in vals and not self._hl_may_set_lc_capable():
+            self._hl_refuse_lc_capable()
         return super().write(vals)
 
     def _hl_flags(self):

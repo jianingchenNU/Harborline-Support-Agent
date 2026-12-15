@@ -14,6 +14,13 @@
   request on serialization failure; at REPEATABLE READ a waiter cannot see a row committed
   after its snapshot, so `_hl_run` takes `pg_advisory_xact_lock` on the key and inserts with
   `ON CONFLICT DO NOTHING` (a serialization failure → retried). Addon 19.0.1.1.0.
+- **`x_lc_capable` guard closed (M2.0d)** (erp-integration §3): non-admin partner managers
+  (and the integration user) could set the L/C capability through a `default_x_lc_capable`
+  context default or an `ir.default` row, because defaults are merged inside `create` after the
+  vals check. `res.partner.create` now also checks the created records (the transaction rolls
+  back), and `ir.default` create/write (hence `set`) refuses rows for the field unless the
+  caller is the superuser or `base.group_system`. Explicit `False` on create stays allowed.
+  Addon 19.0.1.2.0.
 
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;

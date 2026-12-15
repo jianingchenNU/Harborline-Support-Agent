@@ -62,7 +62,7 @@ Only what Odoo Community lacks:
 | Model / field | Purpose |
 |---|---|
 | `res.partner.x_support_verified` (bool) | Contact may receive account data (spec FR-ID-01) |
-| `res.partner.x_lc_capable` (bool, default False) | Buyer may pay by L/C at sight; the buyer's default terms stay in `property_payment_term_id`. Integration user: read-only (write/create need the superuser or `base.group_system`) |
+| `res.partner.x_lc_capable` (bool, default False) | Buyer may pay by L/C at sight; the buyer's default terms stay in `property_payment_term_id`. Integration user: read-only (write/create need the superuser or `base.group_system`); context defaults and `ir.default` rows for the field are refused too (checked after create; M2.0d) |
 | `res.partner.x_account_flags` (char, comma list) | `vip`, `credit_hold`, `sanctions_review` |
 | `sale.order.x_hl_version`, `account.move.x_hl_version` (int) | Version token (§5, §10.1): +1 per changed record per outermost create/write/unlink/copy call (nested core writes and the lazy recomputes they trigger count once); `sale.order.line` create/write/unlink bumps the parent order; new records start at 1; never writable directly |
 | `res.partner.x_hl_currency_id` (→ res.currency), `x_hl_incoterm_id` (→ account.incoterms) | Buyer trading currency and default incoterm (`get_buyer`; Community has no plain partner field for either) |
