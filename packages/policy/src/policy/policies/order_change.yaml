@@ -1,0 +1,67 @@
+# Order change policy (quantity / ship-to changes before the order is ready to ship).
+# Facts: OrderChangeFacts. A ship-to change is screened against sanctions.yaml.
+policy_id: order_change
+version: "2026.12.1"
+currency_basis: USD
+
+inputs:
+  - order_status
+  - change_kind                # qty | ship_to
+  - value_delta                # Money (may be negative)
+  - destination_country        # new ship-to country name, None when unchanged
+  - buyer_flags
+  - sender_verified
+  - fx_to_usd
+
+rules:
+  - id: CHG-SENDER-VERIFIED
+    when: "not sender_verified"
+    then: { decision: escalate, approval_level: supervisor, reason: "unverified sender" }
+
+  - id: CHG-TOO-LATE
+    when: "order_status in ['READY_TO_SHIP', 'SHIPPED', 'ARRIVED', 'DELIVERED']"
+    then: { decision: reject, reason: "orders cannot be changed once ready to ship" }
+
+  - id: CHG-CANCELLED
+    when: "order_status == 'CANCELLED'"
+    then: { decision: reject, reason: "order is cancelled" }
+
+  - id: CHG-SANCTIONS-SCREEN
+    when: "sanctioned(destination_country)"
+    then: { decision: escalate, approval_level: supervisor,
+            reason: "sanctions_hit: destination is on the sanctions screening list" }
+
+  # Approver modifier (non-terminal, spec Q3): flags only ADD approvers, never replace them.
+  - id: CHG-CREDIT-HOLD
+    kind: approver_modifier
+    when: "'credit_hold' in buyer_flags"
+    then: { add_approvers: [finance], blocks_auto_approve: true }
+
+  - id: CHG-BEFORE-READY
+    when: "order_status in ['PENDING_DEPOSIT', 'IN_PRODUCTION', 'ON_HOLD']"
+    then: { decision: needs_approval, approvers: [supervisor] }
+
+evaluation: first_terminal_match   # no match (unknown status) → escalate
+tests:                              # run by the loader; a failing example fails the load
+  - name: qty change in production needs a supervisor
+    facts: { order_status: IN_PRODUCTION, change_kind: qty, value_delta: "EUR 100.00",
+             destination_country: null, buyer_flags: [], sender_verified: true,
+             fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [CHG-BEFORE-READY] }
+  - name: ship-to a sanctioned destination escalates even with credit_hold
+    facts: { order_status: IN_PRODUCTION, change_kind: ship_to, value_delta: "EUR 0.00",
+             destination_country: restrictedland, buyer_flags: [credit_hold],
+             sender_verified: true, fx_to_usd: "1.08" }
+    expect: { decision: escalate, reasons_include: [sanctions_hit],
+              rule_ids_include: [CHG-SANCTIONS-SCREEN] }
+  - name: credit_hold adds finance
+    facts: { order_status: ON_HOLD, change_kind: ship_to, value_delta: "EUR 0.00",
+             destination_country: Norway, buyer_flags: [credit_hold], sender_verified: true,
+             fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [finance, supervisor] }
+  - name: ready to ship is too late
+    facts: { order_status: READY_TO_SHIP, change_kind: qty, value_delta: "EUR 100.00",
+             destination_country: null, buyer_flags: [], sender_verified: true,
+             fx_to_usd: "1.08" }
+    expect: { decision: reject, rule_ids_include: [CHG-TOO-LATE] }

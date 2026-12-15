@@ -25,8 +25,8 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - **Gate:** `make seed` reproducible (same manifest twice); contract suite green on Fake (CI) and on Odoo (`make test-odoo`); the gateway-level `12_erp_integration` scenarios pass (PO via customer reference, status derivation outline, ETA, money conversion — `@deterministic` on Fake in CI, `@odoo` ones also on Odoo) plus the two `@odoo`-only scenarios in `make test-odoo`. The other `@deterministic` scenarios of `12` need commerce-mcp/graph and are bound in M2.3 (credit note booked, concurrency, version mismatch, idempotent retry) and M5.2 (ERP unavailable → `human_review`/`erp_unavailable`) — changelog v1.1.3.
 
 ## M2 — MCP server & policy engine
-- [ ] M2.1 `services/commerce-mcp` with read tools (contracts/mcp-tools.md) over `ErpGateway` + logistics, buyer scoping, typed errors
-- [ ] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies; approvers = union(amount band, flag modifiers) (spec Q3); Hypothesis property: adding any flag never shrinks the required-approver set
+- [x] M2.1 `services/commerce-mcp` with read tools (contracts/mcp-tools.md) over `ErpGateway` + logistics, buyer scoping, typed errors
+- [x] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies; approvers = union(amount band, flag modifiers) (spec Q3); Hypothesis property: adding any flag never shrinks the required-approver set
 - [ ] M2.3 Write tools + approval-token verification (Ed25519), jti single-use, idempotency, per-order advisory lock + version-token check; binds `12_erp_integration` credit-note-booked, concurrency, version-mismatch and idempotent-retry scenarios
 - [ ] M2.4 Assert tool list excludes forbidden capabilities
 - [x] M2.0 M1 follow-ups: Odoo idempotency ledger (`harborline.idempotency.log`, one helper call per write), logistics migration retry on connection errors only, `x_lc_capable` default bypass closed, seed one-line errors + dump-guard docs, reset upgrades the addon, pre-commit hook (`make hooks`)

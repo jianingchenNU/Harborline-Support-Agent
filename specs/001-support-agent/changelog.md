@@ -47,6 +47,27 @@
   ticket status, which need the graph (M5) and drafting (M6). M2 proves the read tools at
   contract level through MCP; `05` is bound in M5/M6 (tasks.md M2 gate). No scenario skipped.
 
+- **Policy engine (M2.2)** (plan §5; constitution II): `packages/policy` evaluates versioned
+  YAML with its own tokenizer, recursive-descent parser and load-time type checker (no Python
+  evaluation; a grep test guards it). Decimal/Money arithmetic only; functions `days_between`,
+  `usd`, `min`, `pct` (half-up), `sanctioned`. The loader fails fast on unknown keys, identifiers,
+  functions, approvers, decisions, wrong arity, duplicate rule ids, a non-`first_terminal_match`
+  mode or a failing inline `tests:` example. `policy_version = "<declared>+<sha256(file)[:12]>"`.
+  Q3 semantics made explicit: evaluation runs in two passes — all compute and
+  `approver_modifier` rules in file order wherever they sit (so every matching modifier counts),
+  then the first matching terminal rule decides; a blocking modifier with a matching auto band
+  stops with needs_approval and the modifier approvers only (the band is not recorded); a
+  modifier may reference only compute names defined above it (else the policy fails at load);
+  `rule_ids` lists fired rules in file order. The stale "continues to the next band" comment in
+  `kb-outline/policy-refunds.example.yaml` is corrected. No terminal match → escalate;
+  needs_approval without approvers → Supervisor. Shipped: `claims_refunds` (example ids,
+  2026.12.1), `cancellation` (free before production; 15% fee in production, ready to ship and
+  on hold; finance + supervisor on hold; no cancellation from SHIPPED on), `order_change`
+  (rejected from READY_TO_SHIP or when cancelled; sanctions hit → escalate `sanctions_hit`;
+  else Supervisor), `sanctions.yaml`. A compute rule may carry `when` only to re-assign an
+  already-defined name (cancellation fee waiver). Open: the sanctions list's hash is not part of
+  `order_change`'s `policy_version`.
+
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
   `kb-outline/policy-refunds.example.yaml`): required approvers = union(amount band, flag

@@ -66,9 +66,10 @@ rules:
 
 evaluation: first_terminal_match   # rules evaluated in order; compute rules always run
 # Approvers = union(approvers of the matched band rule, add_approvers of EVERY matching
-# approver_modifier). If any matching modifier has blocks_auto_approve, an auto_approve band
-# match is skipped and evaluation continues to the next band rule; if the band set is still
-# empty, the decision becomes needs_approval with the modifier approvers only.
+# approver_modifier). If a matching modifier has blocks_auto_approve and the first matching
+# band is an auto_approve band, evaluation STOPS there (owner decision Q3, changelog v1.1.3):
+# the decision is needs_approval with the modifier approvers only, and the auto band is not
+# recorded in rule_ids (it does not fall through to the next band).
 # Non-empty set → needs_approval; PolicyVerdict.approval_level is the canonical join
 # ({finance, supervisor} → "finance+supervisor"). Spec FR-HITL-04 / Q3.
 tests:                              # inline examples become parametrized unit tests
