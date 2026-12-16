@@ -58,3 +58,39 @@ def test_no_prose_line_of_mcp_tools_md_exceeds_100_characters() -> None:
         if len(ln) > 100 and not ln.lstrip().startswith("|")
     ]
     assert not too_long, f"lines over 100 characters: {too_long}"
+
+
+def test_the_measured_driver_grace_is_a_named_constant_stated_in_the_docs() -> None:
+    """Owner, 2026-12-16: the docs state what was measured against a stalled Postgres, nothing
+    tighter — "busy" up to the driver grace after lock_wait for try-lock, commit and the nested
+    lock; a stalled unlock up to the same grace after LOCK_RELEASE_TIMEOUT."""
+    match = re.search(r"^LOCK_DRIVER_GRACE\s*=\s*([0-9.]+)", STORE.read_text(), re.M)
+    assert match, "LOCK_DRIVER_GRACE is not defined in store.py"
+    number = re.escape(f"{float(match.group(1)):g}")
+    for doc in (_text("contracts", "mcp-tools.md"), _text("plan.md")):
+        flat = _flat(doc)
+        assert "LOCK_DRIVER_GRACE" in flat
+        over = r"(about|up to about|up to)?"
+        assert re.search(rf"lock_wait\s*(plus|\+)\s*{over}\s*{number}\s*s", flat)
+        assert re.search(rf"LOCK_RELEASE_TIMEOUT\W[^.]{{0,80}}{number}\s*s", flat) or re.search(
+            rf"{number}\s*s[^.]{{0,80}}LOCK_RELEASE_TIMEOUT", flat
+        ), "the stalled-unlock overshoot after LOCK_RELEASE_TIMEOUT must be stated"
+        assert "keepalive" in flat.lower(), "advisory lock release depends on the server noticing"
+
+
+def test_the_changelog_records_the_lock_known_limitation() -> None:
+    flat = _flat(_text("changelog.md"))
+    assert re.search(r"[Kk]nown limitation[^.]{0,200}2026-12-16", flat) or re.search(
+        r"2026-12-16[^.]{0,200}[Kk]nown limitation", flat
+    )
+    assert re.search(r"not asserted by an automated test", flat)
+
+
+def test_m9_5_carries_the_deferred_lock_work() -> None:
+    line = next(ln for ln in _text("tasks.md").splitlines() if ln.startswith("- [ ] M9.5 "))
+    low = line.lower()
+    assert "tcp proxy" in low or "tcp-proxy" in low
+    assert "raw asyncpg" in low
+    assert "connect" in low
+    assert "deadline" in low
+    assert "traceback" in low

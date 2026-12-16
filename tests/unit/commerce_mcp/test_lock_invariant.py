@@ -164,17 +164,21 @@ async def test_no_await_on_a_lock_connection_is_unbounded(
 
 async def test_one_budget_buyer_obtained_late_leaves_the_order_lock_what_is_left() -> None:
     """Buyer lock answers after 70% of lock_wait; the order lock is held elsewhere: busy at
-    ~lock_wait in total, not at 1.7x (a fresh wait for the order lock)."""
+    ~lock_wait in total, not at 1.7x (a fresh wait for the order lock). A longer lock_wait than
+    the other tests gives the timing slack room on shared CI runners while 1.0x and 1.7x stay
+    apart (slack 0.3x lock_wait; owner: finding 5, timing tolerance only)."""
     margin = _const("LOCK_GIVE_UP_MARGIN")
+    wait = 1.5
 
     def make(_n: int) -> HangConn:
         return HangConn(
             try_result=lambda p: p["t"] == "mcp:buyer",
-            try_delay=lambda p: 0.7 * LOCK_WAIT if p["t"] == "mcp:buyer" else 0.0,
+            try_delay=lambda p: 0.7 * wait if p["t"] == "mcp:buyer" else 0.0,
         )
 
     engine = HangEngine(make)
     store = _store(engine)
+    store._lock_wait = wait  # pyright: ignore[reportPrivateUsage]
 
     async def run() -> None:
         async with store.entity_lock("buyer", "B-1"):
@@ -183,10 +187,10 @@ async def test_one_budget_buyer_obtained_late_leaves_the_order_lock_what_is_left
 
     started = time.monotonic()
     with pytest.raises(Conflict) as exc:
-        await _bounded(run(), LOCK_WAIT + margin + 2, "one budget")
+        await _bounded(run(), wait + margin + 2, "one budget")
     elapsed = time.monotonic() - started
     assert exc.value.retryable is True and "busy" in str(exc.value)
-    assert 0.9 * LOCK_WAIT <= elapsed < LOCK_WAIT + 0.15, f"busy after {elapsed:.2f}s"
+    assert 0.9 * wait <= elapsed < 1.3 * wait, f"busy after {elapsed:.2f}s"
     assert _slots(store) == _mod().LOCK_CONNECTIONS
 
 
