@@ -66,6 +66,15 @@
 - **Delimiter safety.** Untrusted text cannot open or close the `<untrusted_email>` block:
   deterministic code neutralises the tag before the model call (M3.4).
 - **CI image pulls (tasks M3.0).** Open: the repository has no Docker Hub secrets.
+- **Ticket tables and status machine (M3.5).** Migration 0002 creates `tickets`, `messages`,
+  `attachments`, `ticket_events` and the sequence `app.ticket_no_seq` (plan §10 lists the new
+  columns). Triggers: `ticket_events` refuses UPDATE/DELETE/TRUNCATE; `tickets.buyer_id` is
+  immutable once set. rest-api.md "Ticket status machine" clarified: `closed` is terminal
+  ("any" excludes it); `new → closed` (noise/auto-replies), `human_review` and `escalated`
+  always carry a reason; `reopened → triaged | in_progress`; humans leave
+  `human_review`/`escalated` to `in_progress`, `awaiting_customer`, `resolved`, `closed` or
+  the other of the two. The 14-day rule for `reopened` is enforced by the intake code
+  (M3.1), not by the transition table.
 
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for

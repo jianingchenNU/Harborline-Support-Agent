@@ -47,3 +47,15 @@ new → triaged → in_progress → (awaiting_approval ↔ in_progress) → awai
 any → escalated (human owns) ; any → human_review (always with a reason, e.g. low_confidence,
 classification_schema_error, guard_failed, model_unavailable) ; resolved → reopened on new buyer message (≤ 14 days)
 ```
+Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
+- `closed` is terminal: no transition leaves it. "any → escalated / human_review" means any
+  status except `closed`. A transition to the current status is refused (`Conflict`).
+- `new → closed` exists for noise and automatic replies and needs a reason
+  (e.g. `auto_reply_or_noise`).
+- `human_review`, `escalated` and `new → closed` always carry a reason; a missing or blank
+  reason is a `ValidationError`.
+- `reopened → triaged | in_progress`.
+- Humans leave `human_review` / `escalated` to `in_progress`, `awaiting_customer`, `resolved`,
+  `closed`, or to the other of the two.
+- Every status change writes one `ticket.status_changed` event (`{from, to, reason}`) to
+  `ticket_events`.

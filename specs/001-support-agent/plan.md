@@ -333,16 +333,24 @@ supplier names), tone/rubric check, language check.
 
 ## 10. Data model (agent DB, schema `app`)
 - `buyers_cache` (optional read model), `tickets` (id, ticket_no, status, status_reason, priority,
-  buyer_id, contact_id, language, primary_intent, assignee_id, autonomy_snapshot,
-  created_at, updated_at, sla_due_at)
-- `messages` (id, ticket_id, direction, channel, message_id, in_reply_to, from, to,
-  subject, body_text, body_en, raw_uri, auth_results, received_at)
-- `attachments` (id, message_id, filename, mime, size, uri, sha256, extracted_text, vision_summary)
+  buyer_id, contact_id, language, primary_intent, assignee_id, autonomy_snapshot, flags,
+  created_at, updated_at, sla_due_at) — M3.5 (migration 0002): `ticket_no` comes from the
+  sequence `app.ticket_no_seq` (starts at 100001; reference `HL-#<ticket_no>`), `flags` is a
+  JSONB list, CHECK on `status`; a DB trigger makes `buyer_id` immutable once set (NULL →
+  value once, by the first verified message; changelog v1.1.5)
+- `messages` (id, ticket_id, direction, channel, message_id UNIQUE, in_reply_to, references,
+  from_addr, to_addrs, subject, headers, body_text, body_en, language, raw_uri, raw_sha256,
+  auth_results, sender_verified, contact_id, buyer_id, classification, received_at,
+  processed_at) — `sender_verified` (default false), `contact_id`, `buyer_id` are per message,
+  never inherited from the ticket; `processed_at` is NULL until the worker finished the
+  message; CHECK on `direction` (inbound, outbound)
+- `attachments` (id, message_id, filename, mime, size, uri, sha256, extracted_text,
+  vision_summary, quarantined, quarantine_reason)
 - `approval_requests` (id, ticket_id, thread_id, checkpoint_ns, node, action jsonb,
   verdict jsonb, level, approvers_required, status, requested_at, due_at, decided_at)
 - `approval_decisions` (id, approval_id, user_id, decision, edited_action, comment, at)
 - `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
-  trace_id, at) — DB trigger blocks UPDATE/DELETE
+  trace_id, at) — DB triggers block UPDATE/DELETE (row) and TRUNCATE (statement), M3.5
 - `kb_documents`, `kb_chunks` (embedding vector(1024), tsv tsvector, context_header, …)
 - `autonomy_settings`, `users`, `roles`, `eval_runs`, `feedback` (thumbs + reason on drafts)
 - LangGraph checkpoint tables (managed by `AsyncPostgresSaver.setup()`).
