@@ -294,7 +294,8 @@ def test_multiple_flags_are_unioned() -> None:
 def test_verdict_shape_and_rule_order() -> None:
     v = ev(claim_amount("1150.00", buyer_flags=["credit_hold"]))
     assert v.policy_id == "claims_refunds"
-    assert v.policy_version.startswith("2026.12.1+")
+    # F2 bumped the declared version (the new one is pinned in test_claims_refunds_no_claim)
+    assert v.policy_version.startswith("2026.12.2+")  # bumped for the no-claim rule (F2)
     assert isinstance(v.rule_ids, tuple)
     assert isinstance(v.approvers, frozenset)
     # compute and modifier rules fire before the terminal band rule, in file order

@@ -497,11 +497,39 @@ async def test_twenty_concurrent_writers_of_one_buyer_all_finish(
     async with asyncio.timeout(45):
         results = await asyncio.gather(*calls)
     assert time.monotonic() - started < 30
-    for r in results:
-        if r.is_error:
-            error = r.structured_content["error"]
-            assert error["type"] == "Conflict" and error["retryable"] is True, error
-    assert sum(1 for r in results if not r.is_error) >= 1
+    # each writer has its own order: nothing contends but the buyer lock, which is held briefly
+    errors = [r.structured_content["error"] for r in results if r.is_error]
+    assert errors == []
+    assert sum(1 for r in results if not r.is_error) == 20
+
+
+async def test_a_lock_held_longer_than_lock_wait_is_a_retryable_busy_and_writes_nothing(
+    engine: AsyncEngine, tmp_path: Any
+) -> None:
+    """F3. API assumed: `PgMcpStore(engine, lock_wait=<seconds>)`. The test holds the order's
+    advisory lock through a second store, then calls a write with a short wait."""
+    from fakes.mcp_write_env import SO, WriteEnv, eur
+
+    buyer = f"B-BUSY{_u()}"
+    env = WriteEnv(tmp_path, store=_mod().PgMcpStore(engine, lock_wait=0.3), buyer=buyer)
+    holder = _mod().PgMcpStore(engine)
+    key, jti = f"BUSY-{_u()}", f"j-{_u()}"
+    claim = await env.claim_for(SO, eur("96.00"))
+    token = env.token("issue_credit_note", key, amount=eur("96.00"), claim_id=claim, jti=jti)
+    args = await env.credit_args(key, eur("96.00"), claim_id=claim, token=token)
+
+    async with holder.entity_lock("sale.order", SO):
+        error = await env.err("issue_credit_note", args)
+    assert error["type"] == "Conflict"
+    assert error["retryable"] is True
+    assert "busy" in error["message"]
+    assert not await env.store.is_jti_used(jti)
+    assert await env.idem(key) is None
+    assert "create_credit_note" not in env.erp.calls
+    # the lock is free again: the very same call now goes through
+    out = await env.ok("issue_credit_note", args)
+    assert out["amount"]["amount_minor"] == 9_600
+    assert await env.store.is_jti_used(jti)
 
 
 async def test_a_definitive_erp_refusal_marks_the_row_failed_through_the_tool(

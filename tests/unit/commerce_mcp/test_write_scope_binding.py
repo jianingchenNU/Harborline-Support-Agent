@@ -97,6 +97,43 @@ async def test_token_for_an_older_version_is_a_scope_mismatch_and_not_burned(
     assert not await used(env, jti)
 
 
+MONEY_ERP_CALL = {"issue_credit_note": "create_credit_note", "issue_refund": "create_refund"}
+
+
+@pytest.mark.parametrize("tool", list(MONEY_ERP_CALL))
+async def test_money_token_for_an_older_version_is_a_scope_mismatch_and_not_burned(
+    env: WriteEnv, tool: str
+) -> None:
+    """F1: the same stale-`ver` rule for the money tools (claim-backed amount)."""
+    amount = eur("96.00")
+    key, jti = f"K-{tool}-ver", f"jti-{tool}-ver-0000"
+    claim_id = await env.claim_for(SO, amount)
+    old = env.token(tool, key, amount=amount, claim_id=claim_id, jti=jti)
+    old_version = env.order_version(SO)
+    new_version = bump(env, SO)
+    assert new_version != old_version
+
+    async def call(token: str) -> dict[str, Any]:
+        args = await env.credit_args(
+            key, amount, version=new_version, token=token, claim_id=claim_id
+        )
+        if tool == "issue_refund":
+            args["method"] = "original_method"
+        return args
+
+    error = await env.err(tool, await call(old))
+
+    assert_scope_mismatch(error)
+    assert not await used(env, jti)
+    assert await env.idem(key) is None
+    assert MONEY_ERP_CALL[tool] not in env.erp.calls
+    fresh = env.token(tool, key, amount=amount, claim_id=claim_id, jti=f"{jti}-new")
+    await env.ok(tool, await call(fresh))
+    assert env.erp.calls.count(MONEY_ERP_CALL[tool]) == 1
+    assert await used(env, f"{jti}-new")
+    assert not await used(env, jti)
+
+
 @pytest.mark.parametrize("tool", list(WRITE_CALL))
 async def test_a_token_for_the_current_version_is_accepted(env: WriteEnv, tool: str) -> None:
     so_no, call, hashed = plan(tool)

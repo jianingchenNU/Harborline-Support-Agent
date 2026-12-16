@@ -1031,3 +1031,45 @@ async def test_payouts_on_a_rejected_claim_are_refused(gateway: ErpGateway) -> N
             await call(gateway, 100, claim_id)
     assert await _state(gateway, B, SO) == before
     assert await _credited(gateway, claim_id) == eur(0)
+
+
+# --- settling a cancelled order's deposit (follow-up F5) ---------------------------------------
+async def test_a_cancelled_orders_paid_deposit_less_the_fee_can_be_refunded(
+    gateway: ErpGateway,
+) -> None:
+    """SO-2026-03001 (B-30001, USD 1,000.00): deposit USD 300.00 invoiced and paid. Cancel with
+    a fee of USD 100.00 (a fee invoice, the deposit untouched), then give back paid - fee =
+    USD 200.00 through create_refund; `get_order.refunded` reflects exactly that refund."""
+    erp: Any = gateway
+    fee, key = Money(amount_minor=10_000, currency="USD"), idem_key("settle")
+    before = await gateway.get_order(B3, "SO-2026-03001")
+    assert before.paid.amount_minor == 30_000, "fixture: the deposit is paid"
+    cancelled = await erp.cancel_order(
+        B3,
+        "SO-2026-03001",
+        expected_version=before.version,
+        reason_code="buyer_request",
+        idempotency_key=key,
+        fee=fee,
+    )
+    assert cancelled.status == "CANCELLED"
+    after_cancel = await gateway.get_order(B3, "SO-2026-03001")
+    assert after_cancel.refunded == before.refunded  # the cancellation itself refunds nothing
+    assert after_cancel.paid == before.paid
+    settle = Money(
+        amount_minor=after_cancel.paid.amount_minor - fee.amount_minor, currency="USD"
+    )  # paid - fee
+    refund = await gateway.create_refund(
+        B3,
+        "SO-2026-03001",
+        expected_version=after_cancel.version,
+        amount=settle,
+        reason="cancellation_settlement",
+        idempotency_key=idem_key("settle-refund"),
+    )
+    assert refund.amount == settle
+    final = await gateway.get_order(B3, "SO-2026-03001")
+    assert final.refunded.amount_minor == before.refunded.amount_minor + settle.amount_minor
+    assert final.version != after_cancel.version
+    history = await gateway.get_refund_history(B3, "SO-2026-03001")
+    assert [r.amount for r in history if r.amount == settle]  # the refund is in the history
