@@ -376,8 +376,15 @@ its locks (one budget, the deadline lives on the lock session), then `Conflict` 
 unbounded — slot, connect, try-lock, commit, the close between retries and nested attempts run
 under what is left of the budget (the lock engine also has a connect timeout); unlock, commit and
 close after the write under `LOCK_RELEASE_TIMEOUT` (2 s per lock). An expired bound terminates the
-raw asyncpg connection (no server round trip; ending the session ends its locks) and frees the
-slot: "busy" within `lock_wait` + `LOCK_GIVE_UP_MARGIN` (0.5 s); after the write its result stands.
+raw asyncpg connection and frees the slot: our code gives up within `lock_wait` +
+`LOCK_GIVE_UP_MARGIN` (0.5 s); after the write its result stands. Measured once with a TCP proxy
+in front of Postgres (owner, 2026-12-16; not asserted by an automated test): a stall during
+try-lock, commit or the nested order lock gives "busy" at lock_wait plus up to about 2 s (10 s →
+about 12 s; `LOCK_DRIVER_GRACE`, SQLAlchemy's graceful close on cancellation runs before our
+terminate); a stalled unlock returns the result up to about 2 s after `LOCK_RELEASE_TIMEOUT`; the
+close between retries and the final close hold their limits. Cutting the connection releases the
+advisory lock only when the server notices the closed socket (in a network partition: the
+server's TCP keepalive settings). M9.5 makes the bound exact.
 commerce-mcp refuses to start when `MCP_DATABASE_URL`'s role owns schema `mcp` (R10).
 `mcp.idempotency_keys` dedupes tool calls and records pending/completed; the Odoo ledger
 `harborline.idempotency.log` is the source of truth for whether an ERP write was applied (no

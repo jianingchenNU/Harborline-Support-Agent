@@ -120,118 +120,114 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    repeating the gateway call with the same key and arguments (the ledger answers it without a
    write); `send_document` reads the registered document back instead.
 3. Per-entity lock `(entity_type, entity_id)` (`sale.order`/so_no, `res.partner`/contact_id):
-   session-level Postgres advisory lock held across the ERP call; then step 2 again under it.
-   Money tools (`issue_credit_note`, `issue_refund`) first take the per-buyer lock
-   `("buyer", buyer_id)`, always in the order buyer → entity (no deadlock), so two concurrent
-   auto-approved payouts of one buyer on different orders are evaluated one after the other
-   against the 30-day cap (M2 gate G4). Round 2 (R3/R4): the locks of one write share ONE
-   dedicated connection from a separate lock engine (lock waiters never hold connections of the
-   pool `begin_write`/`complete_write` use); they are taken with `pg_try_advisory_lock` and
-   retried with backoff, and a write waits at most `lock_wait` (10 s) in total for all its
-   locks (one budget: the deadline is stored on the lock session, so the order lock gets what
-   is left after the buyer lock), then the write fails with `Conflict` "busy"
-   (`retryable=true`). Lock invariant (owner, after the M2 delta gate): no await on a lock
-   connection is unbounded. While waiting — connection slot, connect (the lock engine also has
-   a connect timeout), `pg_try_advisory_lock`, commit, the close between retries, a nested lock
-   under the buyer lock — every await runs under what is left of the budget; a nested attempt
-   on a session already marked broken is "busy" at once. When the budget expires the raw
-   asyncpg connection is terminated without a server round trip (never SQLAlchemy's polite
-   close of up to 2 s; ending the session ends every lock on it) and its slot is freed, so
-   "busy" arrives within lock_wait plus 0.5 s (`LOCK_GIVE_UP_MARGIN`) and nothing is begun
-   (jti unused, no idempotency row). After the write, unlock + commit (and the close of the
-   lock connection) have a bound of their own, 2 s per lock (`LOCK_RELEASE_TIMEOUT`); on
-   expiry the connection is terminated the same way (which releases the lock), the slot is
-   freed and the write's result is still returned. A legacy unaudited replay found under the
-   lock is audited without taking the lock again.
+   session-level Postgres advisory lock held across the ERP call; then step 2 again under it. Money
+   tools (`issue_credit_note`, `issue_refund`) first take the per-buyer lock `("buyer", buyer_id)`,
+   always in the order buyer → entity (no deadlock), so two concurrent auto-approved payouts of one
+   buyer on different orders are evaluated one after the other against the 30-day cap (M2 gate G4).
+   Round 2 (R3/R4): the locks of one write share ONE dedicated connection from a separate lock
+   engine (lock waiters never hold connections of the pool `begin_write`/`complete_write` use); they
+   are taken with `pg_try_advisory_lock` and retried with backoff, and a write waits at most
+   `lock_wait` (10 s) in total for all its locks (one budget: the deadline is stored on the lock
+   session, so the order lock gets what is left after the buyer lock), then the write fails with
+   `Conflict` "busy" (`retryable=true`). Lock invariant (owner, after the M2 delta gate): no await
+   on a lock connection is unbounded. While waiting — connection slot, connect (the lock engine also
+   has a connect timeout), `pg_try_advisory_lock`, commit, the close between retries, a nested lock
+   under the buyer lock — every await runs under what is left of the budget; a nested attempt on a
+   session already marked broken is "busy" at once. When the budget expires the raw asyncpg
+   connection is terminated (its socket closed) and its slot is freed, and nothing is begun (jti
+   unused, no idempotency row). Our own code gives up within lock_wait plus 0.5 s
+   (`LOCK_GIVE_UP_MARGIN`; the fake-connection tests assert this). Measured once against a real
+   Postgres stalled behind a TCP proxy (owner, 2026-12-16; not asserted by an automated test): when
+   Postgres stalls during `pg_try_advisory_lock`, its commit or the nested order lock, "busy"
+   arrives at lock_wait plus up to about 2 s (10 s → about 12 s; `LOCK_DRIVER_GRACE`), because
+   SQLAlchemy's cancellation handling does a graceful close with its own 2 s timeout before our
+   terminate runs; the close between retries holds its limit. After the write, unlock + commit (and
+   the close of the lock connection) have a bound of their own, 2 s per lock
+   (`LOCK_RELEASE_TIMEOUT`); on expiry the connection is terminated the same way, the slot is freed
+   and the write's result is still returned. A stalled unlock returns the result up to about 2 s
+   after `LOCK_RELEASE_TIMEOUT` (`LOCK_DRIVER_GRACE`); the final close holds its limit. Cutting the
+   connection releases the advisory lock only when the server notices the closed socket; during a
+   network partition that depends on the server's TCP keepalive settings. A legacy unaudited replay
+   found under the lock is audited without taking the lock again.
 4. Version: re-read under the lock; `expected_version` ≠ current → `Conflict` with
    `details.current_version`. Nothing is written and no token is spent.
-5. Policy, re-evaluated server-side with facts ONLY from gateway/store reads (request fields such
-   as `paid_amount` or `evidence_photos_count` are never facts): `issue_credit_note`/`issue_refund`
-   → `claims_refunds` (order status, paid, refunded/credited, buyer flags, `fx_to_usd` from
+5. Policy, re-evaluated server-side with facts ONLY from gateway/store reads (request fields such as
+   `paid_amount` or `evidence_photos_count` are never facts): `issue_credit_note`/`issue_refund` →
+   `claims_refunds` (order status, paid, refunded/credited, buyer flags, `fx_to_usd` from
    `get_fx_rate(order currency → USD)`; with `claim_id`: the claim must be on the order, its type,
-   `claim_status` = the ERP state of the claim (a `rejected` claim → `reject`,
-   CLM-REJECTED-CLAIM; the ERP refuses a payout on it too, "claim is rejected", round 2 R1),
-   `reported_at` = opened date, `affected_lines_value` = what is left of the claim: Σ claim line
-   qty × the ERP order line unit price (never the claim's stored amount) − `ClaimView.credited`
-   (credits and refunds already booked with this `claim_id`), never below 0 — so a claim pays
-   out at most once in total; the ERP refuses a booking above it in the same transaction too
-   ("claim payout exceeds claim value", G1); `evidence_photos_count` = 0 until M3 (owner
-   decision G3: photo evidence is verified from ticket attachments in M3; the `evidence_uris`
-   recorded in `mcp.claim_evidence` are kept for traceability but not counted — a `damage`
-   claim is therefore `needs_info` (CLM-EVIDENCE-PHOTOS) and never auto-approves on evidence;
-   shortage / wrong_item / quality claims need no photos), `delivered_at` = date of the order's
-   latest ACT EQUIPMENT GTOT at the POD from logistics; without `claim_id`:
-   `claim_type = overpayment`,
-   `affected_lines_value` = the overpaid amount from the ERP, `max(0, paid − due − refunded)`
-   (refunded = every credit note and refund already issued on the order), never the requested
-   amount, where `due` = `max(order total, Σ amounts of the order's invoices of kind
-   "invoice")` for an order that is not cancelled and, for a CANCELLED order (deposit
-   settlement, owner decision 2026-12-16), Σ amounts of its posted cancellation-fee invoices
-   (`InvoiceView.purpose == "cancellation_fee"`; 0 for a free cancel). A request above it is
-   rejected (`REF-OVERPAYMENT-EXCEEDS`, decision `reject`), so a correctly paid order has
-   nothing to refund without a claim, and a cancelled order gives back at most the deposit less
-   the fee (deposit 3,000 + fee 1,500 → up to 1,500; a free cancel → the whole deposit), under
-   the normal approval bands (with the empty allowlist a token is always required). Every
-   refund/credit evaluated as `claim_type` `overpayment` — with or without a claim record (an
-   ordinary overpayment or a cancellation settlement without a claim, or an overpayment-type
-   claim) — is NEVER `auto_approve` (owner decisions 2026-12-16, follow-up F2 and round 3;
-   claims_refunds 2026.12.3 rule `REF-OVERPAYMENT-SUPERVISOR`, named `REF-NO-CLAIM-SUPERVISOR`
-   in 2026.12.2, placed before `CLM-AUTO-BAND-USD200`; keyed on the claim type, not on a
-   missing claim): up to USD 200 the decision is `needs_approval` with minimum approver
-   supervisor (above it the supervisor / two-key bands apply as before; `credit_hold` still
-   adds finance → finance + supervisor).
-   So even with the tool on the auto-execution allowlist an overpayment-type payout (with
-   or without a claim record) needs a token
-   (`Unauthorized`, `details.required_approvers` `["supervisor"]`), its idempotency row and
-   audit record decision `needs_approval`, and it never counts toward the 30-day auto cap.
+   `claim_status` = the ERP state of the claim (a `rejected` claim → `reject`, CLM-REJECTED-CLAIM;
+   the ERP refuses a payout on it too, "claim is rejected", round 2 R1), `reported_at` = opened
+   date, `affected_lines_value` = what is left of the claim: Σ claim line qty × the ERP order line
+   unit price (never the claim's stored amount) − `ClaimView.credited` (credits and refunds already
+   booked with this `claim_id`), never below 0 — so a claim pays out at most once in total; the ERP
+   refuses a booking above it in the same transaction too ("claim payout exceeds claim value", G1);
+   `evidence_photos_count` = 0 until M3 (owner decision G3: photo evidence is verified from ticket
+   attachments in M3; the `evidence_uris` recorded in `mcp.claim_evidence` are kept for traceability
+   but not counted — a `damage` claim is therefore `needs_info` (CLM-EVIDENCE-PHOTOS) and never
+   auto-approves on evidence; shortage / wrong_item / quality claims need no photos), `delivered_at`
+   = date of the order's latest ACT EQUIPMENT GTOT at the POD from logistics; without `claim_id`:
+   `claim_type = overpayment`, `affected_lines_value` = the overpaid amount from the ERP,
+   `max(0, paid − due − refunded)` (refunded = every credit note and refund already issued on the
+   order), never the requested amount, where `due` = `max(order total, Σ amounts of the order's
+   invoices of kind "invoice")` for an order that is not cancelled and, for a CANCELLED order
+   (deposit settlement, owner decision 2026-12-16), Σ amounts of its posted cancellation-fee
+   invoices (`InvoiceView.purpose == "cancellation_fee"`; 0 for a free cancel). A request above it
+   is rejected (`REF-OVERPAYMENT-EXCEEDS`, decision `reject`), so a correctly paid order has nothing
+   to refund without a claim, and a cancelled order gives back at most the deposit less the fee
+   (deposit 3,000 + fee 1,500 → up to 1,500; a free cancel → the whole deposit), under the normal
+   approval bands (with the empty allowlist a token is always required). Every refund/credit
+   evaluated as `claim_type` `overpayment` — with or without a claim record (an ordinary overpayment
+   or a cancellation settlement without a claim, or an overpayment-type claim) — is NEVER
+   `auto_approve` (owner decisions 2026-12-16, follow-up F2 and round 3; claims_refunds 2026.12.3
+   rule `REF-OVERPAYMENT-SUPERVISOR`, named `REF-NO-CLAIM-SUPERVISOR` in 2026.12.2, placed before
+   `CLM-AUTO-BAND-USD200`; keyed on the claim type, not on a missing claim): up to USD 200 the
+   decision is `needs_approval` with minimum approver supervisor (above it the supervisor / two-key
+   bands apply as before; `credit_hold` still adds finance → finance + supervisor). So even with the
+   tool on the auto-execution allowlist an overpayment-type payout (with or without a claim record)
+   needs a token (`Unauthorized`, `details.required_approvers` `["supervisor"]`), its idempotency
+   row and audit record decision `needs_approval`, and it never counts toward the 30-day auto cap.
    `max(total, invoiced)`: a deposit paid before invoicing is not an overpayment. Prior
-   credits/refunds are subtracted, not netted against the invoices:
-   every refund books a credit note too, so "invoices net of credits" would leave the overpaid
-   amount unchanged after an overpayment refund and let it be paid again; claim credits are
-   settled through the claim path (`claim_id`). `reported_at` = today, no delivery date, no
-   evidence; `auto_approved_last_30d` = the buyer's auto-approved writes over 30 days, once per
-   idempotency key: rows begun with decision `auto_approve` (pending ones are reservations) and
-   ok `auto_approve` audit rows of keys without such a row, converted to the order currency;
-   `sender_verified` from `_meta.sender_verified`). `cancel_order` →
-   `cancellation` (status, order total, flags, fx; the fee is returned). `request_order_change`
-   → `order_change` (status, `qty`|`ship_to`, value delta = Σ (new_qty − qty) × ERP unit price,
-   destination country from `ship_to`, screened against the `sanctions.yaml` the policy loaded;
-   its bytes are part of `order_change`'s `policy_version`; an approvable ship-to change is
-   refused right after the policy, before the token step, as `ValidationError` — with or
+   credits/refunds are subtracted, not netted against the invoices: every refund books a credit note
+   too, so "invoices net of credits" would leave the overpaid amount unchanged after an overpayment
+   refund and let it be paid again; claim credits are settled through the claim path (`claim_id`).
+   `reported_at` = today, no delivery date, no evidence; `auto_approved_last_30d` = the buyer's
+   auto-approved writes over 30 days, once per idempotency key: rows begun with decision
+   `auto_approve` (pending ones are reservations) and ok `auto_approve` audit rows of keys without
+   such a row, converted to the order currency; `sender_verified` from `_meta.sender_verified`).
+   `cancel_order` → `cancellation` (status, order total, flags, fx; the fee is returned).
+   `request_order_change` → `order_change` (status, `qty`|`ship_to`, value delta = Σ (new_qty − qty)
+   × ERP unit price, destination country from `ship_to`, screened against the `sanctions.yaml` the
+   policy loaded; its bytes are part of `order_change`'s `policy_version`; an approvable ship-to
+   change is refused right after the policy, before the token step, as `ValidationError` — with or
    without a token, nothing is spent — because the gateway has no ship-to write; a sanctioned
    destination escalates as before); a cancellation whose policy computed no fee is refused
-   (`PolicyRejected` "the cancellation policy computed no fee") at the same point, before the
-   token step (R5). All three take `sender_verified` from `_meta`. reject /
-   escalate / needs_info →
+   (`PolicyRejected` "the cancellation policy computed no fee") at the same point, before the token
+   step (R5). All three take `sender_verified` from `_meta`. reject / escalate / needs_info →
    `PolicyRejected` with `details {decision, policy_id, policy_version, rule_ids, reasons,
-   ask_for}`; an engine error
-   fails closed (`PolicyRejected` "policy could not be evaluated").
-6. Approval token: required for every R2/R3 write, with ONE exception: the verdict is
-   `auto_approve` AND the tool is in the operator's auto-execution allowlist
-   (`MCP_AUTO_EXECUTE_ACTIONS` → `Deps.auto_execute`; comma-separated write tool names, default
-   EMPTY; an unknown name stops commerce-mcp at startup; for money tools the policy's band
-   already includes the 30-day cap). Autonomy is never taken from the request: unknown
-   arguments are rejected and `_meta` keys such as `autonomy` are ignored. Without the
-   allowlist an `auto_approve` verdict still needs a token, whose roles must cover the
-   verdict's approvers (possibly none). A token that IS sent is always verified and consumed,
-   also for an allowlisted auto action (never ignored). `create_rma` and `update_contact` (no
-   policy) always need one (approver role: supervisor). The audit records decision
-   `auto_approve` both for token-free runs (no jti) and token runs of an auto_approve verdict
-   (with the jti); both count toward the 30-day cap (fail closed). Order inside the step:
-   signature / `alg`
-   EdDSA / `kid` / `iss` / `aud` → expiry and lifetime → `jti` not in `approval_token_uses`
-   (else `Unauthorized` "token already used" — reported before a scope mismatch, features/06)
-   → scope: `action_type` = tool, `entity_type`, `entity_id`, `amount_minor` + `currency` (both
-   null for cancel_order, request_order_change, create_rma, update_contact), `ticket_id` = the
-   call's `_meta.ticket_id`, `idk` = the call's `idempotency_key`, `ver` = the entity's current
-   version (orders: the version re-read in step 4, which equals `expected_version`; contacts:
-   `contact_version` of the contact re-read under the lock), `ph` = this call's payload hash
-   (step 2) → `approver_roles` ⊇ the verdict's approvers (else `Unauthorized` "approval does
-   not cover required approvers") → two-key: a verdict needing N ≥ 2 roles needs at least N
-   distinct `approver_ids` (else `Unauthorized` "approval needs distinct approvers", G11). A
-   scope mismatch (including a stale `ver` or different
-   arguments) is `Unauthorized` "approval token scope mismatch" and does NOT spend the token
-   (the jti is only burned at step 8); nothing is written.
+   ask_for}`; an engine error fails closed (`PolicyRejected` "policy could not be evaluated").
+6. Approval token: required for every R2/R3 write, with ONE exception: the verdict is `auto_approve`
+   AND the tool is in the operator's auto-execution allowlist (`MCP_AUTO_EXECUTE_ACTIONS` →
+   `Deps.auto_execute`; comma-separated write tool names, default EMPTY; an unknown name stops
+   commerce-mcp at startup; for money tools the policy's band already includes the 30-day cap).
+   Autonomy is never taken from the request: unknown arguments are rejected and `_meta` keys such as
+   `autonomy` are ignored. Without the allowlist an `auto_approve` verdict still needs a token,
+   whose roles must cover the verdict's approvers (possibly none). A token that IS sent is always
+   verified and consumed, also for an allowlisted auto action (never ignored). `create_rma` and
+   `update_contact` (no policy) always need one (approver role: supervisor). The audit records
+   decision `auto_approve` both for token-free runs (no jti) and token runs of an auto_approve
+   verdict (with the jti); both count toward the 30-day cap (fail closed). Order inside the step:
+   signature / `alg` EdDSA / `kid` / `iss` / `aud` → expiry and lifetime → `jti` not in
+   `approval_token_uses` (else `Unauthorized` "token already used" — reported before a scope
+   mismatch, features/06) → scope: `action_type` = tool, `entity_type`, `entity_id`, `amount_minor`
+   + `currency` (both null for cancel_order, request_order_change, create_rma, update_contact),
+   `ticket_id` = the call's `_meta.ticket_id`, `idk` = the call's `idempotency_key`, `ver` = the
+   entity's current version (orders: the version re-read in step 4, which equals `expected_version`;
+   contacts: `contact_version` of the contact re-read under the lock), `ph` = this call's payload
+   hash (step 2) → `approver_roles` ⊇ the verdict's approvers (else `Unauthorized` "approval does
+   not cover required approvers") → two-key: a verdict needing N ≥ 2 roles needs at least N distinct
+   `approver_ids` (else `Unauthorized` "approval needs distinct approvers", G11). A scope mismatch
+   (including a stale `ver` or different arguments) is `Unauthorized` "approval token scope
+   mismatch" and does NOT spend the token (the jti is only burned at step 8); nothing is written.
 7. Invariants: amount ≤ the policy's `computed.eligible_amount` and refunded + credited + amount
    ≤ paid, else `PolicyRejected`; currency = order currency (checked in step 1).
 8. `begin_write`: ONE mcp transaction inserts the pending idempotency row (with the decision,
@@ -250,27 +246,24 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    when the ledger has no row is it marked `failed`; if the ledger has a row, or the lookup
    itself fails, the row stays pending with its cap reservation (the retry with the same key
    is answered from the ledger, step 2). The caller gets the gateway's error either way.
-10. `complete_write(key, result, audit=entry)`: the row → completed AND its `write_audit` row in
-    ONE mcp transaction (G5), and only if the row is still pending (round 2 R7: a concurrent
-    recovery that completed it first wins; the second neither changes the result nor audits
-    again). If that transaction fails the ERP write has landed but the row
-    stays pending: the caller gets a retryable `Unavailable`, and the retry with the same key
-    recovers the result from the ERP ledger and audits it then. `create_claim` then records
-    `evidence_uris`.
-11. One `mcp.write_audit` row (append-only) for the executed write (step 10) and for every
-    failure after step 1 (if that error audit itself fails, it is logged and the caller still
-    gets the original error, never the audit failure) (`outcome` = "ok" or the error type;
-    decision, policy id/version, rule ids, approver
-    ids, jti, apr_id, amount, `recovered`, `reason_code` = the request's reason code (m0004;
-    R2)). The pending row stores the decision the write ran
-    under (`mcp.idempotency_keys.decision`). A result recovered from the ERP ledger is audited
-    once with `recovered=true` and that original decision, so an auto-approved write that timed
-    out after the ERP committed still counts toward the 30-day auto-approved cap (fail closed);
-    a later replay of the completed key writes no audit row, so it counts exactly once (a
-    completed row from before step 10 was atomic that has no audit row is audited once on
-    replay).
-    Limitation: when the mcp row itself was lost, the decision is unknown and the recovery is
-    audited as `ledger_recovered` (not counted toward the cap).
+10. `complete_write(key, result, audit=entry)`: the row → completed AND its `write_audit` row in ONE
+    mcp transaction (G5), and only if the row is still pending (round 2 R7: a concurrent recovery
+    that completed it first wins; the second neither changes the result nor audits again). If that
+    transaction fails the ERP write has landed but the row stays pending: the caller gets a
+    retryable `Unavailable`, and the retry with the same key recovers the result from the ERP ledger
+    and audits it then. `create_claim` then records `evidence_uris`.
+11. One `mcp.write_audit` row (append-only) for the executed write (step 10) and for every failure
+    after step 1 (if that error audit itself fails, it is logged and the caller still gets the
+    original error, never the audit failure) (`outcome` = "ok" or the error type; decision, policy
+    id/version, rule ids, approver ids, jti, apr_id, amount, `recovered`, `reason_code` = the
+    request's reason code (m0004; R2)). The pending row stores the decision the write ran under
+    (`mcp.idempotency_keys.decision`). A result recovered from the ERP ledger is audited once with
+    `recovered=true` and that original decision, so an auto-approved write that timed out after the
+    ERP committed still counts toward the 30-day auto-approved cap (fail closed); a later replay of
+    the completed key writes no audit row, so it counts exactly once (a completed row from before
+    step 10 was atomic that has no audit row is audited once on replay). Limitation: when the mcp
+    row itself was lost, the decision is unknown and the recovery is audited as `ledger_recovered`
+    (not counted toward the cap).
 
 **Cross-system atomicity.** The `mcp` schema and Odoo share no transaction. Because the jti and
 the pending row commit before the ERP call, an ERP failure at step 9 returns the error, leaves

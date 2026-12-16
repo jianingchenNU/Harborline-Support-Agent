@@ -260,15 +260,22 @@
   - Invariant: no await on a lock connection is unbounded — slot acquire, connect, try-lock,
     commit, the close between retries, a nested attempt, unlock and commit after the write,
     the final close. Whenever a bound expires the raw asyncpg connection is terminated
-    synchronously (`Connection.terminate()`, no server round trip; ending the session ends its
-    advisory locks), its pool proxy is detached (so neither the pool nor garbage collection
-    tries SQLAlchemy's 2 s graceful close), and the semaphore slot is released.
-  - 1 + 2: the close between retries and giving up are bounded by the write's deadline; "busy"
-    arrives within lock_wait plus 0.5 s (`LOCK_GIVE_UP_MARGIN`). The round-3 code comment and
-    changelog line that claimed no round trip are corrected.
+    synchronously (`Connection.terminate()` closes the socket; the server ends the session and
+    its advisory locks once it notices), its pool proxy is detached (so neither the pool nor
+    garbage collection later tries SQLAlchemy's 2 s graceful close), and the semaphore slot is
+    released.
+  - 1 + 2: the close between retries and giving up are bounded by the write's deadline; our
+    code gives "busy" within lock_wait plus 0.5 s (`LOCK_GIVE_UP_MARGIN`, asserted by the
+    fake-connection tests). The round-3 code comment and changelog line that claimed no round
+    trip are corrected. (Corrected by the known limitation below: on a real Postgres stall
+    during try-lock, commit or the nested lock, SQLAlchemy's cancellation handling still does
+    its 2 s graceful close before our terminate, so "busy" arrives up to about 2 s later.)
   - 3: unlock + commit (and the close of the outermost lock) after a successful write have
     their own bound, `LOCK_RELEASE_TIMEOUT` = 2 s per lock; on expiry the connection is
-    terminated (releasing the lock) and the slot freed; the write's result is still returned.
+    terminated and the slot freed; the write's result is still returned. (Corrected by the
+    known limitation below: a stalled unlock on a real Postgres returns the result up to about
+    2 s after `LOCK_RELEASE_TIMEOUT`, and terminating releases the lock only once the server
+    notices the closed socket.)
   - 5: one budget per write: all locks of a write wait at most `lock_wait` (10 s) in total; the
     deadline is stored on the lock session, so the order lock gets what is left after the
     buyer lock (before, each lock had its own 10 s).
@@ -277,6 +284,27 @@
     (the step-3 lock line and other over-long prose lines wrapped; table rows unchanged).
   - 4 deferred: integration test that stalls a real Postgres connection (TCP proxy), added to
     M9.5.
+
+- **Lock stall: known limitation (owner accepted, 2026-12-16)** (store.py `LOCK_DRIVER_GRACE`;
+  mcp-tools.md "Write tools" step 3; plan §10; tasks.md M9.5):
+  - Known limitation, accepted by the owner on 2026-12-16: no more lock rework in M2; the docs
+    state the behaviour a reviewer measured against a stalled Postgres, nothing tighter.
+  - These numbers were measured once with a TCP proxy in front of Postgres and are not asserted
+    by an automated test.
+  - A stall during try-lock, commit or the nested order lock gives "busy" at about lock_wait +
+    2 s (10 s → about 12 s), because SQLAlchemy's cancellation handling does a graceful close
+    with its own 2 s timeout (`LOCK_DRIVER_GRACE`) before our terminate runs.
+  - A stalled unlock after the write returns the result at about `LOCK_RELEASE_TIMEOUT` + 2 s.
+  - The close between retries and the final close hold their limits.
+  - Cutting the connection releases the advisory lock only when the server notices the closed
+    socket; during a network partition that depends on the server's TCP keepalive settings.
+  - `LOCK_GIVE_UP_MARGIN` (0.5 s) and the timing assertions of the fake-connection tests are
+    unchanged: they measure our own code.
+  - The one-budget test's timing slack was widened so it cannot flake on shared CI runners
+    (lock_wait 1.5 s, "busy" before 1.3× lock_wait; a per-lock budget, 1.7×, still fails).
+  - Deferred to tasks.md M9.5: the real-stall TCP-proxy test, running the lock statements on
+    the raw asyncpg driver so the bound is exact, terminating a connect that completes after the
+    deadline, and no error traceback for a deliberate terminate.
 
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;

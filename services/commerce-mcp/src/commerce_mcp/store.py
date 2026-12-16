@@ -63,13 +63,23 @@ LOCK_CONNECT_TIMEOUT_MAX = 10.0
 # Lock invariant (owner, after the delta gate): no await on a lock connection is unbounded.
 # Waiting for locks (slot, connect, try-lock, commit, the close between retries, nested attempts)
 # shares ONE deadline of `lock_wait` per write; when it expires the raw connection is terminated
-# (no server round trip) and "busy" is raised within `lock_wait` plus this margin (scheduling and
-# the synchronous terminate; contracts/mcp-tools.md states the number).
+# and "busy" is raised within `lock_wait` plus this margin in OUR code (scheduling and the
+# synchronous terminate; the fake-connection tests measure it; contracts/mcp-tools.md states it).
+# On a real Postgres stall during try-lock, commit or a nested lock the driver adds up to
+# LOCK_DRIVER_GRACE on top (see there).
 LOCK_GIVE_UP_MARGIN = 0.5
 # Releasing a lock after the write (unlock + commit, and the close of the outermost lock) has its
 # own bound; on expiry the connection is terminated (ending the session releases its advisory
-# locks) and the write's result still stands.
+# locks once the server notices the closed socket) and the write's result still stands. A stalled
+# unlock on a real Postgres returns up to LOCK_DRIVER_GRACE after this bound.
 LOCK_RELEASE_TIMEOUT = 2.0
+# Documentation only, bounds nothing (owner, 2026-12-16): SQLAlchemy's asyncpg adapter handles the
+# cancellation of a stalled statement (try-lock, commit, nested lock, unlock) as an exit: it
+# invalidates the connection, whose terminate first awaits a shielded graceful close with this
+# timeout (seconds) before our terminate runs. Measured once with a TCP proxy in front of Postgres
+# ("busy" about lock_wait + 2 s; stalled unlock about LOCK_RELEASE_TIMEOUT + 2 s); not asserted by
+# an automated test. M9.5 runs the lock statements on the raw asyncpg driver so the bound is exact.
+LOCK_DRIVER_GRACE = 2.0
 
 # "failed": the ERP refused the write definitively (round 2 R6); retryable with the same key
 # and payload (re-armed by begin_write(rearm_failed=True)); it reserves nothing.
@@ -354,9 +364,14 @@ class PgMcpStore:
     Lock invariant: no await on a lock connection is unbounded. Waiting (slot, connect,
     try-lock, commit, the close between retries, nested attempts) runs under the remaining
     budget; releasing (unlock, commit, final close) under `LOCK_RELEASE_TIMEOUT`. When a bound
-    expires the raw asyncpg connection is terminated (`Connection.terminate()`: the socket is
-    closed, no server round trip; ending the session releases its advisory locks), the pool proxy
-    is detached so nothing tries SQLAlchemy's graceful close later, and the slot is released."""
+    expires the raw asyncpg connection is terminated (`Connection.terminate()` closes the socket;
+    the server ends the session, and with it its advisory locks, once it notices the closed
+    socket — during a network partition that depends on its TCP keepalive settings), the pool
+    proxy is detached so nothing tries SQLAlchemy's graceful close later, and the slot is
+    released. Our code gives up within `LOCK_GIVE_UP_MARGIN` of the bound; when a statement
+    (try-lock, commit, nested lock, unlock) stalls on a real Postgres, SQLAlchemy's cancellation
+    handling first awaits its own graceful close, up to `LOCK_DRIVER_GRACE` more (measured). The
+    close between retries and the final close hold their bounds."""
 
     def __init__(
         self,
@@ -441,7 +456,8 @@ class PgMcpStore:
         happens inside it, so a transaction-level lock would end too early). The outermost lock
         of a task opens the lock connection; nested locks reuse it (one connection per write).
         All locks of a write wait at most `lock_wait` seconds in total, then raise
-        Conflict(retryable=True, "busy"). Releasing never raises: the body's outcome stands."""
+        Conflict(retryable=True, "busy") (up to `LOCK_DRIVER_GRACE` later when a statement stalls
+        on a real Postgres). Releasing never raises: the body's outcome stands."""
         params = {"t": f"mcp:{entity_type}", "i": entity_id}
         held = self._held.get()
         if held is not None:
@@ -479,7 +495,8 @@ class PgMcpStore:
         """A nested lock on the connection this task already holds (its outer locks stay),
         within what is left of the write's budget. A session marked broken is busy at once (no
         statement); an attempt that does not answer in time terminates the session (its outer
-        locks end with it) and is busy."""
+        locks end with it, once the server notices) and is busy (on a real stall up to
+        `LOCK_DRIVER_GRACE` after the deadline: SQLAlchemy's graceful close runs first)."""
         loop = asyncio.get_running_loop()
         delay = LOCK_BACKOFF_START
         while True:
@@ -506,8 +523,9 @@ class PgMcpStore:
         """Open a lock connection holding the lock. Between attempts the connection and its
         slot are given back, so waiters hold nothing. Every await of an attempt (slot, connect,
         try-lock, commit) and the close between attempts runs under the remaining wait: when it
-        expires the connection is terminated (no round trip), the slot released, and the write
-        is busy."""
+        expires the connection is terminated, the slot released, and the write is busy (a stalled
+        try-lock or commit on a real Postgres adds up to `LOCK_DRIVER_GRACE`: SQLAlchemy's
+        cancellation handling does a graceful close before our terminate)."""
         loop = asyncio.get_running_loop()
         delay = LOCK_BACKOFF_START
         while True:
@@ -764,11 +782,14 @@ class _LockSession:
     broken: bool = False
 
     def terminate(self) -> None:
-        """Give up on the connection without a server round trip, synchronously: asyncpg
-        `Connection.terminate()` closes the socket (the server ends the session and with it every
-        advisory lock on it); the pool proxy is then detached, so neither the pool nor garbage
-        collection attempts SQLAlchemy's graceful close (`invalidate()`/`close()` would first try
-        a polite close of up to 2 s). The slot is released. Never raises, never awaits."""
+        """Give up on the connection synchronously: asyncpg `Connection.terminate()` closes the
+        socket without a round trip of its own (the server ends the session, and with it every
+        advisory lock on it, once it notices the closed socket; during a network partition that
+        depends on its TCP keepalive settings); the pool proxy is then detached, so neither the
+        pool nor garbage collection attempts SQLAlchemy's graceful close later. This does not undo
+        a graceful close SQLAlchemy already started while handling the cancellation of a stalled
+        statement (up to `LOCK_DRIVER_GRACE`, before this runs). The slot is released. Never
+        raises, never awaits."""
         if self.closed:
             return
         self.closed = True
@@ -804,8 +825,11 @@ class _LockSession:
 async def _release(session: _LockSession, params: dict[str, str], *, close: bool) -> None:
     """Release one lock after the body: unlock + commit (and, for the outermost lock, close the
     connection) within `LOCK_RELEASE_TIMEOUT` together. On expiry or error the session is
-    terminated (ending it releases its advisory locks) and the slot released; no Exception is
-    raised, so the body's result or error stands. Cancellation terminates and propagates."""
+    terminated (ending it releases its advisory locks once the server notices) and the slot
+    released; no Exception is raised, so the body's result or error stands. A stalled unlock on a
+    real Postgres returns up to `LOCK_DRIVER_GRACE` after `LOCK_RELEASE_TIMEOUT` (SQLAlchemy's
+    graceful close runs first); the final close holds its bound. Cancellation terminates and
+    propagates."""
     if session.closed:
         return
     if session.broken:
