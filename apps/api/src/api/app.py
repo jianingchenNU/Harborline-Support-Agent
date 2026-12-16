@@ -1,15 +1,26 @@
-"""FastAPI application factory with ops endpoints (/healthz, /readyz, /metrics)."""
+"""FastAPI application factory: ops endpoints (/healthz, /readyz, /metrics) and the inbound
+email webhook (api.inbound)."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
+from datetime import datetime
 
+from arq.connections import RedisSettings
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, generate_latest
 from starlette.routing import Route
 
+from api.inbound import (
+    ArqEnqueuer,
+    GenericAdapter,
+    InboundEmailAdapter,
+    JobEnqueuer,
+    SessionFactory,
+    build_router,
+)
 from api.readiness import (
     ReadinessCheck,
     database_check,
@@ -18,25 +29,56 @@ from api.readiness import (
     valkey_check,
 )
 from common.config import Settings, get_settings
-from common.db import create_engine
+from common.db import create_engine, make_session_factory
+from common.storage import ObjectStore, S3ObjectStore
+from common.time import utcnow
+
+MIN_WEBHOOK_SECRET_BYTES = 32
+
+
+class StartupError(RuntimeError):
+    """The configuration does not allow the API to start."""
+
+
+def _webhook_secret(settings: Settings) -> str:
+    """The webhook secret, or StartupError (the value itself is never part of the message)."""
+    secret = settings.email_webhook_secret
+    value = secret.get_secret_value() if secret is not None else ""
+    if len(value.encode("utf-8")) < MIN_WEBHOOK_SECRET_BYTES:
+        raise StartupError(
+            f"EMAIL_WEBHOOK_SECRET must be set to at least {MIN_WEBHOOK_SECRET_BYTES} bytes; "
+            "the API refuses to start without it"
+        )
+    return value
 
 
 def create_app(
     settings: Settings | None = None,
     *,
     checks: Mapping[str, ReadinessCheck] | None = None,
+    session_factory: SessionFactory | None = None,
+    object_store: ObjectStore | None = None,
+    enqueuer: JobEnqueuer | None = None,
+    clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    webhook_secret = _webhook_secret(settings)
+    clock = clock or utcnow
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
-        engine = getattr(app.state, "engine", None)
-        if engine is not None:
-            await engine.dispose()
+        own_enqueuer: ArqEnqueuer | None = getattr(app.state, "own_enqueuer", None)
+        if own_enqueuer is not None:
+            await own_enqueuer.aclose()
+        for name in ("engine", "intake_engine"):
+            engine = getattr(app.state, name, None)
+            if engine is not None:
+                await engine.dispose()
 
     app = FastAPI(title="Harborline Support Agent API", version="0.0.0", lifespan=lifespan)
     if checks is not None:
+        engine = None
         ready_checks = dict(checks)
     else:
         engine = create_engine(settings.database_url.get_secret_value())
@@ -47,6 +89,29 @@ def create_app(
         }
         if settings.erp_adapter == "odoo":
             ready_checks["odoo_api_key"] = odoo_key_check(settings.odoo_api_key_expires_file)
+    if session_factory is None:
+        if engine is None:  # readiness checks were injected: the intake gets its own engine
+            engine = create_engine(settings.database_url.get_secret_value())
+            app.state.intake_engine = engine
+        session_factory = make_session_factory(engine)
+    if enqueuer is None:
+        # The arq pool is opened on the first enqueue and closed on shutdown (lifespan).
+        own = ArqEnqueuer(
+            redis_settings=RedisSettings.from_dsn(settings.valkey_url.get_secret_value())
+        )
+        app.state.own_enqueuer = own
+        enqueuer = own
+    adapters: dict[str, InboundEmailAdapter] = {"generic": GenericAdapter(webhook_secret, clock)}
+    app.include_router(
+        build_router(
+            adapters=adapters,
+            session_factory=session_factory,
+            object_store=object_store or S3ObjectStore.from_settings(settings),
+            enqueuer=enqueuer,
+            clock=clock,
+            max_body_bytes=settings.email_max_body_bytes,
+        )
+    )
     registry = CollectorRegistry()
     requests_total = Counter(
         "http_requests_total",

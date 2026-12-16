@@ -75,6 +75,19 @@
   `human_review`/`escalated` to `in_progress`, `awaiting_customer`, `resolved`, `closed` or
   the other of the two. The 14-day rule for `reopened` is enforced by the intake code
   (M3.1), not by the transition table.
+- **Email webhook (M3.1).** `POST /v1/inbound/email/generic` (rest-api.md "Inbound email
+  webhook"): body = raw MIME, `X-Harborline-Timestamp` + `X-Harborline-Signature: v1=<hex
+  HMAC-SHA256(secret, timestamp + "." + body)>`, ±300 s; 401/404/413 before any storage or DB
+  use, 400 without `From`. Raw MIME is stored as `raw/<sha256>.eml` before the one DB
+  transaction. A stored message whose job cannot be queued answers **503** `enqueue_failed`
+  (replaces "200 always after durable store") so the provider retries; a redelivery of an
+  unprocessed message enqueues again with job id `inbound:<message row id>`. arq keeps a
+  finished job's result for 1 h and refuses that job id meanwhile (arq 0.28.0
+  `connections.py` / `worker.py`), so `messages.processed_at` is the real exactly-once guard
+  and the worker deletes the result of an `inbound:` job when it ends (`after_job_end`), so
+  that a redelivery after a FAILED job queues again. S3 client: `aiobotocore==3.10.0` with
+  checksums `when_required` (plan §2.1), verified against MinIO. `/dev/inbound/eml` is deferred
+  to M7; `scripts/send_eml.py` covers local use. `apps/api` now depends on `arq`.
 
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for

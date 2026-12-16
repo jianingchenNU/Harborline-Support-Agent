@@ -5,6 +5,9 @@
 # MCP_DATABASE_URL names the schema owner `mcp` gets it re-derived for the runtime role
 # `mcp_app`, the owner URL moving to MCP_MIGRATE_DATABASE_URL).
 # Values: `__GENERATE__` → random 32-byte hex; `__DERIVED__` → computed from other keys below.
+# EMAIL_WEBHOOK_SECRET is named in .env.example with an EMPTY value (no default anywhere, owner
+# decision E): here it is generated when the key is missing or empty in .env; a non-empty value
+# is never changed.
 # Secrets are never printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -45,6 +48,18 @@ if ! has MCP_MIGRATE_DATABASE_URL && grep -qE '^MCP_DATABASE_URL=postgresql\+asy
   mv "$tmp.new" "$tmp"
   echo "dev_env.sh: MCP_DATABASE_URL now uses the runtime role mcp_app (owner → MCP_MIGRATE_DATABASE_URL)"
 fi
+# Keys that .env.example names with an empty value but that must hold a generated secret: an
+# empty line is replaced, a missing key is added, a set value is kept. Never printed.
+for key in EMAIL_WEBHOOK_SECRET; do
+  if grep -qE "^$key=[[:space:]]*$" "$tmp"; then
+    grep -vE "^$key=" "$tmp" > "$tmp.new" || true
+    mv "$tmp.new" "$tmp"
+  fi
+  if ! has "$key"; then
+    echo "$key=$(openssl rand -hex 32)" >> "$tmp"
+    added=$((added + 1))
+  fi
+done
 # Pass 1: literal and generated values (derived ones may depend on them).
 while IFS= read -r line; do
   [[ $line =~ ^([A-Z0-9_]+)=(.*)$ ]] || continue

@@ -101,6 +101,13 @@ Key decisions:
   (contracts/mcp-tools.md "Transport").
 - **`pyjwt[crypto]==2.15.1`** (researched 2026-12-14, latest stable) for the Ed25519 approval
   tokens verified by commerce-mcp (M2.3).
+- **`aiobotocore==3.10.0`** (researched 2026-12-16, Apache-2.0; used directly, not aioboto3)
+  is the S3 client of `common.storage.S3ObjectStore`: path-style addressing, and
+  `request_checksum_calculation` / `response_checksum_validation` = `when_required` because
+  botocore ≥ 1.36 otherwise sends default CRC checksums that third-party S3 stores may refuse
+  (boto/boto3 issue 4392). Proven against the Chainguard MinIO of `compose.dev.yml` by
+  `tests/integration/test_storage_minio.py`. `apps/api` also depends on `arq==0.28.0` (it
+  enqueues the inbound jobs).
 - **`/readyz` scope:** in M0 it checks Postgres and Valkey only. The commerce-mcp check is added
   with M2 and the model-gateway check with the model router (M5/M8); `contracts/rest-api.md`
   states the same.
@@ -324,7 +331,11 @@ supplier names), tone/rubric check, language check.
   against fetched records (e.g. refund amount must equal verdict amount).
 - AuthN/Z: RBAC roles `specialist, supervisor, finance, compliance, admin`; row-level
   checks in API; CSRF-safe cookie auth for console; rate limits on public endpoints.
-- Webhooks: provider signature verification + replay window 5 min.
+- Webhooks: provider signature verification + replay window 5 min. Email (M3.1): generic
+  adapter, HMAC-SHA256 over `timestamp + "." + body` with `EMAIL_WEBHOOK_SECRET`, constant-time
+  compare, ±300 s; refused requests touch neither storage nor the database; the API refuses to
+  start when the secret is unset, empty or shorter than 32 bytes (no default anywhere); the
+  webhook never marks a sender as verified (`contracts/rest-api.md` "Inbound email webhook").
 - Secrets: never in images; least-privilege DB roles (`app`, `mcp` (schema owner, migrations
   only), `mcp_app` (commerce-mcp runtime: DML grants of mcp migration m0003 only, cannot alter
   the audit), `logistics`, `odoo`, `readonly_eval`); Odoo API key
@@ -431,7 +442,7 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   pending approvals reference removed nodes (§4.6).
 
 ## 13. Configuration (env)
-`DATABASE_URL, VALKEY_URL, S3_*, ANTHROPIC_API_KEY, FALLBACK_PROVIDER, FALLBACK_API_KEY,
+`DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY, FALLBACK_PROVIDER, FALLBACK_API_KEY,
 MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, EMBEDDINGS_URL, RERANK_URL,
 MCP_URL, MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
@@ -439,4 +450,5 @@ APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),
 APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only),
 MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
 default empty), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
-EMAIL_WEBHOOK_SECRET, SMTP_*, BUSINESS_TZ=Asia/Shanghai, BUDGET_USD_PER_TICKET=0.50`.
+EMAIL_WEBHOOK_SECRET (required, ≥ 32 bytes, no default; the API refuses to start without it),
+EMAIL_AUTHSERV_ID=mx.harborline.example, EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai, BUDGET_USD_PER_TICKET=0.50`.

@@ -78,6 +78,11 @@ Run `make hooks` once after cloning. It installs a git pre-commit hook that runs
 `ruff check` and `ruff format --check` on the staged Python files. If it fails, run
 `make fmt` and re-stage. `make check` is the full gate (lint, typecheck, tests, alembic check).
 
+The API refuses to start without `EMAIL_WEBHOOK_SECRET` (at least 32 bytes, no default);
+`make env` generates one into `.env`. To feed an email to a running API:
+`uv run python scripts/send_eml.py tests/fixtures/eml/order_status_new.eml --url http://127.0.0.1:18000`
+(signs the file and posts it to `/v1/inbound/email/generic`).
+
 ## Local ERP (Odoo 19) — bootstrap and API-key rotation
 - `make up` starts the dev stack including Odoo (compose profile `erp`); `make up-lite` starts
   it without Odoo (use `ERP_ADAPTER=fake`).

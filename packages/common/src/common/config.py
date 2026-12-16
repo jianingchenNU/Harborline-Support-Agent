@@ -29,6 +29,15 @@ class Settings(BaseSettings):
     valkey_url: SecretStr
     s3_endpoint_url: str | None = None
     s3_bucket: str = "harborline-messages"
+    s3_access_key: SecretStr | None = None
+    s3_secret_key: SecretStr | None = None
+    s3_region: str = "us-east-1"
+    # Inbound email webhook (contracts/rest-api.md "Channels"). NO default: the API refuses to
+    # start unless the secret has at least 32 bytes (owner decision E, changelog v1.1.5).
+    email_webhook_secret: SecretStr | None = None
+    # authserv-id whose Authentication-Results headers are trusted (identify_sender, M3.3).
+    email_authserv_id: str = "mx.harborline.example"
+    email_max_body_bytes: int = 60 * 1024 * 1024
     business_tz: str = "Asia/Shanghai"
     budget_usd_per_ticket: Decimal = Decimal("0.50")
     model_reasoning: str = "claude-sonnet-5-5"
