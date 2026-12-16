@@ -1,0 +1,16 @@
+Message-ID: <de-question-1@nordhavn.example>
+Date: Wed, 16 Dec 2026 11:57:00 +0000
+From: Anna Berg <anna.berg@nordhavn.example>
+To: support@harborline.example
+Subject: Wo ist unsere Bestellung NH-4471?
+Authentication-Results: mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example; dkim=pass header.d=nordhavn.example
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Guten Tag,
+
+könnten Sie mir bitte mitteilen, wo sich unsere Bestellung mit der Nummer NH-4471 gerade befindet? Die Lieferung war für letzte Woche angekündigt und wir warten dringend auf die Ware.
+
+Mit freundlichen Grüßen
+Anna Berg

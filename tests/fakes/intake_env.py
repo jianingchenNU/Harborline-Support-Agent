@@ -38,7 +38,10 @@ from sqlalchemy.ext.asyncio import (
 
 from common.config import Settings
 from common.db import create_engine
-from common.tickets.models import Message, Ticket, TicketEvent
+from common.tickets.models import Attachment, Message, Ticket, TicketEvent
+from fakes.agent_api import lookup
+from fakes.fake_chat_model import FakeChatModel
+from fakes.outbound import RecordingOutboundMail
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXED_NOW = datetime(2026, 12, 16, 12, 0, 0, tzinfo=UTC)
@@ -176,6 +179,8 @@ class IntakeEnv:
     now: datetime = FIXED_NOW
     secret: str = TEST_SECRET
     last_request: tuple[bytes, dict[str, str]] | None = field(default=None, repr=False)
+    fast_model: FakeChatModel | None = field(default=None, repr=False)  # of the last process()
+    outbound: RecordingOutboundMail | None = field(default=None, repr=False)
     _trans: Any = None
 
     # --- lifecycle -------------------------------------------------------------------------
@@ -219,6 +224,16 @@ class IntakeEnv:
         finally:
             await self.conn.close()
             await self.engine.dispose()
+
+    def allow_large_bodies(self, limit: int) -> None:
+        """Rebuild the app with a bigger `email_max_body_bytes` (the default here is 64 KB)."""
+        self.app = build_app(
+            make_settings(email_max_body_bytes=limit),
+            session_factory=self.factory,
+            store=self.store,
+            enqueuer=self.enqueuer,
+            clock=lambda: self.now,
+        )
 
     # --- requests --------------------------------------------------------------------------
     async def deliver(
@@ -328,6 +343,12 @@ class IntakeEnv:
         async with self.factory() as s:
             return list((await s.execute(stmt.order_by(Message.received_at, Message.id))).scalars())
 
+    async def attachments_of(self, message_id: UUID | str) -> list[Attachment]:
+        stmt = select(Attachment).where(Attachment.message_id == UUID(str(message_id)))
+        async with self.factory() as s:
+            rows = (await s.execute(stmt.order_by(Attachment.filename, Attachment.id))).scalars()
+            return list(rows)
+
     async def events_of(self, ticket_id: UUID | str) -> list[TicketEvent]:
         stmt = select(TicketEvent).where(TicketEvent.ticket_id == UUID(str(ticket_id)))
         async with self.factory() as s:
@@ -341,3 +362,45 @@ class IntakeEnv:
             "pipeline": pipeline if pipeline is not None else CountingPipeline(),
         }
         return await job(ctx, str(message_id))
+
+    async def process(
+        self,
+        message_id: UUID | str,
+        *,
+        fast: FakeChatModel | None = None,
+        router: Any = None,
+        outbound: RecordingOutboundMail | None = None,
+    ) -> Any:
+        """Run the worker job with the real pipeline (`build_pipeline`) and return its RunResult.
+
+        `fast` is the "fast" model (default: a fake without responses, which fails when called);
+        `router` replaces the whole model router. The model and the outbound fake are kept in
+        `self.fast_model` / `self.outbound` for assertions.
+        """
+        deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
+        build_pipeline: Any = lookup("build_pipeline", "pipeline", "graph")
+        static_router: Any = lookup("StaticModelRouter", "llm.router")
+        self.fast_model = fast if fast is not None else FakeChatModel(responses=[])
+        self.outbound = outbound if outbound is not None else RecordingOutboundMail()
+        models = (
+            router
+            if router is not None
+            else static_router({"fast": self.fast_model, "reasoning": FakeChatModel(responses=[])})
+        )
+        pipeline = build_pipeline(
+            deps_cls(
+                object_store=self.store,
+                models=models,
+                outbound=self.outbound,
+                clock=lambda: self.now,
+            )
+        )
+        results: list[Any] = []
+
+        async def capturing(session: AsyncSession, message: Message) -> None:
+            results.append(await pipeline(session, message))
+
+        job: Any = importlib.import_module("worker.main").process_inbound_message
+        ctx: dict[str, Any] = {"session_factory": self.factory, "pipeline": capturing}
+        assert await job(ctx, str(message_id)) == "processed"
+        return results[0]

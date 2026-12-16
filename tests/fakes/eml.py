@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from email import message_from_bytes
-from email.message import Message
+from email.message import EmailMessage, Message
 from pathlib import Path
 
 EML_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "eml"
@@ -54,3 +55,33 @@ def build_eml(
     ]
     lines += [f"{k}: {v}" for k, v in (extra_headers or {}).items()]
     return ("\n".join(lines) + "\n\n" + body).encode()
+
+
+def build_eml_with_attachments(
+    *,
+    message_id: str,
+    attachments: Sequence[tuple[str, str, bytes]],
+    subject: str = "Damaged goods",
+    sender: str = "anna.berg@nordhavn.example",
+    to: str = "support@harborline.example",
+    body: str = "Hello,\n\nPallet 3 arrived crushed, see the attached files.\n",
+    extra_headers: dict[str, str] | None = None,
+) -> bytes:
+    """A multipart/mixed message: a plain-text body plus `(filename, mime, data)` attachments."""
+    msg = EmailMessage()
+    msg["Message-ID"] = message_id
+    msg["Date"] = "Wed, 16 Dec 2026 11:59:00 +0000"
+    msg["From"] = sender
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg["Authentication-Results"] = (
+        "mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example;"
+        " dkim=pass header.d=nordhavn.example"
+    )
+    for name, value in (extra_headers or {}).items():
+        msg[name] = value
+    msg.set_content(body)
+    for filename, mime, data in attachments:
+        maintype, _, subtype = mime.partition("/")
+        msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=filename)
+    return msg.as_bytes()

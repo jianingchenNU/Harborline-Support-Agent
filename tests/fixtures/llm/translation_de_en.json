@@ -1,0 +1,10 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "text_en": "Hello, could you please tell me where our order number NH-4471 is right now? The delivery was announced for last week and we are urgently waiting for the goods.\n\nKind regards\nAnna Berg"
+      },
+      "usage": {"input_tokens": 180, "output_tokens": 60}
+    }
+  ]
+}

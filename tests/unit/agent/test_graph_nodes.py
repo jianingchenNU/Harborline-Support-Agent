@@ -1,0 +1,83 @@
+"""Node names are a public contract (AGENTS.md, plan §4.1); FR-INT-04 noise detection."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from fakes.agent_api import agent_module, lookup
+
+PLAN = Path(__file__).resolve().parents[3] / "specs" / "001-support-agent" / "plan.md"
+
+
+def plan_node_names() -> set[str]:
+    """Node labels of the §4.1 mermaid block (`A[normalize]`, `G[run_sop  subgraph]`, ...)."""
+    text = PLAN.read_text(encoding="utf-8")
+    section = text.split("### 4.1", 1)[1].split("### 4.2", 1)[0]
+    block = re.search(r"```mermaid\n(.*?)```", section, re.DOTALL)
+    assert block is not None
+    return set(re.findall(r"\[([a-z_]+)\b", block.group(1)))
+
+
+def test_plan_parsing_finds_the_known_nodes() -> None:
+    names = plan_node_names()
+    assert {"normalize", "guard_input", "close_silently", "update_ticket", "human_review"} <= names
+
+
+def test_node_names_are_a_subset_of_plan_4_1() -> None:
+    node_names = set(lookup("NODE_NAMES", "graph"))
+    assert {"normalize", "guard_input", "close_silently", "update_ticket"} <= node_names
+    assert node_names <= plan_node_names() | {"human_review"}, sorted(
+        node_names - plan_node_names()
+    )
+
+
+is_auto_reply: Any = agent_module("nodes.guard_input").is_auto_reply
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Auto-Submitted": ["auto-replied"]},
+        {"Auto-Submitted": ["auto-generated"]},
+        {"Auto-Submitted": ["AUTO-REPLIED"]},
+        {"auto-submitted": ["auto-replied"]},
+        {"AUTO-SUBMITTED": ["auto-replied"]},
+        {"Auto-Submitted": ["no", "auto-replied"]},
+        {"Precedence": ["bulk"]},
+        {"Precedence": ["auto_reply"]},
+        {"Precedence": ["junk"]},
+        {"Precedence": ["Bulk"]},
+        {"precedence": [" BULK "]},
+        {"X-Autoreply": ["yes"]},
+        {"X-Autoreply": ["no"]},
+        {"x-autoreply": ["1"]},
+        {"X-AUTOREPLY": [""]},
+        {"From": ["a@x.example"], "Precedence": ["bulk"], "Subject": ["Out of office"]},
+    ],
+    ids=lambda h: str(h)[:60],
+)
+def test_auto_reply_headers_are_noise(headers: dict[str, list[str]]) -> None:
+    assert is_auto_reply(headers) is True
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Auto-Submitted": ["no"]},
+        {"Auto-Submitted": ["No"]},
+        {"auto-submitted": [" NO "]},
+        {"Precedence": ["list"]},
+        {"Precedence": ["first-class"]},
+        {"Precedence": ["normal"]},
+        {"From": ["a@x.example"], "Subject": ["Where is my order"]},
+        {"X-Mailer": ["Outlook"], "Message-ID": ["<a@x.example>"]},
+    ],
+    ids=lambda h: str(h)[:60],
+)
+def test_normal_mail_is_not_noise(headers: dict[str, list[str]]) -> None:
+    assert is_auto_reply(headers) is False
