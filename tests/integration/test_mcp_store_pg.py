@@ -587,6 +587,10 @@ def _settings(url: str) -> Any:
 def _build_app(settings: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("MCP_SERVICE_TOKEN", "round2-test-token")  # importing asgi builds `app`
     monkeypatch.setenv("LOGISTICS_URL", "http://127.0.0.1:9")
+    # The module-level app is built from the environment on import: use the committed fixtures
+    # (CI has no data/build seed).
+    monkeypatch.setenv("ERP_ADAPTER", "fake")
+    monkeypatch.setenv("ERP_FAKE_SEED_DIR", str(settings.erp_fake_seed_dir))
     asgi = importlib.import_module("commerce_mcp.asgi")
     return asgi.build_app(settings)
 
