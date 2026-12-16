@@ -158,14 +158,21 @@ async def test_one_minor_unit_above_the_overpaid_amount_is_rejected(
 
 
 @pytest.mark.parametrize("tool", TOOLS)
-async def test_small_overpayment_is_auto_approved_without_a_token(
+async def test_small_overpayment_needs_a_supervisor_even_when_allowlisted(
     tmp_path: Path, tool: str
 ) -> None:
-    env = WriteEnv(tmp_path, auto_execute=TOOLS)  # G9: token-free only when allowlisted
+    """Owner decision F2 (2026-12-16): a refund/credit without a claim is never auto_approve;
+    the minimum approver is a supervisor, even in the USD 200 band and with the tool allowlisted
+    (was: token-free under G9)."""
+    env = WriteEnv(tmp_path, auto_execute=TOOLS)
     overpay(env, AUTO_BAND)
-    out = await env.ok(tool, await request(env, tool, "K-auto", AUTO_BAND, token=False))
+    error = await env.err(tool, await request(env, tool, "K-auto", AUTO_BAND, token=False))
+    assert error["type"] == "Unauthorized"
+    assert error["details"]["required_approvers"] == ["supervisor"]
+    assert await issued(env, tool) == []
+    out = await env.ok(tool, await request(env, tool, "K-auto-sup", AUTO_BAND))
     assert out["amount"] == money_json(eur(AUTO_BAND))
-    over = await request(env, tool, "K-auto-2", 1, token=False)
+    over = await request(env, tool, "K-auto-2", 1)
     assert_rejected(await env.err(tool, over))  # nothing left to refund
 
 
