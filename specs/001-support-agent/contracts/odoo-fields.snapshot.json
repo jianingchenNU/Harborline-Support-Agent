@@ -1343,6 +1343,20 @@
         "store": true,
         "type": "many2one"
       },
+      "x_hl_claim_id": {
+        "readonly": true,
+        "relation": "harborline.claim",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
+      "x_hl_fee_for_order_id": {
+        "readonly": true,
+        "relation": "sale.order",
+        "required": false,
+        "store": true,
+        "type": "many2one"
+      },
       "x_hl_idempotency_key": {
         "readonly": true,
         "required": false,

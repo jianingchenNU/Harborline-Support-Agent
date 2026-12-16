@@ -78,6 +78,9 @@ def build_app(settings: Settings) -> Starlette:
             store=store,
             keys=keys,
             policies=default_registry(),  # validated and self-tested at startup
+            # G9: token-free auto execution only for these tools (default none); checked by
+            # build_server, never taken from a request
+            auto_execute=settings.mcp_auto_execute_actions,
         ),
         service_token=settings.mcp_service_token,
         allowed_hosts=settings.mcp_allowed_hosts,

@@ -58,16 +58,21 @@ Outputs are exact projections (no extra keys). List results are wrapped in an ob
 
 | Tool | Tier | Input (beyond `idempotency_key`) | Notes |
 |---|---|---|---|
-| `send_document` | R1 | `so_no, doc_type, to_contact_id` | Only issued docs; only to verified contacts of the buyer |
-| `create_claim` | R1 | `so_no, type(damage|shortage|wrong_item|quality), lines[{sku, qty_affected}], description, evidence_uris[]` | Opens record; no money |
+| `send_document` | R1 | `so_no, doc_type, to_contact_id` | Only issued docs (else `ValidationError`); only to verified contacts of the buyer (else `NotFound`) |
+| `create_claim` | R1 | `so_no, type(damage|shortage|wrong_item|quality), lines[{sku, qty_affected}], description, evidence_uris[]` | Opens record; no money. Per SKU, open claims + this one ≤ the ordered quantity (`ValidationError`) |
 | `request_order_change` | R2 | `so_no, expected_version, changes[{sku, new_qty}] | {ship_to}` + `approval_token?` | Rejected after `READY_TO_SHIP` |
-| `cancel_order` | R2 | `so_no, expected_version, reason_code` + `approval_token?` | Fee computed server-side from policy |
+| `cancel_order` | R2 | `so_no, expected_version, reason_code` + `approval_token?` | Fee computed server-side from policy; booked by the ERP as one customer invoice (only if > 0); a paid deposit is never netted |
 | `create_rma` | R2 | `so_no, expected_version, lines[], reason_code` + `approval_token?` | |
 | `update_contact` | R2 | `contact_id, fields{name, phone, role}` + `approval_token` | Email address changes not allowed via tool |
-| `issue_credit_note` | R3 | `so_no, expected_version, amount, reason_code, claim_id?` + `approval_token?` | |
-| `issue_refund` | R3 | `so_no, expected_version, amount, method(original_method), reason_code, claim_id?` + `approval_token?` | |
+| `issue_credit_note` | R3 | `so_no, expected_version, amount, reason_code, claim_id?` + `approval_token?` | With `claim_id`: capped by what is left of the claim's value (also enforced by the ERP) |
+| `issue_refund` | R3 | `so_no, expected_version, amount, method(original_method), reason_code, claim_id?` + `approval_token?` | Same claim cap (credits and refunds share one claim budget) |
 
-Every write requires `_meta.acting_buyer_id` AND `_meta.ticket_id` (missing → `Unauthorized`)
+Every write requires `_meta.acting_buyer_id` AND `_meta.ticket_id` (missing → `Unauthorized`);
+`_meta.sender_verified` (bool, set by the worker from the email authentication; absent or not
+`true` → false, and every policy then escalates on its sender rule) is the only source of the
+`sender_verified` fact. Write tools reject arguments they do not declare (`ValidationError`,
+`additionalProperties: false`), so e.g. an `autonomy` or `sender_verified` argument is never
+silently ignored; autonomy is never read from `_meta` either
 and an `idempotency_key` (1–200 chars, fixed by the worker when it proposes the action; agent-state
 `ProposedAction.idempotency_key`). Annotations: `readOnlyHint=false`, `idempotentHint=true`,
 `destructiveHint` true for R2/R3. Input shapes (M2.3): `request_order_change` takes exactly one of
@@ -76,15 +81,17 @@ and an `idempotency_key` (1–200 chars, fixed by the worker when it proposes th
 ship-to write, so an approvable one is refused as `ValidationError` before any token is spent);
 `update_contact.fields` allows only `name, phone, role` (an `email` key is a `ValidationError`);
 `send_document` resolves `to_contact_id` through `ErpGateway.get_contact` (another buyer's
-contact → `NotFound`, an unverified one → `ValidationError`) and sends the first issued document
-of `doc_type`; money amounts must be positive and in the order currency (`ValidationError`).
+contact or an unverified one → `NotFound`) and sends the first issued document of `doc_type` (a
+type the order has not issued, or does not have → `ValidationError` "no issued <type>
+document"); money amounts must be positive and in the order currency (`ValidationError`).
 
 Results (exact projections; a replay of the same key returns the stored result unchanged):
 `send_document` → `{doc_id, type, number, issued_at, sent_at, sent_to}`; `create_claim` →
 `{claim_id, so_no, type, status, amount, opened_at, lines[{sku, qty_affected}]}`;
 `request_order_change` → `{so_no, status, version, lines[{sku, desc, qty, unit_price}]}`;
-`cancel_order` → `{so_no, status, version, fee}` (`fee` = the policy's `computed.fee`; null only
-when the result was rebuilt from the ERP ledger after the mcp row was lost); `create_rma` →
+`cancel_order` → `{so_no, status, version, fee}` (`fee` = the policy's `computed.fee`, passed to
+`ErpGateway.cancel_order(fee=)`; a result rebuilt from the ERP ledger reads the fee back from the
+ledger's `fee_invoice_number`, zero when there is none); `create_rma` →
 `{rma_id, so_no, lines[{sku, qty}], state, order_version}`; `update_contact` → `{contact_id,
 buyer_id, name, phone, role, verified}`; `issue_credit_note` → `{credit_note_id, number, amount,
 invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}`.
@@ -106,15 +113,25 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    write); `send_document` reads the registered document back instead.
 3. Per-entity lock `(entity_type, entity_id)` (`sale.order`/so_no, `res.partner`/contact_id):
    session-level Postgres advisory lock held across the ERP call; then step 2 again under it.
+   Money tools (`issue_credit_note`, `issue_refund`) first take the per-buyer lock
+   `("buyer", buyer_id)`, always in the order buyer → entity (no deadlock), so two concurrent
+   auto-approved payouts of one buyer on different orders are evaluated one after the other
+   against the 30-day cap (M2 gate G4).
 4. Version: re-read under the lock; `expected_version` ≠ current → `Conflict` with
    `details.current_version`. Nothing is written and no token is spent.
 5. Policy, re-evaluated server-side with facts ONLY from gateway/store reads (request fields such
    as `paid_amount` or `evidence_photos_count` are never facts): `issue_credit_note`/`issue_refund`
    → `claims_refunds` (order status, paid, refunded/credited, buyer flags, `fx_to_usd` from
    `get_fx_rate(order currency → USD)`; with `claim_id`: the claim must be on the order, its type,
-   `reported_at` = opened date, `affected_lines_value` = Σ claim line qty × the ERP order line
-   unit price (never the claim's stored amount), `evidence_photos_count` = URIs recorded in
-   `mcp.claim_evidence` by `create_claim`, `delivered_at` = date of the order's latest ACT
+   `reported_at` = opened date, `affected_lines_value` = what is left of the claim: Σ claim line
+   qty × the ERP order line unit price (never the claim's stored amount) − `ClaimView.credited`
+   (credits and refunds already booked with this `claim_id`), never below 0 — so a claim pays
+   out at most once in total; the ERP refuses a booking above it in the same transaction too
+   ("claim payout exceeds claim value", G1); `evidence_photos_count` = 0 until M3 (owner
+   decision G3: photo evidence is verified from ticket attachments in M3; the `evidence_uris`
+   recorded in `mcp.claim_evidence` are kept for traceability but not counted — a `damage`
+   claim is therefore `needs_info` (CLM-EVIDENCE-PHOTOS) and never auto-approves on evidence;
+   shortage / wrong_item / quality claims need no photos), `delivered_at` = date of the order's latest ACT
    EQUIPMENT GTOT at the POD from logistics; without `claim_id`: `claim_type = overpayment`,
    `affected_lines_value` = the overpaid amount from the ERP, `max(0, paid − max(order total,
    Σ amounts of the order's invoices of kind "invoice") − refunded)` (refunded = every credit
@@ -125,19 +142,33 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    every refund books a credit note too, so "invoices net of credits" would leave the overpaid
    amount unchanged after an overpayment refund and let it be paid again; claim credits are
    settled through the claim path (`claim_id`). `reported_at` = today, no delivery date, no
-   evidence; `auto_approved_last_30d` = the buyer's auto-approved successful writes in
-   `mcp.write_audit` over 30 days, converted to the order currency; `sender_verified` = true
-   because the acting buyer comes from the worker's verified sender). `cancel_order` →
+   evidence; `auto_approved_last_30d` = the buyer's auto-approved writes over 30 days, once per
+   idempotency key: rows begun with decision `auto_approve` (pending ones are reservations) and
+   ok `auto_approve` audit rows of keys without such a row, converted to the order currency;
+   `sender_verified` from `_meta.sender_verified`). `cancel_order` →
    `cancellation` (status, order total, flags, fx; the fee is returned). `request_order_change`
    → `order_change` (status, `qty`|`ship_to`, value delta = Σ (new_qty − qty) × ERP unit price,
    destination country from `ship_to`, screened against the `sanctions.yaml` the policy loaded;
-   its bytes are part of `order_change`'s `policy_version`). reject / escalate / needs_info →
+   its bytes are part of `order_change`'s `policy_version`; an approvable ship-to change is
+   refused right after the policy, before the token step, as `ValidationError` — with or
+   without a token, nothing is spent — because the gateway has no ship-to write; a sanctioned
+   destination escalates as before). All three take `sender_verified` from `_meta`. reject /
+   escalate / needs_info →
    `PolicyRejected` with `details {decision, policy_id, policy_version, rule_ids, reasons,
    ask_for}`; an engine error
    fails closed (`PolicyRejected` "policy could not be evaluated").
-6. Approval token: required for R2/R3 unless the verdict is `auto_approve`; `create_rma` and
-   `update_contact` (no policy) always need one (approver role: supervisor). A token sent with
-   an auto-approved call is ignored and not spent. Order inside the step: signature / `alg`
+6. Approval token: required for every R2/R3 write, with ONE exception: the verdict is
+   `auto_approve` AND the tool is in the operator's auto-execution allowlist
+   (`MCP_AUTO_EXECUTE_ACTIONS` → `Deps.auto_execute`; comma-separated write tool names, default
+   EMPTY; an unknown name stops commerce-mcp at startup; for money tools the policy's band
+   already includes the 30-day cap). Autonomy is never taken from the request: unknown
+   arguments are rejected and `_meta` keys such as `autonomy` are ignored. Without the
+   allowlist an `auto_approve` verdict still needs a token, whose roles must cover the
+   verdict's approvers (possibly none). A token that IS sent is always verified and consumed,
+   also for an allowlisted auto action (never ignored). `create_rma` and `update_contact` (no
+   policy) always need one (approver role: supervisor). The audit records decision
+   `auto_approve` both for token-free runs (no jti) and token runs of an auto_approve verdict
+   (with the jti); both count toward the 30-day cap (fail closed). Order inside the step: signature / `alg`
    EdDSA / `kid` / `iss` / `aud` → expiry and lifetime → `jti` not in `approval_token_uses`
    (else `Unauthorized` "token already used" — reported before a scope mismatch, features/06)
    → scope: `action_type` = tool, `entity_type`, `entity_id`, `amount_minor` + `currency` (both
@@ -146,23 +177,33 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    version (orders: the version re-read in step 4, which equals `expected_version`; contacts:
    `contact_version` of the contact re-read under the lock), `ph` = this call's payload hash
    (step 2) → `approver_roles` ⊇ the verdict's approvers (else `Unauthorized` "approval does
-   not cover required approvers"). A scope mismatch (including a stale `ver` or different
+   not cover required approvers") → two-key: a verdict needing N ≥ 2 roles needs at least N
+   distinct `approver_ids` (else `Unauthorized` "approval needs distinct approvers", G11). A scope mismatch (including a stale `ver` or different
    arguments) is `Unauthorized` "approval token scope mismatch" and does NOT spend the token
    (the jti is only burned at step 8); nothing is written.
 7. Invariants: amount ≤ the policy's `computed.eligible_amount` and refunded + credited + amount
    ≤ paid, else `PolicyRejected`; currency = order currency (checked in step 1).
-8. `begin_write`: ONE mcp transaction inserts the pending idempotency row and the token's `jti`,
-   committed BEFORE the ERP call (a spent `jti` → `Unauthorized` "token already used").
+8. `begin_write`: ONE mcp transaction inserts the pending idempotency row (with the decision,
+   the acting buyer and the amount: an `auto_approve` row reserves its amount against the cap
+   from here on) and the token's `jti`, committed BEFORE the ERP call (a spent `jti` →
+   `Unauthorized` "token already used").
 9. The gateway write with the SAME `idempotency_key` (one JSON-2 helper call; the ERP writes the
    change and its ledger row in one transaction).
-10. `complete_write` (row → completed with the result); `create_claim` records `evidence_uris`.
-11. One `mcp.write_audit` row (append-only) for the executed write and for every failure after
-    step 1 (`outcome` = "ok" or the error type; decision, policy id/version, rule ids, approver
+10. `complete_write(key, result, audit=entry)`: the row → completed AND its `write_audit` row in
+    ONE mcp transaction (G5). If that transaction fails the ERP write has landed but the row
+    stays pending: the caller gets a retryable `Unavailable`, and the retry with the same key
+    recovers the result from the ERP ledger and audits it then. `create_claim` then records
+    `evidence_uris`.
+11. One `mcp.write_audit` row (append-only) for the executed write (step 10) and for every
+    failure after step 1 (if that error audit itself fails, it is logged and the caller still
+    gets the original error, never the audit failure) (`outcome` = "ok" or the error type; decision, policy id/version, rule ids, approver
     ids, jti, apr_id, amount, `recovered`). The pending row stores the decision the write ran
     under (`mcp.idempotency_keys.decision`). A result recovered from the ERP ledger is audited
     once with `recovered=true` and that original decision, so an auto-approved write that timed
     out after the ERP committed still counts toward the 30-day auto-approved cap (fail closed);
-    a later replay of the completed key writes no audit row, so it counts exactly once.
+    a later replay of the completed key writes no audit row, so it counts exactly once (a
+    completed row from before step 10 was atomic that has no audit row is audited once on
+    replay).
     Limitation: when the mcp row itself was lost, the decision is unknown and the recovery is
     audited as `ledger_recovered` (not counted toward the cap).
 
@@ -202,6 +243,13 @@ Implementation note (v1.1): the version is the addon's integer `x_hl_version` (s
 per write (M2.0; erp-integration §11): `issue_credit_note` → `sale.order.hl_book_credit_note`
 (a posted `out_refund` linked by `x_hl_source_invoice_id`, not `account.move.reversal`, §10.7);
 `issue_refund` → `hl_book_refund` (credit note + outbound `account.payment`).
+
+**Database roles (M2 gate G12).** Schema `mcp` is owned by role `mcp`, used only by Alembic
+(`MCP_MIGRATE_DATABASE_URL`). commerce-mcp runs as `mcp_app` (`MCP_DATABASE_URL`) with exactly:
+USAGE on the schema; SELECT, INSERT, UPDATE on `idempotency_keys`; SELECT, INSERT on
+`approval_token_uses`, `claim_evidence`, `write_audit` (+ its identity sequence). It cannot
+UPDATE/DELETE/TRUNCATE the audit, disable its triggers, drop or create tables. The advisory locks
+need no grant.
 
 ## Explicitly absent capabilities
 `change_company_bank_details`, `change_contact_email`, `create_buyer`, `raw_sql`,

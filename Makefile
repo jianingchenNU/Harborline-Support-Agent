@@ -7,7 +7,8 @@ PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
 # Second Alembic env: logistics-mock (schema `logistics`, role `logistics`).
 LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alembic.ini
-# Third Alembic env: commerce-mcp (schema `mcp`, role `mcp`).
+# Third Alembic env: commerce-mcp (schema `mcp`; runs as the owner role `mcp` from
+# MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
 .PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks

@@ -119,6 +119,55 @@
   forbidden or unlisted tool makes the server refuse to start, naming every offender. Adding a
   tool means updating `ALLOWED_TOOLS` and the contract (and, for writes, the AGENTS.md rules).
 
+- **M2 gate fixes (gate review 2026-12-15)** (mcp-tools.md "Write tools"; erp-integration §3,
+  §4, §5, §11; plan §4.5, §9, §10, §13):
+  - G1 claim payout cap in the ERP: `account.move.x_hl_claim_id`; `hl_book_credit_note` /
+    `hl_book_refund` take `claim_id` (a claim of the order) and refuse "claim payout exceeds
+    claim value" in the same transaction (row lock on the claim). Gateway:
+    `create_credit_note`/`create_refund(claim_id=)` (in the payload hash when set),
+    `ClaimView.credited`. commerce-mcp: `affected_lines_value` = claim value − credited, so
+    repeated credits on one claim pay it out once.
+  - G2 claim quantities: open claims + a new claim ≤ the ordered quantity per line (addon, Fake,
+    and a commerce-mcp pre-check → `ValidationError`). The Fake also refuses cumulative returns
+    above the delivered quantity (Odoo `hl_create_return` already did).
+  - G4 per-buyer lock (buyer → order) for the money tools; a pending `auto_approve` row
+    (`idempotency_keys.buyer_id/amount_minor/currency`, migration m0003) reserves its amount;
+    the cap counts each idempotency key once.
+  - G5 `complete_write(key, result, audit=)`: completion and audit in one transaction; a failed
+    completion returns a retryable `Unavailable` and the retry recovers from the ERP ledger; a
+    failing error audit never replaces the original error; a completed row without an audit
+    row (legacy) is audited once on replay.
+  - G10 an approvable ship-to change is a `ValidationError` before the token step (nothing
+    spent); G11 a verdict needing N ≥ 2 roles needs N distinct approver ids; G12 runtime role
+    `mcp_app` (`MCP_DATABASE_URL`) with only DML grants, owner `mcp` runs Alembic
+    (`MCP_MIGRATE_DATABASE_URL`; `make env` moves an old owner `MCP_DATABASE_URL` once); G13
+    the 06 retry binding uses a real committed-then-timeout; G14 `_meta.sender_verified`
+    (absent → false) is the only source of the sender fact. Write tools reject undeclared
+    arguments. `send_document`: a document type the order has not issued → `ValidationError`
+    "no issued <type> document"; an unverified contact → `NotFound`. Addon 19.0.1.3.0;
+    `odoo-fields.snapshot.json` regenerated.
+  - G8 (docs only): SOP tool allowlists are deferred to M5.2 (tasks M2 gate).
+- **Owner decisions on the gate (2026-12-15):**
+  - G3 evidence: until M3, `evidence_photos_count` is always 0 (`evidence_uris` are stored for
+    traceability only), so a damage claim is `needs_info` (CLM-EVIDENCE-PHOTOS) and never
+    auto-approves on evidence; shortage / wrong_item / quality claims need no photos.
+  - G7 cancellation fee: `hl_cancel_order(fee=)` books the policy's fee as ONE posted customer
+    invoice linked to the order (`invoice_origin`, `x_hl_fee_for_order_id`) in the same
+    transaction, only when > 0; `ErpGateway.cancel_order(fee=)` (in the payload hash when
+    non-zero; ledger result `fee_invoice_id`, `fee_invoice_number`). A paid deposit is never
+    netted: its settlement is a separate R3 refund/credit note with its own approval.
+  - G9 auto-execution allowlist: `MCP_AUTO_EXECUTE_ACTIONS` (default empty; unknown names stop
+    commerce-mcp). Token-free execution only for an `auto_approve` verdict of an allowlisted
+    tool; otherwise a token is required, also for `auto_approve` verdicts; a token that is
+    sent is always verified and consumed; autonomy is never read from arguments or `_meta`.
+    This implements the owner's constitution 1.2.0 amendment of Principle III (owner's change).
+  - 06 "Small in-policy claim is auto-approved within the L3 band" is bound in M3/M6 (photo
+    evidence from ticket attachments in M3, the reply step in M6).
+- **features/13_write_tool_approvals.feature (owner addition):** approval paths of
+  `cancel_order`, `request_order_change`, `create_rma`, `update_contact`, `send_document` and
+  the auto-execution allowlist; bound in M2 on the fixture overlay
+  `tests/fixtures/erp/approvals13` (spec US-14).
+
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
   `kb-outline/policy-refunds.example.yaml`): required approvers = union(amount band, flag

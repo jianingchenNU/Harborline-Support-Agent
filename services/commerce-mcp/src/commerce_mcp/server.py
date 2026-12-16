@@ -2,8 +2,9 @@
 
 `build_server(Deps(erp, logistics, store, keys, policies, clock))` returns an `MCPServer`
 (mcp 2.3.0) with the twelve read tools (R0) and the eight write tools (R1-R3, `writes.py`).
-Before returning it runs the startup guard `check_tool_names`: a registered tool that is in
-`FORBIDDEN_TOOLS` or not in `ALLOWED_TOOLS` makes it raise, so the server does not start.
+Before returning it runs the startup guards `check_tool_names` (a registered tool that is in
+`FORBIDDEN_TOOLS` or not in `ALLOWED_TOOLS`) and `check_auto_execute` (an auto-execution
+allowlist entry that is not a write tool): either makes it raise, so the server does not start.
 `CommerceMCPServer.call_tool` is the single choke point every `tools/call` passes through:
 
 * failures become the typed error envelope (`commerce_mcp.errors`): known errors keep their
@@ -28,7 +29,7 @@ from mcp.types import CallToolResult, InputRequiredResult
 from commerce_mcp.deps import Deps
 from commerce_mcp.errors import classify, error_result
 from commerce_mcp.tools.read import acting_buyer_from_meta, read_tools
-from commerce_mcp.writes import ticket_from_meta, write_tools
+from commerce_mcp.writes import TIERS, ticket_from_meta, write_tools
 
 SERVER_NAME = "commerce-mcp"
 
@@ -129,7 +130,18 @@ def check_tool_names(names: Iterable[str]) -> None:
         raise RuntimeError("commerce-mcp refuses to start: " + "; ".join(parts))
 
 
+def check_auto_execute(names: Iterable[str]) -> None:
+    """Startup guard (M2 gate G9): the auto-execution allowlist may only name write tools."""
+    unknown = sorted({n for n in names if n not in TIERS}, key=repr)
+    if unknown:
+        raise RuntimeError(
+            "commerce-mcp refuses to start: MCP_AUTO_EXECUTE_ACTIONS names unknown write tools "
+            f"{unknown!r}"
+        )
+
+
 def build_server(deps: Deps) -> CommerceMCPServer:
+    check_auto_execute(deps.auto_execute)
     tools = [*read_tools(deps), *write_tools(deps)]
     check_tool_names(t.name for t in tools)
     return CommerceMCPServer(
@@ -137,7 +149,8 @@ def build_server(deps: Deps) -> CommerceMCPServer:
         instructions=(
             "Harborline commerce tools. Buyer-scoped tools need _meta.acting_buyer_id; "
             "write tools also need _meta.ticket_id and an idempotency_key; R2/R3 writes need "
-            "an approval_token unless the server-side policy auto-approves. "
+            "an approval_token unless the server-side policy auto-approves AND the operator "
+            "allowlisted the tool for auto execution. "
             "Errors are {error: {type, message, retryable, details}}."
         ),
         tools=tools,
@@ -151,5 +164,6 @@ __all__ = [
     "CommerceMCPServer",
     "Deps",
     "build_server",
+    "check_auto_execute",
     "check_tool_names",
 ]

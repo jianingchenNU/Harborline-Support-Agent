@@ -128,6 +128,10 @@ Priority P1 = MVP, P2 = v1, P3 = stretch. Each story lists its acceptance featur
 - **US-13 (P1) ERP integration.** As the company, I want the agent to read and write the real
   ERP (Odoo) only through the gateway with locks, version checks and idempotency, and the
   same behavior in CI with a fake ERP. → `12_erp_integration.feature`
+- **US-14 (P1) Write-tool approvals** (owner addition, M2 gate). As a supervisor, I want every
+  commercial write (cancel, order change, return, contact update, document send) to run only
+  with an approval that covers exactly what I saw, and nothing to run on its own unless the
+  operator allowlisted that action. → `13_write_tool_approvals.feature`
 - **US-12 (P3) Portal chat.** As a buyer, I can chat in the portal with streaming replies
   using the same graph. → covered by `05`, `09` scenarios tagged `@chat`.
 

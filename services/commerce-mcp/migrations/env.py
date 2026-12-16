@@ -18,9 +18,10 @@ target_metadata = metadata
 
 
 def _url() -> str:
-    url = get_settings().mcp_database_url
+    # The schema owner `mcp` runs the migrations; the runtime role `mcp_app` cannot (G12).
+    url = get_settings().mcp_migrate_database_url
     if url is None:
-        raise RuntimeError("MCP_DATABASE_URL is not set (run make env)")
+        raise RuntimeError("MCP_MIGRATE_DATABASE_URL is not set (run make env)")
     return url.get_secret_value()
 
 

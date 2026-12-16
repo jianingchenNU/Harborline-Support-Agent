@@ -1,6 +1,7 @@
 """SQLAlchemy Core tables of schema `mcp` (own Alembic env: services/commerce-mcp/migrations).
 
-Owned by role `mcp` (infra/postgres/bootstrap.sql). All timestamps are timestamptz (UTC).
+Owned by role `mcp` (infra/postgres/bootstrap.sql), which runs the migrations; the runtime role
+`mcp_app` gets only the grants of migration m0003 (plan §10). All timestamps are timestamptz (UTC).
 `write_audit` is append-only: a trigger (in the migration) refuses UPDATE, DELETE and TRUNCATE.
 """
 
@@ -40,7 +41,12 @@ idempotency_keys = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("completed_at", DateTime(timezone=True), nullable=True),
     Column("decision", Text, nullable=True),  # m0002
+    # m0003 (M2 gate G4): an auto_approve row reserves its amount against the buyer's cap
+    Column("buyer_id", Text, nullable=True),
+    Column("amount_minor", BigInteger, nullable=True),
+    Column("currency", String(3), nullable=True),
     CheckConstraint("status IN ('pending', 'completed')", name="status"),
+    Index("ix_idempotency_keys_buyer_id_created_at", "buyer_id", "created_at"),
 )
 
 approval_token_uses = Table(

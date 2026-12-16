@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from common.errors import Conflict, NotFound, ValidationError
 from common.money import Money
 from erp_gateway import seed
-from erp_gateway.idempotency import payload_hash
+from erp_gateway.idempotency import booking_args, cancel_args, payload_hash
 from erp_gateway.models import (
     BuyerProfile,
     ClaimLineInput,
@@ -52,6 +52,10 @@ from erp_gateway.tracking import LogisticsGateway
 
 _SHIPPED_OR_LATER: frozenset[str] = frozenset({"SHIPPED", "ARRIVED", "DELIVERED"})
 _NO_LINE_CHANGES: frozenset[str] = _SHIPPED_OR_LATER | {"READY_TO_SHIP", "CANCELLED"}
+# Claims whose quantities still count against the ordered quantity (M2 gate G2).
+_OPEN_CLAIM_STATES: frozenset[str] = frozenset({"draft", "submitted", "approved"})
+CLAIM_QTY_MESSAGE = "claim quantity exceeds the ordered quantity"
+CLAIM_PAYOUT_MESSAGE = "claim payout exceeds claim value"
 
 _SEED_STATE: dict[str, tuple[str, bool, str | None]] = {
     # seed status → (state, deposit_paid, picking_state)
@@ -91,6 +95,7 @@ class _Entry:  # credit note or cash refund, as shown in the refund history
     amount_minor: int
     created_at: datetime
     reason: str | None
+    claim_id: str | None = None  # the claim it pays out (M2 gate G1)
 
 
 @dataclass
@@ -343,6 +348,30 @@ class FakeErpAdapter:
         if self._refunded(order) + amount.amount_minor > self._paid(order):
             raise ValidationError("refunded + credited total would exceed the paid amount")
 
+    def _claim_value(self, order: _Order, claim: ClaimView) -> int:
+        """Σ claim line qty x the order line's unit price (minor units)."""
+        prices = {ln.sku: ln.price_unit_minor for ln in order.lines}
+        return sum(ln.qty_affected * prices.get(ln.sku, 0) for ln in claim.lines)
+
+    def _credited(self, order: _Order, claim_id: str) -> int:
+        return sum(e.amount_minor for e in order.entries if e.claim_id == claim_id)
+
+    def _claim_view(self, order: _Order, claim: ClaimView) -> ClaimView:
+        return claim.model_copy(
+            update={"credited": self._money(self._credited(order, claim.claim_id), order.currency)}
+        )
+
+    def _check_claim_payout(self, order: _Order, claim_id: str | None, amount: Money) -> None:
+        """The claim must be one of this order's; its payouts may not exceed its value."""
+        if claim_id is None:
+            return
+        claim = next((c for c in order.claims if c.claim_id == claim_id), None)
+        if claim is None:
+            raise ValidationError(f"claim {claim_id} does not belong to order {order.so_no}")
+        credited = self._credited(order, claim_id)
+        if credited + amount.amount_minor > self._claim_value(order, claim):
+            raise ValidationError(CLAIM_PAYOUT_MESSAGE)
+
     def _line_for(self, order: _Order, sku: str) -> _Line:
         line = next((ln for ln in order.lines if ln.sku == sku), None)
         if line is None:
@@ -494,7 +523,8 @@ class FakeErpAdapter:
 
     async def get_claims(self, buyer_id: str, so_no: str) -> list[ClaimView]:
         self._enter("get_claims")
-        return list(self._order_for(buyer_id, so_no).claims)
+        order = self._order_for(buyer_id, so_no)
+        return [self._claim_view(order, c) for c in order.claims]
 
     async def get_refund_history(self, buyer_id: str, so_no: str) -> list[RefundView]:
         self._enter("get_refund_history")
@@ -540,9 +570,11 @@ class FakeErpAdapter:
         key: str,
         res_model: str,
         apply: Callable[[], Awaitable[tuple[list[str], T]]],
+        extra: dict[str, Any] | None = None,
     ) -> T:
         """Ledger first (same key + hash: stored value; other hash: reuse error), then `apply`
-        (version check, validation, the write). A failing `apply` leaves no ledger row."""
+        (version check, validation, the write). A failing `apply` leaves no ledger row. `extra`
+        (filled by `apply`) is merged into the ledger result, like an addon helper's extra keys."""
         if not key:
             raise ValidationError("idempotency_key is required")
         phash = payload_hash(operation, buyer_id, args)
@@ -564,7 +596,7 @@ class FakeErpAdapter:
                     res_model=res_model,
                     res_ids=res_ids,
                     payload_hash=phash,
-                    result=value.model_dump(mode="json"),
+                    result={**value.model_dump(mode="json"), **(extra or {})},
                     created_at=datetime.now(UTC),
                 )
                 self._ledger[key] = _LedgerEntry(record, value)
@@ -591,12 +623,24 @@ class FakeErpAdapter:
             if not lines:
                 raise ValidationError("a claim needs at least one line")
             total = 0
+            wanted: dict[str, int] = {}
             for ln in lines:
                 self._line_for(order, ln.sku)
+                wanted[ln.sku] = wanted.get(ln.sku, 0) + ln.qty_affected
                 if ln.amount is not None:
                     if ln.amount.currency != order.currency:
                         raise ValidationError("claim amount currency differs from order currency")
                     total += ln.amount.amount_minor
+            for sku, qty in wanted.items():
+                claimed = sum(
+                    cl.qty_affected
+                    for c in order.claims
+                    if c.status in _OPEN_CLAIM_STATES
+                    for cl in c.lines
+                    if cl.sku == sku
+                )
+                if claimed + qty > self._line_for(order, sku).qty:
+                    raise ValidationError(CLAIM_QTY_MESSAGE)
             claim = ClaimView(
                 claim_id=self._next_id(f"CLM-{datetime.now(UTC).year}"),
                 so_no=order.so_no,
@@ -605,6 +649,7 @@ class FakeErpAdapter:
                 amount=self._money(total, order.currency),
                 opened_at=datetime.now(UTC),
                 lines=list(lines),
+                credited=self._money(0, order.currency),
             )
             order.claims.append(claim)
             return [claim.claim_id], claim
@@ -696,28 +741,47 @@ class FakeErpAdapter:
         expected_version: str,
         reason_code: str,
         idempotency_key: str,
+        fee: Money | None = None,
     ) -> OrderDetail:
         self._enter("cancel_order")
         order = self._order_for(buyer_id, so_no)
+        extra: dict[str, Any] = {"fee_invoice_id": None, "fee_invoice_number": None}
 
         async def apply() -> tuple[list[str], OrderDetail]:
             self._check_version(order, expected_version)
+            if fee is not None and fee.amount_minor != 0:
+                if fee.currency != order.currency:
+                    raise ValidationError(
+                        f"fee currency {fee.currency} differs from order currency {order.currency}"
+                    )
+                if fee.amount_minor < 0:
+                    raise ValidationError("the cancellation fee cannot be negative")
             status = await self._status(order)
             if status in _SHIPPED_OR_LATER or status == "CANCELLED":
                 raise ValidationError(f"order in status {status} cannot be cancelled")
             order.state = order.state.model_copy(
                 update={"state": "cancel", "picking_state": "cancel"}
             )
+            if fee is not None and fee.amount_minor > 0:
+                # one customer invoice for the fee; a paid deposit is never netted here (G7)
+                number = self._next_id("INV")
+                order.invoices.append(
+                    _Invoice(
+                        number, number, "invoice", fee.amount_minor, 0, datetime.now(UTC).date()
+                    )
+                )
+                extra.update(fee_invoice_id=number, fee_invoice_number=number)
             order.version += 1
             return [order.so_no], await self._detail(order)
 
         return await self._idempotent(
             "cancel_order",
             buyer_id,
-            {"so_no": so_no, "reason_code": reason_code},
+            cancel_args(so_no, reason_code, fee),
             idempotency_key,
             "sale.order",
             apply,
+            extra,
         )
 
     async def create_credit_note(
@@ -729,6 +793,7 @@ class FakeErpAdapter:
         amount: Money,
         reason: str,
         idempotency_key: str,
+        claim_id: str | None = None,
     ) -> CreditNoteResult:
         self._enter("create_credit_note")
         order = self._order_for(buyer_id, so_no)
@@ -736,6 +801,7 @@ class FakeErpAdapter:
         async def apply() -> tuple[list[str], CreditNoteResult]:
             self._check_version(order, expected_version)
             self._check_amount(order, amount)
+            self._check_claim_payout(order, claim_id, amount)
             source = next((i for i in order.invoices if i.kind == "invoice"), None)
             if source is None:
                 raise ValidationError(f"order {so_no} has no invoice to credit")
@@ -744,7 +810,9 @@ class FakeErpAdapter:
             order.invoices.append(
                 _Invoice(number, number, "credit_note", amount.amount_minor, 0, now.date())
             )
-            order.entries.append(_Entry(number, "credit_note", amount.amount_minor, now, reason))
+            order.entries.append(
+                _Entry(number, "credit_note", amount.amount_minor, now, reason, claim_id)
+            )
             order.version += 1
             return [number], CreditNoteResult(
                 credit_note_id=number,
@@ -757,7 +825,7 @@ class FakeErpAdapter:
         return await self._idempotent(
             "create_credit_note",
             buyer_id,
-            {"so_no": so_no, "amount": amount, "reason": reason},
+            booking_args(so_no, amount, reason, claim_id),
             idempotency_key,
             "account.move",
             apply,
@@ -772,6 +840,7 @@ class FakeErpAdapter:
         amount: Money,
         reason: str,
         idempotency_key: str,
+        claim_id: str | None = None,
     ) -> RefundView:
         self._enter("create_refund")
         order = self._order_for(buyer_id, so_no)
@@ -779,8 +848,14 @@ class FakeErpAdapter:
         async def apply() -> tuple[list[str], RefundView]:
             self._check_version(order, expected_version)
             self._check_amount(order, amount)
+            self._check_claim_payout(order, claim_id, amount)
             entry = _Entry(
-                self._next_id("RFD"), "refund", amount.amount_minor, datetime.now(UTC), reason
+                self._next_id("RFD"),
+                "refund",
+                amount.amount_minor,
+                datetime.now(UTC),
+                reason,
+                claim_id,
             )
             order.entries.append(entry)
             order.version += 1
@@ -796,7 +871,7 @@ class FakeErpAdapter:
         return await self._idempotent(
             "create_refund",
             buyer_id,
-            {"so_no": so_no, "amount": amount, "reason": reason},
+            booking_args(so_no, amount, reason, claim_id),
             idempotency_key,
             "account.move",
             apply,
@@ -821,10 +896,17 @@ class FakeErpAdapter:
                 raise ValidationError("an RMA needs at least one line")
             if order.state.picking_state != "done":
                 raise ValidationError("goods can only be returned after delivery")
+            wanted: dict[str, int] = {}
             for ln in lines:
-                if ln.qty > self._line_for(order, ln.sku).qty:
+                self._line_for(order, ln.sku)
+                wanted[ln.sku] = wanted.get(ln.sku, 0) + ln.qty
+            for sku, qty in wanted.items():
+                # earlier returns + this one <= delivered (the Fake delivers the full line)
+                returned = sum(rl.qty for r in order.rmas for rl in r.lines if rl.sku == sku)
+                if returned + qty > self._line_for(order, sku).qty:
                     raise ValidationError(
-                        f"return quantity for {ln.sku} exceeds the ordered quantity"
+                        f"return quantity for {sku} exceeds the delivered quantity "
+                        f"({returned} already returned)"
                     )
             order.version += 1
             rma = RmaView(

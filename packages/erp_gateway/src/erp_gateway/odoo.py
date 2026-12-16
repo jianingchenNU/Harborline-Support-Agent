@@ -21,7 +21,7 @@ from typing import Any, cast
 
 from common.errors import Conflict, NotFound, ValidationError
 from common.money import Money
-from erp_gateway.idempotency import payload_hash
+from erp_gateway.idempotency import booking_args, cancel_args, payload_hash
 from erp_gateway.json2 import Json2Client
 from erp_gateway.models import (
     BuyerProfile,
@@ -162,6 +162,8 @@ FIELDS_USED: dict[str, tuple[str, ...]] = {
     "sale.order.line": (*_LINE_FIELDS, "order_id", "technical_price_unit"),
     "account.move": (
         *_MOVE_FIELDS,
+        "x_hl_claim_id",
+        "x_hl_fee_for_order_id",
         "partner_id",
         "commercial_partner_id",
         "currency_id",
@@ -731,6 +733,19 @@ class OdooAdapter:
             "harborline.claim.line", _ids(r.get("line_ids")), _CLAIM_LINE_FIELDS
         )
         skus = await self._skus([pid for ln in lines if (pid := _m2o(ln.get("product_id")))])
+        # Σ posted credit notes / refunds booked against the claim (M2 gate G1)
+        payouts = await self._search_read(
+            "account.move",
+            [
+                ("move_type", "=", "out_refund"),
+                ("state", "=", "posted"),
+                ("x_hl_claim_id", "=", int(r["id"])),
+            ],
+            ("id", "amount_total"),
+        )
+        credited = sum(
+            from_odoo(m.get("amount_total") or 0.0, currency).amount_minor for m in payouts
+        )
         return ClaimView(
             claim_id=str(r.get("name") or r["id"]),
             so_no=so_no,
@@ -748,6 +763,7 @@ class OdooAdapter:
                 )
                 for ln in lines
             ],
+            credited=Money(amount_minor=credited, currency=currency),
         )
 
     async def get_refund_history(self, buyer_id: str, so_no: str) -> list[RefundView]:
@@ -811,13 +827,17 @@ class OdooAdapter:
         if not isinstance(res_ids, list) or not isinstance(result, dict):
             raise ValidationError(f"idempotency record {key} has an unexpected shape")
         operation = str(row.get("operation") or "")
+        result = cast(dict[str, Any], result)
+        if result.get("fee_invoice_id") is not None:
+            # ids are opaque strings at the port (InvoiceView.invoice_id)
+            result = {**result, "fee_invoice_id": str(result["fee_invoice_id"])}
         return IdempotencyRecord(
             key=str(row["key"]),
             operation=_OPERATION_OF_HELPER.get(operation, operation),
             res_model=str(row.get("res_model") or ""),
             res_ids=[str(i) for i in cast(list[Any], res_ids)],
             payload_hash=str(row.get("payload_hash") or ""),
-            result=cast(dict[str, Any], result),
+            result=result,
             created_at=created,
         )
 
@@ -988,12 +1008,22 @@ class OdooAdapter:
         expected_version: str,
         reason_code: str,
         idempotency_key: str,
+        fee: Money | None = None,
     ) -> OrderDetail:
         order = await self._order_record(buyer_id, so_no)
-        phash = payload_hash("cancel_order", buyer_id, {"so_no": so_no, "reason_code": reason_code})
+        phash = payload_hash("cancel_order", buyer_id, cancel_args(so_no, reason_code, fee))
         if await self._ledger_hit(idempotency_key, phash) is None:
             self._check_version(order, expected_version)
             ctx = await self._context(buyer_id, order)
+            fee_param: dict[str, Any] = {}
+            if fee is not None and fee.amount_minor != 0:
+                if fee.currency != ctx.currency:
+                    raise ValidationError(
+                        f"fee currency {fee.currency} differs from order currency {ctx.currency}"
+                    )
+                if fee.amount_minor < 0:
+                    raise ValidationError("the cancellation fee cannot be negative")
+                fee_param["fee"] = to_odoo(fee)
             if ctx.status in _SHIPPED_OR_LATER or ctx.status == "CANCELLED":
                 raise ValidationError(f"order in status {ctx.status} cannot be cancelled")
             buyer = await self._buyer_record(buyer_id)
@@ -1006,6 +1036,7 @@ class OdooAdapter:
                 phash=phash,
                 expected_version=expected_version,
                 reason_code=reason_code,
+                **fee_param,
             )
         return await self._reload(buyer_id, so_no)
 
@@ -1020,17 +1051,28 @@ class OdooAdapter:
         amount: Money,
         reason: str,
         key: str,
+        claim_id: str | None,
     ) -> tuple[Record, Record]:
-        """Credit note or cash refund via one helper call: (helper result, the posted move)."""
+        """Credit note or cash refund via one helper call: (helper result, the posted move).
+        With `claim_id` the addon caps the claim's payouts in the same transaction (G1)."""
         order = await self._order_record(buyer_id, so_no)
-        phash = payload_hash(
-            operation, buyer_id, {"so_no": so_no, "amount": amount, "reason": reason}
-        )
+        phash = payload_hash(operation, buyer_id, booking_args(so_no, amount, reason, claim_id))
         result = await self._ledger_hit(key, phash)
         if result is None:
             self._check_version(order, expected_version)
             ctx = await self._context(buyer_id, order)
             self._check_amount(ctx, amount)
+            claim_param: dict[str, Any] = {}
+            if claim_id is not None:
+                claims = await self._search_read(
+                    "harborline.claim",
+                    [("name", "=", claim_id), ("order_id", "=", int(order["id"]))],
+                    ("id",),
+                    limit=1,
+                )
+                if not claims:
+                    raise NotFound(f"claim {claim_id} not found on order {order['name']}")
+                claim_param["claim_id"] = int(claims[0]["id"])
             if not ctx.invoices:
                 raise ValidationError(f"order {order['name']} has no invoice to credit")
             buyer = await self._buyer_record(buyer_id)
@@ -1045,6 +1087,7 @@ class OdooAdapter:
                 amount=to_odoo(amount),
                 reason=reason,
                 source_invoice_id=int(ctx.invoices[0]["id"]),  # the earliest posted invoice
+                **claim_param,
             )
         moves = await self._read("account.move", [int(result["move_id"])], _MOVE_FIELDS)
         if not moves:
@@ -1060,6 +1103,7 @@ class OdooAdapter:
         amount: Money,
         reason: str,
         idempotency_key: str,
+        claim_id: str | None = None,
     ) -> CreditNoteResult:
         result, move = await self._book(
             "hl_book_credit_note",
@@ -1070,6 +1114,7 @@ class OdooAdapter:
             amount=amount,
             reason=reason,
             key=idempotency_key,
+            claim_id=claim_id,
         )
         source = _m2o(move.get("x_hl_source_invoice_id"))
         invoices = await self._read("account.move", [source] if source else [], ("id", "name"))
@@ -1090,6 +1135,7 @@ class OdooAdapter:
         amount: Money,
         reason: str,
         idempotency_key: str,
+        claim_id: str | None = None,
     ) -> RefundView:
         _, move = await self._book(
             "hl_book_refund",
@@ -1100,6 +1146,7 @@ class OdooAdapter:
             amount=amount,
             reason=reason,
             key=idempotency_key,
+            claim_id=claim_id,
         )
         return RefundView(
             refund_id=str(move["id"]),

@@ -5,11 +5,11 @@ from __future__ import annotations
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from common.money import Money
 
@@ -46,9 +46,16 @@ class Settings(BaseSettings):
     # the Host header values the MCP endpoint accepts (DNS-rebinding guard; `host:*` = any port).
     mcp_service_token: SecretStr | None = None
     mcp_allowed_hosts: list[str] = ["127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*"]
-    # commerce-mcp's own Postgres role/schema `mcp` (idempotency, token uses, write audit).
-    # Unset → the in-memory store (ERP_ADAPTER=fake dev runs only).
+    # commerce-mcp's own Postgres schema `mcp` (idempotency, token uses, write audit). Runtime
+    # connections use the least-privilege role `mcp_app` (MCP_DATABASE_URL); only Alembic uses
+    # the schema owner `mcp` (MCP_MIGRATE_DATABASE_URL). Unset MCP_DATABASE_URL → the in-memory
+    # store (ERP_ADAPTER=fake dev runs only).
     mcp_database_url: SecretStr | None = None
+    mcp_migrate_database_url: SecretStr | None = None
+    # Write tools that may run WITHOUT an approval token when the server-side policy verdict is
+    # auto_approve (comma-separated tool names; default empty: every R2/R3 write needs a token).
+    # Never taken from a request. Unknown names make commerce-mcp refuse to start.
+    mcp_auto_execute_actions: Annotated[frozenset[str], NoDecode] = frozenset()
     # Approval tokens (Ed25519, plan §4.5): commerce-mcp verifies with the public JWKS; only
     # the API signs (private key, PKCS8 PEM). Both written by scripts/approval_keys.py in dev.
     approval_verify_keys_file: Path | None = None
@@ -62,6 +69,13 @@ class Settings(BaseSettings):
         if self.otel_exporter == "otlp" and not self.otel_exporter_otlp_endpoint:
             raise ValueError("OTEL_EXPORTER=otlp requires OTEL_EXPORTER_OTLP_ENDPOINT")
         return self
+
+    @field_validator("mcp_auto_execute_actions", mode="before")
+    @classmethod
+    def _split_actions(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(part.strip() for part in value.split(",") if part.strip())
+        return value
 
     @field_validator("valkey_url", mode="after")
     @classmethod

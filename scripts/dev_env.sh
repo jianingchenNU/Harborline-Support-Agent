@@ -23,12 +23,21 @@ derive() {
     S3_ENDPOINT_URL) echo "http://127.0.0.1:$(get S3_PORT)" ;;
     ODOO_URL) echo "http://127.0.0.1:$(get ODOO_PORT)" ;;
     LOGISTICS_DATABASE_URL) echo "postgresql+asyncpg://logistics:$(get LOGISTICS_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
-    MCP_DATABASE_URL) echo "postgresql+asyncpg://mcp:$(get MCP_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
+    MCP_MIGRATE_DATABASE_URL) echo "postgresql+asyncpg://mcp:$(get MCP_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
+    MCP_DATABASE_URL) echo "postgresql+asyncpg://mcp_app:$(get MCP_APP_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
     *) echo "dev_env.sh: no derivation rule for $1" >&2; exit 1 ;;
   esac
 }
 
 added=0
+# One-time upgrade (M2 gate G12): before the role split MCP_DATABASE_URL was the schema owner
+# `mcp`. If MCP_MIGRATE_DATABASE_URL is missing and MCP_DATABASE_URL still names role `mcp`,
+# drop that line so both are derived below (owner → migrate URL, runtime → `mcp_app`). This is
+# the only existing line the script ever replaces; the value is derived, never hand-written.
+if ! has MCP_MIGRATE_DATABASE_URL && grep -qE '^MCP_DATABASE_URL=postgresql\+asyncpg://mcp:' "$tmp"; then
+  grep -vE '^MCP_DATABASE_URL=' "$tmp" > "$tmp.new" && mv "$tmp.new" "$tmp"
+  echo "dev_env.sh: MCP_DATABASE_URL now uses the runtime role mcp_app (owner → MCP_MIGRATE_DATABASE_URL)"
+fi
 # Pass 1: literal and generated values (derived ones may depend on them).
 while IFS= read -r line; do
   [[ $line =~ ^([A-Z0-9_]+)=(.*)$ ]] || continue

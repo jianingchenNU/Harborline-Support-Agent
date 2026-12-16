@@ -12,12 +12,25 @@ of an applied write never fails on the version. Records created here are stamped
 
 from odoo import _, fields, models
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tools import float_compare
+from odoo.tools import SQL, float_compare
 
 from .version_token import version_scope
 
 SALESMAN_GROUP = "sales_team.group_sale_salesman"
 LEDGER = "harborline.idempotency.log"
+# Claims whose quantities still count against the ordered quantity (M2 gate G2).
+OPEN_CLAIM_STATES = ("draft", "submitted", "approved")
+# Not translated: the gateway and the tests match on these.
+CLAIM_QTY_MESSAGE = "claim quantity exceeds the ordered quantity"
+CLAIM_PAYOUT_MESSAGE = "claim payout exceeds claim value"
+
+
+def _lock_row(env, table, record_id):
+    """Row lock for the rest of the transaction: concurrent checks of the same claim/order wait
+    (and, at REPEATABLE READ, are retried by Odoo in a fresh transaction after the commit)."""
+    env.cr.execute(
+        SQL("SELECT id FROM %s WHERE id = %s FOR UPDATE", SQL.identifier(table), record_id)
+    )
 
 
 def _require_salesman(env):
@@ -208,6 +221,7 @@ class SaleOrderGatewayHelpers(models.Model):
 
         def run():
             commands = []
+            wanted = {}
             for line in lines or []:
                 order_line = self._hl_order_line(line.get("order_line_id"))
                 quantity = float(line.get("quantity") or 0)
@@ -215,6 +229,7 @@ class SaleOrderGatewayHelpers(models.Model):
                     raise ValidationError(_("A claim line must reference a line of the order."))
                 if quantity <= 0:
                     raise ValidationError(_("Claim line quantity must be positive."))
+                wanted[order_line] = wanted.get(order_line, 0.0) + quantity
                 commands.append(
                     (
                         0,
@@ -228,6 +243,7 @@ class SaleOrderGatewayHelpers(models.Model):
                 )
             if not commands:
                 raise ValidationError(_("A claim needs at least one line."))
+            self._hl_check_claim_quantities(wanted)
             claim = self.env["harborline.claim"].create(
                 {
                     "order_id": self.id,
@@ -243,6 +259,25 @@ class SaleOrderGatewayHelpers(models.Model):
         return self._hl_ledger(
             "hl_create_claim", "harborline.claim", idempotency_key, payload_hash, run
         )
+
+    def _hl_check_claim_quantities(self, wanted):
+        """Per order line: quantity on open (draft/submitted/approved) claims + this claim <=
+        the ordered quantity (G2). Rejected and resolved claims do not count."""
+        _lock_row(self.env, "sale_order", self.id)
+        claimed = {}
+        open_lines = (
+            self.env["harborline.claim.line"]
+            .sudo()
+            .search(
+                [("claim_id.order_id", "=", self.id), ("claim_id.state", "in", OPEN_CLAIM_STATES)]
+            )
+        )
+        for cl in open_lines:
+            claimed[cl.order_line_id.id] = claimed.get(cl.order_line_id.id, 0.0) + cl.quantity
+        for order_line, qty in wanted.items():
+            total = claimed.get(order_line.id, 0.0) + qty
+            if float_compare(total, order_line.product_uom_qty, precision_digits=6) > 0:
+                raise ValidationError(CLAIM_QTY_MESSAGE)
 
     def hl_register_document_sent(
         self, *, buyer_id, idempotency_key, payload_hash, doc_id, to_email, sent_at
@@ -330,12 +365,26 @@ class SaleOrderGatewayHelpers(models.Model):
         )
 
     def hl_cancel_order(
-        self, *, buyer_id, idempotency_key, payload_hash, expected_version, reason_code=None
+        self,
+        *,
+        buyer_id,
+        idempotency_key,
+        payload_hash,
+        expected_version,
+        reason_code=None,
+        fee=0.0,
     ):
+        """Cancel the order; a `fee` > 0 is booked in the same transaction as ONE posted customer
+        invoice linked to the order (`invoice_origin`, `x_hl_fee_for_order_id`). A paid deposit
+        is never refunded, credited or netted here (M2 gate G7)."""
         self._hl_guard(buyer_id)
+        fee = float(fee or 0.0)
 
         def run():
             _check_version(self, expected_version)
+            rounding = self.currency_id.rounding
+            if float_compare(fee, 0.0, precision_rounding=rounding) < 0:
+                raise ValidationError(_("The cancellation fee cannot be negative."))
             if self.state == "cancel":
                 raise ValidationError(_("The order is already cancelled."))
             shipped = self.sudo().picking_ids.filtered(
@@ -345,9 +394,41 @@ class SaleOrderGatewayHelpers(models.Model):
                 raise ValidationError(_("A shipped order cannot be cancelled."))
             with version_scope(self.env):
                 self.action_cancel()
-            return [self.id], {"order_version": _version(self)}
+                invoice = self.env["account.move"]
+                if float_compare(fee, 0.0, precision_rounding=rounding) > 0:
+                    invoice = self._hl_book_fee_invoice(fee, reason_code, idempotency_key)
+            return [self.id], {
+                "order_version": _version(self),
+                "fee_invoice_id": invoice.id or None,
+                "fee_invoice_number": invoice.name or None,
+            }
 
         return self._hl_ledger("hl_cancel_order", "sale.order", idempotency_key, payload_hash, run)
+
+    def _hl_book_fee_invoice(self, fee, reason_code, key):
+        label = _("Cancellation fee for %s", self.name)
+        if reason_code:
+            label = f"{label} ({reason_code})"
+        invoice = self.env["account.move"].create(
+            {
+                "move_type": "out_invoice",
+                "partner_id": self.partner_id.id,
+                "currency_id": self.currency_id.id,
+                "invoice_origin": self.name,
+                "x_hl_fee_for_order_id": self.id,
+                "ref": label,
+                "x_hl_idempotency_key": key,
+                "invoice_line_ids": [
+                    (
+                        0,
+                        0,
+                        {"name": label, "quantity": 1, "price_unit": fee, "tax_ids": [(6, 0, [])]},
+                    )
+                ],
+            }
+        )
+        invoice.action_post()
+        return invoice
 
     # --- credit notes and refunds -------------------------------------------------------------
     def hl_book_credit_note(
@@ -360,12 +441,19 @@ class SaleOrderGatewayHelpers(models.Model):
         amount,
         reason,
         source_invoice_id,
+        claim_id=None,
     ):
         self._hl_guard(buyer_id)
 
         def run():
             move = self._hl_book(
-                expected_version, amount, reason, source_invoice_id, "credit_note", idempotency_key
+                expected_version,
+                amount,
+                reason,
+                source_invoice_id,
+                "credit_note",
+                idempotency_key,
+                claim_id=claim_id,
             )
             return [move.id], {"move_id": move.id, "order_version": _version(self)}
 
@@ -383,6 +471,7 @@ class SaleOrderGatewayHelpers(models.Model):
         amount,
         reason,
         source_invoice_id,
+        claim_id=None,
     ):
         self._hl_guard(buyer_id)
 
@@ -395,6 +484,7 @@ class SaleOrderGatewayHelpers(models.Model):
                 "refund",
                 idempotency_key,
                 pay=True,
+                claim_id=claim_id,
             )
             payments = move.matched_payment_ids | move._get_reconciled_payments()
             payments.sudo().write({"x_hl_idempotency_key": idempotency_key})
@@ -406,10 +496,21 @@ class SaleOrderGatewayHelpers(models.Model):
 
         return self._hl_ledger("hl_book_refund", "account.move", idempotency_key, payload_hash, run)
 
-    def _hl_book(self, expected_version, amount, reason, source_invoice_id, kind, key, pay=False):
+    def _hl_book(
+        self,
+        expected_version,
+        amount,
+        reason,
+        source_invoice_id,
+        kind,
+        key,
+        pay=False,
+        claim_id=None,
+    ):
         """Post a credit note against one of this order's invoices (linked by
         `x_hl_source_invoice_id`, not `reversed_entry_id`: erp-integration §10.7), optionally pay
-        it out, and bump the order version once."""
+        it out, and bump the order version once. With `claim_id` (a claim of this order) the
+        move records it in `x_hl_claim_id`, and the claim's payouts may not exceed its value."""
         _check_version(self, expected_version)
         currency = self.currency_id
         buyer = self.partner_id.commercial_partner_id
@@ -438,6 +539,7 @@ class SaleOrderGatewayHelpers(models.Model):
         already = sum(credited.mapped("amount_total"))
         if float_compare(already + amount, paid, precision_rounding=currency.rounding) > 0:
             raise ValidationError(_("Refunded and credited total would exceed the paid amount."))
+        claim = self._hl_check_claim_payout(claim_id, amount)
         with version_scope(self.env):
             move = self.env["account.move"].create(
                 {
@@ -449,6 +551,7 @@ class SaleOrderGatewayHelpers(models.Model):
                     "ref": reason,
                     "x_hl_refund_kind": kind,
                     "x_hl_idempotency_key": key,
+                    "x_hl_claim_id": claim.id or False,
                     "invoice_line_ids": [
                         (
                             0,
@@ -473,6 +576,35 @@ class SaleOrderGatewayHelpers(models.Model):
             self._hl_mark_changed()
         return move
 
+    def _hl_check_claim_payout(self, claim_id, amount):
+        """The claim (if any) must belong to this order; Σ posted credit notes / refunds booked
+        on it + `amount` <= its value (Σ claim line qty x the order line's unit price), checked
+        under a row lock on the claim (G1). Returns the claim (empty without `claim_id`)."""
+        claim = self.env["harborline.claim"]
+        if not claim_id:
+            return claim
+        claim = claim.sudo().browse(int(claim_id)).exists()
+        if not claim or claim.order_id != self:
+            raise ValidationError(_("The claim does not belong to the order."))
+        _lock_row(self.env, "harborline_claim", claim.id)
+        value = sum(ln.quantity * ln.order_line_id.price_unit for ln in claim.line_ids)
+        booked = (
+            self.env["account.move"]
+            .sudo()
+            .search(
+                [
+                    ("move_type", "=", "out_refund"),
+                    ("state", "=", "posted"),
+                    ("x_hl_claim_id", "=", claim.id),
+                ]
+            )
+        )
+        credited = sum(booked.mapped("amount_total"))
+        rounding = self.currency_id.rounding
+        if float_compare(credited + amount, value, precision_rounding=rounding) > 0:
+            raise ValidationError(CLAIM_PAYOUT_MESSAGE)
+        return claim
+
 
 class AccountMoveRefundKind(models.Model):
     _inherit = "account.move"
@@ -486,4 +618,12 @@ class AccountMoveRefundKind(models.Model):
     # auto-reconcile it against the invoice on post (erp-integration §10.7).
     x_hl_source_invoice_id = fields.Many2one(
         "account.move", string="Credited invoice", copy=False, index="btree_not_null"
+    )
+    # The claim a credit note / refund pays out (M2 gate G1): the claim payout cap sums these.
+    x_hl_claim_id = fields.Many2one(
+        "harborline.claim", string="Claim", copy=False, readonly=True, index=True
+    )
+    # The cancelled order a cancellation-fee invoice belongs to (M2 gate G7).
+    x_hl_fee_for_order_id = fields.Many2one(
+        "sale.order", string="Cancellation fee for", copy=False, readonly=True, index=True
     )

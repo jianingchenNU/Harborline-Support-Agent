@@ -54,6 +54,10 @@ class ProposedAction(BaseModel):
                                  # approval token carries it as claim `idk` (M2.3), so the
                                  # tool call must use exactly this key
     rationale: str
+    # The tool call's _meta (not part of the payload): acting_buyer_id, ticket_id and
+    # sender_verified (bool, from the inbound message's email authentication; M2 gate G14 —
+    # absent/false makes every policy escalate). Autonomy is never sent: commerce-mcp runs an
+    # auto_approve verdict token-free only for tools in its own MCP_AUTO_EXECUTE_ACTIONS.
 
 class PolicyVerdict(BaseModel):
     policy_id: str

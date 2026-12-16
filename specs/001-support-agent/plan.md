@@ -235,8 +235,12 @@ forces `approval` or `block` for writes. Fully unit- and property-tested.
   unused ("token already used" is reported before a scope mismatch), then the scope (action,
   entity, amount + currency, ticket, idk, ver = the entity's current version, ph = the call's
   payload hash; a mismatch does not spend the token) and that `approver_roles` cover the
-  approvers of its own policy re-evaluation. A token for an older version or other arguments
-  is therefore useless: the approver re-approves the current state. The `jti` is inserted in the same mcp
+  approvers of its own policy re-evaluation (a verdict needing two roles needs two distinct
+  approver ids). A token for an older version or other arguments
+  is therefore useless: the approver re-approves the current state. Token-free execution
+  (M2 gate G9, constitution 1.2.0 III) only for an `auto_approve` verdict of a tool in the
+  operator allowlist `MCP_AUTO_EXECUTE_ACTIONS` (default empty; never from the request); any
+  other R2/R3 write needs a token, and a token that is sent is always verified and consumed. The `jti` is inserted in the same mcp
   transaction as the pending idempotency row, committed BEFORE the ERP call (the mcp schema
   and Odoo share no transaction); an ERP failure therefore spends the token and a retry
   that did not land needs a new approval (`contracts/mcp-tools.md` "Write tools").
@@ -321,7 +325,9 @@ supplier names), tone/rubric check, language check.
 - AuthN/Z: RBAC roles `specialist, supervisor, finance, compliance, admin`; row-level
   checks in API; CSRF-safe cookie auth for console; rate limits on public endpoints.
 - Webhooks: provider signature verification + replay window 5 min.
-- Secrets: never in images; least-privilege DB roles (`app`, `mcp`, `logistics`, `odoo`, `readonly_eval`); Odoo API key
+- Secrets: never in images; least-privilege DB roles (`app`, `mcp` (schema owner, migrations
+  only), `mcp_app` (commerce-mcp runtime: DML grants of mcp migration m0003 only, cannot alter
+  the audit), `logistics`, `odoo`, `readonly_eval`); Odoo API key
   only in commerce-mcp; Odoo web UI not exposed publicly (admin via SSH tunnel or Caddy basic auth).
 - Supply chain: `uv lock`, `pnpm` lockfile, Dependabot, `pip-audit`, Trivy image scan in CI.
 
@@ -341,14 +347,23 @@ supplier names), tone/rubric check, language check.
 - `autonomy_settings`, `users`, `roles`, `eval_runs`, `feedback` (thumbs + reason on drafts)
 - LangGraph checkpoint tables (managed by `AsyncPostgresSaver.setup()`).
 
-Schema `mcp` (owned by role `mcp`, own Alembic env `services/commerce-mcp/migrations`, M2.3):
+Schema `mcp` (owned by role `mcp`, which runs its own Alembic env
+`services/commerce-mcp/migrations` via `MCP_MIGRATE_DATABASE_URL`; commerce-mcp connects as
+`mcp_app` via `MCP_DATABASE_URL` with USAGE on the schema, SELECT/INSERT/UPDATE on
+`idempotency_keys`, SELECT/INSERT on the other three tables + the audit's identity sequence,
+nothing else — M2 gate G12, migration m0003):
 `idempotency_keys` (key PK, tool, payload_hash, status pending|completed, result jsonb,
-created_at, completed_at, decision), `approval_token_uses` (jti PK, apr_id, idempotency_key, used_at),
+created_at, completed_at, decision, buyer_id, amount_minor, currency — an `auto_approve` row
+reserves its amount against the buyer's 30-day cap from begin_write on, G4), `approval_token_uses` (jti PK, apr_id, idempotency_key, used_at),
 `write_audit` (append-only, trigger refuses UPDATE/DELETE/TRUNCATE: id, at, tool, tier,
 acting_buyer_id, ticket_id, idempotency_key, entity_type, entity_id, outcome ("ok" or the error
 type), error_type, decision, policy_id, policy_version, rule_ids, approvers, jti, apr_id,
-amount_minor, currency, recovered; the per-buyer auto-approved 30-day total is summed from it),
-`claim_evidence` (claim_id, uri, created_at; PK both) — the evidence photo count of a claim.
+amount_minor, currency, recovered; written in the same transaction as the completion, G5; the
+per-buyer auto-approved 30-day total sums the `auto_approve` idempotency rows and the ok
+`auto_approve` audit rows of other keys, once per key),
+`claim_evidence` (claim_id, uri, created_at; PK both) — evidence URIs of a claim (traceability;
+not counted as photo evidence until M3, owner decision G3).
+Money tools first take the per-buyer lock (entity `("buyer", buyer_id)`), then the entity lock.
 The per-entity write lock is a session-level `pg_advisory_lock(hashtext('mcp:'||entity_type),
 hashtext(entity_id))` on a dedicated connection, held across the ERP call.
 `mcp.idempotency_keys` dedupes tool calls and records pending/completed; the Odoo ledger
@@ -389,5 +404,7 @@ MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, EMBEDDINGS_URL, 
 MCP_URL, MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
 APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),
-APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (role `mcp`, mcp only), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
+APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only),
+MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
+default empty), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
 EMAIL_WEBHOOK_SECRET, SMTP_*, BUSINESS_TZ=Asia/Shanghai, BUDGET_USD_PER_TICKET=0.50`.

@@ -129,6 +129,9 @@ class ClaimView(_Model):
     amount: Money
     opened_at: AwareDatetime
     lines: list[ClaimLineInput]
+    # Σ credit notes and refunds booked against this claim (`claim_id`; M2 gate G1). The ERP
+    # refuses a booking that would take it above the claim's value (Σ line qty x unit price).
+    credited: Money
 
 
 class RefundView(_Model):

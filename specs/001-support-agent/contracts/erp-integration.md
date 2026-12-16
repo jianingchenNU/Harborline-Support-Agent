@@ -67,6 +67,9 @@ Only what Odoo Community lacks:
 | `sale.order.x_hl_version`, `account.move.x_hl_version` (int) | Version token (§5, §10.1): +1 per changed record per outermost create/write/unlink/copy call (nested core writes and the lazy recomputes they trigger count once); `sale.order.line` create/write/unlink bumps the parent order; new records start at 1; never writable directly |
 | `res.partner.x_hl_currency_id` (→ res.currency), `x_hl_incoterm_id` (→ account.incoterms) | Buyer trading currency and default incoterm (`get_buyer`; Community has no plain partner field for either) |
 | `account.move.x_hl_refund_kind` (selection credit_note/refund), `x_hl_source_invoice_id` (→ account.move) | Tells cash refunds from credit notes; links a credit note to the invoice it credits without auto-reconciling (§10.7) |
+| `account.move.x_hl_claim_id` (→ harborline.claim, readonly, indexed, `copy=False`; addon 19.0.1.3.0) | The claim a credit note / refund pays out (M2 gate G1). `hl_book_credit_note` / `hl_book_refund` take `claim_id` (a claim of THIS order, else `ValidationError`) and, under a row lock on the claim in the same transaction, refuse "claim payout exceeds claim value" when Σ posted `out_refund` with that claim + amount > the claim's value (Σ claim line `quantity` × the order line's `price_unit`; the claim's `amount_requested` is not used) |
+| `account.move.x_hl_fee_for_order_id` (→ sale.order, readonly, indexed, `copy=False`) | Marks the customer invoice of a cancellation fee (G7, §4) |
+| Claim quantity cap in `hl_create_claim` | Per order line: quantity on open (draft/submitted/approved) claims + this claim ≤ `product_uom_qty`, under a row lock on the order, else `ValidationError` "claim quantity exceeds the ordered quantity" (G2; rejected/resolved claims do not count) |
 | `res.partner.hl_update_contact(name, phone, function)`, `sale.order.hl_create_return(lines, reason)` | Narrow helpers for writes the least-privilege user's groups cannot do (§10.7) |
 | `sale.order.hl_create_claim`, `hl_register_document_sent`, `hl_change_order_lines`, `hl_cancel_order`, `hl_book_credit_note`, `hl_book_refund` | With the two above: one buyer-scoped helper per gateway write; each takes `buyer_id`, `idempotency_key`, `payload_hash` (+ `expected_version` where the write is versioned) and runs through the ledger (§11) |
 | `harborline.idempotency.log` (`key` unique, `operation`, `res_model`, `res_ids` JSON, `payload_hash`, `result` JSON, `create_date`) | Append-only idempotency ledger (§11). Integration user: read-only; no one may create/write/unlink through the ORM; a DB trigger refuses UPDATE/DELETE |
@@ -97,7 +100,7 @@ The addon has its own Odoo unit tests (`odoo-bin --test-tags harborline_trade`).
 | Paid / balance | invoice `amount_residual`, `payment_state`; `account.payment` | |
 | Credit note | `account.move` `move_type='out_refund'`, created directly and linked to the credited invoice by the addon field `x_hl_source_invoice_id` | Not via `account.move.reversal`: posting a `reversed_entry_id` credit note auto-reconciles it (§10.7) |
 | Cash refund | outbound `account.payment` reconciled with the credit note | |
-| Cancellation | `sale.order.action_cancel` | Fee booked as a separate invoice line if policy says so |
+| Cancellation | `sale.order.action_cancel` via `hl_cancel_order(fee=)` | A fee > 0 (the cancellation policy's `computed.fee`, passed by commerce-mcp) is booked in the SAME transaction as ONE posted customer invoice (`out_invoice`, `invoice_origin` = SO number, `x_hl_fee_for_order_id`, no taxes); no zero invoices. A paid deposit is NEVER refunded, credited or netted here: settling it is a separate `issue_refund` / `issue_credit_note` with its own approval (owner decision G7). Ledger result: `order_version`, `fee_invoice_id`, `fee_invoice_number` (null without a fee) |
 | FX rates | `res.currency.rate` | Policy reads rates through the gateway |
 | Claims | `harborline.claim` | |
 
@@ -107,6 +110,17 @@ Async methods with Pydantic return types: `find_contact_by_email`, `get_buyer`,
 `search_products`, `get_claims`, `get_refund_history`, `get_fx_rate`,
 `create_claim`, `register_document_sent`, `change_order_lines`, `cancel_order`,
 `create_credit_note`, `create_refund`, `create_rma`, `update_contact`, `lookup_idempotency(key)`.
+
+- **M2 gate changes:** `ClaimView.credited: Money` (Σ credit notes and refunds booked with the
+  claim's id). `create_credit_note` / `create_refund` take keyword `claim_id: str | None = None`
+  (the claim must be one of the order's, else `NotFound` (Odoo adapter) / `ValidationError`
+  (both, from the ERP); its payouts are capped by its value in the ERP transaction, G1);
+  `claim_id` enters the payload hash only when set. `cancel_order` takes keyword
+  `fee: Money | None = None` (order currency, ≥ 0; booked as one customer invoice when > 0,
+  G7); `fee` enters the payload hash only when non-zero, and the ledger result carries
+  `fee_invoice_id` (a string at the port) / `fee_invoice_number`. `create_claim` refuses
+  quantities above the ordered quantity over open claims (G2); `create_rma` refuses
+  cumulative returns above the delivered quantity (both adapters).
 
 - **Idempotency (M2.0):** every write takes a required keyword `idempotency_key` and is **one**
   JSON-2 call to an addon helper, which writes the business change and its ledger row in one
@@ -313,6 +327,9 @@ stored result; not found → retry with the same key (§11).
   the ledger answers without writing); a pending row not in the ledger is "in progress" for
   30 s, then treated as not applied (the spent token is not re-armed: a new approval is
   needed). A lost mcp row is rebuilt from the ledger the same way.
+- **Result keys beyond the return model:** a helper's ledger `result` may carry more than the
+  gateway returns (e.g. `hl_cancel_order`: `fee_invoice_id`, `fee_invoice_number`); the Fake
+  merges the same keys into its ledger result.
 - **Fake:** `FakeErpAdapter` keeps the same ledger in memory (an `asyncio.Lock` per key).
   Test hook `fail_after_commit(exc)`: the next write is applied with its ledger row, then
   `exc` is raised (the "committed but timed out" case).

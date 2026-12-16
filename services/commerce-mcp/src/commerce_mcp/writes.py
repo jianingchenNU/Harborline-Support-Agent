@@ -8,33 +8,44 @@ Every write runs the same CHECK ORDER (owner-approved, design M2.3):
    the row from it; missing and younger than `PENDING_TIMEOUT` → `Conflict` "in progress"
    (retryable); older → not applied, continue); no mcp row → the ERP ledger (found → record the
    row as completed and return the ERP's result);
-3. the per-entity lock `(entity_type, entity_id)`, then (2) again under the lock;
+3. the per-entity lock `(entity_type, entity_id)` (money tools first take the per-buyer lock
+   `("buyer", buyer_id)`: lock order buyer → order everywhere, so concurrent auto-approved
+   credits of one buyer cannot both fit under the 30-day cap), then (2) again under the lock;
 4. re-read the version under the lock; `expected_version` differs → `Conflict(current_version)`;
 5. server-side policy with facts ONLY from gateway/store reads (never from the request);
-   reject / escalate / needs_info → `PolicyRejected`; an engine failure fails closed;
-6. approval token for R2/R3 unless the verdict is `auto_approve` (R2 tools without a policy
-   always need one): signature/expiry → jti not used ("token already used") → scope (tool,
-   entity, amount, ticket, idempotency key, `ver` = the entity's current version, `ph` = this
-   call's payload hash) → roles cover the verdict's approvers. A scope mismatch does not spend
+   reject / escalate / needs_info → `PolicyRejected`; an engine failure fails closed. The
+   sender fact comes from `_meta.sender_verified` (set by the worker; absent → False); evidence
+   photos count 0 until M3 (G3). Requests that the tool can never execute (a ship-to change)
+   are refused here, before the token step;
+6. approval token for R2/R3. Token-free ONLY when the verdict is `auto_approve` AND the tool is
+   in `Deps.auto_execute` (operator allowlist, default empty; never from the request). A token
+   that is sent is always verified and consumed: signature/expiry → jti not used ("token
+   already used") → scope (tool, entity, amount, ticket, idempotency key, `ver` = the entity's
+   current version, `ph` = this call's payload hash) → roles cover the verdict's approvers →
+   a verdict needing N ≥ 2 roles needs N distinct approver ids. A refusal here does not spend
    the token (the jti is burned only at step 8);
 7. invariants (amount ≤ the policy's eligible amount; refunded + amount ≤ paid);
 8. `begin_write`: the pending row and the token's jti, committed together BEFORE the ERP call;
 9. the gateway write with the SAME idempotency key (one call; the ERP ledger row is written in
    the same ERP transaction);
-10. `complete_write`; 11. one `write_audit` entry, also for every failure after step 1.
+10.+11. `complete_write` with its `write_audit` entry in ONE store transaction (a failing audit
+   insert leaves the row pending; the retry completes it from the ERP ledger); every failure
+   after step 1 is audited too, and a failing error audit never replaces the original error.
 
 There is no shared transaction between the mcp schema and the ERP. An ERP failure at (9) leaves
 the row pending and the token spent: a retry with the same key finds the ERP ledger entry if the
 write landed (timeout after commit) and otherwise needs a new approval. A replay of a completed key
-never writes an audit entry; a recovery from the ERP ledger writes one (`recovered=True`) with the
-original decision, so it counts once toward the 30-day auto-approved cap.
+writes no audit entry (unless the row predates atomic completion and has none: then once); a
+recovery from the ERP ledger writes one (`recovered=True`) with the original decision. The 30-day
+auto-approved cap counts each key once (the pending row reserves it, G4).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Annotated, Any, Literal, cast
@@ -47,7 +58,7 @@ from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
 
 from commerce_mcp.deps import Deps
-from commerce_mcp.store import AuditEntry, IdempotencyKeyExists, JtiAlreadyUsed
+from commerce_mcp.store import AuditEntry, IdempotencyKeyExists, IdemRecord, JtiAlreadyUsed
 from commerce_mcp.tokens import ApprovalGrant, ApprovalScope, check_scope, decode_approval_token
 from commerce_mcp.tools.read import ACTING_BUYER_META_KEY, acting_buyer_from_meta
 from commerce_mcp.tools.write_models import (
@@ -74,6 +85,7 @@ from common.errors import (
     NotFound,
     PolicyRejected,
     Unauthorized,
+    Unavailable,
     ValidationError,
 )
 from common.money import CurrencyMismatchError, Money, convert
@@ -102,6 +114,10 @@ Ctx = Context[Any, Any]
 Tier = Literal["R1", "R2", "R3"]
 
 TICKET_META_KEY = "ticket_id"
+SENDER_VERIFIED_META_KEY = "sender_verified"
+MONEY_TOOLS: frozenset[str] = frozenset({"issue_credit_note", "issue_refund"})
+BUYER_LOCK = "buyer"
+OPEN_CLAIM_STATES: frozenset[str] = frozenset({"draft", "submitted", "approved"})
 PENDING_TIMEOUT = timedelta(seconds=30)
 AUTO_WINDOW = timedelta(days=30)
 # R2 tools without a policy (create_rma, update_contact) always need a supervisor's approval.
@@ -159,11 +175,18 @@ class _Write:
     current_version: Callable[[], Awaitable[str]] | None = None
     policy: Callable[[OrderDetail | None], Awaitable[PolicyVerdict]] | None = None
     invariants: Callable[[OrderDetail | None, PolicyVerdict | None], Awaitable[None]] | None = None
+    # runs after an approvable verdict and BEFORE the token step (a request the tool can never
+    # execute is refused without spending a token)
+    executable: Callable[[PolicyVerdict | None], Awaitable[None]] | None = None
     after_success: Callable[[BaseModel], Awaitable[None]] | None = None
 
     @property
     def tier(self) -> Tier:
         return TIERS[self.tool]
+
+    @property
+    def moves_money(self) -> bool:
+        return self.tool in MONEY_TOOLS
 
 
 @dataclass(slots=True)
@@ -194,6 +217,8 @@ class _Idem:
     stale_pending: bool = False
     # Decision of the original write for a recovery (None: the mcp row was lost).
     decision: str | None = None
+    # A completed row from before completion and audit were atomic, with no audit row (G5).
+    unaudited: IdemRecord | None = None
 
 
 def payload_hash(tool: str, buyer: str, args: Mapping[str, Any]) -> str:
@@ -234,19 +259,24 @@ def _dump(model: BaseModel) -> dict[str, Any]:
     return model.model_dump(mode="json", by_alias=True)
 
 
-async def _idempotency(w: _Write) -> _Idem:
-    """Step 2 (and its re-check under the lock)."""
+async def _idempotency(w: _Write, audit: _AuditState) -> _Idem:
+    """Step 2 (and its re-check under the lock). A recovery from the ERP ledger completes the
+    row together with its audit entry (`recovered=True`, the original decision)."""
     store, erp = w.deps.store, w.deps.erp
     record = await store.get_idempotency(w.key)
     if record is not None:
         if record.tool != w.tool or record.payload_hash != w.payload_hash:
             raise _key_reuse(w.key)
         if record.status == "completed" and record.result is not None:
-            return _Idem(result=w.out_model.model_validate(record.result))
+            result = w.out_model.model_validate(record.result)
+            if not await store.has_audit(w.key):
+                return _Idem(result=result, unaudited=record)
+            return _Idem(result=result)
         ledger = await erp.lookup_idempotency(w.key)
         if ledger is not None:
             result = await _from_ledger(w, ledger)
-            await store.complete_write(w.key, _dump(result))
+            entry = _audit_entry(w, audit, "ok", recovered=True, decision=record.decision)
+            await _complete(w, result, entry)
             return _Idem(result=result, recovered=True, decision=record.decision)
         if w.deps.clock() - record.created_at < PENDING_TIMEOUT:
             raise Conflict(
@@ -261,12 +291,41 @@ async def _idempotency(w: _Write) -> _Idem:
     result = await _from_ledger(w, ledger)
     try:
         await store.begin_write(
-            key=w.key, tool=w.tool, payload_hash=w.payload_hash, jti=None, apr_id=None
+            key=w.key,
+            tool=w.tool,
+            payload_hash=w.payload_hash,
+            jti=None,
+            apr_id=None,
+            buyer_id=w.buyer,
+            amount=w.amount,
         )
     except IdempotencyKeyExists:
-        return await _idempotency(w)  # a concurrent call rebuilt the row first
-    await store.complete_write(w.key, _dump(result))
+        return await _idempotency(w, audit)  # a concurrent call rebuilt the row first
+    await _complete(w, result, _audit_entry(w, audit, "ok", recovered=True))
     return _Idem(result=result, recovered=True)
+
+
+async def _complete(w: _Write, result: BaseModel, entry: AuditEntry) -> None:
+    """Completion + audit in one store transaction. If it fails, the ERP write has landed but
+    the row stays pending: the caller sees a retryable Unavailable (no error audit: the retry
+    with the same key recovers the result from the ERP ledger and audits it then)."""
+    try:
+        await w.deps.store.complete_write(w.key, _dump(result), audit=entry)
+    except Exception as exc:
+        log.exception("mcp.write_completion_failed", tool=w.tool, idempotency_key=w.key)
+        raise _Unrecorded(
+            "the write was applied but could not be recorded; retry with the same idempotency_key",
+            retryable=True,
+            details={"idempotency_key": w.key},
+        ) from exc
+
+
+class _Unrecorded(Unavailable):
+    """The ERP write landed but its completion/audit could not be stored (not audited as an
+    error: the retry recovers it)."""
+
+
+_Unrecorded.type = "Unavailable"  # the envelope type (__init_subclass__ sets the class name)
 
 
 async def _from_ledger(w: _Write, ledger: IdempotencyRecord) -> BaseModel:
@@ -298,13 +357,16 @@ def _policy_rejected(verdict: PolicyVerdict, message: str | None = None) -> Poli
 async def _authorize(
     w: _Write, verdict: PolicyVerdict | None, audit: _AuditState, version: str | None
 ) -> ApprovalGrant | None:
-    """Step 6. Returns the grant, or None when no token is needed (R1, auto_approve)."""
+    """Step 6. Returns the grant, or None when no token is needed: R1, or an `auto_approve`
+    verdict for a tool in the operator's auto-execution allowlist (G9). Anything else needs a
+    token; a token that is sent is always verified (and consumed at step 8), never ignored."""
     if w.tier == "R1":
         return None
-    if verdict is not None and verdict.decision == "auto_approve":
-        return None  # a token sent along is ignored (and not spent)
+    auto = verdict is not None and verdict.decision == "auto_approve"
     required = verdict.approvers if verdict is not None else DEFAULT_APPROVERS
     if w.token is None:
+        if auto and w.tool in w.deps.auto_execute:
+            return None
         raise Unauthorized(
             "approval token required for this action",
             details={"required_approvers": sorted(required)},
@@ -333,7 +395,37 @@ async def _authorize(
             "approval does not cover required approvers",
             details={"required_approvers": sorted(required)},
         )
+    if len(required) >= 2 and len(set(grant.approver_ids)) < len(required):
+        # two-key (G11): each required role must come from a different person
+        raise Unauthorized(
+            "approval needs distinct approvers",
+            details={"required_approvers": sorted(required)},
+        )
     return grant
+
+
+@asynccontextmanager
+async def _locks(w: _Write) -> AsyncGenerator[None]:
+    """Step 3: buyer lock (money tools) → entity lock. Always in this order (no deadlock)."""
+    async with AsyncExitStack() as stack:
+        if w.moves_money:
+            await stack.enter_async_context(w.deps.store.entity_lock(BUYER_LOCK, w.buyer))
+        await stack.enter_async_context(w.deps.store.entity_lock(w.entity_type, w.entity_id))
+        yield
+
+
+async def _replay(w: _Write, idem: _Idem, audit: _AuditState) -> BaseModel | None:
+    """The stored result of a replay; a legacy completed row without an audit row is audited
+    once (under the entity lock, re-checked)."""
+    if idem.result is None:
+        return None
+    if idem.unaudited is not None:
+        async with w.deps.store.entity_lock(w.entity_type, w.entity_id):
+            if not await w.deps.store.has_audit(w.key):
+                await w.deps.store.append_audit(
+                    _audit_entry(w, audit, "ok", decision=idem.unaudited.decision, legacy=True)
+                )
+    return idem.result
 
 
 async def _run(w: _Write) -> BaseModel:
@@ -341,17 +433,13 @@ async def _run(w: _Write) -> BaseModel:
     audit = _AuditState()
     deps = w.deps
     try:
-        idem = await _idempotency(w)
-        if idem.result is not None:
-            if idem.recovered:
-                await _append_audit(w, audit, "ok", recovered=True, decision=idem.decision)
-            return idem.result
-        async with deps.store.entity_lock(w.entity_type, w.entity_id):
-            idem = await _idempotency(w)
-            if idem.result is not None:
-                if idem.recovered:
-                    await _append_audit(w, audit, "ok", recovered=True, decision=idem.decision)
-                return idem.result
+        idem = await _idempotency(w, audit)
+        if (done := await _replay(w, idem, audit)) is not None:
+            return done
+        async with _locks(w):
+            idem = await _idempotency(w, audit)
+            if (done := await _replay(w, idem, audit)) is not None:
+                return done
             current = w.order
             if w.expected_version is not None and w.so_no is not None:
                 current = await deps.erp.get_order(w.buyer, w.so_no)
@@ -372,6 +460,8 @@ async def _run(w: _Write) -> BaseModel:
                 audit.verdict(verdict)
                 if verdict.decision not in ("auto_approve", "needs_approval"):
                     raise _policy_rejected(verdict)
+            if w.executable is not None:
+                await w.executable(verdict)
             grant = await _authorize(w, verdict, audit, version)
             if w.invariants is not None:
                 await w.invariants(current, verdict)
@@ -386,6 +476,8 @@ async def _run(w: _Write) -> BaseModel:
                         deps.clock() - PENDING_TIMEOUT if idem.stale_pending else None
                     ),
                     decision=verdict.decision if verdict is not None else None,
+                    buyer_id=w.buyer,
+                    amount=w.amount,
                 )
             except JtiAlreadyUsed:
                 raise Unauthorized(
@@ -398,30 +490,48 @@ async def _run(w: _Write) -> BaseModel:
                     details={"idempotency_key": w.key},
                 ) from None
             result = await w.execute(current, verdict)
-            await deps.store.complete_write(w.key, _dump(result))
+            await _complete(w, result, _audit_entry(w, audit, "ok"))
             if w.after_success is not None:
                 await w.after_success(result)
-        await _append_audit(w, audit, "ok")
         return result
+    except _Unrecorded:
+        raise
     except HarborlineError as exc:
-        await _append_audit(w, audit, exc.type)
+        await _audit_error(w, audit, exc.type)
         raise
     except Exception:
-        await _append_audit(w, audit, "Unavailable")  # the envelope's type for a crash
+        await _audit_error(w, audit, "Unavailable")  # the envelope's type for a crash
         raise
 
 
-async def _append_audit(
+async def _audit_error(w: _Write, audit: _AuditState, outcome: str) -> None:
+    """Audit a failure. If the audit insert itself fails it is logged, and the caller still
+    gets the ORIGINAL error (never the audit failure)."""
+    try:
+        await w.deps.store.append_audit(_audit_entry(w, audit, outcome))
+    except Exception:
+        log.exception("mcp.write_audit_failed", tool=w.tool, idempotency_key=w.key)
+
+
+def _audit_entry(
     w: _Write,
     audit: _AuditState,
     outcome: str,
     *,
     recovered: bool = False,
     decision: str | None = None,
-) -> None:
+    legacy: bool = False,
+) -> AuditEntry:
     """One write_audit row. A recovery keeps the original decision from the pending row (so an
-    auto-approved write still counts toward the 30-day cap); "ledger_recovered" when unknown."""
-    entry = AuditEntry(
+    auto-approved write still counts toward the 30-day cap); "ledger_recovered" when unknown.
+    `legacy`: the late audit of a completed row that had none (its original decision)."""
+    if recovered:
+        decided = decision or "ledger_recovered"
+    elif legacy:
+        decided = decision
+    else:
+        decided = audit.decision
+    return AuditEntry(
         at=w.deps.clock(),
         tool=w.tool,
         tier=w.tier,
@@ -432,7 +542,7 @@ async def _append_audit(
         entity_id=w.entity_id,
         outcome=outcome,
         error_type=None if outcome == "ok" else outcome,
-        decision=(decision or "ledger_recovered") if recovered else audit.decision,
+        decision=decided,
         policy_id=audit.policy_id,
         policy_version=audit.policy_version,
         rule_ids=audit.rule_ids,
@@ -443,12 +553,6 @@ async def _append_audit(
         currency=None if w.amount is None else w.amount.currency,
         recovered=recovered,
     )
-    try:
-        await w.deps.store.append_audit(entry)
-    except Exception:
-        # The audit write must not hide the tool's own outcome; it is logged loudly instead.
-        log.exception("mcp.write_audit_failed", tool=w.tool, idempotency_key=w.key)
-        raise
 
 
 # --- _meta ----------------------------------------------------------------------------------
@@ -470,6 +574,15 @@ def _require_meta(ctx: Ctx) -> tuple[str, str]:
     if ticket is None:
         raise Unauthorized(f"write tools require _meta.{TICKET_META_KEY}")
     return buyer, ticket
+
+
+def sender_verified_from_meta(meta: object) -> bool:
+    """`_meta.sender_verified` (set by the worker from the email authentication, G14). Only a
+    JSON `true` counts; absent or anything else is False (the policies then escalate). Never
+    from the tool arguments (unknown arguments are rejected by the schema)."""
+    if not isinstance(meta, Mapping):
+        return False
+    return cast(Mapping[str, object], meta).get(SENDER_VERIFIED_META_KEY) is True
 
 
 def ticket_from_meta(meta: object) -> str | None:
@@ -659,6 +772,30 @@ def write_tools(deps: Deps) -> list[Tool]:
             **kw,
         )
 
+    async def _check_claim_quantities(
+        buyer: str, order: OrderDetail, lines: list[ClaimLineIn]
+    ) -> None:
+        """G2, before the ERP write (the ERP enforces it too): per SKU, the quantity on the
+        order's open claims + this claim <= the ordered quantity."""
+        ordered: dict[str, int] = {}
+        for ln in order.lines:
+            ordered[ln.sku] = ordered.get(ln.sku, 0) + ln.qty
+        claimed: dict[str, int] = {}
+        for c in await erp.get_claims(buyer, order.so_no):
+            if c.status in OPEN_CLAIM_STATES:
+                for cl in c.lines:
+                    claimed[cl.sku] = claimed.get(cl.sku, 0) + cl.qty_affected
+        wanted: dict[str, int] = {}
+        for ln in lines:
+            wanted[ln.sku] = wanted.get(ln.sku, 0) + ln.qty_affected
+        for sku, qty in wanted.items():
+            if claimed.get(sku, 0) + qty > ordered.get(sku, 0):
+                raise ValidationError(
+                    f"claim quantity exceeds the ordered quantity for {sku} "
+                    f"({ordered.get(sku, 0)} ordered, {claimed.get(sku, 0)} on open claims)",
+                    details={"fields": ["lines"]},
+                )
+
     async def send_document(
         so_no: Ref, doc_type: DocType, to_contact_id: Ref, idempotency_key: IdempotencyKey, ctx: Ctx
     ) -> DocumentSentOut:
@@ -667,14 +804,15 @@ def write_tools(deps: Deps) -> list[Tool]:
         order = await erp.get_order(buyer, so_no)
         contact = await erp.get_contact(buyer, to_contact_id)
         if not contact.verified:
-            raise ValidationError("documents go only to verified contacts of the buyer")
+            # only verified contacts of the buyer are recipients at all
+            raise NotFound(f"contact {to_contact_id} not found")
         docs = [
             d
             for d in await erp.list_documents(buyer, order.so_no)
             if d.doc_type == doc_type and d.issued_at is not None
         ]
         if not docs:
-            raise NotFound(f"no issued {doc_type} document on order {order.so_no}")
+            raise ValidationError(f"no issued {doc_type} document on order {order.so_no}")
         doc = docs[0]
 
         async def execute(_o: OrderDetail | None, _v: PolicyVerdict | None) -> BaseModel:
@@ -736,6 +874,7 @@ def write_tools(deps: Deps) -> list[Tool]:
         on_order = {ln.sku for ln in order.lines}
         if any(ln.sku not in on_order for ln in lines):
             raise ValidationError("claim lines must name SKUs of the order")
+        await _check_claim_quantities(buyer, order, lines)
         uris = list(evidence_uris or [])
         gateway_lines = [ClaimLineInput(sku=ln.sku, qty_affected=ln.qty_affected) for ln in lines]
 
@@ -798,6 +937,7 @@ def write_tools(deps: Deps) -> list[Tool]:
     ) -> OrderChangedOut:
         """Change line quantities or the ship-to address before the order is ready to ship (R2)."""
         buyer, ticket = _require_meta(ctx)
+        sender_verified = sender_verified_from_meta(ctx.request_context.meta)
         if (changes is None) == (ship_to is None):
             raise ValidationError(
                 "give either changes or ship_to", details={"fields": ["changes", "ship_to"]}
@@ -825,7 +965,7 @@ def write_tools(deps: Deps) -> list[Tool]:
                 return OrderChangeFacts(
                     order_status=o.status,
                     buyer_flags=list(flags),
-                    sender_verified=True,
+                    sender_verified=sender_verified,
                     fx_to_usd=fx,
                     change_kind="ship_to" if ship_to is not None else "qty",
                     value_delta=delta,
@@ -834,10 +974,12 @@ def write_tools(deps: Deps) -> list[Tool]:
 
             return _evaluate(deps, "order_change", build)
 
-        async def invariants(_o: OrderDetail | None, _v: PolicyVerdict | None) -> None:
+        async def executable(_v: PolicyVerdict | None) -> None:
             if ship_to is not None:
                 # The ERP gateway has no ship-to write (erp-integration §5): a human changes the
-                # address in the ERP. Refused before any token is spent.
+                # address in the ERP. An approvable change is refused here, before the token
+                # step (with or without a token; nothing is spent); a sanctioned destination
+                # has already escalated at the policy step (G10).
                 raise ValidationError(
                     "ship_to changes cannot be executed by commerce-mcp; hand over to a human"
                 )
@@ -881,7 +1023,7 @@ def write_tools(deps: Deps) -> list[Tool]:
                     so_no=order.so_no,
                     expected_version=expected_version,
                     policy=policy,
-                    invariants=invariants,
+                    executable=executable,
                     token=approval_token,
                 )
             ),
@@ -897,6 +1039,7 @@ def write_tools(deps: Deps) -> list[Tool]:
     ) -> OrderCancelledOut:
         """Cancel an order before shipping; the fee is computed by the cancellation policy (R2)."""
         buyer, ticket = _require_meta(ctx)
+        sender_verified = sender_verified_from_meta(ctx.request_context.meta)
         order = await erp.get_order(buyer, so_no)
 
         async def policy(current: OrderDetail | None) -> PolicyVerdict:
@@ -909,34 +1052,48 @@ def write_tools(deps: Deps) -> list[Tool]:
                 lambda: CancellationFacts(
                     order_status=o.status,
                     buyer_flags=list(flags),
-                    sender_verified=True,
+                    sender_verified=sender_verified,
                     fx_to_usd=fx,
                     affected_lines_value=o.total,
                 ),
             )
 
-        async def call() -> OrderDetail:
+        async def call(fee: Money) -> OrderDetail:
+            # the policy's fee is booked by the ERP as one customer invoice in the same write
+            # (only when > 0); a paid deposit is never netted here (G7)
             return await erp.cancel_order(
                 buyer,
                 order.so_no,
                 expected_version=expected_version,
                 reason_code=reason_code,
                 idempotency_key=idempotency_key,
+                fee=fee,
             )
 
         async def execute(_o: OrderDetail | None, verdict: PolicyVerdict | None) -> BaseModel:
             fee = verdict.computed.get("fee") if verdict is not None else None
-            if not isinstance(fee, Money):
+            if not isinstance(fee, Money) or fee.currency != order.currency:
                 raise PolicyRejected(
                     "the cancellation policy computed no fee",
                     details={"decision": "escalate", "policy_id": "cancellation", "rule_ids": []},
                 )
-            o = await call()
+            o = await call(fee)
             return OrderCancelledOut(so_no=o.so_no, status=o.status, version=o.version, fee=fee)
 
-        async def recover(_ledger: IdempotencyRecord) -> BaseModel:
-            o = await call()
-            return OrderCancelledOut(so_no=o.so_no, status=o.status, version=o.version, fee=None)
+        async def recover(ledger: IdempotencyRecord) -> BaseModel:
+            # the fee that was booked, read back from the ERP (the ledger names its invoice)
+            fee = Money.zero(order.currency)
+            number = ledger.result.get("fee_invoice_number")
+            if number:
+                invoice = next(
+                    (i for i in await erp.get_invoices(buyer, order.so_no) if i.number == number),
+                    None,
+                )
+                if invoice is None:
+                    raise _key_reuse(idempotency_key)
+                fee = invoice.amount
+            o = await call(fee)
+            return OrderCancelledOut(so_no=o.so_no, status=o.status, version=o.version, fee=fee)
 
         args = {"so_no": so_no, "reason_code": reason_code}
         return cast(
@@ -1087,6 +1244,7 @@ def write_tools(deps: Deps) -> list[Tool]:
         claim_id: str | None,
         idempotency_key: str,
         approval_token: str | None,
+        sender_verified: bool,
         args: Mapping[str, Any],
         out_model: type[BaseModel],
         call: Callable[[], Awaitable[BaseModel]],
@@ -1110,16 +1268,21 @@ def write_tools(deps: Deps) -> list[Tool]:
                 prices = _unit_prices(o)
                 if any(ln.sku not in prices for ln in claim.lines):
                     raise ValidationError("the claim names SKUs that are not on the order")
-                affected = Money.zero(o.currency)
+                value = 0
                 for ln in claim.lines:
-                    unit = prices[ln.sku]
-                    affected = affected + Money(
-                        amount_minor=ln.qty_affected * unit.amount_minor, currency=o.currency
-                    )
+                    value += ln.qty_affected * prices[ln.sku].amount_minor
+                if claim.credited.currency != o.currency:
+                    raise ValidationError("the claim's payouts are in another currency")
+                # what is left of the claim (the ERP enforces the same cap, G1)
+                affected = Money(
+                    amount_minor=max(0, value - claim.credited.amount_minor), currency=o.currency
+                )
                 claim_type: str = claim.claim_type
                 reported_at = claim.opened_at.date()
                 delivered_at = await _delivered_on(deps, o)
-                evidence = await deps.store.claim_evidence_count(claim_id)
+                # G3 (owner): until M3 attaches verified photos from the ticket, evidence counts
+                # 0; the stored evidence_uris are kept for traceability only.
+                evidence = 0
             else:
                 # No claim: an overpayment refund/credit. The eligible value is what the ERP
                 # shows as overpaid, never the requested amount (see _overpaid).
@@ -1132,7 +1295,7 @@ def write_tools(deps: Deps) -> list[Tool]:
                 lambda: ClaimsRefundsFacts(
                     order_status=o.status,
                     buyer_flags=list(flags),
-                    sender_verified=True,  # the acting buyer comes from the verified sender
+                    sender_verified=sender_verified,  # _meta.sender_verified (G14)
                     fx_to_usd=fx,
                     claim_type=claim_type,
                     delivered_at=delivered_at,
@@ -1227,6 +1390,7 @@ def write_tools(deps: Deps) -> list[Tool]:
                     amount=amount,
                     reason=_reason(reason_code, claim_id),
                     idempotency_key=idempotency_key,
+                    claim_id=claim_id,
                 )
             )
 
@@ -1242,6 +1406,7 @@ def write_tools(deps: Deps) -> list[Tool]:
             claim_id=claim_id,
             idempotency_key=idempotency_key,
             approval_token=approval_token,
+            sender_verified=sender_verified_from_meta(ctx.request_context.meta),
             args=args,
             out_model=CreditNoteIssuedOut,
             call=call,
@@ -1272,6 +1437,7 @@ def write_tools(deps: Deps) -> list[Tool]:
                     amount=amount,
                     reason=_reason(reason_code, claim_id),
                     idempotency_key=idempotency_key,
+                    claim_id=claim_id,
                 )
             )
 
@@ -1293,6 +1459,7 @@ def write_tools(deps: Deps) -> list[Tool]:
             claim_id=claim_id,
             idempotency_key=idempotency_key,
             approval_token=approval_token,
+            sender_verified=sender_verified_from_meta(ctx.request_context.meta),
             args=args,
             out_model=RefundIssuedOut,
             call=call,
@@ -1310,9 +1477,23 @@ def write_tools(deps: Deps) -> list[Tool]:
         issue_refund,
     ]
     return [
-        Tool.from_function(fn, context_kwarg="ctx", annotations=_annotations(TIERS[fn.__name__]))
+        _forbid_unknown_arguments(
+            Tool.from_function(
+                fn, context_kwarg="ctx", annotations=_annotations(TIERS[fn.__name__])
+            )
+        )
         for fn in tools
     ]
+
+
+def _forbid_unknown_arguments(tool: Tool) -> Tool:
+    """Write tools reject arguments they do not declare (`ValidationError`), so nothing the
+    caller adds (e.g. "autonomy", "sender_verified") is silently ignored (G9/G14)."""
+    model = tool.fn_metadata.arg_model
+    model.model_config["extra"] = "forbid"
+    model.model_rebuild(force=True)
+    tool.parameters = {**tool.parameters, "additionalProperties": False}
+    return tool
 
 
 __all__ = [
@@ -1322,6 +1503,7 @@ __all__ = [
     "TIERS",
     "contact_version",
     "payload_hash",
+    "sender_verified_from_meta",
     "ticket_from_meta",
     "write_tools",
 ]

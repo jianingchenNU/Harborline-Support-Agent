@@ -62,6 +62,8 @@ class ErpGateway(Protocol):
     # the business change and its idempotency-ledger row in one transaction (§11). The ledger
     # is checked before the version: a retry with the same key and arguments returns the
     # stored result; the same key with other arguments is `ValidationError(idempotency_key_reuse)`.
+    # Credits and refunds with a `claim_id` (a claim of THIS order) are capped by the ERP in the
+    # same transaction: Σ booked on the claim + amount ≤ the claim's value (M2 gate G1).
     async def lookup_idempotency(self, key: str) -> IdempotencyRecord | None: ...
     async def create_claim(
         self,
@@ -100,7 +102,14 @@ class ErpGateway(Protocol):
         expected_version: str,
         reason_code: str,
         idempotency_key: str,
-    ) -> OrderDetail: ...
+        fee: Money | None = None,
+    ) -> OrderDetail:
+        """Cancel the order. A `fee` > 0 (order currency) is booked in the same ERP transaction
+        as ONE customer invoice linked to the order (ledger result `fee_invoice_id`,
+        `fee_invoice_number`; None without a fee). A paid deposit is never refunded or netted
+        here: that is a separate issue_refund / issue_credit_note (M2 gate G7)."""
+        ...
+
     async def create_credit_note(
         self,
         buyer_id: str,
@@ -110,6 +119,7 @@ class ErpGateway(Protocol):
         amount: Money,
         reason: str,
         idempotency_key: str,
+        claim_id: str | None = None,
     ) -> CreditNoteResult: ...
     async def create_refund(
         self,
@@ -120,6 +130,7 @@ class ErpGateway(Protocol):
         amount: Money,
         reason: str,
         idempotency_key: str,
+        claim_id: str | None = None,
     ) -> RefundView: ...
     async def create_rma(
         self,
