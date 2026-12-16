@@ -238,6 +238,48 @@ async def test_same_key_with_different_args_is_rejected_and_writes_nothing(
     assert await _record(gateway, key) == record
 
 
+async def test_the_claim_id_is_part_of_the_payload(gateway: ErpGateway) -> None:
+    """M2 gate G1: the same key with another claim (or with / without one) is a reuse."""
+    from erp_gateway.models import ClaimLineInput
+
+    claims = [
+        await gateway.create_claim(
+            B,
+            SO,
+            claim_type="damage",
+            lines=[ClaimLineInput(sku="P-100", qty_affected=1)],
+            description="contract: claim for the hash",
+            idempotency_key=idem_key("claim"),
+        )
+        for _ in range(2)
+    ]
+    key = idem_key("claim-reuse")
+    erp: Any = gateway
+    version = (await gateway.get_order(B, SO)).version
+    first = await erp.create_credit_note(
+        B,
+        SO,
+        expected_version=version,
+        amount=eur(150),
+        reason="r",
+        idempotency_key=key,
+        claim_id=claims[0].claim_id,
+    )
+    after_first = await _money_state(gateway)
+    for other in (claims[1].claim_id, None):
+        with pytest.raises(ValidationError, match="idempotency_key_reuse"):
+            await erp.create_credit_note(
+                B,
+                SO,
+                expected_version=first.order_version,
+                amount=eur(150),
+                reason="r",
+                idempotency_key=key,
+                claim_id=other,
+            )
+    assert await _money_state(gateway) == after_first
+
+
 async def test_same_key_for_a_different_operation_is_a_reuse(gateway: ErpGateway) -> None:
     key = idem_key("cross-op")
     version = (await gateway.get_order(B, SO)).version
@@ -430,3 +472,62 @@ async def test_fake_duplicate_cancel_returns_the_original_and_cancels_once(
         await fake_gateway.cancel_order(
             buyer, so, expected_version=first.version, reason_code="other", idempotency_key=key
         )
+
+
+# --- cancel_order fee (M2 gate G7), Fake only (one cancellable order on Odoo) ----------------
+async def _cancel(g: Any, buyer: str, so: str, key: str, **kw: Any) -> Any:
+    order = await g.get_order(buyer, so)
+    await g.cancel_order(
+        buyer,
+        so,
+        expected_version=order.version,
+        reason_code="buyer_request",
+        idempotency_key=key,
+        **kw,
+    )
+    return order
+
+
+@pytest.mark.parametrize("fee_kw", [{}, {"fee": Money(amount_minor=0, currency="GBP")}])
+async def test_fake_cancel_without_a_fee_books_no_invoice(
+    fake_gateway: Any, fee_kw: dict[str, Any]
+) -> None:
+    key = idem_key("cancel-free")
+    before = await fake_gateway.get_invoices(B4, "SO-2026-02002")
+    await _cancel(fake_gateway, B4, "SO-2026-02002", key, **fee_kw)
+    assert await fake_gateway.get_invoices(B4, "SO-2026-02002") == before  # no zero invoice
+    record = await _record(fake_gateway, key)
+    assert record.result["fee_invoice_id"] is None
+    assert record.result["fee_invoice_number"] is None
+
+
+async def test_fake_cancel_fee_is_booked_as_an_invoice_and_never_nets_the_deposit(
+    fake_gateway: Any,
+) -> None:
+    key = idem_key("cancel-fee")
+    buyer, so = "B-30001", "SO-2026-03001"  # USD order with a paid deposit invoice
+    order = await fake_gateway.get_order(buyer, so)
+    invoices = {i.invoice_id for i in await fake_gateway.get_invoices(buyer, so)}
+    history = len(await fake_gateway.get_refund_history(buyer, so))
+    fee = Money(amount_minor=15_000, currency="USD")
+    await _cancel(fake_gateway, buyer, so, key, fee=fee)
+    after = await fake_gateway.get_order(buyer, so)
+    new = [i for i in await fake_gateway.get_invoices(buyer, so) if i.invoice_id not in invoices]
+    assert [(i.kind, i.amount) for i in new] == [("invoice", fee)]
+    assert after.refunded == order.refunded  # the deposit is not refunded or credited
+    assert len(await fake_gateway.get_refund_history(buyer, so)) == history
+    assert not [i for i in await fake_gateway.get_invoices(buyer, so) if i.kind == "credit_note"]
+
+
+async def test_fake_cancel_fee_in_another_currency_is_rejected(fake_gateway: Any) -> None:
+    order = await fake_gateway.get_order(B4, "SO-2026-02002")
+    with pytest.raises(ValidationError):
+        await fake_gateway.cancel_order(
+            B4,
+            "SO-2026-02002",
+            expected_version=order.version,
+            reason_code="buyer_request",
+            idempotency_key=idem_key(),
+            fee=Money(amount_minor=100, currency="EUR"),  # the order is GBP
+        )
+    assert (await fake_gateway.get_order(B4, "SO-2026-02002")).status != "CANCELLED"

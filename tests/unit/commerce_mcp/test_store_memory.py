@@ -233,3 +233,91 @@ async def test_entity_lock_released_when_body_raises(store: Any) -> None:
     async with asyncio.timeout(1):
         async with store.entity_lock("sale.order", "SO-R"):
             pass
+
+
+# --- M2 gate G4: a pending auto-approved write is a reservation against the 30-day cap ---------
+# API assumed: begin_write(..., buyer_id=<str>, amount=<Money>) store the buyer and amount on the
+# idempotency row; auto_approved_total counts rows with decision "auto_approve" that are pending
+# (reserved) or completed, once per idempotency key (also when the audit row exists too).
+async def _reserve(store: Any, buyer: str, minor: int, *, decision: str = "auto_approve") -> str:
+    key = f"k-{_u()}"
+    await store.begin_write(
+        key=key,
+        tool="issue_credit_note",
+        payload_hash="h",
+        jti=None,
+        apr_id=None,
+        decision=decision,
+        buyer_id=buyer,
+        amount=Money(amount_minor=minor, currency="USD"),
+    )
+    return key
+
+
+async def test_a_pending_auto_approved_write_is_counted_as_reserved(store: Any) -> None:
+    buyer = f"B-{_u()}"
+    await _reserve(store, buyer, 1000)
+    await _reserve(store, buyer, 250)
+    await _reserve(store, buyer, 9999, decision="needs_approval")  # needs an approval: not auto
+    await _reserve(store, f"B-{_u()}", 7777)  # another buyer
+    got = await store.auto_approved_total(buyer, NOW - timedelta(days=30))
+    assert sorted(m.amount_minor for m in got) == [250, 1000]
+    assert await store.auto_approved_total(buyer, datetime.now(UTC) + timedelta(hours=1)) == []
+
+
+async def test_a_completed_audited_write_is_not_counted_twice(store: Any) -> None:
+    buyer = f"B-{_u()}"
+    key = await _reserve(store, buyer, 1000)
+    await store.complete_write(
+        key,
+        {"ok": True},
+        audit=audit(idempotency_key=key, acting_buyer_id=buyer, amount_minor=1000),
+    )
+    got = await store.auto_approved_total(buyer, NOW - timedelta(days=30))
+    assert [m.amount_minor for m in got] == [1000]  # the reservation and the audit row: once
+
+
+async def test_a_pending_row_and_an_audit_row_of_another_key_both_count(store: Any) -> None:
+    buyer = f"B-{_u()}"
+    await _reserve(store, buyer, 1000)
+    await store.append_audit(audit(acting_buyer_id=buyer, amount_minor=300))
+    got = await store.auto_approved_total(buyer, NOW - timedelta(days=30))
+    assert sorted(m.amount_minor for m in got) == [300, 1000]
+
+
+# --- M2 gate G5: completion and audit in one transaction ---------------------------------------
+async def test_complete_write_with_an_audit_entry_writes_both(store: Any) -> None:
+    key = f"k-{_u()}"
+    await store.begin_write(key=key, tool="issue_credit_note", payload_hash="h", jti=None,
+                            apr_id=None)  # fmt: skip
+    entry = audit(idempotency_key=key)
+    await store.complete_write(key, {"ok": True}, audit=entry)
+    assert (await store.get_idempotency(key)).status == "completed"
+    assert [e.idempotency_key for e in store.audit] == [key]
+
+
+async def test_a_failing_audit_insert_leaves_the_row_pending_and_writes_nothing(
+    store: Any,
+) -> None:
+    # hook: InMemoryMcpStore.fail_audit_next(exc) - the next audit insert raises exc once
+    key = f"k-{_u()}"
+    await store.begin_write(key=key, tool="issue_credit_note", payload_hash="h", jti=None,
+                            apr_id=None)  # fmt: skip
+    store.fail_audit_next(RuntimeError("audit down"))
+    with pytest.raises(RuntimeError, match="audit down"):
+        await store.complete_write(key, {"ok": True}, audit=audit(idempotency_key=key))
+    rec = await store.get_idempotency(key)
+    assert rec.status == "pending" and rec.result is None
+    assert store.audit == []
+    await store.complete_write(key, {"ok": True}, audit=audit(idempotency_key=key))  # one shot
+    assert (await store.get_idempotency(key)).status == "completed"
+    assert len(store.audit) == 1
+
+
+async def test_the_audit_hook_also_fails_a_direct_append_once(store: Any) -> None:
+    store.fail_audit_next(RuntimeError("audit down"))
+    with pytest.raises(RuntimeError, match="audit down"):
+        await store.append_audit(audit())
+    assert store.audit == []
+    await store.append_audit(audit())
+    assert len(store.audit) == 1

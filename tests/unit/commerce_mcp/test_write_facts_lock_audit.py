@@ -36,6 +36,12 @@ def env(tmp_path: Path) -> WriteEnv:
     return WriteEnv(tmp_path)
 
 
+@pytest.fixture
+def auto_env(tmp_path: Path) -> WriteEnv:
+    """G9: the auto-approve band runs without a token only for allowlisted tools."""
+    return WriteEnv(tmp_path, auto_execute={"issue_credit_note", "issue_refund"})
+
+
 def _policy_version(policy_id: str) -> str:
     registry = importlib.import_module("policy").default_registry()
     return str(registry.get(policy_id).policy_version)
@@ -85,7 +91,7 @@ async def test_extra_fact_fields_in_the_request_never_change_the_verdict(
     env: WriteEnv, extra: dict[str, Any]
 ) -> None:
     # A damage claim WITHOUT stored evidence: the ERP/store facts say needs_info (no photos).
-    claim_id = await env.open_claim("K-claim", qty=12, evidence=[])
+    claim_id = await env.open_claim("K-claim", qty=12, claim_type="damage", evidence=[])
     base = await env.credit_args("K-nophotos", eur("96.00"), claim_id=claim_id)
     baseline = await env.err("issue_credit_note", base)
     assert baseline["type"] == "PolicyRejected"
@@ -141,7 +147,7 @@ async def test_damage_claim_outside_the_window_is_rejected(tmp_path: Path) -> No
 
     env = WriteEnv(tmp_path)
     late = WriteEnv(tmp_path / "late", delivered_on=env.clock().date() - timedelta(days=10))
-    claim_id = await late.open_claim("K-claim", qty=12)
+    claim_id = await late.open_claim("K-claim", qty=12, claim_type="damage")
     error = await late.err(
         "issue_credit_note", await late.credit_args("K-late", eur("96.00"), claim_id=claim_id)
     )
@@ -176,7 +182,8 @@ async def test_concurrent_credit_notes_on_one_order_serialize(env: WriteEnv) -> 
     assert len(await env.credit_notes()) == 1
 
 
-async def test_concurrent_writes_on_different_orders_both_succeed(env: WriteEnv) -> None:
+async def test_concurrent_writes_on_different_orders_both_succeed(auto_env: WriteEnv) -> None:
+    env = auto_env
     claim_1 = await env.claim_for(SO, eur("96.00"))
     claim_2 = await env.claim_for(SO_2, eur("96.00"))
     results = await asyncio.gather(
@@ -194,7 +201,8 @@ async def test_concurrent_writes_on_different_orders_both_succeed(env: WriteEnv)
 
 
 # --- write_audit ----
-async def test_executed_auto_write_appends_one_audit_entry(env: WriteEnv) -> None:
+async def test_executed_auto_write_appends_one_audit_entry(auto_env: WriteEnv) -> None:
+    env = auto_env
     claim_id = await env.open_claim("K-claim", qty=12)
     before = len(env.audit())
     await env.ok(
@@ -289,8 +297,9 @@ async def _auto_total(env: WriteEnv) -> list[tuple[int, str]]:
 
 
 async def test_auto_approved_write_recovered_after_timeout_still_counts_once(
-    env: WriteEnv,
+    auto_env: WriteEnv,
 ) -> None:
+    env = auto_env
     claim_id = await env.open_claim("K-claim", qty=12)  # EUR 96.00: the auto band
     args = await env.credit_args("K-auto-late", eur("96.00"), claim_id=claim_id)
     fail_write(
@@ -314,7 +323,10 @@ async def test_auto_approved_write_recovered_after_timeout_still_counts_once(
     assert all(e.outcome == "ok" for e in recovered)
 
 
-async def test_lost_mcp_database_recovery_is_audited_as_ledger_recovered(env: WriteEnv) -> None:
+async def test_lost_mcp_database_recovery_is_audited_as_ledger_recovered(
+    auto_env: WriteEnv,
+) -> None:
+    env = auto_env
     # documented limitation: with the mcp row gone, the original decision is unknown
     claim_id = await env.open_claim("K-claim", qty=12)
     args = await env.credit_args("K-auto-lost", eur("96.00"), claim_id=claim_id)

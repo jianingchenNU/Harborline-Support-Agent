@@ -158,7 +158,10 @@ async def test_one_minor_unit_above_the_overpaid_amount_is_rejected(
 
 
 @pytest.mark.parametrize("tool", TOOLS)
-async def test_small_overpayment_is_auto_approved_without_a_token(env: WriteEnv, tool: str) -> None:
+async def test_small_overpayment_is_auto_approved_without_a_token(
+    tmp_path: Path, tool: str
+) -> None:
+    env = WriteEnv(tmp_path, auto_execute=TOOLS)  # G9: token-free only when allowlisted
     overpay(env, AUTO_BAND)
     out = await env.ok(tool, await request(env, tool, "K-auto", AUTO_BAND, token=False))
     assert out["amount"] == money_json(eur(AUTO_BAND))

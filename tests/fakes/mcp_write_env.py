@@ -54,6 +54,9 @@ ERROR_TYPES = {"NotFound", "Conflict", "PolicyRejected", "Unauthorized", "Unavai
 }
 
 
+_DEFAULT: Any = object()
+
+
 def eur(amount: str | int) -> Money:
     """eur("1150.00") or eur(115000) (minor units)."""
     if isinstance(amount, int):
@@ -330,7 +333,15 @@ class WriteEnv:
         version: int = 7,
         existing_credit_minor: int = 0,
         paid_minor: int = 1_840_000,
+        buyer: str = BUYER,
+        auto_execute: Iterable[str] = (),
     ) -> None:
+        """`auto_execute`: tool names for `Deps.auto_execute` (G9; default empty = the
+        production default: every write needs an approval token). `buyer`: rename the seeded
+        buyer B-10421 (fake ERP only) for runs against a shared Postgres mcp schema, whose
+        30-day auto-approval audit must not leak between runs."""
+        self.buyer = buyer
+        self.auto_execute = frozenset(auto_execute)
         self.clock = clock or TestClock()
         self.signer = signer or TestSigner()
         self.delivered_on = delivered_on or (self.clock().date() - timedelta(days=3))
@@ -344,6 +355,9 @@ class WriteEnv:
                 paid_minor=paid_minor,
                 existing_credit_minor=existing_credit_minor,
             )
+            if buyer != BUYER:
+                for f in seed_dir.glob("*.jsonl"):
+                    f.write_text(f.read_text(encoding="utf-8").replace(BUYER, buyer))
             logistics = FakeLogisticsGateway.from_seed_dir(seed_dir)
             erp = FakeErpAdapter.from_seed_dir(seed_dir, logistics)
             # the fake's order version is an integer starting at 1; each set_order_state bumps it
@@ -359,6 +373,7 @@ class WriteEnv:
     def _build(self) -> Any:
         server_mod = importlib.import_module("commerce_mcp.server")
         policy_mod = importlib.import_module("policy")
+        extra: dict[str, Any] = {"auto_execute": self.auto_execute} if self.auto_execute else {}
         return server_mod.build_server(
             server_mod.Deps(
                 erp=self.erp,
@@ -367,6 +382,7 @@ class WriteEnv:
                 keys=self.signer.keyset(),
                 policies=policy_mod.default_registry(),
                 clock=self.clock,
+                **extra,
             )
         )
 
@@ -382,14 +398,23 @@ class WriteEnv:
         tool: str,
         args: dict[str, Any] | None = None,
         *,
-        buyer: str | None = BUYER,
+        buyer: str | None = _DEFAULT,
         ticket: str | None = TICKET,
+        sender_verified: bool | None = True,
+        extra_meta: dict[str, Any] | None = None,
     ) -> Any:
+        """`buyer=None` / `sender_verified=None` omit that `_meta` key (G14: the worker sets
+        `_meta.sender_verified`; every test that is not about it sends True)."""
         meta: Any = {}
+        if buyer is _DEFAULT:
+            buyer = self.buyer
         if buyer is not None:
             meta["acting_buyer_id"] = buyer
         if ticket is not None:
             meta["ticket_id"] = ticket
+        if sender_verified is not None:
+            meta["sender_verified"] = sender_verified
+        meta.update(extra_meta or {})
         async with Client(self.server, raise_exceptions=True) as client:
             return await client.call_tool(tool, args or {}, meta=meta)
 
@@ -417,8 +442,8 @@ class WriteEnv:
             return {t.name: t for t in (await client.list_tools()).tools}
 
     # --- helpers --------------------------------------------------------------------------
-    async def version(self, so_no: str = SO, buyer: str = BUYER) -> str:
-        return (await self.ok("get_order", {"ref": so_no}, buyer=buyer))["version"]
+    async def version(self, so_no: str = SO, buyer: str | None = None) -> str:
+        return (await self.ok("get_order", {"ref": so_no}, buyer=buyer or self.buyer))["version"]
 
     async def credit_notes(self, so_no: str = SO) -> list[dict[str, Any]]:
         out = await self.ok("get_refund_history", {"so_no": so_no})
@@ -463,9 +488,9 @@ class WriteEnv:
             args["method"] = "original_method"
         return args
 
-    def payload_hash(self, tool: str, args: dict[str, Any], buyer: str = BUYER) -> str:
+    def payload_hash(self, tool: str, args: dict[str, Any], buyer: str | None = None) -> str:
         writes = importlib.import_module("commerce_mcp.writes")
-        return str(writes.payload_hash(tool, buyer, args))
+        return str(writes.payload_hash(tool, buyer or self.buyer, args))
 
     def scope(
         self,
@@ -481,7 +506,7 @@ class WriteEnv:
         args: dict[str, Any] | None = None,
         claim_id: str | None = None,
         reason_code: str = "goods_damaged",
-        buyer: str = BUYER,
+        buyer: str | None = None,
     ) -> Any:
         """The approval scope. `version` defaults to the entity's current version, `args` (the
         hashed arguments) to the credit/refund arguments built from `amount`/`claim_id`/
@@ -507,7 +532,7 @@ class WriteEnv:
             ticket_id=ticket,
             idempotency_key=key,
             version=version,
-            payload_hash=self.payload_hash(tool, args, buyer),
+            payload_hash=self.payload_hash(tool, args, buyer or self.buyer),
         )
 
     def token(
@@ -576,11 +601,13 @@ class WriteEnv:
         *,
         sku: str = MUG_SKU,
         qty: int = 12,
-        claim_type: str = "damage",
+        claim_type: str = "shortage",
         evidence: list[str] | None = None,
         so_no: str = SO,
     ) -> str:
-        """create_claim (R1, no token); returns the claim_id."""
+        """create_claim (R1, no token); returns the claim_id. Default type `shortage` (M2 gate
+        G3: commerce-mcp counts 0 evidence photos until M3, so a `damage` claim is always
+        needs_info; the tests that are about damage pass claim_type="damage")."""
         out = await self.ok(
             "create_claim",
             {
@@ -601,7 +628,7 @@ class WriteEnv:
         delivery event."""
         from fakes.erp_builders import milestone
 
-        order = await self.erp.get_order(BUYER, so_no)
+        order = await self.erp.get_order(self.buyer, so_no)
         assert order.bl_no and order.pod, f"{so_no} has no shipment to deliver"
         at = self.clock() - timedelta(days=days_ago)
         await maybe_await(
@@ -615,7 +642,7 @@ class WriteEnv:
         so_no: str,
         value: Money,
         *,
-        claim_type: str = "damage",
+        claim_type: str = "shortage",
         sku: str | None = None,
         evidence: bool = True,
         via_tool: bool = False,
@@ -624,8 +651,9 @@ class WriteEnv:
         overpayment refund, limited to the ERP's overpaid amount).
 
         Opens a claim whose ERP line value (qty x the order's unit price of `sku`, default the
-        first order line that can carry `value`) is at least `value`, with photo evidence.
-        Shipped claims_refunds verdict for it: damage reported within the window with evidence:
+        first order line that can carry `value`) is at least `value`, with photo evidence
+        recorded in the store (which commerce-mcp does not count, G3).
+        Shipped claims_refunds verdict for it (type `shortage` by default: no photos needed):
         auto_approve up to USD 200 (EUR 185.18), supervisor up to USD 2,000, finance + supervisor
         above. Returns the claim_id.
 
@@ -633,7 +661,7 @@ class WriteEnv:
         rows stay untouched; the claim is dated within the claim window of the delivery
         (`delivered_on` + 3 days, never in the future). `via_tool`: through the `create_claim`
         tool (R1, no token; works on Odoo as well, where the claim is dated now)."""
-        order = await self.erp.get_order(BUYER, so_no)
+        order = await self.erp.get_order(self.buyer, so_no)
         candidates = [
             ln
             for ln in order.lines
@@ -661,7 +689,7 @@ class WriteEnv:
         from erp_gateway.models import ClaimLineInput  # test-only, lazy like the other imports
 
         claim = await self.erp.create_claim(
-            BUYER,
+            self.buyer,
             so_no,
             claim_type=claim_type,
             lines=[ClaimLineInput(sku=line.sku, qty_affected=qty)],

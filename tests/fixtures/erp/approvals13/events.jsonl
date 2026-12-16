@@ -1,0 +1,2 @@
+{"ref": "EV-1903-DEPA", "shipment_ref": "SHP-1903", "event_type": "TRANSPORT", "classifier": "ACT", "code": "DEPA", "event_datetime": "2026-11-20T08:00:00Z", "location": "CNSHA", "empty_indicator": null, "equipment_ref": null}
+{"ref": "EV-1906-GTOT", "shipment_ref": "SHP-1906", "event_type": "EQUIPMENT", "classifier": "ACT", "code": "GTOT", "event_datetime": "2026-12-01T12:00:00Z", "location": "DKAAR", "empty_indicator": "LADEN", "equipment_ref": "EQ-1906"}

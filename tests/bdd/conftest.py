@@ -27,7 +27,7 @@ from fakes.erp_builders import idem_key, maybe_await, state
 from fakes.fake_chat_model import FakeChatModel
 from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
 
-CLAIM_TYPE = "damage"  # the order's claim window is arranged in _plan_credit_note
+CLAIM_TYPE = "shortage"  # no photos needed (M2 gate G3: evidence always counts 0)
 ODOO_AND_FAKE = {"test_buyer_po_is_resolved", "test_order_status_is_derived"}
 ODOO_ONLY = {
     "test_integration_user_least_privilege",

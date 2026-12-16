@@ -217,7 +217,8 @@ async def test_money_write_above_auto_band_needs_a_token(env: WriteEnv, tool: st
     assert await env.idem("K-notoken") is None  # nothing pending: refused before begin_write
 
 
-async def test_auto_approve_band_executes_without_a_token(env: WriteEnv) -> None:
+async def test_auto_approve_band_executes_without_a_token(tmp_path: Path) -> None:
+    env = WriteEnv(tmp_path, auto_execute={"issue_credit_note"})  # G9: allowlisted
     claim_id = await env.open_claim("K-claim", qty=12)  # 12 mugs x EUR 8.00 = EUR 96.00
     args = await env.credit_args("K-auto", eur("96.00"), claim_id=claim_id)
     out = await env.ok("issue_credit_note", args)
@@ -345,7 +346,8 @@ async def test_cancel_in_production_returns_the_policy_fee_and_needs_approval(
     assert out["fee"] == money_json(eur("150.00"))
 
 
-async def test_cancel_pending_deposit_is_free_and_auto(env: WriteEnv) -> None:
+async def test_cancel_pending_deposit_is_free_and_auto(tmp_path: Path) -> None:
+    env = WriteEnv(tmp_path, auto_execute={"cancel_order"})  # G9: allowlisted
     version = await env.version(SO_PENDING)
     args = {**minimal_args("cancel_order", key="K-free", version=version), "so_no": SO_PENDING}
     out = await env.ok("cancel_order", args)

@@ -19,7 +19,8 @@ from fakes.mcp_write_env import SO, SO_2, WriteEnv, eur, fail_write, money_json
 
 @pytest.fixture
 def env(tmp_path: Path) -> WriteEnv:
-    return WriteEnv(tmp_path)
+    # G9: token-free runs of the auto band need the tools on the auto-execution allowlist
+    return WriteEnv(tmp_path, auto_execute={"issue_credit_note", "issue_refund"})
 
 
 async def _credit_1150(env: WriteEnv, key: str, *, version: str | None = None) -> dict[str, object]:

@@ -22,9 +22,10 @@ from typing import Any
 
 from pytest_bdd import given, parsers, scenario, then, when
 
+from common.errors import Unavailable
 from common.money import Money
 from fakes.erp_builders import idem_key
-from fakes.mcp_write_env import WriteEnv, eur, money_json
+from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
 
 FEATURE = "06_refund_approval.feature"
 BUYER = "B-10421"
@@ -236,11 +237,22 @@ def _presented_with_amount(
 def _succeeded_with_key(
     wenv: WriteEnv, run: Callable[[Any], Any], ctx: dict[str, Any], tool: str, key: str
 ) -> dict[str, Any]:
+    """The write really committed in the ERP, but the caller only saw a timeout (the ERP
+    applied it and then the response was lost): `fail_write(after_commit=True)`."""
     amount = eur("1150.00")  # the scenario leaves the amount open
     claim_id = run(wenv.claim_for(ctx["so_no"], amount))
     token = wenv.token(tool, key, so_no=ctx["so_no"], amount=amount, claim_id=claim_id)
     args = run(wenv.credit_args(key, amount, so_no=ctx["so_no"], token=token, claim_id=claim_id))
-    return {"tool": tool, "args": args, "result": run(wenv.ok(tool, args))}
+    fail_write(
+        wenv.erp,
+        "create_credit_note",
+        Unavailable("erp timeout", retryable=True),
+        after_commit=True,
+    )
+    error = run(wenv.err(tool, args))
+    assert error["type"] == "Unavailable"  # the caller never saw the result
+    (booked,) = run(wenv.credit_notes(ctx["so_no"]))  # ...but the ERP applied it
+    return {"tool": tool, "args": args, "booked": booked}
 
 
 @when(parsers.parse('the same call with "{key}" is retried after a timeout'))
@@ -258,7 +270,9 @@ def _retry(
 
 @then("the original result is returned")
 def _original(ctx: dict[str, Any], first_call: dict[str, Any]) -> None:
-    assert ctx["retry"] == first_call["result"]
+    booked = first_call["booked"]  # what the ERP booked on the first call
+    assert ctx["retry"]["credit_note_id"] == booked["refund_id"]
+    assert ctx["retry"]["amount"] == booked["amount"]
 
 
 @then("exactly one credit note exists")

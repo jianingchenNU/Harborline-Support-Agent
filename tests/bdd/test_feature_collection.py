@@ -20,8 +20,8 @@ def _registered_markers(config: pytest.Config) -> set[str]:
     return {line.split(":", 1)[0].strip() for line in config.getini("markers")}
 
 
-def test_exactly_the_twelve_feature_files_are_parsed() -> None:
-    assert len(FEATURE_FILES) == 12
+def test_exactly_the_thirteen_feature_files_are_parsed() -> None:
+    assert len(FEATURE_FILES) == 13  # 13_write_tool_approvals added by the owner (M2 gate)
     assert set(_parse_all()) == {p.name for p in FEATURE_FILES}
 
 

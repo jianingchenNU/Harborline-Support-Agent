@@ -387,17 +387,55 @@ async def test_change_order_lines_changes_version_and_quantity(gateway: ErpGatew
 async def test_cancel_changes_version_and_status(gateway: ErpGateway) -> None:
     before = await gateway.get_order(B4, SO_CANCEL)
     assert before.status != "CANCELLED"
-    after = await gateway.cancel_order(
+    invoices_before = {i.invoice_id for i in await gateway.get_invoices(B4, SO_CANCEL)}
+    history_before = len(await gateway.get_refund_history(B4, SO_CANCEL))
+    fee = Money(amount_minor=15_000, currency="GBP")
+    key = idem_key()
+    erp: Any = gateway  # `fee` is the M2 gate G7 parameter
+    after = await erp.cancel_order(
         B4,
         SO_CANCEL,
         expected_version=before.version,
         reason_code="buyer_request",
-        idempotency_key=idem_key(),
+        idempotency_key=key,
+        fee=fee,
     )
     assert after.status == "CANCELLED"
     assert after.version != before.version
     assert (await gateway.get_order(B4, SO_CANCEL)).status == "CANCELLED"
     assert any(o.so_no == SO_CANCEL for o in await gateway.list_orders(B4, status="CANCELLED"))
+    # M2 gate G7: the fee is booked as ONE customer invoice linked to the order, in the same
+    # write; nothing is refunded or credited (a paid deposit is settled by a separate approval)
+    new = [
+        i for i in await gateway.get_invoices(B4, SO_CANCEL) if i.invoice_id not in invoices_before
+    ]
+    assert [(i.kind, i.amount) for i in new] == [("invoice", fee)]
+    assert len(await gateway.get_refund_history(B4, SO_CANCEL)) == history_before
+    record = await gateway.lookup_idempotency(key)
+    assert record is not None
+    assert record.operation == "cancel_order"
+    assert record.result["fee_invoice_id"] == new[0].invoice_id
+    assert record.result["fee_invoice_number"] == new[0].number
+    # the fee is part of the payload hash: the same key with another fee is a reuse
+    with pytest.raises(ValidationError, match="idempotency_key_reuse"):
+        await erp.cancel_order(
+            B4,
+            SO_CANCEL,
+            expected_version=before.version,
+            reason_code="buyer_request",
+            idempotency_key=key,
+            fee=Money(amount_minor=1, currency="GBP"),
+        )
+    again = await erp.cancel_order(  # the replay returns the original, books nothing more
+        B4,
+        SO_CANCEL,
+        expected_version=before.version,
+        reason_code="buyer_request",
+        idempotency_key=key,
+        fee=fee,
+    )
+    assert again.status == "CANCELLED"
+    assert len(await gateway.get_invoices(B4, SO_CANCEL)) == len(new) + len(invoices_before)
 
 
 async def test_rma_changes_version(gateway: ErpGateway) -> None:
@@ -723,3 +761,210 @@ async def test_odoo_timeout_raises_unavailable(tmp_path: Path) -> None:
             await adapter.get_order(B, SO)
     finally:
         await client.aclose()
+
+
+# --- claim quantity cap (M2 gate G2) ----------------------------------------------------------
+async def _open_claim_qty(g: ErpGateway, sku: str) -> int:
+    """Quantity of `sku` already claimed on open (draft/submitted/approved) claims of SO."""
+    return sum(
+        ln.qty_affected
+        for c in await g.get_claims(B, SO)
+        if c.status in ("draft", "submitted", "approved")
+        for ln in c.lines
+        if ln.sku == sku
+    )
+
+
+async def _claim(g: ErpGateway, sku: str, qty: int, *, so: str = SO, buyer: str = B) -> Any:
+    return await g.create_claim(
+        buyer,
+        so,
+        claim_type="damage",
+        lines=[ClaimLineInput(sku=sku, qty_affected=qty)],
+        description="contract: claim",
+        idempotency_key=idem_key(),
+    )
+
+
+async def test_claim_quantity_above_the_ordered_quantity_is_refused(gateway: ErpGateway) -> None:
+    before = await _state(gateway, B, SO)
+    claims_before = len(await gateway.get_claims(B, SO))
+    with pytest.raises(ValidationError, match="claim quantity exceeds the ordered quantity"):
+        await _claim(gateway, "P-100", 1_000_000)  # the order has 100
+    assert len(await gateway.get_claims(B, SO)) == claims_before
+    assert await _state(gateway, B, SO) == before
+
+
+async def test_claim_quantities_are_cumulative_over_open_claims(gateway: ErpGateway) -> None:
+    # P-200 (200 ordered) is only ever claimed by this test: it uses it up. Needs a freshly
+    # reset Odoo (make test-odoo resets); the precondition says so.
+    ordered = 200
+    remaining = ordered - await _open_claim_qty(gateway, "P-200")
+    assert remaining >= 2, "P-200 is already (nearly) fully claimed; reset the ERP"
+    first = await _claim(gateway, "P-200", remaining - 1)
+    assert first.claim_id
+    with pytest.raises(ValidationError, match="claim quantity exceeds the ordered quantity"):
+        await _claim(gateway, "P-200", 2)  # only 1 left
+    assert (await _claim(gateway, "P-200", 1)).claim_id  # exactly the rest
+    with pytest.raises(ValidationError, match="claim quantity exceeds the ordered quantity"):
+        await _claim(gateway, "P-200", 1)
+    assert await _open_claim_qty(gateway, "P-200") == ordered
+
+
+async def test_claim_quantity_cap_is_per_line(gateway: ErpGateway) -> None:
+    # exhausting one SKU never blocks another
+    assert (await _claim(gateway, "P-100", 1)).claim_id
+
+
+# --- claim payout cap (M2 gate G1) -------------------------------------------------------------
+# A claim of 2 x P-100 (EUR 50.00 each on the order) is worth EUR 100.00 = 10_000 minor units;
+# credits and refunds booked with its claim_id may never add up to more than that.
+CLAIM_VALUE = 10_000
+
+
+async def _claim_of_100(g: Any) -> str:
+    return str((await _claim(g, "P-100", 2)).claim_id)
+
+
+async def _credited(g: Any, claim_id: str, *, buyer: str = B, so: str = SO) -> Money:
+    (claim,) = [c for c in await g.get_claims(buyer, so) if c.claim_id == claim_id]
+    return claim.credited
+
+
+async def _credit(g: Any, minor: int, claim_id: str | None) -> Any:
+    return await g.create_credit_note(
+        B,
+        SO,
+        expected_version=(await g.get_order(B, SO)).version,
+        amount=eur(minor),
+        reason="contract: claim credit",
+        idempotency_key=idem_key(),
+        claim_id=claim_id,
+    )
+
+
+async def _refund(g: Any, minor: int, claim_id: str | None) -> Any:
+    return await g.create_refund(
+        B,
+        SO,
+        expected_version=(await g.get_order(B, SO)).version,
+        amount=eur(minor),
+        reason="contract: claim refund",
+        idempotency_key=idem_key(),
+        claim_id=claim_id,
+    )
+
+
+async def test_a_new_claim_has_nothing_credited(gateway: ErpGateway) -> None:
+    claim = await _claim(gateway, "P-100", 2)
+    assert claim.credited == eur(0)
+    assert (await _credited(gateway, claim.claim_id)) == eur(0)
+
+
+async def test_credits_on_a_claim_draw_down_its_value(gateway: ErpGateway) -> None:
+    claim_id = await _claim_of_100(gateway)
+    await _credit(gateway, 6_000, claim_id)
+    assert await _credited(gateway, claim_id) == eur(6_000)
+    before = await _state(gateway, B, SO)
+    with pytest.raises(ValidationError, match="claim payout exceeds claim value"):
+        await _credit(gateway, 4_001, claim_id)  # 6_000 + 4_001 > 10_000
+    assert await _state(gateway, B, SO) == before  # nothing written
+    assert await _credited(gateway, claim_id) == eur(6_000)
+    await _credit(gateway, 4_000, claim_id)  # exactly the rest
+    assert await _credited(gateway, claim_id) == eur(CLAIM_VALUE)
+    with pytest.raises(ValidationError, match="claim payout exceeds claim value"):
+        await _credit(gateway, 1, claim_id)
+    assert await _credited(gateway, claim_id) == eur(CLAIM_VALUE)
+
+
+async def test_one_credit_above_the_claim_value_is_refused(gateway: ErpGateway) -> None:
+    claim_id = await _claim_of_100(gateway)
+    before = await _state(gateway, B, SO)
+    for call in (_credit, _refund):
+        with pytest.raises(ValidationError, match="claim payout exceeds claim value"):
+            await call(gateway, CLAIM_VALUE + 1, claim_id)
+    assert await _state(gateway, B, SO) == before
+    assert await _credited(gateway, claim_id) == eur(0)
+
+
+async def test_credit_and_refund_share_one_claim_budget(gateway: ErpGateway) -> None:
+    claim_id = await _claim_of_100(gateway)
+    await _credit(gateway, 3_000, claim_id)
+    await _refund(gateway, 3_000, claim_id)
+    assert await _credited(gateway, claim_id) == eur(6_000)
+    for call in (_credit, _refund):
+        with pytest.raises(ValidationError, match="claim payout exceeds claim value"):
+            await call(gateway, 4_001, claim_id)
+    await _refund(gateway, 4_000, claim_id)
+    assert await _credited(gateway, claim_id) == eur(CLAIM_VALUE)
+
+
+async def test_claims_are_independent_budgets(gateway: ErpGateway) -> None:
+    first, second = await _claim_of_100(gateway), await _claim_of_100(gateway)
+    await _credit(gateway, CLAIM_VALUE, first)
+    await _credit(gateway, CLAIM_VALUE, second)  # the first one being used up does not matter
+    assert await _credited(gateway, first) == await _credited(gateway, second) == eur(CLAIM_VALUE)
+
+
+async def test_a_replayed_credit_does_not_draw_down_twice(gateway: ErpGateway) -> None:
+    claim_id = await _claim_of_100(gateway)
+    key = idem_key()
+    version = (await gateway.get_order(B, SO)).version
+    args: dict[str, Any] = {
+        "expected_version": version,
+        "amount": eur(6_000),
+        "reason": "contract: replay",
+        "idempotency_key": key,
+        "claim_id": claim_id,
+    }
+    first = await gateway.create_credit_note(B, SO, **args)
+    again = await gateway.create_credit_note(B, SO, **args)  # same key + payload: stored result
+    assert again == first
+    assert await _credited(gateway, claim_id) == eur(6_000)
+
+
+async def test_credit_without_a_claim_still_works_and_draws_nothing(gateway: ErpGateway) -> None:
+    claim_id = await _claim_of_100(gateway)
+    await _credit(gateway, 100, None)  # the claim_id parameter is optional
+    assert await _credited(gateway, claim_id) == eur(0)
+
+
+async def test_a_claim_of_another_order_cannot_be_credited(gateway: ErpGateway) -> None:
+    foreign = await _claim(gateway, "P-100", 1, so=SO_LINES, buyer=B4)  # B-40001's order
+    before = await _state(gateway, B, SO)
+    for claim_id in (foreign.claim_id, "CLM-DOES-NOT-EXIST"):
+        for call in (_credit, _refund):
+            with pytest.raises((ValidationError, NotFound)):
+                await call(gateway, 100, claim_id)
+    assert await _state(gateway, B, SO) == before
+    assert await _credited(gateway, foreign.claim_id, buyer=B4, so=SO_LINES) == Money(
+        amount_minor=0, currency="GBP"
+    )
+
+
+# --- RMA quantities are capped by the delivered quantity (M2 gate) -----------------------------
+async def _rma(g: Any, sku: str, qty: int) -> Any:
+    return await g.create_rma(
+        B,
+        SO,
+        expected_version=(await g.get_order(B, SO)).version,
+        lines=[RmaLineInput(sku=sku, qty=qty)],
+        reason_code="damaged",
+        idempotency_key=idem_key(),
+    )
+
+
+async def test_rma_above_the_delivered_quantity_is_refused(gateway: ErpGateway) -> None:
+    before = await _state(gateway, B, SO)
+    with pytest.raises(ValidationError):
+        await _rma(gateway, "P-100", 1_000_000)  # 100 were delivered
+    assert await _state(gateway, B, SO) == before
+
+
+async def test_rma_quantities_add_up_over_earlier_returns(gateway: ErpGateway) -> None:
+    # 100 x P-100 delivered; the earlier tests returned a handful at most
+    await _rma(gateway, "P-100", 60)
+    before = await _state(gateway, B, SO)
+    with pytest.raises(ValidationError):
+        await _rma(gateway, "P-100", 60)  # 60 + 60 > 100 whatever else was returned
+    assert await _state(gateway, B, SO) == before
