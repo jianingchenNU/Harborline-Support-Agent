@@ -1,7 +1,8 @@
 # claims_refunds policy (shipped; source of kb-outline/policy-refunds.example.yaml).
 # The engine parses and type-checks every expression itself; nothing is run as Python.
 policy_id: claims_refunds
-version: "2026.12.2"            # 2026.12.2: REF-NO-CLAIM-SUPERVISOR (F2)
+version: "2026.12.3"            # 2026.12.3: REF-NO-CLAIM-SUPERVISOR renamed
+                               # REF-OVERPAYMENT-SUPERVISOR (round 3); 2026.12.2: added (F2)
 currency_basis: USD            # thresholds compared in USD using fx snapshot at decision time
 
 inputs:                        # Pydantic model ClaimsRefundsFacts
@@ -77,12 +78,15 @@ rules:
     when: "'credit_hold' in buyer_flags"
     then: { add_approvers: [finance], blocks_auto_approve: true }
 
-  # A refund/credit WITHOUT a claim (ordinary overpayment or cancellation settlement; both are
-  # evaluated with claim_type "overpayment") is never auto_approve: the minimum approver is
-  # supervisor whatever the amount (owner decision 2026-12-16, follow-up F2). It covers exactly
-  # the auto band's range; above USD 200 the supervisor / two-key bands below already apply.
-  # Modifiers still add approvers (credit_hold -> {finance, supervisor}).
-  - id: REF-NO-CLAIM-SUPERVISOR
+  # Every refund/credit evaluated as claim_type "overpayment" -- with or without a claim record
+  # (an ordinary overpayment or a cancellation settlement without a claim, or a staff-created
+  # overpayment claim) -- is never auto_approve: the minimum approver is supervisor whatever the
+  # amount (owner decisions 2026-12-16, follow-up F2 and round 3). Keyed on the claim type, NOT
+  # on a missing claim: keying on "no claim" would make an overpayment claim of USD 200 or less
+  # auto-eligible with no evidence gate. It covers exactly the auto band's range; above USD 200
+  # the supervisor / two-key bands below already apply. Modifiers still add approvers
+  # (credit_hold -> {finance, supervisor}).
+  - id: REF-OVERPAYMENT-SUPERVISOR
     when: "claim_type == 'overpayment' and usd(eligible_amount) <= 200"
     then: { decision: needs_approval, approvers: [supervisor] }
 
@@ -225,7 +229,7 @@ tests:                              # run by the loader; a failing example fails
              buyer_flags: [], sender_verified: true,
              order_status: CANCELLED, fx_to_usd: "1.08" }
     expect: { decision: needs_approval, approvers: [supervisor],
-              rule_ids_include: [REF-NO-CLAIM-SUPERVISOR],
+              rule_ids_include: [REF-OVERPAYMENT-SUPERVISOR],
               rule_ids_exclude: [CLM-AUTO-BAND-USD200] }
   - name: small overpayment refund needs a supervisor, never auto (F2)
     facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
@@ -235,7 +239,7 @@ tests:                              # run by the loader; a failing example fails
              buyer_flags: [], sender_verified: true,
              order_status: DELIVERED, fx_to_usd: "1.08" }
     expect: { decision: needs_approval, approvers: [supervisor],
-              rule_ids_include: [REF-NO-CLAIM-SUPERVISOR],
+              rule_ids_include: [REF-OVERPAYMENT-SUPERVISOR],
               rule_ids_exclude: [CLM-AUTO-BAND-USD200] }
   - name: small no-claim refund under credit hold needs finance and a supervisor (F2)
     facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
@@ -245,4 +249,14 @@ tests:                              # run by the loader; a failing example fails
              buyer_flags: [credit_hold], sender_verified: true,
              order_status: DELIVERED, fx_to_usd: "1.08" }
     expect: { decision: needs_approval, approvers: [finance, supervisor],
-              rule_ids_include: [REF-CREDIT-HOLD, REF-NO-CLAIM-SUPERVISOR] }
+              rule_ids_include: [REF-CREDIT-HOLD, REF-OVERPAYMENT-SUPERVISOR] }
+  - name: an overpayment-type claim with a record needs a supervisor, never auto (round 3)
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18496.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true, claim_status: approved,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [REF-OVERPAYMENT-SUPERVISOR],
+              rule_ids_exclude: [CLM-AUTO-BAND-USD200] }

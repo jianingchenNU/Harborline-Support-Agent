@@ -205,6 +205,30 @@
     deterministic worker code from the email authentication, never by the LLM tool-call path
     (tasks.md, M3).
 
+- **M2 gate round 3 (owner decisions 2026-12-16)** (mcp-tools.md "Write tools" steps 3 and 9
+  and the tool table; plan §10; claims_refunds.yaml 2026.12.3; kb-outline mirror):
+  - 1 lock wait bound: the 10 s bound now holds when Postgres stalls. The whole lock attempt
+    (connection slot, connect, `pg_try_advisory_lock`, commit) and nested lock attempts run
+    under the one deadline, and the lock engine has an asyncpg connect timeout
+    (min(lock wait, 10 s)). On expiry: retryable `Conflict` "busy", the lock connection is
+    closed (invalidated first, so no round trip to a server that does not answer), the slot
+    is released, jti unused, no idempotency row.
+  - 2 deferred: lock connection churn (NullPool opens a connection per lock retry) → tasks.md
+    M9, small pool for lock connections.
+  - 3 (OWNER DECISION): every refund or credit evaluated as `claim_type` `overpayment`, with
+    or without a claim record, is never `auto_approve`; minimum approver supervisor. The rule
+    stays keyed on the claim type and was NOT re-keyed on "no claim": that would make a
+    staff-created overpayment claim of USD 200 or less auto-eligible with no evidence gate.
+    Renamed `REF-NO-CLAIM-SUPERVISOR` → `REF-OVERPAYMENT-SUPERVISOR` (the old name described
+    only part of what it covers); policy version 2026.12.3; new inline test: an
+    overpayment-type claim (claim_status approved, EUR 96.00) → needs_approval [supervisor].
+  - 4 `kb-outline/policy-refunds.example.yaml` copied again from claims_refunds.yaml
+    (rejected-claim rule, `claim_status` input, cancelled-order amount due, renamed rule).
+  - 5 the `issue_refund` row of the tool table carries the rejected-claim refusal and the
+    settlement reason rule, as `issue_credit_note`. A payout on a rejected claim returns
+    `PolicyRejected` from commerce-mcp (`CLM-REJECTED-CLAIM`); Odoo's `ValidationError`
+    ("claim is rejected") is the backstop.
+
 - **M2 gate follow-up batch (owner, 2026-12-16)** (mcp-tools.md "Write tools" steps 5 and 9;
   erp-integration §4; claims_refunds.yaml 2026.12.2):
   - F2 (OWNER DECISION): a refund or credit without a claim (ordinary overpayment or

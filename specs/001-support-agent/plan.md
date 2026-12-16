@@ -262,7 +262,7 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
   typed interpreter (no `eval`). Inputs are Pydantic models; outputs are `PolicyVerdict`.
 - Examples of rules: claim window (damage ≤ 7 days after delivery, shortage ≤ 14,
   quality ≤ 30), photo evidence required for damage, cumulative refunds ≤ amount paid,
-  auto band ≤ USD 200, two-key above USD 2,000, an overpayment refund/credit (no claim) ≤ the
+  auto band ≤ USD 200, two-key above USD 2,000, an overpayment refund/credit (claim_type overpayment) ≤ the
   ERP's overpaid amount `max(0, paid − max(total, invoiced) − refunded)`, cancellation free before `IN_PRODUCTION`,
   fee 15% of affected lines during production, not cancellable after `SHIPPED`.
 - Approvers (spec Q3): decisions are first-terminal-match; required approvers = union of the
@@ -371,6 +371,9 @@ The per-entity write lock is a session-level advisory lock on `(hashtext('mcp:'|
 hashtext(entity_id))`, held across the ERP call; round 2 R4: the buyer and order locks of one
 write share ONE dedicated connection from a separate lock engine (not the store's pool), taken
 with `pg_try_advisory_lock` and backoff for at most 10 s, then `Conflict` "busy" (retryable).
+Round 3: the bound holds when Postgres stalls (each attempt — slot, connect, try-lock, commit,
+nested locks — runs under the remaining wait; the lock engine has a connect timeout; an expired
+attempt closes its connection and frees its slot).
 commerce-mcp refuses to start when `MCP_DATABASE_URL`'s role owns schema `mcp` (R10).
 `mcp.idempotency_keys` dedupes tool calls and records pending/completed; the Odoo ledger
 `harborline.idempotency.log` is the source of truth for whether an ERP write was applied (no

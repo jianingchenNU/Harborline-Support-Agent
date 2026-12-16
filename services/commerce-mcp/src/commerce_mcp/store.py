@@ -30,7 +30,7 @@ from __future__ import annotations
 import asyncio
 import random
 from collections.abc import AsyncGenerator, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -57,6 +57,9 @@ LOCK_WAIT_SECONDS = 10.0
 LOCK_BACKOFF_START = 0.01
 LOCK_BACKOFF_MAX = 0.25
 LOCK_CONNECTIONS = 16
+# Round 3 finding 1: the asyncpg connect timeout of the lock engine (seconds), so a stalled
+# Postgres cannot hold a connect past the wait bound; never more than this.
+LOCK_CONNECT_TIMEOUT_MAX = 10.0
 
 # "failed": the ERP refused the write definitively (round 2 R6); retryable with the same key
 # and payload (re-armed by begin_write(rearm_failed=True)); it reserves nothing.
@@ -335,7 +338,10 @@ class PgMcpStore:
     lock holders and waiters never take connections from the pool that `begin_write` and
     `complete_write` need. The locks of one task (buyer → order) share ONE connection. A lock is
     taken with `pg_try_advisory_lock` and retried with backoff for at most `lock_wait` seconds;
-    then the write fails with a retryable `Conflict` ("busy")."""
+    then the write fails with a retryable `Conflict` ("busy"). The bound holds when Postgres
+    stalls (round 3 finding 1): every attempt (slot, connect, try-lock, commit) runs under the
+    remaining time, the lock engine has a connect timeout, and an abandoned attempt closes its
+    connection (ending the session and any lock on it) and gives its slot back."""
 
     def __init__(
         self,
@@ -349,7 +355,10 @@ class PgMcpStore:
         self._lock_engine = lock_engine or create_async_engine(
             engine.url,
             poolclass=NullPool,
-            connect_args={"server_settings": {"timezone": "UTC"}},
+            connect_args={
+                "server_settings": {"timezone": "UTC"},
+                "timeout": min(max(lock_wait, 0.1), LOCK_CONNECT_TIMEOUT_MAX),
+            },
         )
         self._lock_wait = lock_wait
         self._lock_slots = asyncio.Semaphore(LOCK_CONNECTIONS)
@@ -421,7 +430,7 @@ class PgMcpStore:
         deadline = asyncio.get_running_loop().time() + self._lock_wait
         held = self._held.get()
         if held is not None:
-            await self._acquire_on(held.conn, params, deadline, entity_type, entity_id)
+            await self._acquire_on(held, params, deadline, entity_type, entity_id)
             try:
                 yield
             finally:
@@ -433,10 +442,15 @@ class PgMcpStore:
             yield
         finally:
             self._held.reset(reset)
-            try:
-                await _unlock(session.conn, params)
-            finally:
-                await session.close()
+            if session.broken:
+                # a nested attempt was abandoned mid-statement: the connection is unusable;
+                # closing it ends the session and with it the outer lock
+                await session.abandon()
+            else:
+                try:
+                    await _unlock(session.conn, params)
+                finally:
+                    await session.close()
 
     async def _try_lock(self, conn: AsyncConnection, params: dict[str, str]) -> bool:
         got = (
@@ -449,41 +463,65 @@ class PgMcpStore:
 
     async def _acquire_on(
         self,
-        conn: AsyncConnection,
+        session: _LockSession,
         params: dict[str, str],
         deadline: float,
         entity_type: str,
         entity_id: str,
     ) -> None:
-        """A nested lock on the connection this task already holds (its outer locks stay)."""
+        """A nested lock on the connection this task already holds (its outer locks stay).
+        Each attempt runs under the remaining wait; an attempt that does not answer in time
+        marks the session broken (the outer lock then closes the connection) and is busy."""
+        loop = asyncio.get_running_loop()
         delay = LOCK_BACKOFF_START
-        while not await self._try_lock(conn, params):
+        while True:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise _busy(entity_type, entity_id)
+            try:
+                async with asyncio.timeout(remaining):
+                    got = await self._try_lock(session.conn, params)
+            except TimeoutError:
+                session.broken = True
+                raise _busy(entity_type, entity_id) from None
+            except BaseException:
+                session.broken = True
+                raise
+            if got:
+                return
             delay = await _backoff(delay, deadline, entity_type, entity_id)
 
     async def _open_locked(
         self, params: dict[str, str], deadline: float, entity_type: str, entity_id: str
     ) -> _LockSession:
         """Open a lock connection holding the lock. Between attempts the connection and its
-        slot are given back, so waiters hold nothing."""
+        slot are given back, so waiters hold nothing. The whole attempt (slot, connect,
+        try-lock, commit) runs under the remaining wait: when it expires the attempt is
+        abandoned (connection closed, slot released) and the write is busy."""
         loop = asyncio.get_running_loop()
         delay = LOCK_BACKOFF_START
         while True:
-            try:
-                async with asyncio.timeout(max(0.0, deadline - loop.time())):
-                    await self._lock_slots.acquire()
-            except TimeoutError:
-                raise _busy(entity_type, entity_id) from None
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise _busy(entity_type, entity_id)
+            acquired = False
             session: _LockSession | None = None
             try:
-                session = _LockSession(await self._lock_engine.connect(), self._lock_slots)
-                if await self._try_lock(session.conn, params):
-                    return session
-            except BaseException:
-                if session is None:
+                async with asyncio.timeout(remaining):
+                    await self._lock_slots.acquire()
+                    acquired = True
+                    session = _LockSession(await self._lock_engine.connect(), self._lock_slots)
+                    got = await self._try_lock(session.conn, params)
+            except BaseException as exc:
+                if session is not None:
+                    await session.abandon()
+                elif acquired:
                     self._lock_slots.release()
-                else:
-                    await session.close()
+                if isinstance(exc, TimeoutError):
+                    raise _busy(entity_type, entity_id) from None
                 raise
+            if got:
+                return session
             await session.close()
             delay = await _backoff(delay, deadline, entity_type, entity_id)
 
@@ -701,6 +739,8 @@ class _LockSession:
     conn: AsyncConnection
     slots: asyncio.Semaphore
     closed: bool = False
+    # a statement on the connection was abandoned (cancelled at the deadline): unusable
+    broken: bool = False
 
     async def close(self) -> None:
         if self.closed:
@@ -709,6 +749,21 @@ class _LockSession:
         try:
             await self.conn.close()
         finally:
+            self.slots.release()
+
+    async def abandon(self) -> None:
+        """Close a connection whose statement was abandoned mid-flight: invalidate it first
+        (asyncpg terminate, no round trip to a server that may not answer), then close it and
+        release the slot. Errors here are not the caller's: the write is already failing."""
+        if self.closed:
+            return
+        try:
+            with suppress(Exception):
+                await self.conn.invalidate()
+            with suppress(Exception):
+                await self.conn.close()
+        finally:
+            self.closed = True
             self.slots.release()
 
 

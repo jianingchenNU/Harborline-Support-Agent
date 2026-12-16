@@ -65,7 +65,7 @@ Outputs are exact projections (no extra keys). List results are wrapped in an ob
 | `create_rma` | R2 | `so_no, expected_version, lines[], reason_code` + `approval_token?` | |
 | `update_contact` | R2 | `contact_id, fields{name, phone, role}` + `approval_token` | Email address changes not allowed via tool |
 | `issue_credit_note` | R3 | `so_no, expected_version, amount, reason_code, claim_id?` + `approval_token?` | With `claim_id`: capped by what is left of the claim's value (also enforced by the ERP); nothing on a rejected claim. Without: capped by the overpaid amount; on a CANCELLED order this is the deposit settlement (`reason_code` `cancellation_settlement`, required there and refused elsewhere) |
-| `issue_refund` | R3 | `so_no, expected_version, amount, method(original_method), reason_code, claim_id?` + `approval_token?` | Same claim cap (credits and refunds share one claim budget) |
+| `issue_refund` | R3 | `so_no, expected_version, amount, method(original_method), reason_code, claim_id?` + `approval_token?` | Same claim cap (credits and refunds share one claim budget); nothing on a rejected claim (`PolicyRejected`). Without `claim_id`: capped by the overpaid amount; on a CANCELLED order this is the deposit settlement (`reason_code` `cancellation_settlement`, required there and refused elsewhere) |
 
 Every write requires `_meta.acting_buyer_id` AND `_meta.ticket_id` (missing → `Unauthorized`);
 `_meta.sender_verified` (bool, set by the worker from the email authentication; absent or not
@@ -128,7 +128,11 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    dedicated connection from a separate lock engine (lock waiters never hold connections of the
    pool `begin_write`/`complete_write` use); each is taken with `pg_try_advisory_lock` and
    retried with backoff for at most 10 s, then the write fails with `Conflict` "busy"
-   (`retryable=true`); a legacy unaudited replay found under the lock is audited without taking
+   (`retryable=true`). Round 3: the bound holds when Postgres stalls — every lock attempt
+   (connection slot, connect, `pg_try_advisory_lock`, commit; also a nested lock under the
+   buyer lock) runs under the remaining wait, and the lock engine has a connect timeout; an
+   attempt that expires closes its lock connection (ending the session and any lock on it)
+   and frees its slot, so nothing is begun (jti unused, no idempotency row); a legacy unaudited replay found under the lock is audited without taking
    the lock again.
 4. Version: re-read under the lock; `expected_version` ≠ current → `Conflict` with
    `details.current_version`. Nothing is written and no token is spent.
@@ -157,13 +161,17 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    rejected (`REF-OVERPAYMENT-EXCEEDS`, decision `reject`), so a correctly paid order has
    nothing to refund without a claim, and a cancelled order gives back at most the deposit less
    the fee (deposit 3,000 + fee 1,500 → up to 1,500; a free cancel → the whole deposit), under
-   the normal approval bands (with the empty allowlist a token is always required). A
-   refund/credit WITHOUT a claim (ordinary overpayment or cancellation settlement) is NEVER
-   `auto_approve` (owner decision 2026-12-16, follow-up F2; claims_refunds 2026.12.2 rule
-   `REF-NO-CLAIM-SUPERVISOR`, placed before `CLM-AUTO-BAND-USD200`): up to USD 200 the
-   decision is `needs_approval` with minimum approver supervisor (above it the supervisor /
-   two-key bands apply as before; `credit_hold` still adds finance → finance + supervisor).
-   So even with the tool on the auto-execution allowlist a no-claim payout needs a token
+   the normal approval bands (with the empty allowlist a token is always required). Every
+   refund/credit evaluated as `claim_type` `overpayment` — with or without a claim record (an
+   ordinary overpayment or a cancellation settlement without a claim, or an overpayment-type
+   claim) — is NEVER `auto_approve` (owner decisions 2026-12-16, follow-up F2 and round 3;
+   claims_refunds 2026.12.3 rule `REF-OVERPAYMENT-SUPERVISOR`, named `REF-NO-CLAIM-SUPERVISOR`
+   in 2026.12.2, placed before `CLM-AUTO-BAND-USD200`; keyed on the claim type, not on a
+   missing claim): up to USD 200 the decision is `needs_approval` with minimum approver
+   supervisor (above it the supervisor / two-key bands apply as before; `credit_hold` still
+   adds finance → finance + supervisor).
+   So even with the tool on the auto-execution allowlist an overpayment-type payout (with
+   or without a claim record) needs a token
    (`Unauthorized`, `details.required_approvers` `["supervisor"]`), its idempotency row and
    audit record decision `needs_approval`, and it never counts toward the 30-day auto cap.
    `max(total, invoiced)`: a deposit paid before invoicing is not an overpayment. Prior credits/refunds are subtracted, not netted against the invoices:

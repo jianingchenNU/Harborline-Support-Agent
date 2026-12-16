@@ -83,4 +83,5 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M9.2 Backups (pg_dump nightly to S3), log retention, secrets via SOPS
 - [ ] M9.3 Portal chat (P3) with SSE
 - [ ] M9.4 README with architecture diagram, demo GIF, eval results table
+- [ ] Small connection pool for commerce-mcp lock connections (round-3 finding 2: NullPool opens a connection per lock retry)
 - **Gate:** public demo URL with seeded data; release pipeline tested with a rollback drill.
