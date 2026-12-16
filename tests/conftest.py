@@ -61,3 +61,16 @@ def erp(erp_seed_dir: Path, logistics: Any) -> Any:
     from erp_gateway.fake import FakeErpAdapter
 
     return FakeErpAdapter.from_seed_dir(erp_seed_dir, logistics)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_settings_cache() -> Any:  # pyright: ignore[reportUnusedFunction]
+    """`common.config.get_settings` is an lru_cache: a test that makes code call it (a worker
+    start-up hook, an app built without injected settings) must not leave its Settings behind
+    for a later test that sets other environment variables (M3.1: the commerce-mcp start-up
+    tests saw a cached Settings without MCP_SERVICE_TOKEN)."""
+    from common.config import get_settings
+
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
