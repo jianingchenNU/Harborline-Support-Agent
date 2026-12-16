@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -55,3 +56,36 @@ def test_scenario_outlines_render_for_every_example_row(path: Path) -> None:
         for ctx in contexts:
             rendered = template.render(ctx)
             assert rendered.steps
+
+
+# --- scenarios deferred as a whole (owner decision 2026-12-16, changelog v1.1.5) -----------
+BDD_DIR = Path(__file__).resolve().parent
+TASKS_MD = Path(__file__).resolve().parents[2] / "specs" / "001-support-agent" / "tasks.md"
+
+# (feature file, scenario name) -> milestone that binds it
+DEFERRED: dict[tuple[str, str], str] = {
+    ("01_intake.feature", "Reply rate limit protects against mail loops"): "M6",
+    ("02_classification.feature", "Multi-intent email is split into ordered subtasks"): "M6",
+}
+
+
+@pytest.mark.parametrize(("feature", "name"), sorted(DEFERRED), ids=lambda v: str(v)[:60])
+def test_deferred_scenario_still_exists_under_its_name(feature: str, name: str) -> None:
+    scenarios = {s.name for s in _parse_all()[feature].scenarios.values()}
+    assert name in scenarios, f"{feature}: scenario {name!r} was renamed or removed"
+
+
+@pytest.mark.parametrize(("feature", "name"), sorted(DEFERRED), ids=lambda v: str(v)[:60])
+def test_no_bdd_module_binds_a_deferred_scenario_yet(feature: str, name: str) -> None:
+    pattern = re.compile(r"@scenario\(\s*[^)]*?[\"']" + re.escape(name) + r"[\"']", re.DOTALL)
+    binders = [
+        p.name
+        for p in sorted(BDD_DIR.glob("*.py"))
+        if p.name != Path(__file__).name and pattern.search(p.read_text())
+    ]
+    assert binders == [], f"{name!r} is deferred to {DEFERRED[(feature, name)]}: bound in {binders}"
+
+
+@pytest.mark.parametrize(("feature", "name"), sorted(DEFERRED), ids=lambda v: str(v)[:60])
+def test_deferred_scenario_is_tracked_in_tasks_md(feature: str, name: str) -> None:
+    assert name in TASKS_MD.read_text(), f"{name!r} is not named in tasks.md"

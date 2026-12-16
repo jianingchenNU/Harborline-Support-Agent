@@ -1,0 +1,343 @@
+"""Test environment for the email intake (M3.1 onwards): the real FastAPI app in-process, an
+in-memory object store, a recording enqueuer, a fixed clock, and the dev Postgres inside ONE
+outer connection-level transaction that is rolled back at close.
+
+Why the outer transaction: `app.ticket_events` is append-only (rows cannot be cleaned up) and the
+feature files use fixed values (ticket HL-#100231, fixed Message-IDs). Sessions are bound to the
+connection with `join_transaction_mode="create_savepoint"`, so every `session.commit()` of the
+code under test only releases a savepoint and nothing survives `close()`. The one thing that is
+not rolled back is the sequence guard in `open()` (sequences are not transactional).
+
+The signature is computed here with `hmac`/`hashlib` directly, NOT with `api.inbound.sign`, so
+every request in the intake tests pins the wire contract.
+
+The not-yet-existing modules (`api.inbound`, `common.storage`, the new `create_app` keywords) are
+reached through `importlib` / `Any` so this file type-checks before the implementation exists.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import importlib
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import httpx
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+)
+
+from common.config import Settings
+from common.db import create_engine
+from common.tickets.models import Message, Ticket, TicketEvent
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+FIXED_NOW = datetime(2026, 12, 16, 12, 0, 0, tzinfo=UTC)
+TEST_SECRET = "intake-test-secret-0123456789abcdef"  # 35 bytes
+MAX_BODY = 64 * 1024  # small body limit so the 413 test needs no huge payload
+ENDPOINT = "/v1/inbound/email/generic"
+STORE_BUCKET = "test"
+TICKET_NO_FLOOR = 100500  # the feature file's HL-#100231 must never come from the sequence
+
+SessionFactory = async_sessionmaker[AsyncSession]
+Pipeline = Callable[[AsyncSession, Message], Awaitable[None]]
+
+
+def sign_independent(secret: str, timestamp: str, body: bytes) -> str:
+    """The documented wire format: v1=hex(HMAC-SHA256(secret, timestamp + "." + body))."""
+    mac = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256)
+    return "v1=" + mac.hexdigest()
+
+
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def raw_mime_key_for(digest: str) -> str:
+    """The documented object key of a raw message (independent of common.storage.raw_mime_key)."""
+    return f"raw/{digest}.eml"
+
+
+def make_settings(secret: str | None = TEST_SECRET, **extra: Any) -> Settings:
+    values: dict[str, Any] = {
+        "database_url": "postgresql+asyncpg://u:p@h/db",
+        "valkey_url": "redis://h:6379/1",
+        "email_webhook_secret": secret,
+        "email_max_body_bytes": MAX_BODY,
+        "s3_bucket": "test",
+    }
+    values.update(extra)
+    return Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+
+
+class RecordingEnqueuer:
+    """JobEnqueuer fake: records every attempt; the first `fail_times` attempts raise."""
+
+    def __init__(self, fail_times: int = 0) -> None:
+        self.fail_times = fail_times
+        self.attempts: list[UUID] = []
+        self.enqueued: list[UUID] = []
+
+    async def enqueue_inbound(self, message_id: UUID) -> None:
+        self.attempts.append(message_id)
+        if self.fail_times > 0:
+            self.fail_times -= 1
+            raise ConnectionError("valkey unavailable")
+        self.enqueued.append(message_id)
+
+
+class ForbiddenSessionFactory:
+    """Session factory that must stay unused: counts calls and fails them. Requests refused
+    before any DB access leave `calls == 0`; a request that passed verification makes `calls > 0`
+    (whatever the app then does with the failure)."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self, *_a: Any, **_k: Any) -> Any:
+        self.calls += 1
+        raise RuntimeError("database used")
+
+
+class CountingPipeline:
+    """Worker pipeline stand-in: counts the messages it saw, optionally raising once."""
+
+    def __init__(self, fail_with: Exception | None = None) -> None:
+        self.seen: list[UUID] = []
+        self.fail_with = fail_with
+
+    async def __call__(self, session: AsyncSession, message: Message) -> None:
+        self.seen.append(message.id)
+        if self.fail_with is not None:
+            err, self.fail_with = self.fail_with, None
+            raise err
+
+
+def build_app(
+    settings: Settings,
+    *,
+    session_factory: Any = None,
+    store: Any = None,
+    enqueuer: Any = None,
+    clock: Callable[[], datetime] | None = None,
+) -> Any:
+    create_app: Any = importlib.import_module("api.app").create_app
+    return create_app(
+        settings,
+        checks={},  # no engine, no readiness probes
+        session_factory=session_factory
+        if session_factory is not None
+        else ForbiddenSessionFactory(),
+        object_store=store if store is not None else new_store(),
+        enqueuer=enqueuer if enqueuer is not None else RecordingEnqueuer(),
+        clock=clock or (lambda: FIXED_NOW),
+    )
+
+
+def new_store() -> Any:
+    return importlib.import_module("common.storage").InMemoryObjectStore(STORE_BUCKET)
+
+
+async def post_raw(app: Any, raw: bytes, headers: dict[str, str], path: str = ENDPOINT) -> Any:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        return await client.post(path, content=raw, headers=headers)
+
+
+def signed_headers(
+    raw: bytes, *, secret: str = TEST_SECRET, now: datetime = FIXED_NOW, skew: int = 0
+) -> dict[str, str]:
+    ts = str(int(now.timestamp()) + skew)
+    return {
+        "Content-Type": "message/rfc822",
+        "X-Harborline-Timestamp": ts,
+        "X-Harborline-Signature": sign_independent(secret, ts, raw),
+    }
+
+
+@dataclass
+class IntakeEnv:
+    engine: AsyncEngine
+    conn: AsyncConnection
+    factory: SessionFactory
+    store: Any
+    enqueuer: RecordingEnqueuer
+    app: Any
+    now: datetime = FIXED_NOW
+    secret: str = TEST_SECRET
+    last_request: tuple[bytes, dict[str, str]] | None = field(default=None, repr=False)
+    _trans: Any = None
+
+    # --- lifecycle -------------------------------------------------------------------------
+    @classmethod
+    async def open(cls, *, enqueue_failures: int = 0) -> IntakeEnv:
+        settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
+        engine = create_engine(settings.database_url.get_secret_value())
+        conn = await engine.connect()
+        trans = await conn.begin()
+        try:
+            await conn.execute(
+                text(
+                    "SELECT setval('app.ticket_no_seq', :floor) "
+                    "WHERE (SELECT last_value FROM app.ticket_no_seq) < :floor"
+                ),
+                {"floor": TICKET_NO_FLOOR},
+            )
+            factory = async_sessionmaker(
+                bind=conn, expire_on_commit=False, join_transaction_mode="create_savepoint"
+            )
+            store = new_store()
+            enqueuer = RecordingEnqueuer(fail_times=enqueue_failures)
+            env = cls(engine, conn, factory, store, enqueuer, app=None, _trans=trans)
+            env.app = build_app(
+                make_settings(),
+                session_factory=factory,
+                store=store,
+                enqueuer=enqueuer,
+                clock=lambda: env.now,
+            )
+        except BaseException:
+            await trans.rollback()
+            await conn.close()
+            await engine.dispose()
+            raise
+        return env
+
+    async def close(self) -> None:
+        try:
+            await self._trans.rollback()
+        finally:
+            await self.conn.close()
+            await self.engine.dispose()
+
+    # --- requests --------------------------------------------------------------------------
+    async def deliver(
+        self,
+        raw: bytes,
+        *,
+        headers: dict[str, str] | None = None,
+        secret: str | None = None,
+        skew: int = 0,
+        path: str = ENDPOINT,
+    ) -> Any:
+        """POST `raw` signed with the test secret (or `headers` exactly as given)."""
+        if headers is None:
+            headers = signed_headers(raw, secret=secret or self.secret, now=self.now, skew=skew)
+        self.last_request = (raw, dict(headers))
+        return await post_raw(self.app, raw, headers, path)
+
+    async def redeliver_last(self) -> Any:
+        """The very same request again (same body, timestamp and signature)."""
+        assert self.last_request is not None
+        raw, headers = self.last_request
+        return await post_raw(self.app, raw, headers)
+
+    # --- arranging rows --------------------------------------------------------------------
+    async def add_ticket(
+        self,
+        *,
+        ticket_no: int | None = None,
+        status: str = "awaiting_customer",
+        buyer_id: str | None = None,
+        updated_at: datetime | None = None,
+    ) -> Ticket:
+        kw: dict[str, Any] = {"status": status, "buyer_id": buyer_id}
+        if ticket_no is not None:
+            kw["ticket_no"] = ticket_no
+        if updated_at is not None:
+            kw["updated_at"] = updated_at
+        ticket = Ticket(**kw)
+        async with self.factory() as s:
+            s.add(ticket)
+            await s.commit()
+            await s.refresh(ticket)
+        return ticket
+
+    async def add_outbound(self, ticket: Ticket, message_id: str) -> Message:
+        msg = Message(
+            ticket_id=ticket.id,
+            direction="outbound",
+            message_id=message_id,
+            from_addr="support@harborline.example",
+            to_addrs=["anna.berg@nordhavn.example"],
+            subject=f"Your shipment [{ticket.ref}]",
+            received_at=self.now - timedelta(hours=1),
+            processed_at=self.now - timedelta(hours=1),
+        )
+        async with self.factory() as s:
+            s.add(msg)
+            await s.commit()
+        return msg
+
+    async def age_ticket(self, ticket: Ticket, *, days: float, status: str) -> None:
+        """Put the ticket into `status` with `updated_at` = `days` before the clock."""
+        async with self.factory() as s:
+            row = await s.get(Ticket, ticket.id)
+            assert row is not None
+            row.status = status
+            row.updated_at = self.now - timedelta(days=days)
+            await s.commit()
+
+    # --- reading rows ----------------------------------------------------------------------
+    async def count_tickets(self) -> int:
+        async with self.factory() as s:
+            return (await s.execute(select(func.count()).select_from(Ticket))).scalar_one()
+
+    async def count_messages(self) -> int:
+        async with self.factory() as s:
+            return (await s.execute(select(func.count()).select_from(Message))).scalar_one()
+
+    async def count_events(self) -> int:
+        async with self.factory() as s:
+            return (await s.execute(select(func.count()).select_from(TicketEvent))).scalar_one()
+
+    async def ticket(self, ticket_id: UUID | str) -> Ticket:
+        async with self.factory() as s:
+            row = await s.get(Ticket, UUID(str(ticket_id)))
+            assert row is not None, f"no ticket {ticket_id}"
+            return row
+
+    async def ticket_by_no(self, ticket_no: int) -> Ticket:
+        async with self.factory() as s:
+            return (
+                await s.execute(select(Ticket).where(Ticket.ticket_no == ticket_no))
+            ).scalar_one()
+
+    async def message(self, message_id: UUID | str) -> Message:
+        async with self.factory() as s:
+            row = await s.get(Message, UUID(str(message_id)))
+            assert row is not None, f"no message {message_id}"
+            return row
+
+    async def messages_of(
+        self, ticket_id: UUID | str, direction: str | None = None
+    ) -> list[Message]:
+        stmt = select(Message).where(Message.ticket_id == UUID(str(ticket_id)))
+        if direction is not None:
+            stmt = stmt.where(Message.direction == direction)
+        async with self.factory() as s:
+            return list((await s.execute(stmt.order_by(Message.received_at, Message.id))).scalars())
+
+    async def events_of(self, ticket_id: UUID | str) -> list[TicketEvent]:
+        stmt = select(TicketEvent).where(TicketEvent.ticket_id == UUID(str(ticket_id)))
+        async with self.factory() as s:
+            return list((await s.execute(stmt.order_by(TicketEvent.id))).scalars())
+
+    # --- worker ----------------------------------------------------------------------------
+    async def run_worker(self, message_id: UUID | str, pipeline: Pipeline | None = None) -> str:
+        job: Any = importlib.import_module("worker.main").process_inbound_message
+        ctx: dict[str, Any] = {
+            "session_factory": self.factory,
+            "pipeline": pipeline if pipeline is not None else CountingPipeline(),
+        }
+        return await job(ctx, str(message_id))

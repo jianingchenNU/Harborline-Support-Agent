@@ -25,6 +25,7 @@ from fakes.erp_arrange import ErpArranger, FakeArranger, OdooArranger
 from fakes.erp_backends import BACKEND_PARAMS, make_fake, make_odoo
 from fakes.erp_builders import idem_key, maybe_await, state
 from fakes.fake_chat_model import FakeChatModel
+from fakes.intake_env import IntakeEnv
 from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
 
 CLAIM_TYPE = "shortage"  # no photos needed (M2 gate G3: evidence always counts 0)
@@ -108,6 +109,18 @@ def arranger(backend: Backend) -> ErpArranger:
 @pytest.fixture
 def ctx() -> dict[str, Any]:
     return {}
+
+
+@pytest.fixture
+def intake(run: Callable[[Any], Any]) -> Iterator[IntakeEnv]:
+    """Email intake environment (M3.1+): real app in-process, in-memory object store, recording
+    enqueuer, fixed clock, dev Postgres inside one outer transaction rolled back at teardown.
+    Created and used on the `run` fixture's event loop (BDD steps are sync)."""
+    env = run(IntakeEnv.open())
+    try:
+        yield env
+    finally:
+        run(env.close())
 
 
 # --- Background of features/12_erp_integration.feature ---------------------------------------

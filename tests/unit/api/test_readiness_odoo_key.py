@@ -101,6 +101,7 @@ _SETTINGS = Settings(
     _env_file=None,  # pyright: ignore[reportCallIssue]
     database_url="postgresql+asyncpg://u:p@h/db",
     valkey_url="redis://h:6379/1",
+    email_webhook_secret="unit-test-webhook-secret-0123456789",  # the API refuses to start without
 )
 
 
@@ -153,6 +154,7 @@ def _settings(tmp_path: Path, adapter: str) -> Settings:
         _env_file=None,  # pyright: ignore[reportCallIssue]
         database_url="postgresql+asyncpg://u:p@h/db",
         valkey_url="redis://h:6379/1",
+        email_webhook_secret="unit-test-webhook-secret-0123456789",
         erp_adapter=adapter,  # pyright: ignore[reportArgumentType]
         odoo_api_key_file=tmp_path / "odoo_api_key",
     )
