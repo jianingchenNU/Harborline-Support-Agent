@@ -83,5 +83,30 @@ def test_a_claim_backed_small_amount_still_auto_approves() -> None:
 
 def test_the_declared_policy_version_was_bumped() -> None:
     v = no_claim(9_600)
-    assert re.fullmatch(r"2026\.12\.2\+[0-9a-f]{12}", v.policy_version)
+    assert re.fullmatch(r"2026\.12\.3\+[0-9a-f]{12}", v.policy_version)
     assert not v.policy_version.startswith("2026.12.1+")
+
+
+def test_an_overpayment_type_claim_with_a_record_is_supervisor_never_auto() -> None:
+    """Round 3: the rule is keyed on claim_type "overpayment", not on a missing claim record."""
+    v = ev(
+        claim_type="overpayment",
+        claim_status="approved",
+        delivered_at=None,
+        evidence_photos_count=0,
+        requested_amount=eur("96.00"),
+        affected_lines_value=eur("96.00"),
+        sender_verified=True,
+        buyer_flags=[],
+    )
+    assert v.decision == "needs_approval"
+    assert v.approvers == frozenset({"supervisor"})
+    assert v.approval_level == "supervisor"
+    assert "REF-OVERPAYMENT-SUPERVISOR" in v.rule_ids
+    assert "CLM-AUTO-BAND-USD200" not in v.rule_ids
+
+
+def test_the_overpayment_rule_has_its_new_id() -> None:
+    v = no_claim(9_600)
+    assert "REF-OVERPAYMENT-SUPERVISOR" in v.rule_ids
+    assert "REF-NO-CLAIM-SUPERVISOR" not in v.rule_ids

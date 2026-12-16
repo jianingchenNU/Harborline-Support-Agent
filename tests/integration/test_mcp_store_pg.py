@@ -532,6 +532,56 @@ async def test_a_lock_held_longer_than_lock_wait_is_a_retryable_busy_and_writes_
     assert await env.store.is_jti_used(jti)
 
 
+class _StalledLockEngine:
+    """A lock engine whose connections never answer (patched over `PgMcpStore._lock_engine`)."""
+
+    def __init__(self) -> None:
+        self._never = asyncio.Event()
+
+    async def connect(self) -> Any:
+        await self._never.wait()
+
+    async def dispose(self) -> None:
+        return None
+
+
+async def test_a_lock_connection_that_never_answers_is_busy_and_writes_nothing(
+    engine: AsyncEngine, tmp_path: Any
+) -> None:
+    """Round 3: a stalled Postgres lock attempt still ends in a retryable Conflict "busy" within
+    the wait; jti unused, no idempotency row, no ERP call. Private name patched:
+    `PgMcpStore._lock_engine`."""
+    import time
+
+    from fakes.mcp_write_env import SO, WriteEnv, eur
+
+    buyer = f"B-STALL{_u()}"
+    store = _mod().PgMcpStore(engine, lock_wait=0.5)
+    healthy = store._lock_engine
+    env = WriteEnv(tmp_path, store=store, buyer=buyer)
+    key, jti = f"STALL-{_u()}", f"j-{_u()}"
+    claim = await env.claim_for(SO, eur("96.00"))
+    token = env.token("issue_credit_note", key, amount=eur("96.00"), claim_id=claim, jti=jti)
+    args = await env.credit_args(key, eur("96.00"), claim_id=claim, token=token)
+
+    store._lock_engine = _StalledLockEngine()
+    started = time.monotonic()
+    async with asyncio.timeout(8):
+        error = await env.err("issue_credit_note", args)
+    assert time.monotonic() - started < 3
+    assert error["type"] == "Conflict"
+    assert error["retryable"] is True
+    assert "busy" in error["message"]
+    assert not await env.store.is_jti_used(jti)
+    assert await env.idem(key) is None
+    assert not [c for c in env.erp.calls if c.startswith("create_")]
+    # Postgres answers again: the same call goes through
+    store._lock_engine = healthy
+    out = await env.ok("issue_credit_note", args)
+    assert out["amount"]["amount_minor"] == 9_600
+    assert await env.store.is_jti_used(jti)
+
+
 async def test_a_definitive_erp_refusal_marks_the_row_failed_through_the_tool(
     engine: AsyncEngine, tmp_path: Any
 ) -> None:
