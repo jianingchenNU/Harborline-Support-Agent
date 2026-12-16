@@ -84,9 +84,18 @@ async def settle_call(
     *,
     reason: str = REASON,
     roles: tuple[str, ...] = ("supervisor",),
+    approver_ids: tuple[str, ...] = ("sam",),
 ) -> dict[str, Any]:
     amount = eur(minor)
-    token = env.token(tool, key, so_no=so, amount=amount, reason_code=reason, roles=roles)
+    token = env.token(
+        tool,
+        key,
+        so_no=so,
+        amount=amount,
+        reason_code=reason,
+        roles=roles,
+        approver_ids=approver_ids,
+    )
     args = await env.credit_args(key, amount, so_no=so, token=token, reason_code=reason)
     if tool == "issue_refund":
         args["method"] = "original_method"
@@ -105,7 +114,7 @@ def assert_overpayment_rejected(error: dict[str, Any]) -> None:
 
 # --- the owner's numbers ---------------------------------------------------------------------
 @pytest.mark.parametrize("tool", MONEY_TOOLS)
-@pytest.mark.parametrize("minor", [100, 150_000], ids=["EUR100", "EUR1500"])
+@pytest.mark.parametrize("minor", [10_000, 150_000], ids=["EUR100", "EUR1500"])
 async def test_deposit_less_fee_can_be_settled(tmp_path: Path, tool: str, minor: int) -> None:
     env = await cancelled_with_fee(tmp_path)  # paid 3,000.00; due = fee 1,500.00; overpaid 1,500.00
     out = await env.ok(tool, await settle_call(env, tool, DEPOSIT_SO, minor, "K-settle"))
@@ -126,8 +135,8 @@ async def test_one_minor_unit_above_deposit_less_fee_is_rejected(tmp_path: Path,
 @pytest.mark.parametrize("tool", MONEY_TOOLS)
 async def test_partial_settlements_draw_down_what_is_left(tmp_path: Path, tool: str) -> None:
     env = await cancelled_with_fee(tmp_path)
-    await env.ok(tool, await settle_call(env, tool, DEPOSIT_SO, 100, "K-s1"))
-    assert_overpayment_rejected(
+    await env.ok(tool, await settle_call(env, tool, DEPOSIT_SO, 10_000, "K-s1"))  # EUR 100.00
+    assert_overpayment_rejected(  # EUR 1,400.00 is left
         await env.err(tool, await settle_call(env, tool, DEPOSIT_SO, 140_001, "K-s2"))
     )
     await env.ok(tool, await settle_call(env, tool, DEPOSIT_SO, 140_000, "K-s3"))
@@ -147,7 +156,17 @@ async def test_refund_and_credit_note_share_the_settlement_budget(tmp_path: Path
 @pytest.mark.parametrize("tool", MONEY_TOOLS)
 async def test_a_free_cancellation_gives_the_whole_deposit_back(tmp_path: Path, tool: str) -> None:
     env = await free_cancelled_with_deposit(tmp_path)  # due = 0, overpaid = EUR 3,000.00
-    out = await env.ok(tool, await settle_call(env, tool, FREE_SO, 300_000, "K-free"))
+    # EUR 3,000.00 ≈ USD 3,240 is in the two-key band: finance + supervisor approve it.
+    call = await settle_call(
+        env,
+        tool,
+        FREE_SO,
+        300_000,
+        "K-free",
+        roles=("finance", "supervisor"),
+        approver_ids=("sam", "fei"),
+    )
+    out = await env.ok(tool, call)
     assert out["amount"] == {"amount_minor": 300_000, "currency": "EUR"}
 
 
