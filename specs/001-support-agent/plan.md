@@ -370,10 +370,14 @@ Money tools first take the per-buyer lock (entity `("buyer", buyer_id)`), then t
 The per-entity write lock is a session-level advisory lock on `(hashtext('mcp:'||entity_type),
 hashtext(entity_id))`, held across the ERP call; round 2 R4: the buyer and order locks of one
 write share ONE dedicated connection from a separate lock engine (not the store's pool), taken
-with `pg_try_advisory_lock` and backoff for at most 10 s, then `Conflict` "busy" (retryable).
-Round 3: the bound holds when Postgres stalls (each attempt — slot, connect, try-lock, commit,
-nested locks — runs under the remaining wait; the lock engine has a connect timeout; an expired
-attempt closes its connection and frees its slot).
+with `pg_try_advisory_lock` and backoff; a write waits at most `lock_wait` (10 s) in total for all
+its locks (one budget, the deadline lives on the lock session), then `Conflict` "busy"
+(retryable). Lock invariant (round 3 + owner, delta gate): no await on a lock connection is
+unbounded — slot, connect, try-lock, commit, the close between retries and nested attempts run
+under what is left of the budget (the lock engine also has a connect timeout); unlock, commit and
+close after the write under `LOCK_RELEASE_TIMEOUT` (2 s per lock). An expired bound terminates the
+raw asyncpg connection (no server round trip; ending the session ends its locks) and frees the
+slot: "busy" within `lock_wait` + `LOCK_GIVE_UP_MARGIN` (0.5 s); after the write its result stands.
 commerce-mcp refuses to start when `MCP_DATABASE_URL`'s role owns schema `mcp` (R10).
 `mcp.idempotency_keys` dedupes tool calls and records pending/completed; the Odoo ledger
 `harborline.idempotency.log` is the source of truth for whether an ERP write was applied (no

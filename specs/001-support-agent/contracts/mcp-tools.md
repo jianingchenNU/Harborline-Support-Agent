@@ -126,14 +126,23 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    auto-approved payouts of one buyer on different orders are evaluated one after the other
    against the 30-day cap (M2 gate G4). Round 2 (R3/R4): the locks of one write share ONE
    dedicated connection from a separate lock engine (lock waiters never hold connections of the
-   pool `begin_write`/`complete_write` use); each is taken with `pg_try_advisory_lock` and
-   retried with backoff for at most 10 s, then the write fails with `Conflict` "busy"
-   (`retryable=true`). Round 3: the bound holds when Postgres stalls — every lock attempt
-   (connection slot, connect, `pg_try_advisory_lock`, commit; also a nested lock under the
-   buyer lock) runs under the remaining wait, and the lock engine has a connect timeout; an
-   attempt that expires closes its lock connection (ending the session and any lock on it)
-   and frees its slot, so nothing is begun (jti unused, no idempotency row); a legacy unaudited replay found under the lock is audited without taking
-   the lock again.
+   pool `begin_write`/`complete_write` use); they are taken with `pg_try_advisory_lock` and
+   retried with backoff, and a write waits at most `lock_wait` (10 s) in total for all its
+   locks (one budget: the deadline is stored on the lock session, so the order lock gets what
+   is left after the buyer lock), then the write fails with `Conflict` "busy"
+   (`retryable=true`). Lock invariant (owner, after the M2 delta gate): no await on a lock
+   connection is unbounded. While waiting — connection slot, connect (the lock engine also has
+   a connect timeout), `pg_try_advisory_lock`, commit, the close between retries, a nested lock
+   under the buyer lock — every await runs under what is left of the budget; a nested attempt
+   on a session already marked broken is "busy" at once. When the budget expires the raw
+   asyncpg connection is terminated without a server round trip (never SQLAlchemy's polite
+   close of up to 2 s; ending the session ends every lock on it) and its slot is freed, so
+   "busy" arrives within lock_wait plus 0.5 s (`LOCK_GIVE_UP_MARGIN`) and nothing is begun
+   (jti unused, no idempotency row). After the write, unlock + commit (and the close of the
+   lock connection) have a bound of their own, 2 s per lock (`LOCK_RELEASE_TIMEOUT`); on
+   expiry the connection is terminated the same way (which releases the lock), the slot is
+   freed and the write's result is still returned. A legacy unaudited replay found under the
+   lock is audited without taking the lock again.
 4. Version: re-read under the lock; `expected_version` ≠ current → `Conflict` with
    `details.current_version`. Nothing is written and no token is spent.
 5. Policy, re-evaluated server-side with facts ONLY from gateway/store reads (request fields such
@@ -150,8 +159,9 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    decision G3: photo evidence is verified from ticket attachments in M3; the `evidence_uris`
    recorded in `mcp.claim_evidence` are kept for traceability but not counted — a `damage`
    claim is therefore `needs_info` (CLM-EVIDENCE-PHOTOS) and never auto-approves on evidence;
-   shortage / wrong_item / quality claims need no photos), `delivered_at` = date of the order's latest ACT
-   EQUIPMENT GTOT at the POD from logistics; without `claim_id`: `claim_type = overpayment`,
+   shortage / wrong_item / quality claims need no photos), `delivered_at` = date of the order's
+   latest ACT EQUIPMENT GTOT at the POD from logistics; without `claim_id`:
+   `claim_type = overpayment`,
    `affected_lines_value` = the overpaid amount from the ERP, `max(0, paid − due − refunded)`
    (refunded = every credit note and refund already issued on the order), never the requested
    amount, where `due` = `max(order total, Σ amounts of the order's invoices of kind
@@ -174,7 +184,8 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    or without a claim record) needs a token
    (`Unauthorized`, `details.required_approvers` `["supervisor"]`), its idempotency row and
    audit record decision `needs_approval`, and it never counts toward the 30-day auto cap.
-   `max(total, invoiced)`: a deposit paid before invoicing is not an overpayment. Prior credits/refunds are subtracted, not netted against the invoices:
+   `max(total, invoiced)`: a deposit paid before invoicing is not an overpayment. Prior
+   credits/refunds are subtracted, not netted against the invoices:
    every refund books a credit note too, so "invoices net of credits" would leave the overpaid
    amount unchanged after an overpayment refund and let it be paid again; claim credits are
    settled through the claim path (`claim_id`). `reported_at` = today, no delivery date, no
@@ -206,7 +217,8 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    also for an allowlisted auto action (never ignored). `create_rma` and `update_contact` (no
    policy) always need one (approver role: supervisor). The audit records decision
    `auto_approve` both for token-free runs (no jti) and token runs of an auto_approve verdict
-   (with the jti); both count toward the 30-day cap (fail closed). Order inside the step: signature / `alg`
+   (with the jti); both count toward the 30-day cap (fail closed). Order inside the step:
+   signature / `alg`
    EdDSA / `kid` / `iss` / `aud` → expiry and lifetime → `jti` not in `approval_token_uses`
    (else `Unauthorized` "token already used" — reported before a scope mismatch, features/06)
    → scope: `action_type` = tool, `entity_type`, `entity_id`, `amount_minor` + `currency` (both
@@ -216,7 +228,8 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    `contact_version` of the contact re-read under the lock), `ph` = this call's payload hash
    (step 2) → `approver_roles` ⊇ the verdict's approvers (else `Unauthorized` "approval does
    not cover required approvers") → two-key: a verdict needing N ≥ 2 roles needs at least N
-   distinct `approver_ids` (else `Unauthorized` "approval needs distinct approvers", G11). A scope mismatch (including a stale `ver` or different
+   distinct `approver_ids` (else `Unauthorized` "approval needs distinct approvers", G11). A
+   scope mismatch (including a stale `ver` or different
    arguments) is `Unauthorized` "approval token scope mismatch" and does NOT spend the token
    (the jti is only burned at step 8); nothing is written.
 7. Invariants: amount ≤ the policy's `computed.eligible_amount` and refunded + credited + amount
@@ -246,7 +259,8 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
     `evidence_uris`.
 11. One `mcp.write_audit` row (append-only) for the executed write (step 10) and for every
     failure after step 1 (if that error audit itself fails, it is logged and the caller still
-    gets the original error, never the audit failure) (`outcome` = "ok" or the error type; decision, policy id/version, rule ids, approver
+    gets the original error, never the audit failure) (`outcome` = "ok" or the error type;
+    decision, policy id/version, rule ids, approver
     ids, jti, apr_id, amount, `recovered`, `reason_code` = the request's reason code (m0004;
     R2)). The pending row stores the decision the write ran
     under (`mcp.idempotency_keys.decision`). A result recovered from the ERP ledger is audited

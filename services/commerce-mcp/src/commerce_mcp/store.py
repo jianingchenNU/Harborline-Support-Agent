@@ -39,7 +39,7 @@ from typing import Any, Literal, Protocol
 from sqlalchemy import and_, exists, func, or_, select, text, union_all, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import NullPool, PoolProxiedConnection
 
 from commerce_mcp.db import (
     MCP_SCHEMA,
@@ -60,6 +60,16 @@ LOCK_CONNECTIONS = 16
 # Round 3 finding 1: the asyncpg connect timeout of the lock engine (seconds), so a stalled
 # Postgres cannot hold a connect past the wait bound; never more than this.
 LOCK_CONNECT_TIMEOUT_MAX = 10.0
+# Lock invariant (owner, after the delta gate): no await on a lock connection is unbounded.
+# Waiting for locks (slot, connect, try-lock, commit, the close between retries, nested attempts)
+# shares ONE deadline of `lock_wait` per write; when it expires the raw connection is terminated
+# (no server round trip) and "busy" is raised within `lock_wait` plus this margin (scheduling and
+# the synchronous terminate; contracts/mcp-tools.md states the number).
+LOCK_GIVE_UP_MARGIN = 0.5
+# Releasing a lock after the write (unlock + commit, and the close of the outermost lock) has its
+# own bound; on expiry the connection is terminated (ending the session releases its advisory
+# locks) and the write's result still stands.
+LOCK_RELEASE_TIMEOUT = 2.0
 
 # "failed": the ERP refused the write definitively (round 2 R6); retryable with the same key
 # and payload (re-armed by begin_write(rearm_failed=True)); it reserves nothing.
@@ -338,10 +348,15 @@ class PgMcpStore:
     lock holders and waiters never take connections from the pool that `begin_write` and
     `complete_write` need. The locks of one task (buyer → order) share ONE connection. A lock is
     taken with `pg_try_advisory_lock` and retried with backoff for at most `lock_wait` seconds;
-    then the write fails with a retryable `Conflict` ("busy"). The bound holds when Postgres
-    stalls (round 3 finding 1): every attempt (slot, connect, try-lock, commit) runs under the
-    remaining time, the lock engine has a connect timeout, and an abandoned attempt closes its
-    connection (ending the session and any lock on it) and gives its slot back."""
+    then the write fails with a retryable `Conflict` ("busy"). `lock_wait` is ONE budget per
+    write: the deadline lives on the lock session and nested locks get what is left.
+
+    Lock invariant: no await on a lock connection is unbounded. Waiting (slot, connect,
+    try-lock, commit, the close between retries, nested attempts) runs under the remaining
+    budget; releasing (unlock, commit, final close) under `LOCK_RELEASE_TIMEOUT`. When a bound
+    expires the raw asyncpg connection is terminated (`Connection.terminate()`: the socket is
+    closed, no server round trip; ending the session releases its advisory locks), the pool proxy
+    is detached so nothing tries SQLAlchemy's graceful close later, and the slot is released."""
 
     def __init__(
         self,
@@ -425,32 +440,25 @@ class PgMcpStore:
         """Session-level advisory lock, held across the ERP call (the jti/pending commit
         happens inside it, so a transaction-level lock would end too early). The outermost lock
         of a task opens the lock connection; nested locks reuse it (one connection per write).
-        Waits at most `lock_wait` seconds, then raises Conflict(retryable=True, "busy")."""
+        All locks of a write wait at most `lock_wait` seconds in total, then raise
+        Conflict(retryable=True, "busy"). Releasing never raises: the body's outcome stands."""
         params = {"t": f"mcp:{entity_type}", "i": entity_id}
-        deadline = asyncio.get_running_loop().time() + self._lock_wait
         held = self._held.get()
         if held is not None:
-            await self._acquire_on(held, params, deadline, entity_type, entity_id)
+            await self._acquire_on(held, params, entity_type, entity_id)
             try:
                 yield
             finally:
-                await _unlock(held.conn, params)
+                await _release(held, params, close=False)
             return
+        deadline = asyncio.get_running_loop().time() + self._lock_wait
         session = await self._open_locked(params, deadline, entity_type, entity_id)
         reset = self._held.set(session)
         try:
             yield
         finally:
             self._held.reset(reset)
-            if session.broken:
-                # a nested attempt was abandoned mid-statement: the connection is unusable;
-                # closing it ends the session and with it the outer lock
-                await session.abandon()
-            else:
-                try:
-                    await _unlock(session.conn, params)
-                finally:
-                    await session.close()
+            await _release(session, params, close=True)
 
     async def _try_lock(self, conn: AsyncConnection, params: dict[str, str]) -> bool:
         got = (
@@ -465,39 +473,41 @@ class PgMcpStore:
         self,
         session: _LockSession,
         params: dict[str, str],
-        deadline: float,
         entity_type: str,
         entity_id: str,
     ) -> None:
-        """A nested lock on the connection this task already holds (its outer locks stay).
-        Each attempt runs under the remaining wait; an attempt that does not answer in time
-        marks the session broken (the outer lock then closes the connection) and is busy."""
+        """A nested lock on the connection this task already holds (its outer locks stay),
+        within what is left of the write's budget. A session marked broken is busy at once (no
+        statement); an attempt that does not answer in time terminates the session (its outer
+        locks end with it) and is busy."""
         loop = asyncio.get_running_loop()
         delay = LOCK_BACKOFF_START
         while True:
-            remaining = deadline - loop.time()
+            if session.broken or session.closed:
+                raise _busy(entity_type, entity_id)
+            remaining = session.deadline - loop.time()
             if remaining <= 0:
                 raise _busy(entity_type, entity_id)
             try:
                 async with asyncio.timeout(remaining):
                     got = await self._try_lock(session.conn, params)
-            except TimeoutError:
-                session.broken = True
-                raise _busy(entity_type, entity_id) from None
-            except BaseException:
-                session.broken = True
+            except BaseException as exc:
+                session.terminate()
+                if isinstance(exc, TimeoutError):
+                    raise _busy(entity_type, entity_id) from None
                 raise
             if got:
                 return
-            delay = await _backoff(delay, deadline, entity_type, entity_id)
+            delay = await _backoff(delay, session.deadline, entity_type, entity_id)
 
     async def _open_locked(
         self, params: dict[str, str], deadline: float, entity_type: str, entity_id: str
     ) -> _LockSession:
         """Open a lock connection holding the lock. Between attempts the connection and its
-        slot are given back, so waiters hold nothing. The whole attempt (slot, connect,
-        try-lock, commit) runs under the remaining wait: when it expires the attempt is
-        abandoned (connection closed, slot released) and the write is busy."""
+        slot are given back, so waiters hold nothing. Every await of an attempt (slot, connect,
+        try-lock, commit) and the close between attempts runs under the remaining wait: when it
+        expires the connection is terminated (no round trip), the slot released, and the write
+        is busy."""
         loop = asyncio.get_running_loop()
         delay = LOCK_BACKOFF_START
         while True:
@@ -510,11 +520,15 @@ class PgMcpStore:
                 async with asyncio.timeout(remaining):
                     await self._lock_slots.acquire()
                     acquired = True
-                    session = _LockSession(await self._lock_engine.connect(), self._lock_slots)
-                    got = await self._try_lock(session.conn, params)
+                    conn = await self._lock_engine.connect()
+                    session = _LockSession(conn, self._lock_slots, deadline)
+                    # no I/O on an open connection (a plain attribute read in a greenlet); kept
+                    # so that giving up can terminate the driver connection synchronously
+                    session.raw = await conn.get_raw_connection()
+                    got = await self._try_lock(conn, params)
             except BaseException as exc:
                 if session is not None:
-                    await session.abandon()
+                    session.terminate()
                 elif acquired:
                     self._lock_slots.release()
                 if isinstance(exc, TimeoutError):
@@ -522,7 +536,9 @@ class PgMcpStore:
                 raise
             if got:
                 return session
-            await session.close()
+            # the close between attempts is bounded by what is left of the wait; a close that
+            # does not finish terminates the connection (the loop then gives up when time's up)
+            await session.close(deadline - loop.time())
             delay = await _backoff(delay, deadline, entity_type, entity_id)
 
     async def begin_write(
@@ -733,38 +749,81 @@ def _audit_row(entry: AuditEntry) -> dict[str, Any]:
 
 @dataclass(slots=True)
 class _LockSession:
-    """A lock connection and the slot it occupies; closing it ends the session (and any lock
-    still held on it)."""
+    """A lock connection, the slot it occupies and the write's lock deadline (ONE budget for
+    all locks of a write); ending the session (close or terminate) ends any lock still held."""
 
     conn: AsyncConnection
     slots: asyncio.Semaphore
+    deadline: float
+    # the pool proxy of the connection (`AsyncConnection.get_raw_connection()`), read once at
+    # open time so that `terminate()` never awaits
+    raw: PoolProxiedConnection | None = None
     closed: bool = False
-    # a statement on the connection was abandoned (cancelled at the deadline): unusable
+    # the connection is unusable (a statement was abandoned or it was terminated): nested lock
+    # attempts are busy at once
     broken: bool = False
 
-    async def close(self) -> None:
+    def terminate(self) -> None:
+        """Give up on the connection without a server round trip, synchronously: asyncpg
+        `Connection.terminate()` closes the socket (the server ends the session and with it every
+        advisory lock on it); the pool proxy is then detached, so neither the pool nor garbage
+        collection attempts SQLAlchemy's graceful close (`invalidate()`/`close()` would first try
+        a polite close of up to 2 s). The slot is released. Never raises, never awaits."""
         if self.closed:
             return
         self.closed = True
+        self.broken = True
         try:
-            await self.conn.close()
+            if self.raw is not None:
+                driver = self.raw.driver_connection
+                if driver is not None:
+                    with suppress(Exception):
+                        driver.terminate()
+                with suppress(Exception):
+                    self.raw.detach()
         finally:
             self.slots.release()
 
-    async def abandon(self) -> None:
-        """Close a connection whose statement was abandoned mid-flight: invalidate it first
-        (asyncpg terminate, no round trip to a server that may not answer), then close it and
-        release the slot. Errors here are not the caller's: the write is already failing."""
+    async def close(self, within: float) -> None:
+        """Close within `within` seconds; on expiry or error terminate instead. Cancellation
+        terminates and propagates."""
         if self.closed:
             return
         try:
-            with suppress(Exception):
-                await self.conn.invalidate()
-            with suppress(Exception):
+            async with asyncio.timeout(max(within, 0.0)):
                 await self.conn.close()
-        finally:
-            self.closed = True
-            self.slots.release()
+        except BaseException as exc:
+            self.terminate()
+            if not isinstance(exc, Exception):
+                raise
+            return
+        self.closed = True
+        self.slots.release()
+
+
+async def _release(session: _LockSession, params: dict[str, str], *, close: bool) -> None:
+    """Release one lock after the body: unlock + commit (and, for the outermost lock, close the
+    connection) within `LOCK_RELEASE_TIMEOUT` together. On expiry or error the session is
+    terminated (ending it releases its advisory locks) and the slot released; no Exception is
+    raised, so the body's result or error stands. Cancellation terminates and propagates."""
+    if session.closed:
+        return
+    if session.broken:
+        session.terminate()
+        return
+    try:
+        async with asyncio.timeout(LOCK_RELEASE_TIMEOUT):
+            await _unlock(session.conn, params)
+            if close:
+                await session.conn.close()
+    except BaseException as exc:
+        session.terminate()
+        if not isinstance(exc, Exception):
+            raise
+        return
+    if close:
+        session.closed = True
+        session.slots.release()
 
 
 def _busy(entity_type: str, entity_id: str) -> Conflict:
@@ -785,14 +844,10 @@ async def _backoff(delay: float, deadline: float, entity_type: str, entity_id: s
 
 
 async def _unlock(conn: AsyncConnection, params: dict[str, str]) -> None:
-    try:
-        await conn.execute(text("SELECT pg_advisory_unlock(hashtext(:t), hashtext(:i))"), params)
-        await conn.commit()
-    except BaseException:
-        # A lock we could not release must not go back to the pool with the connection:
-        # closing the connection ends the session and with it the lock.
-        await conn.invalidate()
-        raise
+    """Unlock on the lock connection; the caller bounds it and terminates the session when it
+    fails (ending the session ends the lock)."""
+    await conn.execute(text("SELECT pg_advisory_unlock(hashtext(:t), hashtext(:i))"), params)
+    await conn.commit()
 
 
 __all__ = [

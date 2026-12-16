@@ -211,8 +211,10 @@
     (connection slot, connect, `pg_try_advisory_lock`, commit) and nested lock attempts run
     under the one deadline, and the lock engine has an asyncpg connect timeout
     (min(lock wait, 10 s)). On expiry: retryable `Conflict` "busy", the lock connection is
-    closed (invalidated first, so no round trip to a server that does not answer), the slot
-    is released, jti unused, no idempotency row.
+    given up, the slot is released, jti unused, no idempotency row. (Corrected by the lock
+    invariant entry below: this round still awaited SQLAlchemy's `invalidate()`/`close()`,
+    which first try a graceful close of up to 2 s — a server round trip — so it did not hold
+    against a server that stopped answering.)
   - 2 deferred: lock connection churn (NullPool opens a connection per lock retry) → tasks.md
     M9, small pool for lock connections.
   - 3 (OWNER DECISION): every refund or credit evaluated as `claim_type` `overpayment`, with
@@ -252,6 +254,29 @@
     retryable `Conflict` "busy" writing nothing; contract test (Fake + Odoo) cancel with
     deposit + fee then refund paid − fee; `cancellation_settlement` with `claim_id` is a
     `ValidationError` (jti unused).
+
+- **Lock invariant (owner decisions on the delta gate, 2026-12-16)** (mcp-tools.md "Write
+  tools" step 3; plan §10; tasks.md M9.5):
+  - Invariant: no await on a lock connection is unbounded — slot acquire, connect, try-lock,
+    commit, the close between retries, a nested attempt, unlock and commit after the write,
+    the final close. Whenever a bound expires the raw asyncpg connection is terminated
+    synchronously (`Connection.terminate()`, no server round trip; ending the session ends its
+    advisory locks), its pool proxy is detached (so neither the pool nor garbage collection
+    tries SQLAlchemy's 2 s graceful close), and the semaphore slot is released.
+  - 1 + 2: the close between retries and giving up are bounded by the write's deadline; "busy"
+    arrives within lock_wait plus 0.5 s (`LOCK_GIVE_UP_MARGIN`). The round-3 code comment and
+    changelog line that claimed no round trip are corrected.
+  - 3: unlock + commit (and the close of the outermost lock) after a successful write have
+    their own bound, `LOCK_RELEASE_TIMEOUT` = 2 s per lock; on expiry the connection is
+    terminated (releasing the lock) and the slot freed; the write's result is still returned.
+  - 5: one budget per write: all locks of a write wait at most `lock_wait` (10 s) in total; the
+    deadline is stored on the lock session, so the order lock gets what is left after the
+    buyer lock (before, each lock had its own 10 s).
+  - 6: a nested attempt on a session already marked broken is "busy" at once, no statement.
+  - 7: the M9 lock-pool task is M9.5; no prose line of mcp-tools.md is over 100 characters
+    (the step-3 lock line and other over-long prose lines wrapped; table rows unchanged).
+  - 4 deferred: integration test that stalls a real Postgres connection (TCP proxy), added to
+    M9.5.
 
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
