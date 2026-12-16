@@ -1,5 +1,72 @@
 # Spec changelog
 
+## v1.1.5 — 2026-12-16 (M3 start; owner decisions)
+- **API budget.** Total Anthropic API spend for the whole project (M3–M9) is USD 20, less is
+  better. No test in `make check` or CI calls a real model: unit and BDD tests use the fake
+  model; contract and eval tests replay cassettes committed to the repo, keyed by model +
+  request hash, so only a changed prompt or model needs re-recording. Live calls go only
+  through one manual target (`make test-live`) behind a local, committed cost ledger that
+  records token usage × the current price and refuses any call that would pass a cap (per run
+  and cumulative). Prices and model ids are verified by the researcher (source URL + date in
+  the price table); a model not in the table and any request over 20,000 input tokens are
+  refused. The ledger writes a reservation line (worst-case cost) before each call and the
+  actual usage after it. Eval sets are small and designed (one failure mode per case).
+  "Nightly eval" becomes on-demand (plan §12, eval.md, tasks M8.5, AGENTS.md). Provisional
+  split: M3 ≈ 2, M4 ≈ 2, M5/M6 ≈ 6, M8 ≈ 6, reserve 4. **M3:** hard cap USD 1.00, USD 0.25
+  per run; at most 308 live calls planned (36 designed cases × up to 3 rounds + 200 Bitext).
+- **Cassettes are public.** Nothing secret reaches disk: no credential headers, no request
+  field that the replay key does not need; a `make check` test scans every cassette for
+  credential patterns; fixture emails use only the fictional `.example` domains.
+- **Bitext robustness (refines "no bulk datasets for live calls").** A fixed, committed,
+  stratified sample of 200 utterances (10 per mapped intent; all if an intent has fewer),
+  chosen with a recorded seed, is recorded once in M3 after the designed cases pass and
+  replayed in `make check`; a cassette miss is a failure, never a skip. Precondition: the
+  researcher verifies that the dataset licence allows committing the utterances
+  (`data/licenses/REPORT.md`); otherwise the `@live` scenario of `features/02` stays unbound
+  and the owner is told. Full-dataset live runs are not allowed. eval.md amended.
+- **Email channel.** No real mailbox: inbound is `.eml` fixtures posted to the generic signed
+  webhook (a provider can be added behind the adapter), outbound goes to Mailpit; fixtures
+  carry their own `Authentication-Results` (verified, failed, spoofed). The API refuses to
+  start when `EMAIL_WEBHOOK_SECRET` is unset, empty or shorter than 32 bytes; there is no
+  default anywhere. A redelivered Message-ID whose message was stored but not processed
+  enqueues its job again (deterministic job id), so nothing is lost between commit and enqueue.
+- **Deployment.** Local only until the project is finished; no deadline.
+- **Scenario binding in M3 (hybrid).** M3 binds what it can truthfully satisfy and adds no
+  placeholder that makes a step pass without the thing it names. Bound: every deterministic
+  scenario of `01`/`02` except two, including `02` "Single-intent emails are classified"
+  (routing = a static intent → SOP-id map kept as data; M5.2 checks every mapped id exists in
+  the registry). Deferred to M6 as whole scenarios: `02` "Multi-intent email is split into
+  ordered subtasks" (its last step needs the drafter, M6.1; M3 unit-tests intents and
+  subtask ordering) and `01` "Reply rate limit protects against mail loops" (needs the send
+  gate, M6.3; no sent-replies table in M3). The M3 and M6 gates name them;
+  `tests/bdd/test_feature_collection.py` tracks them.
+- **Interpretations recorded (owner).** `01` "Automatic emails never get a reply": asserted
+  through the single outbound-mail port (a recording fake in M3) plus node `close_silently`
+  and reason `auto_reply_or_noise`; from M6 every send goes through that port and the scenario
+  is re-run against Mailpit. `02` "Low confidence … no tool is called": the deterministic
+  contact lookup of `identify_sender` runs before classification; the step means no tool call
+  after classification, none proposed by the model, and no write tool at any point in the run.
+- **Sender verification is per message.** A ticket can be threaded onto by its subject token,
+  so verification is never inherited from the ticket: `identify_sender` runs for every inbound
+  message and stores `sender_verified`, contact and buyer on the message row;
+  `tickets.buyer_id` is set once by the first verified message and never changed;
+  `_meta.sender_verified`/`_meta.acting_buyer_id` of a run come from the message being
+  processed. A verified contact of another buyer on the thread is appended, flagged
+  `cross_account_reference` and goes to `human_review` (`cross_buyer_sender`).
+- **Photo evidence (G3 carried out in M3).** commerce-mcp reads the view
+  `app.ticket_photo_evidence` (contract in mcp-tools.md; created and granted to `mcp_app` by
+  the app migration, which fails clearly if the role is missing): attachments of inbound
+  messages verified for the ticket's buyer, image MIME, not quarantined,
+  `vision_summary.category = "damage"`. It counts distinct sha256, only when the ticket's
+  buyer equals `_meta.acting_buyer_id` (`_meta.ticket_id` is a lookup key, never a fact);
+  unknown or foreign ticket, missing id or any read error counts 0. `06` "Small in-policy
+  claim is auto-approved within the L3 band" is bound as a whole in M6. The vision category
+  is model output from an attacker-supplied image: an owner decision is needed before any
+  claim type is put on the auto-execution allowlist (tasks M7.3).
+- **Delimiter safety.** Untrusted text cannot open or close the `<untrusted_email>` block:
+  deterministic code neutralises the tag before the model call (M3.4).
+- **CI image pulls (tasks M3.0).** Open: the repository has no Docker Hub secrets.
+
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for
   `find_contact_by_email`, `get_product`, `search_products`, `get_fx_rate`; list results are

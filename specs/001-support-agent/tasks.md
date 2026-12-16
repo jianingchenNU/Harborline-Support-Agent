@@ -33,13 +33,17 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - **Gate:** `12_erp_integration` lock/version/idempotency scenarios + `06` "tool rejects without token", "token replay", "token scope mismatch", "idempotent retry" pass; `13_write_tool_approvals` deterministic scenarios pass (owner addition, bound in M2); read tools proven through MCP at contract level (`05_order_tools` scenarios need the graph and drafting and are bound in M5/M6 — changelog v1.1.4); `06` "Small in-policy claim is auto-approved within the L3 band" is bound in M3/M6 (owner decision: photo evidence from ticket attachments in M3, reply step in M6); SOP tool allowlists (gate finding G8) are deferred to M5.2; gate finding G6 (approval-path scenarios of `cancel_order`, `request_order_change`, `create_rma`, `update_contact`, `send_document`) is covered by the owner's `13_write_tool_approvals`, bound in M2; gate round 2 (R1–R11, changelog v1.1.4) fixes pass, R8 is open as M3.6; policy property tests pass.
 
 ## M3 — Intake & classification
-- [ ] M3.1 Email webhook (signature verify), raw MIME to MinIO, Message-ID dedupe, threading
+- [ ] M3.0 CI pulls Docker Hub images anonymously and can be throttled on shared runners; authenticate the pulls or use a registry mirror, digests re-verified by the researcher. (Open: the repository has no `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` secrets, checked 2026-12-16.)
+- [ ] M3.1 Email webhook (signature verify), raw MIME to MinIO, Message-ID dedupe, threading; a redelivery of a stored but unprocessed message enqueues its job again (deterministic job id); the API refuses to start without an `EMAIL_WEBHOOK_SECRET` of at least 32 bytes
 - [ ] M3.2 Normalizer: quote/signature stripping, HTML→text, attachments extraction, language ID
-- [ ] M3.3 Sender verification (contacts + Authentication-Results parsing)
-- [ ] M3.4 `classify` node (Haiku, structured output, repair retry), entity validators
+- [ ] M3.3 Sender verification (contacts + Authentication-Results parsing), per message: the result is stored on the message row; `tickets.buyer_id` is set once by the first verified message and never changed; a verified contact of another buyer on the thread → flag `cross_account_reference`, `human_review`/`cross_buyer_sender`
+- [ ] M3.4 `classify` node (Haiku, structured output, repair retry), entity validators; static intent → SOP-id map (data); `plan_subtasks` ordering as a pure function; the `<untrusted_email>` delimiter is neutralised in untrusted text before the model call
 - [ ] M3.5 Ticket status machine + `ticket_events` audit (append-only trigger)
 - [ ] M3.6 Prove that `_meta.sender_verified` and `_meta.acting_buyer_id` on commerce-mcp write calls are set by deterministic worker code from the email authentication (M3.3), never by the LLM tool-call path (M2 gate round 2, R8) — test first: a tool call proposed by the model cannot set or override either key
-- **Gate:** `01_intake` and `02_classification` deterministic scenarios pass.
+- [ ] M3.7 LLM record/replay cassettes (keyed by model + request hash, no credentials on disk, miss = test failure), committed cost ledger with researcher-verified price table (reservation before, usage after each call; caps per run / phase / project; unknown model or > 20,000 input tokens refused), `make test-live` (the only live target) and `make eval` (offline replay)
+- [ ] M3.8 Photo evidence: view `app.ticket_photo_evidence` (contract in mcp-tools.md) granted to `mcp_app`; commerce-mcp counts distinct sha256 of damage photos on messages verified for the ticket's buyer, only when that buyer is the acting buyer; fail closed to 0
+- [ ] M3.9 Classifier eval set (30 designed cases + 3 vision + 3 translation) and the fixed Bitext sample (200 utterances, recorded seed; licence verified first), recorded once through the ledger (M3 cap USD 1.00), replayed in `make check`
+- **Gate:** `01_intake` and `02_classification` deterministic scenarios pass, except two scenarios deferred as a whole to M6 (owner decision 2026-12-16, changelog v1.1.5; tracked in `tests/bdd/test_feature_collection.py`): `02` "Multi-intent email is split into ordered subtasks" (its last step needs the drafter, M6.1; M3 unit-tests intents and subtask ordering) and `01` "Reply rate limit protects against mail loops" (needs the send gate, M6.3). `01` "Automatic emails never get a reply" is asserted through the single outbound-mail port (recording fake in M3). The classifier eval replay and the Bitext sample replay (accuracy ≥ 0.85) pass in `make check`; M3 live spend ≤ USD 1.00 per the committed ledger.
 
 ## M4 — KB & RAG
 - [ ] M4.1 Author KB docs from `kb-outline/README.md` (LLM draft + your review), store under `kb/`
@@ -50,7 +54,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 
 ## M5 — Graph, SOPs, HITL
 - [ ] M5.1 `ticket_graph` nodes per plan §4.1 with AsyncPostgresSaver; graph_version
-- [ ] M5.2 SOP registry (YAML) + `run_sop` subgraph with allowlists and step budget; binds `12_erp_integration` "ERP unavailable routes to humans"
+- [ ] M5.2 SOP registry (YAML) + `run_sop` subgraph with allowlists and step budget; binds `12_erp_integration` "ERP unavailable routes to humans"; every SOP id in the M3 intent → SOP map (`intent_map.yaml`) must exist in the registry (test)
 - [ ] M5.3 Risk gate (pure function) + property tests
 - [ ] M5.4 `await_approval` interrupt, approval API, token minting, resume, revalidate
 - [ ] M5.5 Escalation paths (R4, sanctions, BEC), takeover
@@ -61,12 +65,12 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M6.1 Drafter (Sonnet) with citations, language handling, glossary protection
 - [ ] M6.2 Input guards (injection, BEC, sanctions) and output guards (grounding, commitments, PII, internal data, tone)
 - [ ] M6.3 Send gate by autonomy; outbound email with threading headers via Mailpit
-- **Gate:** `08`, `09` deterministic scenarios pass.
+- **Gate:** `08`, `09` deterministic scenarios pass; deferred from M3 (changelog v1.1.5): `02` "Multi-intent email is split into ordered subtasks" and `01` "Reply rate limit protects against mail loops" pass; `06` "Small in-policy claim is auto-approved within the L3 band" passes as a whole (evidence from M3.8, reply from M6.1); every send goes through the single outbound-mail port introduced in M3, and `01` "Automatic emails never get a reply" is re-run against Mailpit.
 
 ## M7 — Console
 - [ ] M7.1 Next.js app: auth, inbox, ticket case file (messages, classification, actions, guard reports, trace link)
 - [ ] M7.2 Approval queue + decision UI (approve/edit/reject/takeover) with evidence panel
-- [ ] M7.3 KB admin (upload, publish, reindex) + autonomy settings
+- [ ] M7.3 KB admin (upload, publish, reindex) + autonomy settings. Note for the auto-execution allowlist (owner, 2026-12-16): the vision category that makes a photo count as evidence is model output from an attacker-supplied image; an owner decision is needed before any claim type is allowlisted
 - [ ] M7.4 Playwright e2e: approve a refund end-to-end
 - **Gate:** Playwright suite green; manual demo script `docs/demo.md` runs in < 5 minutes.
 
@@ -75,7 +79,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M8.2 OTel GenAI spans → Langfuse; Presidio redaction; Grafana dashboards
 - [ ] M8.3 Golden set (300) + redteam (≥ 80) + harness + judges validated
 - [ ] M8.4 τ²-bench adapter
-- [ ] M8.5 `nightly-live.yml`
+- [ ] M8.5 On-demand live run (was `nightly-live.yml`; owner decision 2026-12-16, changelog v1.1.5: no scheduled or CI job calls a real model; `make test-live` behind the cost ledger)
 - **Gate:** `10`, `11` scenarios pass; first full eval report with all hard gates at 0.
 
 ## M9 — Deploy

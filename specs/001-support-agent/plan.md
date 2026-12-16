@@ -71,7 +71,7 @@ Key decisions:
 | BDD | `pytest-bdd` (Gherkin), tags `@deterministic @live @security @chat` | Same runner as unit tests | behave (separate runner) |
 | Frontend | Next.js (App Router) + TypeScript + shadcn/ui + TanStack Query; SSE for live updates | Industry default for internal consoles | Streamlit (not production UX) |
 | Auth | OIDC-ready; v1: email+password with Argon2 + JWT (short-lived) + refresh; RBAC roles | Simple, swappable for Auth0/Entra later | Building custom SSO |
-| Email | `EmailChannel` adapter: Postmark/SendGrid inbound webhook; SMTP/provider API outbound; Mailpit in dev | Realistic, testable with .eml fixtures | IMAP polling only |
+| Email | `EmailChannel` adapter. v1 (owner, 2026-12-16): no real mailbox — inbound is `.eml` fixtures posted to the generic signed webhook (`contracts/rest-api.md`), a provider adapter can be added behind the same port; outbound through one outbound-mail port to Mailpit | Realistic, testable with .eml fixtures | IMAP polling only |
 | Packaging/Deploy | Docker multi-stage images, Docker Compose (dev + single-VM prod) behind Caddy (auto-TLS); GHCR; GitHub Actions; optional Helm chart (P3) | "Actually deployable" on a USD 20–40/month VM | Kubernetes-first (overhead for a portfolio deploy) |
 | Config/secrets | pydantic-settings, `.env` (dev), SOPS-encrypted env files or cloud secret manager (prod) | 12-factor | Secrets in compose files |
 
@@ -148,7 +148,7 @@ Key decisions:
 ├── features/                # Gherkin (read-only for the coding agent)
 ├── tests/                   # step defs (tests/bdd), unit, property, integration
 ├── infra/                   # compose files, Caddyfile, grafana dashboards, helm/ (P3)
-└── .github/workflows/       # ci.yml, nightly-live.yml, release.yml
+└── .github/workflows/       # ci.yml, release.yml (live runs are on demand, §12)
 ```
 
 ## 4. Agent graph design
@@ -411,8 +411,12 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   recommended) or Langfuse Cloud to save memory. Odoo restored from the seed dump on first deploy.
 - **CI** (`ci.yml`): lint, typecheck, unit, BDD deterministic, alembic check, build images,
   Trivy scan, eval smoke (30 golden tickets with fake model replay).
-- **Nightly** (`nightly-live.yml`): `@live` BDD + full eval with real models → report artifact
-  + Langfuse experiment; fails if thresholds in eval.md regress.
+- **Live runs are on demand** (owner decision 2026-12-16, changelog v1.1.5; was a nightly
+  `nightly-live.yml`): `make test-live` records `@live` BDD and eval cases against real models
+  behind the committed cost ledger (`evals/ledger/`; project cap USD 20 for M3–M9); no CI or
+  scheduled job calls a real model. `make check`/CI replay the committed cassettes
+  (`evals/cassettes/`, keyed by model + request hash); a cassette miss fails the test.
+  Deployment is local only until the project is finished (same decision).
 - **Release** (`release.yml`): tag → push images to GHCR → SSH deploy (`docker compose pull
   && up -d`) → run migrations → smoke test → rollback on failure.
 - Migrations: Alembic for app/mcp/logistics; Odoo addon upgrades via `odoo-bin -u harborline_trade`; checkpointer `setup()` idempotent; deploy refuses if

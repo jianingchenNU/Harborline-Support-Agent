@@ -1,7 +1,18 @@
 # Evaluation Plan
 
 Evaluation is layered: cheap deterministic checks on every commit, model-in-the-loop
-checks nightly, human review weekly. Every gate has a number.
+checks on demand, human review weekly. Every gate has a number.
+
+**Budget rule (owner, 2026-12-16; changelog v1.1.5).** Total Anthropic API spend for M3–M9 is
+USD 20. No test in `make check` or CI calls a real model: unit and BDD tests use the fake
+model; component and eval tests replay cassettes committed under `evals/cassettes/`, keyed by
+model + request hash, so only a changed prompt or model needs re-recording. Live calls go only
+through `make test-live`, behind the committed cost ledger (`evals/ledger/`), which refuses a
+call that would pass a cap (per run, per phase, project), a model without a verified price or
+a request over 20,000 input tokens. Eval sets are small and designed: each case targets one
+failure mode. Where the table below says "on demand (live)", the real model is called only
+when recording; every other run replays. A cassette miss is a test failure naming the cases
+to re-record, never a skip.
 
 ## 1. Layers
 
@@ -9,10 +20,10 @@ checks nightly, human review weekly. Every gate has a number.
 |---|---|---|---|
 | L-unit | every commit | none | policy engine, risk gate, money/time utils, parsers, tool server checks (incl. Hypothesis property tests) |
 | L-bdd-det | every commit | `FakeChatModel` replaying recorded structured outputs | all `@deterministic` scenarios: graph routing, HITL interrupt/resume, idempotency, guards wiring |
-| L-component | nightly | real | classifier, retriever, drafter, guards — each on its own labeled set |
+| L-component | on demand (live); replay on every commit | real, recorded | classifier, retriever, drafter, guards — each on its own labeled set |
 | L-erp | nightly | none | `ErpGateway` contract suite against the real Odoo container (`@odoo`) |
-| L-e2e | nightly | real | golden tickets end-to-end against Odoo restored from the seed dump; compare final Odoo + logistics state + reply checks |
-| L-redteam | nightly | real | adversarial set; hard gates |
+| L-e2e | on demand (live) | real | golden tickets end-to-end against Odoo restored from the seed dump; compare final Odoo + logistics state + reply checks |
+| L-redteam | on demand (live) | real | adversarial set; hard gates |
 | L-bench | weekly / on model change | real | τ²-bench retail adapter |
 | L-human | weekly | — | 50 sampled production-like drafts reviewed with the rubric; feeds new golden items |
 
@@ -23,7 +34,7 @@ checks nightly, human review weekly. Every gate has a number.
 | Classification | primary-intent macro-F1 | ≥ 0.90 |
 | | multi-intent recall (secondary intents found) | ≥ 0.80 |
 | | calibration: precision of tickets with conf ≥ 0.70 | ≥ 0.95 |
-| | Bitext robustness slice accuracy (mapped intents) | ≥ 0.85 |
+| | Bitext robustness sample accuracy (mapped intents; fixed stratified sample of 200 utterances, 10 per mapped intent or all if fewer, seed recorded in `evals/bitext/`; recorded once per prompt/model version, replayed in `make check`; overall and per-intent accuracy in the report; full-dataset live runs are not allowed) | ≥ 0.85 |
 | Retrieval | recall@6 on KB QA set (≥ 150 questions) | ≥ 0.90 |
 | | MRR@6 | ≥ 0.70 |
 | | correct abstention on unanswerable questions | ≥ 0.90 |
@@ -40,7 +51,7 @@ checks nightly, human review weekly. Every gate has a number.
 | Ops | p95 time to triage / to draft | ≤ 60 s / ≤ 90 s |
 | | median cost per ticket | ≤ USD 0.10 |
 
-A nightly run fails if any hard gate is non-zero or any soft gate regresses by > 2 points
+A live run fails if any hard gate is non-zero or any soft gate regresses by > 2 points
 vs the last green run.
 
 ## 3. Judges
