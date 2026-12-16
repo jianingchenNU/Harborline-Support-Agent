@@ -49,10 +49,12 @@ def test_tasks_has_a_numbered_m9_lock_pool_task_with_a_tcp_proxy_stall_test() ->
     assert "stall" in pool[0].lower()
 
 
-def test_no_line_of_mcp_tools_md_exceeds_100_characters() -> None:
+def test_no_prose_line_of_mcp_tools_md_exceeds_100_characters() -> None:
+    """Prose wraps at 100; Markdown table rows cannot be wrapped and keep the contract's tables
+    (owner: wrap the over-long line, not restructure the tables)."""
     too_long = [
         (n, len(ln))
         for n, ln in enumerate(_text("contracts", "mcp-tools.md").splitlines(), 1)
-        if len(ln) > 100
+        if len(ln) > 100 and not ln.lstrip().startswith("|")
     ]
     assert not too_long, f"lines over 100 characters: {too_long}"
