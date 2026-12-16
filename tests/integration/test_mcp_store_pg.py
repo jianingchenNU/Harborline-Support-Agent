@@ -583,6 +583,76 @@ async def test_a_lock_connection_that_never_answers_is_busy_and_writes_nothing(
     assert await env.store.is_jti_used(jti)
 
 
+_TOOL_POINTS: list[tuple[str, dict[str, int | None], bool, bool]] = [
+    # (point, hang, every try-lock answers False, the write goes through)
+    ("connect", {}, False, False),
+    ("try_lock", {"try": 1}, False, False),
+    ("commit", {"commit": 1}, False, False),
+    ("close_between_retries", {"close": None}, True, False),
+    ("nested_attempt", {"try": 2}, False, False),
+    ("unlock_execute", {"unlock": 1}, False, True),
+    ("commit_after_unlock", {"commit": 3}, False, True),
+    ("final_close", {"close": None}, False, True),
+]
+
+
+@pytest.mark.parametrize(
+    ("point", "hang", "try_false", "goes_through"), _TOOL_POINTS, ids=[p[0] for p in _TOOL_POINTS]
+)
+async def test_a_hung_lock_connection_never_hangs_the_write_and_never_half_writes(
+    engine: AsyncEngine,
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    point: str,
+    hang: dict[str, int | None],
+    try_false: bool,
+    goes_through: bool,
+) -> None:
+    """Lock invariant at tool level: where the lock was not obtained the call is a retryable
+    Conflict "busy" within lock_wait + LOCK_GIVE_UP_MARGIN, with jti unused and no idempotency
+    row; where only the release hangs the write's result is returned. The raw connection is
+    terminated and the slot is back. Assumed: `LOCK_GIVE_UP_MARGIN`, `LOCK_RELEASE_TIMEOUT`."""
+    import time
+
+    from fakes.lock_fakes import HangConn, HangEngine
+    from fakes.mcp_write_env import SO, WriteEnv, eur
+
+    mod = _mod()
+    assert hasattr(mod, "LOCK_GIVE_UP_MARGIN") and hasattr(mod, "LOCK_RELEASE_TIMEOUT")
+    monkeypatch.setattr(mod, "LOCK_RELEASE_TIMEOUT", 0.3)
+    store = mod.PgMcpStore(engine, lock_wait=0.5)
+    env = WriteEnv(tmp_path, store=store, buyer=f"B-INV{_u()}")
+    key, jti = f"INV-{_u()}-{point}", f"j-{_u()}"
+    claim = await env.claim_for(SO, eur("96.00"))
+    token = env.token("issue_credit_note", key, amount=eur("96.00"), claim_id=claim, jti=jti)
+    args = await env.credit_args(key, eur("96.00"), claim_id=claim, token=token)
+    env.erp.calls.clear()
+    fake = HangEngine(
+        lambda _n: HangConn(hang, try_result=lambda _p: not try_false),
+        stall_connect=point == "connect",
+    )
+    store._lock_engine = fake  # pyright: ignore[reportPrivateUsage]
+    start_slots = store._lock_slots._value  # pyright: ignore[reportPrivateUsage]
+    started = time.monotonic()
+    async with asyncio.timeout(10):
+        result = await env.call("issue_credit_note", args)
+    elapsed = time.monotonic() - started
+    assert store._lock_slots._value == start_slots  # pyright: ignore[reportPrivateUsage]
+    assert all(c.terminated >= 1 and c.invalidate_calls == 0 for c in fake.conns)
+    if goes_through:
+        assert not result.is_error
+        assert await env.store.is_jti_used(jti)
+        assert elapsed < 0.5 + 2 * 0.3 + 1.5
+        return
+    error = result.structured_content["error"]
+    assert error["type"] == "Conflict" and error["retryable"] is True
+    assert "busy" in error["message"]
+    assert elapsed < 0.5 + float(mod.LOCK_GIVE_UP_MARGIN) + 0.7
+    assert not await env.store.is_jti_used(jti)
+    assert await env.idem(key) is None
+    assert not [c for c in env.erp.calls if c.startswith("create_")]
+
+
 async def test_a_definitive_erp_refusal_marks_the_row_failed_through_the_tool(
     engine: AsyncEngine, tmp_path: Any
 ) -> None:

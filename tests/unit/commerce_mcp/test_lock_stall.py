@@ -3,7 +3,7 @@
 
 The whole lock attempt (connect + pg_try_advisory_lock + commit) and nested lock attempts are
 under the `lock_wait` deadline; on expiry the write fails with a retryable Conflict "busy", the
-lock connection is closed and the semaphore slot is released.
+lock connection is terminated and the semaphore slot is released.
 
 Private names patched: `PgMcpStore._lock_engine` (replaced by a fake whose `connect()` is an
 awaitable), read: `PgMcpStore._lock_slots` (the semaphore), `commerce_mcp.store.LOCK_CONNECTIONS`.
@@ -15,6 +15,7 @@ import asyncio
 import functools
 import importlib
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -67,7 +68,15 @@ class FakeLockConn:
         self.closed = 0
         self.invalidated = 0
         self.cancelled = 0
+        self.terminated = 0
+        self.driver_connection = SimpleNamespace(terminate=self._terminate)
         self._never = asyncio.Event()
+
+    def _terminate(self) -> None:
+        self.terminated += 1
+
+    async def get_raw_connection(self) -> Any:
+        return SimpleNamespace(driver_connection=self.driver_connection)
 
     async def _stall(self) -> None:
         try:
@@ -175,7 +184,9 @@ async def test_a_try_lock_that_never_returns_closes_the_connection_and_frees_the
     assert elapsed < MARGIN
     (conn,) = engine.conns
     assert conn.cancelled == 1
-    assert conn.closed >= 1  # the lock connection is closed (ends the session and any lock)
+    # lock invariant: the raw connection is terminated (ends the session and any lock on it),
+    # without SQLAlchemy's graceful invalidate/close round trip
+    assert conn.terminated >= 1 and conn.invalidated == 0
     assert _slots_free(store)
 
 
@@ -193,7 +204,7 @@ async def test_a_commit_that_never_returns_is_busy_and_closes_the_connection() -
     engine.connect = connect  # type: ignore[method-assign]
     elapsed = await _expect_busy(store, ("sale.order", "SO-1"))
     assert elapsed < MARGIN
-    assert engine.conns[0].closed >= 1
+    assert engine.conns[0].terminated >= 1 and engine.conns[0].invalidated == 0
     assert _slots_free(store)
 
 
@@ -237,7 +248,7 @@ async def test_a_nested_order_lock_that_stalls_is_busy_and_releases_the_buyer_lo
     assert exc.value.retryable is True and "busy" in str(exc.value)
     (conn,) = engine.conns
     assert conn.cancelled == 1
-    assert conn.closed >= 1  # buyer lock released by closing the session
+    assert conn.terminated >= 1 and conn.invalidated == 0  # buyer lock released with the session
     assert _slots_free(store)
     # the store is usable again
     engine.connect = real_connect  # type: ignore[method-assign]
