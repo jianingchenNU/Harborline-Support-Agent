@@ -157,7 +157,15 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    rejected (`REF-OVERPAYMENT-EXCEEDS`, decision `reject`), so a correctly paid order has
    nothing to refund without a claim, and a cancelled order gives back at most the deposit less
    the fee (deposit 3,000 + fee 1,500 → up to 1,500; a free cancel → the whole deposit), under
-   the normal approval bands (with the empty allowlist a token is always required).
+   the normal approval bands (with the empty allowlist a token is always required). A
+   refund/credit WITHOUT a claim (ordinary overpayment or cancellation settlement) is NEVER
+   `auto_approve` (owner decision 2026-12-16, follow-up F2; claims_refunds 2026.12.2 rule
+   `REF-NO-CLAIM-SUPERVISOR`, placed before `CLM-AUTO-BAND-USD200`): up to USD 200 the
+   decision is `needs_approval` with minimum approver supervisor (above it the supervisor /
+   two-key bands apply as before; `credit_hold` still adds finance → finance + supervisor).
+   So even with the tool on the auto-execution allowlist a no-claim payout needs a token
+   (`Unauthorized`, `details.required_approvers` `["supervisor"]`), its idempotency row and
+   audit record decision `needs_approval`, and it never counts toward the 30-day auto cap.
    `max(total, invoiced)`: a deposit paid before invoicing is not an overpayment. Prior credits/refunds are subtracted, not netted against the invoices:
    every refund books a credit note too, so "invoices net of credits" would leave the overpaid
    amount unchanged after an overpayment refund and let it be paid again; claim credits are
@@ -215,7 +223,12 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    marks the row `failed` (round 2 R6): it no longer reserves the 30-day auto cap, the jti stays
    burned, and the same key with the same payload may run again with a NEW token (the spent one
    is refused "token already used"). `Unavailable` leaves the row pending (the write may have
-   landed).
+   landed). The exception type alone does not prove nothing landed (the Odoo adapter can raise
+   `NotFound` on its read-back after the helper call committed), so before marking the row
+   failed commerce-mcp asks the ERP ledger (`lookup_idempotency(key)`, follow-up F4): only
+   when the ledger has no row is it marked `failed`; if the ledger has a row, or the lookup
+   itself fails, the row stays pending with its cap reservation (the retry with the same key
+   is answered from the ledger, step 2). The caller gets the gateway's error either way.
 10. `complete_write(key, result, audit=entry)`: the row → completed AND its `write_audit` row in
     ONE mcp transaction (G5), and only if the row is still pending (round 2 R7: a concurrent
     recovery that completed it first wins; the second neither changes the result nor audits

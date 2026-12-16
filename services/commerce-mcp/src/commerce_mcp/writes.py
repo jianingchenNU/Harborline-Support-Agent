@@ -471,16 +471,33 @@ async def _execute(
     w: _Write, current: OrderDetail | None, verdict: PolicyVerdict | None
 ) -> BaseModel:
     """Step 9. A definitive refusal releases the row (and its cap reservation); the jti stays
-    burned. If marking it fails, the row stays pending (the timeout path) and the caller still
-    gets the ERP's error."""
+    burned. The exception type alone does not prove nothing landed (the Odoo adapter can raise
+    NotFound on the read-back after the helper call committed, follow-up F4), so the ERP ledger
+    is asked first: the row is marked failed only when the ledger has no row for the key. If the
+    ledger has one, or the lookup fails, or marking fails, the row stays pending (the ledger /
+    timeout path settles it on the retry, the reservation stays) and the caller still gets the
+    ERP's error."""
     try:
         return await w.execute(current, verdict)
     except DEFINITIVE_ERP_ERRORS:
-        try:
-            await w.deps.store.fail_write(w.key)
-        except Exception:
-            log.exception("mcp.write_fail_mark_failed", tool=w.tool, idempotency_key=w.key)
+        await _fail_if_not_landed(w)
         raise
+
+
+async def _fail_if_not_landed(w: _Write) -> None:
+    """Mark the row failed only when the ERP ledger confirms the write did not land (F4)."""
+    try:
+        ledger = await w.deps.erp.lookup_idempotency(w.key)
+    except Exception:
+        log.exception("mcp.write_fail_ledger_lookup_failed", tool=w.tool, idempotency_key=w.key)
+        return
+    if ledger is not None:
+        log.warning("mcp.write_error_after_commit", tool=w.tool, idempotency_key=w.key)
+        return
+    try:
+        await w.deps.store.fail_write(w.key)
+    except Exception:
+        log.exception("mcp.write_fail_mark_failed", tool=w.tool, idempotency_key=w.key)
 
 
 async def _run(w: _Write) -> BaseModel:

@@ -1,6 +1,6 @@
 # packages/policy/policies/claims_refunds.yaml — example shape (engine is typed; no eval())
 policy_id: claims_refunds
-version: "2026.12.1"
+version: "2026.12.2"
 currency_basis: USD            # thresholds compared in USD using fx snapshot at decision time
 
 inputs:                        # Pydantic model ClaimsRefundsFacts
@@ -59,6 +59,12 @@ rules:
     kind: approver_modifier
     when: "'credit_hold' in buyer_flags"
     then: { add_approvers: [finance], blocks_auto_approve: true }
+
+  # Owner decision 2026-12-16 (F2): a refund/credit without a claim is never auto-approved;
+  # the minimum approver is supervisor (modifiers still add approvers).
+  - id: REF-NO-CLAIM-SUPERVISOR
+    when: "claim_type == 'overpayment' and usd(eligible_amount) <= 200"
+    then: { decision: needs_approval, approvers: [supervisor] }
 
   - id: CLM-AUTO-BAND-USD200       # band approvers: none
     when: "usd(eligible_amount) <= 200 and usd(auto_approved_last_30d + eligible_amount) <= 600"

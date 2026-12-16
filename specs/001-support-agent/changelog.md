@@ -205,6 +205,30 @@
     deterministic worker code from the email authentication, never by the LLM tool-call path
     (tasks.md, M3).
 
+- **M2 gate follow-up batch (owner, 2026-12-16)** (mcp-tools.md "Write tools" steps 5 and 9;
+  erp-integration §4; claims_refunds.yaml 2026.12.2):
+  - F2 (OWNER DECISION): a refund or credit without a claim (ordinary overpayment or
+    `cancellation_settlement`) is never `auto_approve`; the minimum approver is supervisor.
+    Before, `CLM-AUTO-BAND-USD200` had no claim_type condition, so a no-claim payout of
+    USD 200 or less got an auto verdict and would have run token-free once the tool was
+    allowlisted. New rule `REF-NO-CLAIM-SUPERVISOR` (before the auto band: claim_type
+    `overpayment` and ≤ USD 200 → needs_approval, supervisor; modifiers still add approvers,
+    credit_hold → finance + supervisor) with inline policy tests; policy version 2026.12.2. An
+    allowlisted `issue_credit_note` of a EUR 96.00 settlement without a token is
+    `Unauthorized` with `required_approvers` `["supervisor"]`. Claim-backed payouts are
+    unchanged (a claim-backed EUR 96 still auto-approves).
+  - F4: a definitive gateway error marks the idempotency row `failed` only when the ERP ledger
+    (`lookup_idempotency`) has no row for the key; if it has one (e.g. Odoo's read-back raised
+    `NotFound` after the helper committed) or the lookup fails, the row stays pending and keeps
+    its cap reservation; the retry is answered from the ledger.
+  - F7 known limitation: after a settlement the fee invoice stays open in Odoo; reconciling the
+    retained deposit against it is a manual finance step.
+  - F1/F3/F5/F6 tests: stale `ver` for the money tools is a scope mismatch that burns nothing;
+    all 20 concurrent writers of one buyer succeed and a lock held past the lock wait is a
+    retryable `Conflict` "busy" writing nothing; contract test (Fake + Odoo) cancel with
+    deposit + fee then refund paid − fee; `cancellation_settlement` with `claim_id` is a
+    `ValidationError` (jti unused).
+
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
   `kb-outline/policy-refunds.example.yaml`): required approvers = union(amount band, flag
