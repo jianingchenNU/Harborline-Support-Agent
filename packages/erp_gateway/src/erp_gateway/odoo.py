@@ -106,6 +106,7 @@ _MOVE_FIELDS = (
     "ref",
     "create_date",
     "x_hl_refund_kind",
+    "x_hl_fee_for_order_id",  # set on the cancellation-fee invoice only (M2 gate R2)
 )
 _PICKING_FIELDS = ("id", "state", "picking_type_code", "x_bl_number")
 _PRODUCT_FIELDS = (
@@ -163,7 +164,6 @@ FIELDS_USED: dict[str, tuple[str, ...]] = {
     "account.move": (
         *_MOVE_FIELDS,
         "x_hl_claim_id",
-        "x_hl_fee_for_order_id",
         "partner_id",
         "commercial_partner_id",
         "currency_id",
@@ -661,6 +661,11 @@ class OdooAdapter:
                     invoice_date=_d(m.get("invoice_date")),
                     due_date=_d(m.get("invoice_date_due")),
                     payment_state=state,  # pyright: ignore[reportArgumentType]
+                    purpose=(
+                        "cancellation_fee"
+                        if _m2o(m.get("x_hl_fee_for_order_id")) is not None
+                        else "sale"
+                    ),
                 )
             )
         return views

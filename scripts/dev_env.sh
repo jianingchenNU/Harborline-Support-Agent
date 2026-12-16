@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Create .env from .env.example with generated dev secrets, or — if .env exists — append only
-# the keys that are missing (new keys from later phases). Existing lines are never changed.
+# the keys that are missing (new keys from later phases). Existing lines are never changed, with
+# ONE exception: the one-time MCP_DATABASE_URL rewrite below (a pre-G12 .env whose
+# MCP_DATABASE_URL names the schema owner `mcp` gets it re-derived for the runtime role
+# `mcp_app`, the owner URL moving to MCP_MIGRATE_DATABASE_URL).
 # Values: `__GENERATE__` → random 32-byte hex; `__DERIVED__` → computed from other keys below.
 # Secrets are never printed.
 set -euo pipefail
@@ -10,7 +13,7 @@ ENV_FILE=${ENV_FILE:-.env}  # override only for testing the script
 
 [[ -f "$ENV_FILE" ]] || : > "$ENV_FILE"
 tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f "$tmp" "$tmp.new"' EXIT
 cp "$ENV_FILE" "$tmp"
 
 has() { grep -qE "^$1=" "$tmp"; }
@@ -30,12 +33,16 @@ derive() {
 }
 
 added=0
-# One-time upgrade (M2 gate G12): before the role split MCP_DATABASE_URL was the schema owner
-# `mcp`. If MCP_MIGRATE_DATABASE_URL is missing and MCP_DATABASE_URL still names role `mcp`,
-# drop that line so both are derived below (owner → migrate URL, runtime → `mcp_app`). This is
-# the only existing line the script ever replaces; the value is derived, never hand-written.
+# One-time upgrade (M2 gate G12, round 2 R10): before the role split MCP_DATABASE_URL was the
+# schema owner `mcp`. If MCP_MIGRATE_DATABASE_URL is missing and MCP_DATABASE_URL still names
+# role `mcp`, drop that line so both are derived below (owner → MCP_MIGRATE_DATABASE_URL,
+# runtime → `mcp_app`). This is the only existing line the script ever replaces; the value is
+# derived, never hand-written, and never printed. `grep -v` exits 1 when it prints nothing (the
+# line was the only one), which is not an error here; the scratch copy "$tmp.new" is removed by
+# the EXIT trap whatever happens.
 if ! has MCP_MIGRATE_DATABASE_URL && grep -qE '^MCP_DATABASE_URL=postgresql\+asyncpg://mcp:' "$tmp"; then
-  grep -vE '^MCP_DATABASE_URL=' "$tmp" > "$tmp.new" && mv "$tmp.new" "$tmp"
+  grep -vE '^MCP_DATABASE_URL=' "$tmp" > "$tmp.new" || true
+  mv "$tmp.new" "$tmp"
   echo "dev_env.sh: MCP_DATABASE_URL now uses the runtime role mcp_app (owner → MCP_MIGRATE_DATABASE_URL)"
 fi
 # Pass 1: literal and generated values (derived ones may depend on them).

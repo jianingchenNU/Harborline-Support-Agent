@@ -105,6 +105,7 @@ def create_app(
     service_token: SecretStr,
     allowed_hosts: list[str],
     on_shutdown: Sequence[Callable[[], Awaitable[None]]] = (),
+    on_startup: Sequence[Callable[[], Awaitable[None]]] = (),
 ) -> Starlette:
     server = build_server(deps)
     mcp_app = server.streamable_http_app(
@@ -119,6 +120,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncGenerator[None]:
         try:
+            for start in on_startup:  # e.g. the runtime-role check; a failure aborts startup
+                await start()
             async with _run_in_own_task(mcp_app):
                 yield
         finally:

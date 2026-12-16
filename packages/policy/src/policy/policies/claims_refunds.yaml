@@ -12,8 +12,16 @@ inputs:                        # Pydantic model ClaimsRefundsFacts
   - evidence_photos_count
   - requested_amount           # Money
   - affected_lines_value       # Money from the ERP, never from email text: the claim lines'
-                               # value, or for an overpayment the overpaid amount
-                               # max(0, paid - max(total, invoiced) - refunded)
+                               # value less what was already paid out on the claim, or, with
+                               # no claim, the overpaid amount max(0, paid - due - refunded)
+                               # where due = max(total, invoiced) for an order that is not
+                               # cancelled and, for a CANCELLED order (deposit settlement,
+                               # owner decision 2026-12-16), the sum of its posted
+                               # cancellation-fee invoices (0 for a free cancel). A no-claim
+                               # refund/credit on a cancelled order must carry reason_code
+                               # "cancellation_settlement" (refused on any other order;
+                               # enforced by commerce-mcp before the policy runs).
+  - claim_status               # ERP state of the claim paid out; null without a claim
   - paid_amount                # Money
   - already_refunded_or_credited  # Money (cumulative)
   - auto_approved_last_30d     # Money (cumulative per buyer, anti-splitting)
@@ -22,6 +30,13 @@ inputs:                        # Pydantic model ClaimsRefundsFacts
   - fx_to_usd                  # Decimal USD per 1 unit of the order currency (snapshot)
 
 rules:
+  # A claim staff rejected in the ERP is never paid out (M2 gate round 2, R1); the ERP refuses
+  # it too ("claim is rejected"). Other states (draft/submitted/approved/resolved) pay out up
+  # to the claim value less what was already credited on it.
+  - id: CLM-REJECTED-CLAIM
+    when: "present(claim_status) and claim_status == 'rejected'"
+    then: { decision: reject, reason: "the claim was rejected; nothing is paid out on it" }
+
   - id: CLM-SENDER-VERIFIED
     when: "not sender_verified"
     then: { decision: escalate, approval_level: supervisor, reason: "unverified sender" }
@@ -158,4 +173,38 @@ tests:                              # run by the loader; a failing example fails
              already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
              buyer_flags: [], sender_verified: true,
              order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: reject, rule_ids_include: [REF-OVERPAYMENT-EXCEEDS] }
+  - name: a rejected claim is never paid out
+    facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
+             evidence_photos_count: 2, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true, claim_status: rejected,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: reject, approvers: [], rule_ids_include: [CLM-REJECTED-CLAIM] }
+  - name: a resolved claim keeps the normal verdict
+    facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
+             evidence_photos_count: 2, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true, claim_status: resolved,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: auto_approve, rule_ids_include: [CLM-AUTO-BAND-USD200],
+              rule_ids_exclude: [CLM-REJECTED-CLAIM] }
+  - name: deposit less the cancellation fee can be settled (owner decision 2026-12-16)
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 1500.00",
+             affected_lines_value: "EUR 1500.00", paid_amount: "EUR 3000.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: CANCELLED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [REF-SUPERVISOR-BAND] }
+  - name: one cent above deposit less the fee is rejected
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 1500.01",
+             affected_lines_value: "EUR 1500.00", paid_amount: "EUR 3000.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: CANCELLED, fx_to_usd: "1.08" }
     expect: { decision: reject, rule_ids_include: [REF-OVERPAYMENT-EXCEEDS] }

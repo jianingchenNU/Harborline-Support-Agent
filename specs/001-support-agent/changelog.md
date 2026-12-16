@@ -167,6 +167,43 @@
   `cancel_order`, `request_order_change`, `create_rma`, `update_contact`, `send_document` and
   the auto-execution allowlist; bound in M2 on the fixture overlay
   `tests/fixtures/erp/approvals13` (spec US-14).
+- **M2 gate round 2 (second gate review 2026-12-16)** (mcp-tools.md "Write tools";
+  erp-integration §3; plan §10; claims_refunds.yaml; migration m0004; addon 19.0.1.4.0):
+  - R2 deposit settlement (OWNER DECISION): for a CANCELLED order the amount due is the sum of
+    its posted cancellation-fee invoices (0 for a free cancel); any other order keeps
+    `max(total, invoiced)`; `overpaid = max(0, paid − due − refunded)`, all ERP facts. A
+    refund/credit without a claim is capped by it (`REF-OVERPAYMENT-EXCEEDS`), under the normal
+    approval bands (with the empty allowlist a token is always required). Such a call on a
+    cancelled order must carry `reason_code` `cancellation_settlement`; that reason is a
+    `ValidationError` anywhere else (before anything is begun). Owner numbers: deposit 3,000 +
+    fee 1,500 → 1,500 ok, 1,501 rejected; free cancel + deposit 3,000 → 3,000 ok; an active,
+    correctly paid order → any refund rejected. The gateway names the fee invoice:
+    `InvoiceView.purpose` ∈ {sale, cancellation_fee} (Odoo: `x_hl_fee_for_order_id` set).
+    `write_audit.reason_code` records the request's reason code.
+  - R1 a claim pays out once: the claim quantity cap counts every claim that is not rejected
+    (resolved, paid-out claims keep their units); a payout on a rejected claim is refused
+    (ERP: "claim is rejected"; policy: fact `claim_status`, rule `CLM-REJECTED-CLAIM` →
+    reject; new None-safe expression function `present()`).
+  - R3 a legacy unaudited replay found under the lock is audited without taking the lock again
+    (no self-deadlock). R4 the buyer and order locks of one write share one connection of a
+    separate lock engine; bounded wait (`pg_try_advisory_lock` + backoff, 10 s) → `Conflict`
+    "busy" (retryable); 20 concurrent writers of one buyer all finish.
+  - R5 a cancellation whose policy computed no fee is refused before the token step (not
+    spent). R6 a definitive ERP refusal (ValidationError / PolicyRejected / NotFound /
+    Conflict) marks the idempotency row `failed`: the cap reservation is released, the jti stays
+    burned, the same key and payload may run again with a new token; `Unavailable` keeps it
+    pending. R7 `complete_write` completes only a pending row and audits only then.
+  - R10 commerce-mcp refuses to start when `MCP_DATABASE_URL`'s role owns schema `mcp`;
+    migration m0003 stops with "role mcp_app is missing: run make up" when the bootstrap has
+    not run; `make env`'s one-time `MCP_DATABASE_URL` rewrite leaves no temporary file and
+    works when that line is the only one. R9 spec US-14: `send_document` is R1 (no approval).
+    R11 the features/13 auto-verdict bindings assert no required approvers.
+  - G6 recorded: the approval-path scenarios of the five non-money write tools
+    (`cancel_order`, `request_order_change`, `create_rma`, `update_contact`, `send_document`)
+    are the owner's features/13, bound in M2.
+  - R8 open: prove that `_meta.sender_verified` and `acting_buyer_id` are set by
+    deterministic worker code from the email authentication, never by the LLM tool-call path
+    (tasks.md, M3).
 
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;

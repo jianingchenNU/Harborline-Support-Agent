@@ -79,6 +79,9 @@ class OrderDetail(_Model):
     version: str = Field(min_length=1)
 
 
+InvoicePurpose = Literal["sale", "cancellation_fee"]
+
+
 class InvoiceView(_Model):
     invoice_id: str
     number: str
@@ -89,6 +92,9 @@ class InvoiceView(_Model):
     invoice_date: date | None
     due_date: date | None
     payment_state: PaymentState
+    # "cancellation_fee": the customer invoice cancel_order booked for the fee (Odoo:
+    # x_hl_fee_for_order_id set); every other invoice or credit note is "sale" (M2 gate R2).
+    purpose: InvoicePurpose = "sale"
 
 
 class DocumentView(_Model):

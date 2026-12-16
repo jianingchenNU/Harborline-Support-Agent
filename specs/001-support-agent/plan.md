@@ -352,20 +352,26 @@ Schema `mcp` (owned by role `mcp`, which runs its own Alembic env
 `mcp_app` via `MCP_DATABASE_URL` with USAGE on the schema, SELECT/INSERT/UPDATE on
 `idempotency_keys`, SELECT/INSERT on the other three tables + the audit's identity sequence,
 nothing else — M2 gate G12, migration m0003):
-`idempotency_keys` (key PK, tool, payload_hash, status pending|completed, result jsonb,
-created_at, completed_at, decision, buyer_id, amount_minor, currency — an `auto_approve` row
-reserves its amount against the buyer's 30-day cap from begin_write on, G4), `approval_token_uses` (jti PK, apr_id, idempotency_key, used_at),
+`idempotency_keys` (key PK, tool, payload_hash, status pending|completed|failed (m0004:
+failed = the ERP refused the write definitively; reserves nothing; re-armable with the same
+payload, round 2 R6), result jsonb, created_at, completed_at, decision, buyer_id, amount_minor,
+currency — a pending or completed `auto_approve` row reserves its amount against the buyer's
+30-day cap from begin_write on, G4; completion only from pending, R7), `approval_token_uses` (jti PK, apr_id, idempotency_key, used_at),
 `write_audit` (append-only, trigger refuses UPDATE/DELETE/TRUNCATE: id, at, tool, tier,
 acting_buyer_id, ticket_id, idempotency_key, entity_type, entity_id, outcome ("ok" or the error
 type), error_type, decision, policy_id, policy_version, rule_ids, approvers, jti, apr_id,
-amount_minor, currency, recovered; written in the same transaction as the completion, G5; the
+amount_minor, currency, recovered, reason_code (m0004: the request's reason code, e.g.
+`cancellation_settlement`, round 2 R2); written in the same transaction as the completion, G5; the
 per-buyer auto-approved 30-day total sums the `auto_approve` idempotency rows and the ok
 `auto_approve` audit rows of other keys, once per key),
 `claim_evidence` (claim_id, uri, created_at; PK both) — evidence URIs of a claim (traceability;
 not counted as photo evidence until M3, owner decision G3).
 Money tools first take the per-buyer lock (entity `("buyer", buyer_id)`), then the entity lock.
-The per-entity write lock is a session-level `pg_advisory_lock(hashtext('mcp:'||entity_type),
-hashtext(entity_id))` on a dedicated connection, held across the ERP call.
+The per-entity write lock is a session-level advisory lock on `(hashtext('mcp:'||entity_type),
+hashtext(entity_id))`, held across the ERP call; round 2 R4: the buyer and order locks of one
+write share ONE dedicated connection from a separate lock engine (not the store's pool), taken
+with `pg_try_advisory_lock` and backoff for at most 10 s, then `Conflict` "busy" (retryable).
+commerce-mcp refuses to start when `MCP_DATABASE_URL`'s role owns schema `mcp` (R10).
 `mcp.idempotency_keys` dedupes tool calls and records pending/completed; the Odoo ledger
 `harborline.idempotency.log` is the source of truth for whether an ERP write was applied (no
 shared transaction; `contracts/erp-integration.md` §11).

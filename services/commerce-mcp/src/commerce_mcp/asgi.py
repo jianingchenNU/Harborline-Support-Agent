@@ -8,6 +8,8 @@ MCP_DATABASE_URL (the in-memory store only for ERP_ADAPTER=fake dev runs without
 tokens are verified with the JWKS in APPROVAL_VERIFY_KEYS_FILE. Refuses to start without
 MCP_SERVICE_TOKEN (fail closed: /mcp is never served unauthenticated), and with ERP_ADAPTER=odoo
 without MCP_DATABASE_URL or the verify keys (real writes need durable idempotency and keys).
+At startup (lifespan) it refuses to serve when MCP_DATABASE_URL's role owns schema `mcp` (or has
+its privileges): the runtime role is `mcp_app`, the owner URL is for migrations only (R10).
 """
 
 from __future__ import annotations
@@ -54,10 +56,14 @@ def build_app(settings: Settings) -> Starlette:
         erp = FakeErpAdapter.from_seed_dir(settings.erp_fake_seed_dir, logistics)
 
     store: McpStore
+    startup: list[Callable[[], Awaitable[None]]] = []
     if settings.mcp_database_url is not None:
         engine = create_engine(settings.mcp_database_url.get_secret_value())
-        closers.append(engine.dispose)
-        store = PgMcpStore(engine)
+        pg_store = PgMcpStore(engine)
+        closers.extend([pg_store.aclose, engine.dispose])
+        # R10: never serve as the owner of schema mcp (it could rewrite the audit)
+        startup.append(pg_store.check_runtime_role)
+        store = pg_store
     elif settings.erp_adapter == "odoo":
         raise RuntimeError("ERP_ADAPTER=odoo needs MCP_DATABASE_URL (durable idempotency)")
     else:
@@ -85,6 +91,7 @@ def build_app(settings: Settings) -> Starlette:
         service_token=settings.mcp_service_token,
         allowed_hosts=settings.mcp_allowed_hosts,
         on_shutdown=closers,
+        on_startup=startup,
     )
 
 

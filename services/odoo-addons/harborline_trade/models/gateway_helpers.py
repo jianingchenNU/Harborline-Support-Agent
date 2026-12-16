@@ -18,11 +18,13 @@ from .version_token import version_scope
 
 SALESMAN_GROUP = "sales_team.group_sale_salesman"
 LEDGER = "harborline.idempotency.log"
-# Claims whose quantities still count against the ordered quantity (M2 gate G2).
-OPEN_CLAIM_STATES = ("draft", "submitted", "approved")
+# Every claim but a rejected one holds its units against the ordered quantity (M2 gate G2;
+# round 2 R1: a resolved, paid-out claim keeps them, so the same units cannot be paid twice).
+RELEASED_CLAIM_STATES = ("rejected",)
 # Not translated: the gateway and the tests match on these.
 CLAIM_QTY_MESSAGE = "claim quantity exceeds the ordered quantity"
 CLAIM_PAYOUT_MESSAGE = "claim payout exceeds claim value"
+CLAIM_REJECTED_MESSAGE = "claim is rejected"
 
 
 def _lock_row(env, table, record_id):
@@ -261,15 +263,18 @@ class SaleOrderGatewayHelpers(models.Model):
         )
 
     def _hl_check_claim_quantities(self, wanted):
-        """Per order line: quantity on open (draft/submitted/approved) claims + this claim <=
-        the ordered quantity (G2). Rejected and resolved claims do not count."""
+        """Per order line: quantity on every claim that is not rejected (draft, submitted,
+        approved, resolved) + this claim <= the ordered quantity (G2, round 2 R1)."""
         _lock_row(self.env, "sale_order", self.id)
         claimed = {}
         open_lines = (
             self.env["harborline.claim.line"]
             .sudo()
             .search(
-                [("claim_id.order_id", "=", self.id), ("claim_id.state", "in", OPEN_CLAIM_STATES)]
+                [
+                    ("claim_id.order_id", "=", self.id),
+                    ("claim_id.state", "not in", RELEASED_CLAIM_STATES),
+                ]
             )
         )
         for cl in open_lines:
@@ -579,7 +584,8 @@ class SaleOrderGatewayHelpers(models.Model):
     def _hl_check_claim_payout(self, claim_id, amount):
         """The claim (if any) must belong to this order; Σ posted credit notes / refunds booked
         on it + `amount` <= its value (Σ claim line qty x the order line's unit price), checked
-        under a row lock on the claim (G1). Returns the claim (empty without `claim_id`)."""
+        under a row lock on the claim (G1). A rejected claim pays nothing (round 2 R1).
+        Returns the claim (empty without `claim_id`)."""
         claim = self.env["harborline.claim"]
         if not claim_id:
             return claim
@@ -587,6 +593,8 @@ class SaleOrderGatewayHelpers(models.Model):
         if not claim or claim.order_id != self:
             raise ValidationError(_("The claim does not belong to the order."))
         _lock_row(self.env, "harborline_claim", claim.id)
+        if claim.state in RELEASED_CLAIM_STATES:
+            raise ValidationError(CLAIM_REJECTED_MESSAGE)
         value = sum(ln.quantity * ln.order_line_id.price_unit for ln in claim.line_ids)
         booked = (
             self.env["account.move"]

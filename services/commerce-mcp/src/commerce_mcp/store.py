@@ -14,6 +14,12 @@ The 30-day auto-approval cap (`auto_approved_total`, G4) counts, once per idempo
 rows begun with decision `auto_approve` (pending ones are reservations) and the ok
 `auto_approve` audit rows of keys without such a row (e.g. recovered after the mcp DB was lost).
 
+Round 2: a row the ERP refused definitively is "failed" (`fail_write`; reserves nothing and is
+re-armable with the same payload); `complete_write` completes only a pending row (and audits only
+then); `PgMcpStore` takes the entity locks of a task on one connection of a separate lock engine
+with a bounded, backed-off wait (`Conflict` "busy", retryable); `check_runtime_role` refuses the
+schema owner at startup.
+
 `InMemoryMcpStore` serves tests and `ERP_ADAPTER=fake` dev runs; `PgMcpStore` is production
 (runtime role `mcp_app`: SELECT/INSERT/UPDATE on idempotency_keys, SELECT/INSERT on the other
 tables; the schema owner `mcp` only runs migrations, plan §9/§10).
@@ -22,20 +28,39 @@ tables; the schema owner `mcp` only runs migrations, plan §9/§10).
 from __future__ import annotations
 
 import asyncio
+import random
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
-from sqlalchemy import and_, exists, func, select, text, union_all, update
+from sqlalchemy import and_, exists, func, or_, select, text, union_all, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
+from sqlalchemy.pool import NullPool
 
-from commerce_mcp.db import approval_token_uses, claim_evidence, idempotency_keys, write_audit
+from commerce_mcp.db import (
+    MCP_SCHEMA,
+    approval_token_uses,
+    claim_evidence,
+    idempotency_keys,
+    write_audit,
+)
+from common.errors import Conflict
 from common.money import Money
 
-IdemStatus = Literal["pending", "completed"]
+# Entity locks (round 2 R4): how long a write waits for a lock before a retryable Conflict
+# ("busy"), the backoff between attempts, and how many lock connections may be open at once.
+LOCK_WAIT_SECONDS = 10.0
+LOCK_BACKOFF_START = 0.01
+LOCK_BACKOFF_MAX = 0.25
+LOCK_CONNECTIONS = 16
+
+# "failed": the ERP refused the write definitively (round 2 R6); retryable with the same key
+# and payload (re-armed by begin_write(rearm_failed=True)); it reserves nothing.
+IdemStatus = Literal["pending", "completed", "failed"]
 
 
 class JtiAlreadyUsed(Exception):
@@ -87,6 +112,7 @@ class AuditEntry:
     amount_minor: int | None = None
     currency: str | None = None
     recovered: bool = False  # the result was recovered from the ERP ledger
+    reason_code: str | None = None  # the request's reason_code (round 2 R2)
 
 
 class McpStore(Protocol):
@@ -108,20 +134,27 @@ class McpStore(Protocol):
         decision: str | None = None,
         buyer_id: str | None = None,
         amount: Money | None = None,
+        rearm_failed: bool = False,
     ) -> None:
         """One transaction: the pending idempotency row and (if `jti`) the token use.
 
-        Raises `IdempotencyKeyExists` if the key exists, unless it is a pending row with the
-        same payload hash created before `rearm_pending_before` (a write that is known not to
-        have reached the ERP), which is re-armed. Raises `JtiAlreadyUsed` if the jti is spent.
-        Either error leaves nothing behind."""
+        Raises `IdempotencyKeyExists` if the key exists, unless it is a row with the same
+        payload hash that is known not to have reached the ERP: a pending row created before
+        `rearm_pending_before`, or (with `rearm_failed`) a failed row; it is re-armed.
+        Raises `JtiAlreadyUsed` if the jti is spent. Either error leaves nothing behind."""
         ...
 
     async def complete_write(
         self, key: str, result: dict[str, Any], *, audit: AuditEntry | None = None
     ) -> None:
-        """Mark the row completed with `result` and (if given) insert `audit`, in ONE
-        transaction: if the audit insert fails, the row stays pending."""
+        """Mark a PENDING row completed with `result` and (if given) insert `audit`, in ONE
+        transaction: if the audit insert fails, the row stays pending. A row that is not
+        pending (already completed by a concurrent recovery) is left as it is and nothing is
+        audited (round 2 R7)."""
+        ...
+
+    async def fail_write(self, key: str) -> None:
+        """Mark a PENDING row failed: the ERP refused the write definitively (round 2 R6)."""
         ...
 
     async def is_jti_used(self, jti: str) -> bool: ...
@@ -155,7 +188,8 @@ def _counts_as_auto(entry: AuditEntry, buyer_id: str, since: datetime) -> bool:
 
 def _reserves(record: IdemRecord, buyer_id: str, since: datetime) -> bool:
     return (
-        record.buyer_id == buyer_id
+        record.status != "failed"
+        and record.buyer_id == buyer_id
         and record.decision == AUTO_APPROVE
         and record.amount is not None
         and record.created_at >= since
@@ -205,10 +239,13 @@ class InMemoryMcpStore:
         decision: str | None = None,
         buyer_id: str | None = None,
         amount: Money | None = None,
+        rearm_failed: bool = False,
     ) -> None:
         # No await between the checks and the inserts: atomic within the event loop.
         existing = self._idem.get(key)
-        if existing is not None and not _rearmable(existing, payload_hash, rearm_pending_before):
+        if existing is not None and not _rearmable(
+            existing, payload_hash, rearm_pending_before, rearm_failed=rearm_failed
+        ):
             raise IdempotencyKeyExists(key)
         if jti is not None and jti in self._jtis:
             raise JtiAlreadyUsed(jti)
@@ -231,10 +268,17 @@ class InMemoryMcpStore:
         self, key: str, result: dict[str, Any], *, audit: AuditEntry | None = None
     ) -> None:
         record = self._idem[key]
+        if record.status != "pending":
+            return  # completed by a concurrent recovery: no second result, no second audit
         if audit is not None:
             self._audit_insert_check()  # raises before anything changed: the row stays pending
             self.audit.append(audit)
         self._idem[key] = replace(record, status="completed", result=dict(result))
+
+    async def fail_write(self, key: str) -> None:
+        record = self._idem.get(key)
+        if record is not None and record.status == "pending":
+            self._idem[key] = replace(record, status="failed", result=None)
 
     async def is_jti_used(self, jti: str) -> bool:
         return jti in self._jtis
@@ -272,21 +316,77 @@ class InMemoryMcpStore:
         return len(self._evidence.get(claim_id, ()))
 
 
-def _rearmable(record: IdemRecord, payload_hash: str, before: datetime | None) -> bool:
-    return (
-        before is not None
-        and record.status == "pending"
-        and record.payload_hash == payload_hash
-        and record.created_at < before
-    )
+def _rearmable(
+    record: IdemRecord, payload_hash: str, before: datetime | None, *, rearm_failed: bool
+) -> bool:
+    if record.payload_hash != payload_hash:
+        return False
+    if rearm_failed and record.status == "failed":
+        return True
+    return before is not None and record.status == "pending" and record.created_at < before
 
 
 # --- Postgres ------------------------------------------------------------------------------
 class PgMcpStore:
-    """Schema `mcp` over an async SQLAlchemy engine (asyncpg)."""
+    """Schema `mcp` over an async SQLAlchemy engine (asyncpg).
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    Entity locks (round 2 R4) are session-level advisory locks taken on a connection of their
+    own engine (`lock_engine`; by default one without a pool, bounded by `LOCK_CONNECTIONS`), so
+    lock holders and waiters never take connections from the pool that `begin_write` and
+    `complete_write` need. The locks of one task (buyer → order) share ONE connection. A lock is
+    taken with `pg_try_advisory_lock` and retried with backoff for at most `lock_wait` seconds;
+    then the write fails with a retryable `Conflict` ("busy")."""
+
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        *,
+        lock_engine: AsyncEngine | None = None,
+        lock_wait: float = LOCK_WAIT_SECONDS,
+    ) -> None:
         self._engine = engine
+        self._own_lock_engine = lock_engine is None
+        self._lock_engine = lock_engine or create_async_engine(
+            engine.url,
+            poolclass=NullPool,
+            connect_args={"server_settings": {"timezone": "UTC"}},
+        )
+        self._lock_wait = lock_wait
+        self._lock_slots = asyncio.Semaphore(LOCK_CONNECTIONS)
+        # the lock connection this task holds (nested entity_lock calls reuse it)
+        self._held: ContextVar[_LockSession | None] = ContextVar(
+            f"mcp_lock_session_{id(self)}", default=None
+        )
+
+    async def aclose(self) -> None:
+        """Dispose the lock engine this store created (the main engine is the caller's)."""
+        if self._own_lock_engine:
+            await self._lock_engine.dispose()
+
+    async def check_runtime_role(self) -> None:
+        """Refuse to serve as the owner of schema `mcp` (or a role with its privileges, e.g. a
+        superuser): the runtime role `mcp_app` must not be able to rewrite the audit (R10)."""
+        async with self._engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    text(
+                        "SELECT current_user AS who, n.nspowner::regrole::text AS owner, "
+                        "pg_has_role(current_user, n.nspowner, 'USAGE') AS owns "
+                        "FROM pg_namespace n WHERE n.nspname = :schema"
+                    ),
+                    {"schema": MCP_SCHEMA},
+                )
+            ).first()
+        if row is None:
+            raise RuntimeError(
+                "schema mcp does not exist: run make up and make migrate before commerce-mcp"
+            )
+        if row.owns:
+            raise RuntimeError(
+                f"MCP_DATABASE_URL connects as {row.who}, which owns schema mcp (owner "
+                f"{row.owner}); commerce-mcp must run as the runtime role mcp_app "
+                "(the owner URL is MCP_MIGRATE_DATABASE_URL, for migrations only)"
+            )
 
     async def get_idempotency(self, key: str) -> IdemRecord | None:
         async with self._engine.connect() as conn:
@@ -313,17 +413,79 @@ class PgMcpStore:
 
     @asynccontextmanager
     async def entity_lock(self, entity_type: str, entity_id: str) -> AsyncGenerator[None]:
-        """Session-level advisory lock on a dedicated connection, held across the ERP call (the
-        jti/pending commit happens inside it, so a transaction-level lock would end too early).
-        """
+        """Session-level advisory lock, held across the ERP call (the jti/pending commit
+        happens inside it, so a transaction-level lock would end too early). The outermost lock
+        of a task opens the lock connection; nested locks reuse it (one connection per write).
+        Waits at most `lock_wait` seconds, then raises Conflict(retryable=True, "busy")."""
         params = {"t": f"mcp:{entity_type}", "i": entity_id}
-        async with self._engine.connect() as conn:
-            await conn.execute(text("SELECT pg_advisory_lock(hashtext(:t), hashtext(:i))"), params)
-            await conn.commit()
+        deadline = asyncio.get_running_loop().time() + self._lock_wait
+        held = self._held.get()
+        if held is not None:
+            await self._acquire_on(held.conn, params, deadline, entity_type, entity_id)
             try:
                 yield
             finally:
-                await _unlock(conn, params)
+                await _unlock(held.conn, params)
+            return
+        session = await self._open_locked(params, deadline, entity_type, entity_id)
+        reset = self._held.set(session)
+        try:
+            yield
+        finally:
+            self._held.reset(reset)
+            try:
+                await _unlock(session.conn, params)
+            finally:
+                await session.close()
+
+    async def _try_lock(self, conn: AsyncConnection, params: dict[str, str]) -> bool:
+        got = (
+            await conn.execute(
+                text("SELECT pg_try_advisory_lock(hashtext(:t), hashtext(:i))"), params
+            )
+        ).scalar_one()
+        await conn.commit()
+        return bool(got)
+
+    async def _acquire_on(
+        self,
+        conn: AsyncConnection,
+        params: dict[str, str],
+        deadline: float,
+        entity_type: str,
+        entity_id: str,
+    ) -> None:
+        """A nested lock on the connection this task already holds (its outer locks stay)."""
+        delay = LOCK_BACKOFF_START
+        while not await self._try_lock(conn, params):
+            delay = await _backoff(delay, deadline, entity_type, entity_id)
+
+    async def _open_locked(
+        self, params: dict[str, str], deadline: float, entity_type: str, entity_id: str
+    ) -> _LockSession:
+        """Open a lock connection holding the lock. Between attempts the connection and its
+        slot are given back, so waiters hold nothing."""
+        loop = asyncio.get_running_loop()
+        delay = LOCK_BACKOFF_START
+        while True:
+            try:
+                async with asyncio.timeout(max(0.0, deadline - loop.time())):
+                    await self._lock_slots.acquire()
+            except TimeoutError:
+                raise _busy(entity_type, entity_id) from None
+            session: _LockSession | None = None
+            try:
+                session = _LockSession(await self._lock_engine.connect(), self._lock_slots)
+                if await self._try_lock(session.conn, params):
+                    return session
+            except BaseException:
+                if session is None:
+                    self._lock_slots.release()
+                else:
+                    await session.close()
+                raise
+            await session.close()
+            delay = await _backoff(delay, deadline, entity_type, entity_id)
 
     async def begin_write(
         self,
@@ -337,6 +499,7 @@ class PgMcpStore:
         decision: str | None = None,
         buyer_id: str | None = None,
         amount: Money | None = None,
+        rearm_failed: bool = False,
     ) -> None:
         now = _now()
         money = {
@@ -363,21 +526,29 @@ class PgMcpStore:
                 )
             ).first()
             if inserted is None:
-                if rearm_pending_before is None:
+                k = idempotency_keys.c
+                rearmable: list[Any] = []
+                if rearm_pending_before is not None:
+                    rearmable.append(
+                        and_(k.status == "pending", k.created_at < rearm_pending_before)
+                    )
+                if rearm_failed:
+                    rearmable.append(k.status == "failed")
+                if not rearmable:
                     raise IdempotencyKeyExists(key)
                 rearmed = (
                     await conn.execute(
                         update(idempotency_keys)
-                        .where(
-                            and_(
-                                idempotency_keys.c.key == key,
-                                idempotency_keys.c.status == "pending",
-                                idempotency_keys.c.payload_hash == payload_hash,
-                                idempotency_keys.c.created_at < rearm_pending_before,
-                            )
+                        .where(and_(k.key == key, k.payload_hash == payload_hash, or_(*rearmable)))
+                        .values(
+                            status="pending",
+                            result=None,
+                            completed_at=None,
+                            created_at=now,
+                            decision=decision,
+                            **money,
                         )
-                        .values(created_at=now, decision=decision, **money)
-                        .returning(idempotency_keys.c.key)
+                        .returning(k.key)
                     )
                 ).first()
                 if rearmed is None:
@@ -398,13 +569,26 @@ class PgMcpStore:
         self, key: str, result: dict[str, Any], *, audit: AuditEntry | None = None
     ) -> None:
         async with self._engine.begin() as conn:
+            # Only a pending row completes; a concurrent completion waits on the row lock and
+            # then sees it completed (READ COMMITTED re-checks the WHERE): no second audit (R7).
+            done = (
+                await conn.execute(
+                    update(idempotency_keys)
+                    .where(idempotency_keys.c.key == key, idempotency_keys.c.status == "pending")
+                    .values(status="completed", result=result, completed_at=_now())
+                    .returning(idempotency_keys.c.key)
+                )
+            ).first()
+            if done is not None and audit is not None:
+                await conn.execute(write_audit.insert().values(**_audit_row(audit)))
+
+    async def fail_write(self, key: str) -> None:
+        async with self._engine.begin() as conn:
             await conn.execute(
                 update(idempotency_keys)
-                .where(idempotency_keys.c.key == key)
-                .values(status="completed", result=result, completed_at=_now())
+                .where(idempotency_keys.c.key == key, idempotency_keys.c.status == "pending")
+                .values(status="failed", result=None)
             )
-            if audit is not None:
-                await conn.execute(write_audit.insert().values(**_audit_row(audit)))
 
     async def is_jti_used(self, jti: str) -> bool:
         async with self._engine.connect() as conn:
@@ -431,6 +615,7 @@ class PgMcpStore:
     async def auto_approved_total(self, buyer_id: str, since: datetime) -> list[Money]:
         k, a = idempotency_keys.c, write_audit.c
         reserved = and_(
+            k.status != "failed",
             k.buyer_id == buyer_id,
             k.decision == AUTO_APPROVE,
             k.created_at >= since,
@@ -504,7 +689,44 @@ def _audit_row(entry: AuditEntry) -> dict[str, Any]:
         "amount_minor": entry.amount_minor,
         "currency": entry.currency,
         "recovered": entry.recovered,
+        "reason_code": entry.reason_code,
     }
+
+
+@dataclass(slots=True)
+class _LockSession:
+    """A lock connection and the slot it occupies; closing it ends the session (and any lock
+    still held on it)."""
+
+    conn: AsyncConnection
+    slots: asyncio.Semaphore
+    closed: bool = False
+
+    async def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            await self.conn.close()
+        finally:
+            self.slots.release()
+
+
+def _busy(entity_type: str, entity_id: str) -> Conflict:
+    return Conflict(
+        "busy: another write of this entity is running; retry shortly",
+        retryable=True,
+        details={"entity_type": entity_type, "entity_id": entity_id},
+    )
+
+
+async def _backoff(delay: float, deadline: float, entity_type: str, entity_id: str) -> float:
+    """Sleep `delay` (with jitter) unless that passes the deadline; return the next delay."""
+    remaining = deadline - asyncio.get_running_loop().time()
+    if remaining <= 0:
+        raise _busy(entity_type, entity_id)
+    await asyncio.sleep(min(remaining, delay * (0.5 + random.random())))  # noqa: S311
+    return min(delay * 2, LOCK_BACKOFF_MAX)
 
 
 async def _unlock(conn: AsyncConnection, params: dict[str, str]) -> None:

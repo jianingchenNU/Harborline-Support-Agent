@@ -31,6 +31,20 @@ RUNTIME_ROLE = "mcp_app"
 
 
 def upgrade() -> None:
+    # The runtime role is created by infra/postgres/bootstrap.sql (`make up`), not here: say so
+    # instead of failing later on the first GRANT with a bare "role does not exist".
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mcp_app') THEN
+                RAISE EXCEPTION 'role mcp_app is missing: run make up (pg-bootstrap, '
+                    'infra/postgres/bootstrap.sql) before make migrate';
+            END IF;
+        END
+        $$;
+        """
+    )
     op.add_column(
         "idempotency_keys", sa.Column("buyer_id", sa.Text(), nullable=True), schema=SCHEMA
     )

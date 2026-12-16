@@ -3,20 +3,26 @@
 Every write runs the same CHECK ORDER (owner-approved, design M2.3):
 
 1. schema + `_meta` (acting buyer AND ticket id) + buyer ownership through gateway reads;
+   a no-claim refund/credit on a CANCELLED order needs reason_code "cancellation_settlement",
+   which is refused anywhere else (R2, owner decision);
 2. idempotency: the mcp row (completed + same payload hash → the stored result; another hash →
    `ValidationError(idempotency_key_reuse)`; pending → the ERP ledger decides: found → complete
    the row from it; missing and younger than `PENDING_TIMEOUT` → `Conflict` "in progress"
-   (retryable); older → not applied, continue); no mcp row → the ERP ledger (found → record the
-   row as completed and return the ERP's result);
+   (retryable); older → not applied, continue; failed (the ERP refused it) → not applied,
+   continue); no mcp row → the ERP ledger (found → record the row as completed and return the
+   ERP's result);
 3. the per-entity lock `(entity_type, entity_id)` (money tools first take the per-buyer lock
    `("buyer", buyer_id)`: lock order buyer → order everywhere, so concurrent auto-approved
-   credits of one buyer cannot both fit under the 30-day cap), then (2) again under the lock;
+   credits of one buyer cannot both fit under the 30-day cap), then (2) again under the lock
+   (a legacy unaudited replay found there is audited without taking the lock again, R3). A
+   lock not obtained within the store's lock wait → `Conflict` "busy" (retryable, R4);
 4. re-read the version under the lock; `expected_version` differs → `Conflict(current_version)`;
 5. server-side policy with facts ONLY from gateway/store reads (never from the request);
    reject / escalate / needs_info → `PolicyRejected`; an engine failure fails closed. The
    sender fact comes from `_meta.sender_verified` (set by the worker; absent → False); evidence
    photos count 0 until M3 (G3). Requests that the tool can never execute (a ship-to change)
-   are refused here, before the token step;
+   are refused here, before the token step (a ship-to change; a cancellation whose policy
+   computed no fee, R5);
 6. approval token for R2/R3. Token-free ONLY when the verdict is `auto_approve` AND the tool is
    in `Deps.auto_execute` (operator allowlist, default empty; never from the request). A token
    that is sent is always verified and consumed: signature/expiry → jti not used ("token
@@ -32,9 +38,13 @@ Every write runs the same CHECK ORDER (owner-approved, design M2.3):
    insert leaves the row pending; the retry completes it from the ERP ledger); every failure
    after step 1 is audited too, and a failing error audit never replaces the original error.
 
-There is no shared transaction between the mcp schema and the ERP. An ERP failure at (9) leaves
-the row pending and the token spent: a retry with the same key finds the ERP ledger entry if the
-write landed (timeout after commit) and otherwise needs a new approval. A replay of a completed key
+There is no shared transaction between the mcp schema and the ERP. An ERP timeout/unavailability
+at (9) leaves the row pending and the token spent: a retry with the same key finds the ERP ledger
+entry if the write landed (timeout after commit) and otherwise needs a new approval. A DEFINITIVE
+refusal (ValidationError, PolicyRejected, NotFound, Conflict from the gateway) marks the row
+"failed" (R6): it no longer reserves the auto cap and the same key and payload may run again
+(with a NEW token; the spent one stays refused). `complete_write` completes only a pending row,
+so two concurrent recoveries audit once (R7). A replay of a completed key
 writes no audit entry (unless the row predates atomic completion and has none: then once); a
 recovery from the ERP ledger writes one (`recovered=True`) with the original decision. The 30-day
 auto-approved cap counts each key once (the pending row reserves it, G4).
@@ -117,7 +127,11 @@ TICKET_META_KEY = "ticket_id"
 SENDER_VERIFIED_META_KEY = "sender_verified"
 MONEY_TOOLS: frozenset[str] = frozenset({"issue_credit_note", "issue_refund"})
 BUYER_LOCK = "buyer"
-OPEN_CLAIM_STATES: frozenset[str] = frozenset({"draft", "submitted", "approved"})
+# Only a rejected claim gives its units back; every other claim holds them (round 2 R1).
+REJECTED_CLAIM = "rejected"
+CANCELLED = "CANCELLED"
+# reason_code of a no-claim refund/credit settling a cancelled order's deposit (round 2 R2)
+SETTLEMENT_REASON = "cancellation_settlement"
 PENDING_TIMEOUT = timedelta(seconds=30)
 AUTO_WINDOW = timedelta(days=30)
 # R2 tools without a policy (create_rma, update_contact) always need a supervisor's approval.
@@ -167,6 +181,7 @@ class _Write:
     recover: Callable[[IdempotencyRecord], Awaitable[BaseModel]]
     token: str | None = None
     amount: Money | None = None
+    reason_code: str | None = None  # the request's reason_code, audited (round 2 R2)
     order: OrderDetail | None = None
     so_no: str | None = None  # re-read under the lock when `expected_version` is set
     expected_version: str | None = None
@@ -219,6 +234,8 @@ class _Idem:
     decision: str | None = None
     # A completed row from before completion and audit were atomic, with no audit row (G5).
     unaudited: IdemRecord | None = None
+    # The ERP refused the earlier attempt definitively (R6): not applied, may be re-armed.
+    failed: bool = False
 
 
 def payload_hash(tool: str, buyer: str, args: Mapping[str, Any]) -> str:
@@ -272,6 +289,10 @@ async def _idempotency(w: _Write, audit: _AuditState) -> _Idem:
             if not await store.has_audit(w.key):
                 return _Idem(result=result, unaudited=record)
             return _Idem(result=result)
+        if record.status == "failed":
+            # the ERP refused it in its own transaction: nothing landed, run it again (a spent
+            # token stays spent; the token step asks for a new one)
+            return _Idem(failed=True)
         ledger = await erp.lookup_idempotency(w.key)
         if ledger is not None:
             result = await _from_ledger(w, ledger)
@@ -414,18 +435,52 @@ async def _locks(w: _Write) -> AsyncGenerator[None]:
         yield
 
 
-async def _replay(w: _Write, idem: _Idem, audit: _AuditState) -> BaseModel | None:
+async def _replay(w: _Write, idem: _Idem, audit: _AuditState, *, locked: bool) -> BaseModel | None:
     """The stored result of a replay; a legacy completed row without an audit row is audited
-    once (under the entity lock, re-checked)."""
+    once, re-checked under the entity lock. `locked`: the caller already holds the locks (the
+    re-check of step 3): audit directly, never take the same lock twice (R3)."""
     if idem.result is None:
         return None
     if idem.unaudited is not None:
-        async with w.deps.store.entity_lock(w.entity_type, w.entity_id):
-            if not await w.deps.store.has_audit(w.key):
-                await w.deps.store.append_audit(
-                    _audit_entry(w, audit, "ok", decision=idem.unaudited.decision, legacy=True)
-                )
+        if locked:
+            await _audit_legacy(w, idem.unaudited, audit)
+        else:
+            async with w.deps.store.entity_lock(w.entity_type, w.entity_id):
+                await _audit_legacy(w, idem.unaudited, audit)
     return idem.result
+
+
+async def _audit_legacy(w: _Write, record: IdemRecord, audit: _AuditState) -> None:
+    if not await w.deps.store.has_audit(w.key):
+        await w.deps.store.append_audit(
+            _audit_entry(w, audit, "ok", decision=record.decision, legacy=True)
+        )
+
+
+# The gateway refused the write in its own transaction (nothing landed): the row is marked
+# failed (R6). Unavailable/timeouts are not definitive (the write may have landed).
+DEFINITIVE_ERP_ERRORS: tuple[type[HarborlineError], ...] = (
+    ValidationError,
+    PolicyRejected,
+    NotFound,
+    Conflict,
+)
+
+
+async def _execute(
+    w: _Write, current: OrderDetail | None, verdict: PolicyVerdict | None
+) -> BaseModel:
+    """Step 9. A definitive refusal releases the row (and its cap reservation); the jti stays
+    burned. If marking it fails, the row stays pending (the timeout path) and the caller still
+    gets the ERP's error."""
+    try:
+        return await w.execute(current, verdict)
+    except DEFINITIVE_ERP_ERRORS:
+        try:
+            await w.deps.store.fail_write(w.key)
+        except Exception:
+            log.exception("mcp.write_fail_mark_failed", tool=w.tool, idempotency_key=w.key)
+        raise
 
 
 async def _run(w: _Write) -> BaseModel:
@@ -434,11 +489,11 @@ async def _run(w: _Write) -> BaseModel:
     deps = w.deps
     try:
         idem = await _idempotency(w, audit)
-        if (done := await _replay(w, idem, audit)) is not None:
+        if (done := await _replay(w, idem, audit, locked=False)) is not None:
             return done
         async with _locks(w):
             idem = await _idempotency(w, audit)
-            if (done := await _replay(w, idem, audit)) is not None:
+            if (done := await _replay(w, idem, audit, locked=True)) is not None:
                 return done
             current = w.order
             if w.expected_version is not None and w.so_no is not None:
@@ -478,6 +533,7 @@ async def _run(w: _Write) -> BaseModel:
                     decision=verdict.decision if verdict is not None else None,
                     buyer_id=w.buyer,
                     amount=w.amount,
+                    rearm_failed=idem.failed,
                 )
             except JtiAlreadyUsed:
                 raise Unauthorized(
@@ -489,7 +545,7 @@ async def _run(w: _Write) -> BaseModel:
                     retryable=True,
                     details={"idempotency_key": w.key},
                 ) from None
-            result = await w.execute(current, verdict)
+            result = await _execute(w, current, verdict)
             await _complete(w, result, _audit_entry(w, audit, "ok"))
             if w.after_success is not None:
                 await w.after_success(result)
@@ -552,6 +608,7 @@ def _audit_entry(
         amount_minor=None if w.amount is None else w.amount.amount_minor,
         currency=None if w.amount is None else w.amount.currency,
         recovered=recovered,
+        reason_code=w.reason_code,
     )
 
 
@@ -648,20 +705,49 @@ def _evaluate(deps: Deps, policy_id: str, build: Callable[[], BaseModel]) -> Pol
 def _overpaid(order: OrderDetail, invoices: list[InvoiceView]) -> Money:
     """What the buyer paid beyond what is due, not yet given back (ERP facts only):
 
-        max(0, paid - max(total, sum of invoice amounts) - refunded)
+        max(0, paid - due - refunded)
 
-    `max(total, invoiced)`: a deposit paid before invoicing is not an overpayment. `refunded`
+    due = max(total, sum of invoice amounts) for an order that is not cancelled: a deposit paid
+    before invoicing is not an overpayment. For a CANCELLED order (deposit settlement, owner
+    decision 2026-12-16) due = the sum of its posted cancellation-fee invoices (0 for a free
+    cancel): the goods will never be delivered, so only the fee is owed. `refunded`
     (every credit note and refund already issued on the order) is SUBTRACTED rather than netted
     against the invoices: each refund books a credit note too, so "invoices net of credits"
     would leave the overpaid amount unchanged after an overpayment refund and let it be paid
     again. Claim credits are settled through the claim path (claim_id), not from this amount."""
     invoiced = Money.zero(order.currency)
+    fees = Money.zero(order.currency)
     for invoice in invoices:
         if invoice.kind == "invoice":
             invoiced = invoiced + invoice.amount  # another currency raises: fails closed
-    due = max(order.total.amount_minor, invoiced.amount_minor)
+            if invoice.purpose == "cancellation_fee":
+                fees = fees + invoice.amount
+    if order.status == CANCELLED:
+        due = fees.amount_minor
+    else:
+        due = max(order.total.amount_minor, invoiced.amount_minor)
     left = order.paid.amount_minor - due - order.refunded.amount_minor
     return Money(amount_minor=max(0, left), currency=order.currency)
+
+
+def _check_settlement_reason(order: OrderDetail, reason_code: str, claim_id: str | None) -> None:
+    """R2 (owner decision 2026-12-16): a refund/credit without a claim on a CANCELLED order is
+    the deposit settlement and must say so (reason_code "cancellation_settlement"); that reason
+    is refused anywhere else, so settlements stay separable in the audit. Checked at step 1
+    (nothing begun, no token spent) and again on the order re-read under the lock."""
+    settles = claim_id is None and order.status == CANCELLED
+    if settles and reason_code != SETTLEMENT_REASON:
+        raise ValidationError(
+            f"a refund or credit without a claim on a cancelled order is a deposit settlement: "
+            f"reason_code must be {SETTLEMENT_REASON}",
+            details={"fields": ["reason_code"]},
+        )
+    if not settles and reason_code == SETTLEMENT_REASON:
+        raise ValidationError(
+            f"reason_code {SETTLEMENT_REASON} is only for a refund or credit without a claim "
+            "on a cancelled order",
+            details={"fields": ["reason_code"]},
+        )
 
 
 def _order_or_fail(order: OrderDetail | None) -> OrderDetail:
@@ -775,14 +861,15 @@ def write_tools(deps: Deps) -> list[Tool]:
     async def _check_claim_quantities(
         buyer: str, order: OrderDetail, lines: list[ClaimLineIn]
     ) -> None:
-        """G2, before the ERP write (the ERP enforces it too): per SKU, the quantity on the
-        order's open claims + this claim <= the ordered quantity."""
+        """G2, before the ERP write (the ERP enforces it too): per SKU, the quantity on every
+        claim of the order that is not rejected (resolved ones included, R1) + this claim <=
+        the ordered quantity."""
         ordered: dict[str, int] = {}
         for ln in order.lines:
             ordered[ln.sku] = ordered.get(ln.sku, 0) + ln.qty
         claimed: dict[str, int] = {}
         for c in await erp.get_claims(buyer, order.so_no):
-            if c.status in OPEN_CLAIM_STATES:
+            if c.status != REJECTED_CLAIM:
                 for cl in c.lines:
                     claimed[cl.sku] = claimed.get(cl.sku, 0) + cl.qty_affected
         wanted: dict[str, int] = {}
@@ -792,7 +879,7 @@ def write_tools(deps: Deps) -> list[Tool]:
             if claimed.get(sku, 0) + qty > ordered.get(sku, 0):
                 raise ValidationError(
                     f"claim quantity exceeds the ordered quantity for {sku} "
-                    f"({ordered.get(sku, 0)} ordered, {claimed.get(sku, 0)} on open claims)",
+                    f"({ordered.get(sku, 0)} ordered, {claimed.get(sku, 0)} on earlier claims)",
                     details={"fields": ["lines"]},
                 )
 
@@ -1070,13 +1157,20 @@ def write_tools(deps: Deps) -> list[Tool]:
                 fee=fee,
             )
 
-        async def execute(_o: OrderDetail | None, verdict: PolicyVerdict | None) -> BaseModel:
+        def policy_fee(verdict: PolicyVerdict | None) -> Money:
             fee = verdict.computed.get("fee") if verdict is not None else None
             if not isinstance(fee, Money) or fee.currency != order.currency:
                 raise PolicyRejected(
                     "the cancellation policy computed no fee",
                     details={"decision": "escalate", "policy_id": "cancellation", "rule_ids": []},
                 )
+            return fee
+
+        async def executable(verdict: PolicyVerdict | None) -> None:
+            policy_fee(verdict)  # R5: refused before the token step (nothing is spent)
+
+        async def execute(_o: OrderDetail | None, verdict: PolicyVerdict | None) -> BaseModel:
+            fee = policy_fee(verdict)
             o = await call(fee)
             return OrderCancelledOut(so_no=o.so_no, status=o.status, version=o.version, fee=fee)
 
@@ -1115,7 +1209,9 @@ def write_tools(deps: Deps) -> list[Tool]:
                     so_no=order.so_no,
                     expected_version=expected_version,
                     policy=policy,
+                    executable=executable,
                     token=approval_token,
+                    reason_code=reason_code,
                 )
             ),
         )
@@ -1173,6 +1269,7 @@ def write_tools(deps: Deps) -> list[Tool]:
                     so_no=order.so_no,
                     expected_version=expected_version,
                     token=approval_token,
+                    reason_code=reason_code,
                 )
             ),
         )
@@ -1253,11 +1350,13 @@ def write_tools(deps: Deps) -> list[Tool]:
 
         async def policy(current: OrderDetail | None) -> PolicyVerdict:
             o = _order_or_fail(current)
+            _check_settlement_reason(o, reason_code, claim_id)  # the order may have changed
             fx = await _fx_to_usd(deps, o.currency)
             flags = (await erp.get_buyer(buyer)).account_flags
             auto_30d = await _auto_approved_30d(deps, buyer, o.currency)
             affected: Money | None = None  # None: the overpaid amount, computed in build()
             invoices: list[InvoiceView] = []
+            claim_status: str | None = None
             if claim_id is not None:
                 claim = next(
                     (c for c in await erp.get_claims(buyer, o.so_no) if c.claim_id == claim_id),
@@ -1278,14 +1377,16 @@ def write_tools(deps: Deps) -> list[Tool]:
                     amount_minor=max(0, value - claim.credited.amount_minor), currency=o.currency
                 )
                 claim_type: str = claim.claim_type
+                claim_status = claim.status  # a rejected claim pays nothing (R1)
                 reported_at = claim.opened_at.date()
                 delivered_at = await _delivered_on(deps, o)
                 # G3 (owner): until M3 attaches verified photos from the ticket, evidence counts
                 # 0; the stored evidence_uris are kept for traceability only.
                 evidence = 0
             else:
-                # No claim: an overpayment refund/credit. The eligible value is what the ERP
-                # shows as overpaid, never the requested amount (see _overpaid).
+                # No claim: an overpayment refund/credit, or the deposit settlement of a
+                # cancelled order. The eligible value is what the ERP shows as overpaid, never
+                # the requested amount (see _overpaid).
                 claim_type = "overpayment"
                 invoices = await erp.get_invoices(buyer, o.so_no)
                 reported_at, delivered_at, evidence = deps.clock().date(), None, 0
@@ -1309,6 +1410,7 @@ def write_tools(deps: Deps) -> list[Tool]:
                     paid_amount=o.paid,
                     already_refunded_or_credited=o.refunded,
                     auto_approved_last_30d=auto_30d,
+                    claim_status=claim_status,
                 ),
             )
 
@@ -1351,10 +1453,14 @@ def write_tools(deps: Deps) -> list[Tool]:
             invariants=invariants,
             token=approval_token,
             amount=amount,
+            reason_code=reason_code,
         )
 
-    async def _money_prelude(buyer: str, so_no: str, amount: Money) -> OrderDetail:
+    async def _money_prelude(
+        buyer: str, so_no: str, amount: Money, reason_code: str, claim_id: str | None
+    ) -> OrderDetail:
         order = await erp.get_order(buyer, so_no)
+        _check_settlement_reason(order, reason_code, claim_id)
         if amount.amount_minor <= 0:
             raise ValidationError("amount must be positive", details={"fields": ["amount"]})
         if amount.currency != order.currency:
@@ -1379,7 +1485,7 @@ def write_tools(deps: Deps) -> list[Tool]:
     ) -> CreditNoteIssuedOut:
         """Book a credit note against the order's invoice (R3; policy claims_refunds)."""
         buyer, ticket = _require_meta(ctx)
-        order = await _money_prelude(buyer, so_no, amount)
+        order = await _money_prelude(buyer, so_no, amount, reason_code, claim_id)
 
         async def call() -> BaseModel:
             return _credit_out(
@@ -1426,7 +1532,7 @@ def write_tools(deps: Deps) -> list[Tool]:
     ) -> RefundIssuedOut:
         """Refund money to the buyer by the original payment method (R3; claims_refunds)."""
         buyer, ticket = _require_meta(ctx)
-        order = await _money_prelude(buyer, so_no, amount)
+        order = await _money_prelude(buyer, so_no, amount, reason_code, claim_id)
 
         async def call() -> BaseModel:
             return _refund_out(

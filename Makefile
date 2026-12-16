@@ -36,7 +36,7 @@ typecheck: ## pyright (strict on packages/*)
 test: ## Deterministic tests (no live models, no Odoo)
 	$(UV) run --frozen pytest -m "$(PYTEST_MARKERS)"
 
-migrate: ## Apply Alembic migrations (schemas app, logistics, mcp)
+migrate: ## Apply Alembic migrations (schemas app, logistics, mcp); run make up first (pg-bootstrap creates the roles, e.g. mcp_app)
 	$(UV) run --frozen alembic upgrade head
 	$(LOGISTICS_ALEMBIC) upgrade head
 	$(MCP_ALEMBIC) upgrade head

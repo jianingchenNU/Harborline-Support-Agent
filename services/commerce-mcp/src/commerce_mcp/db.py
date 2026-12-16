@@ -45,7 +45,8 @@ idempotency_keys = Table(
     Column("buyer_id", Text, nullable=True),
     Column("amount_minor", BigInteger, nullable=True),
     Column("currency", String(3), nullable=True),
-    CheckConstraint("status IN ('pending', 'completed')", name="status"),
+    # m0004 (round 2 R6): "failed" = the ERP refused definitively; the key may be retried
+    CheckConstraint("status IN ('pending', 'completed', 'failed')", name="status"),
     Index("ix_idempotency_keys_buyer_id_created_at", "buyer_id", "created_at"),
 )
 
@@ -82,6 +83,7 @@ write_audit = Table(
     Column("amount_minor", BigInteger, nullable=True),
     Column("currency", String(3), nullable=True),
     Column("recovered", Boolean, nullable=False, server_default=false()),  # m0002
+    Column("reason_code", Text, nullable=True),  # m0004 (round 2 R2)
     Index("ix_write_audit_acting_buyer_id_at", "acting_buyer_id", "at"),
     Index("ix_write_audit_idempotency_key", "idempotency_key"),
 )

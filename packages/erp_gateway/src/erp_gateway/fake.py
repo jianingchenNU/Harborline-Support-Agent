@@ -53,9 +53,9 @@ from erp_gateway.tracking import LogisticsGateway
 _SHIPPED_OR_LATER: frozenset[str] = frozenset({"SHIPPED", "ARRIVED", "DELIVERED"})
 _NO_LINE_CHANGES: frozenset[str] = _SHIPPED_OR_LATER | {"READY_TO_SHIP", "CANCELLED"}
 # Claims whose quantities still count against the ordered quantity (M2 gate G2).
-_OPEN_CLAIM_STATES: frozenset[str] = frozenset({"draft", "submitted", "approved"})
 CLAIM_QTY_MESSAGE = "claim quantity exceeds the ordered quantity"
 CLAIM_PAYOUT_MESSAGE = "claim payout exceeds claim value"
+CLAIM_REJECTED_MESSAGE = "claim is rejected"
 
 _SEED_STATE: dict[str, tuple[str, bool, str | None]] = {
     # seed status → (state, deposit_paid, picking_state)
@@ -86,6 +86,7 @@ class _Invoice:
     amount_minor: int
     paid_minor: int
     invoice_date: date | None
+    purpose: str = "sale"  # "sale" | "cancellation_fee" (the fee booked by cancel_order)
 
 
 @dataclass
@@ -368,6 +369,8 @@ class FakeErpAdapter:
         claim = next((c for c in order.claims if c.claim_id == claim_id), None)
         if claim is None:
             raise ValidationError(f"claim {claim_id} does not belong to order {order.so_no}")
+        if claim.status == "rejected":
+            raise ValidationError(CLAIM_REJECTED_MESSAGE)
         credited = self._credited(order, claim_id)
         if credited + amount.amount_minor > self._claim_value(order, claim):
             raise ValidationError(CLAIM_PAYOUT_MESSAGE)
@@ -474,6 +477,7 @@ class FakeErpAdapter:
                     invoice_date=i.invoice_date,
                     due_date=None,
                     payment_state=state,
+                    purpose=i.purpose,  # pyright: ignore[reportArgumentType]
                 )
             )
         return views
@@ -635,7 +639,7 @@ class FakeErpAdapter:
                 claimed = sum(
                     cl.qty_affected
                     for c in order.claims
-                    if c.status in _OPEN_CLAIM_STATES
+                    if c.status != "rejected"  # resolved claims keep their units (R1)
                     for cl in c.lines
                     if cl.sku == sku
                 )
@@ -767,7 +771,13 @@ class FakeErpAdapter:
                 number = self._next_id("INV")
                 order.invoices.append(
                     _Invoice(
-                        number, number, "invoice", fee.amount_minor, 0, datetime.now(UTC).date()
+                        number,
+                        number,
+                        "invoice",
+                        fee.amount_minor,
+                        0,
+                        datetime.now(UTC).date(),
+                        purpose="cancellation_fee",
                     )
                 )
                 extra.update(fee_invoice_id=number, fee_invoice_number=number)

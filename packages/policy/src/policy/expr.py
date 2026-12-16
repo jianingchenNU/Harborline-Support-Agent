@@ -289,6 +289,16 @@ def _check_min(args: Sequence[T]) -> T:
     return first
 
 
+def _check_present(args: Sequence[T]) -> T:
+    if len(args) != 1:
+        raise ExprError(f"present() takes 1 argument(s), got {len(args)}")
+    return T.BOOL
+
+
+def _run_present(args: Sequence[Value], _env: Mapping[str, Value]) -> Value:
+    return args[0] is not None
+
+
 def _run_days_between(args: Sequence[Value], _env: Mapping[str, Value]) -> Value:
     a, b = _date(args[0]), _date(args[1])
     return (b - a).days
@@ -358,6 +368,8 @@ FUNCTIONS: dict[str, _Func] = {
     "pct": _Func(_sig("pct", (T.MONEY, T.NUM), T.MONEY), _run_pct),
     # sanctioned(x) = destination x is on the sanctions list (None -> false)
     "sanctioned": _Func(_sig("sanctioned", (T.STR,), T.BOOL), _run_sanctioned, none_ok=True),
+    # present(x) = x is not missing (None); guards an optional fact: `present(x) and x == 'v'`
+    "present": _Func(_check_present, _run_present, none_ok=True),
 }
 
 

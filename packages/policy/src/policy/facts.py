@@ -45,6 +45,9 @@ class ClaimsRefundsFacts(_Facts):
     paid_amount: Money
     already_refunded_or_credited: Money  # cumulative
     auto_approved_last_30d: Money  # cumulative per buyer (anti-splitting)
+    # The ERP state of the claim being paid out (draft | submitted | approved | resolved |
+    # rejected); None for an overpayment/settlement refund or credit that names no claim.
+    claim_status: str | None = None
 
 
 class CancellationFacts(_Facts):
