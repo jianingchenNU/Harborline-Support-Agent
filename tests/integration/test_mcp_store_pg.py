@@ -564,6 +564,7 @@ async def test_a_lock_connection_that_never_answers_is_busy_and_writes_nothing(
     token = env.token("issue_credit_note", key, amount=eur("96.00"), claim_id=claim, jti=jti)
     args = await env.credit_args(key, eur("96.00"), claim_id=claim, token=token)
 
+    env.erp.calls.clear()  # the claim above is setup; from here on the write must call nothing
     store._lock_engine = _StalledLockEngine()
     started = time.monotonic()
     async with asyncio.timeout(8):
