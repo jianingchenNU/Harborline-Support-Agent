@@ -25,11 +25,12 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - **Gate:** `make seed` reproducible (same manifest twice); contract suite green on Fake (CI) and on Odoo (`make test-odoo`); the gateway-level `12_erp_integration` scenarios pass (PO via customer reference, status derivation outline, ETA, money conversion — `@deterministic` on Fake in CI, `@odoo` ones also on Odoo) plus the two `@odoo`-only scenarios in `make test-odoo`. The other `@deterministic` scenarios of `12` need commerce-mcp/graph and are bound in M2.3 (credit note booked, concurrency, version mismatch, idempotent retry) and M5.2 (ERP unavailable → `human_review`/`erp_unavailable`) — changelog v1.1.3.
 
 ## M2 — MCP server & policy engine
-- [ ] M2.1 `services/commerce-mcp` with read tools (contracts/mcp-tools.md) over `ErpGateway` + logistics, buyer scoping, typed errors
-- [ ] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies; approvers = union(amount band, flag modifiers) (spec Q3); Hypothesis property: adding any flag never shrinks the required-approver set
-- [ ] M2.3 Write tools + approval-token verification (Ed25519), jti single-use, idempotency, per-order advisory lock + version-token check; binds `12_erp_integration` credit-note-booked, concurrency, version-mismatch and idempotent-retry scenarios
-- [ ] M2.4 Assert tool list excludes forbidden capabilities
-- **Gate:** `12_erp_integration` lock/version/idempotency scenarios + `05_order_tools` read scenarios + `06` "tool rejects without token", "token replay", "idempotent retry" pass; policy property tests pass.
+- [x] M2.1 `services/commerce-mcp` with read tools (contracts/mcp-tools.md) over `ErpGateway` + logistics, buyer scoping, typed errors
+- [x] M2.2 `packages/policy`: YAML loader, typed rule interpreter, `PolicyVerdict`; refunds/claims/cancellation/order-change policies; approvers = union(amount band, flag modifiers) (spec Q3); Hypothesis property: adding any flag never shrinks the required-approver set
+- [x] M2.3 Write tools + approval-token verification (Ed25519), jti single-use, idempotency, per-order advisory lock + version-token check; binds `12_erp_integration` credit-note-booked, concurrency, version-mismatch and idempotent-retry scenarios
+- [x] M2.4 Assert tool list excludes forbidden capabilities
+- [x] M2.0 M1 follow-ups: Odoo idempotency ledger (`harborline.idempotency.log`, one helper call per write), logistics migration retry on connection errors only, `x_lc_capable` default bypass closed, seed one-line errors + dump-guard docs, reset upgrades the addon, pre-commit hook (`make hooks`)
+- **Gate:** `12_erp_integration` lock/version/idempotency scenarios + `06` "tool rejects without token", "token replay", "token scope mismatch", "idempotent retry" pass; `13_write_tool_approvals` deterministic scenarios pass (owner addition, bound in M2); read tools proven through MCP at contract level (`05_order_tools` scenarios need the graph and drafting and are bound in M5/M6 — changelog v1.1.4); `06` "Small in-policy claim is auto-approved within the L3 band" is bound in M3/M6 (owner decision: photo evidence from ticket attachments in M3, reply step in M6); SOP tool allowlists (gate finding G8) are deferred to M5.2; gate finding G6 (approval-path scenarios of `cancel_order`, `request_order_change`, `create_rma`, `update_contact`, `send_document`) is covered by the owner's `13_write_tool_approvals`, bound in M2; gate round 2 (R1–R11, changelog v1.1.4) fixes pass, R8 is open as M3.6; policy property tests pass.
 
 ## M3 — Intake & classification
 - [ ] M3.1 Email webhook (signature verify), raw MIME to MinIO, Message-ID dedupe, threading
@@ -37,6 +38,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M3.3 Sender verification (contacts + Authentication-Results parsing)
 - [ ] M3.4 `classify` node (Haiku, structured output, repair retry), entity validators
 - [ ] M3.5 Ticket status machine + `ticket_events` audit (append-only trigger)
+- [ ] M3.6 Prove that `_meta.sender_verified` and `_meta.acting_buyer_id` on commerce-mcp write calls are set by deterministic worker code from the email authentication (M3.3), never by the LLM tool-call path (M2 gate round 2, R8) — test first: a tool call proposed by the model cannot set or override either key
 - **Gate:** `01_intake` and `02_classification` deterministic scenarios pass.
 
 ## M4 — KB & RAG
@@ -81,4 +83,5 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M9.2 Backups (pg_dump nightly to S3), log retention, secrets via SOPS
 - [ ] M9.3 Portal chat (P3) with SSE
 - [ ] M9.4 README with architecture diagram, demo GIF, eval results table
+- [ ] M9.5 Small connection pool for commerce-mcp lock connections (round-3 finding 2: NullPool opens a connection per lock retry); integration test that stalls a real Postgres connection (TCP proxy) (delta-gate finding 4, deferred by the owner); owner, 2026-12-16 (lock stall known limitation): run the lock statements (try-lock, commit, unlock) on the raw asyncpg driver so the bound is exact (no SQLAlchemy 2 s graceful close, `LOCK_DRIVER_GRACE`), terminate a connect that completes after the deadline, and no error traceback for a deliberate terminate
 - **Gate:** public demo URL with seeded data; release pipeline tested with a rollback drill.

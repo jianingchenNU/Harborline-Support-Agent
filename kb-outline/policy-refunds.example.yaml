@@ -1,6 +1,8 @@
-# packages/policy/policies/claims_refunds.yaml — example shape (engine is typed; no eval())
+# packages/policy/src/policy/policies/claims_refunds.yaml — example mirror (engine is typed; no eval()).
+# Copied verbatim from the shipped file (claims_refunds 2026.12.3, M2 gate round 3); keep in step.
 policy_id: claims_refunds
-version: "2026.12.1"
+version: "2026.12.3"            # 2026.12.3: REF-NO-CLAIM-SUPERVISOR renamed
+                               # REF-OVERPAYMENT-SUPERVISOR (round 3); 2026.12.2: added (F2)
 currency_basis: USD            # thresholds compared in USD using fx snapshot at decision time
 
 inputs:                        # Pydantic model ClaimsRefundsFacts
@@ -10,14 +12,32 @@ inputs:                        # Pydantic model ClaimsRefundsFacts
   - reported_at
   - evidence_photos_count
   - requested_amount           # Money
-  - affected_lines_value       # Money, computed from order lines by the SOP, never from email text
+  - affected_lines_value       # Money from the ERP, never from email text: the claim lines'
+                               # value less what was already paid out on the claim, or, with
+                               # no claim, the overpaid amount max(0, paid - due - refunded)
+                               # where due = max(total, invoiced) for an order that is not
+                               # cancelled and, for a CANCELLED order (deposit settlement,
+                               # owner decision 2026-12-16), the sum of its posted
+                               # cancellation-fee invoices (0 for a free cancel). A no-claim
+                               # refund/credit on a cancelled order must carry reason_code
+                               # "cancellation_settlement" (refused on any other order;
+                               # enforced by commerce-mcp before the policy runs).
+  - claim_status               # ERP state of the claim paid out; null without a claim
   - paid_amount                # Money
   - already_refunded_or_credited  # Money (cumulative)
   - auto_approved_last_30d     # Money (cumulative per buyer, anti-splitting)
   - buyer_flags                # [vip, credit_hold, ...]
   - sender_verified
+  - fx_to_usd                  # Decimal USD per 1 unit of the order currency (snapshot)
 
 rules:
+  # A claim staff rejected in the ERP is never paid out (M2 gate round 2, R1); the ERP refuses
+  # it too ("claim is rejected"). Other states (draft/submitted/approved/resolved) pay out up
+  # to the claim value less what was already credited on it.
+  - id: CLM-REJECTED-CLAIM
+    when: "present(claim_status) and claim_status == 'rejected'"
+    then: { decision: reject, reason: "the claim was rejected; nothing is paid out on it" }
+
   - id: CLM-SENDER-VERIFIED
     when: "not sender_verified"
     then: { decision: escalate, approval_level: supervisor, reason: "unverified sender" }
@@ -38,6 +58,12 @@ rules:
     when: "claim_type == 'damage' and evidence_photos_count < 1"
     then: { decision: needs_info, ask_for: [photos_of_cartons, photos_of_items, shipping_marks] }
 
+  # An overpayment refund/credit (no claim) may give back at most what the ERP shows as
+  # overpaid (affected_lines_value); asking for more is refused, not trimmed.
+  - id: REF-OVERPAYMENT-EXCEEDS
+    when: "claim_type == 'overpayment' and requested_amount > affected_lines_value"
+    then: { decision: reject, reason: "requested amount exceeds the overpaid amount" }
+
   - id: CLM-ELIGIBLE-AMOUNT
     compute:
       eligible_amount: "min(requested_amount, affected_lines_value)"
@@ -51,6 +77,18 @@ rules:
     kind: approver_modifier
     when: "'credit_hold' in buyer_flags"
     then: { add_approvers: [finance], blocks_auto_approve: true }
+
+  # Every refund/credit evaluated as claim_type "overpayment" -- with or without a claim record
+  # (an ordinary overpayment or a cancellation settlement without a claim, or a staff-created
+  # overpayment claim) -- is never auto_approve: the minimum approver is supervisor whatever the
+  # amount (owner decisions 2026-12-16, follow-up F2 and round 3). Keyed on the claim type, NOT
+  # on a missing claim: keying on "no claim" would make an overpayment claim of USD 200 or less
+  # auto-eligible with no evidence gate. It covers exactly the auto band's range; above USD 200
+  # the supervisor / two-key bands below already apply. Modifiers still add approvers
+  # (credit_hold -> {finance, supervisor}).
+  - id: REF-OVERPAYMENT-SUPERVISOR
+    when: "claim_type == 'overpayment' and usd(eligible_amount) <= 200"
+    then: { decision: needs_approval, approvers: [supervisor] }
 
   - id: CLM-AUTO-BAND-USD200       # band approvers: none
     when: "usd(eligible_amount) <= 200 and usd(auto_approved_last_30d + eligible_amount) <= 600"
@@ -66,25 +104,28 @@ rules:
 
 evaluation: first_terminal_match   # rules evaluated in order; compute rules always run
 # Approvers = union(approvers of the matched band rule, add_approvers of EVERY matching
-# approver_modifier). If any matching modifier has blocks_auto_approve, an auto_approve band
-# match is skipped and evaluation continues to the next band rule; if the band set is still
-# empty, the decision becomes needs_approval with the modifier approvers only.
+# approver_modifier). If a matching modifier has blocks_auto_approve and the first matching
+# band is an auto_approve band, evaluation STOPS there (owner decision Q3, changelog v1.1.3):
+# the decision is needs_approval with the modifier approvers only, and the auto band is not
+# recorded in rule_ids (it does not fall through to the next band).
 # Non-empty set → needs_approval; PolicyVerdict.approval_level is the canonical join
 # ({finance, supervisor} → "finance+supervisor"). Spec FR-HITL-04 / Q3.
-tests:                              # inline examples become parametrized unit tests
+tests:                              # run by the loader; a failing example fails the load
   - name: small damage in window
     facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
              evidence_photos_count: 2, requested_amount: "EUR 96.00",
              affected_lines_value: "EUR 96.00", paid_amount: "EUR 18400.00",
              already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
-             buyer_flags: [], sender_verified: true }
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
     expect: { decision: auto_approve, rule_ids_include: [CLM-AUTO-BAND-USD200] }
   - name: credit_hold small amount needs finance, never auto
     facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
              evidence_photos_count: 2, requested_amount: "EUR 96.00",
              affected_lines_value: "EUR 96.00", paid_amount: "EUR 18400.00",
              already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
-             buyer_flags: [credit_hold], sender_verified: true }
+             buyer_flags: [credit_hold], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
     expect: { decision: needs_approval, approvers: [finance],
               rule_ids_include: [REF-CREDIT-HOLD] }
   - name: credit_hold above two-key keeps both keys
@@ -92,6 +133,130 @@ tests:                              # inline examples become parametrized unit t
              evidence_photos_count: 0, requested_amount: "EUR 4000.00",
              affected_lines_value: "EUR 4000.00", paid_amount: "EUR 18400.00",
              already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
-             buyer_flags: [credit_hold], sender_verified: true }
+             buyer_flags: [credit_hold], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
     expect: { decision: needs_approval, approvers: [finance, supervisor],
               rule_ids_include: [REF-CREDIT-HOLD, REF-TWO-KEY] }
+  - name: EUR 1150 needs a supervisor
+    facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
+             evidence_photos_count: 2, requested_amount: "EUR 1150.00",
+             affected_lines_value: "EUR 1150.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [REF-SUPERVISOR-BAND] }
+  - name: cumulative cap rejects
+    facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
+             evidence_photos_count: 2, requested_amount: "EUR 1150.00",
+             affected_lines_value: "EUR 1150.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 17500.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [credit_hold], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: reject, approvers: [], rule_ids_include: [REF-CUMULATIVE-CAP] }
+  - name: damage reported on day 8 is out of window
+    facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-13,
+             evidence_photos_count: 2, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: reject, rule_ids_include: [CLM-WINDOW-DAMAGE-7D] }
+  - name: overpayment refund up to the overpaid amount needs a supervisor
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 1150.00",
+             affected_lines_value: "EUR 1150.00", paid_amount: "EUR 19550.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [REF-SUPERVISOR-BAND], rule_ids_exclude: [REF-OVERPAYMENT-EXCEEDS] }
+  - name: overpayment refund above the overpaid amount is rejected
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 1150.01",
+             affected_lines_value: "EUR 1150.00", paid_amount: "EUR 19550.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: reject, approvers: [], rule_ids_include: [REF-OVERPAYMENT-EXCEEDS] }
+  - name: correctly paid order has nothing to refund without a claim
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 0.01",
+             affected_lines_value: "EUR 0.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: reject, rule_ids_include: [REF-OVERPAYMENT-EXCEEDS] }
+  - name: a rejected claim is never paid out
+    facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
+             evidence_photos_count: 2, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true, claim_status: rejected,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: reject, approvers: [], rule_ids_include: [CLM-REJECTED-CLAIM] }
+  - name: a resolved claim keeps the normal verdict
+    facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
+             evidence_photos_count: 2, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true, claim_status: resolved,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: auto_approve, rule_ids_include: [CLM-AUTO-BAND-USD200],
+              rule_ids_exclude: [CLM-REJECTED-CLAIM] }
+  - name: deposit less the cancellation fee can be settled (owner decision 2026-12-16)
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 1500.00",
+             affected_lines_value: "EUR 1500.00", paid_amount: "EUR 3000.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: CANCELLED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [REF-SUPERVISOR-BAND] }
+  - name: one cent above deposit less the fee is rejected
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 1500.01",
+             affected_lines_value: "EUR 1500.00", paid_amount: "EUR 3000.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: CANCELLED, fx_to_usd: "1.08" }
+    expect: { decision: reject, rule_ids_include: [REF-OVERPAYMENT-EXCEEDS] }
+  - name: small cancellation settlement needs a supervisor, never auto (F2)
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 3000.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: CANCELLED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [REF-OVERPAYMENT-SUPERVISOR],
+              rule_ids_exclude: [CLM-AUTO-BAND-USD200] }
+  - name: small overpayment refund needs a supervisor, never auto (F2)
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18496.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [REF-OVERPAYMENT-SUPERVISOR],
+              rule_ids_exclude: [CLM-AUTO-BAND-USD200] }
+  - name: small no-claim refund under credit hold needs finance and a supervisor (F2)
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18496.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [credit_hold], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [finance, supervisor],
+              rule_ids_include: [REF-CREDIT-HOLD, REF-OVERPAYMENT-SUPERVISOR] }
+  - name: an overpayment-type claim with a record needs a supervisor, never auto (round 3)
+    facts: { claim_type: overpayment, delivered_at: null, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 96.00",
+             affected_lines_value: "EUR 96.00", paid_amount: "EUR 18496.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true, claim_status: approved,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [REF-OVERPAYMENT-SUPERVISOR],
+              rule_ids_exclude: [CLM-AUTO-BAND-USD200] }

@@ -197,7 +197,32 @@ def seed_logistics(runner: SeedRunner, build: Path, advance_to: str | None) -> d
     return counts
 
 
+def describe_process_error(exc: subprocess.CalledProcessError) -> str:
+    """One line naming the program, its exit code and the first non-empty stderr line.
+
+    stdout is never included: it may carry seeded data (e.g. psql query results).
+    """
+    cmd: list[str] = [str(c) for c in exc.cmd] if isinstance(exc.cmd, list | tuple) else []
+    if not cmd:
+        cmd = str(exc.cmd).split()
+    program = next((c for c in cmd if c in ("psql", "odoo")), cmd[0] if cmd else "command")
+    message = f"{program} exited with {exc.returncode}"
+    stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else exc.stderr
+    first = next((ln.strip() for ln in str(stderr or "").splitlines() if ln.strip()), "")
+    return f"{message}: {first}" if first else message
+
+
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except SeedError as exc:
+        print(f"seed: error: {exc}", file=sys.stderr)
+    except subprocess.CalledProcessError as exc:
+        print(f"seed: error: {describe_process_error(exc)}", file=sys.stderr)
+    return 1
+
+
+def _main(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, default=ROOT / "data/build")
     parser.add_argument("--docs", type=Path, default=None)

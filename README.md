@@ -72,6 +72,12 @@ in the GitHub Spec Kit structure so `/speckit.*` commands (or any coding agent) 
   τ²-bench retail pass^1 [P], OpenTelemetry traces in self-hosted Langfuse, Docker Compose
   deploy with GitHub Actions CI gates.
 
+## Development
+
+Run `make hooks` once after cloning. It installs a git pre-commit hook that runs
+`ruff check` and `ruff format --check` on the staged Python files. If it fails, run
+`make fmt` and re-stage. `make check` is the full gate (lint, typecheck, tests, alembic check).
+
 ## Local ERP (Odoo 19) — bootstrap and API-key rotation
 - `make up` starts the dev stack including Odoo (compose profile `erp`); `make up-lite` starts
   it without Odoo (use `ERP_ADAPTER=fake`).
@@ -88,7 +94,17 @@ in the GitHub Spec Kit structure so `/speckit.*` commands (or any coding agent) 
 - `make seed` (needs `make up`): downloads the pinned datasets, builds `data/build/*.jsonl`,
   renders the demo PDFs, seeds Odoo and logistics-mock, writes `data/seed_manifest.json`
   (identical on every run) and snapshots Odoo to `data/snapshots/` (git-ignored).
-- `make reset-odoo`: restores that snapshot in under a minute and re-issues the API key.
+- `make reset-odoo`: restores that snapshot in under a minute, upgrades the `harborline_trade`
+  addon to the checked-out code (the dump holds the addon version it was made with), restarts
+  Odoo and re-issues the API key.
+- **Dump guard.** `make dump` (also the last step of `make seed`) only snapshots a database in
+  the fresh-seed state: `make seed` refuses a non-empty database (`--require-empty`, points at
+  `make odoo-fresh`) and, after seeding, writes a marker holding a fingerprint of the seeded
+  tables in `$ODOO_DB` (`data/snapshot_guard.py`); `make dump` recomputes the fingerprint and
+  refuses on a mismatch or a missing marker. `make seed-fixtures` and `make test-odoo` clear the
+  marker, because they change the data. To get a dumpable database again:
+  `make odoo-fresh && make seed`. Seed and guard failures print one line
+  (`seed: error: …` / `snapshot guard: …`), never a traceback.
 - `make odoo-fresh`: drops and recreates an empty Odoo database and bootstraps it. Run it
   before a full `make seed` (a reproducible seed starts from empty); the seed itself takes
   roughly 20–25 minutes, so day to day use `make reset-odoo`.

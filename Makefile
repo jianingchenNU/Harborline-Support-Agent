@@ -7,8 +7,11 @@ PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
 # Second Alembic env: logistics-mock (schema `logistics`, role `logistics`).
 LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alembic.ini
+# Third Alembic env: commerce-mcp (schema `mcp`; runs as the owner role `mcp` from
+# MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
+MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo
+.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -24,19 +27,24 @@ fmt: ## Apply ruff formatting and safe fixes
 	$(UV) run --frozen ruff check --fix .
 	$(UV) run --frozen ruff format .
 
+hooks: ## Install the git pre-commit hook (ruff on staged Python files)
+	git config core.hooksPath scripts/git-hooks
+
 typecheck: ## pyright (strict on packages/*)
 	$(UV) run --frozen pyright
 
 test: ## Deterministic tests (no live models, no Odoo)
 	$(UV) run --frozen pytest -m "$(PYTEST_MARKERS)"
 
-migrate: ## Apply Alembic migrations (schema app, then schema logistics)
+migrate: ## Apply Alembic migrations (schemas app, logistics, mcp); run make up first (pg-bootstrap creates the roles, e.g. mcp_app)
 	$(UV) run --frozen alembic upgrade head
 	$(LOGISTICS_ALEMBIC) upgrade head
+	$(MCP_ALEMBIC) upgrade head
 
-alembic-check: migrate ## Fail if models and migrations differ (both Alembic envs)
+alembic-check: migrate ## Fail if models and migrations differ (all three Alembic envs)
 	$(UV) run --frozen alembic check
 	$(LOGISTICS_ALEMBIC) check
+	$(MCP_ALEMBIC) check
 
 # migrate runs before test: the integration tests use the migrated schemas.
 check: lint typecheck migrate test alembic-check ## Lint + typecheck + tests + alembic check

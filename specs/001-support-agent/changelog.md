@@ -1,5 +1,311 @@
 # Spec changelog
 
+## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
+- **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for
+  `find_contact_by_email`, `get_product`, `search_products`, `get_fx_rate`; list results are
+  wrapped in an object (`{"orders": [...]}` etc.); `get_invoice` takes `so_no` plus an optional
+  `invoice_no` filter and returns `{"invoices": [...]}` with `type` `CI`/`CN`; `totals` = order
+  total, `milestones` = the order's logistics events oldest first; unknown email → `NotFound`;
+  `get_product` has no price and `materials` is optional; FX `rate` is a decimal string;
+  transport = `mcp==2.3.0`, revision 2026-07-28 stateless, bearer service token checked in
+  constant time before the MCP app, Host allow-list (plan §2.1, §13).
+- **ERP idempotency ledger** (erp-integration v1.3 §3, §5, §9, §11; mcp-tools check 3; plan §10):
+  the owner replaced per-record idempotency-key fields with an append-only ledger
+  `harborline.idempotency.log` in the addon (`x_hl_idempotency_key` on created records is kept
+  for traceability only). Every gateway write is one JSON-2 call to a buyer-scoped helper
+  (`hl_create_claim`, `hl_register_document_sent`, `hl_change_order_lines`, `hl_cancel_order`,
+  `hl_book_credit_note`, `hl_book_refund`, plus `hl_create_return`, `hl_update_contact`) that
+  writes the change and its ledger row in one transaction. The ledger is checked before the
+  version (a retry after the order moved on returns the stored result); a reused key with
+  another payload hash is `idempotency_key_reuse`; `lookup_idempotency` precedes any retry.
+  Researcher findings (19.0 source): one request = one transaction; `retrying()` re-runs a
+  request on serialization failure; at REPEATABLE READ a waiter cannot see a row committed
+  after its snapshot, so `_hl_run` takes `pg_advisory_xact_lock` on the key and inserts with
+  `ON CONFLICT DO NOTHING` (a serialization failure → retried). Addon 19.0.1.1.0.
+- **`x_lc_capable` guard closed (M2.0d)** (erp-integration §3): non-admin partner managers
+  (and the integration user) could set the L/C capability through a `default_x_lc_capable`
+  context default or an `ir.default` row, because defaults are merged inside `create` after the
+  vals check. `res.partner.create` now also checks the created records (the transaction rolls
+  back), and `ir.default` create/write (hence `set`) refuses rows for the field unless the
+  caller is the superuser or `base.group_system`. Explicit `False` on create stays allowed.
+  Addon 19.0.1.2.0.
+- **Reset upgrades the addon:** `make reset-odoo` runs `-u harborline_trade` and restarts Odoo
+  after restoring the dump, so `make test-odoo` tests the checked-out addon, not the version
+  in the snapshot (erp-integration §8).
+- **Seed tooling (M2.0e):** `data/seed_odoo.py` and `data/snapshot_guard.py` report failures as
+  one line (`seed: error: …`, `snapshot guard: …`; for a failed command: program, exit code
+  and the first stderr line, never stdout); the dump guard is documented in README and
+  erp-integration §8; `logistics-mock` retries its migration only on connection errors (DNS,
+  refused, `57P0x` "starting up"/shutdown), other errors fail at once with the real message;
+  git pre-commit hook (`make hooks`). mcp-tools.md implementation note no longer says
+  `account.move.reversal`.
+- **Correction (v1.1.3 seed entries):** the source hashes in `data/seed_manifest.json` that
+  changed were not stated. From git: the seed-realism reseed (2cb6986 → 3572bbb) changed every
+  source hash except `contacts` and `fx_rates`; the review-follow-up reseed (→ aadc129) changed
+  `buyers`, `credit_notes`, `invoices`, `orders` and `payments` (credit-note cap, L/C field).
+- **`05_order_tools` binding moved (owner decision):** its scenarios assert replies, SSE and
+  ticket status, which need the graph (M5) and drafting (M6). M2 proves the read tools at
+  contract level through MCP; `05` is bound in M5/M6 (tasks.md M2 gate). No scenario skipped.
+
+- **Policy engine (M2.2)** (plan §5; constitution II): `packages/policy` evaluates versioned
+  YAML with its own tokenizer, recursive-descent parser and load-time type checker (no Python
+  evaluation; a grep test guards it). Decimal/Money arithmetic only; functions `days_between`,
+  `usd`, `min`, `pct` (half-up), `sanctioned`. The loader fails fast on unknown keys, identifiers,
+  functions, approvers, decisions, wrong arity, duplicate rule ids, a non-`first_terminal_match`
+  mode or a failing inline `tests:` example. `policy_version = "<declared>+<sha256(file)[:12]>"`.
+  Q3 semantics made explicit: evaluation runs in two passes — all compute and
+  `approver_modifier` rules in file order wherever they sit (so every matching modifier counts),
+  then the first matching terminal rule decides; a blocking modifier with a matching auto band
+  stops with needs_approval and the modifier approvers only (the band is not recorded); a
+  modifier may reference only compute names defined above it (else the policy fails at load);
+  `rule_ids` lists fired rules in file order. The stale "continues to the next band" comment in
+  `kb-outline/policy-refunds.example.yaml` is corrected. No terminal match → escalate;
+  needs_approval without approvers → Supervisor. Shipped: `claims_refunds` (example ids,
+  2026.12.1), `cancellation` (free before production; 15% fee in production, ready to ship and
+  on hold; finance + supervisor on hold; no cancellation from SHIPPED on), `order_change`
+  (rejected from READY_TO_SHIP or when cancelled; sanctions hit → escalate `sanctions_hit`;
+  else Supervisor), `sanctions.yaml`. A compute rule may carry `when` only to re-assign an
+  already-defined name (cancellation fee waiver).
+
+- **Write tools (M2.3)** (mcp-tools.md "Write tools"; plan §4.5, §10, §13; erp-integration §5,
+  §11; agent-state `ProposedAction.idempotency_key`): the eight write tools with the
+  owner-approved check order — ownership → idempotency (mcp row, then the ERP ledger) → entity
+  lock → version → server-side policy (facts from ERP/store reads only) → token → invariants →
+  pending row + jti committed before the ERP call → one gateway write with the same key →
+  complete → append-only `write_audit`. Owner decisions: the token binds the idempotency key
+  (`idk`) and carries `approver_roles`, `kid`, `iss`/`aud`, EdDSA only, lifetime ≤ 15 min, 30 s
+  leeway; the jti is checked before the scope so a replay reports "token already used"; an ERP
+  failure spends the token (a retry that did not land needs a new approval); the lock key is
+  `(entity_type, entity_id)`; evidence photos are counted from `mcp.claim_evidence`; the delivery
+  date is the order's ACT EQUIPMENT GTOT at the POD; a credit/refund without `claim_id` is
+  judged as `overpayment`. New: schema `mcp` (role `mcp`, third Alembic env), `MCP_DATABASE_URL`,
+  `APPROVAL_VERIFY_KEYS_FILE` / `APPROVAL_SIGNING_KEY_FILE` (dev keys from
+  `scripts/approval_keys.py`, run by `make env`), `ErpGateway.get_contact(buyer_id, contact_id)`
+  (both adapters) for `send_document`/`update_contact`. Open: ship-to changes pass the policy but
+  have no ERP write yet (refused as `ValidationError`); a `cancel_order` result rebuilt from the
+  ERP ledger has `fee: null`. A write recovered from the ERP ledger keeps its original decision
+  (stored on the pending `mcp.idempotency_keys` row; audit `recovered=true`, migration m0002)
+  and counts once toward the 30-day auto-approved cap; limitation: if the mcp row itself was
+  lost, the recovery is audited as `ledger_recovered` and is not counted.
+
+- **M2.3 owner-review fixes (2026-12-15)** (mcp-tools.md "Write tools" step 6 and "Approval
+  tokens"; plan §4.5; agent-state `ProposedAction`; plan §5):
+  - Approval tokens bind the state and the arguments the approver saw: new required claims
+    `ver` (the entity version — the order's `version`; for `update_contact`
+    `commerce_mcp.writes.contact_version(contact)` = `"c:"` + sha256 of the contact's
+    `{name, email, phone, role, verified}`, first 16 hex digits) and `ph`
+    (`commerce_mcp.writes.payload_hash(tool, buyer_id, args)`, the idempotency payload hash).
+    The server compares `ver` with the version it re-read under the lock and `ph` with the
+    call's hash; a mismatch is "approval token scope mismatch", checked after the jti, so the
+    token is not spent and nothing is written. The worker records both when it proposes the
+    action; an approver's edit (e.g. a lower amount) changes `ph`.
+  - The sanctions list is part of `order_change`'s `policy_version`: a policy whose rules call
+    `sanctioned()` loads `sanctions.yaml` from its own directory, folds the list's bytes into
+    its content hash (`"<declared>+" + sha256(policy bytes + sanctions bytes)[:12]`) and screens
+    against exactly that list (the registry no longer reads a module-level list). Other
+    policies' versions do not depend on it. Inline policy tests screen against a fixed
+    self-test list (`Restrictedland`), so compliance can edit the list without editing policy
+    tests. `PolicyRegistry.from_dir` always skips `sanctions.yaml`.
+  - A refund/credit note without `claim_id` (overpayment) is capped by what the ERP shows as
+    overpaid: `affected_lines_value = max(0, paid − max(total, Σ invoice amounts) − refunded)`
+    (was: the requested amount); a larger request is rejected by the new `claims_refunds` rule
+    `REF-OVERPAYMENT-EXCEEDS`. Prior credits/refunds are subtracted because every refund also
+    books a credit note (netting credits against invoices would let the same overpayment be
+    paid twice); `max(total, invoiced)` keeps a deposit from counting as an overpayment.
+
+- **Tool allow-list (M2.4)** (mcp-tools.md "Explicitly absent capabilities"): `tools/list`
+  is exactly the contract's 20 tools; `commerce_mcp.server` adds `FORBIDDEN_TOOLS`,
+  `ALLOWED_TOOLS` and the startup guard `check_tool_names`, called by `build_server` — a
+  forbidden or unlisted tool makes the server refuse to start, naming every offender. Adding a
+  tool means updating `ALLOWED_TOOLS` and the contract (and, for writes, the AGENTS.md rules).
+
+- **M2 gate fixes (gate review 2026-12-15)** (mcp-tools.md "Write tools"; erp-integration §3,
+  §4, §5, §11; plan §4.5, §9, §10, §13):
+  - G1 claim payout cap in the ERP: `account.move.x_hl_claim_id`; `hl_book_credit_note` /
+    `hl_book_refund` take `claim_id` (a claim of the order) and refuse "claim payout exceeds
+    claim value" in the same transaction (row lock on the claim). Gateway:
+    `create_credit_note`/`create_refund(claim_id=)` (in the payload hash when set),
+    `ClaimView.credited`. commerce-mcp: `affected_lines_value` = claim value − credited, so
+    repeated credits on one claim pay it out once.
+  - G2 claim quantities: open claims + a new claim ≤ the ordered quantity per line (addon, Fake,
+    and a commerce-mcp pre-check → `ValidationError`). The Fake also refuses cumulative returns
+    above the delivered quantity (Odoo `hl_create_return` already did).
+  - G4 per-buyer lock (buyer → order) for the money tools; a pending `auto_approve` row
+    (`idempotency_keys.buyer_id/amount_minor/currency`, migration m0003) reserves its amount;
+    the cap counts each idempotency key once.
+  - G5 `complete_write(key, result, audit=)`: completion and audit in one transaction; a failed
+    completion returns a retryable `Unavailable` and the retry recovers from the ERP ledger; a
+    failing error audit never replaces the original error; a completed row without an audit
+    row (legacy) is audited once on replay.
+  - G10 an approvable ship-to change is a `ValidationError` before the token step (nothing
+    spent); G11 a verdict needing N ≥ 2 roles needs N distinct approver ids; G12 runtime role
+    `mcp_app` (`MCP_DATABASE_URL`) with only DML grants, owner `mcp` runs Alembic
+    (`MCP_MIGRATE_DATABASE_URL`; `make env` moves an old owner `MCP_DATABASE_URL` once); G13
+    the 06 retry binding uses a real committed-then-timeout; G14 `_meta.sender_verified`
+    (absent → false) is the only source of the sender fact. Write tools reject undeclared
+    arguments. `send_document`: a document type the order has not issued → `ValidationError`
+    "no issued <type> document"; an unverified contact → `NotFound`. Addon 19.0.1.3.0;
+    `odoo-fields.snapshot.json` regenerated.
+  - G8 (docs only): SOP tool allowlists are deferred to M5.2 (tasks M2 gate).
+- **Owner decisions on the gate (2026-12-15):**
+  - G3 evidence: until M3, `evidence_photos_count` is always 0 (`evidence_uris` are stored for
+    traceability only), so a damage claim is `needs_info` (CLM-EVIDENCE-PHOTOS) and never
+    auto-approves on evidence; shortage / wrong_item / quality claims need no photos.
+  - G7 cancellation fee: `hl_cancel_order(fee=)` books the policy's fee as ONE posted customer
+    invoice linked to the order (`invoice_origin`, `x_hl_fee_for_order_id`) in the same
+    transaction, only when > 0; `ErpGateway.cancel_order(fee=)` (in the payload hash when
+    non-zero; ledger result `fee_invoice_id`, `fee_invoice_number`). A paid deposit is never
+    netted: its settlement is a separate R3 refund/credit note with its own approval.
+  - G9 auto-execution allowlist: `MCP_AUTO_EXECUTE_ACTIONS` (default empty; unknown names stop
+    commerce-mcp). Token-free execution only for an `auto_approve` verdict of an allowlisted
+    tool; otherwise a token is required, also for `auto_approve` verdicts; a token that is
+    sent is always verified and consumed; autonomy is never read from arguments or `_meta`.
+    This implements the owner's constitution 1.2.0 amendment of Principle III (owner's change).
+  - 06 "Small in-policy claim is auto-approved within the L3 band" is bound in M3/M6 (photo
+    evidence from ticket attachments in M3, the reply step in M6).
+- **features/13_write_tool_approvals.feature (owner addition):** approval paths of
+  `cancel_order`, `request_order_change`, `create_rma`, `update_contact`, `send_document` and
+  the auto-execution allowlist; bound in M2 on the fixture overlay
+  `tests/fixtures/erp/approvals13` (spec US-14).
+- **M2 gate round 2 (second gate review 2026-12-16)** (mcp-tools.md "Write tools";
+  erp-integration §3; plan §10; claims_refunds.yaml; migration m0004; addon 19.0.1.4.0):
+  - R2 deposit settlement (OWNER DECISION): for a CANCELLED order the amount due is the sum of
+    its posted cancellation-fee invoices (0 for a free cancel); any other order keeps
+    `max(total, invoiced)`; `overpaid = max(0, paid − due − refunded)`, all ERP facts. A
+    refund/credit without a claim is capped by it (`REF-OVERPAYMENT-EXCEEDS`), under the normal
+    approval bands (with the empty allowlist a token is always required). Such a call on a
+    cancelled order must carry `reason_code` `cancellation_settlement`; that reason is a
+    `ValidationError` anywhere else (before anything is begun). Owner numbers: deposit 3,000 +
+    fee 1,500 → 1,500 ok, 1,501 rejected; free cancel + deposit 3,000 → 3,000 ok; an active,
+    correctly paid order → any refund rejected. The gateway names the fee invoice:
+    `InvoiceView.purpose` ∈ {sale, cancellation_fee} (Odoo: `x_hl_fee_for_order_id` set).
+    `write_audit.reason_code` records the request's reason code.
+  - R1 a claim pays out once: the claim quantity cap counts every claim that is not rejected
+    (resolved, paid-out claims keep their units); a payout on a rejected claim is refused
+    (ERP: "claim is rejected"; policy: fact `claim_status`, rule `CLM-REJECTED-CLAIM` →
+    reject; new None-safe expression function `present()`).
+  - R3 a legacy unaudited replay found under the lock is audited without taking the lock again
+    (no self-deadlock). R4 the buyer and order locks of one write share one connection of a
+    separate lock engine; bounded wait (`pg_try_advisory_lock` + backoff, 10 s) → `Conflict`
+    "busy" (retryable); 20 concurrent writers of one buyer all finish.
+  - R5 a cancellation whose policy computed no fee is refused before the token step (not
+    spent). R6 a definitive ERP refusal (ValidationError / PolicyRejected / NotFound /
+    Conflict) marks the idempotency row `failed`: the cap reservation is released, the jti stays
+    burned, the same key and payload may run again with a new token; `Unavailable` keeps it
+    pending. R7 `complete_write` completes only a pending row and audits only then.
+  - R10 commerce-mcp refuses to start when `MCP_DATABASE_URL`'s role owns schema `mcp`;
+    migration m0003 stops with "role mcp_app is missing: run make up" when the bootstrap has
+    not run; `make env`'s one-time `MCP_DATABASE_URL` rewrite leaves no temporary file and
+    works when that line is the only one. R9 spec US-14: `send_document` is R1 (no approval).
+    R11 the features/13 auto-verdict bindings assert no required approvers.
+  - G6 recorded: the approval-path scenarios of the five non-money write tools
+    (`cancel_order`, `request_order_change`, `create_rma`, `update_contact`, `send_document`)
+    are the owner's features/13, bound in M2.
+  - R8 open: prove that `_meta.sender_verified` and `acting_buyer_id` are set by
+    deterministic worker code from the email authentication, never by the LLM tool-call path
+    (tasks.md, M3).
+
+- **M2 gate round 3 (owner decisions 2026-12-16)** (mcp-tools.md "Write tools" steps 3 and 9
+  and the tool table; plan §10; claims_refunds.yaml 2026.12.3; kb-outline mirror):
+  - 1 lock wait bound: the 10 s bound now holds when Postgres stalls. The whole lock attempt
+    (connection slot, connect, `pg_try_advisory_lock`, commit) and nested lock attempts run
+    under the one deadline, and the lock engine has an asyncpg connect timeout
+    (min(lock wait, 10 s)). On expiry: retryable `Conflict` "busy", the lock connection is
+    given up, the slot is released, jti unused, no idempotency row. (Corrected by the lock
+    invariant entry below: this round still awaited SQLAlchemy's `invalidate()`/`close()`,
+    which first try a graceful close of up to 2 s — a server round trip — so it did not hold
+    against a server that stopped answering.)
+  - 2 deferred: lock connection churn (NullPool opens a connection per lock retry) → tasks.md
+    M9, small pool for lock connections.
+  - 3 (OWNER DECISION): every refund or credit evaluated as `claim_type` `overpayment`, with
+    or without a claim record, is never `auto_approve`; minimum approver supervisor. The rule
+    stays keyed on the claim type and was NOT re-keyed on "no claim": that would make a
+    staff-created overpayment claim of USD 200 or less auto-eligible with no evidence gate.
+    Renamed `REF-NO-CLAIM-SUPERVISOR` → `REF-OVERPAYMENT-SUPERVISOR` (the old name described
+    only part of what it covers); policy version 2026.12.3; new inline test: an
+    overpayment-type claim (claim_status approved, EUR 96.00) → needs_approval [supervisor].
+  - 4 `kb-outline/policy-refunds.example.yaml` copied again from claims_refunds.yaml
+    (rejected-claim rule, `claim_status` input, cancelled-order amount due, renamed rule).
+  - 5 the `issue_refund` row of the tool table carries the rejected-claim refusal and the
+    settlement reason rule, as `issue_credit_note`. A payout on a rejected claim returns
+    `PolicyRejected` from commerce-mcp (`CLM-REJECTED-CLAIM`); Odoo's `ValidationError`
+    ("claim is rejected") is the backstop.
+
+- **M2 gate follow-up batch (owner, 2026-12-16)** (mcp-tools.md "Write tools" steps 5 and 9;
+  erp-integration §4; claims_refunds.yaml 2026.12.2):
+  - F2 (OWNER DECISION): a refund or credit without a claim (ordinary overpayment or
+    `cancellation_settlement`) is never `auto_approve`; the minimum approver is supervisor.
+    Before, `CLM-AUTO-BAND-USD200` had no claim_type condition, so a no-claim payout of
+    USD 200 or less got an auto verdict and would have run token-free once the tool was
+    allowlisted. New rule `REF-NO-CLAIM-SUPERVISOR` (before the auto band: claim_type
+    `overpayment` and ≤ USD 200 → needs_approval, supervisor; modifiers still add approvers,
+    credit_hold → finance + supervisor) with inline policy tests; policy version 2026.12.2. An
+    allowlisted `issue_credit_note` of a EUR 96.00 settlement without a token is
+    `Unauthorized` with `required_approvers` `["supervisor"]`. Claim-backed payouts are
+    unchanged (a claim-backed EUR 96 still auto-approves).
+  - F4: a definitive gateway error marks the idempotency row `failed` only when the ERP ledger
+    (`lookup_idempotency`) has no row for the key; if it has one (e.g. Odoo's read-back raised
+    `NotFound` after the helper committed) or the lookup fails, the row stays pending and keeps
+    its cap reservation; the retry is answered from the ledger.
+  - F7 known limitation: after a settlement the fee invoice stays open in Odoo; reconciling the
+    retained deposit against it is a manual finance step.
+  - F1/F3/F5/F6 tests: stale `ver` for the money tools is a scope mismatch that burns nothing;
+    all 20 concurrent writers of one buyer succeed and a lock held past the lock wait is a
+    retryable `Conflict` "busy" writing nothing; contract test (Fake + Odoo) cancel with
+    deposit + fee then refund paid − fee; `cancellation_settlement` with `claim_id` is a
+    `ValidationError` (jti unused).
+
+- **Lock invariant (owner decisions on the delta gate, 2026-12-16)** (mcp-tools.md "Write
+  tools" step 3; plan §10; tasks.md M9.5):
+  - Invariant: no await on a lock connection is unbounded — slot acquire, connect, try-lock,
+    commit, the close between retries, a nested attempt, unlock and commit after the write,
+    the final close. Whenever a bound expires the raw asyncpg connection is terminated
+    synchronously (`Connection.terminate()` closes the socket; the server ends the session and
+    its advisory locks once it notices), its pool proxy is detached (so neither the pool nor
+    garbage collection later tries SQLAlchemy's 2 s graceful close), and the semaphore slot is
+    released.
+  - 1 + 2: the close between retries and giving up are bounded by the write's deadline; our
+    code gives "busy" within lock_wait plus 0.5 s (`LOCK_GIVE_UP_MARGIN`, asserted by the
+    fake-connection tests). The round-3 code comment and changelog line that claimed no round
+    trip are corrected. (Corrected by the known limitation below: on a real Postgres stall
+    during try-lock, commit or the nested lock, SQLAlchemy's cancellation handling still does
+    its 2 s graceful close before our terminate, so "busy" arrives up to about 2 s later.)
+  - 3: unlock + commit (and the close of the outermost lock) after a successful write have
+    their own bound, `LOCK_RELEASE_TIMEOUT` = 2 s per lock; on expiry the connection is
+    terminated and the slot freed; the write's result is still returned. (Corrected by the
+    known limitation below: a stalled unlock on a real Postgres returns the result up to about
+    2 s after `LOCK_RELEASE_TIMEOUT`, and terminating releases the lock only once the server
+    notices the closed socket.)
+  - 5: one budget per write: all locks of a write wait at most `lock_wait` (10 s) in total; the
+    deadline is stored on the lock session, so the order lock gets what is left after the
+    buyer lock (before, each lock had its own 10 s).
+  - 6: a nested attempt on a session already marked broken is "busy" at once, no statement.
+  - 7: the M9 lock-pool task is M9.5; no prose line of mcp-tools.md is over 100 characters
+    (the step-3 lock line and other over-long prose lines wrapped; table rows unchanged).
+  - 4 deferred: integration test that stalls a real Postgres connection (TCP proxy), added to
+    M9.5.
+
+- **Lock stall: known limitation (owner accepted, 2026-12-16)** (store.py `LOCK_DRIVER_GRACE`;
+  mcp-tools.md "Write tools" step 3; plan §10; tasks.md M9.5):
+  - Known limitation, accepted by the owner on 2026-12-16: no more lock rework in M2; the docs
+    state the behaviour a reviewer measured against a stalled Postgres, nothing tighter.
+  - These numbers were measured once with a TCP proxy in front of Postgres and are not asserted
+    by an automated test.
+  - A stall during try-lock, commit or the nested order lock gives "busy" at about lock_wait +
+    2 s (10 s → about 12 s), because SQLAlchemy's cancellation handling does a graceful close
+    with its own 2 s timeout (`LOCK_DRIVER_GRACE`) before our terminate runs.
+  - A stalled unlock after the write returns the result at about `LOCK_RELEASE_TIMEOUT` + 2 s.
+  - The close between retries and the final close hold their limits.
+  - Cutting the connection releases the advisory lock only when the server notices the closed
+    socket; during a network partition that depends on the server's TCP keepalive settings.
+  - `LOCK_GIVE_UP_MARGIN` (0.5 s) and the timing assertions of the fake-connection tests are
+    unchanged: they measure our own code.
+  - The one-budget test's timing slack was widened so it cannot flake on shared CI runners
+    (lock_wait 1.5 s, "busy" before 1.3× lock_wait; a per-lock budget, 1.7×, still fails).
+  - Deferred to tasks.md M9.5: the real-stall TCP-proxy test, running the lock statements on
+    the raw asyncpg driver so the bound is exact, terminating a connect that completes after the
+    deadline, and no error traceback for a deliberate terminate.
+
 ## v1.1.3 — 2026-12-11 (M1 start; owner decisions)
 - **Q3 decided — risk flags only add approvers** (spec FR-HITL-04, §3 persona, §10 Q3; plan §5;
   `kb-outline/policy-refunds.example.yaml`): required approvers = union(amount band, flag

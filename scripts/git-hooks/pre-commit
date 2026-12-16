@@ -1,0 +1,17 @@
+#!/bin/sh
+# Pre-commit hook: ruff check + ruff format --check on staged Python files.
+# Install once with `make hooks` (sets core.hooksPath to scripts/git-hooks).
+set -eu
+
+if [ -z "$(git diff --cached --name-only --diff-filter=ACMR -- '*.py')" ]; then
+    exit 0
+fi
+
+# NUL-separated paths, so file names with spaces or newlines stay intact.
+if ! git diff --cached --name-only --diff-filter=ACMR -z -- '*.py' \
+    | xargs -0 sh -c \
+        'uv run --frozen ruff check -- "$@" && uv run --frozen ruff format --check -- "$@"' sh
+then
+    echo "pre-commit: run 'make fmt' and re-stage" >&2
+    exit 1
+fi

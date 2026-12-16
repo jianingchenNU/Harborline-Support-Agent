@@ -1,5 +1,6 @@
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -34,6 +35,10 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for k, v in REQUIRED.items():
         monkeypatch.setenv(k, v)
     get_settings.cache_clear()
+
+
+def _field(settings: Settings, name: str) -> Any:
+    return getattr(settings, name)  # fields added by the M2 gate fixes
 
 
 def make() -> Settings:
@@ -227,3 +232,33 @@ def test_odoo_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     s = make()
     assert s.odoo_url == "http://odoo:8069"
     assert s.odoo_db == "harborline"
+
+
+# --- M2 gate G9 / G12 --------------------------------------------------------------------------
+def test_auto_execute_actions_default_to_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MCP_AUTO_EXECUTE_ACTIONS", raising=False)
+    assert set(_field(make(), "mcp_auto_execute_actions")) == set()
+
+
+def test_auto_execute_actions_are_a_comma_separated_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MCP_AUTO_EXECUTE_ACTIONS", "issue_credit_note, cancel_order")
+    assert set(_field(make(), "mcp_auto_execute_actions")) == {"issue_credit_note", "cancel_order"}
+    monkeypatch.setenv("MCP_AUTO_EXECUTE_ACTIONS", "")
+    assert set(_field(make(), "mcp_auto_execute_actions")) == set()
+
+
+def test_the_mcp_runtime_and_migration_urls_are_separate_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MCP_DATABASE_URL", "postgresql+asyncpg://mcp_app:a@localhost/db")
+    monkeypatch.setenv("MCP_MIGRATE_DATABASE_URL", "postgresql+asyncpg://mcp:b@localhost/db")
+    s = make()
+    migrate = _field(s, "mcp_migrate_database_url")
+    assert s.mcp_database_url is not None
+    assert migrate is not None
+    assert "mcp_app" in s.mcp_database_url.get_secret_value()
+    assert "mcp:b" in migrate.get_secret_value()
+    assert "mcp:b@" not in repr(s)  # masked
+    monkeypatch.delenv("MCP_MIGRATE_DATABASE_URL")
+    monkeypatch.delenv("MCP_DATABASE_URL")
+    assert _field(make(), "mcp_migrate_database_url") is None

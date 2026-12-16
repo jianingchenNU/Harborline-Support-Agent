@@ -1,0 +1,77 @@
+# Order cancellation policy (plan.md §5): free before production, 15 % of the affected lines
+# during production / ready to ship, never after shipping. Facts: CancellationFacts.
+policy_id: cancellation
+version: "2026.12.1"
+currency_basis: USD
+
+inputs:
+  - order_status               # PENDING_DEPOSIT | IN_PRODUCTION | READY_TO_SHIP | ON_HOLD | ...
+  - affected_lines_value       # Money, from the order lines being cancelled
+  - buyer_flags
+  - sender_verified
+  - fx_to_usd
+
+rules:
+  - id: CXL-SENDER-VERIFIED
+    when: "not sender_verified"
+    then: { decision: escalate, approval_level: supervisor, reason: "unverified sender" }
+
+  - id: CXL-AFTER-SHIPPING
+    when: "order_status in ['SHIPPED', 'ARRIVED', 'DELIVERED']"
+    then: { decision: reject, reason: "orders cannot be cancelled after shipping; use a claim or return" }
+
+  - id: CXL-ALREADY-CANCELLED
+    when: "order_status == 'CANCELLED'"
+    then: { decision: reject, reason: "order is already cancelled" }
+
+  - id: CXL-FEE
+    compute:
+      fee: "pct(affected_lines_value, 15)"
+
+  # Conditional compute: may only re-assign a name defined above (same type).
+  - id: CXL-FEE-WAIVED-BEFORE-PRODUCTION
+    kind: compute
+    when: "order_status == 'PENDING_DEPOSIT'"
+    compute:
+      fee: "pct(affected_lines_value, 0)"
+
+  # Approver modifier (non-terminal, spec Q3): flags only ADD approvers, never replace them.
+  - id: CXL-CREDIT-HOLD
+    kind: approver_modifier
+    when: "'credit_hold' in buyer_flags"
+    then: { add_approvers: [finance], blocks_auto_approve: true }
+
+  - id: CXL-FREE-BEFORE-PRODUCTION
+    when: "order_status == 'PENDING_DEPOSIT'"
+    then: { decision: auto_approve, resolution: cancel_without_fee, approvers: [] }
+
+  - id: CXL-FEE-IN-PRODUCTION
+    when: "order_status in ['IN_PRODUCTION', 'READY_TO_SHIP']"
+    then: { decision: needs_approval, resolution: cancel_with_fee, approvers: [supervisor] }
+
+  - id: CXL-ON-HOLD
+    when: "order_status == 'ON_HOLD'"
+    then: { decision: needs_approval, resolution: cancel_with_fee, approvers: [finance, supervisor] }
+
+evaluation: first_terminal_match   # no match (unknown status) → escalate
+tests:                              # run by the loader; a failing example fails the load
+  - name: pending deposit cancels free
+    facts: { order_status: PENDING_DEPOSIT, affected_lines_value: "EUR 1000.00",
+             buyer_flags: [], sender_verified: true, fx_to_usd: "1.08" }
+    expect: { decision: auto_approve, approvers: [],
+              rule_ids_include: [CXL-FEE-WAIVED-BEFORE-PRODUCTION, CXL-FREE-BEFORE-PRODUCTION] }
+  - name: in production needs a supervisor
+    facts: { order_status: IN_PRODUCTION, affected_lines_value: "EUR 1000.00",
+             buyer_flags: [], sender_verified: true, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor],
+              rule_ids_include: [CXL-FEE, CXL-FEE-IN-PRODUCTION] }
+  - name: credit_hold before production needs finance, never auto
+    facts: { order_status: PENDING_DEPOSIT, affected_lines_value: "EUR 1000.00",
+             buyer_flags: [credit_hold], sender_verified: true, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [finance],
+              rule_ids_include: [CXL-CREDIT-HOLD],
+              rule_ids_exclude: [CXL-FREE-BEFORE-PRODUCTION] }
+  - name: shipped orders cannot be cancelled
+    facts: { order_status: SHIPPED, affected_lines_value: "EUR 1000.00",
+             buyer_flags: [credit_hold], sender_verified: true, fx_to_usd: "1.08" }
+    expect: { decision: reject, approvers: [], rule_ids_include: [CXL-AFTER-SHIPPING] }

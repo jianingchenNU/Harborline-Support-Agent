@@ -1,7 +1,7 @@
 # Constitution — Harborline Support Agent
 
-Version 1.1.1 · Ratified 2026-12-09 · Amended 2026-12-13 (Principle X: one-time 
-bootstrap/seeding may use odoo shell; see contracts/erp-integration.md §8)
+Version 1.2.0 · Ratified 2026-12-09 · Amended 2026-12-15 (Principle III: auto-approval within 
+a server-side allowlist)
 
 These principles override convenience. A change to this file needs a version bump and a
 written reason.
@@ -19,9 +19,11 @@ improve drafting, but the engine's verdict is authoritative. Every verdict recor
 policy version and the rule ids that fired.
 
 ## III. Safety is enforced at the tool boundary
-The graph's risk gate is the first line; the MCP tool server is the last line. A write tool
-above tier R1 refuses to execute without a valid, single-use, scope-bound approval token,
-regardless of what the agent sends. Capabilities that must never be automated
+The graph's risk gate is the first line; the MCP tool server is the last line. A write 
+tool above tier R1 refuses to execute without a valid, single-use, scope-bound approval 
+token, unless the server's own policy re-evaluation on ERP facts returns auto_approve AND 
+the server-side autonomy allowlist permits that action type to auto-execute (default: none). 
+The agent can never assert either condition. Capabilities that must never be automated
 (e.g. changing the company's bank details) have **no tool at all**.
 
 ## IV. Untrusted input stays untrusted

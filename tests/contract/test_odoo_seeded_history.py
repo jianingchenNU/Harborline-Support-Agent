@@ -20,6 +20,7 @@ from common.errors import Conflict
 from erp_gateway.models import RmaLineInput
 from erp_gateway.protocol import ErpGateway
 from fakes.erp_backends import make_odoo
+from fakes.erp_builders import idem_key
 
 pytestmark = pytest.mark.odoo
 
@@ -76,6 +77,7 @@ async def test_rma_on_a_seeded_delivered_order(odoo_gateway: ErpGateway) -> None
         expected_version=before.version,
         lines=[RmaLineInput(sku=line.sku, qty=1)],
         reason_code="damaged",
+        idempotency_key=idem_key(),
     )
 
     after = await odoo_gateway.get_order(buyer, so)
@@ -99,18 +101,30 @@ async def test_cancel_a_seeded_pre_shipment_order(odoo_gateway: ErpGateway) -> N
 
     with pytest.raises(Conflict) as exc:
         await odoo_gateway.cancel_order(
-            buyer, so, expected_version=_stale(before.version), reason_code="buyer_request"
+            buyer,
+            so,
+            expected_version=_stale(before.version),
+            reason_code="buyer_request",
+            idempotency_key=idem_key(),
         )
     assert exc.value.details["current_version"] == before.version
     assert (await odoo_gateway.get_order(buyer, so)).status == before.status
 
     out = await odoo_gateway.cancel_order(
-        buyer, so, expected_version=before.version, reason_code="buyer_request"
+        buyer,
+        so,
+        expected_version=before.version,
+        reason_code="buyer_request",
+        idempotency_key=idem_key(),
     )
 
     assert out.status == "CANCELLED"
     assert (await odoo_gateway.get_order(buyer, so)).status == "CANCELLED"
     with pytest.raises(Conflict):  # the version moved on; replaying the old token is refused
         await odoo_gateway.cancel_order(
-            buyer, so, expected_version=before.version, reason_code="buyer_request"
+            buyer,
+            so,
+            expected_version=before.version,
+            reason_code="buyer_request",
+            idempotency_key=idem_key(),
         )

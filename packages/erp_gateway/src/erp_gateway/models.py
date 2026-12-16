@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt
 
@@ -79,6 +79,9 @@ class OrderDetail(_Model):
     version: str = Field(min_length=1)
 
 
+InvoicePurpose = Literal["sale", "cancellation_fee"]
+
+
 class InvoiceView(_Model):
     invoice_id: str
     number: str
@@ -89,6 +92,9 @@ class InvoiceView(_Model):
     invoice_date: date | None
     due_date: date | None
     payment_state: PaymentState
+    # "cancellation_fee": the customer invoice cancel_order booked for the fee (Odoo:
+    # x_hl_fee_for_order_id set); every other invoice or credit note is "sale" (M2 gate R2).
+    purpose: InvoicePurpose = "sale"
 
 
 class DocumentView(_Model):
@@ -129,6 +135,9 @@ class ClaimView(_Model):
     amount: Money
     opened_at: AwareDatetime
     lines: list[ClaimLineInput]
+    # Σ credit notes and refunds booked against this claim (`claim_id`; M2 gate G1). The ERP
+    # refuses a booking that would take it above the claim's value (Σ line qty x unit price).
+    credited: Money
 
 
 class RefundView(_Model):
@@ -166,6 +175,19 @@ class RmaView(_Model):
     order_version: str
 
 
+class IdempotencyRecord(_Model):
+    """A row of the ERP idempotency ledger (Odoo `harborline.idempotency.log`). `operation` is
+    the gateway method name; `result` is the JSON summary the write returned."""
+
+    key: str
+    operation: str
+    res_model: str
+    res_ids: list[str]
+    payload_hash: str
+    result: dict[str, Any]
+    created_at: AwareDatetime
+
+
 class FxQuote(_Model):
     from_currency: str
     to_currency: str
@@ -184,6 +206,7 @@ __all__ = [
     "DocType",
     "DocumentView",
     "FxQuote",
+    "IdempotencyRecord",
     "InvoiceView",
     "LineChange",
     "OrderDetail",

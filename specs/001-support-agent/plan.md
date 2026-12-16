@@ -54,7 +54,7 @@ Key decisions:
 | Language/runtime | Python 3.12, `uv` workspaces | Agent ecosystem is Python-first; uv is fast, lockfile-based | Poetry (slower), TS-only (weaker eval/ML tooling) |
 | API | FastAPI + Pydantic v2 + SQLAlchemy 2 async + Alembic | Industry default, typed boundaries | Django (heavier), Litestar (smaller ecosystem) |
 | Orchestration | **LangGraph 1.x** (pin latest 1.x at M0), `AsyncPostgresSaver` | Durable execution, `interrupt()`/`Command(resume=…)` HITL, subgraphs, checkpoint history for audit; most widely used for production agent graphs | Temporal (excellent durability but more infra; consider if workflows grow beyond agent runs), OpenAI Agents SDK / PydanticAI (lighter, weaker durable HITL), CrewAI (multi-agent roleplay not needed) |
-| Tool protocol | **MCP**, spec revision 2026-07-28, official Python SDK, Streamable HTTP; client via `langchain-mcp-adapters` | Stateless core scales behind a plain load balancer; standard tool contracts | Direct REST calls from nodes (no reuse, safety logic scattered) |
+| Tool protocol | **MCP**, spec revision 2026-07-28, official Python SDK `mcp==2.3.0` (stateless Streamable HTTP, JSON responses; §2.1); client via `langchain-mcp-adapters` | Stateless core scales behind a plain load balancer; standard tool contracts | Direct REST calls from nodes (no reuse, safety logic scattered) |
 | LLMs | Claude Sonnet 5.5 (`claude-sonnet-5-5`) for SOP reasoning + drafting; Claude Haiku 5.5 (`claude-haiku-5-5`) for classification, guards, translation; vision for photos; fallback provider configurable | Strong tool use and instruction following; cheap fast tier for high-volume steps | Single-model setup (cost), local LLM (quality/latency on one GPU) |
 | Model gateway | Thin `ModelRouter` over LangChain `init_chat_model`, with retries, timeouts, fallback, per-ticket budget meter | Swappable providers, uniform tracing | LiteLLM proxy (extra service; acceptable alternative) |
 | Structured output | Native tool/JSON-schema structured output + Pydantic validation + 1 repair retry | Deterministic downstream code | Regex parsing |
@@ -95,6 +95,12 @@ Key decisions:
   models crashed the dev box during M0). Model revisions are pinned by Hugging Face commit SHA.
 - **arq 0.28 requires redis-py < 6**, so the workspace pins redis-py 5.x. Revisit if arq blocks a
   redis-py or Valkey upgrade (alternatives then: Valkey-native client, or another async queue).
+- **MCP SDK `mcp==2.3.0`** (researched 2026-12-14, latest stable). SDK v2: `FastMCP` is renamed
+  `MCPServer`; protocol revision 2026-07-28 removes `initialize` and sessions, so commerce-mcp
+  runs stateless with JSON responses behind its own bearer check and the SDK Host allow-list
+  (contracts/mcp-tools.md "Transport").
+- **`pyjwt[crypto]==2.15.1`** (researched 2026-12-14, latest stable) for the Ed25519 approval
+  tokens verified by commerce-mcp (M2.3).
 - **`/readyz` scope:** in M0 it checks Postgres and Valkey only. The commerce-mcp check is added
   with M2 and the model-gateway check with the model router (M5/M8); `contracts/rest-api.md`
   states the same.
@@ -216,10 +222,31 @@ forces `approval` or `block` for writes. Fully unit- and property-tested.
 ### 4.5 Human-in-the-loop
 - `await_approval` calls `interrupt(ApprovalPayload)`; API persists `approval_requests` row
   linked to the checkpoint. Decision endpoint resumes with `Command(resume=Decision)`.
-- On approve, the API's approval service mints an **approval token** (Ed25519-signed JWT)
-  with claims `{apr_id, ticket_id, action_type, entity_id, amount_minor, currency,
-  approver_ids, nbf, exp=+15m, jti}`. `commerce-mcp` verifies signature + scope match +
-  unused `jti` (consumed in the same DB transaction as the write).
+- On approve, the API's approval service mints an **approval token** (Ed25519-signed JWT,
+  header `alg: EdDSA` + `kid`) with claims `{iss: "harborline-api", aud: "commerce-mcp", iat,
+  nbf, exp (exp − iat ≤ 15 min), jti, apr_id, ticket_id, action_type (the tool name),
+  entity_type, entity_id, amount_minor, currency (both null for scopes without an amount:
+  cancel_order, request_order_change, create_rma, update_contact), idk (the idempotency key
+  the worker fixed when it proposed the action), ver (the entity version the approver saw:
+  the order's `version`, or `commerce_mcp.writes.contact_version` for a contact), ph (the
+  approved arguments: `commerce_mcp.writes.payload_hash(tool, buyer_id, args)`), approver_ids,
+  approver_roles ⊆ {supervisor, finance}}` (M2.3; `ver`/`ph` from the M2.3 owner review).
+  `commerce-mcp` verifies signature/kid/iss/aud and time (leeway 30 s), then that the `jti` is
+  unused ("token already used" is reported before a scope mismatch), then the scope (action,
+  entity, amount + currency, ticket, idk, ver = the entity's current version, ph = the call's
+  payload hash; a mismatch does not spend the token) and that `approver_roles` cover the
+  approvers of its own policy re-evaluation (a verdict needing two roles needs two distinct
+  approver ids). A token for an older version or other arguments
+  is therefore useless: the approver re-approves the current state. Token-free execution
+  (M2 gate G9, constitution 1.2.0 III) only for an `auto_approve` verdict of a tool in the
+  operator allowlist `MCP_AUTO_EXECUTE_ACTIONS` (default empty; never from the request); any
+  other R2/R3 write needs a token, and a token that is sent is always verified and consumed. The `jti` is inserted in the same mcp
+  transaction as the pending idempotency row, committed BEFORE the ERP call (the mcp schema
+  and Odoo share no transaction); an ERP failure therefore spends the token and a retry
+  that did not land needs a new approval (`contracts/mcp-tools.md` "Write tools").
+- Keys: the API signs with the private key (`APPROVAL_SIGNING_KEY_FILE`, PKCS8 PEM);
+  commerce-mcp verifies with a JWKS (`APPROVAL_VERIFY_KEYS_FILE`; several `kid`s allow
+  rotation). Dev keys: `scripts/approval_keys.py ensure` (called by `make env`).
 - `revalidate` re-fetches entity versions and re-runs the policy; mismatch → new approval.
 - Approval SLAs via arq cron: remind at 50%, reassign at 100%. First-response SLA per urgency:
   spec FR-SLA-01. Business-time rules: spec A3 (`common.time.BusinessCalendar`).
@@ -235,11 +262,17 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
   typed interpreter (no `eval`). Inputs are Pydantic models; outputs are `PolicyVerdict`.
 - Examples of rules: claim window (damage ≤ 7 days after delivery, shortage ≤ 14,
   quality ≤ 30), photo evidence required for damage, cumulative refunds ≤ amount paid,
-  auto band ≤ USD 200, two-key above USD 2,000, cancellation free before `IN_PRODUCTION`,
+  auto band ≤ USD 200, two-key above USD 2,000, an overpayment refund/credit (claim_type overpayment) ≤ the
+  ERP's overpaid amount `max(0, paid − max(total, invoiced) − refunded)`, cancellation free before `IN_PRODUCTION`,
   fee 15% of affected lines during production, not cancellable after `SHIPPED`.
 - Approvers (spec Q3): decisions are first-terminal-match; required approvers = union of the
   matched amount-band rule and every matching flag modifier (`add_approvers`,
   `blocks_auto_approve`). Flags never replace approvers. An empty set means auto-approve.
+- `policy_version = "<declared version>+" + sha256(policy file bytes)[:12]`; a policy whose
+  rules call `sanctioned()` (order_change) loads `sanctions.yaml` from its own directory, hashes
+  `policy bytes + sanctions bytes` and screens against exactly that list, so an audit row names
+  the list that screened the destination (M2.3 review). Inline `tests:` screen against the
+  fixed self-test list `{Restrictedland}`.
 - Property tests (Hypothesis): adding any flag never shrinks the required-approver set;
   monotonicity (higher amount never lowers approval level),
   invariants (refund ≤ paid − refunded), currency conversion round-trips.
@@ -270,8 +303,9 @@ Full contracts in `contracts/mcp-tools.md`; ERP/logistics mapping in `contracts/
 - No tool exists for changing Harborline's bank details, for creating new buyers, or for
   free-form ERP queries.
 - commerce-mcp is the **only** writer to Odoo, using the `svc_support_agent` API key with
-  minimal groups. Writes are serialized per order with a Postgres advisory lock, then the
-  `write_date` version is compared before writing (Odoo has no compare-and-set).
+  minimal groups. Writes are serialized per entity with a Postgres advisory lock, then the
+  `x_hl_version` version is compared before writing (Odoo has no compare-and-set); check order
+  in `contracts/mcp-tools.md` "Write tools" (M2.3).
 
 ## 8. Guards (`packages/guards`)
 **Input**: size limits; MIME allowlist; HTML → text sanitization; prompt-injection detector
@@ -291,7 +325,9 @@ supplier names), tone/rubric check, language check.
 - AuthN/Z: RBAC roles `specialist, supervisor, finance, compliance, admin`; row-level
   checks in API; CSRF-safe cookie auth for console; rate limits on public endpoints.
 - Webhooks: provider signature verification + replay window 5 min.
-- Secrets: never in images; least-privilege DB roles (`app`, `mcp`, `logistics`, `odoo`, `readonly_eval`); Odoo API key
+- Secrets: never in images; least-privilege DB roles (`app`, `mcp` (schema owner, migrations
+  only), `mcp_app` (commerce-mcp runtime: DML grants of mcp migration m0003 only, cannot alter
+  the audit), `logistics`, `odoo`, `readonly_eval`); Odoo API key
   only in commerce-mcp; Odoo web UI not exposed publicly (admin via SSH tunnel or Caddy basic auth).
 - Supply chain: `uv lock`, `pnpm` lockfile, Dependabot, `pip-audit`, Trivy image scan in CI.
 
@@ -311,8 +347,48 @@ supplier names), tone/rubric check, language check.
 - `autonomy_settings`, `users`, `roles`, `eval_runs`, `feedback` (thumbs + reason on drafts)
 - LangGraph checkpoint tables (managed by `AsyncPostgresSaver.setup()`).
 
-Schema `mcp` (owned by commerce-mcp): `idempotency_keys` (key, payload_hash, result, created_at),
-`approval_token_uses` (jti PK, approval_id, used_at), `write_audit` (append-only).
+Schema `mcp` (owned by role `mcp`, which runs its own Alembic env
+`services/commerce-mcp/migrations` via `MCP_MIGRATE_DATABASE_URL`; commerce-mcp connects as
+`mcp_app` via `MCP_DATABASE_URL` with USAGE on the schema, SELECT/INSERT/UPDATE on
+`idempotency_keys`, SELECT/INSERT on the other three tables + the audit's identity sequence,
+nothing else — M2 gate G12, migration m0003):
+`idempotency_keys` (key PK, tool, payload_hash, status pending|completed|failed (m0004:
+failed = the ERP refused the write definitively; reserves nothing; re-armable with the same
+payload, round 2 R6), result jsonb, created_at, completed_at, decision, buyer_id, amount_minor,
+currency — a pending or completed `auto_approve` row reserves its amount against the buyer's
+30-day cap from begin_write on, G4; completion only from pending, R7), `approval_token_uses` (jti PK, apr_id, idempotency_key, used_at),
+`write_audit` (append-only, trigger refuses UPDATE/DELETE/TRUNCATE: id, at, tool, tier,
+acting_buyer_id, ticket_id, idempotency_key, entity_type, entity_id, outcome ("ok" or the error
+type), error_type, decision, policy_id, policy_version, rule_ids, approvers, jti, apr_id,
+amount_minor, currency, recovered, reason_code (m0004: the request's reason code, e.g.
+`cancellation_settlement`, round 2 R2); written in the same transaction as the completion, G5; the
+per-buyer auto-approved 30-day total sums the `auto_approve` idempotency rows and the ok
+`auto_approve` audit rows of other keys, once per key),
+`claim_evidence` (claim_id, uri, created_at; PK both) — evidence URIs of a claim (traceability;
+not counted as photo evidence until M3, owner decision G3).
+Money tools first take the per-buyer lock (entity `("buyer", buyer_id)`), then the entity lock.
+The per-entity write lock is a session-level advisory lock on `(hashtext('mcp:'||entity_type),
+hashtext(entity_id))`, held across the ERP call; round 2 R4: the buyer and order locks of one
+write share ONE dedicated connection from a separate lock engine (not the store's pool), taken
+with `pg_try_advisory_lock` and backoff; a write waits at most `lock_wait` (10 s) in total for all
+its locks (one budget, the deadline lives on the lock session), then `Conflict` "busy"
+(retryable). Lock invariant (round 3 + owner, delta gate): no await on a lock connection is
+unbounded — slot, connect, try-lock, commit, the close between retries and nested attempts run
+under what is left of the budget (the lock engine also has a connect timeout); unlock, commit and
+close after the write under `LOCK_RELEASE_TIMEOUT` (2 s per lock). An expired bound terminates the
+raw asyncpg connection and frees the slot: our code gives up within `lock_wait` +
+`LOCK_GIVE_UP_MARGIN` (0.5 s); after the write its result stands. Measured once with a TCP proxy
+in front of Postgres (owner, 2026-12-16; not asserted by an automated test): a stall during
+try-lock, commit or the nested order lock gives "busy" at lock_wait plus up to about 2 s (10 s →
+about 12 s; `LOCK_DRIVER_GRACE`, SQLAlchemy's graceful close on cancellation runs before our
+terminate); a stalled unlock returns the result up to about 2 s after `LOCK_RELEASE_TIMEOUT`; the
+close between retries and the final close hold their limits. Cutting the connection releases the
+advisory lock only when the server notices the closed socket (in a network partition: the
+server's TCP keepalive settings). M9.5 makes the bound exact.
+commerce-mcp refuses to start when `MCP_DATABASE_URL`'s role owns schema `mcp` (R10).
+`mcp.idempotency_keys` dedupes tool calls and records pending/completed; the Odoo ledger
+`harborline.idempotency.log` is the source of truth for whether an ERP write was applied (no
+shared transaction; `contracts/erp-integration.md` §11).
 Schema `logistics` (owned by logistics-mock): `shipments, equipment, events`.
 Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/erp-integration.md`.
 
@@ -345,8 +421,10 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 ## 13. Configuration (env)
 `DATABASE_URL, VALKEY_URL, S3_*, ANTHROPIC_API_KEY, FALLBACK_PROVIDER, FALLBACK_API_KEY,
 MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, EMBEDDINGS_URL, RERANK_URL,
-MCP_URL, MCP_SERVICE_TOKEN, ERP_ADAPTER=odoo|fake, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
+MCP_URL, MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
-APPROVAL_SIGNING_KEY (Ed25519, api only),
-APPROVAL_VERIFY_KEY (mcp only), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
+APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),
+APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only),
+MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
+default empty), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
 EMAIL_WEBHOOK_SECRET, SMTP_*, BUSINESS_TZ=Asia/Shanghai, BUDGET_USD_PER_TICKET=0.50`.

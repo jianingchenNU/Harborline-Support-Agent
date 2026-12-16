@@ -119,6 +119,17 @@ def main(argv: Sequence[str] | None = None, run: Run = subprocess.run) -> int:
     except GuardError as exc:
         print(f"snapshot guard: {exc}", file=sys.stderr)
         return 1
+    except subprocess.CalledProcessError as exc:
+        # Never echo stdout: it may hold query results.
+        stderr = str(exc.stderr or "")
+        first = next((ln.strip() for ln in stderr.splitlines() if ln.strip()), "")
+        cmd = exc.cmd[0] if isinstance(exc.cmd, list | tuple) and exc.cmd else exc.cmd
+        detail = f": {first}" if first else ""
+        print(f"snapshot guard: {cmd} exited with {exc.returncode}{detail}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"snapshot guard: could not run a command: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
