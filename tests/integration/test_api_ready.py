@@ -12,8 +12,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 async def test_readyz_with_real_services() -> None:
-    settings = Settings(  # pyright: ignore[reportCallIssue]
-        _env_file=REPO_ROOT / ".env",
+    settings = Settings(
+        _env_file=REPO_ROOT / ".env",  # pyright: ignore[reportCallIssue]
         email_webhook_secret="integration-test-webhook-secret-0123",  # the API needs one to start
     )
     app = create_app(settings)
