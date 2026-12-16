@@ -10,8 +10,11 @@ API assumed (design m23 "M2 gate fixes" / "Owner decisions"):
   transaction: credited on the claim + amount > claim value (sum of line quantity x the order
   line's price_unit) raises ValidationError "claim payout exceeds claim value".
 * `hl_create_claim` raises ValidationError "claim quantity exceeds the ordered quantity" when a
-  line's quantity + the quantity of the same order line on submitted/approved/draft claims
-  exceeds the ordered quantity (rejected and resolved claims do not count).
+  line's quantity + the quantity of the same order line on every claim that is not rejected
+  (draft, submitted, approved, resolved; round 2 R1) exceeds the ordered quantity.
+* `hl_book_credit_note` / `hl_book_refund` with the `claim_id` of a rejected claim raise
+  ValidationError "claim is rejected" (round 2 R1).
+* `account.move.x_hl_fee_for_order_id` marks the cancellation-fee invoice (round 2 R2).
 * `hl_cancel_order` takes `fee` (float, default 0.0): fee > 0 books ONE posted customer invoice
   (`out_invoice`, `invoice_origin` = the order name, amount_total = fee) in the same transaction
   and returns `fee_invoice_id` / `fee_invoice_number` (None when there is no fee); never a
@@ -261,14 +264,53 @@ class TestClaimPayoutAndFee(TransactionCase):
         with self.assertRaisesRegex(ValidationError, QTY_MSG), self.cr.savepoint():
             self._create_claim(order, 1.0)
 
-    def test_approved_and_draft_claims_count_rejected_and_resolved_do_not(self):
-        order = self._order(qty=10.0)
-        self._claim(order, 5.0, state="approved")
-        self._claim(order, 5.0, state="rejected")
-        self._claim(order, 5.0, state="resolved")
-        self.assertTrue(self._create_claim(order, 5.0)["claim_id"])  # only the approved one counts
+    def test_every_claim_but_a_rejected_one_counts(self):
+        # M2 gate round 2 (R1): draft, submitted, approved AND resolved claims hold their units;
+        # only a rejected claim frees them (it used to be "resolved claims do not count", which
+        # let a paid-out claim be filed and paid again).
+        order = self._order(qty=20.0)
+        self._claim(order, 4.0, state="approved")
+        self._claim(order, 4.0, state="rejected")
+        self._claim(order, 4.0, state="resolved")
+        self._claim(order, 4.0, state="draft")
+        self._claim(order, 4.0, state="submitted")  # 4 + 4 + 4 + 4 = 16 counted, 4 rejected
+        self.assertTrue(self._create_claim(order, 4.0)["claim_id"])  # exactly the 4 left
         with self.assertRaisesRegex(ValidationError, QTY_MSG), self.cr.savepoint():
             self._create_claim(order, 1.0)
+
+    def test_a_resolved_claim_blocks_a_new_claim_on_the_same_units(self):
+        order = self._order(qty=10.0)
+        self._claim(order, 10.0, state="resolved")
+        with self.assertRaisesRegex(ValidationError, QTY_MSG), self.cr.savepoint():
+            self._create_claim(order, 1.0)
+
+    def test_rejecting_a_claim_gives_its_units_back(self):
+        order = self._order(qty=10.0)
+        claim = self._claim(order, 10.0, state="submitted")
+        with self.assertRaisesRegex(ValidationError, QTY_MSG), self.cr.savepoint():
+            self._create_claim(order, 1.0)
+        claim.state = "rejected"
+        self.assertTrue(self._create_claim(order, 10.0)["claim_id"])
+
+    # --- R1: no payout on a rejected claim ------------------------------------------------------
+    def test_payouts_on_a_rejected_claim_are_refused(self):
+        order = self._order()
+        invoice = self._paid_invoice(order)
+        claim = self._claim(order, 3.0, state="rejected")
+        before = self.env["account.move"].search_count([])
+        for refund in (False, True):
+            with self.assertRaisesRegex(ValidationError, "claim is rejected"), self.cr.savepoint():
+                self._book(order, invoice, 10.0, claim, refund=refund)
+        self.assertEqual(self.env["account.move"].search_count([]), before)
+        self.assertEqual(self._credited(claim), 0.0)
+
+    def test_payouts_on_a_resolved_claim_still_draw_down_its_value(self):
+        order = self._order()
+        invoice = self._paid_invoice(order)
+        claim = self._claim(order, 3.0, state="resolved")  # value 300
+        self._book(order, invoice, 300.0, claim)
+        with self.assertRaisesRegex(ValidationError, CAP_MSG), self.cr.savepoint():
+            self._book(order, invoice, 0.01, claim)
 
     # --- G7: the cancel fee ------------------------------------------------------------------
     def _cancel(self, order, **kw):
@@ -286,6 +328,7 @@ class TestClaimPayoutAndFee(TransactionCase):
         self.assertEqual((new.move_type, new.state), ("out_invoice", "posted"))
         self.assertAlmostEqual(new.amount_total, 150.0, places=2)
         self.assertEqual(new.commercial_partner_id, self.company)
+        self.assertEqual(new.x_hl_fee_for_order_id, order)  # how the gateway names a fee invoice
         self.assertEqual(res["fee_invoice_id"], new.id)
         self.assertEqual(res["fee_invoice_number"], new.name)
         self.assertFalse(

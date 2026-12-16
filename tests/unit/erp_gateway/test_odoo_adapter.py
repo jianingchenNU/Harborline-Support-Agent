@@ -596,6 +596,27 @@ async def test_invoices_of_another_buyer_with_the_same_origin_are_not_listed(wor
     ]
 
 
+async def test_a_fee_invoice_has_the_cancellation_fee_purpose(world: Any) -> None:
+    # M2 gate round 2 (R2): `x_hl_fee_for_order_id` set -> purpose "cancellation_fee"
+    odoo, _, adapter = world
+    odoo.rows["account.move"].append(
+        {
+            **_invoice(803, "INV/2026/0003", 150.0, "2026-10-21"),
+            "x_hl_fee_for_order_id": [OID, SO],
+        }
+    )
+    purposes = {i.number: i.purpose for i in await adapter.get_invoices(B, SO)}
+    assert purposes == {
+        "INV/2026/0001": "sale",
+        "INV/2026/0002": "sale",
+        "INV/2026/0003": "cancellation_fee",
+    }
+
+
+def test_the_fee_marker_is_a_used_move_field() -> None:
+    assert "x_hl_fee_for_order_id" in FIELDS_USED["account.move"]
+
+
 def test_fields_used_include_the_new_fields() -> None:
     assert "x_hl_source_invoice_id" in FIELDS_USED["account.move"]
     assert "commercial_partner_id" in FIELDS_USED["account.move"]

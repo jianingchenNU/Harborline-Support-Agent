@@ -456,3 +456,157 @@ async def test_the_runtime_role_has_exactly_the_grants_the_store_needs(
     await _refused(engine, "DELETE FROM mcp.approval_token_uses WHERE jti = :j", j=jti)
     await _refused(engine, "UPDATE mcp.claim_evidence SET uri = 'x'")
     await _refused(engine, "DELETE FROM mcp.claim_evidence")
+
+
+# =========================== M2 gate round 2 (Postgres) =========================================
+# R4 lock connections, R6 failed rows, R7 complete only from pending, R2 audit reason, R10 the
+# runtime role must not own the schema. Unique buyers/keys: the mcp schema is shared across runs.
+def _copy_order(env: Any, source: str, so_no: str) -> None:
+    import copy
+
+    orders: dict[str, Any] = getattr(env.erp, "_orders")  # noqa: B009
+    clone = copy.deepcopy(orders[source])
+    clone.so_no = so_no
+    orders[so_no] = clone
+
+
+async def test_twenty_concurrent_writers_of_one_buyer_all_finish(
+    engine: AsyncEngine, tmp_path: Any
+) -> None:
+    """R4: buyer lock + order lock + begin/complete need connections; with one pooled connection
+    per held lock, 20 waiters starve the writer that holds the buyer lock (pool timeout 30 s).
+    The locks must use their own small pool, retry with backoff and give up with a retryable
+    Conflict ("busy"), never a pool timeout."""
+    import time
+
+    from fakes.mcp_write_env import SO_2, WriteEnv, eur
+
+    buyer = f"B-R4{_u()}"
+    env = WriteEnv(tmp_path, store=_mod().PgMcpStore(engine), buyer=buyer)
+    run = _u()
+    calls: list[Any] = []
+    for i in range(20):
+        so = f"SO-R4-{i:02d}"
+        _copy_order(env, SO_2, so)
+        claim = await env.claim_for(so, eur("8.00"))  # one EUR 50.00 unit; EUR 8.00 is paid out
+        key = f"R4-{i}-{run}"
+        token = env.token("issue_credit_note", key, so_no=so, amount=eur("8.00"), claim_id=claim)
+        args = await env.credit_args(key, eur("8.00"), so_no=so, claim_id=claim, token=token)
+        calls.append(env.call("issue_credit_note", args))
+    started = time.monotonic()
+    async with asyncio.timeout(45):
+        results = await asyncio.gather(*calls)
+    assert time.monotonic() - started < 30
+    for r in results:
+        if r.is_error:
+            error = r.structured_content["error"]
+            assert error["type"] == "Conflict" and error["retryable"] is True, error
+    assert sum(1 for r in results if not r.is_error) >= 1
+
+
+async def test_a_definitive_erp_refusal_marks_the_row_failed_through_the_tool(
+    engine: AsyncEngine, tmp_path: Any
+) -> None:
+    from common.errors import ValidationError as ErpValidationError
+    from fakes.mcp_write_env import SO, WriteEnv, eur, fail_write
+
+    buyer = f"B-R6{_u()}"
+    env = WriteEnv(tmp_path, store=_mod().PgMcpStore(engine), buyer=buyer)
+    key, jti1, jti2 = f"R6-{_u()}", f"j-{_u()}", f"j-{_u()}"
+    claim = await env.claim_for(SO, eur("96.00"))
+    amount = eur("96.00")
+
+    async def args(jti: str) -> dict[str, Any]:
+        token = env.token("issue_credit_note", key, amount=amount, claim_id=claim, jti=jti)
+        return await env.credit_args(key, amount, claim_id=claim, token=token)
+
+    fail_write(env.erp, "create_credit_note", ErpValidationError("refused"))
+    assert (await env.err("issue_credit_note", await args(jti1)))["type"] == "ValidationError"
+    assert (await env.idem(key)).status == "failed"
+    assert await env.store.is_jti_used(jti1)
+    assert (await env.err("issue_credit_note", await args(jti1)))["type"] == "Unauthorized"
+    out = await env.ok("issue_credit_note", await args(jti2))
+    assert out["amount"]["amount_minor"] == 9_600
+    assert (await env.idem(key)).status == "completed"
+
+
+async def test_concurrent_completions_audit_exactly_once(store: Any, engine: AsyncEngine) -> None:
+    """R7: complete_write updates only a pending row and audits only if it did."""
+    key = f"k-{_u()}"
+    await store.begin_write(key=key, tool="issue_credit_note", payload_hash="h", jti=None,
+                            apr_id=None)  # fmt: skip
+    await asyncio.gather(
+        *(store.complete_write(key, {"n": n}, audit=audit(idempotency_key=key)) for n in range(6))
+    )
+    assert await _audit_count(engine, key) == 1
+    row = await store.get_idempotency(key)
+    assert row.status == "completed"
+    await store.complete_write(key, {"n": 99}, audit=audit(idempotency_key=key))  # later still
+    assert await _audit_count(engine, key) == 1
+    assert (await store.get_idempotency(key)).result == row.result
+
+
+async def test_the_audit_row_stores_the_reason_code(store: Any, engine: AsyncEngine) -> None:
+    """R2: `reason_code` column (migration m0004) filled from AuditEntry.reason_code."""
+    key = f"k-{_u()}"
+    await store.append_audit(audit(idempotency_key=key, reason_code="cancellation_settlement"))
+    await store.append_audit(audit(idempotency_key=f"{key}-b"))
+    async with engine.connect() as conn:
+        rows = dict(
+            (
+                await conn.execute(
+                    text(
+                        "SELECT idempotency_key, reason_code FROM mcp.write_audit "
+                        "WHERE idempotency_key IN (:a, :b)"
+                    ),
+                    {"a": key, "b": f"{key}-b"},
+                )
+            ).all()
+        )
+    assert rows == {key: "cancellation_settlement", f"{key}-b": None}
+
+
+# --- R10: commerce-mcp refuses to serve as the schema owner ------------------------------------
+def _settings(url: str) -> Any:
+    from pathlib import Path
+
+    from pydantic import SecretStr
+
+    repo = Path(__file__).resolve().parents[2]
+    kwargs: dict[str, Any] = {
+        "_env_file": repo / ".env",
+        "erp_adapter": "fake",
+        "erp_fake_seed_dir": repo / "tests" / "fixtures" / "erp",
+        "logistics_url": "http://127.0.0.1:9",
+        "mcp_service_token": SecretStr("round2-test-token"),
+        "mcp_database_url": SecretStr(url),
+    }
+    return Settings(**kwargs)  # pyright: ignore[reportCallIssue]
+
+
+def _build_app(settings: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setenv("MCP_SERVICE_TOKEN", "round2-test-token")  # importing asgi builds `app`
+    monkeypatch.setenv("LOGISTICS_URL", "http://127.0.0.1:9")
+    asgi = importlib.import_module("commerce_mcp.asgi")
+    return asgi.build_app(settings)
+
+
+async def test_the_server_starts_with_the_runtime_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _build_app(_settings(_url()), monkeypatch)
+    async with app.router.lifespan_context(app):
+        pass  # the control: this is what the refusal below must not break
+
+
+async def test_the_server_refuses_to_start_as_the_schema_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """MCP_DATABASE_URL naming the role that owns schema `mcp` (the migration URL) would let a
+    compromised server rewrite the audit: startup fails (current_user vs the schema's owner)."""
+
+    async def start() -> None:
+        app = _build_app(_settings(_migrate_url()), monkeypatch)
+        async with app.router.lifespan_context(app):
+            pass
+
+    with pytest.raises(RuntimeError, match=r"(?i)owner|mcp_app|MCP_DATABASE_URL"):
+        await start()

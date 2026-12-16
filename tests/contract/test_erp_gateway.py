@@ -25,6 +25,7 @@ from common.money import Money
 from erp_gateway.models import ClaimLineInput, LineChange, RmaLineInput
 from erp_gateway.protocol import ErpGateway
 from fakes.erp_builders import idem_key
+from fakes.erp_claims import set_claim_state
 
 B = "B-10421"
 SO = "SO-2026-01842"
@@ -39,6 +40,11 @@ SEEDED = ("USD", "EUR", "GBP", "AUD", "JPY", "BHD")
 
 def eur(minor: int) -> Money:
     return Money(amount_minor=minor, currency="EUR")
+
+
+def _purpose(invoice: Any) -> Any:
+    """`InvoiceView.purpose` ("sale" | "cancellation_fee", M2 gate round 2 R2)."""
+    return invoice.purpose
 
 
 def _normalise(message: str, *refs: str) -> str:
@@ -410,6 +416,13 @@ async def test_cancel_changes_version_and_status(gateway: ErpGateway) -> None:
         i for i in await gateway.get_invoices(B4, SO_CANCEL) if i.invoice_id not in invoices_before
     ]
     assert [(i.kind, i.amount) for i in new] == [("invoice", fee)]
+    # M2 gate round 2 (R2): the gateway names the fee invoice; the order's own invoices are "sale"
+    assert [_purpose(i) for i in new] == ["cancellation_fee"]
+    assert {
+        _purpose(i)
+        for i in await gateway.get_invoices(B4, SO_CANCEL)
+        if i.invoice_id in invoices_before
+    } <= {"sale"}
     assert len(await gateway.get_refund_history(B4, SO_CANCEL)) == history_before
     record = await gateway.lookup_idempotency(key)
     assert record is not None
@@ -765,11 +778,11 @@ async def test_odoo_timeout_raises_unavailable(tmp_path: Path) -> None:
 
 # --- claim quantity cap (M2 gate G2) ----------------------------------------------------------
 async def _open_claim_qty(g: ErpGateway, sku: str) -> int:
-    """Quantity of `sku` already claimed on open (draft/submitted/approved) claims of SO."""
+    """Quantity of `sku` on every claim of SO that is not rejected (R1: resolved ones count)."""
     return sum(
         ln.qty_affected
         for c in await g.get_claims(B, SO)
-        if c.status in ("draft", "submitted", "approved")
+        if c.status != "rejected"
         for ln in c.lines
         if ln.sku == sku
     )
@@ -968,3 +981,53 @@ async def test_rma_quantities_add_up_over_earlier_returns(gateway: ErpGateway) -
     with pytest.raises(ValidationError):
         await _rma(gateway, "P-100", 60)  # 60 + 60 > 100 whatever else was returned
     assert await _state(gateway, B, SO) == before
+
+
+# --- invoice purpose (M2 gate round 2, R2) -----------------------------------------------------
+async def test_invoices_of_an_order_without_a_cancellation_are_sale_invoices(
+    gateway: ErpGateway,
+) -> None:
+    invoices = await gateway.get_invoices(B, SO)
+    assert invoices
+    assert {_purpose(i) for i in invoices} == {"sale"}  # credit notes included
+
+
+# --- a claim's state counts (M2 gate round 2, R1) ------------------------------------------------
+async def test_resolved_claims_still_count_toward_the_quantity_cap(gateway: ErpGateway) -> None:
+    # P-100: 100 ordered. Leave 1 unit free, resolve the claim: the units stay taken.
+    remaining = 100 - await _open_claim_qty(gateway, "P-100")
+    assert remaining >= 4, "P-100 is nearly fully claimed; reset the ERP"
+    big = await _claim(gateway, "P-100", remaining - 1)
+    try:  # never leave the units taken, whatever the outcome (shared Odoo state)
+        await set_claim_state(gateway, SO, big.claim_id, "resolved")
+        with pytest.raises(ValidationError, match="claim quantity exceeds the ordered quantity"):
+            await _claim(gateway, "P-100", 2)  # only 1 left although `big` is resolved
+    finally:
+        await set_claim_state(gateway, SO, big.claim_id, "rejected")  # frees its units
+    assert (await _claim(gateway, "P-100", 2)).claim_id  # they are free again
+
+
+async def test_a_claim_paid_out_and_resolved_cannot_be_claimed_again(gateway: ErpGateway) -> None:
+    remaining = 100 - await _open_claim_qty(gateway, "P-100")
+    assert remaining >= 4, "P-100 is nearly fully claimed; reset the ERP"
+    claim = await _claim(gateway, "P-100", remaining)  # every unit left
+    try:
+        await _credit(gateway, 100, claim.claim_id)
+        await set_claim_state(gateway, SO, claim.claim_id, "resolved")
+        before = await _state(gateway, B, SO)
+        with pytest.raises(ValidationError, match="claim quantity exceeds the ordered quantity"):
+            await _claim(gateway, "P-100", 1)
+        assert await _state(gateway, B, SO) == before
+    finally:
+        await set_claim_state(gateway, SO, claim.claim_id, "rejected")  # give the units back
+
+
+async def test_payouts_on_a_rejected_claim_are_refused(gateway: ErpGateway) -> None:
+    claim_id = await _claim_of_100(gateway)
+    await set_claim_state(gateway, SO, claim_id, "rejected")
+    before = await _state(gateway, B, SO)
+    for call in (_credit, _refund):
+        with pytest.raises(ValidationError, match="claim is rejected"):
+            await call(gateway, 100, claim_id)
+    assert await _state(gateway, B, SO) == before
+    assert await _credited(gateway, claim_id) == eur(0)

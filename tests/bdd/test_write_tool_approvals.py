@@ -157,12 +157,22 @@ def test_send_to_unknown_contact() -> None: ...
 def test_send_not_issued() -> None: ...
 
 
+def _assert_no_approver_required(ctx: dict[str, Any]) -> None:
+    """An auto_approve verdict needs a token only because the action is not allowlisted: the
+    error names NO required approver (the verdict's approvers are empty)."""
+    error = ctx["error"]
+    assert error is not None and error["type"] == "Unauthorized", error
+    assert error["details"]["required_approvers"] == [], error
+
+
 @scenario(FEATURE, "An auto-approve verdict still needs a token when the action is not allowlisted")
-def test_auto_approve_needs_allowlist() -> None: ...
+def test_auto_approve_needs_allowlist(ctx: dict[str, Any]) -> None:
+    _assert_no_approver_required(ctx)  # M2 gate round 2 (R11): the body runs after the steps
 
 
 @scenario(FEATURE, "Autonomy claimed by the caller is ignored")
-def test_autonomy_claim_ignored() -> None: ...
+def test_autonomy_claim_ignored(ctx: dict[str, Any]) -> None:
+    _assert_no_approver_required(ctx)
 
 
 @scenario(FEATURE, "An allowlisted auto-approve action runs without a token within the cap")
