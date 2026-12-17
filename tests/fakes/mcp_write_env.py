@@ -45,6 +45,10 @@ SO_PROD = "SO-2026-01950"
 SO_PENDING = "SO-2026-01960"
 FOREIGN_SO = "SO-2026-02001"  # B-20001's
 FOREIGN_CONTACT = "C-20001-1"
+BUYER_B = "B-20977"  # the second seeded buyer (opt-in: `WriteEnv(second_buyer=True)`)
+CONTACT_B = "C-20977-1"
+CONTACT_B_EMAIL = "lars.holm@kystbo.example"
+SO_B = "SO-2026-02977"  # BUYER_B's own order
 CONTACT = "C-10421-1"
 MUG_SKU = "37446"
 TABLE_SKU = "P-100"  # EUR 50.00 each on the seeded orders
@@ -299,6 +303,66 @@ def build_seed(
     return seed
 
 
+def add_second_buyer(seed: Path) -> Path:
+    """Add buyer B-20977 (EUR) with its verified contact Lars Holm (C-20977-1) and one order of
+    its own (SO-2026-02977, IN_PRODUCTION, one line) to a seed directory. Applied to the private
+    copy only: tests/fixtures/erp stays as it is."""
+    buyers = _read(seed / "buyers.jsonl")
+    buyers.append(
+        {
+            "ref": BUYER_B,
+            "name": "Kystbo Marine AS",
+            "country": "NO",
+            "currency": "EUR",
+            "payment_terms": "30/70 T/T",
+            "incoterm": "FOB",
+            "flags": [],
+            "lc_capable": False,
+        }
+    )
+    _write(seed / "buyers.jsonl", buyers)
+    contacts = _read(seed / "contacts.jsonl")
+    contacts.append(
+        {
+            "ref": CONTACT_B,
+            "buyer_ref": BUYER_B,
+            "name": "Lars Holm",
+            "email": CONTACT_B_EMAIL,
+            "verified": True,
+        }
+    )
+    _write(seed / "contacts.jsonl", contacts)
+    orders = _read(seed / "orders.jsonl")
+    orders.append(
+        {
+            "ref": "ord-2977",
+            "so_no": SO_B,
+            "buyer_ref": BUYER_B,
+            "po_no": "KM-77",
+            "date_order": "2026-10-05T09:00:00Z",
+            "currency": "EUR",
+            "incoterm": "FOB",
+            "payment_terms": "30/70 T/T",
+            "status": "IN_PRODUCTION",
+            "amount_total_minor": 100_000,
+        }
+    )
+    _write(seed / "orders.jsonl", orders)
+    lines = _read(seed / "order_lines.jsonl")
+    lines.append(
+        {
+            "ref": "OL-2977-1",
+            "order_ref": "ord-2977",
+            "product_ref": "prod-100",
+            "qty": 20,
+            "price_unit_minor": 5000,
+            "subtotal_minor": 100_000,
+        }
+    )
+    _write(seed / "order_lines.jsonl", lines)
+    return seed
+
+
 def fail_write(
     erp: Any, method: str, exc: Exception | None = None, *, after_commit: bool = False
 ) -> None:
@@ -335,6 +399,7 @@ class WriteEnv:
         paid_minor: int = 1_840_000,
         buyer: str = BUYER,
         auto_execute: Iterable[str] = (),
+        second_buyer: bool = False,
     ) -> None:
         """`auto_execute`: tool names for `Deps.auto_execute` (G9; default empty = the
         production default: every write needs an approval token). `buyer`: rename the seeded
@@ -358,6 +423,8 @@ class WriteEnv:
             if buyer != BUYER:
                 for f in seed_dir.glob("*.jsonl"):
                     f.write_text(f.read_text(encoding="utf-8").replace(BUYER, buyer))
+            if second_buyer:
+                add_second_buyer(seed_dir)
             logistics = FakeLogisticsGateway.from_seed_dir(seed_dir)
             erp = FakeErpAdapter.from_seed_dir(seed_dir, logistics)
             # the fake's order version is an integer starting at 1; each set_order_state bumps it

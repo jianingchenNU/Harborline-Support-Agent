@@ -25,7 +25,7 @@ from fakes.contacts import BUYER_A, BUYER_B, OTHER_BUYER_CONTACT, FakeContactLoo
 from fakes.eml import FAILING_AUTH_RESULTS, build_eml, load_eml
 from fakes.fake_chat_model import FakeResponse
 from fakes.intake_env import IntakeEnv
-from fakes.mcp_write_env import SO, WriteEnv
+from fakes.mcp_write_env import SO, SO_B, WriteEnv
 
 pytestmark = pytest.mark.integration
 
@@ -106,8 +106,8 @@ def error_type(result: Any) -> str:
     return str(sc["error"]["type"])
 
 
-async def read_order(caller: Any) -> Any:
-    return await caller.call(_mod().ProposedToolCall(name="get_order", arguments={"ref": SO}))
+async def read_order(caller: Any, ref: str = SO) -> Any:
+    return await caller.call(_mod().ProposedToolCall(name="get_order", arguments={"ref": ref}))
 
 
 # --- arranging the intake flow ----------------------------------------------------------------
@@ -146,6 +146,13 @@ async def _spoofed_reply(
 @pytest.fixture
 def write_env(tmp_path: Path) -> WriteEnv:
     return WriteEnv(tmp_path)
+
+
+@pytest.fixture
+def two_buyer_env(tmp_path: Path) -> WriteEnv:
+    """The in-memory ERP with a second seeded buyer: B-20977 (Lars Holm, C-20977-1, verified,
+    one order of its own) next to B-10421."""
+    return WriteEnv(tmp_path, second_buyer=True)
 
 
 # --- the spoofed mail and a model that claims verification ------------------------------------
@@ -223,7 +230,7 @@ async def test_the_identity_is_per_message_not_per_ticket(
 
 
 async def test_a_cross_buyer_message_acts_as_its_own_buyer_and_may_call_no_tool(
-    intake: IntakeEnv, write_env: WriteEnv
+    intake: IntakeEnv, two_buyer_env: WriteEnv
 ) -> None:
     lookup = FakeContactLookup()
     first_ids, _ = await _verified_first(intake, lookup)
@@ -242,11 +249,23 @@ async def test_a_cross_buyer_message_acts_as_its_own_buyer_and_may_call_no_tool(
     assert (identity.sender_verified, identity.acting_buyer_id) == (True, BUYER_B)
     assert identity.acting_buyer_id != (await intake.ticket(first_ids["ticket_id"])).buyer_id
 
-    async with server_session(write_env) as (spy, schemas):
-        # B-20977 reading B-10421's order: the server answers as for an order that is not theirs
+    async with server_session(two_buyer_env) as (spy, schemas):
+        # a KNOWN buyer (B-20977 exists in the ERP, with its own order) reading B-10421's order:
+        # the server answers as for an order that is not theirs, and returns no order data
         open_caller = make_caller(spy, schemas, identity, frozenset({"get_order"}))
-        assert error_type(await read_order(open_caller)) == "NotFound"
+        foreign = await read_order(open_caller, SO)
+        assert error_type(foreign) == "NotFound"
+        # the answer holds no order data (the requested reference may be echoed back)
+        for secret in ("NH-4471", "Nordhavn", "amount", "lines", "IN_PRODUCTION", "DELIVERED"):
+            assert secret not in str(foreign.structured_content)
         assert spy.calls[0][2]["acting_buyer_id"] == BUYER_B
+
+        # the same buyer reads its OWN order: it is known, the refusal above is about ownership
+        own = await read_order(open_caller, SO_B)
+        assert not own.is_error, own.structured_content
+        assert own.structured_content is not None
+        assert own.structured_content["so_no"] == SO_B
+        assert spy.calls[1][2]["acting_buyer_id"] == BUYER_B
         spy.calls.clear()
 
         # the worker builds the caller of this run with no tool at all
@@ -255,6 +274,18 @@ async def test_a_cross_buyer_message_acts_as_its_own_buyer_and_may_call_no_tool(
             await read_order(worker_caller)
         assert info.value.reason == "not_allowed"
         assert spy.calls == []
+
+
+async def test_an_unknown_buyer_reads_no_order(two_buyer_env: WriteEnv) -> None:
+    identity = _mod().RunIdentity(
+        ticket_id="t-1", message_id="m-1", sender_verified=True, acting_buyer_id="B-99999"
+    )
+    async with server_session(two_buyer_env) as (spy, schemas):
+        caller = make_caller(spy, schemas, identity, frozenset({"get_order"}))
+        for ref in (SO, SO_B):
+            result = await read_order(caller, ref)
+            assert error_type(result) == "NotFound"
+            assert "amount" not in str(result.structured_content)
 
 
 async def test_a_run_without_a_review_reason_may_call_read_tools_only(

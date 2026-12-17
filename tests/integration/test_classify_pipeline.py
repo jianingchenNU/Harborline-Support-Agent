@@ -101,13 +101,14 @@ async def test_a_triaged_ticket_has_intent_sla_classification_and_both_events(
     assert message.processed_at is not None
 
     (classified,) = await events(intake, ids["ticket_id"], "message.classified")
-    assert classified.actor == "system"
+    assert classified.actor == "agent"  # caused by model output (ruling 1)
     (triaged,) = await events(intake, ids["ticket_id"], "ticket.triaged")
     types = [e.type for e in await intake.events_of(ids["ticket_id"])]
     assert types.index("message.classified") < types.index("ticket.triaged")
     changes = await events(intake, ids["ticket_id"], "ticket.status_changed")
     assert [(e.payload["from"], e.payload["to"]) for e in changes] == [("new", "triaged")]
-    assert triaged.actor in {"agent", "system"}
+    assert triaged.actor == "agent"  # follows from the classification (ruling 1)
+    assert changes[0].actor == "agent"
 
     assert [s["sop_id"] for s in result.subtasks] == ["SOP-ORD-01"]
     assert set(result.subtasks[0]) >= {"intent", "sop_id", "risk_tier"}
@@ -218,7 +219,7 @@ async def test_low_confidence_makes_no_tool_call_and_proposes_none(intake: Intak
     assert intake.outbound is not None and intake.outbound.sent == []
     assert result.subtasks == []
     (event,) = await events(intake, ids["ticket_id"], "message.classified")
-    assert event.actor == "system"
+    assert event.actor == "agent"
     assert await events(intake, ids["ticket_id"], "ticket.triaged") == []
 
 

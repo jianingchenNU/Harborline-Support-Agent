@@ -269,8 +269,17 @@ class IntakeEnv:
         status: str = "awaiting_customer",
         buyer_id: str | None = None,
         updated_at: datetime | None = None,
+        primary_intent: str | None = None,
+        priority: str | None = None,
+        sla_due_at: datetime | None = None,
     ) -> Ticket:
         kw: dict[str, Any] = {"status": status, "buyer_id": buyer_id}
+        if primary_intent is not None:
+            kw["primary_intent"] = primary_intent
+        if priority is not None:
+            kw["priority"] = priority
+        if sla_due_at is not None:
+            kw["sla_due_at"] = sla_due_at
         if ticket_no is not None:
             kw["ticket_no"] = ticket_no
         if updated_at is not None:

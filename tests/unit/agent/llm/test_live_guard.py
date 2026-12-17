@@ -91,6 +91,23 @@ def test_build_live_model_without_a_key_says_so_without_a_secret(
     assert "sk-ant" not in str(e.value)
 
 
+def test_the_fast_model_sends_thinking_disabled_and_no_sampling_parameter() -> None:
+    """Owner ruling 2026-12-17: classifier thinking off (a short structured-output task, every
+    token is billed). The client is only constructed (no request is sent); the payload is read
+    through `ChatAnthropic._get_request_payload` (private, but the one place that shows the
+    exact request body offline; checked against langchain-anthropic 1.9.1)."""
+    from pydantic import SecretStr
+
+    s = make_settings(anthropic_api_key=SecretStr("test-not-a-key"))
+    model: Any = live.build_live_model(s, role="fast", max_tokens=1024)
+    payload: dict[str, Any] = model._get_request_payload("ping")  # pyright: ignore[reportPrivateUsage]
+    assert payload["thinking"] == {"type": "disabled"}
+    assert payload["max_tokens"] == 1024
+    assert payload["model"] == _f(s, "model_fast")
+    for sampling in ("temperature", "top_p", "top_k"):
+        assert sampling not in payload, sampling
+
+
 def test_unavailable_mode_gives_a_router_that_raises_unavailable(tmp_path: Path) -> None:
     from common.errors import Unavailable
 
