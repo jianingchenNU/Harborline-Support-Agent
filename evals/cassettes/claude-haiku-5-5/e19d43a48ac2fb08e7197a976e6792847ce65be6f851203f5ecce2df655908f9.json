@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "cls-012"
+  ],
+  "key": "e19d43a48ac2fb08e7197a976e6792847ce65be6f851203f5ecce2df655908f9",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:40:54Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"quote_request\",\"confidence\":0.97,\"evidence\":\"please send us URGENTLY your prices for 5,000 pcs of the white ceramic mug\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"22423\",\"84406B\"],\"quantities\":[{},{}],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Subject and body say URGENT, but the sender is comparing suppliers over coming weeks, so no real time pressure.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {},
+          {}
+        ],
+        "skus": [
+          "22423",
+          "84406B"
+        ],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Subject and body say URGENT, but the sender is comparing suppliers over coming weeks, so no real time pressure.",
+      "primary": {
+        "confidence": 0.97,
+        "evidence": "please send us URGENTLY your prices for 5,000 pcs of the white ceramic mug",
+        "intent": "quote_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3832,
+      "output_tokens": 238
+    }
+  },
+  "suite": "classifier"
+}

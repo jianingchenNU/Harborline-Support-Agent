@@ -9,11 +9,14 @@ from sqlalchemy.engine import Connection
 
 from common.config import get_settings
 from common.db import APP_SCHEMA, Base, create_engine
+from common.tickets import models as ticket_models
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+# Importing the model modules registers their tables on Base.metadata (autogenerate / check).
+MODEL_MODULES = (ticket_models,)
 target_metadata = Base.metadata
 
 
@@ -44,6 +47,12 @@ def run_migrations_offline() -> None:
 
 def _run_sync(connection: Connection) -> None:
     connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {APP_SCHEMA}"))
+    # The dev role `app` has search_path "$user", public, so `app` would be the connection's
+    # default schema; Alembic reports the default schema as None, which hides it from
+    # `_include_name` and makes autogenerate/check miss every table of `app`. Compare with
+    # `public` as the default so `app` is always an explicit, named schema.
+    connection.execute(text("SET search_path TO public"))
+    connection.dialect.default_schema_name = "public"
     _configure(connection=connection)
     with context.begin_transaction():
         context.run_migrations()

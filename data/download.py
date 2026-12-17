@@ -1,6 +1,7 @@
 """Download pinned datasets into data/raw/ and verify sha256 (data.md §1-2, task M1.2).
 
-Usage: uv run python data/download.py   (idempotent: skips files whose checksum matches)
+Usage: uv run python data/download.py [SOURCE...]   (idempotent: skips files whose checksum
+matches; default source: online_retail_ii; `bitext` fetches D2 for evals/bitext/sample.py)
 Raw data is git-ignored and never committed.
 """
 
@@ -10,6 +11,7 @@ import hashlib
 import sys
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import httpx
 import yaml
@@ -44,9 +46,7 @@ def fetch(url: str, dest: Path, expected_sha256: str) -> None:
     tmp.replace(dest)
 
 
-def main() -> int:
-    RAW.mkdir(parents=True, exist_ok=True)
-    sources = yaml.safe_load((HERE / "sources.yaml").read_text(encoding="utf-8"))
+def fetch_online_retail(sources: dict[str, Any]) -> Path:
     src = sources["online_retail_ii"]
     archive = RAW / "online_retail_ii.zip"
     fetch(src["url"], archive, src["sha256"])
@@ -54,7 +54,33 @@ def main() -> int:
     if not member.exists():
         with zipfile.ZipFile(archive) as zf:
             zf.extract(src["member"], RAW)
-    print(f"ok: {member.relative_to(HERE.parent)}", file=sys.stderr)
+    return member
+
+
+def fetch_bitext(sources: dict[str, Any]) -> Path:
+    """The Bitext CSV (D2) into its own directory; only the samples built from it are committed."""
+    src = sources["bitext_customer_support"]
+    dest = RAW / src["dest"]
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fetch(src["url"], dest, src["sha256"])
+    return dest
+
+
+FETCHERS = {"online_retail_ii": fetch_online_retail, "bitext": fetch_bitext}
+DEFAULT = ("online_retail_ii",)  # what `make data` needs; `bitext` only to rebuild the samples
+
+
+def main(argv: list[str] | None = None) -> int:
+    names = (sys.argv[1:] if argv is None else argv) or list(DEFAULT)
+    unknown = [n for n in names if n not in FETCHERS]
+    if unknown:
+        print(f"unknown source(s) {unknown}; known: {sorted(FETCHERS)}", file=sys.stderr)
+        return 2
+    RAW.mkdir(parents=True, exist_ok=True)
+    sources = yaml.safe_load((HERE / "sources.yaml").read_text(encoding="utf-8"))
+    for name in names:
+        path = FETCHERS[name](sources)
+        print(f"ok: {path.relative_to(HERE.parent)}", file=sys.stderr)
     return 0
 
 

@@ -11,7 +11,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks
+.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -111,3 +111,13 @@ reset-odoo: ## Restore Odoo from data/snapshots (made by make seed) and re-issue
 test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against the real Odoo (resets first)
 	$(UV) run --frozen python data/snapshot_guard.py clear
 	$(UV) run --frozen pytest -m odoo -q
+
+eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3)
+	$(UV) run --frozen python -m evals.run --report evals/reports/$$(date -u +%F).md --split-report evals/reports/$$(date -u +%F)-bitext-split.md
+
+# The ONLY target that calls a real model (on demand; never CI, never nightly). Not listed in
+# .PHONY on purpose: the live-guard test reads any line naming it as a dependency. Needs
+# ANTHROPIC_API_KEY in .env; every call goes through the cost ledger (evals/ledger/).
+test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test>
+	@test -n "$(SUITE)" || { echo "make test-live needs a suite: make test-live SUITE=<suite>" >&2; exit 2; }
+	$(UV) run --frozen python -m evals.run --suite '$(SUITE)' --record --report 'evals/reports/'$$(date -u +%F)'-$(SUITE).md'

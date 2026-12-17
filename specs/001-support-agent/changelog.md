@@ -1,5 +1,468 @@
 # Spec changelog
 
+## v1.1.5 — 2026-12-16 (M3 start; owner decisions)
+- **API budget.** Total Anthropic API spend for the whole project (M3–M9) is USD 20, less is
+  better. No test in `make check` or CI calls a real model: unit and BDD tests use the fake
+  model; contract and eval tests replay cassettes committed to the repo, keyed by model +
+  request hash, so only a changed prompt or model needs re-recording. Live calls go only
+  through one manual target (`make test-live`) behind a local, committed cost ledger that
+  records token usage × the current price and refuses any call that would pass a cap (per run
+  and cumulative). Prices and model ids are verified by the researcher (source URL + date in
+  the price table); a model not in the table and any request over 20,000 input tokens are
+  refused. The ledger writes a reservation line (worst-case cost) before each call and the
+  actual usage after it. Eval sets are small and designed (one failure mode per case).
+  "Nightly eval" becomes on-demand (plan §12, eval.md, tasks M8.5, AGENTS.md). Provisional
+  split: M3 ≈ 2, M4 ≈ 2, M5/M6 ≈ 6, M8 ≈ 6, reserve 4. **M3:** hard cap USD 1.00, USD 0.25
+  per run; at most 308 live calls planned (36 designed cases × up to 3 rounds + 200 Bitext;
+  278 after the sample became 170, see "Owner rulings 2026-12-17, second set").
+- **Cassettes are public.** Nothing secret reaches disk: no credential headers, no request
+  field that the replay key does not need; a `make check` test scans every cassette for
+  credential patterns; fixture emails use only the fictional `.example` domains.
+- **Bitext robustness (refines "no bulk datasets for live calls").** A fixed, committed,
+  stratified sample of 170 utterances (amended 2026-12-17 from 200: 10 for each of the 17
+  intents that map to exactly one Harborline intent; no hand labelling),
+  chosen with a recorded seed, is recorded once in M3 after the designed cases pass and
+  replayed in `make check`; a cassette miss is a failure, never a skip. Precondition: the
+  researcher verifies that the dataset licence allows committing the utterances
+  (`data/licenses/REPORT.md`); otherwise the `@live` scenario of `features/02` stays unbound
+  and the owner is told. Full-dataset live runs are not allowed. eval.md amended.
+- **Email channel.** No real mailbox: inbound is `.eml` fixtures posted to the generic signed
+  webhook (a provider can be added behind the adapter), outbound goes to Mailpit; fixtures
+  carry their own `Authentication-Results` (verified, failed, spoofed). The API refuses to
+  start when `EMAIL_WEBHOOK_SECRET` is unset, empty or shorter than 32 bytes; there is no
+  default anywhere. A redelivered Message-ID whose message was stored but not processed
+  enqueues its job again (deterministic job id), so nothing is lost between commit and enqueue.
+- **Deployment.** Local only until the project is finished; no deadline.
+- **Scenario binding in M3 (hybrid).** M3 binds what it can truthfully satisfy and adds no
+  placeholder that makes a step pass without the thing it names. Bound: every deterministic
+  scenario of `01`/`02` except two, including `02` "Single-intent emails are classified"
+  (routing = a static intent → SOP-id map kept as data; M5.2 checks every mapped id exists in
+  the registry). Deferred to M6 as whole scenarios: `02` "Multi-intent email is split into
+  ordered subtasks" (its last step needs the drafter, M6.1; M3 unit-tests intents and
+  subtask ordering) and `01` "Reply rate limit protects against mail loops" (needs the send
+  gate, M6.3; no sent-replies table in M3). The M3 and M6 gates name them;
+  `tests/bdd/test_feature_collection.py` tracks them.
+- **Interpretations recorded (owner).** `01` "Automatic emails never get a reply": asserted
+  through the single outbound-mail port (a recording fake in M3) plus node `close_silently`
+  and reason `auto_reply_or_noise`; from M6 every send goes through that port and the scenario
+  is re-run against Mailpit. `02` "Low confidence … no tool is called": the deterministic
+  contact lookup of `identify_sender` runs before classification; the step means no tool call
+  after classification, none proposed by the model, and no write tool at any point in the run.
+- **Sender verification is per message.** A ticket can be threaded onto by its subject token,
+  so verification is never inherited from the ticket: `identify_sender` runs for every inbound
+  message and stores `sender_verified`, contact and buyer on the message row;
+  `tickets.buyer_id` is set once by the first verified message and never changed;
+  `_meta.sender_verified`/`_meta.acting_buyer_id` of a run come from the message being
+  processed. A verified contact of another buyer on the thread is appended, flagged
+  `cross_account_reference` and goes to `human_review` (`cross_buyer_sender`).
+- **Photo evidence (G3 carried out in M3).** commerce-mcp reads the view
+  `app.ticket_photo_evidence` (contract in mcp-tools.md; created and granted to `mcp_app` by
+  the app migration, which fails clearly if the role is missing): attachments of inbound
+  messages verified for the ticket's buyer, image MIME, not quarantined,
+  `vision_summary.category = "damage"`. It counts distinct sha256, only when the ticket's
+  buyer equals `_meta.acting_buyer_id` (`_meta.ticket_id` is a lookup key, never a fact);
+  unknown or foreign ticket, missing id or any read error counts 0. `06` "Small in-policy
+  claim is auto-approved within the L3 band" is bound as a whole in M6. The vision category
+  is model output from an attacker-supplied image: an owner decision is needed before any
+  claim type is put on the auto-execution allowlist (tasks M7.3).
+- **Photo evidence (M3.8).** Built as decided above; M2 decision G3 ("evidence 0 until M3",
+  v1.1.4) is closed: commerce-mcp no longer sets `evidence = 0` but reads the count through
+  `commerce_mcp.evidence` (`Deps.evidence`; `PgPhotoEvidenceReader` on the `MCP_DATABASE_URL`
+  engine, a reader that counts 0 without it). App migration 0003 creates the view (columns
+  `ticket_id, buyer_id, attachment_id, sha256`; exact filter and grants in mcp-tools.md "Photo
+  evidence view (contract)"), grants `mcp_app` USAGE on schema `app` and SELECT on the view and
+  on no table, and stops with "role mcp_app is missing" when the role does not exist
+  (pg-bootstrap runs before `make migrate`, locally and in CI; no order changed). The view is
+  read-only (`mcp_app` holds SELECT only; a join view is not updatable; no trigger). Rulings:
+  (1) the required number of photos is what the policy file says (`evidence_photos_count < 1`
+  → needs_info, so one photo meets it; feature 06 uses two); (2) `_meta.ticket_id` is the
+  ticket's UUID; anything else (such as the reference `HL-#100231`) counts 0 without a query;
+  (3) an unverified sender (CLM-SENDER-VERIFIED) is escalated without an evidence read;
+  (4) the tool trusts the reader's answer only as an integer ≥ 0; an exception or anything else
+  counts 0 at the call site too; a read error logs one line with the error class only;
+  (5) the auto-execution allowlist stays empty by default: evidence alone never moves money.
+  `evidence_uris` of `create_claim` are stored for traceability and never counted.
+- **Delimiter safety.** Untrusted text cannot open or close the `<untrusted_email>` block:
+  deterministic code neutralises the tag before the model call (M3.4).
+- **CI image pulls (tasks M3.0).** Open: the repository has no Docker Hub secrets.
+- **Ticket tables and status machine (M3.5).** Migration 0002 creates `tickets`, `messages`,
+  `attachments`, `ticket_events` and the sequence `app.ticket_no_seq` (plan §10 lists the new
+  columns). Triggers: `ticket_events` refuses UPDATE/DELETE/TRUNCATE; `tickets.buyer_id` is
+  immutable once set. rest-api.md "Ticket status machine" clarified: `closed` is terminal
+  ("any" excludes it); `new → closed` (noise/auto-replies), `human_review` and `escalated`
+  always carry a reason; `reopened → triaged | in_progress`; humans leave
+  `human_review`/`escalated` to `in_progress`, `awaiting_customer`, `resolved`, `closed` or
+  the other of the two. The 14-day rule for `reopened` is enforced by the intake code
+  (M3.1), not by the transition table.
+- **Email webhook (M3.1).** `POST /v1/inbound/email/generic` (rest-api.md "Inbound email
+  webhook"): body = raw MIME, `X-Harborline-Timestamp` + `X-Harborline-Signature: v1=<hex
+  HMAC-SHA256(secret, timestamp + "." + body)>`, ±300 s; 401/404/413 before any storage or DB
+  use, 400 without `From`. Raw MIME is stored as `raw/<sha256>.eml` before the one DB
+  transaction. A stored message whose job cannot be queued answers **503** `enqueue_failed`
+  (replaces "200 always after durable store") so the provider retries; a redelivery of an
+  unprocessed message enqueues again with job id `inbound:<message row id>`. arq keeps a
+  finished job's result for 1 h and refuses that job id meanwhile (arq 0.28.0
+  `connections.py` / `worker.py`), so `messages.processed_at` is the real exactly-once guard
+  and the worker deletes the result of an `inbound:` job when it ends (`after_job_end`), so
+  that a redelivery after a FAILED job queues again. S3 client: `aiobotocore==3.10.0` with
+  checksums `when_required` (plan §2.1), verified against MinIO. `/dev/inbound/eml` is deferred
+  to M7; `scripts/send_eml.py` covers local use. `apps/api` now depends on `arq`.
+- **Normalizer (M3.2).** New package `packages/agent` (LangGraph 1.3.4): nodes `normalize`,
+  `guard_input` (FR-INT-04 headers only, names compared case-insensitively: `Auto-Submitted` ≠
+  `no`, `Precedence` bulk/auto_reply/junk, any `X-Autoreply`), `close_silently`, `human_review`,
+  `update_ticket`. Limits: 15 MB per file (checked first, so a 40 MB video is `too_large`), 10
+  files, MIME allowlist (JPEG, PNG, GIF, WebP, PDF, plain text, CSV, DOCX, XLSX), blocked
+  extensions whatever the declared type (executables, scripts, video, HTML/SVG), and the content
+  must match the declared format (magic numbers). Quarantine reasons: `too_large`, `too_many`,
+  `mime_not_allowed`, `content_mismatch`; a quarantined file keeps its row (filename, declared
+  MIME, size, sha256) and an `attachment.quarantined` event, the ticket gets the flag
+  `attachment_quarantined` once, the bytes are not stored and reach no model. Accepted files are
+  stored as `attachments/<ticket id>/<sha256>`; PDFs get extracted text, images a vision summary
+  (image content block + fixed instruction, no email text); **DOCX/XLSX are stored but not
+  extracted until M4.2** (not quarantined). `messages.body_text` = full original body, `body_en`
+  = English working text of the newest message (plan §10). Language set: en, de, fr, es, it, nl,
+  pt, da, sv, zh; undecidable text counts as `en`. **Single outbound-mail port**
+  `agent.outbound.OutboundMail`: nothing sends in M3 (the worker's default adapter raises), and a
+  test refuses any mail-sender import outside that port. **Delimiter neutralisation** is in place
+  from this task on (`agent.untrusted.neutralise` / `wrap_untrusted`): the `<` of every
+  `<untrusted_email` / `</untrusted_email` look-alike becomes `&lt;`, including dangling tags
+  without a closing `>`, any case and inner blanks; the translation call is its first user.
+  **Model failure:** a failed translation leaves `body_en` NULL and sends the ticket to
+  `human_review` with reason `model_unavailable`; a failed image description is an
+  `attachment.vision_failed` event and the run continues; no model is called for automatic mail;
+  the worker's default router is `UnavailableModelRouter` until M3.7. Quote stripping is our own
+  code (`mail-parser-reply` rejected, plan §2.1). Events `message.normalized`,
+  `attachment.quarantined` and `attachment.vision_failed` carry actor `system`.
+- **Cassettes and cost ledger (M3.7).** `agent.llm.prices` (table `evals/ledger/prices.yaml`:
+  only `claude-haiku-5-5`, checked 2026-12-16; `Decimal` inside the arithmetic, integer
+  micro-USD out, rounded up), `agent.llm.ledger` (append-only `evals/ledger/ledger.jsonl`;
+  check order unknown model → 20,000 input tokens → run / phase / project cap; reservation
+  fsynced before the call, usage after; an unsettled reservation counts at worst case; corrupt
+  line fails closed), `agent.llm.cassette` (`evals/cassettes/<model>/<key>.json`, replay and
+  record modes), `agent.llm.live` (the only module importing `langchain-anthropic==1.9.1`),
+  `evals/run.py`, `make eval` (offline replay) and `make test-live SUITE=…` (the only live
+  target). Readings fixed by the tests: `run_suite` gives the suite a cassette model that
+  notes the case id of every `CassetteMiss`, so misses are reported even when the suite
+  swallows the exception per case; `max_tokens` is part of the key params; the reservation of
+  a structured call counts the schema bytes; a structured answer that does not parse while
+  recording is still kept as a cassette (the call was paid for) and raises
+  `OutputParserException`, then and on replay; `[]`, a line with missing fields, an unknown
+  `type` or a float cost is a corrupt ledger line; `evals.run.main` takes the model id from
+  `settings.model_fast`. There is no live runtime mode; the worker can only replay
+  (`MODEL_MODE=unavailable|replay`, `CASSETTE_DIR`; replay without the directory refuses to
+  start). No flag or environment variable raises a cap. `evals/reports/*.md` are committed
+  (the `.gitignore` rule is removed). plan §2/§2.1/§12/§13, eval.md.
+- **Sender verification (M3.3).** New package `packages/guards` (pure code): `guards.authres`
+  (own RFC 8601 parser; unparseable → nothing, never a partial result) and `guards.sender`.
+  Rules, all required: one `From` header with one mailbox; the topmost `Authentication-Results`
+  header with our authserv-id (`EMAIL_AUTHSERV_ID`; other servers' headers are ignored, a header
+  below ours is never read, a broken header claiming our id fails closed); `spf=pass` with
+  `smtp.mailfrom` in the From domain or `dkim=pass` with `header.d` equal to it (exact domain,
+  no organizational-domain matching, `dmarc` counts for nothing); a contact with exactly that
+  address, marked verified. Reasons: `from_ambiguous`, `auth_results_unparseable`,
+  `no_trusted_auth_results`, `auth_not_aligned`, `contact_not_found`,
+  `contact_lookup_unavailable`, `contact_mismatch`, `contact_unverified`. Node `identify_sender`
+  runs for every non-automatic message, makes no model call and one contact lookup
+  (`find_contact_by_email` through commerce-mcp, without `_meta`), reads the headers from the
+  raw MIME, writes `sender_verified`, `contact_id`, `buyer_id` and `auth_results` (the decision)
+  on the message row and a `sender.identified` event. Ticket: first verified message sets
+  `buyer_id`/`contact_id`; a verified contact of another buyer adds the TICKET flag
+  `cross_account_reference` (once) and ends in `human_review`/`cross_buyer_sender` with the
+  ticket's buyer untouched; an unverified sender leaves the ticket alone and sets the PER-RUN
+  flag `unverified_sender` (graph state, not `tickets.flags`), the run continues. **Lookup
+  failure:** anything but a clean answer from commerce-mcp is `Unavailable` → the message is
+  unverified and the ticket goes to `human_review`/`erp_unavailable`; a worker without `MCP_URL`
+  / `MCP_SERVICE_TOKEN` starts and behaves the same way. The provider adapter must strip inbound
+  `Authentication-Results` fields with our authserv-id (rest-api.md). **Correction to M3.1:** a
+  message with FR-INT-04 auto-reply headers threaded onto a resolved ticket is appended but no
+  longer reopens it (no status event); `is_auto_reply` moved to `common.mailheaders`.
+- **Classification (M3.4).** The classifier sees one neutralised `<untrusted_email>` block:
+  subject (sender text that often carries the question or an order number, so it is data like
+  the body), newest-message working text, extracted attachment text and image descriptions; no
+  From address, display name or other header. After the model, deterministic validators drop an
+  order number outside `SO-[0-9]{4}-[0-9]{5}` (ASCII digits), a container number whose ISO 6346
+  check digit fails and any identifier that does not occur in subject + working text +
+  attachment text; each drop leaves a fixed note in `Classification.notes` (cut on a note
+  boundary at 300 characters), nothing is ever added. Routing is the intent → SOP map kept as
+  data (`policy/sops/intent_map.yaml`, from spec §5); M5.2 checks every mapped SOP id against
+  the registry. Reasons: `low_confidence` (primary < 0.70) and `classification_schema_error`
+  (after one repair retry) through node `human_triage`; `model_unavailable` through
+  `human_review`. A low-confidence classification is stored on the message with a
+  `message.classified` event (for the human) and the ticket is not triaged; a schema failure
+  stores nothing. Item G as read above: no tool is bound to the classifier model and nothing
+  follows `human_triage`. `update_ticket` no longer touches `tickets.updated_at` for automatic
+  mail (an auto-reply must not extend the 14-day reopen window of a resolved ticket). Open
+  points: the mapping of urgency to `tickets.priority` (not written), and what a second
+  classification does to a ticket that already moved on (today: stored on the message only;
+  the ticket keeps its status, `primary_intent` and `sla_due_at`; a `reopened` ticket is
+  triaged again).
+- **Owner rulings 2026-12-17.** (1) Event actor: `system` for deterministic code (webhook,
+  normaliser, sender verification, validators), `agent` only for events caused by model output
+  (classification stored, tool call proposed); humans get their user id from M7. As
+  implemented: `agent` = `message.classified`, the `→ triaged` change, `ticket.triaged`,
+  `ticket.priority_raised`, `ticket.sla_restarted`, and `human_review` for `low_confidence` /
+  `classification_schema_error`; `system` = everything else, including the auto-reply close,
+  the reopen at intake and `human_review` for `model_unavailable` (an outage is not model
+  output), `cross_buyer_sender`, `erp_unavailable`. (2) Classifier thinking off: the live
+  "fast" model is built with `thinking={"type": "disabled"}`, no effort, no sampling parameter
+  (a short structured-output task, every token is billed; revisit only if the designed cases
+  fail for reasoning reasons); role "reasoning" unchanged. (3) Urgency → `tickets.priority`:
+  mapped by code (`common.tickets.priority`: identity over `low | normal | high | critical`),
+  and the SLA follows the priority (FR-SLA-01). (4, as corrected) The first primary intent is
+  kept; priority only goes up. On every new inbound buyer message, candidate = message receipt
+  + FR-SLA-01 hours for the ticket's priority after this message. Ticket was resolved and is
+  now reopened: the old due time is stale, so `sla_due_at` = candidate. Ticket was still open
+  (any non-resolved status): `sla_due_at` = min(current `sla_due_at`, candidate) — earlier,
+  never later. A priority raise on a reply does tighten the SLA when the candidate is earlier
+  (normal → critical on an open ticket: 1 business hour from that reply); a low-urgency reply
+  never moves it later; a reply to a resolved ticket restarts the clock from that reply.
+  Readings: the rule applies only to runs whose classification is accepted (not to
+  low-confidence or schema-failed messages, automatic mail, cross-buyer messages, outages);
+  "resolved and now reopened" = status `reopened` when the run reaches `update_ticket` (no new
+  column); events `ticket.priority_raised` (`from`, `to`, `message_id`, `sla_due_at_from`,
+  `sla_due_at_to`) and `ticket.sla_restarted` (`message_id`, `sla_due_at_from`,
+  `sla_due_at_to`, `priority`); a reopened ticket goes back to `triaged` with `ticket.triaged`
+  emitted only at the first triage; a reopened ticket that never had an intent gets a normal
+  first triage (intent, priority, SLA, `ticket.triaged`, no `ticket.sla_restarted`). (5) Urgency wording of the classify prompt:
+  implementer's call, measured by the M3.9 designed cases. (6) Sweeper for unprocessed
+  messages: tasks.md M5.7, not in M3 (webhook redelivery covers the provider path). (7) The
+  cross-buyer read test uses a second seeded buyer in the in-memory fixture (known buyer reads
+  another buyer's order → NotFound). Also tasks.md M6: decide whether our reply stops the
+  first-response clock. **Supersedes** the M3.4 text above: "urgency → `tickets.priority` not
+  written" and "a reply keeps the ticket's `sla_due_at`" no longer hold (plan §2.1, §4.1, §10;
+  rest-api.md "Ticket status machine").
+- **Owner rulings 2026-12-17, follow-up: a ticket that went to `human_review` before any
+  triage and then gets a confidently classified reply.** (1) Set the primary intent: "keep the
+  first primary intent" means never overwrite an existing one; a ticket with no intent takes
+  the intent of the first accepted classification. (2) Treat that run as the ticket's first
+  triage: set intent, priority and `sla_due_at` together and emit `ticket.triaged` (once per
+  ticket, as before); do not emit `ticket.priority_raised` with `from: null` — that event is
+  only for a raise from an existing priority, so its `from` is never null. Readings: "first
+  triage" = `primary_intent IS NULL`, whatever the status (`sla_due_at` = receipt + FR-SLA-01
+  target, no `ticket.sla_restarted`); the status moves to `triaged` only from `new` or
+  `reopened` — a ticket in `human_review` or `escalated` keeps its status, a human owns it and
+  the graph never pulls it back; afterwards the normal open-ticket rule applies (intent kept,
+  priority only rises, min rule, no second `ticket.triaged`). Confirmed by tests: a
+  cross-buyer message and a model outage on an open ticket change neither priority nor due
+  time. The thinking-off test fails with the installed langchain-anthropic version when the
+  private payload method (`ChatAnthropic._get_request_payload`) disappears (owner). **Replaces**
+  the earlier reading "an open ticket that was never triaged takes the candidate, keeps a NULL
+  intent and gets `ticket.priority_raised` with `from` null" (plan §4.1; rest-api.md).
+- **`_meta` from code (M3.6).** `agent.tools.mcp_caller` is the only module that builds a
+  tool call's `_meta` (static test): `RunIdentity` comes from the run state's `ticket_id`,
+  `message_id` and the `sender` of the message of THIS run (owner item A; never the ticket's
+  buyer, never an earlier message), and `McpToolCaller` sends `ticket_id`, `sender_verified`
+  and — only for a verified sender, omitted otherwise — `acting_buyer_id`. A model-proposed
+  call is name + arguments; an argument key at any depth that looks like `_meta`, an identity
+  key, `approval_token` or `idempotency_key` is refused first, then an unknown tool, a tool
+  outside the run's allowlist, and arguments that do not fit the tool's input schema
+  (`jsonschema==4.26.0`, now a direct dependency of `harborline-agent`; undeclared properties
+  refused). tasks.md says "write calls": the rule is applied to EVERY call that goes through
+  the caller, which covers the write calls M5 adds. Per-run allowlist: none for a run with a
+  review reason (cross-buyer included), otherwise the R0 read tools without
+  `find_contact_by_email` (worker-only lookup, still sent without `_meta`); a tool not listed
+  is closed by default. The MCP client is the SDK's `mcp.Client` directly;
+  `langchain-mcp-adapters` is dropped from plan §2 (0.3.2 requires `mcp<2` and cannot pass
+  `_meta`; researched 2026-12-16). `RunResult.state` exposes the final graph state read-only;
+  `GraphDeps.mcp_call_tool` is set by the worker. Item G: no node calls a tool and no graph
+  node was added — nothing calls `caller_for_run` at runtime before M5 (plan §2.1, §7, §8;
+  mcp-tools.md "Client side"; agent-state.md `RunIdentity`).
+- **Eval sets (M3.9).** `evals/classifier/`: 30 designed classify cases (`cases.jsonl`, one
+  failure mode each, listed in eval.md §2.1; among them owner item C, the `</untrusted_email>`
+  breakout, and the urgency pair that measures the wording of `classify.md`), 3 vision cases
+  on synthetic drawn images (`make_images.py`) and 3 translation cases; fictional names and
+  `.example` domains only, no sender identity. `evals/bitext/sample.jsonl`: the fixed Bitext
+  sample, seed 20261216, 10 utterances for each of the 17 Bitext intents that data.md §4 maps
+  to exactly one Harborline intent = **170, not 200**. Open with the owner: the rows of data.md
+  §4 with two targets (`delivery_options`, `get_invoice`, `check_invoice`, `complaint`) need a
+  manual relabel and the "account intents" are not enumerated, so both are outside the sample;
+  `wants_human` is not evaluated. Source pinned in `data/sources.yaml` (Hugging Face revision
+  and sha256; `python data/download.py bitext`); the raw file stays git-ignored; the sample is
+  redistributed under CDLA-Sharing-1.0 with attribution to Bitext (`evals/bitext/SAMPLE.md`,
+  `data/licenses/REPORT.md` "Redistributed data"). Suites `classifier` and `bitext`
+  (`evals/suites.py`, graders in `evals/grading.py`) call the production functions
+  (`classify_text` + `validate_entities`, `describe_image`, `translate_to_english`), every call
+  inside `case_context`. **Green rule changed:** a run is green when no suite reports a failure
+  or a cassette miss; `passed == cases` is no longer required, because the Bitext suite passes
+  on a threshold (`passed` = correct utterances; one failure line when the accuracy is below
+  0.85; single wrong utterances are listed in the report by id, expected and got). Reports now
+  state the prompt versions, the Bitext accuracy overall and per intent and, when recording,
+  the ledger totals; they carry ids and labels, never email or utterance text. German and
+  French designed cases go to the classifier in the original language (the graph classifies
+  the English working text; translation has its own three cases).
+- **Gate round 1 (M3).** Findings of the first M3 gate review and what was done.
+  - *BLOCKER-1, the contact lookup treated the sender address as a pattern.* The Odoo adapter
+    searched `email =ilike <address>`; Odoo hands that operand to PostgreSQL `ILIKE`
+    unchanged, so `%` and `_` in a From address were wildcards (`anna_berg@…` found
+    `anna.berg@…`) and nobody compared the stored address. Fixed in four places:
+    `OdooAdapter.find_contact_by_email` escapes `\`, `%` and `_` (backslash is the escape
+    character; same rule as Odoo's `escape_psql`), requests `email`, orders by `id` and
+    compares the stored address of every row with the query after `strip().lower()`; an empty
+    query, no exact row, or two different contacts with the same address give not-found (fail
+    closed; the fake adapter does the same). The tool result gains `email`, the STORED address
+    lower-cased (`ContactOut`, mcp-tools.md). `agent.contacts` puts that stored address into
+    `ContactInfo.email` (before: the query) and fails closed as `Unavailable` when it is
+    missing, empty or not a string, so `verify_sender` answers `contact_mismatch` for a
+    look-alike. The addon's `hl_register_document_sent` recipient check escapes and compares
+    the same way. The contract suite covers the rule on both adapters.
+  - *MAJOR-1, the phase cap could be sidestepped.* `evals.run` took `--phase`; a new phase
+    name started with an empty phase total. Now the phase is the code constant
+    `CURRENT_PHASE = "M3"`, the option is gone, phases are the closed set `KNOWN_PHASES`
+    (`M3, M4, M5, M6, M8`), `Ledger` refuses another phase before any file access and a file
+    line with another phase is an error naming the line. No environment variable names a phase
+    or a cap.
+  - *MINOR, SLA calendar.* `update_ticket` used a hard-coded `BusinessCalendar()`. The
+    calendar is now `GraphDeps.calendar`, built by the worker with
+    `common.time.calendar_from_settings` (`BUSINESS_TZ`; hours, workdays and holidays stay
+    code defaults). No SLA number moves for the default settings.
+  - *MINOR, unbounded PDF extraction.* PDF text extraction now runs through
+    `extract_pdf_text_bounded` (10 s, off the event loop). A timeout or a parser error is an
+    `attachment.extraction_failed` event (actor `system`; `reason` `timeout` | `parse_error`;
+    no content), the file is kept with `extracted_text` NULL and the run continues; an
+    extraction that finds no text is not a failure. Known limit: a timed-out parser thread
+    cannot be killed and keeps running until it ends. The damage is bounded by one dedicated
+    single-worker executor for PDF parsing: stuck parsers cannot use up the default thread
+    pool, and while one is stuck later PDFs wait behind it and time out (kept without text).
+  - *MINOR, docs.* plan §12 (`make test-live` records eval suites through
+    `evals.run --record`; the `@live` BDD scenario replays), §4.1 (edge `classify →
+    human_review` for `model_unavailable`), §8, §13; rest-api.md events; the scenario
+    completeness check now reads pytest's real collection.
+  - *Recorded, not fixed in M3.* Row locks are held across model calls (the worker job's
+    transaction) → M5.1 note. Photo evidence is counted per ticket, not per claim → M7.3
+    note. `messages.from_addr` with several `From` headers is not a verified address; the
+    reply address must be the verified sender address → M6.3 note. Before a real mailbox: the
+    provider adapter must strip inbound `Authentication-Results` carrying our authserv-id and
+    `EMAIL_AUTHSERV_ID` must have no public default → M6 note. The designed-case score
+    (36/36) is in-sample, because the prompt was revised against those cases; the Bitext
+    sample is the held-out measure.
+- **Gate round 2 (M3).** Reviewer verdict: PASS, pending only the Bitext recording. Three
+  minors:
+  - *Completeness check hardened (tests only).* A scenario whose only binding is deselected by
+    `make check` (`live`, or `odoo` without `deterministic`) counts as unbound, and a run-time
+    skip or xfail of a gated scenario fails the run.
+  - *Non-ASCII From domains refused.* `guards.sender.sender_address` returns None for an
+    addr-spec with any non-ASCII character (local part or domain), so `verify_sender` reports
+    `from_ambiguous`. Before, `str.lower()` case-mapped the domain (Kelvin sign → `k`,
+    full-width letters), so a Unicode look-alike could become an existing ASCII address. Only
+    pure-ASCII text is lower-cased now; the same rule keeps a non-ASCII `smtp.mailfrom` /
+    `header.d` from aligning and makes a non-ASCII stored contact address `contact_mismatch`.
+    Punycode (`xn--…`) domains are ordinary ASCII domains; non-ASCII display names still work
+    (plan §8).
+  - *PDF trade-off recorded, not fixed.* One hostile PDF can block PDF text extraction for the
+    rest of the worker process: the parser thread cannot be killed, the single PDF worker stays
+    busy, later PDFs time out after 10 s and are stored without text
+    (`attachment.extraction_failed`), and a stuck parse delays worker shutdown (plan §4.1).
+    Fix moved to M4.2: parse untrusted documents in a killable subprocess (tasks.md note).
+  - *Deployment note.* commerce-mcp and Odoo must be rebuilt/restarted before a real mailbox
+    is connected: a commerce-mcp built before M3.G1 returns no contact `email`, which the
+    worker treats as lookup unavailable → human review; the Odoo addon's exact-recipient check
+    loads on restart.
+
+- **Owner rulings 2026-12-17, second set (after gate round 2).**
+  1. *Bitext sample is 170* — the 17 single-target intents, 10 each; threshold 0.85 unchanged;
+     recorded once; below 0.85 the work stops and is reported. Decision 7 and eval.md amended
+     from 200 (only 17 intents map to exactly one Harborline intent; no hand labelling).
+  2. *Unverified senders change nothing on a ticket.* Only a message whose sender is verified
+     as a contact of the ticket's buyer may change ticket state (reopen, status, priority,
+     `sla_due_at`, primary intent). Any other message that threads onto a ticket is appended
+     and classified, changes none of those, and sets the ticket flag `unverified_reply` with
+     an event, so a human sees it.
+  3. *Never-triaged ticket, first confident classification from a verified sender of its
+     buyer.* In `human_review` with reason `low_confidence`, `classification_schema_error` or
+     `model_unavailable`: the reason is gone — intent, priority and `sla_due_at` are set, the
+     ticket moves to `triaged` and `ticket.triaged` is emitted. In `human_review` for any other
+     reason, or `escalated`: the status stays; intent, priority and `sla_due_at` are set; no
+     `ticket.triaged` ("exactly one" becomes "at most one, emitted when the status becomes
+     triaged").
+  4. *Eval set (third classifier round, only the affected cases re-recorded).* German and
+     French cases are translated first and the classifier sees the English working text, as
+     in production. The vague case asserts the outcome, not the label: it passes when the run
+     ends in `human_review`/`low_confidence` or the intent is `other`.
+  5. *Ledger phases* stay M3, M4, M5, M6, M8; no M7 or reserve phase; adding one is a reviewed
+     code change.
+  6. *Accepted:* the killable-subprocess PDF parser moves to M4.2; the forged
+     `Authentication-Results` question goes to the provider-adapter task; the rows the old
+     ticket-table test left in the local dev database stay.
+  7. *Before the final review:* commerce-mcp and Odoo are rebuilt and restarted (addon
+     upgraded), then `make test-odoo` and the addon tests run once; `make reset-odoo` only if
+     a test needs a clean state.
+- **Owner rulings 2026-12-17, third set (after the Bitext dev run).**
+  1. *Bitext: dev/test split.* The first recording under prompt v2 gave 0.812 (138 of 170),
+     below 0.85. The mapping in data.md §4 was fixed before the run and stays; re-grading
+     against a changed mapping, re-recording the same sample after tuning on it, and lowering
+     the threshold are ruled out. (a) The recorded 170 become the DEV sample; 0.812 stays in
+     the report as the result of prompt v2. (b) One principled prompt revision (v3), written as
+     rules and not as fixes for single utterances: an intent covers every question about its
+     topic, including general ones that name no order or invoice (cancellation fees →
+     `order_cancellation`; payment methods and payment problems → `invoice_payment_inquiry`);
+     `other` only when no listed intent's topic fits; `auto_reply_or_noise` only for messages
+     not written by a person asking something of us (auto-replies, bounces, bulk advertising)
+     — a person's request, including an unsubscribe request, is never noise, because noise is
+     closed without a reply. (c) A TEST sample: 170 more utterances, same 17 intents, 10 each,
+     new recorded seed, disjoint from the dev sample, not looked at while v3 is written.
+     (d) Recorded under v3, each once: the 30 designed classifier cases (a fourth round,
+     allowed for this), the dev sample, the test sample. (e) The 0.85 threshold and the
+     feature 02 `@live` scenario apply to the TEST sample only; the dev sample is replayed in
+     `make check` and reported without a threshold; the report shows dev v2, dev v3 and test
+     v3, overall and per intent. (f) Stop rule: test below 0.85 → no further prompt round, the
+     result is committed as measured, the Bitext scenario is deferred to M8 by a changelog
+     decision stating the number, M3.9 stays open only for that item; a designed case failing
+     under v3 also stops the work. eval.md and data.md §4 amended.
+  2. *`human_review → triaged`* is added to rest-api.md and the status machine, only for the
+     reasons `low_confidence`, `classification_schema_error` and `model_unavailable`, and only
+     from a message whose sender is verified as a contact of the ticket's buyer.
+  3. *Cross-buyer messages: ruling 2 of the second set wins over item A.* No message from
+     anyone other than a verified contact of the ticket's buyer changes the ticket's status,
+     priority, due time or intent. A cross-buyer message is appended, sets the flag
+     `cross_account_reference`, writes an event with reason `cross_buyer_sender`, gets an
+     empty tool allowlist and never acts as the ticket's buyer; the ticket's status stays as
+     it was. This replaces item A's "run ends in `human_review`". Notes in tasks.md: M5/M6 —
+     messages not from the ticket's buyer are excluded from model context and from quoted
+     text in replies; M7 — the review queue lists flagged tickets.
+- **M3.9 result (recorded 2026-12-17, prompt `classify` v3, model `claude-haiku-5-5`).**
+  Designed cases 36 of 36 (fourth round). Bitext dev sample 0.947 (161 of 170; 0.812 under
+  v2). Bitext **test** sample **0.912** (155 of 170), above the 0.85 threshold, recorded
+  once; the feature 02 `@live` scenario is bound to it. Per intent on the test sample:
+  invoice_payment_inquiry 1.00, order_cancellation 0.90, order_modification 0.73,
+  order_status 0.95, other 0.94, refund_request 0.97 (`evals/reports/2026-12-17-bitext-split.md`).
+  Live spend in M3: USD 0.2842 of the USD 1.00 cap (284,171 micro-USD: classifier rounds
+  16,146 + 15,154 + 1,277 + 16,331; Bitext v2 run 75,876; dev v3 79,738; test v3 79,649).
+  - *Implementation decisions (M3.4, not ruled; for the owner):* (i) the creating message of
+    a ticket is recognised from the trail (`ticket.created` followed by its own
+    `message.received`), not from arrival order; (ii) a threaded message whose contact lookup
+    failed (`erp_unavailable`) is not verified and therefore also changes nothing and is
+    flagged `unverified_reply`; it is not retried; (iii) a message that may not change the
+    ticket does not move `tickets.updated_at`, so it cannot extend the 14-day reopen window
+    (there is no resolution timestamp column; none was added); (iv) the review exit
+    `human_review → triaged` is taken only at the first triage — a ticket that already has an
+    intent and later went to `human_review` for a model-side reason keeps that status;
+    (v) a reply of an unverified sender never reopens a resolved ticket, also when the ticket
+    has no buyer because an unverified sender created it.
+- **Gate round 3 (M3).** Two findings on out-of-order processing, both fixed
+  (`tests/integration/test_gate3_ordering.py`).
+  - *MAJOR-1: a threaded automatic mail could close a ticket.* `close_silently` closed any
+    ticket still `new`, so an automatic mail threaded onto a new ticket (subject token or
+    `In-Reply-To`) and processed before the creating message closed it. Fix: `new → closed`
+    (`auto_reply_or_noise`) only when this very message created the ticket (trail:
+    `ticket.created` followed by its own `message.received`; helper
+    `agent.deps.message_created_ticket`, shared with `identify_sender`). A threaded automatic
+    mail changes nothing on any ticket.
+  - *MINOR-1: the creating-message exemption was too wide.* (a) The `human_review → triaged`
+    exit was open to any message that "may change the ticket", so also to an unverified
+    creating message; it now requires the message itself to be from a verified contact of the
+    ticket's buyer (`messages.sender_verified` and `messages.buyer_id` = `tickets.buyer_id`).
+    (b) The exemption lapses once the ticket has a buyer: a creating message that is processed
+    after a verified message set the buyer, and is not from a verified contact of that buyer,
+    changes nothing and is flagged (`unverified_reply` flag and event) like any other
+    outsider's message. A verified creating message of the ticket's own buyer processed late
+    keeps its rights and, by the existing first-triage rules, overwrites nothing.
+  - *Open, for the owner:* a threaded automatic mail leaves only a log line
+    (`auto_reply_ignored`), no event; whether a human-visible trace is wanted is undecided.
+- **Gate round 4 (M3): PASS.** No blocker or major finding. One minor recorded, not fixed in
+  M3: a buyer's reply threaded onto a ticket that closes before the worker processes the reply
+  (a ticket created by automatic mail) is classified but applied nowhere and leaves no trace
+  for a human → tasks note under M5.1/M7. Open for the owner: whether a threaded automatic
+  mail should write an event (today only the webhook's `message.received` and a log line).
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for
   `find_contact_by_email`, `get_product`, `search_products`, `get_fx_rate`; list results are

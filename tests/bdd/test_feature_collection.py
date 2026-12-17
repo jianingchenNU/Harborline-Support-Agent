@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 import pytest
 from pytest_bdd.feature import get_features
 from pytest_bdd.parser import Feature
+
+from fakes.bdd_collection import (
+    CollectedBinding,
+    collect_bindings,
+    example_rows,
+    unbound_reasons,
+)
 
 FEATURES_DIR = Path(__file__).resolve().parents[2] / "features"
 FEATURE_FILES = sorted(FEATURES_DIR.glob("*.feature"))
@@ -55,3 +63,489 @@ def test_scenario_outlines_render_for_every_example_row(path: Path) -> None:
         for ctx in contexts:
             rendered = template.render(ctx)
             assert rendered.steps
+
+
+# --- scenarios deferred as a whole (owner decision 2026-12-16, changelog v1.1.5) -----------
+BDD_DIR = Path(__file__).resolve().parent
+TASKS_MD = Path(__file__).resolve().parents[2] / "specs" / "001-support-agent" / "tasks.md"
+
+# (feature file, scenario name) -> milestone that binds it
+DEFERRED: dict[tuple[str, str], str] = {
+    ("01_intake.feature", "Reply rate limit protects against mail loops"): "M6",
+    ("02_classification.feature", "Multi-intent email is split into ordered subtasks"): "M6",
+}
+
+
+@pytest.mark.parametrize(("feature", "name"), sorted(DEFERRED), ids=lambda v: str(v)[:60])
+def test_deferred_scenario_still_exists_under_its_name(feature: str, name: str) -> None:
+    scenarios = {s.name for s in _parse_all()[feature].scenarios.values()}
+    assert name in scenarios, f"{feature}: scenario {name!r} was renamed or removed"
+
+
+@pytest.mark.parametrize(("feature", "name"), sorted(DEFERRED), ids=lambda v: str(v)[:60])
+def test_no_bdd_module_binds_a_deferred_scenario_yet(feature: str, name: str) -> None:
+    binders = sorted({b.module for b in _collected() if (b.feature, b.scenario) == (feature, name)})
+    assert binders == [], f"{name!r} is deferred to {DEFERRED[(feature, name)]}: bound in {binders}"
+
+
+@pytest.mark.parametrize(("feature", "name"), sorted(DEFERRED), ids=lambda v: str(v)[:60])
+def test_deferred_scenario_is_tracked_in_tasks_md(feature: str, name: str) -> None:
+    assert name in TASKS_MD.read_text(), f"{name!r} is not named in tasks.md"
+
+
+# --- completeness (the M3 gate): every deterministic scenario of 01 and 02 is bound or deferred --
+# "Bound" is decided from pytest's own collection of tests/bdd (tests/fakes/bdd_collection.py): a
+# scenario function that is commented out, not named test_*, skipped or xfailed does not count.
+GATED_FEATURES = ("01_intake.feature", "02_classification.feature")
+
+
+@functools.cache
+def _collected() -> tuple[CollectedBinding, ...]:
+    return tuple(collect_bindings([BDD_DIR]))
+
+
+def _bound_scenarios() -> set[tuple[str, str]]:
+    """(feature file, scenario name) of every collected pytest-bdd scenario item."""
+    return {(b.feature, b.scenario) for b in _collected()}
+
+
+def _expected_items() -> dict[tuple[str, str], int]:
+    features = _parse_all()
+    return {
+        (name, scenario.name): example_rows(scenario)
+        for name, scenario in (
+            (n, sc) for n in GATED_FEATURES for sc in features[n].scenarios.values()
+        )
+        if "live" not in set(scenario.tags) and (name, scenario.name) not in DEFERRED
+    }
+
+
+def _gated_deterministic_scenarios() -> list[tuple[str, str]]:
+    features = _parse_all()
+    out: list[tuple[str, str]] = []
+    for name in GATED_FEATURES:
+        feature = features[name]
+        for scenario in feature.scenarios.values():
+            tags = set(scenario.tags)
+            if "live" in tags:
+                continue
+            out.append((name, scenario.name))
+    return out
+
+
+def test_the_completeness_check_sees_the_scenarios_it_should() -> None:
+    names = {n for _, n in _gated_deterministic_scenarios()}
+    assert "New email creates a ticket" in names
+    assert "Single-intent emails are classified" in names
+    assert "Robustness on Bitext variations" not in names  # @live
+    assert len(names) == 17  # 10 in 01_intake + 7 deterministic in 02_classification
+
+
+def test_every_deterministic_scenario_of_01_and_02_is_bound_or_deferred() -> None:
+    expected = _expected_items()
+    assert len(expected) == 15  # 17 gated scenarios minus the 2 deferred ones
+    reasons = unbound_reasons(expected, _collected())
+    assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
+
+
+def test_no_scenario_is_both_bound_and_deferred() -> None:
+    assert sorted(_bound_scenarios() & set(DEFERRED)) == []
+
+
+def test_every_binding_names_an_existing_scenario() -> None:
+    existing = {(n, s.name) for n, f in _parse_all().items() for s in f.scenarios.values()}
+    assert sorted(_bound_scenarios() - existing) == []
+
+
+LIVE_BITEXT = ("02_classification.feature", "Robustness on Bitext variations")
+
+
+def test_the_live_bitext_scenario_is_bound_and_not_deferred() -> None:
+    assert LIVE_BITEXT in _bound_scenarios()
+    assert LIVE_BITEXT not in DEFERRED
+
+
+def test_the_live_bitext_binding_carries_the_live_marker() -> None:
+    items = [b for b in _collected() if (b.feature, b.scenario) == LIVE_BITEXT]
+    assert items, "the live Bitext scenario has no collected test"
+    assert all("live" in b.markers for b in items)  # `make check` deselects it
+
+
+def test_deferred_holds_exactly_the_two_scenarios_the_owner_named() -> None:
+    gated = {k for k in DEFERRED if k[0] in GATED_FEATURES}
+    assert gated == {
+        ("01_intake.feature", "Reply rate limit protects against mail loops"),
+        ("02_classification.feature", "Multi-intent email is split into ordered subtasks"),
+    }
+
+
+# --- self-tests of the checker: it cannot be fooled ----------------------------------------------
+_SELF_FEATURE = """\
+Feature: Checker self-test
+
+  Scenario: Plain and bound
+    Given a thing
+
+  Scenario: Only in a comment
+    Given a thing
+
+  Scenario: Function without the test prefix
+    Given a thing
+
+  Scenario: Bound but skipped
+    Given a thing
+
+  Scenario: Bound but xfailed
+    Given a thing
+
+  Scenario: Skipped by a condition
+    Given a thing
+
+  Scenario: Never mentioned
+    Given a thing
+
+  Scenario Outline: Outline fully bound
+    Given a <word>
+
+    Examples:
+      | word |
+      | a    |
+      | b    |
+
+  Scenario Outline: Outline with a name clash
+    Given a <word>
+
+    Examples:
+      | word |
+      | a    |
+      | b    |
+      | c    |
+"""
+
+_SELF_MODULE = '''\
+import pytest
+from pytest_bdd import scenario
+
+FEATURE = {feature!r}
+
+
+@scenario(FEATURE, "Plain and bound")
+def test_plain() -> None:
+    pass
+
+
+# @scenario(FEATURE, "Only in a comment")
+# def test_commented() -> None: ...
+
+"""
+@scenario(FEATURE, "Only in a comment")
+def test_in_a_docstring() -> None: ...
+"""
+
+
+@scenario(FEATURE, "Function without the test prefix")
+def check_it() -> None:
+    pass
+
+
+@pytest.mark.skip(reason="later")
+@scenario(FEATURE, "Bound but skipped")
+def test_skipped() -> None:
+    pass
+
+
+@pytest.mark.xfail(reason="later")
+@scenario(FEATURE, "Bound but xfailed")
+def test_xfailed() -> None:
+    pass
+
+
+@pytest.mark.skipif(True, reason="later")
+@scenario(FEATURE, "Skipped by a condition")
+def test_skipif() -> None:
+    pass
+
+
+@scenario(FEATURE, "Outline fully bound")
+def test_outline() -> None:
+    pass
+
+
+@scenario(FEATURE, "Outline with a name clash")
+def test_clash() -> None:
+    pass
+'''
+
+
+@pytest.fixture
+def self_check(tmp_path: Path) -> tuple[dict[tuple[str, str], int], dict[tuple[str, str], str]]:
+    import uuid
+
+    from pytest_bdd.parser import FeatureParser
+
+    feature_path = tmp_path / "selfcheck.feature"
+    feature_path.write_text(_SELF_FEATURE, encoding="utf-8")
+    module = tmp_path / f"test_selfcheck_{uuid.uuid4().hex}.py"
+    module.write_text(_SELF_MODULE.format(feature=str(feature_path)), encoding="utf-8")
+    bindings = collect_bindings([module], rootdir=tmp_path)
+    feature = FeatureParser(str(tmp_path), "selfcheck.feature", "utf-8").parse()
+    expected = {("selfcheck.feature", s.name): example_rows(s) for s in feature.scenarios.values()}
+    return expected, unbound_reasons(expected, bindings)
+
+
+def test_self_check_counts_the_rows_of_an_outline(
+    self_check: tuple[dict[tuple[str, str], int], dict[tuple[str, str], str]],
+) -> None:
+    expected, _ = self_check
+    assert expected[("selfcheck.feature", "Plain and bound")] == 1
+    assert expected[("selfcheck.feature", "Outline fully bound")] == 2
+    assert expected[("selfcheck.feature", "Outline with a name clash")] == 3
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "Only in a comment",  # `@scenario(` text in a comment or a docstring is not a binding
+        "Function without the test prefix",  # not collected as a test
+        "Bound but skipped",
+        "Bound but xfailed",
+        "Skipped by a condition",
+        "Never mentioned",
+    ],
+)
+def test_self_check_reports_these_as_unbound(
+    self_check: tuple[dict[tuple[str, str], int], dict[tuple[str, str], str]], scenario: str
+) -> None:
+    _, reasons = self_check
+    assert ("selfcheck.feature", scenario) in reasons
+
+
+def test_self_check_reports_the_skip_reason_by_kind(
+    self_check: tuple[dict[tuple[str, str], int], dict[tuple[str, str], str]],
+) -> None:
+    _, reasons = self_check
+    assert "skip" in reasons[("selfcheck.feature", "Bound but skipped")]
+    assert "xfail" in reasons[("selfcheck.feature", "Bound but xfailed")]
+    assert reasons[("selfcheck.feature", "Only in a comment")] == "no collected test"
+
+
+def test_self_check_accepts_the_real_bindings_and_every_outline_row(
+    self_check: tuple[dict[tuple[str, str], int], dict[tuple[str, str], str]],
+) -> None:
+    _, reasons = self_check
+    assert ("selfcheck.feature", "Plain and bound") not in reasons
+    assert ("selfcheck.feature", "Outline fully bound") not in reasons
+    # the `@scenario` decorator renders every examples row, so the clash scenario is bound too
+    assert ("selfcheck.feature", "Outline with a name clash") not in reasons
+
+
+# --- self-tests (M3 gate round 2): deselected markers and run-time skips ---
+_MARKER_FEATURE = """\
+Feature: Marker self-test
+
+  @live
+  Scenario: Live binding
+    Given a thing
+
+  @odoo
+  Scenario: Odoo only binding
+    Given a thing
+
+  @deterministic @odoo
+  Scenario: Deterministic odoo binding
+    Given a thing
+
+  @deterministic
+  Scenario: Fine binding
+    Given a thing
+"""
+
+_MARKER_MODULE = """\
+import pytest
+from pytest_bdd import scenario
+
+FEATURE = {feature!r}
+
+
+@pytest.mark.live
+@scenario(FEATURE, "Live binding")
+def test_live() -> None:
+    pass
+
+
+@pytest.mark.odoo
+@scenario(FEATURE, "Odoo only binding")
+def test_odoo() -> None:
+    pass
+
+
+@pytest.mark.odoo
+@pytest.mark.deterministic
+@scenario(FEATURE, "Deterministic odoo binding")
+def test_det_odoo() -> None:
+    pass
+
+
+@scenario(FEATURE, "Fine binding")
+def test_fine() -> None:
+    pass
+"""
+
+
+def test_self_check_reports_a_live_or_odoo_only_marker_as_unbound(tmp_path: Path) -> None:
+    import uuid
+
+    from pytest_bdd.parser import FeatureParser
+
+    (tmp_path / "markers.feature").write_text(_MARKER_FEATURE, encoding="utf-8")
+    module = tmp_path / f"test_markers_{uuid.uuid4().hex}.py"
+    module.write_text(
+        _MARKER_MODULE.format(feature=str(tmp_path / "markers.feature")), encoding="utf-8"
+    )
+    bindings = collect_bindings([module], rootdir=tmp_path)
+    feature = FeatureParser(str(tmp_path), "markers.feature", "utf-8").parse()
+    expected = {("markers.feature", s.name): example_rows(s) for s in feature.scenarios.values()}
+    reasons = unbound_reasons(expected, bindings)
+    assert "live" in reasons[("markers.feature", "Live binding")]
+    assert "odoo" in reasons[("markers.feature", "Odoo only binding")]
+    assert ("markers.feature", "Deterministic odoo binding") not in reasons  # runs in make check
+    assert ("markers.feature", "Fine binding") not in reasons
+
+
+def test_the_deselection_rule_is_the_makefile_expression() -> None:
+    from fakes.bdd_collection import deselected_by
+
+    makefile = (Path(__file__).resolve().parents[2] / "Makefile").read_text()
+    assert "PYTEST_MARKERS ?= not live and not (odoo and not deterministic)" in makefile
+    assert deselected_by(frozenset({"live"})) == "live"
+    assert deselected_by(frozenset({"live", "deterministic"})) == "live"
+    assert deselected_by(frozenset({"odoo"})) == "odoo"
+    assert deselected_by(frozenset({"odoo", "deterministic"})) is None
+    assert deselected_by(frozenset({"deterministic", "security"})) is None
+
+
+_SKIP_FEATURE = """\
+Feature: Run-time skip self-test
+
+  @deterministic
+  Scenario: Step skips
+    Given a skipping step
+
+  @deterministic
+  Scenario: Step xfails
+    Given an xfailing step
+
+  @deterministic
+  Scenario: Passes
+    Given a passing step
+
+  @odoo
+  Scenario: Odoo only is skipped for a missing container
+    Given a skipping step
+"""
+
+_SKIP_STEPS = """\
+import pytest
+from pytest_bdd import given, scenario
+
+FEATURE = {feature!r}
+
+
+@given("a skipping step")
+def _skip() -> None:
+    pytest.skip("no container")
+
+
+@given("an xfailing step")
+def _xfail() -> None:
+    pytest.xfail("later")
+
+
+@given("a passing step")
+def _ok() -> None:
+    pass
+
+
+@scenario(FEATURE, "Step skips")
+def test_step_skips() -> None:
+    pass
+
+
+@scenario(FEATURE, "Step xfails")
+def test_step_xfails() -> None:
+    pass
+
+
+@scenario(FEATURE, "Passes")
+def test_passes() -> None:
+    pass
+
+
+@scenario(FEATURE, "Odoo only is skipped for a missing container")
+def test_odoo_skip() -> None:
+    pass
+
+
+def test_plain_skip() -> None:
+    pytest.skip("not a scenario")
+"""
+
+
+def _run_inner(pytester: pytest.Pytester, feature_name: str) -> dict[str, str]:
+    from fakes.gated_guard import GatedSkipGuard
+
+    feature = pytester.path / feature_name
+    feature.write_text(_SKIP_FEATURE, encoding="utf-8")
+    pytester.makepyfile(test_inner=_SKIP_STEPS.format(feature=str(feature)))
+    run = pytester.inline_run(
+        "-p",
+        "no:cacheprovider",
+        "-o",
+        "asyncio_default_fixture_loop_scope=function",
+        plugins=[GatedSkipGuard()],
+    )
+    outcomes: dict[str, str] = {}
+    for report in run.getreports("pytest_runtest_logreport"):
+        if report.when == "call" or report.outcome != "passed":
+            outcomes[report.nodeid.split("::")[-1]] = report.outcome
+    return outcomes
+
+
+def test_a_run_time_skip_of_a_gated_scenario_is_a_failure(pytester: pytest.Pytester) -> None:
+    out = _run_inner(pytester, "01_intake.feature")
+    assert out["test_step_skips"] == "failed"
+    assert out["test_step_xfails"] == "failed"
+
+
+def test_the_failure_names_the_scenario_and_the_remedy(pytester: pytest.Pytester) -> None:
+    from fakes.gated_guard import GatedSkipGuard
+
+    feature = pytester.path / "02_classification.feature"
+    feature.write_text(_SKIP_FEATURE, encoding="utf-8")
+    pytester.makepyfile(test_inner=_SKIP_STEPS.format(feature=str(feature)))
+    run = pytester.inline_run(
+        "-p",
+        "no:cacheprovider",
+        "-o",
+        "asyncio_default_fixture_loop_scope=function",
+        plugins=[GatedSkipGuard()],
+    )
+    failed = [r for r in run.getreports("pytest_runtest_logreport") if r.failed]
+    text = " ".join(str(r.longrepr) for r in failed)
+    assert "gated scenario 'Step skips' was skipped at run time" in text
+    assert "bind it or list it in DEFERRED" in text
+
+
+def test_a_passing_gated_binding_is_unaffected(pytester: pytest.Pytester) -> None:
+    assert _run_inner(pytester, "01_intake.feature")["test_passes"] == "passed"
+
+
+def test_non_gated_skips_stay_skips(pytester: pytest.Pytester) -> None:
+    out = _run_inner(pytester, "01_intake.feature")
+    assert out["test_odoo_skip"] == "skipped"  # tagged @odoo only, not @deterministic
+    assert out["test_plain_skip"] == "skipped"
+
+
+def test_a_feature_outside_01_and_02_is_not_guarded(pytester: pytest.Pytester) -> None:
+    out = _run_inner(pytester, "07_other.feature")
+    assert out["test_step_skips"] == "skipped"

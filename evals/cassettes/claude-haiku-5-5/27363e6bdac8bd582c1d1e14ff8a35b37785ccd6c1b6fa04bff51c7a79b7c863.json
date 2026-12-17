@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0168"
+  ],
+  "key": "27363e6bdac8bd582c1d1e14ff8a35b37785ccd6c1b6fa04bff51c7a79b7c863",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:48:53Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.7,\"evidence\":\"help me check if there is anything wrong with my refund\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks to check a refund but names no order, amount or reference; the refund request may be a status inquiry, so intent is moderately confident.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks to check a refund but names no order, amount or reference; the refund request may be a status inquiry, so intent is moderately confident.",
+      "primary": {
+        "confidence": 0.7,
+        "evidence": "help me check if there is anything wrong with my refund",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3671,
+      "output_tokens": 218
+    }
+  },
+  "suite": "bitext-test"
+}

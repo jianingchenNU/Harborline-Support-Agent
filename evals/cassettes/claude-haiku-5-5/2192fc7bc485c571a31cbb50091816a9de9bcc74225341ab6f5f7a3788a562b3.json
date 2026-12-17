@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0025"
+  ],
+  "key": "2192fc7bc485c571a31cbb50091816a9de9bcc74225341ab6f5f7a3788a562b3",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:42:01Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.8,\"evidence\":\"assistance changing the shippikng address\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender wants the shipping address changed on an order but names no order number; the order must be identified before any change.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender wants the shipping address changed on an order but names no order number; the order must be identified before any change.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "assistance changing the shippikng address",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3667,
+      "output_tokens": 201
+    }
+  },
+  "suite": "bitext-dev"
+}

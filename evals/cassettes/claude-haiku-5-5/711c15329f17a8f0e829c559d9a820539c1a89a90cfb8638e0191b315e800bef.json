@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0052"
+  ],
+  "key": "711c15329f17a8f0e829c559d9a820539c1a89a90cfb8638e0191b315e800bef",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:17Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.6,\"evidence\":\"I need help seeing in what cases can I ask to be reimbursed\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Vague question about reimbursement eligibility; no order or invoice referenced, so the intent is uncertain.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Vague question about reimbursement eligibility; no order or invoice referenced, so the intent is uncertain.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "I need help seeing in what cases can I ask to be reimbursed",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3677,
+      "output_tokens": 215
+    }
+  },
+  "suite": "bitext-test"
+}

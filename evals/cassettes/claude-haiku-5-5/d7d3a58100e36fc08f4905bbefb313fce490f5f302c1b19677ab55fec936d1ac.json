@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0104"
+  ],
+  "key": "d7d3a58100e36fc08f4905bbefb313fce490f5f302c1b19677ab55fec936d1ac",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:47:23Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"auto_reply_or_noise\",\"confidence\":0.3,\"evidence\":\"I try to cancel the subscription to the corporate newsletter\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks to be removed from the newsletter mailing list; classified as noise per taxonomy but a person's request, so the low confidence reflects uncertainty.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks to be removed from the newsletter mailing list; classified as noise per taxonomy but a person's request, so the low confidence reflects uncertainty.",
+      "primary": {
+        "confidence": 0.3,
+        "evidence": "I try to cancel the subscription to the corporate newsletter",
+        "intent": "auto_reply_or_noise"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3675,
+      "output_tokens": 235
+    }
+  },
+  "suite": "bitext-test"
+}

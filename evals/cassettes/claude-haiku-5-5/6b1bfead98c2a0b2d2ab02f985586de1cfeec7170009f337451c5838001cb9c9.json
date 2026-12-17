@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0086"
+  ],
+  "key": "6b1bfead98c2a0b2d2ab02f985586de1cfeec7170009f337451c5838001cb9c9",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:43:20Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_status\",\"confidence\":0.9,\"evidence\":\"i need help checking when my package is gonna arrive\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "i need help checking when my package is gonna arrive",
+        "intent": "order_status"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3671,
+      "output_tokens": 173
+    }
+  },
+  "suite": "bitext-dev"
+}

@@ -54,9 +54,9 @@ Key decisions:
 | Language/runtime | Python 3.12, `uv` workspaces | Agent ecosystem is Python-first; uv is fast, lockfile-based | Poetry (slower), TS-only (weaker eval/ML tooling) |
 | API | FastAPI + Pydantic v2 + SQLAlchemy 2 async + Alembic | Industry default, typed boundaries | Django (heavier), Litestar (smaller ecosystem) |
 | Orchestration | **LangGraph 1.x** (pin latest 1.x at M0), `AsyncPostgresSaver` | Durable execution, `interrupt()`/`Command(resume=…)` HITL, subgraphs, checkpoint history for audit; most widely used for production agent graphs | Temporal (excellent durability but more infra; consider if workflows grow beyond agent runs), OpenAI Agents SDK / PydanticAI (lighter, weaker durable HITL), CrewAI (multi-agent roleplay not needed) |
-| Tool protocol | **MCP**, spec revision 2026-07-28, official Python SDK `mcp==2.3.0` (stateless Streamable HTTP, JSON responses; §2.1); client via `langchain-mcp-adapters` | Stateless core scales behind a plain load balancer; standard tool contracts | Direct REST calls from nodes (no reuse, safety logic scattered) |
+| Tool protocol | **MCP**, spec revision 2026-07-28, official Python SDK `mcp==2.3.0` (stateless Streamable HTTP, JSON responses; §2.1); client: the SDK's `mcp.Client` directly, behind `agent.tools.mcp_caller` (§7) | Stateless core scales behind a plain load balancer; standard tool contracts | Direct REST calls from nodes (no reuse, safety logic scattered); `langchain-mcp-adapters` (0.3.2 requires `mcp<2` and cannot pass a per-call `_meta`; researched 2026-12-16, §2.1) |
 | LLMs | Claude Sonnet 5.5 (`claude-sonnet-5-5`) for SOP reasoning + drafting; Claude Haiku 5.5 (`claude-haiku-5-5`) for classification, guards, translation; vision for photos; fallback provider configurable | Strong tool use and instruction following; cheap fast tier for high-volume steps | Single-model setup (cost), local LLM (quality/latency on one GPU) |
-| Model gateway | Thin `ModelRouter` over LangChain `init_chat_model`, with retries, timeouts, fallback, per-ticket budget meter | Swappable providers, uniform tracing | LiteLLM proxy (extra service; acceptable alternative) |
+| Model gateway / LLM client | Thin `ModelRouter` (role → chat model). The only real client is `langchain-anthropic==1.9.1` (`ChatAnthropic`, §2.1), built in one module (`agent.llm.live`) and used only by `make test-live` inside a recording `CassetteChatModel` behind the cost ledger (§12). A running service has no live mode: `MODEL_MODE=unavailable` (default) or `replay` (committed cassettes). Timeout 60 s, no client retries (one reservation = one request); fallback provider and per-ticket budget meter come later | Swappable providers, uniform tracing; spend is bounded by construction | LangChain `init_chat_model` (hides which client is built; the static guard allows one import site), LiteLLM proxy (extra service; acceptable alternative) |
 | Structured output | Native tool/JSON-schema structured output + Pydantic validation + 1 repair retry | Deterministic downstream code | Regex parsing |
 | Embeddings | `BAAI/bge-m3` (1024-d, multilingual) served by Hugging Face TEI | Multilingual buyers, self-hosted, no per-token cost; runs on CPU, faster on GPU | Hosted embeddings (configurable via `EMBEDDINGS_PROVIDER`) |
 | Reranker | `BAAI/bge-reranker-v2-m3` via TEI | Multilingual cross-encoder; big precision gain on policy text | Hosted rerank API (configurable) |
@@ -65,13 +65,14 @@ Key decisions:
 | Queue / jobs | Valkey 9 (see §2.1) + `arq` (async), cron for SLA timers | Async-native, simple | Celery (sync-first), Kafka (overkill) |
 | Object storage | MinIO (dev; Chainguard build, see §2.1) / S3 (prod) | Raw MIME + attachments | DB blobs |
 | PII | Microsoft Presidio (analyzer+anonymizer) | Redact before traces/logs | Regex-only |
-| Language ID | `lingua-py` | Accurate on short texts | langdetect |
+| Language ID | `lingua-py` (`lingua-language-detector==2.2.0`, §2.1), limited to en, de, fr, es, it, nl, pt, da, sv, zh; undecidable text counts as `en` | Accurate on short texts | langdetect |
+| Email HTML → text, quote stripping | `inscriptis==2.9.0` for HTML → text; own quote/signature stripper in `agent.normalize.text` (§2.1) | Apache-2.0, layout-aware (blocks and `<br>` become lines, script/style dropped); the stripper must leave unquoted text byte-for-byte unchanged | `html2text` (GPL), `mail-parser-reply` (re-flows the text it keeps, §2.1) |
 | Observability | OpenTelemetry SDK (GenAI semantic conventions) → **Langfuse** (self-hosted, OTel-native ingestion); Prometheus + Grafana; structlog JSON | Open-source, self-hostable traces + evals + prompt mgmt; standard OTel | LangSmith (SaaS, fine alternative), Phoenix |
 | Evals | pytest + custom harness, LLM-judge rubrics, Langfuse datasets/experiments, τ²-bench adapter | Reproducible, CI-gated | Only ad-hoc manual review |
 | BDD | `pytest-bdd` (Gherkin), tags `@deterministic @live @security @chat` | Same runner as unit tests | behave (separate runner) |
 | Frontend | Next.js (App Router) + TypeScript + shadcn/ui + TanStack Query; SSE for live updates | Industry default for internal consoles | Streamlit (not production UX) |
 | Auth | OIDC-ready; v1: email+password with Argon2 + JWT (short-lived) + refresh; RBAC roles | Simple, swappable for Auth0/Entra later | Building custom SSO |
-| Email | `EmailChannel` adapter: Postmark/SendGrid inbound webhook; SMTP/provider API outbound; Mailpit in dev | Realistic, testable with .eml fixtures | IMAP polling only |
+| Email | `EmailChannel` adapter. v1 (owner, 2026-12-16): no real mailbox — inbound is `.eml` fixtures posted to the generic signed webhook (`contracts/rest-api.md`), a provider adapter can be added behind the same port; outbound through one outbound-mail port to Mailpit | Realistic, testable with .eml fixtures | IMAP polling only |
 | Packaging/Deploy | Docker multi-stage images, Docker Compose (dev + single-VM prod) behind Caddy (auto-TLS); GHCR; GitHub Actions; optional Helm chart (P3) | "Actually deployable" on a USD 20–40/month VM | Kubernetes-first (overhead for a portfolio deploy) |
 | Config/secrets | pydantic-settings, `.env` (dev), SOPS-encrypted env files or cloud secret manager (prod) | 12-factor | Secrets in compose files |
 
@@ -99,8 +100,53 @@ Key decisions:
   `MCPServer`; protocol revision 2026-07-28 removes `initialize` and sessions, so commerce-mcp
   runs stateless with JSON responses behind its own bearer check and the SDK Host allow-list
   (contracts/mcp-tools.md "Transport").
+- **MCP client (M3.6, researched 2026-12-16).** The agent uses the SDK's `mcp.Client` directly:
+  `Client.call_tool(name, arguments, *, meta=...)` of `mcp==2.3.0` passes a per-call `_meta`.
+  `langchain-mcp-adapters` (named here until v1.1.5) is not used: 0.3.2 requires `mcp<2` and
+  has no way to pass `_meta`, which commerce-mcp needs on every account call. A static test
+  keeps it out of every `pyproject.toml` and import. `jsonschema==4.26.0` (already locked as a
+  dependency of `mcp`) is a direct dependency of `harborline-agent`: the caller validates
+  proposed arguments against the tool's input schema before anything is sent (§7).
 - **`pyjwt[crypto]==2.15.1`** (researched 2026-12-14, latest stable) for the Ed25519 approval
   tokens verified by commerce-mcp (M2.3).
+- **`aiobotocore==3.10.0`** (researched 2026-12-16, Apache-2.0; used directly, not aioboto3)
+  is the S3 client of `common.storage.S3ObjectStore`: path-style addressing, and
+  `request_checksum_calculation` / `response_checksum_validation` = `when_required` because
+  botocore ≥ 1.36 otherwise sends default CRC checksums that third-party S3 stores may refuse
+  (boto/boto3 issue 4392). Proven against the Chainguard MinIO of `compose.dev.yml` by
+  `tests/integration/test_storage_minio.py`. `apps/api` also depends on `arq==0.28.0` (it
+  enqueues the inbound jobs).
+- **LLM client pin (M3.7, researched 2026-12-16).** `langchain-anthropic==1.9.1` (class
+  `ChatAnthropic`; structured output through `with_structured_output(schema,
+  method="json_schema", include_raw=True)`), compatible with the locked `langchain-core==1.9.4`;
+  it brings the `anthropic` SDK 2.22.0. Why: the one provider client of the project, needed
+  only to record cassettes (`agent.llm.live`, the only module that may import it; a `make check`
+  test enforces that). Constructor parameters checked against the installed source: `model`,
+  `max_tokens`, `api_key`, `timeout`, `max_retries`; the request payload then holds `model`,
+  `max_tokens` and `messages` (no sampling parameter). Thinking (owner ruling 2026-12-17):
+  role "fast" is built with `thinking={"type": "disabled"}` (constructor parameter `thinking`,
+  checked in the installed source) — its calls are short structured-output tasks and every
+  thinking token is billed as an output token; effort is not set (the fast model accepts
+  disabled thinking at its default effort); revisit only if the M3.9 designed cases fail for
+  reasoning reasons. Role "reasoning" leaves thinking at the model's default (thinking tokens
+  are output tokens inside `max_tokens`). `pyyaml==6.0.4` (already
+  locked for dev) is now a runtime dependency of `packages/agent` (price table).
+- **Normalizer libraries (M3.2, researched 2026-12-16, PyPI).** New workspace package
+  `packages/agent` (import name `agent`):
+  `langgraph==1.3.4` (MIT) — the ticket graph; needs langchain-core ≥ 1.4.7 < 2, so
+  `langchain-core==1.9.4` (already locked for the fake chat model) is now a runtime dependency.
+  `lingua-language-detector==2.2.0` (Apache-2.0) — language ID; the detector is built once,
+  lazily, for the ten languages above (its wheel is about 160 MB: the worker image grows by that).
+  `inscriptis==2.9.0` (Apache-2.0) — HTML → text (pulls `lxml`); `html2text` is GPL and not used.
+  `pypdf==7.3.1` — PDF text of attachments, now a runtime dependency (was dev-only).
+  `mail-parser-reply==1.36` (MIT) was tried for quote stripping and **not kept**: it finds the
+  reply headers but re-flows the text it keeps (leading indentation removed, `-- ` rewritten)
+  and leaves `>` lines and the signature block in place, so the stripper is our own code
+  (reply headers for en, de, fr, es, it, nl, pt, da, sv; Outlook separator and header block;
+  `-- ` signature delimiter; every `>` line).
+  Prompt files live in `packages/agent/src/agent/prompts/` so that they are inside the wheel
+  (the Docker images install non-editable); `packages/agent/prompts` is a symlink to that
+  directory (a checkout without symlink support must read the `src` path).
 - **`/readyz` scope:** in M0 it checks Postgres and Valkey only. The commerce-mcp check is added
   with M2 and the model-gateway check with the model router (M5/M8); `contracts/rest-api.md`
   states the same.
@@ -140,6 +186,7 @@ Key decisions:
 │   ├── rag/                 # parsing, chunking, contextualization, indexing, retrieval
 │   ├── policy/              # rules engine + policies/*.yaml + sops/*.yaml
 │   ├── guards/              # input/output guards, PII, injection, sender verification
+│   │                        #   (exists since M3.3: guards.authres, guards.sender; pure code)
 │   ├── erp_gateway/         # ErpGateway port + OdooAdapter (JSON-2) + FakeErpAdapter
 │   └── common/              # config, db, schemas, money, time, telemetry, errors
 ├── kb/                      # source KB documents (markdown), versioned
@@ -148,7 +195,7 @@ Key decisions:
 ├── features/                # Gherkin (read-only for the coding agent)
 ├── tests/                   # step defs (tests/bdd), unit, property, integration
 ├── infra/                   # compose files, Caddyfile, grafana dashboards, helm/ (P3)
-└── .github/workflows/       # ci.yml, nightly-live.yml, release.yml
+└── .github/workflows/       # ci.yml, release.yml (live runs are on demand, §12)
 ```
 
 ## 4. Agent graph design
@@ -160,8 +207,10 @@ flowchart TD
   A[normalize] --> B[guard_input]
   B -->|noise/auto-reply| Z[close_silently]
   B --> C[identify_sender]
+  C -->|review reason: cross_buyer_sender / erp_unavailable / model_unavailable| HR
   C --> D[classify]
   D -->|low confidence / schema fail| H[human_triage]
+  D -->|model_unavailable| HR
   D --> E[plan_subtasks]
   E --> F{next subtask?}
   F -->|yes| G[run_sop  subgraph]
@@ -189,7 +238,141 @@ flowchart TD
 ```
 
 `human_triage` and `human_review` are node names; both set ticket status `human_review` with a
-reason (`human_triage` → `low_confidence` or `classification_schema_error`).
+reason (`human_triage` → `low_confidence` or `classification_schema_error`) — except in a run
+whose message may not change the ticket (below): the run still passes through the node, the
+ticket's status stays.
+
+**M3.2** implements `normalize`, `guard_input` (FR-INT-04 headers only), `close_silently`,
+`human_review` and `update_ticket`; `normalize` skips model enrichment (image description,
+translation) for auto-submitted mail. A failed translation sets the run's review reason
+(`model_unavailable`); a failed image description is an `attachment.vision_failed` event and
+the run goes on. PDF text is extracted off the event loop on one dedicated parser thread with a
+time limit (`extract_pdf_text_bounded`, 10 s, waiting for that thread included): a timeout or a
+parser error is an `attachment.extraction_failed` event (`reason` `timeout` | `parse_error`),
+the file is kept without text and the run goes on (gate round 1). Known limit (gate round 2):
+the parser thread cannot be killed, so ONE hostile PDF that never finishes parsing keeps the
+single PDF worker busy for the rest of the worker process — every later PDF times out after
+10 s and is stored without text (`attachment.extraction_failed`, `timeout`) until the worker
+restarts, and the stuck parse delays worker shutdown. Nothing else is affected (other
+attachments, classification and the run go on). The fix is a killable subprocess, terminated
+on timeout (tasks.md, note under M4.2). `close_silently` closes only a ticket
+that is still `new` AND was created by this very message (read from the trail, as below):
+automatic mail threaded onto an existing ticket changes nothing on it, whatever its status and
+whatever the order in which the queue processes the messages; it leaves a log line
+(`auto_reply_ignored`).
+The graph is compiled without a checkpointer until M5.1; the database session and the
+dependencies (object store, model router, outbound-mail port, clock) reach the nodes through
+the run config, never through the state.
+
+**M3.3** adds `identify_sender` after `guard_input` for every message that is not automatic
+mail (automatic mail goes to `close_silently` before any lookup). It makes no model call: one
+contact lookup (`find_contact_by_email` through commerce-mcp, no `_meta`) with the lower-cased
+From address, then `guards.sender.verify_sender` (§8) on the message's own `From` and
+`Authentication-Results` headers, read from the stored raw MIME (the `messages.headers` JSONB
+object keeps neither the order of headers whose names differ only in case nor their raw form).
+The result is written on the message row (§10) and as a `sender.identified` event (actor
+`system`). The state's `sender` is the identity of the message of THIS run, never taken from an
+earlier message or from the ticket. Ticket: verified and no buyer yet → `buyer_id` and
+`contact_id` are set (row locked; the DB trigger is the backstop); verified, same buyer →
+unchanged; verified contact of another buyer → ticket flag `cross_account_reference` (once), one
+event `ticket.cross_account_reference` (`message_id`, `reason: cross_buyer_sender`) per message,
+review reason `cross_buyer_sender` (node `human_review`, not classified, empty tool allowlist),
+the ticket's buyer is never written and — owner ruling 3 of 2026-12-17 (third set), replacing
+item A's "run ends in `human_review`" — the ticket's status stays as it was; not
+verified → per-run flag `unverified_sender` (state `flags`, not
+`tickets.flags`), the run continues; lookup unavailable → not verified (reason
+`contact_lookup_unavailable`) and review reason `erp_unavailable`. After
+`identify_sender` a run with a review reason (also one set by `normalize`) goes to
+`human_review` and is not classified; any other run goes to `classify` (M3.4). The dependencies
+gain the contact lookup and the trusted authserv-id.
+
+**Who may change a ticket (owner rulings 2026-12-17, second and third set).** Only a message
+whose sender is verified as a contact of the ticket's buyer (this message `sender_verified` and
+its `buyer_id` = `tickets.buyer_id` after the set-once rule ran) may change the ticket's
+status, priority, `sla_due_at` or primary intent. `identify_sender` decides it per message and
+puts it in the state (`may_change_ticket`). Any other message that threads onto an existing
+ticket is appended and classified on its message row, and: no status change (not to
+`human_review` either, whatever the review reason of the run; no reopen), no priority, due
+time or intent change, `updated_at` untouched; ticket flag `unverified_reply` (once) and one
+`ticket.unverified_reply` event (`message_id`, `reasons`; actor `system`) per message, also
+for a cross-buyer message (`reasons: ["cross_buyer"]`). The message that created the ticket
+(the webhook's `ticket.created` followed by this message's `message.received`) is triaged as
+before, verified or not, as long as the ticket has no buyer; once a verified message processed
+first has set the buyer, a creating message not from a verified contact of that buyer is
+treated like any other outsider's. The `human_review → triaged` exit is never taken on that
+exemption: `update_ticket` requires the message itself to be from a verified contact of the
+ticket's buyer. A resolved ticket is reopened by `identify_sender` (`resolved →
+reopened`, actor `system`), not by the webhook, and only for a message from a verified contact
+of the ticket's buyer; the webhook still routes replies to closed tickets and to tickets
+resolved more than 14 days ago to a new linked ticket.
+
+**M3.4** adds `classify`, `human_triage` and `plan_subtasks`; the graph is now `normalize →
+guard_input → close_silently | identify_sender → human_review | classify → human_triage |
+human_review | plan_subtasks → update_ticket`. `classify` asks the "fast" model for a
+structured `Classification` (system message = `prompts/classify.md`; no tool is bound). The
+model sees exactly one `<untrusted_email>` block (§8) holding the subject, the English working
+text of the newest message, the extracted text of accepted attachments (at most 4,000
+characters each) and the stored image descriptions, at most 40,000 characters in all; no From
+address, display name or other header, no quarantined file, no earlier message of the thread. A
+schema failure is repaired once (the repair message adds field paths and the validators' fixed
+messages after the block, never a value the model sent); a second failure → `human_triage`,
+reason `classification_schema_error`, nothing stored. A model that fails or is not bound is not
+retried → `human_review`, reason `model_unavailable`, nothing stored. A valid answer passes the
+deterministic entity validators (`agent.classify.validate_entities`: order numbers must match
+`SO-[0-9]{4}-[0-9]{5}`, container numbers the ISO 6346 check digit — both in
+`common.identifiers` — and every identifier must occur in subject + working text + attachment
+text, case and whitespace ignored; a failing value is dropped with a note, nothing is ever
+added), is stored on the message row (§10) and recorded as a `message.classified` event (actor
+`agent`: the classification without the evidence quotes, prompt version, model id). Primary
+confidence < 0.70 → `human_triage`, reason `low_confidence` (0.70 passes; the classification
+stays stored for the human; secondary confidences never route). Otherwise `plan_subtasks`
+orders the distinct intents by descending risk tier of their SOP (stable; all secondary intents
+kept) using the static intent → SOP map `policy/sops/intent_map.yaml` (data from spec §5; M5.2
+checks its SOP ids against the registry); the SOPs themselves run from M5. `classify` never
+writes the sender, `sender_verified` or a buyer. `update_ticket` then applies the accepted
+classification to the ticket (owner rulings 3 and 4 of 2026-12-17; only for a run that was
+classified, planned, has no review reason and whose message may change the ticket — a
+low-confidence or schema-failed message, automatic mail, a message not from the ticket's buyer
+(cross-buyer or unverified reply) and an outage change neither priority nor `sla_due_at`):
+- **Priority.** The model proposes an urgency, code sets `tickets.priority` =
+  `raise_priority(current, PRIORITY_BY_URGENCY[urgency])` (`common.tickets.priority`; the map
+  is the identity over `low | normal | high | critical`). A priority only goes up.
+- **SLA.** candidate = the message's `received_at` + the FR-SLA-01 business hours (critical 1,
+  high 2, normal 8, low 24) of the ticket's priority AFTER this message.
+- **First triage** = `primary_intent IS NULL` (no accepted classification so far), whatever
+  the status: a `new` ticket, a `reopened` one that never had an intent, or a ticket that went
+  to `human_review` / `escalated` before any triage (owner, 2026-12-17). `primary_intent`,
+  `priority` and `sla_due_at` = candidate are set together (no `ticket.priority_raised`, no
+  `ticket.sla_restarted`). Event `ticket.triaged` (carries `priority` and `urgency`): at most
+  once per ticket, emitted when the status becomes `triaged` at the first triage. "Keep the first primary intent" means an existing intent is never
+  overwritten; a ticket without one takes the intent of the first accepted classification.
+- **Status.** `→ triaged` from `new` or `reopened`; and, at the first triage, from
+  `human_review` when the review reason is `low_confidence`, `classification_schema_error` or
+  `model_unavailable` (the reason is gone; owner ruling 2026-12-17; `set_status` refuses the
+  edge for any other reason). A never-triaged ticket in `human_review` for another reason, or
+  `escalated`, gets intent, priority and `sla_due_at` but keeps its status, without
+  `ticket.triaged`; a human-owned ticket that already has an intent keeps its status as well.
+- **Resolved and reopened by this message** (status `reopened` when the run reaches
+  `update_ticket` — `identify_sender` set it — and the ticket has an intent): back to `triaged`, the old
+  due time is stale, so `sla_due_at` = candidate (may be later), event `ticket.sla_restarted`;
+  the first `primary_intent` stays; no second `ticket.triaged`.
+- **Any other open ticket**: status and `primary_intent` stay; `sla_due_at` = min(current,
+  candidate), the candidate when there is none — earlier, never later. A reply that raises
+  normal → critical therefore brings the due time forward to 1 business hour from that reply.
+- `ticket.priority_raised` (`from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to`)
+  whenever the priority changes outside the first triage: only a raise from an existing
+  priority, `from` is never null.
+The message's own classification is always on its message row with a `message.classified`
+event. **Event actors (owner ruling 1, 2026-12-17):** `system` for deterministic code (webhook,
+normaliser, sender verification, validators, the auto-reply close, the reopen by the worker,
+`ticket.unverified_reply`, `ticket.cross_account_reference`, the
+`human_review` status for `model_unavailable`, `erp_unavailable`);
+`agent` only for what model output caused (`message.classified`, the `→ triaged` change,
+`ticket.triaged`, `ticket.priority_raised`, `ticket.sla_restarted`, the `human_review` status
+for `low_confidence` and `classification_schema_error`; from M5 a proposed tool call). Humans
+get their user id from M7. `update_ticket` sets `updated_at` to the run clock except for automatic mail
+and for a message that may not change the ticket, which never touch it (the 14-day reopen window
+of a resolved ticket counts from `updated_at`; an outsider must not be able to keep it open).
 
 Each inbound message starts a new run on the same thread; state from earlier runs
 (summary, facts, pending approvals) is preserved by the checkpointer.
@@ -300,6 +483,28 @@ Full contracts in `contracts/mcp-tools.md`; ERP/logistics mapping in `contracts/
 - `commerce-mcp` authenticates the worker with a service credential (OAuth client
   credentials or mTLS in prod; static bearer in dev) and passes the **acting buyer_id** in
   each call; the server enforces that every entity belongs to that buyer.
+- **`_meta` is built in one place (M3.6, constitution IV).** `agent.tools.mcp_caller` is the
+  only module that builds a `_meta` (static test over `packages/` and `apps/`);
+  `agent.tools.mcp_http` only passes on the one it is given. A model-proposed call
+  (`ProposedToolCall`) is a tool name and arguments, nothing else. `McpToolCaller` is built per
+  run from `RunIdentity` (agent-state.md) and sends `ticket_id`, `sender_verified` and — only
+  for a verified sender, otherwise omitted — `acting_buyer_id`. Checks, in this order, before
+  anything is sent (refusal `ToolCallRefused(reason)`): (1) `reserved_key` — an argument key at
+  any depth that is `_meta`, `meta`, `acting_buyer_id`, `sender_verified`, `ticket_id`,
+  `approval_token` or `idempotency_key`, compared on letters and digits only (case,
+  underscores, hyphens and whitespace ignored); (2) `unknown_tool` — no input schema for the
+  name; (3) `not_allowed` — outside the run's allowlist; (4) `invalid_arguments` — the tool's
+  JSON input schema (`jsonschema`, draft 2020-12), with undeclared properties refused even when
+  the schema is open. Values are never inspected for identity: text is data.
+- **Per-run allowlist, closed by default (M3.6).** `caller_for_run(state, …)`: a run with a
+  `review_reason` (e.g. `cross_buyer_sender`) may call no tool; any other run may call the
+  read-only tools `mcp_caller.READ_ONLY_TOOLS` — the R0 table of mcp-tools.md without
+  `find_contact_by_email`, which stays the worker's own lookup (`agent.contacts`, no `_meta`)
+  and is not offered to a model. A tool that is not in that constant is never allowed, so a new
+  server tool is closed until it is added. Write tools join through the SOP allowlists and the
+  risk gate in M5. **Not wired yet:** the worker gives `GraphDeps.mcp_call_tool` the HTTP
+  caller, but no node calls `caller_for_run` — M3 has no model-driven tool loop and no new
+  graph node (owner item G; M5 adds the loop). Logs: tool name, ticket id, outcome only.
 - No tool exists for changing Harborline's bank details, for creating new buyers, or for
   free-form ERP queries.
 - commerce-mcp is the **only** writer to Odoo, using the `svc_support_agent` API key with
@@ -314,6 +519,49 @@ BEC heuristics (bank/IBAN/SWIFT keywords + changed-payment language, lookalike d
 edit distance to known buyer domains, Reply-To ≠ From); sanctions screening on buyer
 country/consignee vs configurable list (`packages/policy/policies/sanctions.yaml`; `features/07`
 refers to it relative to `packages/policy`).
+**Sender verification** (M3.3, FR-ID-01; `guards.sender`, deterministic, fail closed). A sender
+is verified only when all four rules hold: (1) exactly one `From` header with exactly one
+mailbox, parsed with the stdlib address parser (a display name is never the address; no group);
+the addr-spec of From must be ASCII — a non-ASCII character in the local part or the domain is
+`from_ambiguous` (gate round 2), because lower-casing is applied to pure-ASCII text only and
+Unicode case mapping would turn one address into another (the Kelvin sign lower-cases to `k`);
+an IDN is accepted in its punycode form (`xn--…`), which is an ordinary ASCII domain compared
+exactly; a non-ASCII display name (raw or RFC 2047) is fine. For the same reason a non-ASCII
+`smtp.mailfrom` / `header.d` never aligns and a non-ASCII stored contact address is
+`contact_mismatch`;
+(2) the TOPMOST `Authentication-Results` header that carries our authserv-id
+(`EMAIL_AUTHSERV_ID`, compared exactly and case-insensitively) parses — headers of other servers
+are ignored, a header below ours is never read, and a header that claims our id but does not
+parse fails closed (RFC 8601 §5 and §7.1; researcher 2026-12-16); (3) that header has `spf=pass`
+with `smtp.mailfrom` (address or domain) in the From domain, or `dkim=pass` with `header.d`
+equal to the From domain — exact domain, case-insensitive, one trailing dot ignored, no
+organizational-domain matching, `dmarc` results count for nothing; (4) the contact found for the
+address has exactly that address and is marked verified. "Exactly" is enforced three times
+(gate round 1): the Odoo adapter escapes `\`, `%` and `_` in the `=ilike` operand so the address
+is never a pattern, and compares the stored `email` of every returned row with the query after
+`strip().lower()` (two different contacts with one address → not found); the tool returns the
+STORED address (`email`); `agent.contacts` passes that stored address to `verify_sender` (a
+result without a usable `email` is `Unavailable`), so a look-alike hit is `contact_mismatch`.
+The addon's document-recipient check (`hl_register_document_sent`) follows the same rule. Reasons, in rule order:
+`from_ambiguous`; `auth_results_unparseable` | `no_trusted_auth_results` | `auth_not_aligned`;
+`contact_not_found` | `contact_lookup_unavailable` | `contact_mismatch`, `contact_unverified`.
+`Authentication-Results` is read by our own parser (`guards.authres`, RFC 8601 §2.2 grammar:
+comments removed, quoted values, folding; no maintained library exists — `authres` was last
+released in 2019): anything it cannot read with confidence is `None`, never a partial result.
+**Identity is per message** (M3.6, owner item A). What a run tells commerce-mcp about the sender
+(`RunIdentity` → `_meta`, §7) is derived by `run_identity_from_state` from three state keys
+only: `ticket_id`, `message_id` and the `sender` written by `identify_sender` for the message
+of THIS run. Verified means `sender.verified` is the boolean `true` with a buyer id; anything
+else (missing sender, another type, no buyer) is unverified and has no acting buyer, even when
+the ticket has a buyer from an earlier message. A cross-buyer message acts as its own buyer,
+never as the ticket's, and its run may call no tool. No other state key, no classification
+field and no model output is read.
+**Classifier input** (M3.4, constitution IV). Text from an email reaches the classifier only
+through `agent.untrusted.wrap_untrusted`: one `<untrusted_email>` block in the human message in
+which every `<untrusted_email` / `</untrusted_email` look-alike is neutralised. The subject is
+inside the block too (it is sender text and often holds the question or an order number). The
+system prompt holds no email text; nothing from the email is concatenated outside the block; the
+From address, the display name and every other header never reach the model.
 **Output**: grounding check, commitment check (amounts/dates/discounts must equal
 verdict/tool values), cross-buyer PII check, internal-data denylist (cost price, margin,
 supplier names), tone/rubric check, language check.
@@ -324,25 +572,65 @@ supplier names), tone/rubric check, language check.
   against fetched records (e.g. refund amount must equal verdict amount).
 - AuthN/Z: RBAC roles `specialist, supervisor, finance, compliance, admin`; row-level
   checks in API; CSRF-safe cookie auth for console; rate limits on public endpoints.
-- Webhooks: provider signature verification + replay window 5 min.
+- Webhooks: provider signature verification + replay window 5 min. Email (M3.1): generic
+  adapter, HMAC-SHA256 over `timestamp + "." + body` with `EMAIL_WEBHOOK_SECRET`, constant-time
+  compare, ±300 s; refused requests touch neither storage nor the database; the API refuses to
+  start when the secret is unset, empty or shorter than 32 bytes (no default anywhere); the
+  webhook never marks a sender as verified (`contracts/rest-api.md` "Inbound email webhook").
 - Secrets: never in images; least-privilege DB roles (`app`, `mcp` (schema owner, migrations
-  only), `mcp_app` (commerce-mcp runtime: DML grants of mcp migration m0003 only, cannot alter
-  the audit), `logistics`, `odoo`, `readonly_eval`); Odoo API key
+  only), `mcp_app` (commerce-mcp runtime: DML grants of mcp migration m0003 and SELECT on the
+  one view `app.ticket_photo_evidence` (app migration 0003) only, cannot alter the audit), `logistics`, `odoo`, `readonly_eval`); Odoo API key
   only in commerce-mcp; Odoo web UI not exposed publicly (admin via SSH tunnel or Caddy basic auth).
 - Supply chain: `uv lock`, `pnpm` lockfile, Dependabot, `pip-audit`, Trivy image scan in CI.
 
 ## 10. Data model (agent DB, schema `app`)
 - `buyers_cache` (optional read model), `tickets` (id, ticket_no, status, status_reason, priority,
-  buyer_id, contact_id, language, primary_intent, assignee_id, autonomy_snapshot,
-  created_at, updated_at, sla_due_at)
-- `messages` (id, ticket_id, direction, channel, message_id, in_reply_to, from, to,
-  subject, body_text, body_en, raw_uri, auth_results, received_at)
-- `attachments` (id, message_id, filename, mime, size, uri, sha256, extracted_text, vision_summary)
+  buyer_id, contact_id, language, primary_intent, assignee_id, autonomy_snapshot, flags,
+  created_at, updated_at, sla_due_at) — M3.5 (migration 0002): `ticket_no` comes from the
+  sequence `app.ticket_no_seq` (starts at 100001; reference `HL-#<ticket_no>`), `flags` is a
+  JSONB list, CHECK on `status`; a DB trigger makes `buyer_id` immutable once set (NULL →
+  value once, by the first verified message; changelog v1.1.5)
+- `messages` (id, ticket_id, direction, channel, message_id UNIQUE, in_reply_to, references,
+  from_addr, to_addrs, subject, headers, body_text, body_en, language, raw_uri, raw_sha256,
+  auth_results, sender_verified, contact_id, buyer_id, classification, received_at,
+  processed_at) — `sender_verified` (default false), `contact_id`, `buyer_id` are per message,
+  never inherited from the ticket, written by `identify_sender` (M3.3) together with
+  `auth_results` = `{address, verified, reasons[], spf_aligned, dkim_aligned,
+  matched_contact_id, authserv_id}` (the decision, not the raw header; `matched_contact_id` is
+  the contact found for the address, verified or not); `processed_at` is NULL until the worker
+  finished the message; CHECK on `direction` (inbound, outbound). M3.2 (normalizer): `body_text` = the full
+  original body (quoted history and signature included; the text of an HTML-only mail),
+  `language` = ISO 639-1 code of the newest message text, `body_en` = the English working text
+  of the newest message only (quotes and signature block stripped, at most 20,000 characters;
+  translated when `language` ≠ `en`) — the classification input; NULL when the translation
+  failed or was skipped (automatic mail). M3.4: `classification` = the validated
+  `Classification` (contracts/agent-state.md) as JSON after the entity validators, no other
+  key; NULL when the message was not classified (automatic mail, a run sent to a human before
+  `classify`, model unavailable, schema failure); kept for a low-confidence message.
+  `tickets.primary_intent` is written once, at the first triage. `tickets.priority` ∈
+  `low | normal | high | critical` (NULL before the first accepted classification) and
+  `sla_due_at` are written only by node `update_ticket` from an accepted classification
+  (§4.1: priority = mapped urgency, only raised; SLA rule per message; owner 2026-12-17)
+- `attachments` (id, message_id, filename, mime, size, uri, sha256, extracted_text,
+  vision_summary, quarantined, quarantine_reason) — M3.2: `uri` = `s3://<bucket>/attachments/
+  <ticket id>/<sha256>`; a quarantined file keeps filename, declared MIME, size and sha256 but
+  has no `uri` (its bytes are not stored); `quarantine_reason` ∈ `too_large`, `too_many`,
+  `mime_not_allowed`, `content_mismatch`; `vision_summary` = `{category: damage|document|other,
+  description (≤ 300 characters)}` for images, `extracted_text` for PDFs (DOCX/XLSX: M4.2)
+- view `ticket_photo_evidence` (ticket_id, buyer_id, attachment_id, sha256) — M3.8 (migration
+  0003), contract in `contracts/mcp-tools.md` "Photo evidence view": image attachments, not
+  quarantined, vision category `damage`, of inbound messages verified for the ticket's buyer.
+  Read-only (`mcp_app` holds SELECT only; a join view is not updatable), owner's rights; the
+  migration grants `mcp_app` USAGE on schema `app` and SELECT on the view only (no table), and
+  fails with "role mcp_app is missing" when the role does not exist. Migration order: pg-bootstrap (`make up`; the CI step before
+  `make migrate`) creates the roles first, then the app migrations, then logistics and mcp.
+  commerce-mcp counts `DISTINCT sha256` for `_meta.ticket_id` and `_meta.acting_buyer_id` and
+  fails closed to 0. A view is not ORM metadata; `alembic check` neither sees nor drops it
 - `approval_requests` (id, ticket_id, thread_id, checkpoint_ns, node, action jsonb,
   verdict jsonb, level, approvers_required, status, requested_at, due_at, decided_at)
 - `approval_decisions` (id, approval_id, user_id, decision, edited_action, comment, at)
 - `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
-  trace_id, at) — DB trigger blocks UPDATE/DELETE
+  trace_id, at) — DB triggers block UPDATE/DELETE (row) and TRUNCATE (statement), M3.5
 - `kb_documents`, `kb_chunks` (embedding vector(1024), tsv tsvector, context_header, …)
 - `autonomy_settings`, `users`, `roles`, `eval_runs`, `feedback` (thumbs + reason on drafts)
 - LangGraph checkpoint tables (managed by `AsyncPostgresSaver.setup()`).
@@ -364,8 +652,8 @@ amount_minor, currency, recovered, reason_code (m0004: the request's reason code
 `cancellation_settlement`, round 2 R2); written in the same transaction as the completion, G5; the
 per-buyer auto-approved 30-day total sums the `auto_approve` idempotency rows and the ok
 `auto_approve` audit rows of other keys, once per key),
-`claim_evidence` (claim_id, uri, created_at; PK both) — evidence URIs of a claim (traceability;
-not counted as photo evidence until M3, owner decision G3).
+`claim_evidence` (claim_id, uri, created_at; PK both) — evidence URIs of a claim (traceability
+only; never counted as photo evidence — that is the view `app.ticket_photo_evidence`, M3.8).
 Money tools first take the per-buyer lock (entity `("buyer", buyer_id)`), then the entity lock.
 The per-entity write lock is a session-level advisory lock on `(hashtext('mcp:'||entity_type),
 hashtext(entity_id))`, held across the ERP call; round 2 R4: the buyer and order locks of one
@@ -411,20 +699,64 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   recommended) or Langfuse Cloud to save memory. Odoo restored from the seed dump on first deploy.
 - **CI** (`ci.yml`): lint, typecheck, unit, BDD deterministic, alembic check, build images,
   Trivy scan, eval smoke (30 golden tickets with fake model replay).
-- **Nightly** (`nightly-live.yml`): `@live` BDD + full eval with real models → report artifact
-  + Langfuse experiment; fails if thresholds in eval.md regress.
+- **Live runs are on demand** (owner decision 2026-12-16, changelog v1.1.5; was a nightly
+  `nightly-live.yml`): `make test-live SUITE=<suite>` records the eval suites through
+  `python -m evals.run --record` against real models (the `@live` BDD scenario replays what a
+  suite recorded; no BDD step calls a model)
+  behind the committed cost ledger (`evals/ledger/`; project cap USD 20 for M3–M9); no CI or
+  scheduled job calls a real model. `make check`/CI replay the committed cassettes
+  (`evals/cassettes/`, keyed by model + request hash); a cassette miss fails the test.
+  Deployment is local only until the project is finished (same decision).
+- **Cassette and ledger mechanics (M3.7; `agent.llm.{prices,ledger,cassette,live}`, `evals/run.py`).**
+  - *Key.* SHA-256 over the canonical JSON (sorted keys) of model id, messages (role, content
+    with image bytes, tool calls), the structured-output JSON schema and the params
+    (`max_tokens`). Any change to one of them is a different key, i.e. a miss.
+  - *Files.* `evals/cassettes/<model>/<key>.json` (pretty, sorted keys): `key`, `model`,
+    `recorded_at`, `suite`, `case_ids`, `response{content, structured, usage}`. The request is
+    not stored. `save` refuses an entry in which a credential pattern is found.
+    `evals/ledger/prices.yaml`: per model four prices (USD per million tokens, quoted strings),
+    `source_url`, `checked`. `evals/ledger/ledger.jsonl`: append-only JSON Lines, sorted keys,
+    integers only (micro-USD, 1 USD = 1,000,000; costs are rounded up). `evals/reports/*.md`
+    are committed.
+  - *Record, per missing cassette.* `reserve` checks in this order and writes nothing on a
+    refusal: model not in the price table → more than 20,000 input tokens → run cap → phase
+    cap → project cap (a cap is passed when spent + worst case > cap). The `reservation` line
+    (worst case = input estimate at the input price + `max_tokens` at the output price; the
+    estimate is one token per UTF-8 byte of text and schema, 64 per message, 4,784 per image)
+    is flushed and fsynced before the call; the `usage` line (actual tokens × price) follows
+    the call, then the cassette is written. A failed call leaves the reservation unsettled.
+    Totals are always computed from the file under a file lock; a reservation without a usage
+    line counts at its worst case; a corrupt line (not JSON, not an object, unknown `type`,
+    missing field, non-integer number) is an error naming the line.
+  - *Caps.* `Caps()` in code: USD 0.25 per run, USD 1.00 for phase M3, USD 20 for the project.
+    No flag and no environment variable changes a cap.
+  - *Phase.* The ledger phase of a recording run is the code constant
+    `evals.run.CURRENT_PHASE` (`"M3"`); there is no `--phase` option and no environment
+    variable. Phases are the closed set `agent.llm.ledger.KNOWN_PHASES` (`M3, M4, M5, M6, M8`):
+    `Ledger(phase=...)` refuses any other name before it touches the file, and a file line
+    with another phase is an error naming the line, so a made-up phase cannot start from an
+    empty phase total. Changing the phase or a cap is a code change the owner reviews.
+  - *Replay.* A missing cassette raises `CassetteMiss` (model, key, suite, case, and
+    `make test-live SUITE=<suite>`); never a skip, never a call.
+  - *Exit codes of `python -m evals.run`.* 0 green (also: no suite registered) · 1 failures or
+    cassette misses · 2 usage (unknown suite; `make test-live` without `SUITE`) ·
+    3 `ANTHROPIC_API_KEY` missing (`LiveKeyMissing`) · 4 budget refused.
+  - *Worker.* `build_runtime_router`: `MODEL_MODE=replay` binds replay-only cassette models
+    from `CASSETTE_DIR` and refuses to start when that directory does not exist (the worker
+    image does not contain `evals/`; mount it to use replay there).
 - **Release** (`release.yml`): tag → push images to GHCR → SSH deploy (`docker compose pull
   && up -d`) → run migrations → smoke test → rollback on failure.
 - Migrations: Alembic for app/mcp/logistics; Odoo addon upgrades via `odoo-bin -u harborline_trade`; checkpointer `setup()` idempotent; deploy refuses if
   pending approvals reference removed nodes (§4.6).
 
 ## 13. Configuration (env)
-`DATABASE_URL, VALKEY_URL, S3_*, ANTHROPIC_API_KEY, FALLBACK_PROVIDER, FALLBACK_API_KEY,
+`DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY (placed by the owner; read only by `make test-live` through `common.config`, never by a service), MODEL_MODE=unavailable|replay (default `unavailable`; there is no live mode), CASSETTE_DIR=evals/cassettes (replay only), FALLBACK_PROVIDER, FALLBACK_API_KEY,
 MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, EMBEDDINGS_URL, RERANK_URL,
-MCP_URL, MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
+MCP_URL (worker: full URL of commerce-mcp's `/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
 APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),
 APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only),
 MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
 default empty), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
-EMAIL_WEBHOOK_SECRET, SMTP_*, BUSINESS_TZ=Asia/Shanghai, BUDGET_USD_PER_TICKET=0.50`.
+EMAIL_WEBHOOK_SECRET (required, ≥ 32 bytes, no default; the API refuses to start without it),
+EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai (time zone of the SLA calendar: `common.time.calendar_from_settings` → `GraphDeps.calendar`; hours 09–18 Mon–Fri and no holidays are code defaults), BUDGET_USD_PER_TICKET=0.50`.

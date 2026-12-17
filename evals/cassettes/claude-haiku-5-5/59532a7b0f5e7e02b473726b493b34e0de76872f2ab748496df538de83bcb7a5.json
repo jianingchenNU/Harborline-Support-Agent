@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0102"
+  ],
+  "key": "59532a7b0f5e7e02b473726b493b34e0de76872f2ab748496df538de83bcb7a5",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:43:42Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"contact_update\",\"confidence\":0.35,\"evidence\":\"I cannot receive the corporate newsletter\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender reports not receiving the corporate newsletter; unclear whether this is a mailing list or contact address issue, so intent is low confidence.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender reports not receiving the corporate newsletter; unclear whether this is a mailing list or contact address issue, so intent is low confidence.",
+      "primary": {
+        "confidence": 0.35,
+        "evidence": "I cannot receive the corporate newsletter",
+        "intent": "contact_update"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3670,
+      "output_tokens": 217
+    }
+  },
+  "suite": "bitext-dev"
+}

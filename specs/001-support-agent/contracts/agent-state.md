@@ -31,6 +31,16 @@ class Classification(BaseModel):
     injection_suspected: bool
     notes: str = ""              # for humans, ≤ 300 chars
 
+# M3.4 (agent.classification): every classifier model forbids extra keys; there is no field
+# about the sender, the buyer or tool metadata (an answer that adds one is a schema error).
+# From the MODEL, evidence over 25 words or notes over 300 characters are a schema error
+# (repair retry). The deterministic entity validators run after the model: a dropped identifier
+# leaves a fixed note in `notes` ("invalid order number", "invalid container check digit",
+# "entity not found in message"; each once, joined with "; " after the model's own note); notes
+# that would pass 300 characters are cut on a note boundary, never rejected. `IntentScore`
+# applies to `secondary` as well; all secondary intents are kept. `messages.classification`
+# stores exactly this object as JSON.
+
 class ProposedAction(BaseModel):
     action_type: Literal["send_document","create_claim","request_order_change","cancel_order",
                          "create_rma","update_contact","issue_credit_note","issue_refund"]
@@ -91,6 +101,46 @@ class GuardReport(BaseModel):
     passed: bool
     findings: list[str]
 ```
+
+class SenderIdentity(BaseModel):  # guards.sender (M3.3); frozen, extra="forbid"
+    address: str                   # lower-cased From address; "" when From is ambiguous
+    verified: bool                 # set only by deterministic code (plan §8), never by a model
+    reasons: tuple[str, ...]       # why not verified, in rule order (plan §8); () when verified
+    spf_aligned: bool
+    dkim_aligned: bool
+    contact_id: str | None         # only when verified
+    buyer_id: str | None           # only when verified: the acting buyer of THIS message
+    matched_contact_id: str | None # the contact found for the address, verified or not
+    authserv_id: str               # the authserv-id that was trusted for the decision
+
+`TicketState.sender` is the `SenderIdentity` (as a plain dict) of the message being processed
+in this run: set by `identify_sender`, never read from an earlier message of the thread or from
+the ticket. `TicketState.flags` are per-run flags (e.g. `unverified_sender`); ticket flags
+(`cross_account_reference`, `unverified_reply`, `attachment_quarantined`) live in
+`tickets.flags`. `TicketState.may_change_ticket` (bool, set by `identify_sender`; owner ruling
+2026-12-17) is false when the message threads onto an existing ticket and its sender is not a
+verified contact of the ticket's buyer: no node of that run changes the ticket's status,
+priority, due time, intent or `updated_at`. The creating message is exempt only while the
+ticket has no buyer; `true` does not by itself open `human_review → triaged`, which needs a
+verified contact of the ticket's buyer. Absent means automatic mail (never identified), which
+changes a ticket only by closing the one it created.
+
+```python
+class RunIdentity(BaseModel):  # agent.tools.mcp_caller (M3.6); frozen, extra="forbid"
+    ticket_id: str
+    message_id: str               # the message processed in THIS run
+    sender_verified: bool         # strict bool
+    acting_buyer_id: str | None   # set exactly when sender_verified (else a validation error)
+
+class ProposedToolCall(BaseModel):  # what a model may propose; frozen, extra="forbid"
+    name: str
+    arguments: dict[str, Any]     # no identity, `_meta`, approval token or idempotency key
+```
+`RunIdentity` is not stored in the state: `run_identity_from_state(state)` derives it from
+`ticket_id`, `message_id` and `sender` only (`sender["verified"] is True` with a buyer id, else
+unverified without a buyer). It is the only source of a tool call's `_meta` (plan §7): `ticket_id`,
+`sender_verified`, and `acting_buyer_id` only when verified. `RunResult.state` is the final
+graph state as a read-only mapping.
 
 `TicketState` (LangGraph `TypedDict` with reducers) — fields listed in plan §4.2.
 `graph_version: str` is stored at run start; resumes check compatibility.

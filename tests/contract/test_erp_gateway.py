@@ -106,6 +106,58 @@ async def test_find_contact_by_email_is_trimmed_and_case_insensitive(gateway: Er
     assert await gateway.find_contact_by_email("nobody@nowhere.example") is None
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        "anna_larsen@nordhavn.example",  # `_` is a single-character wildcard in =ilike
+        "anna.larsen@nordhavn_example",
+        "%@nordhavn.example",  # `%` matches any run of characters
+        "anna.larsen@%",
+        "%",
+        "_",
+        "anna.larsen@nordhavn.exampl_",
+        "anna.larsen@nordhavn.example\\",  # literal backslash: no match, no error
+        "anna.larsen\\@nordhavn.example",
+        "\\%@nordhavn.example",
+    ],
+)
+async def test_find_contact_by_email_never_treats_the_address_as_a_pattern(
+    gateway: ErpGateway, address: str
+) -> None:
+    """Owner item A / FR-ID-01: only an EXACT address (case and outer whitespace aside) finds a
+    contact; `%`, `_` and `\\` in the query are literal characters."""
+    assert await gateway.find_contact_by_email(address) is None
+
+
+async def test_find_contact_by_email_returns_the_stored_address(gateway: ErpGateway) -> None:
+    contact = await gateway.find_contact_by_email("ANNA.LARSEN@nordhavn.EXAMPLE")
+    assert contact is not None
+    assert contact.email.strip().lower() == "anna.larsen@nordhavn.example"
+    padded = await gateway.find_contact_by_email("\tanna.larsen@nordhavn.example \n")
+    assert padded is not None and padded.contact_id == contact.contact_id  # noqa: PT018
+
+
+async def test_fake_find_contact_with_a_real_underscore_in_the_address(tmp_path: Path) -> None:
+    """Fake leg only (the shared Odoo seed has no such contact): an address that really contains
+    `_` is found by itself and by nothing that merely fits the wildcard."""
+    from fakes.erp_backends import copy_fixture_dir, make_fake  # noqa: F401
+
+    seed = copy_fixture_dir(tmp_path / "erp")
+    with (seed / "contacts.jsonl").open("a") as fh:
+        fh.write(
+            '{"ref": "C-10421-9", "buyer_ref": "B-10421", "name": "Lars Holm",'
+            ' "email": "lars_holm@nordhavn.example", "verified": true}\n'
+        )
+    from erp_gateway.fake import FakeErpAdapter
+    from erp_gateway.tracking import FakeLogisticsGateway
+
+    erp = FakeErpAdapter.from_seed_dir(seed, FakeLogisticsGateway.from_seed_dir(seed))
+    found = await erp.find_contact_by_email("lars_holm@nordhavn.example")
+    assert found is not None and found.contact_id == "C-10421-9"  # noqa: PT018
+    assert await erp.find_contact_by_email("lars.holm@nordhavn.example") is None
+    assert await erp.find_contact_by_email("larsXholm@nordhavn.example") is None
+
+
 async def test_get_contact_returns_the_buyers_own_contact(gateway: ErpGateway) -> None:
     contact = await gateway.get_contact(B, "C-10421-1")
     by_email = await gateway.find_contact_by_email("anna.larsen@nordhavn.example")

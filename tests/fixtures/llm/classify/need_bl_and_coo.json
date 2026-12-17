@@ -1,0 +1,28 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "primary": {
+          "intent": "shipping_docs_request",
+          "confidence": 0.94,
+          "evidence": "send us a copy of the bill of lading"
+        },
+        "secondary": [],
+        "entities": {
+          "so_numbers": [
+            "SO-2026-01842"
+          ]
+        },
+        "urgency": "normal",
+        "sentiment": "neutral",
+        "language": "en",
+        "injection_suspected": false,
+        "notes": ""
+      },
+      "usage": {
+        "input_tokens": 160,
+        "output_tokens": 70
+      }
+    }
+  ]
+}

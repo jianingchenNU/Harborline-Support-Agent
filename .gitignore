@@ -18,7 +18,4 @@ data/build/
 data/snapshots/
 # Node
 node_modules/
-# Eval reports output
-evals/reports/*.md
-!evals/reports/.gitkeep
 .secrets/

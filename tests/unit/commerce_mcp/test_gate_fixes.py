@@ -167,7 +167,7 @@ async def test_claim_quantities_are_cumulative(env: WriteEnv) -> None:
     await env.open_claim("K-c3", qty=40)  # exactly the rest
 
 
-# ============================== G3: evidence is always counted as 0 ============================
+# ======== G3 / M3.8: evidence_uris are never counted; with no photos on the ticket it is 0 ========
 async def test_a_damage_claim_with_photos_is_still_needs_info(auto_env: WriteEnv) -> None:
     env = auto_env
     claim = await env.open_claim("K-dmg", qty=12, claim_type="damage")  # has evidence_uris

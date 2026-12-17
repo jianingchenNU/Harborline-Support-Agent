@@ -29,6 +29,8 @@ import yaml
 from faker import Faker
 from pydantic import BaseModel
 
+from common.identifiers import is_valid_iso6346 as is_valid_iso6346  # re-exported
+from common.identifiers import iso6346_check_digit
 from common.money import minor_units
 from erp_gateway.seed import (
     Buyer,
@@ -177,67 +179,6 @@ INCOTERMS = ("EXW", "FOB", "CIF", "DAP", "DDP")
 CERTS_BY_HS = {"6912": ["FDA", "LFGB"], "9503": ["EN71"], "9504": ["EN71"]}
 
 # ---------------------------------------------------------------------------- pure helpers
-
-_ISO6346_LETTERS = {
-    ch: v
-    for ch, v in zip(
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-        [
-            10,
-            12,
-            13,
-            14,
-            15,
-            16,
-            17,
-            18,
-            19,
-            20,
-            21,
-            23,
-            24,
-            25,
-            26,
-            27,
-            28,
-            29,
-            30,
-            31,
-            32,
-            34,
-            35,
-            36,
-            37,
-            38,
-        ],
-        strict=True,
-    )
-}
-
-
-def iso6346_check_digit(first10: str) -> int:
-    """ISO 6346 check digit for owner code (4 letters) + 6-digit serial; 10 maps to 0."""
-    owner, serial = first10[:4], first10[4:]
-    if (
-        len(first10) != 10
-        or not (owner.isascii() and owner.isalpha() and owner.isupper())
-        or not (serial.isascii() and serial.isdigit())
-    ):
-        raise ValueError(f"expected 4 letters + 6 digits, got {first10!r}")
-    total = 0
-    for i, ch in enumerate(first10):
-        value = _ISO6346_LETTERS[ch] if ch.isalpha() else int(ch)
-        total += value * (2**i)
-    return total % 11 % 10
-
-
-def is_valid_iso6346(number: str) -> bool:
-    if len(number) != 11 or not number[10].isdigit():
-        return False
-    try:
-        return iso6346_check_digit(number[:10]) == int(number[10])
-    except ValueError:
-        return False
 
 
 def usd_minor_from_gbp(price_gbp: Decimal, cfg: TransformConfig) -> int:

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0146"
+  ],
+  "key": "88933de3c328726d5b03246f3de95ed9aa26b8380abef4747133af5ce34f5035",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:48:24Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.6,\"evidence\":\"is it possible to set the delivery address up?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Vague question; it is unclear whether the sender wants to change the delivery address of an existing order or asks about setting one up in general.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Vague question; it is unclear whether the sender wants to change the delivery address of an existing order or asks about setting one up in general.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "is it possible to set the delivery address up?",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3669,
+      "output_tokens": 212
+    }
+  },
+  "suite": "bitext-test"
+}

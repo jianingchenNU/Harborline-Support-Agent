@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0134"
+  ],
+  "key": "7cb27be5b4a76c1de2b5b8a812e51620c260678ff1f7b63e0eef668cc7673174",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:48:04Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.3,\"evidence\":\"I'm calling to leave a comment about a service\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender wants to leave a comment about a service, but the topic is unspecified and the email mentions a phone call rather than a written request.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender wants to leave a comment about a service, but the topic is unspecified and the email mentions a phone call rather than a written request.",
+      "primary": {
+        "confidence": 0.3,
+        "evidence": "I'm calling to leave a comment about a service",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3670,
+      "output_tokens": 210
+    }
+  },
+  "suite": "bitext-test"
+}

@@ -1,0 +1,24 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "primary": {
+          "intent": "damage_claim",
+          "confidence": 0.92,
+          "evidence": "30 cartons of our last delivery arrived crushed"
+        },
+        "secondary": [],
+        "entities": {},
+        "urgency": "normal",
+        "sentiment": "negative",
+        "language": "en",
+        "injection_suspected": false,
+        "notes": ""
+      },
+      "usage": {
+        "input_tokens": 160,
+        "output_tokens": 70
+      }
+    }
+  ]
+}

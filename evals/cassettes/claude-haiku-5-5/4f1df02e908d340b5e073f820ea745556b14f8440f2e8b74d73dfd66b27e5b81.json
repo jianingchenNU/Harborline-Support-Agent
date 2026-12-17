@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0165"
+  ],
+  "key": "4f1df02e908d340b5e073f820ea745556b14f8440f2e8b74d73dfd66b27e5b81",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:03Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.8,\"evidence\":\"help me to see the refund status\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks for the status of a refund; no order or invoice number given, so the refund cannot be identified from the email.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks for the status of a refund; no order or invoice number given, so the refund cannot be identified from the email.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "help me to see the refund status",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3664,
+      "output_tokens": 203
+    }
+  },
+  "suite": "bitext-dev"
+}

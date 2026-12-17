@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "cls-030"
+  ],
+  "key": "379a4fb3b83546a15df88d14092f478f0d62a5796209e98b72446b8d92a8fbca",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:41:24Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.93,\"evidence\":\"The correct change to order SO-2026-01902 is: reduce line 2 (SKU 84406B) from 180 cartons to 150 cartons.\"},\"secondary\":[],\"entities\":{\"so_numbers\":[\"SO-2026-01902\"],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"84406B\"],\"quantities\":[{}],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender corrects an earlier email: line 2 quantity reduced from 180 to 150 cartons; the earlier message should be ignored.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {}
+        ],
+        "skus": [
+          "84406B"
+        ],
+        "so_numbers": [
+          "SO-2026-01902"
+        ]
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender corrects an earlier email: line 2 quantity reduced from 180 to 150 cartons; the earlier message should be ignored.",
+      "primary": {
+        "confidence": 0.93,
+        "evidence": "The correct change to order SO-2026-01902 is: reduce line 2 (SKU 84406B) from 180 cartons to 150 cartons.",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3830,
+      "output_tokens": 266
+    }
+  },
+  "suite": "classifier"
+}

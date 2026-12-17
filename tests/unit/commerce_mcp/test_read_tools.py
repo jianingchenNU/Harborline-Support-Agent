@@ -163,9 +163,32 @@ async def test_find_contact_by_email_projection(env: Env) -> None:
         "contact_id": "C-10421-1",
         "buyer_id": BUYER,
         "name": "Anna Larsen",
+        "email": "anna.larsen@nordhavn.example",  # the STORED address, not the query
         "role": None,
         "verified": True,
     }
+
+
+async def test_find_contact_by_email_returns_the_stored_address_not_the_query(env: Env) -> None:
+    out = await env.ok(
+        "find_contact_by_email", {"email": "  ANNA.LARSEN@NORDHAVN.EXAMPLE "}, buyer=None
+    )
+    assert out["email"] == "anna.larsen@nordhavn.example"
+
+
+async def test_find_contact_by_email_does_not_match_a_pattern(env: Env) -> None:
+    for query in ("anna_larsen@nordhavn.example", "%@nordhavn.example", "anna.larsen@%"):
+        error = await env.err("find_contact_by_email", {"email": query}, buyer=None)
+        assert error["type"] == "NotFound", query
+
+
+def test_contact_out_schema_carries_a_required_email() -> None:
+    from commerce_mcp.tools.models import ContactOut
+
+    schema = ContactOut.model_json_schema()
+    assert "email" in schema["properties"]
+    assert "email" in schema["required"]
+    assert schema["properties"]["email"]["type"] == "string"
 
 
 async def test_find_contact_by_email_unknown_sender_is_not_found(env: Env) -> None:

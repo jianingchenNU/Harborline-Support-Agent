@@ -12,11 +12,17 @@ WORKDIR /src
 # Dependencies first (cached layer), then sources.
 COPY pyproject.toml uv.lock ./
 COPY packages/common/pyproject.toml packages/common/
+COPY packages/agent/pyproject.toml packages/agent/
+COPY packages/guards/pyproject.toml packages/guards/
+COPY packages/policy/pyproject.toml packages/policy/
 COPY apps/api/pyproject.toml apps/api/
 COPY apps/worker/pyproject.toml apps/worker/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace --package harborline-worker
 COPY packages/common packages/common
+COPY packages/agent packages/agent
+COPY packages/guards packages/guards
+COPY packages/policy packages/policy
 COPY apps/worker apps/worker
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --package harborline-worker

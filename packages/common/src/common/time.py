@@ -5,7 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dtime
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
+
+if TYPE_CHECKING:
+    from common.config import Settings
 
 
 def utcnow() -> datetime:
@@ -109,4 +113,10 @@ class BusinessCalendar:
         return total
 
 
-__all__ = ["BusinessCalendar", "ensure_utc", "utcnow"]
+def calendar_from_settings(settings: Settings) -> BusinessCalendar:
+    """The SLA calendar of this deployment: `BUSINESS_TZ` with the default hours and workdays.
+    With the default settings it equals `BusinessCalendar()`."""
+    return BusinessCalendar(tz=settings.business_tz)
+
+
+__all__ = ["BusinessCalendar", "calendar_from_settings", "ensure_utc", "utcnow"]

@@ -1,0 +1,11 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "category": "damage",
+        "description": "Two cartons on a pallet with crushed corners and torn packaging."
+      },
+      "usage": {"input_tokens": 900, "output_tokens": 24}
+    }
+  ]
+}

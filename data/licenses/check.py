@@ -3,6 +3,8 @@
 Usage: uv run python data/licenses/check.py
 The report has no timestamps, so a rerun only changes it when a license text changes.
 Items whose license is not confirmed against `expected` are listed for human verification.
+A source with `redistributed` set (the repo path or paths of data derived from it that IS
+committed) is listed under "Redistributed data" with its license, attribution and notice file.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import httpx
 import yaml
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
 Kind = Literal["html", "hf_card", "license_file"]
 NON_COMMERCIAL = re.compile(r"-NC-", re.IGNORECASE)
 
@@ -46,6 +49,12 @@ class Source:
     url: str
     kind: Kind
     expected: str | None
+    # Set only when data derived from the source is committed to this repository.
+    # Repo-relative path, or list of paths, of JSON Lines files.
+    redistributed: str | list[str] | None = None
+    redistributed_unit: str = "rows"
+    attribution: str | None = None
+    notice: str | None = None  # repo-relative path of the license notice kept with the data
 
 
 @dataclass(frozen=True)
@@ -86,6 +95,33 @@ def detect_license(text: str, *, kind: Kind) -> str | None:
     return None
 
 
+def _line_count(path: Path) -> int | None:
+    if not path.is_file():
+        return None
+    return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+
+
+def _redistributed_line(r: DatasetLicense) -> str:
+    s = r.source
+    paths = [s.redistributed] if isinstance(s.redistributed, str) else list(s.redistributed or [])
+    files: list[str] = []
+    for path in paths:
+        count = _line_count(REPO / path)
+        size = f"{count} {s.redistributed_unit}" if count is not None else "file missing"
+        files.append(f"`{path}` ({size})")
+    verb = "is" if len(files) == 1 else "are"
+    parts = [
+        f"- **{s.id}** {s.name}: {' and '.join(files)} {verb} committed and redistributed "
+        f"under {r.detected or s.expected or 'an unconfirmed license'}, the license of the source",
+        f"source {s.url}",
+    ]
+    if s.attribution:
+        parts.append(f"attribution: {s.attribution}")
+    if s.notice:
+        parts.append(f"notice: `{s.notice}`")
+    return "; ".join(parts)
+
+
 def render_report(results: list[DatasetLicense]) -> str:
     rows = sorted(results, key=lambda r: r.source.id)
     out = [
@@ -104,6 +140,10 @@ def render_report(results: list[DatasetLicense]) -> str:
             f"| {s.id} | [{s.name}]({s.url}) | {r.detected or '—'} | {s.expected or '—'} "
             f"| {r.status} | {r.http_status} | `{r.sha256}` |"
         )
+    shared = [r for r in rows if r.source.redistributed]
+    if shared:
+        out += ["", "## Redistributed data", ""]
+        out += [_redistributed_line(r) for r in shared]
     pending = [r for r in rows if r.status != "ok" or r.non_commercial]
     if pending:
         out += ["", "## Needs human verification", ""]

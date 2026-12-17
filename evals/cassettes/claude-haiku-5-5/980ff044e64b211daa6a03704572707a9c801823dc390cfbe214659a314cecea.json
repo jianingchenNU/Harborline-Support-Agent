@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "cls-006"
+  ],
+  "key": "980ff044e64b211daa6a03704572707a9c801823dc390cfbe214659a314cecea",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:01:29Z",
+  "response": {
+    "content": "{\"text_en\": \"Dear Sir or Madam,\\n\\ntoday we received the delivery for our order SO-2026-01744. We ordered 600 pieces of shelf item no. 85123A, but only 480 pieces were delivered. The delivery note also states 600 pieces. The cartons were undamaged and unopened.\\n\\nPlease let us know when the missing 120 pieces will be delivered.\\n\\nKind regards\\nPurchasing, Nordhavn Interiors ApS\"}",
+    "structured": {
+      "text_en": "Dear Sir or Madam,\n\ntoday we received the delivery for our order SO-2026-01744. We ordered 600 pieces of shelf item no. 85123A, but only 480 pieces were delivered. The delivery note also states 600 pieces. The cartons were undamaged and unopened.\n\nPlease let us know when the missing 120 pieces will be delivered.\n\nKind regards\nPurchasing, Nordhavn Interiors ApS"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 697,
+      "output_tokens": 164
+    }
+  },
+  "suite": "classifier"
+}

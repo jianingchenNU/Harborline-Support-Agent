@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0016"
+  ],
+  "key": "8c41139efd23db5366e8f3e272020c0511e3390f97f6bfce155787eab891f5af",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:41:50Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.5,\"evidence\":\"help correcting order {{Order Number}}\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"The order number is an unfilled template placeholder, so no real identifier is given and the requested correction is unspecified.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "The order number is an unfilled template placeholder, so no real identifier is given and the requested correction is unspecified.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "help correcting order {{Order Number}}",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3669,
+      "output_tokens": 207
+    }
+  },
+  "suite": "bitext-dev"
+}

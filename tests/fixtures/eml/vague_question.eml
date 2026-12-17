@@ -1,0 +1,16 @@
+Message-ID: <vague-question-1@nordhavn.example>
+Date: Wed, 16 Dec 2026 11:58:00 +0000
+From: Anna Berg <anna.berg@nordhavn.example>
+To: support@harborline.example
+Subject: Quick question
+Authentication-Results: mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example; dkim=pass header.d=nordhavn.example
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Hi,
+
+I have a question about the thing we talked about last week. Can you help me with it?
+
+Best regards,
+Anna Berg
+Nordhavn Interiors ApS

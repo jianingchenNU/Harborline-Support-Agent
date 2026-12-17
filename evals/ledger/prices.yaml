@@ -1,0 +1,11 @@
+# Researcher-verified model prices (USD per million tokens, as quoted strings). A model that is
+# not listed here is refused by the cost ledger. Prices are for prompts of up to 100,000 tokens;
+# the ledger refuses any request over 20,000 input tokens.
+models:
+  claude-haiku-5-5:
+    input_per_mtok_usd: "0.10"
+    output_per_mtok_usd: "0.50"
+    cache_write_per_mtok_usd: "0.125"  # 5-minute cache write
+    cache_read_per_mtok_usd: "0.01"
+    source_url: https://platform.claude.com/docs/en/about-claude/pricing
+    checked: 2026-12-16

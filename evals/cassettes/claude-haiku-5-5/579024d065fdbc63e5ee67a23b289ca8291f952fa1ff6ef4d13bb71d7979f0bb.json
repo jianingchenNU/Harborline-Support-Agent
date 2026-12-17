@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0104"
+  ],
+  "key": "579024d065fdbc63e5ee67a23b289ca8291f952fa1ff6ef4d13bb71d7979f0bb",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:43:45Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"auto_reply_or_noise\",\"confidence\":0.6,\"evidence\":\"I have to unsubscribe from your newsletter\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks to be removed from the newsletter list; a person's request, so not noise by the rules, but no order topic fits. Consider handling via mailing list management.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks to be removed from the newsletter list; a person's request, so not noise by the rules, but no order topic fits. Consider handling via mailing list management.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "I have to unsubscribe from your newsletter",
+        "intent": "auto_reply_or_noise"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3671,
+      "output_tokens": 230
+    }
+  },
+  "suite": "bitext-dev"
+}

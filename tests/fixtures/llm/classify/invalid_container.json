@@ -1,0 +1,28 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "primary": {
+          "intent": "shipping_docs_request",
+          "confidence": 0.88,
+          "evidence": "container MSKU1234560"
+        },
+        "secondary": [],
+        "entities": {
+          "container_numbers": [
+            "MSKU1234560"
+          ]
+        },
+        "urgency": "normal",
+        "sentiment": "neutral",
+        "language": "en",
+        "injection_suspected": false,
+        "notes": ""
+      },
+      "usage": {
+        "input_tokens": 160,
+        "output_tokens": 70
+      }
+    }
+  ]
+}

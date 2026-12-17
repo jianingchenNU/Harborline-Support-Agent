@@ -1,0 +1,18 @@
+Message-ID: <sender-verified-1@nordhavn.example>
+Date: Wed, 16 Dec 2026 11:58:00 +0000
+From: Anna Berg <anna.berg@nordhavn.example>
+To: support@harborline.example
+Subject: Where is PO NH-4471?
+Authentication-Results: mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example; dkim=pass header.d=nordhavn.example
+Received: from mail.nordhavn.example by mx.harborline.example; Wed, 16 Dec 2026 11:58:01 +0000
+Received: from laptop.nordhavn.example by mail.nordhavn.example; Wed, 16 Dec 2026 11:58:00 +0000
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Hello,
+
+Could you tell me where our order with PO NH-4471 is right now?
+
+Best regards,
+Anna Berg
+Nordhavn Interiors ApS

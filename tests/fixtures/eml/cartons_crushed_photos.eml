@@ -1,0 +1,16 @@
+Message-ID: <cartons-crushed-photos-1@nordhavn.example>
+Date: Wed, 16 Dec 2026 11:58:00 +0000
+From: Anna Berg <anna.berg@nordhavn.example>
+To: support@harborline.example
+Subject: Damaged delivery
+Authentication-Results: mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example; dkim=pass header.d=nordhavn.example
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Hello,
+
+30 cartons of our last delivery arrived crushed and the mugs inside are broken. I have photos of the damage and can send them to you.
+
+Best regards,
+Anna Berg
+Nordhavn Interiors ApS

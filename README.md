@@ -78,6 +78,11 @@ Run `make hooks` once after cloning. It installs a git pre-commit hook that runs
 `ruff check` and `ruff format --check` on the staged Python files. If it fails, run
 `make fmt` and re-stage. `make check` is the full gate (lint, typecheck, tests, alembic check).
 
+The API refuses to start without `EMAIL_WEBHOOK_SECRET` (at least 32 bytes, no default);
+`make env` generates one into `.env`. To feed an email to a running API:
+`uv run python scripts/send_eml.py tests/fixtures/eml/order_status_new.eml --url http://127.0.0.1:18000`
+(signs the file and posts it to `/v1/inbound/email/generic`).
+
 ## Local ERP (Odoo 19) — bootstrap and API-key rotation
 - `make up` starts the dev stack including Odoo (compose profile `erp`); `make up-lite` starts
   it without Odoo (use `ERP_ADAPTER=fake`).
@@ -116,6 +121,15 @@ Run `make hooks` once after cloning. It installs a git pre-commit hook that runs
   `make test-odoo` runs a return and a cancel on seeded historical orders to prove they work.
 - `make test-odoo`: reset → seed the feature fixtures (`tests/fixtures/erp`) → contract suite
   and `@odoo` scenarios against the real Odoo.
+
+## Evals and live model calls
+- `make eval`: offline. Replays every registered eval suite from the committed cassettes
+  (`evals/cassettes/`) and writes `evals/reports/<date>.md`. A request without a cassette is a
+  failure that names the case and the command to re-record it.
+- `make test-live SUITE=<suite>`: the only command that calls a real model, on demand (never
+  CI). It needs `ANTHROPIC_API_KEY` in `.env` (placed by the owner) and records only the
+  missing cassettes, each call behind the committed cost ledger (`evals/ledger/`: verified
+  price table, USD 0.25 per run, USD 1.00 for M3, USD 20 for the project). Mechanics: plan §12.
 
 ## Datasets and licenses
 This is a non-commercial portfolio project. **No dataset is redistributed in this repository:**

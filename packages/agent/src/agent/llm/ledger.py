@@ -1,0 +1,308 @@
+"""Cost ledger (M3.7; owner decisions "budget" and H, changelog v1.1.5).
+
+One append-only JSON Lines file (`evals/ledger/ledger.jsonl`, committed). Before a live call a
+`reservation` line with the worst-case cost is written and synced to disk; after the call a
+`usage` line with the actual cost follows. Totals are always computed from the file: a
+reservation without a usage line counts at its worst case, so a crash mid-call cannot
+under-count. Money is whole micro-USD (1 USD = 1,000,000); every number in the file is an
+integer. Anything unexpected in the file is an error (fail closed).
+
+`reserve` checks, in this order: unknown model, more than `MAX_INPUT_TOKENS` input tokens, then
+the run, phase and project caps. A refusal writes nothing.
+
+Phases are a closed set (`KNOWN_PHASES`, M3 gate round 1): a ledger cannot be built for another
+phase, and a file line that names another phase is an error. A made-up phase would otherwise
+start with an empty phase total and sidestep the phase cap.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import uuid
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Literal, Self, cast
+
+from agent.llm.prices import PriceTable
+from common.time import utcnow
+
+MAX_INPUT_TOKENS = 20_000
+
+# The phases with a live-call budget (changelog v1.1.5). Adding one is a code change the owner
+# reviews; nothing on the command line or in the environment names a phase.
+KNOWN_PHASES: frozenset[str] = frozenset({"M3", "M4", "M5", "M6", "M8"})
+
+RefusalReason = Literal["unknown_model", "input_too_large", "run_cap", "phase_cap", "project_cap"]
+
+_COMMON_TEXT = ("id", "run_id", "phase", "suite", "case_id", "model", "at")
+_RESERVATION_INTS = ("input_tokens", "max_output_tokens", "cost_micro_usd")
+_USAGE_INTS = (
+    "input_tokens",
+    "output_tokens",
+    "cache_write_tokens",
+    "cache_read_tokens",
+    "cost_micro_usd",
+)
+
+
+@dataclass(frozen=True)
+class Caps:
+    """Owner caps (changelog v1.1.5). Changing one is a reviewed code change: nothing on the
+    command line or in the environment raises a cap."""
+
+    run_micro_usd: int = 250_000  # USD 0.25 per run
+    phase_micro_usd: int = 1_000_000  # USD 1.00 for M3
+    project_micro_usd: int = 20_000_000  # USD 20 for the project
+
+
+class BudgetRefused(Exception):
+    def __init__(self, reason: RefusalReason, message: str) -> None:
+        super().__init__(message)
+        self.reason: RefusalReason = reason
+
+
+@dataclass(frozen=True)
+class Usage:
+    """Billed token counts of one call; `input_tokens` excludes cached tokens."""
+
+    input_tokens: int
+    output_tokens: int
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
+
+    @classmethod
+    def from_usage_metadata(cls, meta: Mapping[str, Any]) -> Self:
+        """From LangChain `usage_metadata`, whose `input_tokens` includes the cached tokens."""
+        details = cast("Mapping[str, Any]", meta.get("input_token_details") or {})
+        cache_read = int(details.get("cache_read") or 0)
+        cache_write = int(details.get("cache_creation") or 0)
+        return cls(
+            input_tokens=max(0, int(meta["input_tokens"]) - cache_read - cache_write),
+            output_tokens=int(meta["output_tokens"]),
+            cache_write_tokens=cache_write,
+            cache_read_tokens=cache_read,
+        )
+
+
+@dataclass(frozen=True)
+class _Reservation:
+    run_id: str
+    phase: str
+    suite: str
+    case_id: str
+    model: str
+    cost: int
+
+
+@dataclass
+class _State:
+    reservations: dict[str, _Reservation]
+    settled: dict[str, int]
+
+    def total(self, *, run_id: str | None = None, phase: str | None = None) -> int:
+        return sum(
+            self.settled.get(rid, res.cost)
+            for rid, res in self.reservations.items()
+            if (run_id is None or res.run_id == run_id) and (phase is None or res.phase == phase)
+        )
+
+
+def _parse(text: str) -> _State:
+    state = _State({}, {})
+    for number, line in enumerate(text.splitlines(), start=1):
+
+        def corrupt(why: str, number: int = number) -> ValueError:
+            return ValueError(f"corrupt ledger line {number}: {why}")
+
+        try:
+            row: Any = json.loads(line)
+        except json.JSONDecodeError:
+            raise corrupt("not JSON") from None
+        if not isinstance(row, dict):
+            raise corrupt("not an object")
+        obj = cast("dict[str, Any]", row)
+        kind = obj.get("type")
+        if kind not in ("reservation", "usage"):
+            raise corrupt("unknown type")
+        for name in _COMMON_TEXT:
+            if not isinstance(obj.get(name), str):
+                raise corrupt(f"{name} must be a string")
+        if obj["phase"] not in KNOWN_PHASES:
+            raise corrupt("unknown phase")
+        for name in _RESERVATION_INTS if kind == "reservation" else _USAGE_INTS:
+            value = obj.get(name)
+            if type(value) is not int or value < 0:
+                raise corrupt(f"{name} must be a non-negative integer")
+        rid: str = obj["id"]
+        if kind == "reservation":
+            if rid in state.reservations:
+                raise corrupt("duplicate reservation id")
+            state.reservations[rid] = _Reservation(
+                run_id=obj["run_id"],
+                phase=obj["phase"],
+                suite=obj["suite"],
+                case_id=obj["case_id"],
+                model=obj["model"],
+                cost=obj["cost_micro_usd"],
+            )
+        else:
+            if rid not in state.reservations:
+                raise corrupt("usage without a reservation")
+            if rid in state.settled:
+                raise corrupt("second usage line for one reservation")
+            state.settled[rid] = obj["cost_micro_usd"]
+    return state
+
+
+class Ledger:
+    def __init__(
+        self,
+        path: Path,
+        prices: PriceTable,
+        *,
+        phase: str,
+        run_id: str,
+        caps: Caps | None = None,
+        clock: Callable[[], datetime] = utcnow,
+    ) -> None:
+        if phase not in KNOWN_PHASES:  # before any use of the path
+            raise ValueError(
+                f"unknown ledger phase {phase!r}; known phases: {', '.join(sorted(KNOWN_PHASES))}"
+            )
+        self.path = path
+        self.prices = prices
+        self.phase = phase
+        self.run_id = run_id
+        self.caps = caps if caps is not None else Caps()
+        self._clock = clock
+
+    # --- totals (always from the file) ---------------------------------------------------
+
+    def _read(self) -> _State:
+        if not self.path.exists():
+            return _State({}, {})
+        return _parse(self.path.read_text(encoding="utf-8"))
+
+    def run_total(self) -> int:
+        return self._read().total(run_id=self.run_id)
+
+    def phase_total(self) -> int:
+        return self._read().total(phase=self.phase)
+
+    def project_total(self) -> int:
+        return self._read().total()
+
+    # --- writes --------------------------------------------------------------------------
+
+    def _append_checked(self, build: Callable[[_State], dict[str, Any]]) -> None:
+        """Under an exclusive file lock: read the file, let `build` check it and make the new
+        line, append it, flush and fsync. `build` raising leaves the bytes untouched."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a+", encoding="utf-8") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            handle.seek(0)
+            row = build(_parse(handle.read()))
+            handle.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def reserve(
+        self, *, model: str, input_tokens: int, max_output_tokens: int, suite: str, case_id: str
+    ) -> str:
+        """Write the reservation line (worst-case cost) and return its id, or refuse."""
+        price = self.prices.get(model)
+        if price is None:
+            raise BudgetRefused("unknown_model", f"model {model!r} is not in the price table")
+        if input_tokens > MAX_INPUT_TOKENS:
+            raise BudgetRefused(
+                "input_too_large",
+                f"request of {input_tokens} input tokens is over the limit of {MAX_INPUT_TOKENS}",
+            )
+        worst = self.prices.cost_micro_usd(
+            model, input_tokens=input_tokens, output_tokens=max_output_tokens
+        )
+        rid = uuid.uuid4().hex
+
+        def build(state: _State) -> dict[str, Any]:
+            checks: tuple[tuple[RefusalReason, int, int], ...] = (
+                ("run_cap", state.total(run_id=self.run_id), self.caps.run_micro_usd),
+                ("phase_cap", state.total(phase=self.phase), self.caps.phase_micro_usd),
+                ("project_cap", state.total(), self.caps.project_micro_usd),
+            )
+            for reason, spent, cap in checks:
+                if spent + worst > cap:
+                    raise BudgetRefused(
+                        reason,
+                        f"{reason}: {spent} + {worst} micro-USD would pass the cap of {cap}",
+                    )
+            return {
+                "type": "reservation",
+                "id": rid,
+                "run_id": self.run_id,
+                "phase": self.phase,
+                "suite": suite,
+                "case_id": case_id,
+                "model": model,
+                "at": self._clock().isoformat(),
+                "input_tokens": input_tokens,
+                "max_output_tokens": max_output_tokens,
+                "cost_micro_usd": worst,
+                "price": {"source_url": price.source_url, "checked": price.checked.isoformat()},
+            }
+
+        self._append_checked(build)
+        return rid
+
+    def settle(self, reservation_id: str, usage: Usage) -> int:
+        """Write the usage line of a reservation and return the actual cost in micro-USD."""
+        cost = 0
+
+        def build(state: _State) -> dict[str, Any]:
+            nonlocal cost
+            res = state.reservations.get(reservation_id)
+            if res is None:
+                raise ValueError(f"unknown reservation {reservation_id!r}")
+            if reservation_id in state.settled:
+                raise ValueError(f"reservation {reservation_id!r} is already settled")
+            cost = self.prices.cost_micro_usd(
+                res.model,
+                input_tokens=usage.input_tokens,
+                output_tokens=usage.output_tokens,
+                cache_write_tokens=usage.cache_write_tokens,
+                cache_read_tokens=usage.cache_read_tokens,
+            )
+            return {
+                "type": "usage",
+                "id": reservation_id,
+                "run_id": res.run_id,
+                "phase": res.phase,
+                "suite": res.suite,
+                "case_id": res.case_id,
+                "model": res.model,
+                "at": self._clock().isoformat(),
+                "input_tokens": usage.input_tokens,
+                "output_tokens": usage.output_tokens,
+                "cache_write_tokens": usage.cache_write_tokens,
+                "cache_read_tokens": usage.cache_read_tokens,
+                "cost_micro_usd": cost,
+            }
+
+        if not self.path.exists():
+            raise ValueError(f"unknown reservation {reservation_id!r}")
+        self._append_checked(build)
+        return cost
+
+
+__all__ = [
+    "KNOWN_PHASES",
+    "MAX_INPUT_TOKENS",
+    "BudgetRefused",
+    "Caps",
+    "Ledger",
+    "RefusalReason",
+    "Usage",
+]

@@ -6,11 +6,15 @@ are never committed; do not redistribute derived data unless the license allows 
 
 | Id | Dataset | Detected | Expected | Status | HTTP | sha256 of fetched text |
 |---|---|---|---|---|---|---|
-| D1 | [UCI Online Retail II (id 502)](https://archive.ics.uci.edu/dataset/502/online+retail+ii) | CC-BY-4.0 | CC-BY-4.0 | ok | 200 | `a9aff003f326759f63fb6c361698ec589a308661024c45badddd29c2cbb76b8a` |
+| D1 | [UCI Online Retail II (id 502)](https://archive.ics.uci.edu/dataset/502/online+retail+ii) | CC-BY-4.0 | CC-BY-4.0 | ok | 200 | `656c5427adff98bc3024402be21ca8863c1def13b8d7731c917a3674d0f4c542` |
 | D2 | [Bitext customer-support LLM chatbot training dataset](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/raw/main/README.md) | CDLA-Sharing-1.0 | CDLA-Sharing-1.0 | ok | 200 | `f9d490db6059f9749f443d47d3a38618dad168f61f439281738e29b396e451c2` |
 | D3 | [Customer support tickets (Tobi-Bueck)](https://huggingface.co/datasets/Tobi-Bueck/customer-support-tickets/raw/main/README.md) | CC-BY-NC-4.0 | CC-BY-NC-4.0 | ok | 200 | `40dcee1ff1ddf2c74a980ebd8c0b2070634e8b4ba0ad02eba58e89edef259810` |
 | D4 | [ABCD — Action-Based Conversations Dataset (ASAPP)](https://raw.githubusercontent.com/asappresearch/abcd/master/LICENSE) | MIT | MIT | ok | 200 | `3ab7e179a7f13027b7bc64293541f0e9beacca3701cade67fb8fce78c2d9317b` |
 | D5 | [tau2-bench (Sierra Research)](https://raw.githubusercontent.com/sierra-research/tau2-bench/main/LICENSE) | MIT | MIT | ok | 200 | `e67c5aa0074dfcaefd3c3a1aedb94cb539234aecd15d5a972574e3200e6252fe` |
+
+## Redistributed data
+
+- **D2** Bitext customer-support LLM chatbot training dataset: `evals/bitext/dev.jsonl` (170 utterances) and `evals/bitext/test.jsonl` (170 utterances) are committed and redistributed under CDLA-Sharing-1.0, the license of the source; source https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/raw/main/README.md; attribution: Bitext Customer Support LLM Chatbot Training Dataset, by Bitext (https://www.bitext.com); notice: `evals/bitext/SAMPLE.md`
 
 ## Needs human verification
 

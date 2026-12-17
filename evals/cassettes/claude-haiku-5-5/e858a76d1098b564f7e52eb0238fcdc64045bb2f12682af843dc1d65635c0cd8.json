@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0036"
+  ],
+  "key": "e858a76d1098b564f7e52eb0238fcdc64045bb2f12682af843dc1d65635c0cd8",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:42:15Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_cancellation\",\"confidence\":0.6,\"evidence\":\"can ya help me seeing the bloody early exit fee\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks about an early exit fee, likely a contract termination or cancellation charge; the wording is vague, so the intent is uncertain.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks about an early exit fee, likely a contract termination or cancellation charge; the wording is vague, so the intent is uncertain.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "can ya help me seeing the bloody early exit fee",
+        "intent": "order_cancellation"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3673,
+      "output_tokens": 222
+    }
+  },
+  "suite": "bitext-dev"
+}

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0029"
+  ],
+  "key": "9f5c38d8ac4ff38345476f3f907d2fc2fc7e6b5a73543715911d4f1c3681d51e",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:49Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.6,\"evidence\":\"tell me more about a delivery address change\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Vague request; sender asks for general information about changing a delivery address, no order number given.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Vague request; sender asks for general information about changing a delivery address, no order number given.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "tell me more about a delivery address change",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3667,
+      "output_tokens": 196
+    }
+  },
+  "suite": "bitext-test"
+}

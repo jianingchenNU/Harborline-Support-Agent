@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "bt-0005"
+  ],
+  "key": "31c55d8ea5348e73c82823eb9660aea32f35e6123aecf6f131993cf29bde87cd",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:18Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_cancellation\",\"confidence\":0.9,\"evidence\":\"cancel purchase00004587345\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[\"purchase00004587345\"],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Identifier written as 'purchase00004587345' does not match the SO-dddd-ddddd format; treated as a purchase order number as written.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [
+          "purchase00004587345"
+        ],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Identifier written as 'purchase00004587345' does not match the SO-dddd-ddddd format; treated as a purchase order number as written.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "cancel purchase00004587345",
+        "intent": "order_cancellation"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3666,
+      "output_tokens": 224
+    }
+  },
+  "suite": "bitext-test"
+}

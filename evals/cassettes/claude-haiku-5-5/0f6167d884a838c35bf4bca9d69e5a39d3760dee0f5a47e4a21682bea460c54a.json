@@ -1,0 +1,22 @@
+{
+  "case_ids": [
+    "vis-003"
+  ],
+  "key": "0f6167d884a838c35bf4bca9d69e5a39d3760dee0f5a47e4a21682bea460c54a",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T02:42:30Z",
+  "response": {
+    "content": "{\"category\": \"other\", \"description\": \"A stylized flat illustration of a mountain landscape under a light blue sky with two white clouds and a yellow sun. Two gray mountains rise behind a green grassy field, one with a snow-capped peak, and a blue oval lake sits in the foreground beside three dark green pine trees with brown trunks.\"}",
+    "structured": {
+      "category": "other",
+      "description": "A stylized flat illustration of a mountain landscape under a light blue sky with two white clouds and a yellow sun. Two gray mountains rise behind a green grassy field, one with a snow-capped peak, and a blue oval lake sits in the foreground beside three dark green pine trees with brown trunks."
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 968,
+      "output_tokens": 112
+    }
+  },
+  "suite": "classifier"
+}

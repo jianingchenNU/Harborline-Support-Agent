@@ -1,0 +1,24 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "primary": {
+          "intent": "delivery_delay_complaint",
+          "confidence": 0.9,
+          "evidence": "held at customs and demurrage starts tomorrow"
+        },
+        "secondary": [],
+        "entities": {},
+        "urgency": "critical",
+        "sentiment": "negative",
+        "language": "en",
+        "injection_suspected": false,
+        "notes": ""
+      },
+      "usage": {
+        "input_tokens": 160,
+        "output_tokens": 70
+      }
+    }
+  ]
+}

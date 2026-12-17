@@ -1,0 +1,12 @@
+Message-ID: <reply-1@nordhavn.example>
+In-Reply-To: <out-1@harborline.example>
+References: <out-1@harborline.example>
+Date: Wed, 16 Dec 2026 11:59:00 +0000
+From: Anna Berg <anna.berg@nordhavn.example>
+To: support@harborline.example
+Subject: Re: Your shipment
+Authentication-Results: mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example; dkim=pass header.d=nordhavn.example
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Thank you, one more question about the same shipment.

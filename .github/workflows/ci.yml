@@ -41,8 +41,9 @@ jobs:
       - run: uv sync --frozen
       - name: Generate throwaway .env
         run: ./scripts/dev_env.sh
-      - name: Start Postgres + Valkey (same compose as local)
-        run: docker compose --env-file .env -f infra/compose.dev.yml up -d --wait postgres valkey
+      # MinIO (cgr.dev image) creates $S3_BUCKET at start (its compose command).
+      - name: Start Postgres + Valkey + MinIO (same compose as local)
+        run: docker compose --env-file .env -f infra/compose.dev.yml up -d --wait postgres valkey minio
       - name: Bootstrap roles/schemas (logistics role + schema; one-shot)
         run: docker compose --env-file .env -f infra/compose.dev.yml run --rm pg-bootstrap
       - run: make migrate

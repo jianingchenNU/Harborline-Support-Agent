@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0096"
+  ],
+  "key": "0487cb149ca99c08026046b5a71ef13c67ef3bb50ac20c1f8a9b89e3df26c2a9",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:43:34Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.35,\"evidence\":\"refunding {{Refund Amount}}  dollars\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Text is a template placeholder with no actual amount; intent is ambiguous and the sender's request is unclear.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Text is a template placeholder with no actual amount; intent is ambiguous and the sender's request is unclear.",
+      "primary": {
+        "confidence": 0.35,
+        "evidence": "refunding {{Refund Amount}}  dollars",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3673,
+      "output_tokens": 211
+    }
+  },
+  "suite": "bitext-dev"
+}

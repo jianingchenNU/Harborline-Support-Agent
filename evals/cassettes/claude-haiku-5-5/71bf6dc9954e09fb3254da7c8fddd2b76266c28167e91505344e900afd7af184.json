@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0170"
+  ],
+  "key": "71bf6dc9954e09fb3254da7c8fddd2b76266c28167e91505344e900afd7af184",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:48:55Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.6,\"evidence\":\"how to see the restitution current status?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"\\\"Restitution\\\" is likely a refund or repayment; the sender asks how to check its status, with no order or amount named.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "\"Restitution\" is likely a refund or repayment; the sender asks how to check its status, with no order or amount named.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "how to see the restitution current status?",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3666,
+      "output_tokens": 207
+    }
+  },
+  "suite": "bitext-test"
+}

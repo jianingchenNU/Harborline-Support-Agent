@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0036"
+  ],
+  "key": "c43686176d8969be465324ffc482a7a5977a9975ca6d75a83d3fa0ab3d99b239",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:59Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_cancellation\",\"confidence\":0.6,\"evidence\":\"I want help checking the early termination fee\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks about an early termination fee, which may relate to cancelling an order or a contract; intent is somewhat ambiguous and no order reference is given.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks about an early termination fee, which may relate to cancelling an order or a contract; intent is somewhat ambiguous and no order reference is given.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "I want help checking the early termination fee",
+        "intent": "order_cancellation"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3667,
+      "output_tokens": 221
+    }
+  },
+  "suite": "bitext-test"
+}

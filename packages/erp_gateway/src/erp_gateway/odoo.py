@@ -221,6 +221,17 @@ def _m2o_name(value: Any) -> str | None:
     return None
 
 
+# Rows asked for in the contact lookup; reaching it means the answer may be cut off (None).
+_CONTACT_MATCH_LIMIT = 10
+
+
+def _like_literal(value: str) -> str:
+    """`value` as an `=ilike` operand that matches only itself. Odoo hands the operand to
+    PostgreSQL ILIKE unchanged (`odoo/orm/fields.py`, operator `like`), where `%` and `_` are
+    wildcards and backslash is the escape character; same rule as `odoo.tools.sql.escape_psql`."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _str(value: Any) -> str | None:
     """Odoo returns `False` for empty char fields."""
     return value if isinstance(value, str) and value else None
@@ -533,19 +544,28 @@ class OdooAdapter:
 
     # --- reads -----------------------------------------------------------------------------
     async def find_contact_by_email(self, email: str) -> Contact | None:
+        """The one contact whose stored address equals `email` (case and outer whitespace
+        aside). The address is never a pattern: `=ilike` wildcards are escaped, and the stored
+        address of every returned row is compared here as well. Two different contacts with
+        the same address give None (fail closed: the sender cannot be told apart)."""
+        needle = email.strip().lower()
+        if not needle:
+            return None
         rows = await self._search_read(
             "res.partner",
             [
-                ("email", "=ilike", email.strip()),
+                ("email", "=ilike", _like_literal(needle)),
                 ("is_company", "=", False),
                 ("parent_id", "!=", False),
             ],
             _PARTNER_FIELDS,
-            limit=1,
+            limit=_CONTACT_MATCH_LIMIT,
+            order="id",
         )
-        if not rows:
+        exact = [r for r in rows if (_str(r.get("email")) or "").strip().lower() == needle]
+        if len(exact) != 1 or len(rows) >= _CONTACT_MATCH_LIMIT:
             return None
-        return await self._contact(rows[0])
+        return await self._contact(exact[0])
 
     async def get_contact(self, buyer_id: str, contact_id: str) -> Contact:
         rows = await self._search_read(

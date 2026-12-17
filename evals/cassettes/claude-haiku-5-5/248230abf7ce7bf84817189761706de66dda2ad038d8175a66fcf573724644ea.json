@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0101"
+  ],
+  "key": "248230abf7ce7bf84817189761706de66dda2ad038d8175a66fcf573724644ea",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:47:20Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.5,\"evidence\":\"I cannot check the status of my newsletter subscription\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Request concerns a newsletter subscription, which fits no listed intent; the sender may be a customer or a non-customer subscriber.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Request concerns a newsletter subscription, which fits no listed intent; the sender may be a customer or a non-customer subscriber.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "I cannot check the status of my newsletter subscription",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3672,
+      "output_tokens": 213
+    }
+  },
+  "suite": "bitext-test"
+}

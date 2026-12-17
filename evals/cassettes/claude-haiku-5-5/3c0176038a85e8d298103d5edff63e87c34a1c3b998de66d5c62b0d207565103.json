@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0139"
+  ],
+  "key": "3c0176038a85e8d298103d5edff63e87c34a1c3b998de66d5c62b0d207565103",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:44:30Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.5,\"evidence\":\"want help to send my feedback for your rpoducts\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender wants to submit product feedback; no specific topic or identifiers given.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender wants to submit product feedback; no specific topic or identifiers given.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "want help to send my feedback for your rpoducts",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3671,
+      "output_tokens": 195
+    }
+  },
+  "suite": "bitext-dev"
+}

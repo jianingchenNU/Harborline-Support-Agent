@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0017"
+  ],
+  "key": "015d99f057a20516b6a8dd23046a0a9fb4e998575513fd35c8f3c7fae49726e1",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:34Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.7,\"evidence\":\"i cant add some articles to purchase {{Order Number}}\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"The order number is an unfilled template placeholder, so the order cannot be identified from the email.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "The order number is an unfilled template placeholder, so the order cannot be identified from the email.",
+      "primary": {
+        "confidence": 0.7,
+        "evidence": "i cant add some articles to purchase {{Order Number}}",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3675,
+      "output_tokens": 206
+    }
+  },
+  "suite": "bitext-test"
+}

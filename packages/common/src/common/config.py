@@ -29,10 +29,25 @@ class Settings(BaseSettings):
     valkey_url: SecretStr
     s3_endpoint_url: str | None = None
     s3_bucket: str = "harborline-messages"
+    s3_access_key: SecretStr | None = None
+    s3_secret_key: SecretStr | None = None
+    s3_region: str = "us-east-1"
+    # Inbound email webhook (contracts/rest-api.md "Channels"). NO default: the API refuses to
+    # start unless the secret has at least 32 bytes (owner decision E, changelog v1.1.5).
+    email_webhook_secret: SecretStr | None = None
+    # authserv-id whose Authentication-Results headers are trusted (identify_sender, M3.3).
+    email_authserv_id: str = "mx.harborline.example"
+    email_max_body_bytes: int = 60 * 1024 * 1024
     business_tz: str = "Asia/Shanghai"
     budget_usd_per_ticket: Decimal = Decimal("0.50")
     model_reasoning: str = "claude-sonnet-5-5"
     model_fast: str = "claude-haiku-5-5"
+    # How a running service gets its models: `unavailable` (every model step takes its failure
+    # path) or `replay` (committed cassettes under CASSETTE_DIR only). There is no live mode.
+    model_mode: Literal["unavailable", "replay"] = "unavailable"
+    cassette_dir: Path = Path("evals/cassettes")
+    # Placed by the owner; used only by `make test-live` (agent.llm.live), never by a service.
+    anthropic_api_key: SecretStr | None = None
     erp_adapter: Literal["odoo", "fake"] = "fake"
     odoo_url: str | None = None
     odoo_db: str = "odoo"
@@ -45,6 +60,9 @@ class Settings(BaseSettings):
     # commerce-mcp: bearer token callers must present on /mcp (required to serve /mcp), and
     # the Host header values the MCP endpoint accepts (DNS-rebinding guard; `host:*` = any port).
     mcp_service_token: SecretStr | None = None
+    # commerce-mcp endpoint the worker calls (the full URL of its /mcp path). Unset → the worker
+    # starts, but every tool call is `Unavailable` (mail goes to human_review/erp_unavailable).
+    mcp_url: str | None = None
     mcp_allowed_hosts: list[str] = ["127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*"]
     # commerce-mcp's own Postgres schema `mcp` (idempotency, token uses, write audit). Runtime
     # connections use the least-privilege role `mcp_app` (MCP_DATABASE_URL); only Alembic uses

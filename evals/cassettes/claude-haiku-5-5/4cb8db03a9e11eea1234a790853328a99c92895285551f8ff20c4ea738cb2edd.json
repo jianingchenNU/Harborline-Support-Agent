@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0058"
+  ],
+  "key": "4cb8db03a9e11eea1234a790853328a99c92895285551f8ff20c4ea738cb2edd",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:42:43Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.6,\"evidence\":\"could you show me inwhat cases can I ask for refunds?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"General question about refund conditions; no order or invoice named. Sender may be asking for policy information rather than requesting a specific refund.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "General question about refund conditions; no order or invoice named. Sender may be asking for policy information rather than requesting a specific refund.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "could you show me inwhat cases can I ask for refunds?",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3675,
+      "output_tokens": 217
+    }
+  },
+  "suite": "bitext-dev"
+}

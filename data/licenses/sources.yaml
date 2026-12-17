@@ -10,6 +10,10 @@
   url: https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/raw/main/README.md
   kind: hf_card
   expected: CDLA-Sharing-1.0
+  redistributed: [evals/bitext/dev.jsonl, evals/bitext/test.jsonl]
+  redistributed_unit: utterances
+  attribution: "Bitext Customer Support LLM Chatbot Training Dataset, by Bitext (https://www.bitext.com)"
+  notice: evals/bitext/SAMPLE.md
 - id: D3
   name: Customer support tickets (Tobi-Bueck)
   url: https://huggingface.co/datasets/Tobi-Bueck/customer-support-tickets/raw/main/README.md

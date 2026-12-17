@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0146"
+  ],
+  "key": "384970ae9d08eae1f33c7e2d13991834a48c64f4003ebf31f77498c9010e7fd8",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:44:40Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"contact_update\",\"confidence\":0.5,\"evidence\":\"problems setting up my secondary delivery address\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender wants help with a secondary delivery address; the email is vague and could also be an order_modification (address change), so confidence is low.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender wants help with a secondary delivery address; the email is vague and could also be an order_modification (address change), so confidence is low.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "problems setting up my secondary delivery address",
+        "intent": "contact_update"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3669,
+      "output_tokens": 212
+    }
+  },
+  "suite": "bitext-dev"
+}

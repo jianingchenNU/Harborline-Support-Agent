@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0054"
+  ],
+  "key": "5e3492ce5a9ca818bdca0282fe4a6bfdf801fef16cbadb402a5bc4c4a970ce72",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:20Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.45,\"evidence\":\"i do not know hoow i could check ur reimbursement policy\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks how to find the reimbursement policy; intent is vague and could also mean a refund or other money matter.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks how to find the reimbursement policy; intent is vague and could also mean a refund or other money matter.",
+      "primary": {
+        "confidence": 0.45,
+        "evidence": "i do not know hoow i could check ur reimbursement policy",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3675,
+      "output_tokens": 213
+    }
+  },
+  "suite": "bitext-test"
+}

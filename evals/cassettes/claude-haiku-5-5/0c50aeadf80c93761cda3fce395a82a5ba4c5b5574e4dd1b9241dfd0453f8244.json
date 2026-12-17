@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0024"
+  ],
+  "key": "0c50aeadf80c93761cda3fce395a82a5ba4c5b5574e4dd1b9241dfd0453f8244",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:43Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.8,\"evidence\":\"assistance trying to change the shipping address\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Message is short and does not name the order; the order to change is unidentified.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Message is short and does not name the order; the order to change is unidentified.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "assistance trying to change the shipping address",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3668,
+      "output_tokens": 192
+    }
+  },
+  "suite": "bitext-test"
+}

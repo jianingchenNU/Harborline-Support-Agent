@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0097"
+  ],
+  "key": "8312384b5f5f0875afce2736da478e66c4311438ad8545f25ccb88d744a51dfc",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:47:15Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.7,\"evidence\":\"is it possible to demand a rebate of my money?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks in general terms about getting money back; no order or invoice is named, so the reason for the rebate is unclear.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks in general terms about getting money back; no order or invoice is named, so the reason for the rebate is unclear.",
+      "primary": {
+        "confidence": 0.7,
+        "evidence": "is it possible to demand a rebate of my money?",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3671,
+      "output_tokens": 212
+    }
+  },
+  "suite": "bitext-test"
+}

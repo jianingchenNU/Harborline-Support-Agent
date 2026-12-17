@@ -26,6 +26,7 @@ class ContactOut(_Out):
     contact_id: str
     buyer_id: str
     name: str
+    email: str  # the address stored in the ERP, lower-cased; never the query
     role: str | None
     verified: bool
 

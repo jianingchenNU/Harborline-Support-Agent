@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0032"
+  ],
+  "key": "5689cb9dd04109f939ae8b5d145b8694ff0bc5d152087fbb76bae5c5485a0018",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:53Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_cancellation\",\"confidence\":0.6,\"evidence\":\"I don't know how to see the early exit charges\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Vague: 'early exit charges' could mean contract termination or order cancellation costs; confidence kept low.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Vague: 'early exit charges' could mean contract termination or order cancellation costs; confidence kept low.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "I don't know how to see the early exit charges",
+        "intent": "order_cancellation"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3669,
+      "output_tokens": 208
+    }
+  },
+  "suite": "bitext-test"
+}

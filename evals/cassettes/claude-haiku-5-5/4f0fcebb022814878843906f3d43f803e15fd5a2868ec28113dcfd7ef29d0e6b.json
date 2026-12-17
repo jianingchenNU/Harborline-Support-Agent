@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0128"
+  ],
+  "key": "4f0fcebb022814878843906f3d43f803e15fd5a2868ec28113dcfd7ef29d0e6b",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:47:56Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.5,\"evidence\":\"is it possible to notify of issues with a registration?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Unclear whether 'registration' refers to a company registration, a product registration or an account; the intent is ambiguous.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Unclear whether 'registration' refers to a company registration, a product registration or an account; the intent is ambiguous.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "is it possible to notify of issues with a registration?",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3671,
+      "output_tokens": 208
+    }
+  },
+  "suite": "bitext-test"
+}

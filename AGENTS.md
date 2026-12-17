@@ -26,7 +26,9 @@ If two sources conflict, stop and report the conflict. Do not guess.
   real Odoo container in `make test-odoo`; scenarios tagged only `@odoo` run only in
   `make test-odoo` (nightly). `make check` never needs Odoo.
 - Never call a real LLM in default test runs. Use the `FakeChatModel` fixtures
-  (recorded structured outputs). Real-model tests are tagged `@live` and run nightly.
+  (recorded structured outputs). Real-model tests are tagged `@live` and run on demand
+  through `make test-live` behind the cost ledger, never nightly and never in CI;
+  `make check` replays committed cassettes.
 - Never hardcode secrets. Read config through `packages/common/config.py` (pydantic-settings).
 - Money is `int` minor units + ISO-4217 currency. Never `float` for money.
 - All timestamps are timezone-aware UTC in storage.
@@ -51,7 +53,7 @@ make seed        # download datasets → transform → seed Odoo + logistics + K
 make reset-odoo  # restore Odoo from data/snapshots/odoo_seed.dump (< 1 min)
 make test-odoo   # ErpGateway contract tests against the real Odoo container
 make check       # lint + typecheck + deterministic tests
-make test-live   # @live scenarios against real models (needs API keys)
+make test-live   # on demand only: @live scenarios / cassette recording against real models, behind the cost ledger (needs API keys)
 make eval        # offline eval harness → evals/reports/<date>.md
 make bench-tau2  # τ²-bench retail adapter run
 ```

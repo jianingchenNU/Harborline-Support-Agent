@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0043"
+  ],
+  "key": "3cd161d148833cf959e5cdef765f5effe192f56afe0c5271bf57ec67d1e81180",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:07Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"invoice_payment_inquiry\",\"confidence\":0.9,\"evidence\":\"could you tell me the fucking payment modalities?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "could you tell me the fucking payment modalities?",
+        "intent": "invoice_payment_inquiry"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3671,
+      "output_tokens": 180
+    }
+  },
+  "suite": "bitext-test"
+}

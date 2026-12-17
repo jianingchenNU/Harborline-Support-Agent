@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0053"
+  ],
+  "key": "98c068c0e55ffb1357111987b1a06f6d92094316d0347686b18d23402c0abb01",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:42:36Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.7,\"evidence\":\"I try to check in what situations can I ask for refunds\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"General question about refund eligibility; no order referenced.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "General question about refund eligibility; no order referenced.",
+      "primary": {
+        "confidence": 0.7,
+        "evidence": "I try to check in what situations can I ask for refunds",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3672,
+      "output_tokens": 190
+    }
+  },
+  "suite": "bitext-dev"
+}

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0151"
+  ],
+  "key": "cd03f4c96ac4f1274cfc189461cdfbc3376d93689661d0035eaca35cd4043d23",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:48:31Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_status\",\"confidence\":0.6,\"evidence\":\"I do not know how to check the status of order {{Order Number}}\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"The order number is an unfilled template placeholder, so no real order number is given.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "The order number is an unfilled template placeholder, so no real order number is given.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "I do not know how to check the status of order {{Order Number}}",
+        "intent": "order_status"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3675,
+      "output_tokens": 200
+    }
+  },
+  "suite": "bitext-test"
+}
