@@ -10,6 +10,15 @@ from pathlib import Path
 EML_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "eml"
 
 
+DEFAULT_AUTH_RESULTS = (
+    "mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example;"
+    " dkim=pass header.d=nordhavn.example",
+)
+FAILING_AUTH_RESULTS = (
+    "mx.harborline.example; spf=fail smtp.mailfrom=evil.example; dkim=fail header.d=evil.example",
+)
+
+
 def load_eml(name: str) -> bytes:
     """Raw bytes of a fixture, exactly as the file holds them (what the webhook receives)."""
     return (EML_DIR / name).read_bytes()
@@ -34,8 +43,12 @@ def build_eml(
     references: str | None = None,
     extra_headers: dict[str, str] | None = None,
     body: str = "Hello,\n\nA question.\n",
+    auth_results: Sequence[str] | None = None,
 ) -> bytes:
-    """A small RFC 5322 message (fictional `.example` domains) for tests that need variations."""
+    """A small RFC 5322 message (fictional `.example` domains) for tests that need variations.
+
+    `auth_results`: the `Authentication-Results` header values, topmost first (default: one
+    header of mx.harborline.example with aligned SPF and DKIM pass; `[]` = none at all)."""
     lines: list[str] = []
     if message_id is not None:
         lines.append(f"Message-ID: {message_id}")
@@ -48,8 +61,10 @@ def build_eml(
         f"From: {sender}",
         f"To: {to}",
         f"Subject: {subject}",
-        "Authentication-Results: mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example;"
-        " dkim=pass header.d=nordhavn.example",
+    ]
+    ar_values = DEFAULT_AUTH_RESULTS if auth_results is None else auth_results
+    lines += [f"Authentication-Results: {v}" for v in ar_values]
+    lines += [
         "MIME-Version: 1.0",
         "Content-Type: text/plain; charset=utf-8",
     ]

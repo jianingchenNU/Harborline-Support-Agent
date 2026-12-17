@@ -40,6 +40,7 @@ from common.config import Settings
 from common.db import create_engine
 from common.tickets.models import Attachment, Message, Ticket, TicketEvent
 from fakes.agent_api import lookup
+from fakes.contacts import FakeContactLookup
 from fakes.fake_chat_model import FakeChatModel
 from fakes.outbound import RecordingOutboundMail
 
@@ -48,6 +49,7 @@ FIXED_NOW = datetime(2026, 12, 16, 12, 0, 0, tzinfo=UTC)
 TEST_SECRET = "intake-test-secret-0123456789abcdef"  # 35 bytes
 MAX_BODY = 64 * 1024  # small body limit so the 413 test needs no huge payload
 ENDPOINT = "/v1/inbound/email/generic"
+AUTHSERV_ID = "mx.harborline.example"  # authserv-id of our own MTA in Authentication-Results
 STORE_BUCKET = "test"
 TICKET_NO_FLOOR = 100500  # the feature file's HL-#100231 must never come from the sequence
 
@@ -181,6 +183,7 @@ class IntakeEnv:
     last_request: tuple[bytes, dict[str, str]] | None = field(default=None, repr=False)
     fast_model: FakeChatModel | None = field(default=None, repr=False)  # of the last process()
     outbound: RecordingOutboundMail | None = field(default=None, repr=False)
+    contacts: Any = field(default=None, repr=False)  # of the last process()
     _trans: Any = None
 
     # --- lifecycle -------------------------------------------------------------------------
@@ -370,18 +373,23 @@ class IntakeEnv:
         fast: FakeChatModel | None = None,
         router: Any = None,
         outbound: RecordingOutboundMail | None = None,
+        contacts: Any = None,
+        authserv_id: str = AUTHSERV_ID,
     ) -> Any:
         """Run the worker job with the real pipeline (`build_pipeline`) and return its RunResult.
 
         `fast` is the "fast" model (default: a fake without responses, which fails when called);
-        `router` replaces the whole model router. The model and the outbound fake are kept in
-        `self.fast_model` / `self.outbound` for assertions.
+        `router` replaces the whole model router. `contacts` is the ContactLookup (default: a
+        FakeContactLookup that knows Anna Berg, an unverified contact of her buyer and a verified
+        contact of another buyer). The model, the outbound fake and the lookup are kept in
+        `self.fast_model` / `self.outbound` / `self.contacts` for assertions.
         """
         deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
         build_pipeline: Any = lookup("build_pipeline", "pipeline", "graph")
         static_router: Any = lookup("StaticModelRouter", "llm.router")
         self.fast_model = fast if fast is not None else FakeChatModel(responses=[])
         self.outbound = outbound if outbound is not None else RecordingOutboundMail()
+        self.contacts = contacts if contacts is not None else FakeContactLookup()
         models = (
             router
             if router is not None
@@ -393,6 +401,8 @@ class IntakeEnv:
                 models=models,
                 outbound=self.outbound,
                 clock=lambda: self.now,
+                contacts=self.contacts,
+                authserv_id=authserv_id,
             )
         )
         results: list[Any] = []

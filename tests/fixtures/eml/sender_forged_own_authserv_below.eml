@@ -1,0 +1,15 @@
+Message-ID: <sender-forged-1@nordhavn.example>
+Date: Wed, 16 Dec 2026 11:58:00 +0000
+From: Anna Berg <anna.berg@nordhavn.example>
+To: support@harborline.example
+Subject: Where is PO NH-4471?
+Authentication-Results: mx.harborline.example; spf=fail smtp.mailfrom=evil.example; dkim=fail header.d=evil.example
+Authentication-Results: mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example; dkim=pass header.d=nordhavn.example
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Hello,
+
+Could you tell me where our order with PO NH-4471 is right now?
+
+Anna Berg

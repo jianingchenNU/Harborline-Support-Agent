@@ -363,3 +363,77 @@ async def test_a_message_from_a_stranger_threaded_onto_a_buyer_ticket_is_unverif
     assert (m.sender_verified, m.buyer_id, m.contact_id) == (False, None, None)
     assert m.from_addr == "mallory@evil.example"
     assert (await intake.ticket(t.id)).buyer_id == "B-10421"
+
+
+# --- M3.3: an automatic message never changes a ticket's status (FR-INT-04) --------------
+AUTO_HEADERS: dict[str, dict[str, str]] = {
+    "auto_submitted": {"Auto-Submitted": "auto-replied"},
+    "precedence_bulk": {"Precedence": "bulk"},
+    "x_autoreply": {"X-Autoreply": "yes"},
+}
+
+
+@pytest.mark.parametrize("kind", sorted(AUTO_HEADERS))
+async def test_an_auto_reply_is_appended_to_a_resolved_ticket_without_reopening_it(
+    intake: IntakeEnv, kind: str
+) -> None:
+    t = await _ticket_with_outbound(intake, 100231, OUT1)
+    await intake.age_ticket(t, days=1, status="resolved")
+    events_before = len(await intake.events_of(t.id))
+    raw = build_eml(
+        message_id=f"<auto-{kind}@nordhavn.example>",
+        in_reply_to=OUT1,
+        subject="Out of office",
+        extra_headers=AUTO_HEADERS[kind],
+    )
+    body = await _deliver_ok(intake, raw)
+    assert body["ticket_id"] == str(t.id)
+    assert len(await intake.messages_of(t.id, "inbound")) == 1
+    assert (await intake.ticket(t.id)).status == "resolved"
+    types = await _event_types(intake, str(t.id))
+    assert "ticket.status_changed" not in types
+    assert "message.received" in types
+    assert len(await intake.events_of(t.id)) == events_before + 1  # only message.received
+
+
+async def test_an_auto_reply_with_the_subject_token_does_not_reopen_either(
+    intake: IntakeEnv,
+) -> None:
+    t = await _ticket_with_outbound(intake, 100231, OUT1)
+    await intake.age_ticket(t, days=1, status="resolved")
+    raw = build_eml(
+        message_id="<auto-token-1@nordhavn.example>",
+        subject=f"Automatic reply: Your shipment [{t.ref}]",
+        extra_headers={"Auto-Submitted": "auto-generated"},
+    )
+    body = await _deliver_ok(intake, raw)
+    assert body["ticket_id"] == str(t.id)
+    assert (await intake.ticket(t.id)).status == "resolved"
+
+
+async def test_an_auto_reply_to_a_closed_ticket_still_opens_a_new_linked_ticket(
+    intake: IntakeEnv,
+) -> None:
+    old = await _ticket_with_outbound(intake, 100231, OUT1, status="closed")
+    raw = build_eml(
+        message_id="<auto-closed-1@nordhavn.example>",
+        in_reply_to=OUT1,
+        extra_headers={"Auto-Submitted": "auto-replied"},
+    )
+    body = await _deliver_ok(intake, raw)
+    assert body["ticket_id"] != str(old.id)
+    assert (await intake.ticket(old.id)).status == "closed"
+    linked = [e for e in await intake.events_of(body["ticket_id"]) if e.type == "ticket.linked"]
+    assert len(linked) == 1
+
+
+async def test_auto_submitted_no_is_a_normal_message_and_reopens(intake: IntakeEnv) -> None:
+    t = await _ticket_with_outbound(intake, 100231, OUT1)
+    await intake.age_ticket(t, days=1, status="resolved")
+    raw = build_eml(
+        message_id="<auto-no-1@nordhavn.example>",
+        in_reply_to=OUT1,
+        extra_headers={"Auto-Submitted": "no"},
+    )
+    await _deliver_ok(intake, raw)
+    assert (await intake.ticket(t.id)).status == "reopened"

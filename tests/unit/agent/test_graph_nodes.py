@@ -81,3 +81,29 @@ def test_auto_reply_headers_are_noise(headers: dict[str, list[str]]) -> None:
 )
 def test_normal_mail_is_not_noise(headers: dict[str, list[str]]) -> None:
     assert is_auto_reply(headers) is False
+
+
+# --- M3.3 ---------------------------------------------------------------------------------------
+def test_identify_sender_is_a_node_of_the_plan_and_the_graph() -> None:
+    assert "identify_sender" in plan_node_names()
+    node_names = set(lookup("NODE_NAMES", "graph"))
+    assert "identify_sender" in node_names
+    assert {"normalize", "guard_input", "identify_sender"} <= node_names
+
+
+def test_is_auto_reply_lives_in_common_and_guard_input_re_exports_it() -> None:
+    import importlib
+
+    common_fn: Any = importlib.import_module("common.mailheaders").is_auto_reply
+    assert is_auto_reply is common_fn or all(
+        is_auto_reply(h) == common_fn(h)
+        for h in (
+            {},
+            {"Auto-Submitted": ["auto-replied"]},
+            {"Precedence": ["bulk"]},
+            {"X-Autoreply": ["yes"]},
+            {"Auto-Submitted": ["no"]},
+        )
+    )
+    assert common_fn({"Auto-Submitted": ["auto-generated"]}) is True
+    assert common_fn({"Auto-Submitted": ["no"]}) is False
