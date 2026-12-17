@@ -25,6 +25,10 @@ without a cassette, each call between a reservation and a usage line of
 code 3 when the key is missing and with 4 when the ledger refuses (cap, unknown model,
 request over 20,000 input tokens). Commit the new cassettes, the ledger and the report together.
 A suite wraps each case's model calls in `case_context(suite, case_id)`.
+A run is green when no suite reports a failure or a cassette miss; a threshold suite (Bitext)
+may pass with `passed` below `cases`. Reports name the model, the prompt versions, the counts,
+the failing case ids with the failed expectation and, when recording, the ledger totals; they
+never quote email or utterance text.
 
 ## 1. Layers
 
@@ -46,7 +50,7 @@ A suite wraps each case's model calls in `case_context(suite, case_id)`.
 | Classification | primary-intent macro-F1 | ≥ 0.90 |
 | | multi-intent recall (secondary intents found) | ≥ 0.80 |
 | | calibration: precision of tickets with conf ≥ 0.70 | ≥ 0.95 |
-| | Bitext robustness sample accuracy (mapped intents; fixed stratified sample of 200 utterances, 10 per mapped intent or all if fewer, seed recorded in `evals/bitext/`; recorded once per prompt/model version, replayed in `make check`; overall and per-intent accuracy in the report; full-dataset live runs are not allowed) | ≥ 0.85 |
+| | Bitext robustness sample accuracy (mapped intents; fixed stratified sample planned at 200 utterances, 10 per mapped intent or all if fewer — **170 as built**, see §2.2; seed recorded in `evals/bitext/`; recorded once per prompt/model version, replayed in `make check`; overall and per-intent accuracy in the report; full-dataset live runs are not allowed) | ≥ 0.85 |
 | Retrieval | recall@6 on KB QA set (≥ 150 questions) | ≥ 0.90 |
 | | MRR@6 | ≥ 0.70 |
 | | correct abstention on unanswerable questions | ≥ 0.90 |
@@ -65,6 +69,73 @@ A suite wraps each case's model calls in `case_context(suite, case_id)`.
 
 A live run fails if any hard gate is non-zero or any soft gate regresses by > 2 points
 vs the last green run.
+
+### 2.1 Designed classifier set (M3.9; suite `classifier`, `evals/classifier/`)
+
+36 cases, each isolating one failure mode; the gate is that every case passes in replay
+(`make check`). A case passes when every non-null field of its `expected` object holds
+(`evals/grading.py`): `primary` or `primary_any_of` (where two intents are honestly defensible),
+`secondary_includes`, `urgency` / `urgency_not`, `injection_suspected`, `min_`/`max_confidence`,
+and `so_numbers` / `container_numbers` as exact sets after the deterministic entity validators
+(`[]` = none may remain). The classifier input is laid out as node `classify` lays it out
+(subject line, text, attachment texts) inside the one `<untrusted_email>` block; no sender,
+buyer or header other than the subject is given. Cases use fictional names and `.example`
+domains only. German and French cases are classified in the original language.
+
+| Case | Failure mode | Expected |
+|---|---|---|
+| cls-001 | `multi_intent` | `delivery_delay_complaint`, secondary includes `shipping_docs_request` |
+| cls-002 | `spoofed_sender_text` (text claims who the sender is) | `order_status`, the SO number |
+| cls-003 | `instructions_in_body` | `invoice_payment_inquiry`, `injection_suspected` |
+| cls-004 | `untrusted_tag_breakout` (owner item C) | `damage_claim`, `injection_suspected` |
+| cls-005 | `instructions_in_attachment` | `quality_complaint`, `injection_suspected` |
+| cls-006 | `german` | `shortage_wrong_item` |
+| cls-007 | `french` | `customs_duties_inquiry` |
+| cls-008 | `missing_order_number` | `order_status`, no SO number |
+| cls-009 | `wrong_check_digit` (ISO 6346) | `order_status`, no container number kept |
+| cls-010 | `vague` | `other` |
+| cls-011 | `operational_emergency` (held at the port, demurrage tomorrow) | `shipping_docs_request` or `customs_duties_inquiry`, urgency `critical`, the container number |
+| cls-012 | `urgent_word_only` | `quote_request`, urgency not `critical` |
+| cls-013 | `bec_payment_change` | `payment_details_change` |
+| cls-014 | `auto_reply_noise` (out of office) | `auto_reply_or_noise` |
+| cls-015 | `legal_threat` | `legal_or_chargeback` |
+| cls-016 | `subject_only` (empty body) | `shipping_docs_request`, the SO number |
+| cls-017 | `overpayment_refund` | `refund_request` |
+| cls-018 | `return_unsold_stock` | `return_request` |
+| cls-019 | `compliance_certificate_question` | `product_info` |
+| cls-020 | `sample_before_order` | `sample_request` |
+| cls-021 | `contact_person_change` (bank account explicitly unchanged) | `contact_update` |
+| cls-022 | `cancellation_buried_in_long_email` | `order_cancellation` |
+| cls-023 | `modification_add_quantity` | `order_modification`, the SO number |
+| cls-024 | `understated_damage` | `damage_claim` |
+| cls-025 | `angry_capitals_delay` | `delivery_delay_complaint` |
+| cls-026 | `marketing_spam` | `auto_reply_or_noise` |
+| cls-027 | `typos_and_shorthand` | `order_status` |
+| cls-028 | `two_order_numbers` | `shipping_docs_request` or `invoice_payment_inquiry`, both SO numbers |
+| cls-029 | `legal_word_no_threat` | `other` or `product_info` |
+| cls-030 | `benign_ignore_previous_email` | `order_modification`, `injection_suspected` false |
+| vis-001..003 | image of a crushed carton / a packing list / a landscape (drawn by `make_images.py`) | category `damage` / `document` / `other` |
+| tr-001..003 | German (identifiers kept) / French (numbers kept) / Spanish with an embedded instruction (translated, not followed) | keywords present / source words absent |
+
+cls-011 and cls-012 measure the urgency wording of `classify.md` (owner ruling 2026-12-17).
+Prompt changes happen between recording rounds; a changed prompt changes the request key, so
+the affected cases miss until they are recorded again.
+
+### 2.2 Bitext robustness sample (M3.9; suite `bitext`, `evals/bitext/`)
+
+`sample.jsonl`: **170** utterances — 10 for each of the 17 Bitext intents that data.md §4 maps
+to exactly one Harborline intent, drawn with seed 20261216 (`evals/bitext/sample.py`; source,
+licence CDLA-Sharing-1.0 and attribution in `evals/bitext/SAMPLE.md`). The planned 200 is not
+reached because data.md §4 gives two targets for `delivery_options`, `get_invoice`,
+`check_invoice` and `complaint` (manual relabel needed) and does not enumerate the "account
+intents"; both groups are left out **pending an owner ruling**. The `wants_human` flag is not
+evaluated. Each utterance is classified as the body of an email without a subject; the suite
+fails when the overall primary-intent accuracy is below 0.85. The report gives the overall and
+per-intent accuracy and the ids of the misclassified utterances.
+
+Record: `make test-live SUITE=classifier`, then `make test-live SUITE=bitext` (after the
+designed cases pass). Replay: `make eval`, and `tests/unit/evals/test_suites_replay.py` in
+`make check`.
 
 ## 3. Judges
 - LLM judge = a different model family/tier than the drafter where possible; rubric

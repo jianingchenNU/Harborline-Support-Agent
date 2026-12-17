@@ -6,6 +6,10 @@ no cassette is a failure that names the case and the command to re-record it. `-
 model behind the cost ledger. The caps are `Caps()`: no flag and no environment variable
 changes them.
 
+A run is green when no suite reports a failure or a cassette miss. `passed` may be lower than
+`cases` in a threshold suite (Bitext: `passed` counts the correct utterances and the one failure
+is an accuracy below the threshold).
+
 Exit codes: 0 green, 1 failures or cassette misses, 2 usage (unknown suite),
 3 ANTHROPIC_API_KEY missing, 4 budget refused.
 """
@@ -17,9 +21,8 @@ import asyncio
 import secrets
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
 
@@ -29,6 +32,7 @@ from agent.llm.live import LiveKeyMissing, build_live_model
 from agent.llm.prices import PriceTable
 from common.config import Settings, get_settings
 from common.time import utcnow
+from evals.base import Suite, SuiteReport
 
 EVALS_DIR = Path(__file__).resolve().parent
 CASSETTE_ROOT = EVALS_DIR / "cassettes"
@@ -38,25 +42,7 @@ PRICES_PATH = EVALS_DIR / "ledger" / "prices.yaml"
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NO_KEY, EXIT_BUDGET = 0, 1, 2, 3, 4
 
 
-@dataclass
-class SuiteReport:
-    suite: str
-    cases: int
-    passed: int
-    failures: list[str] = field(default_factory=list[str])
-    misses: list[str] = field(default_factory=list[str])  # case ids without a cassette
-
-
-class Suite(Protocol):
-    """One eval suite. `run` wraps each case's model calls in
-    `agent.llm.cassette.case_context(self.name, case_id)`."""
-
-    name: str
-
-    async def run(self, model: BaseChatModel) -> SuiteReport: ...
-
-
-# Registered suites (classifier and bitext arrive in M3.9).
+# Registered suites: `classifier` and `bitext` (M3.9), filled by `_register_suites` below.
 SUITES: dict[str, Suite] = {}
 
 InnerFactory = Callable[..., BaseChatModel]
@@ -86,11 +72,53 @@ def _new_run_id() -> str:
     return f"{utcnow():%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}"
 
 
-def _markdown(reports: Sequence[SuiteReport], *, mode: str, model_id: str) -> str:
+def _ledger_totals(ledger: Ledger) -> str:
+    return (
+        f"run {ledger.run_id} {ledger.run_total()} micro-USD, "
+        f"phase {ledger.phase} {ledger.phase_total()}, project {ledger.project_total()}"
+    )
+
+
+def _metric_lines(r: SuiteReport) -> list[str]:
+    """Markdown for the suite-specific numbers (ids and labels only, never utterance text)."""
+    metrics: dict[str, Any] = r.metrics
+    if "accuracy" not in metrics:
+        return []
+    lines = ["", f"## {r.suite}: accuracy", ""]
+    threshold = metrics.get("threshold")
+    lines.append(
+        f"Overall accuracy: {metrics['accuracy']:.3f} ({r.passed} of {r.cases})"
+        + (f", threshold {threshold:.2f}." if isinstance(threshold, float) else ".")
+    )
+    per_intent: dict[str, float] = metrics.get("per_intent") or {}
+    if per_intent:
+        lines += ["", "| Expected intent | Accuracy |", "|---|---|"]
+        lines += [f"| {intent} | {value:.2f} |" for intent, value in per_intent.items()]
+    wrong: list[dict[str, str]] = metrics.get("misclassified") or []
+    if wrong:
+        lines += ["", f"### {r.suite}: misclassified", ""]
+        lines += ["| Id | Expected | Got |", "|---|---|---|"]
+        lines += [f"| `{w['id']}` | {w['expected']} | {w['got']} |" for w in wrong]
+    return lines
+
+
+def _markdown(
+    reports: Sequence[SuiteReport], *, mode: str, model_id: str, ledger_totals: str | None = None
+) -> str:
     lines = [
         f"# Eval report {utcnow():%Y-%m-%d}",
         "",
         f"Mode: {mode}, model: `{model_id}`",
+    ]
+    prompts: dict[str, str] = {}
+    for r in reports:
+        prompts.update(r.prompt_versions)
+    if prompts:
+        versions = ", ".join(f"`{name}` {version}" for name, version in sorted(prompts.items()))
+        lines += ["", f"Prompt versions: {versions}"]
+    if ledger_totals is not None:
+        lines += ["", f"Ledger: {ledger_totals}"]
+    lines += [
         "",
         "| Suite | Cases | Passed | Failures | Cassette misses |",
         "|---|---|---|---|---|",
@@ -100,6 +128,7 @@ def _markdown(reports: Sequence[SuiteReport], *, mode: str, model_id: str) -> st
         for r in reports
     ]
     for r in reports:
+        lines += _metric_lines(r)
         if r.misses:
             lines += ["", f"## {r.suite}: cassette misses", ""]
             lines += [f"- `{case}`" for case in r.misses]
@@ -112,10 +141,7 @@ def _markdown(reports: Sequence[SuiteReport], *, mode: str, model_id: str) -> st
 
 def _print_ledger_totals(ledger: Ledger) -> None:
     try:
-        print(
-            f"ledger: run {ledger.run_id} {ledger.run_total()} micro-USD, "
-            f"phase {ledger.phase} {ledger.phase_total()}, project {ledger.project_total()}"
-        )
+        print(f"ledger: {_ledger_totals(ledger)}")
     except ValueError as exc:  # a corrupt file is reported, not hidden
         print(f"ledger unreadable: {exc}", file=sys.stderr)
 
@@ -193,7 +219,16 @@ def main(
 
     if report_path is not None:
         report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(_markdown(reports, mode=mode, model_id=model_id), encoding="utf-8")
+        totals: str | None = None
+        if ledger is not None:
+            try:
+                totals = _ledger_totals(ledger)
+            except ValueError:  # already reported by _print_ledger_totals
+                totals = "unreadable"
+        report_path.write_text(
+            _markdown(reports, mode=mode, model_id=model_id, ledger_totals=totals),
+            encoding="utf-8",
+        )
 
     green = True
     for r in reports:
@@ -201,6 +236,8 @@ def main(
             f"{r.suite}: {r.passed}/{r.cases} passed, "
             f"{len(r.failures)} failures, {len(r.misses)} cassette misses"
         )
+        if "accuracy" in r.metrics:
+            print(f"  accuracy: {r.metrics['accuracy']:.3f}")
         for failure in r.failures:
             print(f"  failure: {failure}", file=sys.stderr)
         if r.misses:
@@ -209,9 +246,22 @@ def main(
                 f"re-record with: make test-live SUITE={r.suite}",
                 file=sys.stderr,
             )
-        green = green and not r.failures and not r.misses and r.passed == r.cases
+        green = green and not r.failures and not r.misses
     return EXIT_OK if green else EXIT_FAILED
 
+
+def _register_suites() -> None:
+    # Imported here: `evals.suites` needs nothing from this module, and a late import keeps
+    # `python -m evals.run` (this module as `__main__`) and the suites on the same classes.
+    from evals.suites import BitextSuite, ClassifierSuite
+
+    for suite in (ClassifierSuite(), BitextSuite()):
+        SUITES.setdefault(suite.name, suite)
+
+
+_register_suites()
+
+__all__ = ["SUITES", "Suite", "SuiteReport", "main", "run_suite"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

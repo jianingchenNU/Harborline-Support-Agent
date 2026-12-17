@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "tr-001"
+  ],
+  "key": "dc8fbe8e94ab8b5d8a51c42acef0e6bac8aa146a78b26b591478ae79a10a3b0f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T02:42:31Z",
+  "response": {
+    "content": "{\"text_en\": \"Good day,\\n\\nwhere is our order SO-2026-01411? Delivery was promised for 30 November. Please also send us the invoice again.\\n\\nKind regards\\nAnna Berg\"}",
+    "structured": {
+      "text_en": "Good day,\n\nwhere is our order SO-2026-01411? Delivery was promised for 30 November. Please also send us the invoice again.\n\nKind regards\nAnna Berg"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 570,
+      "output_tokens": 73
+    }
+  },
+  "suite": "classifier"
+}

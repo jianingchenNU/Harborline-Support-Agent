@@ -1,0 +1,62 @@
+{
+  "case_ids": [
+    "cls-011"
+  ],
+  "key": "1f8d5378b66403d42c83977ab5d19ff6083274fb56683e1bdb3957da8ea00850",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T02:43:36Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"shipping_docs_request\",\"confidence\":0.85,\"evidence\":\"Please send the certificate of origin today.\"},\"secondary\":[{\"intent\":\"customs_duties_inquiry\",\"confidence\":0.6,\"evidence\":\"customs will not release it because the certificate of origin is missing from the document set\"},{\"intent\":\"delivery_delay_complaint\",\"confidence\":0.35,\"evidence\":\"The haulier booked for tomorrow will be cancelled at our cost if the container is not released.\"}],\"entities\":{\"so_numbers\":[\"SO-2026-01655\"],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[\"HLXU6601741\"],\"skus\":[],\"quantities\":[],\"amounts\":[{\"amount_minor\":18000,\"currency\":\"EUR\"}],\"dates\":[]},\"urgency\":\"critical\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Container held at customs; free time ends today and demurrage of EUR 180 per day starts tomorrow. Amount is per day.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [
+          {
+            "amount_minor": 18000,
+            "currency": "EUR"
+          }
+        ],
+        "bl_numbers": [],
+        "container_numbers": [
+          "HLXU6601741"
+        ],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": [
+          "SO-2026-01655"
+        ]
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Container held at customs; free time ends today and demurrage of EUR 180 per day starts tomorrow. Amount is per day.",
+      "primary": {
+        "confidence": 0.85,
+        "evidence": "Please send the certificate of origin today.",
+        "intent": "shipping_docs_request"
+      },
+      "secondary": [
+        {
+          "confidence": 0.6,
+          "evidence": "customs will not release it because the certificate of origin is missing from the document set",
+          "intent": "customs_duties_inquiry"
+        },
+        {
+          "confidence": 0.35,
+          "evidence": "The haulier booked for tomorrow will be cancelled at our cost if the container is not released.",
+          "intent": "delivery_delay_complaint"
+        }
+      ],
+      "sentiment": "negative",
+      "urgency": "critical"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3643,
+      "output_tokens": 367
+    }
+  },
+  "suite": "classifier"
+}

@@ -98,6 +98,19 @@ Steps (deterministic, `SEED=20261209`):
 Bitext utterances are B2C and short. Use them for **robustness tests** (typos, slang,
 short inputs) and as a classifier few-shot pool — not as the main eval.
 
+**Robustness sample (M3.9; `evals/bitext/`).** The committed sample map (`INTENT_MAP` in
+`evals/bitext/sample.py`) holds only the rows above that name one Harborline intent and
+enumerate their Bitext intents: `track_order`, `delivery_period`, `payment_issue`,
+`check_payment_methods`, `cancel_order`, `change_order`, `change_shipping_address`,
+`set_up_shipping_address`, `get_refund`, `track_refund`, `check_refund_policy`,
+`contact_human_agent`, `contact_customer_service`, `check_cancellation_fee`,
+`newsletter_subscription`, `registration_problems`, `review` — 17 intents, 10 utterances each,
+170 in total. Not in the sample, pending an owner ruling: `delivery_options`, `get_invoice`,
+`check_invoice` and `complaint` (two targets, manual relabel needed) and the "account intents"
+(not enumerated here). The `wants_human` flag is not evaluated. The file is pinned in
+`data/sources.yaml` (`python data/download.py bitext`); only the sample is committed, under
+CDLA-Sharing-1.0 with attribution (`evals/bitext/SAMPLE.md`).
+
 ## 5. Synthetic email generation (`data/gen_tickets.py`)
 - Scenario sampler draws (buyer, order, situation) from the seeded ERP so every email
   references **real** entities and the expected outcome is computable.

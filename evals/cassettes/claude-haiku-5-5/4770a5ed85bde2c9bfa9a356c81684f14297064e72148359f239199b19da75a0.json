@@ -1,0 +1,47 @@
+{
+  "case_ids": [
+    "cls-012"
+  ],
+  "key": "4770a5ed85bde2c9bfa9a356c81684f14297064e72148359f239199b19da75a0",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T02:43:38Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"quote_request\",\"confidence\":0.97,\"evidence\":\"please send us URGENTLY your prices for 5,000 pcs of the white ceramic mug (SKU 22423)\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"22423\",\"84406B\"],\"quantities\":[{}],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Subject and body say URGENT, but the sender only compares suppliers over coming weeks, so urgency is normal. Quantities: 5,000 mugs and 2,000 storage box sets.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {}
+        ],
+        "skus": [
+          "22423",
+          "84406B"
+        ],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Subject and body say URGENT, but the sender only compares suppliers over coming weeks, so urgency is normal. Quantities: 5,000 mugs and 2,000 storage box sets.",
+      "primary": {
+        "confidence": 0.97,
+        "evidence": "please send us URGENTLY your prices for 5,000 pcs of the white ceramic mug (SKU 22423)",
+        "intent": "quote_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3597,
+      "output_tokens": 268
+    }
+  },
+  "suite": "classifier"
+}

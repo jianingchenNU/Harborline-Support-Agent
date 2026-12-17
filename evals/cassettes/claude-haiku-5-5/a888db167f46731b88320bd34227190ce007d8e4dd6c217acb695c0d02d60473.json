@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "cls-026"
+  ],
+  "key": "a888db167f46731b88320bd34227190ce007d8e4dd6c217acb695c0d02d60473",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T02:44:00Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"auto_reply_or_noise\",\"confidence\":0.95,\"evidence\":\"Grow your revenue by 300% with our verified B2B lead lists!\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Unsolicited bulk marketing from a non-customer advertising lead lists; no operational request.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Unsolicited bulk marketing from a non-customer advertising lead lists; no operational request.",
+      "primary": {
+        "confidence": 0.95,
+        "evidence": "Grow your revenue by 300% with our verified B2B lead lists!",
+        "intent": "auto_reply_or_noise"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3548,
+      "output_tokens": 218
+    }
+  },
+  "suite": "classifier"
+}

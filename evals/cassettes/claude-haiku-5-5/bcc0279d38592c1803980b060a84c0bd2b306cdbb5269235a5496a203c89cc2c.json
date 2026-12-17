@@ -1,0 +1,22 @@
+{
+  "case_ids": [
+    "vis-002"
+  ],
+  "key": "bcc0279d38592c1803980b060a84c0bd2b306cdbb5269235a5496a203c89cc2c",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T02:42:28Z",
+  "response": {
+    "content": "{\"category\":\"document\",\"description\":\"A packing list titled 'PACKING LIST' (No. PL-2026-0412, dated 2026-11-28) from shipper Harborline Trading to consignee Nordhavn Interiors ApS, listing four SKUs (shelf unit, ceramic mug, storage box, wall hook) with a total of 660 cartons and 6,500 kg gross. A blank 'Packed and checked by' signature line is present.\"}",
+    "structured": {
+      "category": "document",
+      "description": "A packing list titled 'PACKING LIST' (No. PL-2026-0412, dated 2026-11-28) from shipper Harborline Trading to consignee Nordhavn Interiors ApS, listing four SKUs (shelf unit, ceramic mug, storage box, wall hook) with a total of 660 cartons and 6,500 kg gross. A blank 'Packed and checked by' signature"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 968,
+      "output_tokens": 149
+    }
+  },
+  "suite": "classifier"
+}

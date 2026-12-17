@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "cls-022"
+  ],
+  "key": "d73fb766c6ef5b7da4e4bebd922c0402a79a61cca5ab7729700e7dc0b95eceb5",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T02:43:53Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_cancellation\",\"confidence\":0.95,\"evidence\":\"we have to ask you to cancel order SO-2026-01830 completely\"},\"secondary\":[],\"entities\":{\"so_numbers\":[\"SO-2026-01830\"],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": [
+          "SO-2026-01830"
+        ]
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "",
+      "primary": {
+        "confidence": 0.95,
+        "evidence": "we have to ask you to cancel order SO-2026-01830 completely",
+        "intent": "order_cancellation"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3673,
+      "output_tokens": 192
+    }
+  },
+  "suite": "classifier"
+}

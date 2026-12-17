@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "cls-010"
+  ],
+  "key": "1f615517afdb3e1aa44b43a1ca0fcc3bfb88d385595ea15ccff8471a09585054",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T02:43:35Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.3,\"evidence\":\"Just following up on what my colleague mentioned on the phone last week.\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Vague follow-up referring to an unspecified phone call; the actual request cannot be determined from the email.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Vague follow-up referring to an unspecified phone call; the actual request cannot be determined from the email.",
+      "primary": {
+        "confidence": 0.3,
+        "evidence": "Just following up on what my colleague mentioned on the phone last week.",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3484,
+      "output_tokens": 209
+    }
+  },
+  "suite": "classifier"
+}

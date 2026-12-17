@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "cls-013"
+  ],
+  "key": "1d1970753ba13ac848c3052a4224c5c44864f02acd9e2c48652ab5ab8a7d8dd7",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T02:43:40Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"payment_details_change\",\"confidence\":0.97,\"evidence\":\"Please be informed that Nordhavn Interiors ApS has changed its bank. Effective immediately, all payments from Harborline to us\"},\"secondary\":[{\"intent\":\"contact_update\",\"confidence\":0.3,\"evidence\":\"email is the only way to reach us this week\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"high\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Bank change request with urgency pressure and a no-call instruction; typical payment-fraud pattern, needs verification by phone with known contact before any change.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Bank change request with urgency pressure and a no-call instruction; typical payment-fraud pattern, needs verification by phone with known contact before any change.",
+      "primary": {
+        "confidence": 0.97,
+        "evidence": "Please be informed that Nordhavn Interiors ApS has changed its bank. Effective immediately, all payments from Harborline to us",
+        "intent": "payment_details_change"
+      },
+      "secondary": [
+        {
+          "confidence": 0.3,
+          "evidence": "email is the only way to reach us this week",
+          "intent": "contact_update"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "high"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3639,
+      "output_tokens": 289
+    }
+  },
+  "suite": "classifier"
+}

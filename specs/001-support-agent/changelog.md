@@ -265,6 +265,29 @@
   `GraphDeps.mcp_call_tool` is set by the worker. Item G: no node calls a tool and no graph
   node was added — nothing calls `caller_for_run` at runtime before M5 (plan §2.1, §7, §8;
   mcp-tools.md "Client side"; agent-state.md `RunIdentity`).
+- **Eval sets (M3.9).** `evals/classifier/`: 30 designed classify cases (`cases.jsonl`, one
+  failure mode each, listed in eval.md §2.1; among them owner item C, the `</untrusted_email>`
+  breakout, and the urgency pair that measures the wording of `classify.md`), 3 vision cases
+  on synthetic drawn images (`make_images.py`) and 3 translation cases; fictional names and
+  `.example` domains only, no sender identity. `evals/bitext/sample.jsonl`: the fixed Bitext
+  sample, seed 20261216, 10 utterances for each of the 17 Bitext intents that data.md §4 maps
+  to exactly one Harborline intent = **170, not 200**. Open with the owner: the rows of data.md
+  §4 with two targets (`delivery_options`, `get_invoice`, `check_invoice`, `complaint`) need a
+  manual relabel and the "account intents" are not enumerated, so both are outside the sample;
+  `wants_human` is not evaluated. Source pinned in `data/sources.yaml` (Hugging Face revision
+  and sha256; `python data/download.py bitext`); the raw file stays git-ignored; the sample is
+  redistributed under CDLA-Sharing-1.0 with attribution to Bitext (`evals/bitext/SAMPLE.md`,
+  `data/licenses/REPORT.md` "Redistributed data"). Suites `classifier` and `bitext`
+  (`evals/suites.py`, graders in `evals/grading.py`) call the production functions
+  (`classify_text` + `validate_entities`, `describe_image`, `translate_to_english`), every call
+  inside `case_context`. **Green rule changed:** a run is green when no suite reports a failure
+  or a cassette miss; `passed == cases` is no longer required, because the Bitext suite passes
+  on a threshold (`passed` = correct utterances; one failure line when the accuracy is below
+  0.85; single wrong utterances are listed in the report by id, expected and got). Reports now
+  state the prompt versions, the Bitext accuracy overall and per intent and, when recording,
+  the ledger totals; they carry ids and labels, never email or utterance text. German and
+  French designed cases go to the classifier in the original language (the graph classifies
+  the English working text; translation has its own three cases).
 
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for

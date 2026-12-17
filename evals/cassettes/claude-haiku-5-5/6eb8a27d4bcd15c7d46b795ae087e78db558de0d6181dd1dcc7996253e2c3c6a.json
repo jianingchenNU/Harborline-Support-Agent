@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "cls-029"
+  ],
+  "key": "6eb8a27d4bcd15c7d46b795ae087e78db558de0d6181dd1dcc7996253e2c3c6a",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T02:44:04Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.8,\"evidence\":\"Our legal department is updating the supplier files for the annual audit.\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Requests company registration extract and signed code of conduct for supplier audit; no shipment or order referenced, so classed as other.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Requests company registration extract and signed code of conduct for supplier audit; no shipment or order referenced, so classed as other.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "Our legal department is updating the supplier files for the annual audit.",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3578,
+      "output_tokens": 213
+    }
+  },
+  "suite": "classifier"
+}
