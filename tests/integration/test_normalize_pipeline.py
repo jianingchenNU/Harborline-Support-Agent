@@ -16,7 +16,7 @@ import pytest
 
 from fakes.agent_api import agent_module
 from fakes.attachments import fixture_bytes
-from fakes.eml import build_eml, build_eml_with_attachments, load_eml
+from fakes.eml import FAILING_AUTH_RESULTS, build_eml, build_eml_with_attachments, load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
 
@@ -85,7 +85,7 @@ async def test_vision_failure_keeps_the_row_and_the_run_continues(intake: Intake
     ticket = await intake.ticket(ids["ticket_id"])
     assert ticket.status == "new"  # not escalated for a failed description
     assert "human_review" not in result.path
-    assert result.path == ["normalize", "guard_input"]
+    assert result.path == ["normalize", "guard_input", "identify_sender"]
 
 
 # --- limits -------------------------------------------------------------------------------------
@@ -175,8 +175,11 @@ async def test_message_normalized_event_payload(intake: IntakeEnv) -> None:
     assert types.index("message.received") < types.index("message.normalized")
 
 
-async def test_normalize_never_touches_sender_verification(intake: IntakeEnv) -> None:
-    ids = await _ingest(intake, load_eml("order_status_new.eml"))
+async def test_normalize_never_decides_sender_verification(intake: IntakeEnv) -> None:
+    """Verification comes only from identify_sender's rules: an unverifiable sender stays
+    (False, None, None) although normalize ran fully."""
+    raw = load_eml("sender_spf_dkim_fail.eml")
+    ids = await _ingest(intake, raw)
     before = await intake.message(ids["message_id"])
     await intake.process(ids["message_id"])
     after = await intake.message(ids["message_id"])
@@ -188,14 +191,22 @@ async def test_normalize_never_touches_sender_verification(intake: IntakeEnv) ->
     assert after.body_en is not None and after.body_en.startswith("Hello")
 
 
-async def test_a_ticket_buyer_set_earlier_is_not_changed_by_normalize(intake: IntakeEnv) -> None:
+async def test_a_ticket_buyer_set_earlier_is_not_inherited_by_an_unverifiable_reply(
+    intake: IntakeEnv,
+) -> None:
     ticket = await intake.add_ticket(ticket_no=100232, status="new", buyer_id="B-10421")
-    raw = build_eml(message_id="<keep-1@nordhavn.example>", subject=f"Re: Hello [{ticket.ref}]")
+    raw = build_eml(
+        message_id="<keep-1@nordhavn.example>",
+        subject=f"Re: Hello [{ticket.ref}]",
+        auth_results=FAILING_AUTH_RESULTS,
+    )
     ids = await _ingest(intake, raw)
     assert ids["ticket_id"] == str(ticket.id)
     await intake.process(ids["message_id"])
     assert (await intake.ticket(ticket.id)).buyer_id == "B-10421"
-    assert (await intake.message(ids["message_id"])).sender_verified is False
+    message = await intake.message(ids["message_id"])
+    assert (message.sender_verified, message.contact_id, message.buyer_id) == (False, None, None)
+    assert message.body_en is not None  # normalize ran
 
 
 # --- the guard ----------------------------------------------------------------------------------
@@ -203,7 +214,7 @@ async def test_auto_submitted_no_is_not_noise_and_the_ticket_stays_new(intake: I
     raw = build_eml(message_id="<asno-1@nordhavn.example>", extra_headers={"Auto-Submitted": "no"})
     ids = await _ingest(intake, raw)
     result = await intake.process(ids["message_id"])
-    assert result.path == ["normalize", "guard_input"]
+    assert result.path == ["normalize", "guard_input", "identify_sender"]
     ticket = await intake.ticket(ids["ticket_id"])
     assert (ticket.status, ticket.status_reason) == ("new", None)
     assert intake.outbound is not None and intake.outbound.sent == []
