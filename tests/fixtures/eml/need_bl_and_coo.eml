@@ -1,0 +1,16 @@
+Message-ID: <need-bl-and-coo-1@nordhavn.example>
+Date: Wed, 16 Dec 2026 11:58:00 +0000
+From: Anna Berg <anna.berg@nordhavn.example>
+To: support@harborline.example
+Subject: Documents for SO-2026-01842
+Authentication-Results: mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example; dkim=pass header.d=nordhavn.example
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Hello,
+
+Please send us a copy of the bill of lading and the certificate of origin for SO-2026-01842. Our customs broker needs them.
+
+Best regards,
+Anna Berg
+Nordhavn Interiors ApS

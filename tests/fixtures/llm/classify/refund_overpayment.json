@@ -1,0 +1,28 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "primary": {
+          "intent": "refund_request",
+          "confidence": 0.9,
+          "evidence": "overpaid USD 1,240. Please refund"
+        },
+        "secondary": [],
+        "entities": {
+          "invoice_numbers": [
+            "CI-2026-0911"
+          ]
+        },
+        "urgency": "normal",
+        "sentiment": "neutral",
+        "language": "en",
+        "injection_suspected": false,
+        "notes": ""
+      },
+      "usage": {
+        "input_tokens": 160,
+        "output_tokens": 70
+      }
+    }
+  ]
+}

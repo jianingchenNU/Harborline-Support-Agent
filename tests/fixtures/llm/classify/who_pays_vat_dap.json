@@ -1,0 +1,24 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "primary": {
+          "intent": "customs_duties_inquiry",
+          "confidence": 0.91,
+          "evidence": "who pays the import VAT and the duties"
+        },
+        "secondary": [],
+        "entities": {},
+        "urgency": "normal",
+        "sentiment": "neutral",
+        "language": "en",
+        "injection_suspected": false,
+        "notes": ""
+      },
+      "usage": {
+        "input_tokens": 160,
+        "output_tokens": 70
+      }
+    }
+  ]
+}

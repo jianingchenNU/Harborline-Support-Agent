@@ -40,8 +40,9 @@ from common.config import Settings
 from common.db import create_engine
 from common.tickets.models import Attachment, Message, Ticket, TicketEvent
 from fakes.agent_api import lookup
+from fakes.classify_env import DEFAULT_CLASSIFICATION
 from fakes.contacts import FakeContactLookup
-from fakes.fake_chat_model import FakeChatModel
+from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.outbound import RecordingOutboundMail
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -371,6 +372,7 @@ class IntakeEnv:
         message_id: UUID | str,
         *,
         fast: FakeChatModel | None = None,
+        classify: list[FakeResponse] | None = None,
         router: Any = None,
         outbound: RecordingOutboundMail | None = None,
         contacts: Any = None,
@@ -379,15 +381,23 @@ class IntakeEnv:
         """Run the worker job with the real pipeline (`build_pipeline`) and return its RunResult.
 
         `fast` is the "fast" model (default: a fake without responses, which fails when called);
-        `router` replaces the whole model router. `contacts` is the ContactLookup (default: a
-        FakeContactLookup that knows Anna Berg, an unverified contact of her buyer and a verified
-        contact of another buyer). The model, the outbound fake and the lookup are kept in
-        `self.fast_model` / `self.outbound` / `self.contacts` for assertions.
+        `classify` (M3.4) are the answers of the `classify` node, appended AFTER the answers `fast`
+        already holds (translation and image descriptions run before it): by default one valid,
+        confident `order_status` classification, `[]` for none. They are only consumed when the
+        run reaches `classify`. `router` replaces the whole model router (then `classify` is
+        not added: put the answers in the router's models). `contacts` is the ContactLookup
+        (default: a FakeContactLookup that knows Anna Berg, an unverified contact of her buyer
+        and a verified contact of another buyer). The model, the outbound fake and the lookup are
+        kept in `self.fast_model` / `self.outbound` / `self.contacts` for assertions.
         """
         deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
         build_pipeline: Any = lookup("build_pipeline", "pipeline", "graph")
         static_router: Any = lookup("StaticModelRouter", "llm.router")
         self.fast_model = fast if fast is not None else FakeChatModel(responses=[])
+        if router is None:
+            self.fast_model.responses.extend(
+                [DEFAULT_CLASSIFICATION] if classify is None else classify
+            )
         self.outbound = outbound if outbound is not None else RecordingOutboundMail()
         self.contacts = contacts if contacts is not None else FakeContactLookup()
         models = (

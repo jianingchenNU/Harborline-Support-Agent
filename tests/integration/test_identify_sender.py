@@ -13,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from common.errors import Unavailable
+from fakes.classify_env import classification_calls, enrichment_calls
 from fakes.contacts import (
     ANNA,
     ANNA_CONTACT,
@@ -112,6 +113,14 @@ async def test_verified_first_message_sets_message_and_ticket(intake: IntakeEnv)
 
     assert "identify_sender" in result.path
     assert result.path[:3] == ["normalize", "guard_input", "identify_sender"]
+    assert result.path == [
+        "normalize",
+        "guard_input",
+        "identify_sender",
+        "classify",
+        "plan_subtasks",
+        "update_ticket",
+    ]
     assert "human_review" not in result.path
     assert "unverified_sender" not in result.flags
     assert result.sender["verified"] is True
@@ -121,7 +130,9 @@ async def test_verified_first_message_sets_message_and_ticket(intake: IntakeEnv)
 async def test_identify_sender_makes_no_model_call_and_one_lookup(intake: IntakeEnv) -> None:
     lookup = FakeContactLookup()
     await _run(intake, load_eml("sender_verified.eml"), lookup)
-    assert intake.fast_model is not None and intake.fast_model.calls == []
+    assert intake.fast_model is not None
+    assert enrichment_calls(intake.fast_model) == []  # M3.4: only the classifier uses a model
+    assert len(classification_calls(intake.fast_model)) == 1
     assert lookup.calls == [ANNA]  # once, with the lower-cased address
     assert intake.outbound is not None and intake.outbound.sent == []
 
@@ -328,6 +339,7 @@ async def test_cross_buyer_message_is_appended_flagged_and_sent_to_human_review(
     assert result.sender["buyer_id"] == BUYER_B  # its own buyer, never the ticket's
     assert result.sender["buyer_id"] != ticket.buyer_id
     assert lookup.calls[-1] == OTHER_BUYER_CONTACT  # nothing but the contact lookup was called
+    assert "classify" not in result.path  # M3.4: a run sent to a human is not classified
     assert intake.fast_model is not None and intake.fast_model.calls == []
     assert intake.outbound is not None and intake.outbound.sent == []
     assert len(await intake.messages_of(first["ticket_id"], "inbound")) == 2  # appended

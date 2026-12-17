@@ -1,0 +1,28 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "primary": {
+          "intent": "order_status",
+          "confidence": 0.95,
+          "evidence": "where our order with PO NH-4471 is"
+        },
+        "secondary": [],
+        "entities": {
+          "po_numbers": [
+            "NH-4471"
+          ]
+        },
+        "urgency": "normal",
+        "sentiment": "neutral",
+        "language": "en",
+        "injection_suspected": false,
+        "notes": ""
+      },
+      "usage": {
+        "input_tokens": 160,
+        "output_tokens": 70
+      }
+    }
+  ]
+}

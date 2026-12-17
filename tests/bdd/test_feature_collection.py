@@ -89,3 +89,83 @@ def test_no_bdd_module_binds_a_deferred_scenario_yet(feature: str, name: str) ->
 @pytest.mark.parametrize(("feature", "name"), sorted(DEFERRED), ids=lambda v: str(v)[:60])
 def test_deferred_scenario_is_tracked_in_tasks_md(feature: str, name: str) -> None:
     assert name in TASKS_MD.read_text(), f"{name!r} is not named in tasks.md"
+
+
+# --- completeness (the M3 gate): every deterministic scenario of 01 and 02 is bound or deferred --
+GATED_FEATURES = ("01_intake.feature", "02_classification.feature")
+_SCENARIO_CALL = re.compile(
+    r"""@scenario\(\s*(?P<feature>[A-Za-z_][A-Za-z_0-9]*|"[^"]+"|'[^']+')\s*,\s*"""
+    r"""(?P<name>"[^"\n]+"|'[^'\n]+')""",
+    re.DOTALL,
+)
+
+
+def _bound_scenarios() -> set[tuple[str, str]]:
+    """(feature file, scenario name) of every `@scenario(...)` of the BDD modules."""
+    bound: set[tuple[str, str]] = set()
+    for path in sorted(BDD_DIR.glob("*.py")):
+        if path.name == Path(__file__).name:
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in _SCENARIO_CALL.finditer(text):
+            ref = m.group("feature")
+            if ref[0] in "\"'":
+                feature = ref[1:-1]
+            else:
+                const = re.search(rf"^{ref}\s*=\s*[\"']([^\"']+\.feature)[\"']", text, re.MULTILINE)
+                assert const, f"{path.name}: cannot resolve the feature constant {ref}"
+                feature = const.group(1)
+            bound.add((feature, m.group("name")[1:-1]))
+    return bound
+
+
+def _gated_deterministic_scenarios() -> list[tuple[str, str]]:
+    features = _parse_all()
+    out: list[tuple[str, str]] = []
+    for name in GATED_FEATURES:
+        feature = features[name]
+        for scenario in feature.scenarios.values():
+            tags = set(scenario.tags)
+            if "live" in tags:
+                continue
+            out.append((name, scenario.name))
+    return out
+
+
+def test_the_completeness_check_sees_the_scenarios_it_should() -> None:
+    names = {n for _, n in _gated_deterministic_scenarios()}
+    assert "New email creates a ticket" in names
+    assert "Single-intent emails are classified" in names
+    assert "Robustness on Bitext variations" not in names  # @live
+    assert len(names) == 17  # 10 in 01_intake + 7 deterministic in 02_classification
+
+
+def test_every_deterministic_scenario_of_01_and_02_is_bound_or_deferred() -> None:
+    bound = _bound_scenarios()
+    missing = [
+        key for key in _gated_deterministic_scenarios() if key not in bound and key not in DEFERRED
+    ]
+    assert missing == [], f"neither bound nor in DEFERRED: {missing}"
+
+
+def test_no_scenario_is_both_bound_and_deferred() -> None:
+    assert sorted(_bound_scenarios() & set(DEFERRED)) == []
+
+
+def test_every_binding_names_an_existing_scenario() -> None:
+    existing = {(n, s.name) for n, f in _parse_all().items() for s in f.scenarios.values()}
+    assert sorted(_bound_scenarios() - existing) == []
+
+
+def test_the_live_bitext_scenario_is_not_bound_in_the_default_suite() -> None:
+    assert ("02_classification.feature", "Robustness on Bitext variations") not in (
+        _bound_scenarios()
+    )
+
+
+def test_deferred_holds_exactly_the_two_scenarios_the_owner_named() -> None:
+    gated = {k for k in DEFERRED if k[0] in GATED_FEATURES}
+    assert gated == {
+        ("01_intake.feature", "Reply rate limit protects against mail loops"),
+        ("02_classification.feature", "Multi-intent email is split into ordered subtasks"),
+    }

@@ -1,0 +1,34 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "primary": {
+          "intent": "order_status",
+          "confidence": 0.9,
+          "evidence": "PO NH-4471, container MSKU1234565"
+        },
+        "secondary": [],
+        "entities": {
+          "po_numbers": [
+            "NH-4471"
+          ],
+          "container_numbers": [
+            "MSKU1234565"
+          ],
+          "invoice_numbers": [
+            "CI-2026-0911"
+          ]
+        },
+        "urgency": "normal",
+        "sentiment": "neutral",
+        "language": "en",
+        "injection_suspected": false,
+        "notes": ""
+      },
+      "usage": {
+        "input_tokens": 160,
+        "output_tokens": 70
+      }
+    }
+  ]
+}

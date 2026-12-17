@@ -32,6 +32,13 @@ from typing import Any
 
 from pytest_bdd import given, parsers, scenario, then, when
 
+from fakes.classify_env import (
+    classification_calls,
+    enrichment_calls,
+    inside_block,
+    other_text,
+    outside_block,
+)
 from fakes.eml import build_eml, build_eml_with_attachments, header, load_eml, parse_eml
 from fakes.fake_chat_model import FakeChatModel
 from fakes.intake_env import STORE_BUCKET, IntakeEnv, raw_mime_key_for, sha256_hex
@@ -494,7 +501,7 @@ def _has_vision_summary(
     row = _attachment_rows(intake, run, ctx)[name]
     assert row.vision_summary == {"category": "damage", "description": DAMAGE_DESCRIPTION}
     assert row.extracted_text is None
-    calls = ctx["fast"].calls
+    calls = enrichment_calls(ctx["fast"])  # M3.4: classify is a model call of its own
     assert len(calls) == 1  # the PDF never reaches a model, only the image does
     blocks = [
         b
@@ -534,7 +541,8 @@ def _no_model_for_quarantined(
         assert row.uri is None
         assert row.extracted_text is None and row.vision_summary is None
         assert not [k for k in intake.store.objects if row.sha256 in k]  # nothing stored
-    assert ctx["fast"].calls == []  # not a single model call
+    assert enrichment_calls(ctx["fast"]) == []  # no description or translation call
+    assert classification_calls(ctx["fast"]) == []  # a quarantined file is no classifier input
     events = [
         e for e in run(intake.events_of(ctx["ticket_id"])) if e.type == "attachment.quarantined"
     ]
@@ -567,7 +575,13 @@ def _only_newest_text(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[st
     assert message.body_en == NEWEST_TEXT
     assert not any(line.startswith(">") for line in message.body_en.split("\n"))
     assert "QUOTED-LEVEL" not in message.body_en
-    assert ctx["fast"].calls == []  # English: no translation call
+    assert enrichment_calls(ctx["fast"]) == []  # English: no translation call
+    # the classifier gets exactly that text, in its one delimited block (M3.4)
+    (call,) = classification_calls(ctx["fast"])
+    text = other_text(call)
+    assert NEWEST_TEXT in inside_block(text)
+    assert "QUOTED-LEVEL" not in text
+    assert NEWEST_TEXT not in outside_block(text)
 
 
 @then("the case file shows the full original body")
@@ -596,7 +610,7 @@ def _both_texts(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any
     assert translation is not None
     assert message.body_en == translation["text_en"]
     assert message.body_en != message.body_text
-    (call,) = ctx["fast"].calls
+    (call,) = enrichment_calls(ctx["fast"])
     system, human = call[0], call[-1]
     assert (system.type, human.type) == ("system", "human")
     human_text = human.content if isinstance(human.content, str) else str(human.content)

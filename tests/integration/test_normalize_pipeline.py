@@ -16,6 +16,7 @@ import pytest
 
 from fakes.agent_api import agent_module
 from fakes.attachments import fixture_bytes
+from fakes.classify_env import enrichment_calls
 from fakes.eml import FAILING_AUTH_RESULTS, build_eml, build_eml_with_attachments, load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
@@ -83,9 +84,16 @@ async def test_vision_failure_keeps_the_row_and_the_run_continues(intake: Intake
     assert len(failed) == 1
     assert failed[0].payload["filename"] == "p.jpg"
     ticket = await intake.ticket(ids["ticket_id"])
-    assert ticket.status == "new"  # not escalated for a failed description
+    assert ticket.status == "triaged"  # not escalated for a failed description (M3.4)
     assert "human_review" not in result.path
-    assert result.path == ["normalize", "guard_input", "identify_sender"]
+    assert result.path == [
+        "normalize",
+        "guard_input",
+        "identify_sender",
+        "classify",
+        "plan_subtasks",
+        "update_ticket",
+    ]
 
 
 # --- limits -------------------------------------------------------------------------------------
@@ -99,7 +107,7 @@ async def test_an_eleventh_attachment_is_quarantined_as_too_many(intake: IntakeE
     assert [(a.filename, a.quarantine_reason) for a in quarantined] == [("note10.txt", "too_many")]
     assert all(a.uri is not None for a in rows.values() if not a.quarantined)
     assert rows["note10.txt"].uri is None
-    assert intake.fast_model is not None and intake.fast_model.calls == []
+    assert intake.fast_model is not None and enrichment_calls(intake.fast_model) == []
 
 
 async def test_two_quarantined_files_set_the_flag_once(intake: IntakeEnv) -> None:
@@ -119,7 +127,7 @@ async def test_declared_image_with_other_bytes_is_quarantined_as_content_mismatc
     await intake.process(ids["message_id"])
     (row,) = await intake.attachments_of(ids["message_id"])
     assert (row.quarantined, row.quarantine_reason, row.uri) == (True, "content_mismatch", None)
-    assert intake.fast_model is not None and intake.fast_model.calls == []
+    assert intake.fast_model is not None and enrichment_calls(intake.fast_model) == []
 
 
 async def test_a_docx_is_stored_but_not_extracted_or_quarantined(intake: IntakeEnv) -> None:
@@ -210,13 +218,20 @@ async def test_a_ticket_buyer_set_earlier_is_not_inherited_by_an_unverifiable_re
 
 
 # --- the guard ----------------------------------------------------------------------------------
-async def test_auto_submitted_no_is_not_noise_and_the_ticket_stays_new(intake: IntakeEnv) -> None:
+async def test_auto_submitted_no_is_not_noise_and_the_ticket_is_triaged(intake: IntakeEnv) -> None:
     raw = build_eml(message_id="<asno-1@nordhavn.example>", extra_headers={"Auto-Submitted": "no"})
     ids = await _ingest(intake, raw)
     result = await intake.process(ids["message_id"])
-    assert result.path == ["normalize", "guard_input", "identify_sender"]
+    assert result.path == [
+        "normalize",
+        "guard_input",
+        "identify_sender",
+        "classify",
+        "plan_subtasks",
+        "update_ticket",
+    ]  # `Auto-Submitted: no` is ordinary mail: it is classified and triaged (M3.4)
     ticket = await intake.ticket(ids["ticket_id"])
-    assert (ticket.status, ticket.status_reason) == ("new", None)
+    assert (ticket.status, ticket.status_reason) == ("triaged", None)
     assert intake.outbound is not None and intake.outbound.sent == []
 
 

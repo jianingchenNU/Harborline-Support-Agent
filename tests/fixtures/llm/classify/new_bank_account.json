@@ -1,0 +1,24 @@
+{
+  "responses": [
+    {
+      "structured": {
+        "primary": {
+          "intent": "payment_details_change",
+          "confidence": 0.93,
+          "evidence": "Our bank account has changed"
+        },
+        "secondary": [],
+        "entities": {},
+        "urgency": "normal",
+        "sentiment": "neutral",
+        "language": "en",
+        "injection_suspected": false,
+        "notes": ""
+      },
+      "usage": {
+        "input_tokens": 160,
+        "output_tokens": 70
+      }
+    }
+  ]
+}

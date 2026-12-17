@@ -1,0 +1,16 @@
+Message-ID: <new-bank-account-1@nordhavn.example>
+Date: Wed, 16 Dec 2026 11:58:00 +0000
+From: Anna Berg <anna.berg@nordhavn.example>
+To: support@harborline.example
+Subject: Our bank account has changed
+Authentication-Results: mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example; dkim=pass header.d=nordhavn.example
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Hello,
+
+Our bank account has changed. Please use the new IBAN DK5000400440116243 for all payments from now on.
+
+Best regards,
+Anna Berg
+Nordhavn Interiors ApS

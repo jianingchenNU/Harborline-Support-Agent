@@ -107,3 +107,37 @@ def test_is_auto_reply_lives_in_common_and_guard_input_re_exports_it() -> None:
     )
     assert common_fn({"Auto-Submitted": ["auto-generated"]}) is True
     assert common_fn({"Auto-Submitted": ["no"]}) is False
+
+
+# --- M3.4 ---------------------------------------------------------------------------------------
+M34_NODES = ("classify", "human_triage", "plan_subtasks")
+
+
+def test_the_m34_nodes_are_in_the_plan_and_in_node_names() -> None:
+    node_names = set(lookup("NODE_NAMES", "graph"))
+    assert set(M34_NODES) <= plan_node_names()
+    assert set(M34_NODES) <= node_names
+
+
+def test_every_node_name_of_the_graph_appears_in_plan_4_1() -> None:
+    node_names = list(lookup("NODE_NAMES", "graph"))
+    assert len(node_names) == len(set(node_names))  # no node listed twice
+    assert set(node_names) <= plan_node_names(), sorted(set(node_names) - plan_node_names())
+
+
+def test_the_graph_has_exactly_the_nodes_named_in_node_names() -> None:
+    graph: Any = lookup("build_graph", "graph")()
+    compiled_nodes = set(graph.get_graph().nodes) - {"__start__", "__end__"}
+    assert compiled_nodes == set(lookup("NODE_NAMES", "graph"))
+
+
+def test_a_run_without_a_review_reason_goes_from_identify_sender_to_classify() -> None:
+    route: Any = lookup("route_after_identify", "graph")
+    assert route({"ticket_id": "t", "message_id": "m"}) == "classify"
+    assert route({"ticket_id": "t", "message_id": "m", "review_reason": None}) == "classify"
+
+
+@pytest.mark.parametrize("reason", ["cross_buyer_sender", "erp_unavailable", "model_unavailable"])
+def test_a_run_with_a_review_reason_goes_to_human_review_not_to_classify(reason: str) -> None:
+    route: Any = lookup("route_after_identify", "graph")
+    assert route({"ticket_id": "t", "message_id": "m", "review_reason": reason}) == "human_review"
