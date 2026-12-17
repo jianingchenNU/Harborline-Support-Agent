@@ -19,7 +19,8 @@ DEFAULT_REASON = "unspecified"
 _log = get_logger(__name__)
 
 
-async def human_review(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
+async def hand_to_human(state: TicketState, config: RunnableConfig) -> None:
+    """Set the ticket to `human_review` with the run's review reason (shared with human_triage)."""
     ctx = run_context(config)
     ticket = await load_ticket(ctx.session, state)
     reason = state.get("review_reason") or DEFAULT_REASON
@@ -33,7 +34,11 @@ async def human_review(state: TicketState, config: RunnableConfig) -> dict[str, 
             status=ticket.status,
             reason=reason,
         )
+
+
+async def human_review(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
+    await hand_to_human(state, config)
     return {"path": [NAME]}
 
 
-__all__ = ["NAME", "human_review"]
+__all__ = ["NAME", "hand_to_human", "human_review"]

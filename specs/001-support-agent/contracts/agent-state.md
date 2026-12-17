@@ -31,6 +31,16 @@ class Classification(BaseModel):
     injection_suspected: bool
     notes: str = ""              # for humans, ≤ 300 chars
 
+# M3.4 (agent.classification): every classifier model forbids extra keys; there is no field
+# about the sender, the buyer or tool metadata (an answer that adds one is a schema error).
+# From the MODEL, evidence over 25 words or notes over 300 characters are a schema error
+# (repair retry). The deterministic entity validators run after the model: a dropped identifier
+# leaves a fixed note in `notes` ("invalid order number", "invalid container check digit",
+# "entity not found in message"; each once, joined with "; " after the model's own note); notes
+# that would pass 300 characters are cut on a note boundary, never rejected. `IntentScore`
+# applies to `secondary` as well; all secondary intents are kept. `messages.classification`
+# stores exactly this object as JSON.
+
 class ProposedAction(BaseModel):
     action_type: Literal["send_document","create_claim","request_order_change","cancel_order",
                          "create_rma","update_contact","issue_credit_note","issue_refund"]

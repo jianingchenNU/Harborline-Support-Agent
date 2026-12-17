@@ -1,0 +1,25 @@
+# Static intent -> SOP map (spec §5 "Intent taxonomy": columns "SOP" and "Max risk").
+# Data, not code: FR-SOP-01 "each intent maps to exactly one SOP id". `risk_tier` is the number
+# of the tier (R0 = 0 ... R4 = 4). M5.2 checks that every SOP id here exists in the SOP registry.
+version: 1
+intents:
+  order_status: {sop_id: SOP-ORD-01, risk_tier: 0}
+  shipping_docs_request: {sop_id: SOP-DOC-01, risk_tier: 1}
+  invoice_payment_inquiry: {sop_id: SOP-PAY-01, risk_tier: 0}
+  payment_details_change: {sop_id: SOP-SEC-01, risk_tier: 4}
+  order_modification: {sop_id: SOP-ORD-02, risk_tier: 2}
+  order_cancellation: {sop_id: SOP-ORD-03, risk_tier: 2}
+  delivery_delay_complaint: {sop_id: SOP-ORD-04, risk_tier: 1}
+  damage_claim: {sop_id: SOP-CLM-01, risk_tier: 3}
+  shortage_wrong_item: {sop_id: SOP-CLM-02, risk_tier: 3}
+  quality_complaint: {sop_id: SOP-CLM-03, risk_tier: 3}
+  refund_request: {sop_id: SOP-REF-01, risk_tier: 3}
+  return_request: {sop_id: SOP-REF-02, risk_tier: 2}
+  customs_duties_inquiry: {sop_id: SOP-KB-01, risk_tier: 0}
+  product_info: {sop_id: SOP-KB-02, risk_tier: 0}
+  sample_request: {sop_id: SOP-SAL-01, risk_tier: 1}
+  quote_request: {sop_id: SOP-SAL-02, risk_tier: 0}  # "R0 (handoff)"
+  contact_update: {sop_id: SOP-ACC-01, risk_tier: 2}
+  legal_or_chargeback: {sop_id: SOP-ESC-01, risk_tier: 4}
+  auto_reply_or_noise: {sop_id: SOP-NOI-01, risk_tier: 0}
+  other: {sop_id: SOP-GEN-01, risk_tier: 0}

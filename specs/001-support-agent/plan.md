@@ -253,8 +253,40 @@ verified → ticket untouched, per-run flag `unverified_sender` (state `flags`, 
 `tickets.flags`), the run continues; lookup unavailable → not verified (reason
 `contact_lookup_unavailable`) and `human_review` with reason `erp_unavailable`. After
 `identify_sender` a run with a review reason (also one set by `normalize`) goes to
-`human_review`; any other run ends there until `classify` (M3.4) exists. The dependencies gain
-the contact lookup and the trusted authserv-id.
+`human_review` and is not classified; any other run goes to `classify` (M3.4). The dependencies
+gain the contact lookup and the trusted authserv-id.
+
+**M3.4** adds `classify`, `human_triage` and `plan_subtasks`; the graph is now `normalize →
+guard_input → close_silently | identify_sender → human_review | classify → human_triage |
+human_review | plan_subtasks → update_ticket`. `classify` asks the "fast" model for a
+structured `Classification` (system message = `prompts/classify.md`; no tool is bound). The
+model sees exactly one `<untrusted_email>` block (§8) holding the subject, the English working
+text of the newest message, the extracted text of accepted attachments (at most 4,000
+characters each) and the stored image descriptions, at most 40,000 characters in all; no From
+address, display name or other header, no quarantined file, no earlier message of the thread. A
+schema failure is repaired once (the repair message adds field paths and the validators' fixed
+messages after the block, never a value the model sent); a second failure → `human_triage`,
+reason `classification_schema_error`, nothing stored. A model that fails or is not bound is not
+retried → `human_review`, reason `model_unavailable`, nothing stored. A valid answer passes the
+deterministic entity validators (`agent.classify.validate_entities`: order numbers must match
+`SO-[0-9]{4}-[0-9]{5}`, container numbers the ISO 6346 check digit — both in
+`common.identifiers` — and every identifier must occur in subject + working text + attachment
+text, case and whitespace ignored; a failing value is dropped with a note, nothing is ever
+added), is stored on the message row (§10) and recorded as a `message.classified` event (actor
+`system`: the classification without the evidence quotes, prompt version, model id). Primary
+confidence < 0.70 → `human_triage`, reason `low_confidence` (0.70 passes; the classification
+stays stored for the human; secondary confidences never route). Otherwise `plan_subtasks`
+orders the distinct intents by descending risk tier of their SOP (stable; all secondary intents
+kept) using the static intent → SOP map `policy/sops/intent_map.yaml` (data from spec §5; M5.2
+checks its SOP ids against the registry); the SOPs themselves run from M5. `classify` never
+writes the sender, `sender_verified` or a buyer. `update_ticket` then triages when the status
+machine allows `→ triaged` (a `new` or `reopened` ticket): status `triaged`, `primary_intent`,
+`sla_due_at` = the message's `received_at` + the FR-SLA-01 business hours of its urgency, event
+`ticket.triaged`. A reply on a ticket in any other status is classified on its own message row
+but leaves the ticket's status, `primary_intent` and `sla_due_at` as they are (open point, M5/M6:
+what a second classification does to the ticket; also open: urgency → `tickets.priority`, not
+written in M3). `update_ticket` sets `updated_at` to the run clock except for automatic mail,
+which never touches it (the 14-day reopen window of a resolved ticket counts from `updated_at`).
 
 Each inbound message starts a new run on the same thread; state from earlier runs
 (summary, facts, pending approvals) is preserved by the checkpointer.
@@ -395,6 +427,12 @@ address has exactly that address and is marked verified. Reasons, in rule order:
 `Authentication-Results` is read by our own parser (`guards.authres`, RFC 8601 §2.2 grammar:
 comments removed, quoted values, folding; no maintained library exists — `authres` was last
 released in 2019): anything it cannot read with confidence is `None`, never a partial result.
+**Classifier input** (M3.4, constitution IV). Text from an email reaches the classifier only
+through `agent.untrusted.wrap_untrusted`: one `<untrusted_email>` block in the human message in
+which every `<untrusted_email` / `</untrusted_email` look-alike is neutralised. The subject is
+inside the block too (it is sender text and often holds the question or an order number). The
+system prompt holds no email text; nothing from the email is concatenated outside the block; the
+From address, the display name and every other header never reach the model.
 **Output**: grounding check, commitment check (amounts/dates/discounts must equal
 verdict/tool values), cross-buyer PII check, internal-data denylist (cost price, margin,
 supplier names), tone/rubric check, language check.
@@ -436,7 +474,11 @@ supplier names), tone/rubric check, language check.
   `language` = ISO 639-1 code of the newest message text, `body_en` = the English working text
   of the newest message only (quotes and signature block stripped, at most 20,000 characters;
   translated when `language` ≠ `en`) — the classification input; NULL when the translation
-  failed or was skipped (automatic mail)
+  failed or was skipped (automatic mail). M3.4: `classification` = the validated
+  `Classification` (contracts/agent-state.md) as JSON after the entity validators, no other
+  key; NULL when the message was not classified (automatic mail, a run sent to a human before
+  `classify`, model unavailable, schema failure); kept for a low-confidence message.
+  `tickets.primary_intent` and `sla_due_at` are written when the ticket becomes `triaged`
 - `attachments` (id, message_id, filename, mime, size, uri, sha256, extracted_text,
   vision_summary, quarantined, quarantine_reason) — M3.2: `uri` = `s3://<bucket>/attachments/
   <ticket id>/<sha256>`; a quarantined file keeps filename, declared MIME, size and sha256 but

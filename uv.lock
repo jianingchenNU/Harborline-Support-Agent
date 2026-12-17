@@ -499,6 +499,7 @@ source = { editable = "packages/agent" }
 dependencies = [
     { name = "harborline-common" },
     { name = "harborline-guards" },
+    { name = "harborline-policy" },
     { name = "httpx2" },
     { name = "inscriptis" },
     { name = "langchain-anthropic" },
@@ -516,6 +517,7 @@ dependencies = [
 requires-dist = [
     { name = "harborline-common", editable = "packages/common" },
     { name = "harborline-guards", editable = "packages/guards" },
+    { name = "harborline-policy", editable = "packages/policy" },
     { name = "httpx2", specifier = "==2.18.1" },
     { name = "inscriptis", specifier = "==2.9.0" },
     { name = "langchain-anthropic", specifier = "==1.9.1" },

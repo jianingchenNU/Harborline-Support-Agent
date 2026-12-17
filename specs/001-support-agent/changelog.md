@@ -157,6 +157,26 @@
   `Authentication-Results` fields with our authserv-id (rest-api.md). **Correction to M3.1:** a
   message with FR-INT-04 auto-reply headers threaded onto a resolved ticket is appended but no
   longer reopens it (no status event); `is_auto_reply` moved to `common.mailheaders`.
+- **Classification (M3.4).** The classifier sees one neutralised `<untrusted_email>` block:
+  subject (sender text that often carries the question or an order number, so it is data like
+  the body), newest-message working text, extracted attachment text and image descriptions; no
+  From address, display name or other header. After the model, deterministic validators drop an
+  order number outside `SO-[0-9]{4}-[0-9]{5}` (ASCII digits), a container number whose ISO 6346
+  check digit fails and any identifier that does not occur in subject + working text +
+  attachment text; each drop leaves a fixed note in `Classification.notes` (cut on a note
+  boundary at 300 characters), nothing is ever added. Routing is the intent → SOP map kept as
+  data (`policy/sops/intent_map.yaml`, from spec §5); M5.2 checks every mapped SOP id against
+  the registry. Reasons: `low_confidence` (primary < 0.70) and `classification_schema_error`
+  (after one repair retry) through node `human_triage`; `model_unavailable` through
+  `human_review`. A low-confidence classification is stored on the message with a
+  `message.classified` event (for the human) and the ticket is not triaged; a schema failure
+  stores nothing. Item G as read above: no tool is bound to the classifier model and nothing
+  follows `human_triage`. `update_ticket` no longer touches `tickets.updated_at` for automatic
+  mail (an auto-reply must not extend the 14-day reopen window of a resolved ticket). Open
+  points: the mapping of urgency to `tickets.priority` (not written), and what a second
+  classification does to a ticket that already moved on (today: stored on the message only;
+  the ticket keeps its status, `primary_intent` and `sla_due_at`; a `reopened` ticket is
+  triaged again).
 
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for

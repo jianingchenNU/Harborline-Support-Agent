@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +25,11 @@ class RunResult:
     # when identify_sender did not run (automatic mail).
     sender: dict[str, Any] | None
     flags: list[str]  # per-run flags, e.g. `unverified_sender`
+    # The stored `Classification` of this message as JSON; None when the run was not classified
+    # or the model's answers were refused. Kept for a low-confidence run (for the human).
+    classification: dict[str, Any] | None = None
+    # Planned subtasks `{intent, sop_id, risk_tier}`, risk-descending; empty unless planned.
+    subtasks: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
 
 Pipeline = Callable[[AsyncSession, Message], Awaitable[RunResult]]
@@ -49,6 +54,8 @@ def build_pipeline(deps: GraphDeps) -> Pipeline:
             review_reason=final.get("review_reason"),
             sender=final.get("sender"),
             flags=list(final.get("flags", [])),
+            classification=final.get("classification"),
+            subtasks=list(final.get("subtasks") or []),
         )
 
     return pipeline
