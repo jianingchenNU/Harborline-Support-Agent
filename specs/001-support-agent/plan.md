@@ -300,10 +300,16 @@ automatic mail, a cross-buyer message and an outage change neither priority nor 
   is the identity over `low | normal | high | critical`). A priority only goes up.
 - **SLA.** candidate = the message's `received_at` + the FR-SLA-01 business hours (critical 1,
   high 2, normal 8, low 24) of the ticket's priority AFTER this message.
-- **First triage** (no `primary_intent` yet and the status machine allows `→ triaged`: a `new`
-  ticket, or a `reopened` one that never had an intent): status `triaged`, `primary_intent`,
-  `sla_due_at` = candidate, event `ticket.triaged` (carries `priority` and `urgency`; once per
-  ticket; no `ticket.priority_raised`, no `ticket.sla_restarted`).
+- **First triage** = `primary_intent IS NULL` (no accepted classification so far), whatever
+  the status: a `new` ticket, a `reopened` one that never had an intent, or a ticket that went
+  to `human_review` / `escalated` before any triage (owner, 2026-12-17). `primary_intent`,
+  `priority` and `sla_due_at` = candidate are set together, event `ticket.triaged` (carries
+  `priority` and `urgency`; once per ticket; no `ticket.priority_raised`, no
+  `ticket.sla_restarted`). "Keep the first primary intent" means an existing intent is never
+  overwritten; a ticket without one takes the intent of the first accepted classification.
+- **Status.** `→ triaged` only from `new` or `reopened`. A ticket in `human_review` or
+  `escalated` keeps its status at its first triage and afterwards: a human owns it, the graph
+  never pulls it back.
 - **Resolved and reopened by this message** (status `reopened` when the run reaches
   `update_ticket` — intake set it — and the ticket has an intent): back to `triaged`, the old
   due time is stale, so `sla_due_at` = candidate (may be later), event `ticket.sla_restarted`;
@@ -312,7 +318,8 @@ automatic mail, a cross-buyer message and an outage change neither priority nor 
   candidate), the candidate when there is none — earlier, never later. A reply that raises
   normal → critical therefore brings the due time forward to 1 business hour from that reply.
 - `ticket.priority_raised` (`from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to`)
-  whenever the priority changes outside the first triage.
+  whenever the priority changes outside the first triage: only a raise from an existing
+  priority, `from` is never null.
 The message's own classification is always on its message row with a `message.classified`
 event. **Event actors (owner ruling 1, 2026-12-17):** `system` for deterministic code (webhook,
 normaliser, sender verification, validators, the auto-reply close, the reopen at intake, the

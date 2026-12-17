@@ -204,8 +204,7 @@
   `sla_due_at_to`) and `ticket.sla_restarted` (`message_id`, `sla_due_at_from`,
   `sla_due_at_to`, `priority`); a reopened ticket goes back to `triaged` with `ticket.triaged`
   emitted only at the first triage; a reopened ticket that never had an intent gets a normal
-  first triage (intent, priority, SLA, `ticket.triaged`, no `ticket.sla_restarted`); an open
-  ticket without a due time takes the candidate. (5) Urgency wording of the classify prompt:
+  first triage (intent, priority, SLA, `ticket.triaged`, no `ticket.sla_restarted`). (5) Urgency wording of the classify prompt:
   implementer's call, measured by the M3.9 designed cases. (6) Sweeper for unprocessed
   messages: tasks.md M5.7, not in M3 (webhook redelivery covers the provider path). (7) The
   cross-buyer read test uses a second seeded buyer in the in-memory fixture (known buyer reads
@@ -213,6 +212,23 @@
   first-response clock. **Supersedes** the M3.4 text above: "urgency → `tickets.priority` not
   written" and "a reply keeps the ticket's `sla_due_at`" no longer hold (plan §2.1, §4.1, §10;
   rest-api.md "Ticket status machine").
+- **Owner rulings 2026-12-17, follow-up: a ticket that went to `human_review` before any
+  triage and then gets a confidently classified reply.** (1) Set the primary intent: "keep the
+  first primary intent" means never overwrite an existing one; a ticket with no intent takes
+  the intent of the first accepted classification. (2) Treat that run as the ticket's first
+  triage: set intent, priority and `sla_due_at` together and emit `ticket.triaged` (once per
+  ticket, as before); do not emit `ticket.priority_raised` with `from: null` — that event is
+  only for a raise from an existing priority, so its `from` is never null. Readings: "first
+  triage" = `primary_intent IS NULL`, whatever the status (`sla_due_at` = receipt + FR-SLA-01
+  target, no `ticket.sla_restarted`); the status moves to `triaged` only from `new` or
+  `reopened` — a ticket in `human_review` or `escalated` keeps its status, a human owns it and
+  the graph never pulls it back; afterwards the normal open-ticket rule applies (intent kept,
+  priority only rises, min rule, no second `ticket.triaged`). Confirmed by tests: a
+  cross-buyer message and a model outage on an open ticket change neither priority nor due
+  time. The thinking-off test fails with the installed langchain-anthropic version when the
+  private payload method (`ChatAnthropic._get_request_payload`) disappears (owner). **Replaces**
+  the earlier reading "an open ticket that was never triaged takes the candidate, keeps a NULL
+  intent and gets `ticket.priority_raised` with `from` null" (plan §4.1; rest-api.md).
 - **`_meta` from code (M3.6).** `agent.tools.mcp_caller` is the only module that builds a
   tool call's `_meta` (static test): `RunIdentity` comes from the run state's `ticket_id`,
   `message_id` and the `sender` of the message of THIS run (owner item A; never the ticket's

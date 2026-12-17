@@ -110,8 +110,11 @@ change neither value.
   word); it only goes up. The first `primary_intent` is kept.
 - candidate = receipt time of the message + the FR-SLA-01 business hours of the ticket's
   priority after this message.
-- First triage (`new`, or `reopened` without an intent): `triaged`, `primary_intent`,
-  `sla_due_at` = candidate.
+- First triage = `primary_intent IS NULL` (no accepted classification so far), whatever the
+  status: `primary_intent`, `priority` and `sla_due_at` = candidate are set together. An
+  existing `primary_intent` is never overwritten.
+- Status at an accepted classification: `new` or `reopened` → `triaged`; a ticket in
+  `human_review` or `escalated` keeps its status (a human owns it), also at its first triage.
 - Resolved and reopened by this message (ticket already has an intent): back to `triaged`,
   `sla_due_at` = candidate (the old due time is stale; the new one may be later).
 - Any other open status: status unchanged, `sla_due_at` = min(current, candidate), the
@@ -122,7 +125,7 @@ Events of these rules (all actor `agent`; timestamps ISO-8601 UTC or null):
 | Event | When | Payload |
 |---|---|---|
 | `ticket.triaged` | first triage only, once per ticket | `message_id`, `primary_intent`, `urgency`, `priority`, `sla_business_hours`, `sla_due_at`, `subtasks` |
-| `ticket.priority_raised` | the priority changes on a later message | `from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to` |
+| `ticket.priority_raised` | an existing priority is raised by a later message (`from` is never null) | `from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to` |
 | `ticket.sla_restarted` | a resolved ticket reopened by the message, not a first triage | `message_id`, `sla_due_at_from`, `sla_due_at_to`, `priority` |
 
 Event actors (`ticket_events.actor`): `system` for deterministic code (webhook, normaliser,

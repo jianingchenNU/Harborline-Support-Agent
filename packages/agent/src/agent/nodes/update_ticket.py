@@ -7,17 +7,21 @@ the ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-1
   urgency, code sets the priority, and it only ever goes up;
 - candidate = the message's receipt time + the FR-SLA-01 business hours of the priority AFTER
   this message;
-- first triage (no primary intent yet, and the status machine allows `→ triaged`: a `new` or
-  `reopened` ticket): status `triaged`, `primary_intent`, `sla_due_at` = candidate, event
-  `ticket.triaged` (carries priority and urgency; emitted once per ticket);
+- first triage = the ticket has no primary intent yet (no accepted classification so far),
+  whatever its status (owner ruling of 2026-12-17 on a never-triaged ticket): `primary_intent`,
+  priority and `sla_due_at` = candidate are set together, event `ticket.triaged` (carries
+  priority and urgency; emitted once per ticket), no `ticket.priority_raised`, no
+  `ticket.sla_restarted`. An existing intent is never overwritten;
+- status: `→ triaged` only from `new` or `reopened`. A ticket in `human_review` or `escalated`
+  keeps its status: a human owns it, the graph never pulls it back;
 - a ticket that was resolved and reopened by this message (status `reopened` when the run gets
   here; intake set it) and already has an intent: back to `triaged`, the old due time is stale,
   `sla_due_at` = candidate (may be later), event `ticket.sla_restarted`; the intent stays;
 - any other open ticket: status and intent stay, `sla_due_at` = min(current, candidate) (the
   candidate when there is none): earlier, never later;
-- event `ticket.priority_raised` whenever the priority changes outside the first triage
-  (`ticket.triaged` carries the first priority; an open ticket that was never triaged and has
-  no priority yet gets the event with `from` null).
+- event `ticket.priority_raised` whenever the priority changes outside the first triage: only
+  a raise from an existing priority, `from` is never null (`ticket.triaged` carries the first
+  priority).
 
 These events and the `→ triaged` change follow from model output: actor "agent" (ruling 1).
 
@@ -53,6 +57,8 @@ EVENT_SLA_RESTARTED = "ticket.sla_restarted"
 # FR-SLA-01: first-response SLA in business hours (spec A3) per priority.
 SLA_BUSINESS_HOURS: dict[str, int] = {"critical": 1, "high": 2, "normal": 8, "low": 24}
 _NOT_OPEN = frozenset({TicketStatus.RESOLVED, TicketStatus.CLOSED})
+# The only statuses the graph moves to `triaged`; a human-owned status is left to the human.
+_TRIAGE_FROM = frozenset({TicketStatus.NEW, TicketStatus.REOPENED})
 
 _log = get_logger(__name__)
 
@@ -78,8 +84,8 @@ async def _apply_classification(session: AsyncSession, state: TicketState, ticke
     hours = SLA_BUSINESS_HOURS[priority]
     candidate = BusinessCalendar().add_business_hours(message.received_at, timedelta(hours=hours))
 
-    to_triaged = can_transition(status, TicketStatus.TRIAGED)
-    first_triage = to_triaged and ticket.primary_intent is None
+    to_triaged = status in _TRIAGE_FROM and can_transition(status, TicketStatus.TRIAGED)
+    first_triage = ticket.primary_intent is None  # no accepted classification so far
     restarted = status is TicketStatus.REOPENED and not first_triage
     due = candidate
     if old_due is not None and not first_triage and not restarted:
@@ -108,7 +114,7 @@ async def _apply_classification(session: AsyncSession, state: TicketState, ticke
             },
         )
         return
-    if priority != old_priority:
+    if priority != old_priority and old_priority is not None:
         await append_event(
             session,
             ticket_id=ticket.id,
