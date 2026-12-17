@@ -1,4 +1,6 @@
+import importlib
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -245,3 +247,34 @@ def test_prop_add_zero_idempotent(s: datetime) -> None:
     cal = BusinessCalendar()
     once = cal.add_business_hours(s, timedelta(0))
     assert cal.add_business_hours(once, timedelta(0)) == once
+
+
+# --- M3 gate round 1: the calendar comes from the settings ---------------------------------------
+def _settings(**over: object) -> Any:
+    from common.config import Settings
+
+    return Settings(  # pyright: ignore[reportCallIssue]
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        database_url="postgresql+asyncpg://u:p@localhost/db",  # pyright: ignore[reportArgumentType]
+        valkey_url="redis://localhost:6379/1",  # pyright: ignore[reportArgumentType]
+        **over,  # pyright: ignore[reportArgumentType]
+    )
+
+
+def test_calendar_from_settings_honours_business_tz() -> None:
+    common_time: Any = importlib.import_module("common.time")
+
+    cal = common_time.calendar_from_settings(_settings(business_tz="Europe/Copenhagen"))
+    assert isinstance(cal, BusinessCalendar)
+    assert cal.tz == "Europe/Copenhagen"
+    noon_utc = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)  # 13:00 in Copenhagen
+    assert cal.is_business_time(noon_utc)
+    assert not common_time.calendar_from_settings(_settings()).is_business_time(
+        datetime(2026, 12, 16, 12, 0, tzinfo=UTC)  # 20:00 in the default Asia/Shanghai
+    )
+
+
+def test_calendar_from_settings_default_is_the_default_calendar() -> None:
+    common_time: Any = importlib.import_module("common.time")
+
+    assert common_time.calendar_from_settings(_settings()) == BusinessCalendar()

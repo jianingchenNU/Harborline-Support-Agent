@@ -359,3 +359,101 @@ class TestCreateReturn(TransactionCase):
             ),
             9.0,
         )
+
+
+@tagged("post_install", "-at_install")
+class TestRegisterDocumentSentRecipientIsExact(TransactionCase):
+    """M3 gate round 1 (BLOCKER-1): the recipient check must compare the address exactly
+    (case-insensitively), never as an `=ilike` pattern. `%`, `_` and backslash are literals."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        env = cls.env
+        cls.company = env["res.partner"].create({"name": "HL Doc Buyer", "is_company": True})
+        cls.contact = env["res.partner"].create(
+            {
+                "name": "HL Doc Contact",
+                "parent_id": cls.company.id,
+                "type": "contact",
+                "email": "anna.berg@hl-doc.example",
+                "x_support_verified": True,
+            }
+        )
+        cls.underscore = env["res.partner"].create(
+            {
+                "name": "HL Doc Underscore",
+                "parent_id": cls.company.id,
+                "type": "contact",
+                "email": "lars_holm@hl-doc.example",
+                "x_support_verified": True,
+            }
+        )
+        product = env["product.product"].create(
+            {"name": "HL Doc Widget", "default_code": "HL-DOC-1", "list_price": 10.0}
+        )
+        cls.order = env["sale.order"].create(
+            {
+                "partner_id": cls.contact.id,
+                "order_line": [(0, 0, {"product_id": product.id, "product_uom_qty": 1.0})],
+            }
+        )
+        cls.order.action_confirm()
+        cls.integration = new_test_user(cls.env, login="hl_doc_it", groups=INTEGRATION_GROUPS)
+
+    def _send(self, to_email):
+        doc = self.env["harborline.trade.document"].create(
+            {"name": f"CI-{uuid.uuid4().hex[:8]}", "order_id": self.order.id, "doc_type": "CI"}
+        )
+        return doc, self.order.with_user(self.integration).hl_register_document_sent(
+            buyer_id=self.company.id,
+            doc_id=doc.id,
+            to_email=to_email,
+            sent_at="2026-12-01 10:00:00",
+            **idem(),
+        )
+
+    def test_exact_address_in_any_case_is_accepted(self):
+        for address in ("anna.berg@hl-doc.example", "  ANNA.Berg@HL-DOC.example "):
+            _doc, result = self._send(address)
+            self.assertEqual(result["sent_to"], "anna.berg@hl-doc.example")
+
+    def test_wildcard_addresses_are_refused(self):
+        for address in (
+            "anna_berg@hl-doc.example",
+            "%@hl-doc.example",
+            "anna.berg@%",
+            "%",
+            "_",
+            "anna.berg@hl-doc.exampl_",
+            "anna.berg@hl-doc.example\\",
+            "anna\\.berg@hl-doc.example",
+        ):
+            with self.subTest(address=address):
+                doc = self.env["harborline.trade.document"].create(
+                    {
+                        "name": f"CI-{uuid.uuid4().hex[:8]}",
+                        "order_id": self.order.id,
+                        "doc_type": "CI",
+                    }
+                )
+                with self.assertRaises(ValidationError), self.cr.savepoint():
+                    self.order.with_user(self.integration).hl_register_document_sent(
+                        buyer_id=self.company.id,
+                        doc_id=doc.id,
+                        to_email=address,
+                        sent_at="2026-12-01 10:00:00",
+                        **idem(),
+                    )
+                self.assertFalse(doc.sent_to)
+
+    def test_an_underscore_in_the_real_address_matches_only_itself(self):
+        _doc, result = self._send("lars_holm@hl-doc.example")
+        self.assertEqual(result["sent_to"], "lars_holm@hl-doc.example")
+        for address in ("lars.holm@hl-doc.example", "larsXholm@hl-doc.example"):
+            with (
+                self.subTest(address=address),
+                self.assertRaises(ValidationError),
+                self.cr.savepoint(),
+            ):
+                self._send(address)

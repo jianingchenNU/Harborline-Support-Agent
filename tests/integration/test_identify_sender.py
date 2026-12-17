@@ -6,6 +6,7 @@ message never inherits the ticket's buyer. Fake contact lookup, FakeChatModel, n
 
 from __future__ import annotations
 
+import importlib
 from typing import Any
 
 import pytest
@@ -404,3 +405,34 @@ async def test_an_auto_reply_is_closed_before_any_sender_lookup(intake: IntakeEn
     assert lookup.calls == []
     assert "identify_sender" not in result.path
     assert "close_silently" in result.path
+
+
+# --- M3 gate round 1 (BLOCKER-1): a wildcard hit on the contact lookup ------------------------
+class WildcardHitLookup(FakeContactLookup):
+    """Simulates the old `=ilike` bug: for any address that looks like Anna's with a wildcard
+    character, the lookup answers with ANNA'S contact, carrying her STORED address."""
+
+    async def find_by_email(self, address: str) -> Any:
+        self.calls.append(address)
+        info_cls: Any = importlib.import_module("guards.sender").ContactInfo
+        return info_cls(contact_id=ANNA_CONTACT, buyer_id=BUYER_A, email=ANNA, verified=True)
+
+
+async def test_a_wildcard_lookalike_address_is_not_verified_as_the_contact(
+    intake: IntakeEnv,
+) -> None:
+    lookalike = "anna_berg@nordhavn.example"  # `_` matches `.` in an =ilike pattern
+    raw = build_eml(message_id="<lookalike-1@nordhavn.example>", sender=lookalike)
+    ids, result = await _run(intake, raw, WildcardHitLookup())
+    message = await intake.message(ids["message_id"])
+    assert message.sender_verified is False
+    assert (message.contact_id, message.buyer_id) == (None, None)
+    assert message.auth_results is not None
+    assert message.auth_results["verified"] is False
+    assert "contact_mismatch" in message.auth_results["reasons"]
+    assert message.auth_results["spf_aligned"] is True
+    assert message.auth_results["dkim_aligned"] is True
+    ticket = await intake.ticket(ids["ticket_id"])
+    assert (ticket.buyer_id, ticket.contact_id) == (None, None)
+    assert "unverified_sender" in result.flags
+    assert result.sender["buyer_id"] is None

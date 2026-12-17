@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import (
 from common.config import Settings
 from common.db import create_engine
 from common.tickets.models import Attachment, Message, Ticket, TicketEvent
+from common.time import BusinessCalendar
 from fakes.agent_api import lookup
 from fakes.classify_env import DEFAULT_CLASSIFICATION
 from fakes.contacts import FakeContactLookup
@@ -386,6 +387,7 @@ class IntakeEnv:
         outbound: RecordingOutboundMail | None = None,
         contacts: Any = None,
         authserv_id: str = AUTHSERV_ID,
+        calendar: Any = None,
     ) -> Any:
         """Run the worker job with the real pipeline (`build_pipeline`) and return its RunResult.
 
@@ -398,6 +400,9 @@ class IntakeEnv:
         (default: a FakeContactLookup that knows Anna Berg, an unverified contact of her buyer
         and a verified contact of another buyer). The model, the outbound fake and the lookup are
         kept in `self.fast_model` / `self.outbound` / `self.contacts` for assertions.
+        `calendar` (M3 gate round 1) is the `BusinessCalendar` of the SLA; the default is the
+        calendar the SLA tests assume (`BusinessCalendar()`, Asia/Shanghai 09-18 Mon-Fri). It is
+        handed to `GraphDeps(calendar=...)` as soon as that field exists.
         """
         deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
         build_pipeline: Any = lookup("build_pipeline", "pipeline", "graph")
@@ -414,6 +419,9 @@ class IntakeEnv:
             if router is not None
             else static_router({"fast": self.fast_model, "reasoning": FakeChatModel(responses=[])})
         )
+        extra: dict[str, Any] = {}
+        if calendar is not None or "calendar" in getattr(deps_cls, "__dataclass_fields__", {}):
+            extra["calendar"] = calendar if calendar is not None else BusinessCalendar()
         pipeline = build_pipeline(
             deps_cls(
                 object_store=self.store,
@@ -422,6 +430,7 @@ class IntakeEnv:
                 clock=lambda: self.now,
                 contacts=self.contacts,
                 authserv_id=authserv_id,
+                **extra,
             )
         )
         results: list[Any] = []

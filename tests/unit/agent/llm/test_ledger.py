@@ -12,7 +12,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from fakes.llm_api import FIXED_NOW, HAIKU, REPO, llm, make_ledger
+from fakes.llm_api import FIXED_NOW, HAIKU, REPO, llm, make_ledger, write_prices
 
 ledger: Any = llm("ledger")
 
@@ -421,3 +421,89 @@ def test_caps_hold_after_every_successful_reserve(
 def test_ledger_module_uses_no_float_for_money() -> None:
     src = (REPO / "packages" / "agent" / "src" / "agent" / "llm" / "ledger.py").read_text()
     assert not re.search(r"\bfloat\b", src)
+
+
+# --- M3 gate round 1 (MAJOR-1): phases are a closed set ------------------------------------
+
+PLAN_PHASES = {
+    "M3",
+    "M4",
+    "M5",
+    "M6",
+    "M8",
+}  # changelog v1.1.5 split: M3, M4, M5/M6, M8 (+ reserve)
+
+
+def test_known_phases_are_the_planned_phases_with_a_live_budget() -> None:
+    assert isinstance(ledger.KNOWN_PHASES, frozenset)
+    assert ledger.KNOWN_PHASES == PLAN_PHASES
+
+
+class _Tripwire:
+    """A path that fails the test on ANY use: construction must not touch the file."""
+
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"the ledger touched its path ({name}) before refusing the phase")
+
+    def __fspath__(self) -> str:
+        raise AssertionError("the ledger touched its path before refusing the phase")
+
+
+@pytest.mark.parametrize("phase", ["M3b", "m3", "M3 ", "", "M9", "M3\n", "M3b-fresh", "../M3"])
+def test_an_unknown_phase_is_refused_at_construction_before_any_file_access(
+    tmp_path: Path, phase: str
+) -> None:
+    table = llm("prices").PriceTable.load(write_prices(tmp_path / "p.yaml"))
+    with pytest.raises(ValueError, match="phase"):
+        ledger.Ledger(_Tripwire(), table, phase=phase, run_id="r1")
+    with pytest.raises(ValueError, match="phase"):
+        make_ledger(tmp_path, phase=phase)
+    assert not (tmp_path / "ledger.jsonl").exists()
+
+
+@pytest.mark.parametrize("phase", sorted(PLAN_PHASES))
+def test_every_known_phase_can_be_used(tmp_path: Path, phase: str) -> None:
+    lg = make_ledger(tmp_path, phase=phase)
+    reserve(lg)
+    assert lg.phase_total() == WORST_1000_100
+
+
+@pytest.mark.parametrize("kind", ["reservation", "usage"])
+def test_a_line_with_an_unknown_phase_fails_closed_naming_the_line(
+    tmp_path: Path, kind: str
+) -> None:
+    seed = make_ledger(tmp_path / "seed")
+    rid = reserve(seed)
+    seed.settle(rid, ledger.Usage(input_tokens=1000, output_tokens=10))
+    rows = lines(tmp_path / "seed" / "ledger.jsonl")
+    target = 0 if kind == "reservation" else 1
+    rows[target]["phase"] = "M3b"
+    path = tmp_path / "ledger.jsonl"
+    path.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows), encoding="utf-8")
+    before = path.read_bytes()
+    lg = make_ledger(tmp_path)
+    for call in (
+        lg.phase_total,
+        lg.project_total,
+        lg.run_total,
+        lambda: reserve(lg),
+    ):
+        with pytest.raises(
+            ValueError, match=rf"line {target + 1}\b.*phase|phase.*line {target + 1}\b"
+        ):
+            call()
+    assert path.read_bytes() == before
+
+
+def test_a_hand_edited_phase_cannot_hide_spend(tmp_path: Path) -> None:
+    """Moving spent lines to a made-up phase would empty the M3 total; it must fail instead."""
+    seed = make_ledger(tmp_path / "seed", caps=ledger.Caps(phase_micro_usd=300))
+    reserve(seed, case="a")
+    reserve(seed, case="b")
+    rows = lines(tmp_path / "seed" / "ledger.jsonl")
+    for r in rows:
+        r["phase"] = "M3-moved"
+    path = tmp_path / "ledger.jsonl"
+    path.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows), encoding="utf-8")
+    with pytest.raises(ValueError):  # noqa: PT011
+        reserve(make_ledger(tmp_path, caps=ledger.Caps(phase_micro_usd=300)), case="c")

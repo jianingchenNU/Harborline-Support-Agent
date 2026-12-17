@@ -232,3 +232,104 @@ def test_main_record_with_a_key_uses_the_injected_model_and_the_ledger(
 def test_the_eval_package_lives_at_the_repo_root() -> None:
     assert (REPO / "evals" / "run.py").is_file()
     assert (REPO / "evals" / "__init__.py").is_file()
+
+
+# --- M3 gate round 1 (MAJOR-1): the phase and the caps are code, not input -----------------------
+def _record_args(tmp_path: Path) -> dict[str, Any]:
+    inner = FakeChatModel(
+        responses=[
+            FakeResponse(content=f"answer-{c}", usage={"input_tokens": 100, "output_tokens": 5})
+            for c in CASES
+        ]
+    )
+    return {
+        "settings": make_settings(anthropic_api_key="not-a-real-key"),
+        "cassette_root": tmp_path / "cassettes",
+        "ledger_path": tmp_path / "ledger.jsonl",
+        "inner_factory": lambda *a, **k: inner,
+    }
+
+
+def test_the_current_phase_is_a_code_constant() -> None:
+    assert run.CURRENT_PHASE == "M3"
+    assert run.CURRENT_PHASE in llm("ledger").KNOWN_PHASES
+
+
+@pytest.mark.parametrize("flag", [["--phase", "M3b"], ["--phase=M4"], ["--phase"]])
+def test_main_has_no_phase_option(
+    suite: FakeSuite, tmp_path: Path, flag: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    kwargs = _record_args(tmp_path)
+    with pytest.raises(SystemExit) as exit_info:
+        run.main(["--suite", "fake", "--record", *flag], **kwargs)
+    assert exit_info.value.code == 2
+    assert "usage" in capsys.readouterr().err.lower()
+    assert not (tmp_path / "ledger.jsonl").exists()
+    assert not (tmp_path / "cassettes").exists()
+    assert suite.started == []
+
+
+@pytest.mark.parametrize("flag", ["--cap", "--run-cap", "--phase-cap", "--caps", "--budget"])
+def test_main_has_no_cap_option(suite: FakeSuite, tmp_path: Path, flag: str) -> None:
+    kwargs = _record_args(tmp_path)
+    with pytest.raises(SystemExit) as exit_info:
+        run.main(["--suite", "fake", "--record", flag, "9999999999"], **kwargs)
+    assert exit_info.value.code == 2
+    assert not (tmp_path / "ledger.jsonl").exists()
+
+
+def test_no_environment_variable_changes_the_phase_or_the_caps(
+    suite: FakeSuite, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("EVAL_PHASE", "PHASE", "LEDGER_PHASE"):
+        monkeypatch.setenv(name, "M3b")
+    for name in ("RUN_CAP", "PHASE_CAP", "LEDGER_RUN_CAP", "LEDGER_PHASE_CAP", "PROJECT_CAP"):
+        monkeypatch.setenv(name, "999999999999")
+    seen: list[Any] = []
+    real = run.Ledger
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        ledger = real(*args, **kwargs)
+        seen.append(ledger)
+        return ledger
+
+    monkeypatch.setattr(run, "Ledger", spy)
+    code = run.main(["--suite", "fake", "--record"], **_record_args(tmp_path))
+    assert code == 0
+    (ledger,) = seen
+    assert ledger.phase == run.CURRENT_PHASE == "M3"
+    assert ledger.caps == llm("ledger").Caps()
+    phases = {json.loads(x)["phase"] for x in (tmp_path / "ledger.jsonl").read_text().splitlines()}
+    assert phases == {"M3"}
+
+
+def test_run_py_declares_no_option_about_a_cap_or_a_phase() -> None:
+    import ast
+
+    tree = ast.parse((REPO / "evals" / "run.py").read_text(encoding="utf-8"))
+    options: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "add_argument":
+            options += [
+                a.value
+                for a in node.args
+                if isinstance(a, ast.Constant) and isinstance(a.value, str)
+            ]
+    assert options, "expected the argparse options to be found"
+    banned = [o for o in options if "cap" in o.lower() or "phase" in o.lower()]
+    assert banned == []
+
+
+def test_the_make_test_live_recipe_passes_neither_a_phase_nor_a_cap() -> None:
+    makefile = (REPO / "Makefile").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, ln in enumerate(makefile) if ln.startswith("test-live:"))
+    recipe = []
+    for ln in makefile[start + 1 :]:
+        if not ln.startswith("\t"):
+            break
+        recipe.append(ln.lower())
+    assert recipe
+    text = "\n".join(recipe)
+    assert "--phase" not in text
+    assert "phase" not in text
+    assert "cap" not in text.replace("cassette", "")

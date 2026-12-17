@@ -28,7 +28,7 @@ from fakes.fake_chat_model import FakeChatModel
 from fakes.intake_env import IntakeEnv
 from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
 
-CLAIM_TYPE = "shortage"  # no photos needed (M2 gate G3: evidence always counts 0)
+CLAIM_TYPE = "shortage"  # no photos needed: a shortage claim does not depend on photo evidence
 ODOO_AND_FAKE = {"test_buyer_po_is_resolved", "test_order_status_is_derived"}
 ODOO_ONLY = {
     "test_integration_user_least_privilege",

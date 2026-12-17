@@ -13,6 +13,7 @@ A cassette miss is a failure naming the cases to re-record, never a skip.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import re
 from pathlib import Path
@@ -256,3 +257,20 @@ def test_the_committed_report_states_the_replay_result(suite: str) -> None:
         len(r.failures),
         len(r.misses),
     )
+
+
+def test_ledger_every_phase_is_known_and_within_the_phase_cap_and_the_project_cap() -> None:
+    ledger_mod: Any = importlib.import_module("agent.llm.ledger")
+    known_phases: frozenset[str] = ledger_mod.KNOWN_PHASES
+    caps = ledger_mod.Caps()
+    lines = _ledger()
+    assert {x["phase"] for x in lines} <= known_phases, "a ledger line has an unknown phase"
+    settled: dict[str, int] = {x["id"]: x["cost_micro_usd"] for x in lines if x["type"] == "usage"}
+    totals: dict[str, int] = {}
+    for x in lines:
+        if x["type"] == "reservation":
+            cost: int = settled[x["id"]] if x["id"] in settled else int(x["cost_micro_usd"])
+            totals[x["phase"]] = totals.get(x["phase"], 0) + cost
+    over = {p: v for p, v in totals.items() if v > caps.phase_micro_usd}
+    assert over == {}, f"phase total over its cap: {over}"
+    assert sum(totals.values()) <= caps.project_micro_usd

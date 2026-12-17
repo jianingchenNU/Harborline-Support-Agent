@@ -152,3 +152,70 @@ def test_broken_pdf_gives_empty_text_and_never_raises(data: bytes) -> None:
 @given(st.binary(max_size=300))
 def test_property_pdf_extraction_never_raises(data: bytes) -> None:
     assert isinstance(att.extract_pdf_text(data), str)
+
+
+# --- M3 gate round 1: bounded PDF extraction ---------------------------------------------
+async def test_the_bounded_extraction_returns_the_text_of_a_real_pdf() -> None:
+    text = await att.extract_pdf_text_bounded(PDF)
+    assert text is not None
+    assert "Packing list for PO NH-4471" in text
+
+
+def test_the_bounded_extraction_has_a_positive_default_timeout() -> None:
+    import inspect
+
+    param = inspect.signature(att.extract_pdf_text_bounded).parameters["timeout_s"]
+    assert param.kind is inspect.Parameter.KEYWORD_ONLY
+    assert param.default == att.PDF_TIMEOUT_S
+    assert isinstance(att.PDF_TIMEOUT_S, float | int)
+    assert 0 < att.PDF_TIMEOUT_S <= 30
+
+
+async def test_a_blocking_parser_times_out_quickly_and_the_event_loop_stays_responsive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import threading
+    import time
+
+    release = threading.Event()
+
+    def blocking(_data: bytes) -> str:
+        release.wait(5.0)  # a thread cannot be killed: it is released at the end of the test
+        return "never used"
+
+    monkeypatch.setattr(att, "extract_pdf_text", blocking)
+    ticks = 0
+    stop = False
+
+    async def ticker() -> None:
+        nonlocal ticks
+        while not stop:
+            await asyncio.sleep(0)
+            ticks += 1
+
+    task = asyncio.create_task(ticker())
+    started = time.monotonic()
+    try:
+        result = await att.extract_pdf_text_bounded(PDF, timeout_s=0.05)
+        elapsed = time.monotonic() - started
+    finally:
+        stop = True
+        await task
+        release.set()
+    assert result is None
+    assert elapsed < 1.0
+    assert ticks > 5  # the loop kept running while the parser was stuck
+
+
+async def test_a_parser_error_gives_none_and_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(_data: bytes) -> str:
+        raise RuntimeError("parser exploded")
+
+    monkeypatch.setattr(att, "extract_pdf_text", boom)
+    assert await att.extract_pdf_text_bounded(PDF, timeout_s=1.0) is None
+
+
+async def test_a_fast_parser_result_is_returned_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(att, "extract_pdf_text", lambda _d: "some text")
+    assert await att.extract_pdf_text_bounded(b"%PDF-1.4", timeout_s=1.0) == "some text"

@@ -125,3 +125,62 @@ async def test_error_result_without_a_typed_envelope_fails_closed() -> None:
 async def test_a_success_result_without_structured_content_fails_closed() -> None:
     with pytest.raises(Unavailable):
         await _lookup_cls()(_fixed(CallToolResult(content=[]))).find_by_email("a@b.example")
+
+
+# --- M3 gate round 1 (BLOCKER-1): the contact's email is what the TOOL returned ---------------
+def _ok_result(**overrides: Any) -> CallToolResult:
+    content: dict[str, Any] = {
+        "contact_id": "C-10421-3",
+        "buyer_id": "B-10421",
+        "name": "Anna Berg",
+        "email": "anna.berg@nordhavn.example",
+        "role": None,
+        "verified": True,
+    }
+    content.update(overrides)
+    content = {k: v for k, v in content.items() if v is not _MISSING}
+    return CallToolResult(content=[], structured_content=content, is_error=False)
+
+
+_MISSING: Any = object()
+
+
+async def test_contact_info_email_is_the_stored_address_not_the_query() -> None:
+    lookup = _lookup_cls()(_fixed(_ok_result()))
+    info = await lookup.find_by_email("anna_berg@nordhavn.example")
+    assert info is not None
+    assert info.email == "anna.berg@nordhavn.example"
+    assert info.email != "anna_berg@nordhavn.example"
+
+
+async def test_a_wildcard_hit_is_a_contact_mismatch_for_verify_sender() -> None:
+    """The tool answered with Anna's contact for a different address: `verify_sender` must see
+    the stored address and refuse (reason contact_mismatch)."""
+    from guards.sender import CONTACT_MISMATCH, verify_sender
+
+    info = await _lookup_cls()(_fixed(_ok_result())).find_by_email("anna_berg@nordhavn.example")
+    identity = verify_sender(
+        from_values=["anna_berg@nordhavn.example"],
+        auth_results_values=[
+            "mx.harborline.example; spf=pass smtp.mailfrom=nordhavn.example;"
+            " dkim=pass header.d=nordhavn.example"
+        ],
+        authserv_id="mx.harborline.example",
+        contact=info,
+    )
+    assert identity.verified is False
+    assert CONTACT_MISMATCH in identity.reasons
+    assert identity.buyer_id is None
+
+
+@pytest.mark.parametrize("bad", [_MISSING, None, "", 5, ["a@b.example"]])
+async def test_a_result_without_a_usable_email_fails_closed(bad: Any) -> None:
+    lookup = _lookup_cls()(_fixed(_ok_result(email=bad)))
+    with pytest.raises(Unavailable):
+        await lookup.find_by_email("anna.berg@nordhavn.example")
+
+
+async def test_through_the_real_server_the_email_is_the_stored_one(env: WriteEnv) -> None:
+    info = await _lookup_cls()(Recorder(env)).find_by_email("  ANNA.BERG@NORDHAVN.EXAMPLE ")
+    assert info is not None
+    assert info.email == "anna.berg@nordhavn.example"

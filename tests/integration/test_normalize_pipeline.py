@@ -254,3 +254,56 @@ async def test_auto_reply_with_german_text_and_an_image_makes_no_model_call(
     assert (ticket.status, ticket.status_reason) == ("closed", "auto_reply_or_noise")
     assert result.path[-2:] == ["close_silently", "update_ticket"]
     assert intake.outbound is not None and intake.outbound.sent == []
+
+
+# --- M3 gate round 1: a PDF that cannot be read in time ------------------------------------------
+def _pdf_mail(mid: str) -> bytes:
+    return _with_files(
+        mid, [("packing_list.pdf", "application/pdf", fixture_bytes("packing_list.pdf"))]
+    )
+
+
+async def test_a_pdf_whose_extraction_times_out_is_stored_without_text_and_the_run_continues(
+    intake: IntakeEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def gave_up(data: bytes, **_kw: Any) -> None:
+        return None
+
+    monkeypatch.setattr(agent_module("nodes.normalize"), "extract_pdf_text_bounded", gave_up)
+    ids = await _ingest(intake, _pdf_mail("<pdf-timeout-1@nordhavn.example>"))
+    result = await intake.process(ids["message_id"])
+    (row,) = await intake.attachments_of(ids["message_id"])
+    assert row.quarantined is False
+    assert row.uri is not None  # the file itself is kept
+    assert row.extracted_text is None
+    (event,) = await _events(intake, ids["ticket_id"], "attachment.extraction_failed")
+    assert event.actor == "system"
+    assert event.payload["filename"] == "packing_list.pdf"
+    assert event.payload["reason"] in {"timeout", "parse_error"}
+    assert event.payload["attachment_id"] == str(row.id)
+    assert "Packing list" not in str(event.payload)  # no content in the event
+    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert "human_review" not in result.path
+
+
+async def test_an_empty_extraction_is_not_a_failure(
+    intake: IntakeEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def empty(data: bytes, **_kw: Any) -> str:
+        return ""
+
+    monkeypatch.setattr(agent_module("nodes.normalize"), "extract_pdf_text_bounded", empty)
+    ids = await _ingest(intake, _pdf_mail("<pdf-empty-1@nordhavn.example>"))
+    await intake.process(ids["message_id"])
+    (row,) = await intake.attachments_of(ids["message_id"])
+    assert row.extracted_text is None
+    assert await _events(intake, ids["ticket_id"], "attachment.extraction_failed") == []
+
+
+async def test_a_readable_pdf_keeps_its_text_and_has_no_failure_event(intake: IntakeEnv) -> None:
+    ids = await _ingest(intake, _pdf_mail("<pdf-ok-1@nordhavn.example>"))
+    await intake.process(ids["message_id"])
+    (row,) = await intake.attachments_of(ids["message_id"])
+    assert row.extracted_text is not None
+    assert "Packing list for PO NH-4471" in row.extracted_text
+    assert await _events(intake, ids["ticket_id"], "attachment.extraction_failed") == []
