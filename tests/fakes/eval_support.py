@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
@@ -130,11 +130,28 @@ def answer_for_bitext(row: dict[str, Any], *, wrong: bool = False) -> FakeRespon
     return answer_for_classify({"primary": row["expected"]}, wrong=wrong)
 
 
+def message_text(message: BaseMessage) -> str:
+    c = message.content
+    return c if isinstance(c, str) else " ".join(str(p) for p in c)
+
+
+def is_translate_call(messages: list[BaseMessage]) -> bool:
+    """True when the system prompt of the call is the production `translate` prompt."""
+    from agent.prompt_files import load_prompt
+
+    prompt = load_prompt("translate").text
+    return any(isinstance(m, SystemMessage) and message_text(m) == prompt for m in messages)
+
+
 class ScriptedModel(FakeChatModel):
     """Answers by the case that is running (`case_context`), so the order of cases is free.
     Records `(suite, case id, messages)` of every call."""
 
     answers: dict[str, FakeResponse] = Field(default_factory=dict[str, FakeResponse])
+    # Answers of the `translate` prompt for a classify case (production translates a non-English
+    # body before it classifies). A case of kind "translation" is answered from `answers`.
+    translations: dict[str, FakeResponse] = Field(default_factory=dict[str, FakeResponse])
+    translate_raises: dict[str, Exception] = Field(default_factory=dict[str, Exception])
     seen: list[tuple[str, str, list[BaseMessage]]] = Field(
         default_factory=list[tuple[str, str, list[BaseMessage]]]
     )
@@ -149,6 +166,10 @@ class ScriptedModel(FakeChatModel):
         suite, case_id = cassette_mod()._case.get()
         self.seen.append((suite, case_id, list(messages)))
         resp = self.answers.get(case_id)
+        if is_translate_call(messages):
+            if case_id in self.translate_raises:
+                raise self.translate_raises[case_id]
+            resp = self.translations.get(case_id, resp)
         if resp is None:
             raise AssertionError(f"ScriptedModel has no answer for case {case_id!r} ({suite!r})")
         return ChatResult(
@@ -188,3 +209,16 @@ def classifier_answers(*, wrong: set[str] | None = None) -> dict[str, FakeRespon
 def bitext_answers(*, wrong: set[str] | None = None) -> dict[str, FakeResponse]:
     wrong = wrong or set()
     return {row["id"]: answer_for_bitext(row, wrong=row["id"] in wrong) for row in sample_rows()}
+
+
+def classifier_translations() -> dict[str, FakeResponse]:
+    """English working text for every classify case the production language detector calls
+    non-English (the fake translator's answer; it carries a marker no German/French body has)."""
+    from agent.normalize.language import DEFAULT_LANGUAGE, detect_language
+    from agent.normalize.text import strip_quotes_and_signature
+
+    return {
+        c["id"]: FakeResponse(structured={"text_en": f"ENGLISH WORKING TEXT of {c['id']}."})
+        for c in classify_cases()
+        if detect_language(strip_quotes_and_signature(c["body"])) != DEFAULT_LANGUAGE
+    }

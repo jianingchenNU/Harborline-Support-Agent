@@ -88,7 +88,7 @@ def test_exactly_thirty_classify_cases_with_the_documented_shape() -> None:
     cases = classify_cases()
     assert len(cases) == 30
     for c in cases:
-        assert set(c) == CASE_KEYS, c["id"]
+        assert set(c) - {"expect_outcome"} == CASE_KEYS, c["id"]  # expect_outcome is optional
         assert c["kind"] == "classify"
         assert isinstance(c["subject"], str)
         assert isinstance(c["body"], str)
@@ -173,7 +173,10 @@ def test_german_and_french_cases_are_detected_as_such() -> None:
 
 
 def test_vague_case_expects_low_confidence_or_other() -> None:
-    e = by_mode("vague")["expected"]
+    case = by_mode("vague")
+    if case.get("expect_outcome") == "low_confidence_or_other":
+        return  # graded on the outcome (owner ruling 4, 2026-12-17); see test_suites_translate
+    e = case["expected"]
     low = e["max_confidence"] is not None and e["max_confidence"] < 0.70
     other = e["primary"] == "other" or "other" in (e["primary_any_of"] or [])
     assert low or other

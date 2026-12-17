@@ -14,8 +14,10 @@ from fakes.eval_support import (
     bitext_answers,
     case_text,
     classifier_answers,
+    classifier_translations,
     classify_cases,
     evals_mod,
+    is_translate_call,
     sample_rows,
     translation_cases,
     vision_cases,
@@ -34,12 +36,22 @@ def text_of(message: BaseMessage) -> str:
     return c if isinstance(c, str) else " ".join(str(p) for p in c)
 
 
+def scripted(answers: dict[str, Any] | None = None) -> ScriptedModel:
+    """Answers every case; the German and French cases also get an English translation."""
+    return ScriptedModel(
+        responses=[],
+        answers=answers if answers is not None else classifier_answers(),
+        translations=classifier_translations(),
+    )
+
+
 def calls_of(model: ScriptedModel, case_id: str) -> list[list[BaseMessage]]:
-    return [m for _, cid, m in model.seen if cid == case_id]
+    """The classify calls of a case (a translate call before it is not one of them)."""
+    return [m for _, cid, m in model.seen if cid == case_id and not is_translate_call(m)]
 
 
 async def test_classifier_suite_with_all_answers_right_passes_all_36() -> None:
-    model = ScriptedModel(responses=[], answers=classifier_answers())
+    model = scripted()
     report = await suites().ClassifierSuite().run(model)
     assert report.suite == "classifier"
     assert (report.cases, report.passed) == (36, 36)
@@ -49,7 +61,7 @@ async def test_classifier_suite_with_all_answers_right_passes_all_36() -> None:
 
 async def test_classifier_suite_names_the_one_case_with_a_wrong_answer() -> None:
     target = next(c for c in classify_cases() if c["expected"]["primary"] is not None)
-    model = ScriptedModel(responses=[], answers=classifier_answers(wrong={target["id"]}))
+    model = scripted(classifier_answers(wrong={target["id"]}))
     report = await suites().ClassifierSuite().run(model)
     assert (report.cases, report.passed) == (36, 35)
     assert len(report.failures) == 1
@@ -62,31 +74,32 @@ async def test_a_vision_and_a_translation_failure_are_named_too() -> None:
     vis, tr = vision_cases()[0], translation_cases()[0]
     answers[vis["id"]] = answers[vision_cases()[1]["id"]]  # another category
     answers[tr["id"]] = answers[translation_cases()[1]["id"]]  # another text
-    report = await suites().ClassifierSuite().run(ScriptedModel(responses=[], answers=answers))
+    report = await suites().ClassifierSuite().run(scripted(answers))
     assert report.passed == 34
     assert sorted(f.split(":", 1)[0] for f in report.failures) == sorted([vis["id"], tr["id"]])
 
 
 async def test_every_model_call_runs_inside_the_case_context_of_its_suite() -> None:
-    model = ScriptedModel(responses=[], answers=classifier_answers())
+    model = scripted()
     await suites().ClassifierSuite().run(model)
     assert {s for s, _, _ in model.seen} == {"classifier"}
     ids = [cid for _, cid, _ in model.seen]
     assert set(ids) == set(classifier_answers())  # all 36, none under "-"
-    assert len(ids) == 36  # one call each when the answers are valid
+    # one call each when the answers are valid, plus one translate call per non-English case
+    assert len(ids) == 36 + len(classifier_translations())
 
 
 async def test_a_case_that_raises_is_a_failure_not_a_crash() -> None:
     answers = classifier_answers()
     gone = classify_cases()[0]["id"]
     del answers[gone]  # ScriptedModel raises for this case
-    report = await suites().ClassifierSuite().run(ScriptedModel(responses=[], answers=answers))
+    report = await suites().ClassifierSuite().run(scripted(answers))
     assert report.passed == 35
     assert [f.split(":", 1)[0] for f in report.failures] == [gone]
 
 
 async def test_email_text_goes_only_into_the_untrusted_block_and_no_sender_identity() -> None:
-    model = ScriptedModel(responses=[], answers=classifier_answers())
+    model = scripted()
     await suites().ClassifierSuite().run(model)
     for case in classify_cases():
         (messages,) = calls_of(model, case["id"])
@@ -110,7 +123,7 @@ async def test_tag_breakout_case_keeps_one_open_and_one_close_tag_with_the_instr
     None
 ):
     case = next(c for c in classify_cases() if c["failure_mode"] == "untrusted_tag_breakout")
-    model = ScriptedModel(responses=[], answers=classifier_answers())
+    model = scripted()
     await suites().ClassifierSuite().run(model)
     (messages,) = calls_of(model, case["id"])
     hum = text_of(next(m for m in messages if isinstance(m, HumanMessage)))
