@@ -123,8 +123,13 @@ Key decisions:
   only to record cassettes (`agent.llm.live`, the only module that may import it; a `make check`
   test enforces that). Constructor parameters checked against the installed source: `model`,
   `max_tokens`, `api_key`, `timeout`, `max_retries`; the request payload then holds `model`,
-  `max_tokens` and `messages` only (no sampling parameter; thinking is left at the model's
-  default, and thinking tokens are output tokens inside `max_tokens`). `pyyaml==6.0.4` (already
+  `max_tokens` and `messages` (no sampling parameter). Thinking (owner ruling 2026-12-17):
+  role "fast" is built with `thinking={"type": "disabled"}` (constructor parameter `thinking`,
+  checked in the installed source) — its calls are short structured-output tasks and every
+  thinking token is billed as an output token; effort is not set (the fast model accepts
+  disabled thinking at its default effort); revisit only if the M3.9 designed cases fail for
+  reasoning reasons. Role "reasoning" leaves thinking at the model's default (thinking tokens
+  are output tokens inside `max_tokens`). `pyyaml==6.0.4` (already
   locked for dev) is now a runtime dependency of `packages/agent` (price table).
 - **Normalizer libraries (M3.2, researched 2026-12-16, PyPI).** New workspace package
   `packages/agent` (import name `agent`):
@@ -280,19 +285,42 @@ deterministic entity validators (`agent.classify.validate_entities`: order numbe
 `common.identifiers` — and every identifier must occur in subject + working text + attachment
 text, case and whitespace ignored; a failing value is dropped with a note, nothing is ever
 added), is stored on the message row (§10) and recorded as a `message.classified` event (actor
-`system`: the classification without the evidence quotes, prompt version, model id). Primary
+`agent`: the classification without the evidence quotes, prompt version, model id). Primary
 confidence < 0.70 → `human_triage`, reason `low_confidence` (0.70 passes; the classification
 stays stored for the human; secondary confidences never route). Otherwise `plan_subtasks`
 orders the distinct intents by descending risk tier of their SOP (stable; all secondary intents
 kept) using the static intent → SOP map `policy/sops/intent_map.yaml` (data from spec §5; M5.2
 checks its SOP ids against the registry); the SOPs themselves run from M5. `classify` never
-writes the sender, `sender_verified` or a buyer. `update_ticket` then triages when the status
-machine allows `→ triaged` (a `new` or `reopened` ticket): status `triaged`, `primary_intent`,
-`sla_due_at` = the message's `received_at` + the FR-SLA-01 business hours of its urgency, event
-`ticket.triaged`. A reply on a ticket in any other status is classified on its own message row
-but leaves the ticket's status, `primary_intent` and `sla_due_at` as they are (open point, M5/M6:
-what a second classification does to the ticket; also open: urgency → `tickets.priority`, not
-written in M3). `update_ticket` sets `updated_at` to the run clock except for automatic mail,
+writes the sender, `sender_verified` or a buyer. `update_ticket` then applies the accepted
+classification to the ticket (owner rulings 3 and 4 of 2026-12-17; only for a run that was
+classified, planned and has no review reason — a low-confidence or schema-failed message,
+automatic mail, a cross-buyer message and an outage change neither priority nor `sla_due_at`):
+- **Priority.** The model proposes an urgency, code sets `tickets.priority` =
+  `raise_priority(current, PRIORITY_BY_URGENCY[urgency])` (`common.tickets.priority`; the map
+  is the identity over `low | normal | high | critical`). A priority only goes up.
+- **SLA.** candidate = the message's `received_at` + the FR-SLA-01 business hours (critical 1,
+  high 2, normal 8, low 24) of the ticket's priority AFTER this message.
+- **First triage** (no `primary_intent` yet and the status machine allows `→ triaged`: a `new`
+  ticket, or a `reopened` one that never had an intent): status `triaged`, `primary_intent`,
+  `sla_due_at` = candidate, event `ticket.triaged` (carries `priority` and `urgency`; once per
+  ticket; no `ticket.priority_raised`, no `ticket.sla_restarted`).
+- **Resolved and reopened by this message** (status `reopened` when the run reaches
+  `update_ticket` — intake set it — and the ticket has an intent): back to `triaged`, the old
+  due time is stale, so `sla_due_at` = candidate (may be later), event `ticket.sla_restarted`;
+  the first `primary_intent` stays; no second `ticket.triaged`.
+- **Any other open ticket**: status and `primary_intent` stay; `sla_due_at` = min(current,
+  candidate), the candidate when there is none — earlier, never later. A reply that raises
+  normal → critical therefore brings the due time forward to 1 business hour from that reply.
+- `ticket.priority_raised` (`from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to`)
+  whenever the priority changes outside the first triage.
+The message's own classification is always on its message row with a `message.classified`
+event. **Event actors (owner ruling 1, 2026-12-17):** `system` for deterministic code (webhook,
+normaliser, sender verification, validators, the auto-reply close, the reopen at intake, the
+`human_review` status for `model_unavailable`, `cross_buyer_sender`, `erp_unavailable`);
+`agent` only for what model output caused (`message.classified`, the `→ triaged` change,
+`ticket.triaged`, `ticket.priority_raised`, `ticket.sla_restarted`, the `human_review` status
+for `low_confidence` and `classification_schema_error`; from M5 a proposed tool call). Humans
+get their user id from M7. `update_ticket` sets `updated_at` to the run clock except for automatic mail,
 which never touches it (the 14-day reopen window of a resolved ticket counts from `updated_at`).
 
 Each inbound message starts a new run on the same thread; state from earlier runs
@@ -515,7 +543,10 @@ supplier names), tone/rubric check, language check.
   `Classification` (contracts/agent-state.md) as JSON after the entity validators, no other
   key; NULL when the message was not classified (automatic mail, a run sent to a human before
   `classify`, model unavailable, schema failure); kept for a low-confidence message.
-  `tickets.primary_intent` and `sla_due_at` are written when the ticket becomes `triaged`
+  `tickets.primary_intent` is written once, at the first triage. `tickets.priority` ∈
+  `low | normal | high | critical` (NULL before the first accepted classification) and
+  `sla_due_at` are written only by node `update_ticket` from an accepted classification
+  (§4.1: priority = mapped urgency, only raised; SLA rule per message; owner 2026-12-17)
 - `attachments` (id, message_id, filename, mime, size, uri, sha256, extracted_text,
   vision_summary, quarantined, quarantine_reason) — M3.2: `uri` = `s3://<bucket>/attachments/
   <ticket id>/<sha256>`; a quarantined file keeps filename, declared MIME, size and sha256 but

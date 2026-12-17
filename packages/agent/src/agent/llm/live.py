@@ -33,9 +33,12 @@ def build_live_model(settings: Settings, *, role: ModelRole, max_tokens: int) ->
 
     # Parameter names checked against the installed langchain-anthropic 1.9.1 (2026-12-16).
     # max_retries=0: one ledger reservation covers exactly one request. No sampling parameter
-    # is sent (non-default values are rejected by the API). Thinking stays at the model's
-    # default; thinking tokens are output tokens and count toward max_tokens, so the
-    # reservation (input estimate + max_tokens) still bounds the cost.
+    # is sent (non-default values are rejected by the API).
+    # Thinking (owner ruling 2, 2026-12-17): disabled for the "fast" role. Its calls are short
+    # structured-output tasks (classify, translate, describe) and every thinking token is
+    # billed as an output token. Effort is not set: the fast model accepts disabled thinking at
+    # its default effort. The "reasoning" role stays at the model's default; thinking tokens
+    # count toward max_tokens, so the reservation (input estimate + max_tokens) bounds the cost.
     model = settings.model_fast if role == "fast" else settings.model_reasoning
     params: dict[str, Any] = {
         "model": model,
@@ -44,6 +47,8 @@ def build_live_model(settings: Settings, *, role: ModelRole, max_tokens: int) ->
         "timeout": LIVE_TIMEOUT_SECONDS,
         "max_retries": 0,
     }
+    if role == "fast":
+        params["thinking"] = {"type": "disabled"}
     return ChatAnthropic(**params)
 
 

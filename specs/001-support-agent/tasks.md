@@ -59,12 +59,14 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M5.4 `await_approval` interrupt, approval API, token minting, resume, revalidate
 - [ ] M5.5 Escalation paths (R4, sanctions, BEC), takeover
 - [ ] M5.6 SLA cron (remind/reassign/holding reply)
+- [ ] M5.7 Sweeper: periodic worker job re-enqueues inbound messages with `processed_at IS NULL` older than N minutes (owner 2026-12-17; webhook redelivery covers the provider path until then)
 - **Gate:** `03`, `05`, `06`, `07` deterministic scenarios pass, including worker-kill resume test.
 
 ## M6 — Drafting & guards
 - [ ] M6.1 Drafter (Sonnet) with citations, language handling, glossary protection
 - [ ] M6.2 Input guards (injection, BEC, sanctions) and output guards (grounding, commitments, PII, internal data, tone)
 - [ ] M6.3 Send gate by autonomy; outbound email with threading headers via Mailpit
+- **Note:** Once outbound replies exist, decide whether our reply stops the first-response clock (owner 2026-12-17).
 - **Gate:** `08`, `09` deterministic scenarios pass; deferred from M3 (changelog v1.1.5): `02` "Multi-intent email is split into ordered subtasks" and `01` "Reply rate limit protects against mail loops" pass; `06` "Small in-policy claim is auto-approved within the L3 band" passes as a whole (evidence from M3.8, reply from M6.1); every send goes through the single outbound-mail port introduced in M3, and `01` "Automatic emails never get a reply" is re-run against Mailpit.
 
 ## M7 — Console

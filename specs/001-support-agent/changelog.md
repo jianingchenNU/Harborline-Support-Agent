@@ -177,6 +177,42 @@
   classification does to a ticket that already moved on (today: stored on the message only;
   the ticket keeps its status, `primary_intent` and `sla_due_at`; a `reopened` ticket is
   triaged again).
+- **Owner rulings 2026-12-17.** (1) Event actor: `system` for deterministic code (webhook,
+  normaliser, sender verification, validators), `agent` only for events caused by model output
+  (classification stored, tool call proposed); humans get their user id from M7. As
+  implemented: `agent` = `message.classified`, the `→ triaged` change, `ticket.triaged`,
+  `ticket.priority_raised`, `ticket.sla_restarted`, and `human_review` for `low_confidence` /
+  `classification_schema_error`; `system` = everything else, including the auto-reply close,
+  the reopen at intake and `human_review` for `model_unavailable` (an outage is not model
+  output), `cross_buyer_sender`, `erp_unavailable`. (2) Classifier thinking off: the live
+  "fast" model is built with `thinking={"type": "disabled"}`, no effort, no sampling parameter
+  (a short structured-output task, every token is billed; revisit only if the designed cases
+  fail for reasoning reasons); role "reasoning" unchanged. (3) Urgency → `tickets.priority`:
+  mapped by code (`common.tickets.priority`: identity over `low | normal | high | critical`),
+  and the SLA follows the priority (FR-SLA-01). (4, as corrected) The first primary intent is
+  kept; priority only goes up. On every new inbound buyer message, candidate = message receipt
+  + FR-SLA-01 hours for the ticket's priority after this message. Ticket was resolved and is
+  now reopened: the old due time is stale, so `sla_due_at` = candidate. Ticket was still open
+  (any non-resolved status): `sla_due_at` = min(current `sla_due_at`, candidate) — earlier,
+  never later. A priority raise on a reply does tighten the SLA when the candidate is earlier
+  (normal → critical on an open ticket: 1 business hour from that reply); a low-urgency reply
+  never moves it later; a reply to a resolved ticket restarts the clock from that reply.
+  Readings: the rule applies only to runs whose classification is accepted (not to
+  low-confidence or schema-failed messages, automatic mail, cross-buyer messages, outages);
+  "resolved and now reopened" = status `reopened` when the run reaches `update_ticket` (no new
+  column); events `ticket.priority_raised` (`from`, `to`, `message_id`, `sla_due_at_from`,
+  `sla_due_at_to`) and `ticket.sla_restarted` (`message_id`, `sla_due_at_from`,
+  `sla_due_at_to`, `priority`); a reopened ticket goes back to `triaged` with `ticket.triaged`
+  emitted only at the first triage; a reopened ticket that never had an intent gets a normal
+  first triage (intent, priority, SLA, `ticket.triaged`, no `ticket.sla_restarted`); an open
+  ticket without a due time takes the candidate. (5) Urgency wording of the classify prompt:
+  implementer's call, measured by the M3.9 designed cases. (6) Sweeper for unprocessed
+  messages: tasks.md M5.7, not in M3 (webhook redelivery covers the provider path). (7) The
+  cross-buyer read test uses a second seeded buyer in the in-memory fixture (known buyer reads
+  another buyer's order → NotFound). Also tasks.md M6: decide whether our reply stops the
+  first-response clock. **Supersedes** the M3.4 text above: "urgency → `tickets.priority` not
+  written" and "a reply keeps the ticket's `sla_due_at`" no longer hold (plan §2.1, §4.1, §10;
+  rest-api.md "Ticket status machine").
 - **`_meta` from code (M3.6).** `agent.tools.mcp_caller` is the only module that builds a
   tool call's `_meta` (static test): `RunIdentity` comes from the run state's `ticket_id`,
   `message_id` and the `sender` of the message of THIS run (owner item A; never the ticket's

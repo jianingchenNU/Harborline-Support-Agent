@@ -18,7 +18,7 @@ from common.tickets.service import set_status
 from common.tickets.status import TicketStatus
 
 NAME = "close_silently"
-ACTOR = "agent"
+ACTOR = "system"  # decided by headers, not by a model (owner ruling 1, 2026-12-17)
 REASON = "auto_reply_or_noise"
 
 _log = get_logger(__name__)

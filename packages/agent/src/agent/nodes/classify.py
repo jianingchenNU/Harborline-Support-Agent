@@ -43,7 +43,7 @@ from common.tickets.events import append_event
 from common.tickets.models import Attachment, Message
 
 NAME = "classify"
-ACTOR = "system"
+ACTOR = "agent"  # caused by model output (owner ruling 1, 2026-12-17)
 EVENT = "message.classified"
 LOW_CONFIDENCE = "low_confidence"
 SCHEMA_ERROR = "classification_schema_error"

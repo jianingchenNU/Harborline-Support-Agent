@@ -13,8 +13,15 @@ from common.tickets.service import set_status
 from common.tickets.status import TicketStatus, can_transition
 
 NAME = "human_review"
-ACTOR = "agent"
 DEFAULT_REASON = "unspecified"
+# Owner ruling 1 (2026-12-17): actor "agent" only when model output caused the review (an unsure
+# or malformed classification); every other reason comes from deterministic code or an outage.
+MODEL_OUTPUT_REASONS = frozenset({"low_confidence", "classification_schema_error"})
+
+
+def actor_for(reason: str) -> str:
+    return "agent" if reason in MODEL_OUTPUT_REASONS else "system"
+
 
 _log = get_logger(__name__)
 
@@ -25,7 +32,9 @@ async def hand_to_human(state: TicketState, config: RunnableConfig) -> None:
     ticket = await load_ticket(ctx.session, state)
     reason = state.get("review_reason") or DEFAULT_REASON
     if can_transition(TicketStatus(ticket.status), TicketStatus.HUMAN_REVIEW):
-        await set_status(ctx.session, ticket, TicketStatus.HUMAN_REVIEW, reason=reason, actor=ACTOR)
+        await set_status(
+            ctx.session, ticket, TicketStatus.HUMAN_REVIEW, reason=reason, actor=actor_for(reason)
+        )
     else:  # already with a human (or closed): the status stays, the reason is in the log
         _log.info(
             "human_review_status_kept",

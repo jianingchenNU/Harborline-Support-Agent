@@ -101,3 +101,33 @@ Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
   `closed`, or to the other of the two.
 - Every status change writes one `ticket.status_changed` event (`{from, to, reason}`) to
   `ticket_events`.
+
+Priority and SLA on inbound buyer messages (owner rulings 2026-12-17; plan §4.1). They apply
+only to a message whose classification is accepted (confident, valid, no review reason);
+automatic mail, low-confidence or schema-failed messages, cross-buyer messages and outages
+change neither value.
+- `priority` ∈ `low | normal | high | critical`: the classifier's urgency mapped by code (same
+  word); it only goes up. The first `primary_intent` is kept.
+- candidate = receipt time of the message + the FR-SLA-01 business hours of the ticket's
+  priority after this message.
+- First triage (`new`, or `reopened` without an intent): `triaged`, `primary_intent`,
+  `sla_due_at` = candidate.
+- Resolved and reopened by this message (ticket already has an intent): back to `triaged`,
+  `sla_due_at` = candidate (the old due time is stale; the new one may be later).
+- Any other open status: status unchanged, `sla_due_at` = min(current, candidate), the
+  candidate when there is none — earlier, never later.
+
+Events of these rules (all actor `agent`; timestamps ISO-8601 UTC or null):
+
+| Event | When | Payload |
+|---|---|---|
+| `ticket.triaged` | first triage only, once per ticket | `message_id`, `primary_intent`, `urgency`, `priority`, `sla_business_hours`, `sla_due_at`, `subtasks` |
+| `ticket.priority_raised` | the priority changes on a later message | `from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to` |
+| `ticket.sla_restarted` | a resolved ticket reopened by the message, not a first triage | `message_id`, `sla_due_at_from`, `sla_due_at_to`, `priority` |
+
+Event actors (`ticket_events.actor`): `system` for deterministic code (webhook, normaliser,
+sender verification, validators; the reopen at intake, `new → closed` for automatic mail, and
+`human_review` for `model_unavailable`, `cross_buyer_sender`, `erp_unavailable`); `agent` only
+for events caused by model output (`message.classified`, `→ triaged`, the three events above,
+`human_review` for `low_confidence` and `classification_schema_error`, a proposed tool call
+from M5); a human's user id from M7.
