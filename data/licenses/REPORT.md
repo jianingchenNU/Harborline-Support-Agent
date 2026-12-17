@@ -14,7 +14,7 @@ are never committed; do not redistribute derived data unless the license allows 
 
 ## Redistributed data
 
-- **D2** Bitext customer-support LLM chatbot training dataset: `evals/bitext/sample.jsonl` (170 utterances) is committed and redistributed under CDLA-Sharing-1.0, the license of the source; source https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/raw/main/README.md; attribution: Bitext Customer Support LLM Chatbot Training Dataset, by Bitext (https://www.bitext.com); notice: `evals/bitext/SAMPLE.md`
+- **D2** Bitext customer-support LLM chatbot training dataset: `evals/bitext/dev.jsonl` (170 utterances) and `evals/bitext/test.jsonl` (170 utterances) are committed and redistributed under CDLA-Sharing-1.0, the license of the source; source https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/raw/main/README.md; attribution: Bitext Customer Support LLM Chatbot Training Dataset, by Bitext (https://www.bitext.com); notice: `evals/bitext/SAMPLE.md`
 
 ## Needs human verification
 

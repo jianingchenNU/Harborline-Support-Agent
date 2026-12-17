@@ -1,4 +1,5 @@
-"""Eval runner (M3.7): `python -m evals.run [--suite NAME] [--record] [--report PATH]`.
+"""Eval runner (M3.7): `python -m evals.run [--suite NAME] [--record] [--report PATH]
+[--split-report PATH]`.
 
 Default is offline replay from the committed cassettes (`make eval`): a case whose request has
 no cassette is a failure that names the case and the command to re-record it. `--record`
@@ -7,8 +8,13 @@ model behind the cost ledger. The caps are `Caps()` and the ledger phase is `CUR
 no flag and no environment variable changes either.
 
 A run is green when no suite reports a failure or a cassette miss. `passed` may be lower than
-`cases` in a threshold suite (Bitext: `passed` counts the correct utterances and the one failure
-is an accuracy below the threshold).
+`cases` in a Bitext suite: `passed` counts the correct utterances. `bitext-test` fails when its
+accuracy is below the threshold; `bitext-dev` has no threshold and is only reported.
+
+`--split-report PATH` (replay of every suite only; not with `--suite` or `--record`) also writes
+the combined Bitext report: dev sample under prompt 2 (frozen), dev and test sample under the
+current prompt. It is not written, and the run exits 1, when `bitext-dev` or `bitext-test` has
+a cassette miss or a case that could not be classified.
 
 Exit codes: 0 green, 1 failures or cassette misses, 2 usage (unknown suite),
 3 ANTHROPIC_API_KEY missing, 4 budget refused.
@@ -46,7 +52,8 @@ CURRENT_PHASE = "M3"
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NO_KEY, EXIT_BUDGET = 0, 1, 2, 3, 4
 
 
-# Registered suites: `classifier` and `bitext` (M3.9), filled by `_register_suites` below.
+# Registered suites: `classifier`, `bitext-dev` and `bitext-test` (M3.9), filled by
+# `_register_suites` below. The name `bitext` is retired (owner ruling 2026-12-17).
 SUITES: dict[str, Suite] = {}
 
 InnerFactory = Callable[..., BaseChatModel]
@@ -92,7 +99,11 @@ def _metric_lines(r: SuiteReport) -> list[str]:
     threshold = metrics.get("threshold")
     lines.append(
         f"Overall accuracy: {metrics['accuracy']:.3f} ({r.passed} of {r.cases})"
-        + (f", threshold {threshold:.2f}." if isinstance(threshold, float) else ".")
+        + (
+            f", threshold {threshold:.2f}."
+            if isinstance(threshold, float)
+            else ", no threshold (reported only)."
+        )
     )
     per_intent: dict[str, float] = metrics.get("per_intent") or {}
     if per_intent:
@@ -143,6 +154,42 @@ def _markdown(
     return "\n".join(lines) + "\n"
 
 
+def _write_split_report(reports: Sequence[SuiteReport], path: Path, *, model_id: str) -> bool:
+    """Write the combined Bitext report from the replayed `bitext-dev` and `bitext-test`
+    reports. Nothing is written, and False is returned, when either has a cassette miss or an
+    utterance that was not classified (the numbers would not be the model's)."""
+    from evals.bitext.report import load_dev_v2, render_split_report
+    from evals.suites import BITEXT_DEV_PATH, load_jsonl
+
+    by_name = {r.suite: r for r in reports}
+    dev, test = by_name["bitext-dev"], by_name["bitext-test"]
+    for r in (dev, test):
+        unclassified = [
+            w["id"]
+            for w in r.metrics.get("misclassified") or []
+            if w["got"].startswith("(") and w["id"] not in r.misses
+        ]
+        if r.misses or unclassified:
+            print(
+                f"split report not written: {r.suite} has {len(r.misses)} cassette misses and "
+                f"{len(unclassified)} other unclassified utterances; "
+                f"record with: make test-live SUITE={r.suite}",
+                file=sys.stderr,
+            )
+            return False
+    text = render_split_report(
+        load_dev_v2(),
+        dev,
+        test,
+        dev_rows=load_jsonl(BITEXT_DEV_PATH),
+        model_id=model_id,
+        date=f"{utcnow():%Y-%m-%d}",
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return True
+
+
 def _print_ledger_totals(ledger: Ledger) -> None:
     try:
         print(f"ledger: {_ledger_totals(ledger)}")
@@ -164,10 +211,16 @@ def main(
         "--record", action="store_true", help="record missing cassettes (live, behind the ledger)"
     )
     parser.add_argument("--report", type=Path, help="write a Markdown report to this path")
+    parser.add_argument(
+        "--split-report",
+        type=Path,
+        help="replay only: also write the combined Bitext report (dev v2, dev, test)",
+    )
     args = parser.parse_args(argv)
     suite_name: str | None = args.suite
     record: bool = args.record
     report_path: Path | None = args.report
+    split_path: Path | None = args.split_report
 
     known = ", ".join(sorted(SUITES)) or "none"
     if suite_name is not None and suite_name not in SUITES:
@@ -175,6 +228,11 @@ def main(
         return EXIT_USAGE
     if record and suite_name is None:
         print(f"--record needs --suite; registered suites: {known}", file=sys.stderr)
+        return EXIT_USAGE
+    if split_path is not None and (record or suite_name is not None):
+        print(
+            "--split-report is replay of every suite: not with --record or --suite", file=sys.stderr
+        )
         return EXIT_USAGE
     suites = [SUITES[suite_name]] if suite_name is not None else list(SUITES.values())
     if not suites:
@@ -249,15 +307,17 @@ def main(
                 file=sys.stderr,
             )
         green = green and not r.failures and not r.misses
+    if split_path is not None:
+        green = _write_split_report(reports, split_path, model_id=model_id) and green
     return EXIT_OK if green else EXIT_FAILED
 
 
 def _register_suites() -> None:
     # Imported here: `evals.suites` needs nothing from this module, and a late import keeps
     # `python -m evals.run` (this module as `__main__`) and the suites on the same classes.
-    from evals.suites import BitextSuite, ClassifierSuite
+    from evals.suites import BitextDevSuite, BitextTestSuite, ClassifierSuite
 
-    for suite in (ClassifierSuite(), BitextSuite()):
+    for suite in (ClassifierSuite(), BitextDevSuite(), BitextTestSuite()):
         SUITES.setdefault(suite.name, suite)
 
 

@@ -58,7 +58,7 @@ def fetch_online_retail(sources: dict[str, Any]) -> Path:
 
 
 def fetch_bitext(sources: dict[str, Any]) -> Path:
-    """The Bitext CSV (D2) into its own directory; only the sample built from it is committed."""
+    """The Bitext CSV (D2) into its own directory; only the samples built from it are committed."""
     src = sources["bitext_customer_support"]
     dest = RAW / src["dest"]
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +67,7 @@ def fetch_bitext(sources: dict[str, Any]) -> Path:
 
 
 FETCHERS = {"online_retail_ii": fetch_online_retail, "bitext": fetch_bitext}
-DEFAULT = ("online_retail_ii",)  # what `make data` needs; `bitext` only to rebuild the sample
+DEFAULT = ("online_retail_ii",)  # what `make data` needs; `bitext` only to rebuild the samples
 
 
 def main(argv: list[str] | None = None) -> int:

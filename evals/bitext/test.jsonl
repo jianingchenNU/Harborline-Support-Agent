@@ -1,0 +1,170 @@
+{"id": "bt-0001", "utterance": "I can't pay for this item, can I cancel order {{Order Number}}?", "bitext_intent": "cancel_order", "expected": "order_cancellation"}
+{"id": "bt-0002", "utterance": "I canno longer afford purchase {{Order Number}}", "bitext_intent": "cancel_order", "expected": "order_cancellation"}
+{"id": "bt-0003", "utterance": "I need help with cancelling order {{Order Number}}", "bitext_intent": "cancel_order", "expected": "order_cancellation"}
+{"id": "bt-0004", "utterance": "can uhelp me to cancel purchase {{Order Number}}", "bitext_intent": "cancel_order", "expected": "order_cancellation"}
+{"id": "bt-0005", "utterance": "cancel purchase00004587345", "bitext_intent": "cancel_order", "expected": "order_cancellation"}
+{"id": "bt-0006", "utterance": "could you help me canceling purchase {{Order Number}}?", "bitext_intent": "cancel_order", "expected": "order_cancellation"}
+{"id": "bt-0007", "utterance": "i dont know what to do to cancel purchase {{Order Number}}", "bitext_intent": "cancel_order", "expected": "order_cancellation"}
+{"id": "bt-0008", "utterance": "i dont want order {{Order Number}}", "bitext_intent": "cancel_order", "expected": "order_cancellation"}
+{"id": "bt-0009", "utterance": "need assistance canceling order {{Order Number}}", "bitext_intent": "cancel_order", "expected": "order_cancellation"}
+{"id": "bt-0010", "utterance": "were can i cancel purchase {{Order Number}}", "bitext_intent": "cancel_order", "expected": "order_cancellation"}
+{"id": "bt-0011", "utterance": "I don't know how I can change something of purchase {{Order Number}}", "bitext_intent": "change_order", "expected": "order_modification"}
+{"id": "bt-0012", "utterance": "can i swap an article of purchase {{Order Number}}", "bitext_intent": "change_order", "expected": "order_modification"}
+{"id": "bt-0013", "utterance": "help me to add a goddamn item to purchase {{Order Number}}", "bitext_intent": "change_order", "expected": "order_modification"}
+{"id": "bt-0014", "utterance": "help t change order {{Order Number}}", "bitext_intent": "change_order", "expected": "order_modification"}
+{"id": "bt-0015", "utterance": "i cannot add some items to purchase {{Order Number}}", "bitext_intent": "change_order", "expected": "order_modification"}
+{"id": "bt-0016", "utterance": "i cannot swap a product of order {{Order Number}}", "bitext_intent": "change_order", "expected": "order_modification"}
+{"id": "bt-0017", "utterance": "i cant add some articles to purchase {{Order Number}}", "bitext_intent": "change_order", "expected": "order_modification"}
+{"id": "bt-0018", "utterance": "i cant switch several aritcles of purchase {{Order Number}}", "bitext_intent": "change_order", "expected": "order_modification"}
+{"id": "bt-0019", "utterance": "i have to change purchase {{Order Number}} i need assistanmce", "bitext_intent": "change_order", "expected": "order_modification"}
+{"id": "bt-0020", "utterance": "i need assistance to add some products to order {{Order Number}}", "bitext_intent": "change_order", "expected": "order_modification"}
+{"id": "bt-0021", "utterance": "I don't know what I need to do to edit my shipping address", "bitext_intent": "change_shipping_address", "expected": "order_modification"}
+{"id": "bt-0022", "utterance": "I try to update my address", "bitext_intent": "change_shipping_address", "expected": "order_modification"}
+{"id": "bt-0023", "utterance": "I want to edit my address", "bitext_intent": "change_shipping_address", "expected": "order_modification"}
+{"id": "bt-0024", "utterance": "assistance trying to change the shipping address", "bitext_intent": "change_shipping_address", "expected": "order_modification"}
+{"id": "bt-0025", "utterance": "how can I change my shipping address?", "bitext_intent": "change_shipping_address", "expected": "order_modification"}
+{"id": "bt-0026", "utterance": "i chose a wrong address by mistake colud ya modify it", "bitext_intent": "change_shipping_address", "expected": "order_modification"}
+{"id": "bt-0027", "utterance": "issue changing shipping address", "bitext_intent": "change_shipping_address", "expected": "order_modification"}
+{"id": "bt-0028", "utterance": "supports editing the address", "bitext_intent": "change_shipping_address", "expected": "order_modification"}
+{"id": "bt-0029", "utterance": "tell me more about a delivery address change", "bitext_intent": "change_shipping_address", "expected": "order_modification"}
+{"id": "bt-0030", "utterance": "the shipping address has changed, how can I correct it?", "bitext_intent": "change_shipping_address", "expected": "order_modification"}
+{"id": "bt-0031", "utterance": "I do not know what to do to check the early exit fee", "bitext_intent": "check_cancellation_fee", "expected": "order_cancellation"}
+{"id": "bt-0032", "utterance": "I don't know how to see the early exit charges", "bitext_intent": "check_cancellation_fee", "expected": "order_cancellation"}
+{"id": "bt-0033", "utterance": "I have got to see the early exit penalpties", "bitext_intent": "check_cancellation_fee", "expected": "order_cancellation"}
+{"id": "bt-0034", "utterance": "I need help checking the early exit fee", "bitext_intent": "check_cancellation_fee", "expected": "order_cancellation"}
+{"id": "bt-0035", "utterance": "I try to see the termination fee", "bitext_intent": "check_cancellation_fee", "expected": "order_cancellation"}
+{"id": "bt-0036", "utterance": "I want help checking the early termination fee", "bitext_intent": "check_cancellation_fee", "expected": "order_cancellation"}
+{"id": "bt-0037", "utterance": "I want help to see the termination penalty", "bitext_intent": "check_cancellation_fee", "expected": "order_cancellation"}
+{"id": "bt-0038", "utterance": "I want to check the early exit fee", "bitext_intent": "check_cancellation_fee", "expected": "order_cancellation"}
+{"id": "bt-0039", "utterance": "can you help me see the termination charge?", "bitext_intent": "check_cancellation_fee", "expected": "order_cancellation"}
+{"id": "bt-0040", "utterance": "want help to see the cancellation fees", "bitext_intent": "check_cancellation_fee", "expected": "order_cancellation"}
+{"id": "bt-0041", "utterance": "I want help to see the payment methods", "bitext_intent": "check_payment_methods", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0042", "utterance": "I want to check the available payment methods", "bitext_intent": "check_payment_methods", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0043", "utterance": "could you tell me the fucking payment modalities?", "bitext_intent": "check_payment_methods", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0044", "utterance": "help me see what payment options ya accept", "bitext_intent": "check_payment_methods", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0045", "utterance": "help me to list the allowed payment modalities", "bitext_intent": "check_payment_methods", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0046", "utterance": "how do I see your payment modalities?", "bitext_intent": "check_payment_methods", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0047", "utterance": "need help to check ur accepted payment modalities", "bitext_intent": "check_payment_methods", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0048", "utterance": "where can I see what payment methods are accepted?", "bitext_intent": "check_payment_methods", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0049", "utterance": "where could I see your payment modalities?", "bitext_intent": "check_payment_methods", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0050", "utterance": "where do i ilst the accepted payment modalities", "bitext_intent": "check_payment_methods", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0051", "utterance": "I do not know what I need to do to check your refund policy", "bitext_intent": "check_refund_policy", "expected": "refund_request"}
+{"id": "bt-0052", "utterance": "I need help seeing in what cases can I ask to be reimbursed", "bitext_intent": "check_refund_policy", "expected": "refund_request"}
+{"id": "bt-0053", "utterance": "help me check in which cvases can i ask for my money back", "bitext_intent": "check_refund_policy", "expected": "refund_request"}
+{"id": "bt-0054", "utterance": "i do not know hoow i could check ur reimbursement policy", "bitext_intent": "check_refund_policy", "expected": "refund_request"}
+{"id": "bt-0055", "utterance": "i have to check in what situatins can i ask to be reimbursed", "bitext_intent": "check_refund_policy", "expected": "refund_request"}
+{"id": "bt-0056", "utterance": "i try to check in which cases can i ask for an reimbursement", "bitext_intent": "check_refund_policy", "expected": "refund_request"}
+{"id": "bt-0057", "utterance": "i want help checking in which cases can i ask for refunss", "bitext_intent": "check_refund_policy", "expected": "refund_request"}
+{"id": "bt-0058", "utterance": "i want help to check in what cases can i request refunds", "bitext_intent": "check_refund_policy", "expected": "refund_request"}
+{"id": "bt-0059", "utterance": "is it possible to see in which cases can I ask for a refund?", "bitext_intent": "check_refund_policy", "expected": "refund_request"}
+{"id": "bt-0060", "utterance": "show me ur reimbursement policy", "bitext_intent": "check_refund_policy", "expected": "refund_request"}
+{"id": "bt-0061", "utterance": "I want help to talk to customer service", "bitext_intent": "contact_customer_service", "expected": "other"}
+{"id": "bt-0062", "utterance": "I'm trying to check what hours i can reach customer suport", "bitext_intent": "contact_customer_service", "expected": "other"}
+{"id": "bt-0063", "utterance": "assistance checking what hours I can call customer service", "bitext_intent": "contact_customer_service", "expected": "other"}
+{"id": "bt-0064", "utterance": "help me to contact damn customer support", "bitext_intent": "contact_customer_service", "expected": "other"}
+{"id": "bt-0065", "utterance": "help me to see what hours I can reach customer support", "bitext_intent": "contact_customer_service", "expected": "other"}
+{"id": "bt-0066", "utterance": "help to see at what time i  can reach customer assistance", "bitext_intent": "contact_customer_service", "expected": "other"}
+{"id": "bt-0067", "utterance": "how can i call custommer service", "bitext_intent": "contact_customer_service", "expected": "other"}
+{"id": "bt-0068", "utterance": "want help to check what hours i cancall customer service", "bitext_intent": "contact_customer_service", "expected": "other"}
+{"id": "bt-0069", "utterance": "want help to get in touch with customer assistance", "bitext_intent": "contact_customer_service", "expected": "other"}
+{"id": "bt-0070", "utterance": "where to see at what time customer support available is?", "bitext_intent": "contact_customer_service", "expected": "other"}
+{"id": "bt-0071", "utterance": "I don't know how I can speak with a goddamn person", "bitext_intent": "contact_human_agent", "expected": "other"}
+{"id": "bt-0072", "utterance": "I have got to speak to a fucking person", "bitext_intent": "contact_human_agent", "expected": "other"}
+{"id": "bt-0073", "utterance": "I need assistance chatting with somebody", "bitext_intent": "contact_human_agent", "expected": "other"}
+{"id": "bt-0074", "utterance": "I need help chatting with an operator", "bitext_intent": "contact_human_agent", "expected": "other"}
+{"id": "bt-0075", "utterance": "I need help to speak with a live agent", "bitext_intent": "contact_human_agent", "expected": "other"}
+{"id": "bt-0076", "utterance": "I try to speak to an assistant", "bitext_intent": "contact_human_agent", "expected": "other"}
+{"id": "bt-0077", "utterance": "contacting human agent", "bitext_intent": "contact_human_agent", "expected": "other"}
+{"id": "bt-0078", "utterance": "i do not know what to do to contact a human agent", "bitext_intent": "contact_human_agent", "expected": "other"}
+{"id": "bt-0079", "utterance": "what do i have to do to speak with  somebody", "bitext_intent": "contact_human_agent", "expected": "other"}
+{"id": "bt-0080", "utterance": "would it be possible to chat with somebody?", "bitext_intent": "contact_human_agent", "expected": "other"}
+{"id": "bt-0081", "utterance": "I am trying to see how soon can I expect the shipment", "bitext_intent": "delivery_period", "expected": "order_status"}
+{"id": "bt-0082", "utterance": "I don't know how to check when my aprcel is going to arrive", "bitext_intent": "delivery_period", "expected": "order_status"}
+{"id": "bt-0083", "utterance": "I need help checking how soon can I expect my shipment", "bitext_intent": "delivery_period", "expected": "order_status"}
+{"id": "bt-0084", "utterance": "I want help checking when my delivery is going to arrive", "bitext_intent": "delivery_period", "expected": "order_status"}
+{"id": "bt-0085", "utterance": "I want information aboujt shipping periods", "bitext_intent": "delivery_period", "expected": "order_status"}
+{"id": "bt-0086", "utterance": "assistance seeing how soon can I expect my item", "bitext_intent": "delivery_period", "expected": "order_status"}
+{"id": "bt-0087", "utterance": "can you help me seeing how soon can I expect my parcel?", "bitext_intent": "delivery_period", "expected": "order_status"}
+{"id": "bt-0088", "utterance": "how can i check when will my product arrive", "bitext_intent": "delivery_period", "expected": "order_status"}
+{"id": "bt-0089", "utterance": "how to see how long it takes for my order to arrive?", "bitext_intent": "delivery_period", "expected": "order_status"}
+{"id": "bt-0090", "utterance": "what do I need to do to see how soon can I expect my item?", "bitext_intent": "delivery_period", "expected": "order_status"}
+{"id": "bt-0091", "utterance": "I do not know what to do to receive rebates of my money", "bitext_intent": "get_refund", "expected": "refund_request"}
+{"id": "bt-0092", "utterance": "I have to receive a rebate of my money", "bitext_intent": "get_refund", "expected": "refund_request"}
+{"id": "bt-0093", "utterance": "I need to demand refunds, could you help me?", "bitext_intent": "get_refund", "expected": "refund_request"}
+{"id": "bt-0094", "utterance": "I want to receive a reimbursement of my money", "bitext_intent": "get_refund", "expected": "refund_request"}
+{"id": "bt-0095", "utterance": "how do i obtain a rebate of money", "bitext_intent": "get_refund", "expected": "refund_request"}
+{"id": "bt-0096", "utterance": "i want help to ask for compensatiuons", "bitext_intent": "get_refund", "expected": "refund_request"}
+{"id": "bt-0097", "utterance": "is it possible to demand a rebate of my money?", "bitext_intent": "get_refund", "expected": "refund_request"}
+{"id": "bt-0098", "utterance": "where do I get a reimbursement?", "bitext_intent": "get_refund", "expected": "refund_request"}
+{"id": "bt-0099", "utterance": "where do i request reimburseents", "bitext_intent": "get_refund", "expected": "refund_request"}
+{"id": "bt-0100", "utterance": "where to obtain a restitution of money", "bitext_intent": "get_refund", "expected": "refund_request"}
+{"id": "bt-0101", "utterance": "I cannot check the status of my newsletter subscription", "bitext_intent": "newsletter_subscription", "expected": "other"}
+{"id": "bt-0102", "utterance": "I don't know how I can subscribe to the company newsletter", "bitext_intent": "newsletter_subscription", "expected": "other"}
+{"id": "bt-0103", "utterance": "I have got to sign up to the corporate newsletter", "bitext_intent": "newsletter_subscription", "expected": "other"}
+{"id": "bt-0104", "utterance": "I try to cancel the subscription to the corporate newsletter", "bitext_intent": "newsletter_subscription", "expected": "other"}
+{"id": "bt-0105", "utterance": "I want help canceling the subscription to your newslettedr", "bitext_intent": "newsletter_subscription", "expected": "other"}
+{"id": "bt-0106", "utterance": "I want help signing up to your corporate newsletter", "bitext_intent": "newsletter_subscription", "expected": "other"}
+{"id": "bt-0107", "utterance": "how to receive your company newsletter?", "bitext_intent": "newsletter_subscription", "expected": "other"}
+{"id": "bt-0108", "utterance": "i have got to see the status of my newsletter subvscription", "bitext_intent": "newsletter_subscription", "expected": "other"}
+{"id": "bt-0109", "utterance": "i have to sign up to the company newsletter", "bitext_intent": "newsletter_subscription", "expected": "other"}
+{"id": "bt-0110", "utterance": "want help cancelling the corporate newsletter subscription", "bitext_intent": "newsletter_subscription", "expected": "other"}
+{"id": "bt-0111", "utterance": "I cannot make payments, could I report a problem?", "bitext_intent": "payment_issue", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0112", "utterance": "I cannot pay, I want to report bloody problems with payment", "bitext_intent": "payment_issue", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0113", "utterance": "assistance to notify of issues with online payments", "bitext_intent": "payment_issue", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0114", "utterance": "help me reporting problems with online payment", "bitext_intent": "payment_issue", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0115", "utterance": "i have to notify of errors with online payment", "bitext_intent": "payment_issue", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0116", "utterance": "i need assistance informing of an issue with online payments", "bitext_intent": "payment_issue", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0117", "utterance": "my card did not work, I want to report issues with payments", "bitext_intent": "payment_issue", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0118", "utterance": "need to report an issue with paymentr", "bitext_intent": "payment_issue", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0119", "utterance": "reporting issue with payments", "bitext_intent": "payment_issue", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0120", "utterance": "want assistance solving an problem with payments", "bitext_intent": "payment_issue", "expected": "invoice_payment_inquiry"}
+{"id": "bt-0121", "utterance": "I need help to report problems with a registration", "bitext_intent": "registration_problems", "expected": "other"}
+{"id": "bt-0122", "utterance": "I would like to report issues with sign-up", "bitext_intent": "registration_problems", "expected": "other"}
+{"id": "bt-0123", "utterance": "help to report issues with an sign-up", "bitext_intent": "registration_problems", "expected": "other"}
+{"id": "bt-0124", "utterance": "how can I inform of an error with a signup?", "bitext_intent": "registration_problems", "expected": "other"}
+{"id": "bt-0125", "utterance": "how do I report signup problems?", "bitext_intent": "registration_problems", "expected": "other"}
+{"id": "bt-0126", "utterance": "i cant notify of errors with a registration", "bitext_intent": "registration_problems", "expected": "other"}
+{"id": "bt-0127", "utterance": "i cant open a user profile where do i report sign-u errors", "bitext_intent": "registration_problems", "expected": "other"}
+{"id": "bt-0128", "utterance": "is it possible to notify of issues with a registration?", "bitext_intent": "registration_problems", "expected": "other"}
+{"id": "bt-0129", "utterance": "wanna notify of an signup issue can uhelp me", "bitext_intent": "registration_problems", "expected": "other"}
+{"id": "bt-0130", "utterance": "where do i report a registration problem", "bitext_intent": "registration_problems", "expected": "other"}
+{"id": "bt-0131", "utterance": "I have got to leave my feedback, I need assistance", "bitext_intent": "review", "expected": "other"}
+{"id": "bt-0132", "utterance": "I have to leave feedback about a product", "bitext_intent": "review", "expected": "other"}
+{"id": "bt-0133", "utterance": "I want to write a review about your company, how do I do it?", "bitext_intent": "review", "expected": "other"}
+{"id": "bt-0134", "utterance": "I'm calling to leave a comment about a service", "bitext_intent": "review", "expected": "other"}
+{"id": "bt-0135", "utterance": "could you help me to submit my feedback for your products?", "bitext_intent": "review", "expected": "other"}
+{"id": "bt-0136", "utterance": "do you have a section to send a review about your services?", "bitext_intent": "review", "expected": "other"}
+{"id": "bt-0137", "utterance": "leave review for your company", "bitext_intent": "review", "expected": "other"}
+{"id": "bt-0138", "utterance": "want assistance writing a review", "bitext_intent": "review", "expected": "other"}
+{"id": "bt-0139", "utterance": "where doI send feedback about your company?", "bitext_intent": "review", "expected": "other"}
+{"id": "bt-0140", "utterance": "where to submit my feedback for your company?", "bitext_intent": "review", "expected": "other"}
+{"id": "bt-0141", "utterance": "I do not know what I need to do to set a shipping address up", "bitext_intent": "set_up_shipping_address", "expected": "order_modification"}
+{"id": "bt-0142", "utterance": "I don't know how to set up my shipping address", "bitext_intent": "set_up_shipping_address", "expected": "order_modification"}
+{"id": "bt-0143", "utterance": "I don't know what I have to do to set up my shipping address", "bitext_intent": "set_up_shipping_address", "expected": "order_modification"}
+{"id": "bt-0144", "utterance": "I have got to set my shipping address up, how can I do it?", "bitext_intent": "set_up_shipping_address", "expected": "order_modification"}
+{"id": "bt-0145", "utterance": "help to set up a delivery address", "bitext_intent": "set_up_shipping_address", "expected": "order_modification"}
+{"id": "bt-0146", "utterance": "is it possible to set the delivery address up?", "bitext_intent": "set_up_shipping_address", "expected": "order_modification"}
+{"id": "bt-0147", "utterance": "issues setting my secondary shipping address up", "bitext_intent": "set_up_shipping_address", "expected": "order_modification"}
+{"id": "bt-0148", "utterance": "troubles submitting my secondary delivery addres", "bitext_intent": "set_up_shipping_address", "expected": "order_modification"}
+{"id": "bt-0149", "utterance": "what do I need to do to submit my shipping address?", "bitext_intent": "set_up_shipping_address", "expected": "order_modification"}
+{"id": "bt-0150", "utterance": "where do i set the shipping address up", "bitext_intent": "set_up_shipping_address", "expected": "order_modification"}
+{"id": "bt-0151", "utterance": "I do not know how to check the status of order {{Order Number}}", "bitext_intent": "track_order", "expected": "order_status"}
+{"id": "bt-0152", "utterance": "I don't know how to see oder {{Order Number}} status", "bitext_intent": "track_order", "expected": "order_status"}
+{"id": "bt-0153", "utterance": "I need help seeing purchase {{Order Number}} current status", "bitext_intent": "track_order", "expected": "order_status"}
+{"id": "bt-0154", "utterance": "I want to see the status of order {{Order Number}}, I need help", "bitext_intent": "track_order", "expected": "order_status"}
+{"id": "bt-0155", "utterance": "can I see the ETA of the purchase {{Order Number}}?", "bitext_intent": "track_order", "expected": "order_status"}
+{"id": "bt-0156", "utterance": "can you help me seeing the status of order {{Order Number}}?", "bitext_intent": "track_order", "expected": "order_status"}
+{"id": "bt-0157", "utterance": "i dont know how to check purchase {{Order Number}} status", "bitext_intent": "track_order", "expected": "order_status"}
+{"id": "bt-0158", "utterance": "need assistance checking order {{Order Number}} status", "bitext_intent": "track_order", "expected": "order_status"}
+{"id": "bt-0159", "utterance": "see purchase {{Order Number}} status", "bitext_intent": "track_order", "expected": "order_status"}
+{"id": "bt-0160", "utterance": "where to see the ETA of the purchase {{Order Number}}?", "bitext_intent": "track_order", "expected": "order_status"}
+{"id": "bt-0161", "utterance": "I am trying to check my rebate status", "bitext_intent": "track_refund", "expected": "refund_request"}
+{"id": "bt-0162", "utterance": "I am waiting for a compensation of {{Currency Symbol}}{{Refund Amount}}, was it processed", "bitext_intent": "track_refund", "expected": "refund_request"}
+{"id": "bt-0163", "utterance": "I expect a goddamn restitution of {{Currency Symbol}}{{Refund Amount}}", "bitext_intent": "track_refund", "expected": "refund_request"}
+{"id": "bt-0164", "utterance": "I have to know if there is anything wrong with the rebate", "bitext_intent": "track_refund", "expected": "refund_request"}
+{"id": "bt-0165", "utterance": "any news on the refund", "bitext_intent": "track_refund", "expected": "refund_request"}
+{"id": "bt-0166", "utterance": "can uhelp me check my refund current status", "bitext_intent": "track_refund", "expected": "refund_request"}
+{"id": "bt-0167", "utterance": "checking refund status", "bitext_intent": "track_refund", "expected": "refund_request"}
+{"id": "bt-0168", "utterance": "help me check if there is anything wrong with my refund", "bitext_intent": "track_refund", "expected": "refund_request"}
+{"id": "bt-0169", "utterance": "how could I track my restitution?", "bitext_intent": "track_refund", "expected": "refund_request"}
+{"id": "bt-0170", "utterance": "how to see the restitution current status?", "bitext_intent": "track_refund", "expected": "refund_request"}

@@ -1,7 +1,8 @@
-"""The M3.9 eval suites: `classifier` (30 designed classify cases + 3 vision + 3 translation)
-and `bitext` (the fixed Bitext robustness sample, threshold 0.85).
+"""The M3.9 eval suites: `classifier` (30 designed classify cases + 3 vision + 3 translation),
+`bitext-dev` (the Bitext dev sample: reported, no threshold) and `bitext-test` (the Bitext test
+sample, threshold 0.85; owner ruling 2026-12-17). The suite name `bitext` is retired.
 
-Both call the production functions (`agent.classify.classify_text`, `validate_entities`,
+All call the production functions (`agent.classify.classify_text`, `validate_entities`,
 `agent.normalize.enrich.describe_image`, `translate_to_english`), so the prompts, the single
 `<untrusted_email>` block and the structured-output schemas are the ones the graph uses. The
 classifier input is built like node `classify` builds it (subject line, text, attachment
@@ -50,9 +51,11 @@ CASES_PATH = CLASSIFIER_DIR / "cases.jsonl"
 VISION_PATH = CLASSIFIER_DIR / "vision_cases.jsonl"
 TRANSLATION_PATH = CLASSIFIER_DIR / "translation_cases.jsonl"
 IMAGES_DIR = CLASSIFIER_DIR / "images"
-BITEXT_SAMPLE_PATH = EVALS_DIR / "bitext" / "sample.jsonl"
+BITEXT_DEV_PATH = EVALS_DIR / "bitext" / "dev.jsonl"
+BITEXT_TEST_PATH = EVALS_DIR / "bitext" / "test.jsonl"
 
-BITEXT_THRESHOLD = 0.85  # features/02 "Robustness on Bitext variations", eval.md §2
+# features/02 "Robustness on Bitext variations", eval.md §2.2: applies to the TEST sample only.
+BITEXT_THRESHOLD = 0.85
 VISION_PROMPT, TRANSLATE_PROMPT = "vision_summary", "translate"
 
 
@@ -172,18 +175,26 @@ class ClassifierSuite:
         )
 
 
-class BitextSuite:
-    """Primary-intent accuracy on the committed Bitext sample. The utterance is the body of an
-    email without a subject. `passed` counts the correct utterances; the suite fails (one
-    failure line) only when the overall accuracy is below `BITEXT_THRESHOLD`. Single wrong
-    utterances are listed in `metrics["misclassified"]` (id, expected, got), not as failures."""
+class _BitextSuite:
+    """Primary-intent accuracy on one committed Bitext sample. The utterance is the body of an
+    email without a subject. `passed` counts the correct utterances; single wrong utterances
+    are listed in `metrics["misclassified"]` (id, expected, got), not as failures. A case whose
+    call raises is counted as wrong and the run goes on.
 
-    name = "bitext"
+    With a `threshold` the suite fails (one failure line) when the overall accuracy is below
+    it. Without one the accuracy is reported and never fails the suite; then the only failure
+    is a case that could not be classified at all (a cassette miss is reported by the runner).
+    """
+
+    name: str
+    path: Path
+    threshold: float | None
 
     async def run(self, model: BaseChatModel) -> SuiteReport:
-        rows = load_jsonl(BITEXT_SAMPLE_PATH)
+        rows = load_jsonl(self.path)
         pairs: list[tuple[str, str]] = []
         misclassified: list[dict[str, str]] = []
+        errored: list[str] = []
         for row in rows:
             row_id: str = row["id"]
             expected: str = row["expected"]
@@ -195,34 +206,58 @@ class BitextSuite:
                 got = "(no cassette)"
             except Exception as exc:  # counted as wrong; the run goes on
                 got = f"({type(exc).__name__})"
+                errored.append(f"{row_id}: {describe_error(exc)}")
             pairs.append((expected, got))
             if got != expected:
                 misclassified.append({"id": row_id, "expected": expected, "got": got})
         accuracy, per_intent = bitext_accuracy(pairs)
         failures: list[str] = []
-        if accuracy < BITEXT_THRESHOLD:
-            failures.append(
-                f"accuracy {accuracy:.2f} is below the threshold {BITEXT_THRESHOLD:.2f} "
-                f"({len(rows) - len(misclassified)} of {len(rows)} utterances correct)"
-            )
+        metrics: dict[str, Any] = {
+            "accuracy": accuracy,
+            "per_intent": dict(sorted(per_intent.items())),
+            "misclassified": misclassified,
+        }
+        if self.threshold is None:
+            failures += errored
+        else:
+            metrics["threshold"] = self.threshold
+            if accuracy < self.threshold:
+                failures.append(
+                    f"accuracy {accuracy:.2f} is below the threshold {self.threshold:.2f} "
+                    f"({len(rows) - len(misclassified)} of {len(rows)} utterances correct)"
+                )
         return SuiteReport(
             suite=self.name,
             cases=len(rows),
             passed=len(rows) - len(misclassified),
             failures=failures,
-            metrics={
-                "accuracy": accuracy,
-                "threshold": BITEXT_THRESHOLD,
-                "per_intent": dict(sorted(per_intent.items())),
-                "misclassified": misclassified,
-            },
+            metrics=metrics,
             prompt_versions=_prompt_versions(PROMPT_NAME),
         )
 
 
+class BitextDevSuite(_BitextSuite):
+    """The dev sample (`bx-` ids): prompts may be revised against it, so it carries no
+    threshold. Replayed and reported."""
+
+    name = "bitext-dev"
+    path = BITEXT_DEV_PATH
+    threshold = None
+
+
+class BitextTestSuite(_BitextSuite):
+    """The test sample (`bt-` ids), disjoint from the dev sample: the 0.85 threshold and the
+    feature 02 `@live` scenario apply to it."""
+
+    name = "bitext-test"
+    path = BITEXT_TEST_PATH
+    threshold = BITEXT_THRESHOLD
+
+
 __all__ = [
     "BITEXT_THRESHOLD",
-    "BitextSuite",
+    "BitextDevSuite",
+    "BitextTestSuite",
     "ClassifierSuite",
     "classifier_input",
     "describe_error",

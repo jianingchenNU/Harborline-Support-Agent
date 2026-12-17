@@ -25,8 +25,9 @@ without a cassette, each call between a reservation and a usage line of
 code 3 when the key is missing and with 4 when the ledger refuses (cap, unknown model,
 request over 20,000 input tokens). Commit the new cassettes, the ledger and the report together.
 A suite wraps each case's model calls in `case_context(suite, case_id)`.
-A run is green when no suite reports a failure or a cassette miss; a threshold suite (Bitext)
-may pass with `passed` below `cases`. Reports name the model, the prompt versions, the counts,
+A run is green when no suite reports a failure or a cassette miss; a Bitext suite may pass
+with `passed` below `cases` (`bitext-test` fails below its threshold, `bitext-dev` has no
+threshold; §2.2). Reports name the model, the prompt versions, the counts,
 the failing case ids with the failed expectation and, when recording, the ledger totals; they
 never quote email or utterance text.
 
@@ -50,7 +51,7 @@ never quote email or utterance text.
 | Classification | primary-intent macro-F1 | ≥ 0.90 |
 | | multi-intent recall (secondary intents found) | ≥ 0.80 |
 | | calibration: precision of tickets with conf ≥ 0.70 | ≥ 0.95 |
-| | Bitext robustness sample accuracy (mapped intents; fixed stratified sample of **170** utterances, 10 for each of the 17 intents with exactly one target, see §2.2; seed recorded in `evals/bitext/`; recorded once per prompt/model version, replayed in `make check`; overall and per-intent accuracy in the report; full-dataset live runs are not allowed) | ≥ 0.85 |
+| | Bitext robustness accuracy on the **test** sample (mapped intents; two fixed, disjoint stratified samples of **170** utterances each, 10 for each of the 17 intents with exactly one target, see §2.2: the dev sample, seed 20261216, is reported without a threshold; the test sample, seed 20261217, carries the threshold; both seeds recorded in `evals/bitext/`; each recorded once under classify prompt 3, replayed in `make check`; overall and per-intent accuracy for dev v2, dev v3 and test v3 in the report; full-dataset live runs are not allowed) | ≥ 0.85 (test sample only) |
 | Retrieval | recall@6 on KB QA set (≥ 150 questions) | ≥ 0.90 |
 | | MRR@6 | ≥ 0.70 |
 | | correct abstention on unanswerable questions | ≥ 0.90 |
@@ -127,21 +128,56 @@ cls-011 and cls-012 measure the urgency wording of `classify.md` (owner ruling 2
 Prompt changes happen between recording rounds; a changed prompt changes the request key, so
 the affected cases miss until they are recorded again.
 
-### 2.2 Bitext robustness sample (M3.9; suite `bitext`, `evals/bitext/`)
+### 2.2 Bitext robustness samples (M3.9; suites `bitext-dev` and `bitext-test`, `evals/bitext/`)
 
-`sample.jsonl`: **170** utterances — 10 for each of the 17 Bitext intents that data.md §4 maps
-to exactly one Harborline intent, drawn with seed 20261216 (`evals/bitext/sample.py`; source,
-licence CDLA-Sharing-1.0 and attribution in `evals/bitext/SAMPLE.md`). The size is 170, not
-the 200 first planned (owner ruling 2026-12-17): only 17 Bitext intents map to exactly one
-Harborline intent; `delivery_options`, `get_invoice`, `check_invoice` and `complaint` have two
-targets and the "account intents" are not enumerated, and no utterance is labelled by hand.
-The `wants_human` flag is not
-evaluated. Each utterance is classified as the body of an email without a subject; the suite
-fails when the overall primary-intent accuracy is below 0.85. The report gives the overall and
-per-intent accuracy and the ids of the misclassified utterances.
+Two fixed samples of **170** utterances each — 10 for each of the 17 Bitext intents that
+data.md §4 maps to exactly one Harborline intent (`evals/bitext/sample.py`, one `INTENT_MAP`
+for both; source, licence CDLA-Sharing-1.0 and attribution in `evals/bitext/SAMPLE.md`):
 
-Record: `make test-live SUITE=classifier`, then `make test-live SUITE=bitext` (after the
-designed cases pass). Replay: `make eval`, and `tests/unit/evals/test_suites_replay.py` in
+| Sample | File | Ids | Seed | Suite | Threshold |
+|---|---|---|---|---|---|
+| dev | `dev.jsonl` | `bx-0001`…`bx-0170` | 20261216 | `bitext-dev` | none: replayed and reported |
+| test | `test.jsonl` | `bt-0001`…`bt-0170` | 20261217 | `bitext-test` | ≥ 0.85 |
+
+The size is 170, not the 200 first planned (owner ruling 2026-12-17): only 17 Bitext intents
+map to exactly one Harborline intent; `delivery_options`, `get_invoice`, `check_invoice` and
+`complaint` have two targets and the "account intents" are not enumerated, and no utterance is
+labelled by hand. The `wants_human` flag is not evaluated. Each utterance is classified as the
+body of an email without a subject.
+
+**Dev/test split (owner ruling 2026-12-17, third set).** The sample recorded first (suite name
+`bitext`, now retired) scored 0.812 (138 of 170) under classify prompt 2. The mapping of
+data.md §4 was fixed before that run and stays; re-grading against a changed mapping,
+re-recording the same sample after tuning on it and lowering the threshold are ruled out.
+Instead:
+
+- The recorded 170 are the **dev** sample. Its prompt-2 result stays in the report; the
+  predictions are frozen in `evals/bitext/dev_v2_result.json`
+  (report `evals/reports/2026-12-17-bitext.md`).
+- One prompt revision (classify prompt 3), written as rules and not as fixes for single
+  utterances, was made against the dev sample.
+- The **test** sample is drawn from the same CSV with its own seed after every row whose
+  normalised utterance (casefolded, whitespace collapsed, stripped) equals a dev utterance is
+  removed; it holds no utterance twice. It was drawn after prompt 3 was written and was not
+  looked at while writing it.
+- Under prompt 3 each of these is recorded once: the 30 designed classifier cases (a fourth
+  round, allowed for this), the dev sample, the test sample.
+- The 0.85 threshold and the feature 02 `@live` scenario apply to the **test sample only**:
+  `bitext-test` fails when its overall primary-intent accuracy is below 0.85. `bitext-dev` is
+  replayed in `make check` and reported; it fails only on a cassette miss or an utterance that
+  could not be classified.
+- The combined report `evals/reports/<date>-bitext-split.md` shows dev v2 | dev v3 | test v3,
+  overall and per expected intent, with the ids of the misclassified utterances (never the
+  text). It is written by replay only: `python -m evals.run --split-report <path>` (part of
+  `make eval`); it is not written when a Bitext cassette is missing.
+- **Stop rule.** If the test sample is below 0.85 there is no further prompt round: the result
+  is committed as measured, the Bitext scenario is deferred to M8 by a changelog decision that
+  states the number, and M3.9 stays open only for that item. If a designed case fails under
+  prompt 3, work stops and is reported as well.
+
+Record: `make test-live SUITE=classifier`, then `make test-live SUITE=bitext-dev` and
+`make test-live SUITE=bitext-test`, each once (`make test-live SUITE=bitext` is refused: unknown
+suite, exit 2). Replay: `make eval`, and `tests/unit/evals/test_suites_replay.py` in
 `make check`.
 
 ## 3. Judges
