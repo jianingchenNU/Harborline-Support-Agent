@@ -244,6 +244,7 @@ async def test_a_cross_buyer_message_acts_as_its_own_buyer_and_may_call_no_tool(
     ids = await _ingest(intake, raw)
     result = await intake.process(ids["message_id"], contacts=lookup)
     assert result.review_reason == "cross_buyer_sender"
+    assert (await intake.ticket(first_ids["ticket_id"])).status == "triaged"  # ruling 3
 
     identity = _mod().run_identity_from_state(result.state)
     assert (identity.sender_verified, identity.acting_buyer_id) == (True, BUYER_B)

@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from common.tickets.service import set_status
+from common.tickets.status import TicketStatus
 from fakes.classify_env import classification_calls, classification_response
 from fakes.contacts import BUYER_A, OTHER_BUYER_CONTACT
 from fakes.eml import build_eml
@@ -340,28 +342,32 @@ async def test_a_reopened_ticket_without_an_intent_is_triaged_normally(intake: I
     assert (await intake.message(ids["message_id"])).classification is not None
 
 
-@pytest.mark.parametrize("status", ["human_review", "escalated"])
-async def test_a_never_triaged_open_ticket_is_triaged_by_its_first_accepted_reply(
-    intake: IntakeEnv, status: str
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [("human_review", "cross_buyer_sender"), ("escalated", "customer_request")],
+)
+async def test_a_never_triaged_human_owned_ticket_gets_its_fields_but_keeps_its_status(
+    intake: IntakeEnv, status: str, reason: str
 ) -> None:
-    """Owner rulings: no intent, priority or due time yet -> the first accepted classification
-    is the ticket's first triage (intent, priority, SLA together, one `ticket.triaged`); no
-    `priority_raised` from null, no `sla_restarted`. My reading: a human still owns the ticket,
-    so the status is NOT moved out of human_review / escalated by this run."""
-    ticket = await intake.add_ticket(ticket_no=100407, status=status)
-    ids, _ = await reply(
-        intake, ticket, "rp-first", intent="invoice_payment_inquiry", urgency="high"
-    )
+    """Owner ruling 3, second bullet (2026-12-17): no intent, priority or due time yet and a
+    human owns the ticket for a reason that is not low_confidence / classification_schema_error /
+    model_unavailable (or it is escalated): the first accepted classification of a verified
+    sender of its buyer sets intent, priority and sla_due_at, the status stays, and there is NO
+    `ticket.triaged` ("at most one, emitted when the status becomes triaged"), no
+    `priority_raised` from null, no `sla_restarted`."""
+    ticket = await intake.add_ticket(ticket_no=100407, status="triaged", buyer_id=BUYER_A)
+    async with intake.factory() as session:
+        row = await session.get(type(ticket), ticket.id)
+        assert row is not None
+        await set_status(session, row, TicketStatus(status), reason=reason, actor="system")
+        await session.commit()
+    _, _ = await reply(intake, ticket, "rp-first", intent="invoice_payment_inquiry", urgency="high")
     row = await intake.ticket(ticket.id)
-    assert row.status == status
+    assert (row.status, row.status_reason) == (status, reason)
     assert row.primary_intent == "invoice_payment_inquiry"
     assert row.priority == "high"
     assert row.sla_due_at == CANDIDATE["high"]
-    (triaged,) = await events(intake, ticket.id, "ticket.triaged")
-    assert triaged.actor == "agent"
-    assert triaged.payload["priority"] == "high"
-    assert triaged.payload["urgency"] == "high"
-    assert triaged.payload["message_id"] == ids["message_id"]
+    assert await events(intake, ticket.id, "ticket.triaged") == []
     assert await events(intake, ticket.id, "ticket.priority_raised") == []
     assert await events(intake, ticket.id, "ticket.sla_restarted") == []
     assert len(await events(intake, ticket.id, "message.classified")) == 1
@@ -372,7 +378,7 @@ async def test_a_never_triaged_open_ticket_is_triaged_by_its_first_accepted_repl
     assert row.primary_intent == "invoice_payment_inquiry"  # kept
     assert row.priority == "critical"
     assert row.sla_due_at == CANDIDATE["critical"]  # min(high, critical candidate)
-    assert len(await events(intake, ticket.id, "ticket.triaged")) == 1  # no second one
+    assert await events(intake, ticket.id, "ticket.triaged") == []  # the status never moved
     (raised,) = await events(intake, ticket.id, "ticket.priority_raised")
     assert (raised.payload["from"], raised.payload["to"]) == ("high", "critical")
     assert raised.payload["message_id"] == ids2["message_id"]
@@ -407,7 +413,7 @@ async def test_a_cross_buyer_reply_changes_neither_priority_nor_due_time(
     assert intake.fast_model is not None
     assert classification_calls(intake.fast_model) == []
     row = await intake.ticket(ticket.id)
-    assert row.status == "human_review"  # as in the existing cross-buyer tests
+    assert row.status == "triaged"  # owner ruling 3 (2026-12-17): the status stays as it was
     assert (row.priority, row.sla_due_at, row.primary_intent) == (
         "normal",
         LATE_SLA,

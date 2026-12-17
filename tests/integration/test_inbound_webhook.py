@@ -275,18 +275,24 @@ async def test_reply_to_a_closed_ticket_opens_a_new_linked_ticket(intake: Intake
     assert len(await intake.messages_of(old.id, "inbound")) == 0
 
 
-async def test_reply_to_a_recently_resolved_ticket_reopens_it(intake: IntakeEnv) -> None:
+async def test_reply_to_a_recently_resolved_ticket_is_appended_and_the_worker_reopens_it(
+    intake: IntakeEnv,
+) -> None:
+    """Owner ruling 2 (2026-12-17): the webhook only appends; whether the ticket reopens depends
+    on who sent the message, which only the worker (identify_sender) knows."""
     t = await _ticket_with_outbound(intake, 100231, OUT1)
     await intake.age_ticket(t, days=3, status="resolved")
     body = await _reply_to(intake, t, "<reopen-1@nordhavn.example>")
     assert body["ticket_id"] == str(t.id)
-    row = await intake.ticket(t.id)
-    assert row.status == "reopened"
+    assert (await intake.ticket(t.id)).status == "resolved"  # still, at the webhook
+    assert [e for e in await intake.events_of(t.id) if e.type == "ticket.status_changed"] == []
+    assert len(await intake.messages_of(t.id, "inbound")) == 1
+
+    await intake.process(body["message_id"])  # Anna: a verified contact
     changed = [e for e in await intake.events_of(t.id) if e.type == "ticket.status_changed"]
-    assert len(changed) == 1
     assert changed[0].actor == "system"
     assert (changed[0].payload["from"], changed[0].payload["to"]) == ("resolved", "reopened")
-    assert len(await intake.messages_of(t.id, "inbound")) == 1
+    assert (await intake.ticket(t.id)).status != "resolved"
 
 
 async def test_exactly_14_days_after_resolution_still_reopens(intake: IntakeEnv) -> None:
@@ -294,7 +300,9 @@ async def test_exactly_14_days_after_resolution_still_reopens(intake: IntakeEnv)
     await intake.age_ticket(t, days=14, status="resolved")
     body = await _reply_to(intake, t, "<reopen-2@nordhavn.example>")
     assert body["ticket_id"] == str(t.id)
-    assert (await intake.ticket(t.id)).status == "reopened"
+    assert (await intake.ticket(t.id)).status == "resolved"
+    await intake.process(body["message_id"])
+    assert (await intake.ticket(t.id)).status != "resolved"
 
 
 async def test_reply_to_a_ticket_resolved_over_14_days_ago_opens_a_new_linked_ticket(
@@ -435,5 +443,7 @@ async def test_auto_submitted_no_is_a_normal_message_and_reopens(intake: IntakeE
         in_reply_to=OUT1,
         extra_headers={"Auto-Submitted": "no"},
     )
-    await _deliver_ok(intake, raw)
-    assert (await intake.ticket(t.id)).status == "reopened"
+    body = await _deliver_ok(intake, raw)
+    assert (await intake.ticket(t.id)).status == "resolved"
+    await intake.process(body["message_id"])
+    assert (await intake.ticket(t.id)).status != "resolved"  # reopened by the worker

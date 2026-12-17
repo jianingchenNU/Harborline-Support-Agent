@@ -20,7 +20,7 @@ from common.errors import Unavailable
 from fakes.attachments import fixture_bytes
 from fakes.classify_env import classification_response, invalid_json_response
 from fakes.contacts import OTHER_BUYER_CONTACT, FakeContactLookup
-from fakes.eml import build_eml, build_eml_with_attachments, load_eml
+from fakes.eml import FAILING_AUTH_RESULTS, build_eml, build_eml_with_attachments, load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import FIXED_NOW, IntakeEnv
 
@@ -42,6 +42,7 @@ EXPECTED: dict[tuple[str | None, ...], str] = {
     ("attachment.quarantined",): SYSTEM,
     ("attachment.vision_failed",): SYSTEM,
     ("sender.identified",): SYSTEM,
+    ("ticket.unverified_reply",): SYSTEM,  # owner ruling 2, 2026-12-17
     ("message.classified",): AGENT,
     ("ticket.triaged",): AGENT,
     ("ticket.priority_raised",): AGENT,
@@ -51,7 +52,7 @@ EXPECTED: dict[tuple[str | None, ...], str] = {
     (STATUS, "human_review", "low_confidence"): AGENT,
     (STATUS, "human_review", "classification_schema_error"): AGENT,
     (STATUS, "human_review", "model_unavailable"): SYSTEM,  # an outage is not model output
-    (STATUS, "human_review", "cross_buyer_sender"): SYSTEM,
+    ("ticket.cross_account_reference",): SYSTEM,  # owner ruling 3: no status change any more
     (STATUS, "human_review", "erp_unavailable"): SYSTEM,
     (STATUS, "closed", "auto_reply_or_noise"): SYSTEM,
 }
@@ -179,6 +180,18 @@ async def never_triaged_then_replied(env: IntakeEnv) -> str:
     return str(first["ticket_id"])
 
 
+async def unverified_reply(env: IntakeEnv) -> str:
+    first = await ingest(env, mail("act-uv-1"))
+    await env.process(first["message_id"])
+    ref = (await env.ticket(first["ticket_id"])).ref
+    await run(
+        env,
+        mail("act-uv-2", subject=f"Re: Hello [{ref}]", auth_results=FAILING_AUTH_RESULTS),
+        classify=[classification_response(urgency="critical")],
+    )
+    return str(first["ticket_id"])
+
+
 async def outage_on_a_triaged_ticket(env: IntakeEnv) -> str:
     first = await ingest(env, mail("act-ot-1"))
     await env.process(first["message_id"])
@@ -199,13 +212,14 @@ FLOWS: list[tuple[Flow, Key]] = [
     (outage_at_classify, (STATUS, "human_review", "model_unavailable")),
     (translation_outage, (STATUS, "human_review", "model_unavailable")),
     (auto_reply, (STATUS, "closed", "auto_reply_or_noise")),
-    (cross_buyer, (STATUS, "human_review", "cross_buyer_sender")),
+    (cross_buyer, ("ticket.cross_account_reference",)),
     (lookup_unavailable, (STATUS, "human_review", "erp_unavailable")),
     (quarantine, ("attachment.quarantined",)),
     (vision_failure, ("attachment.vision_failed",)),
     (reopened_by_a_reply, (STATUS, "reopened", None)),
     (priority_raised, ("ticket.priority_raised",)),
     (never_triaged_then_replied, ("ticket.triaged",)),
+    (unverified_reply, ("ticket.unverified_reply",)),
     (outage_on_a_triaged_ticket, (STATUS, "human_review", "model_unavailable")),
 ]
 

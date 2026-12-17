@@ -47,6 +47,7 @@ EDGES = [
     ("new", "closed"),
     ("human_review", "escalated"),
     ("escalated", "human_review"),
+    ("human_review", "triaged"),  # owner ruling 2026-12-17; reason-guarded by the service
     *[(h, t) for h in HUMAN for t in ("in_progress", "awaiting_customer", "resolved", "closed")],
     *[(s, h) for s in NAMES if s != "closed" for h in HUMAN if s != h],
 ]
@@ -60,6 +61,7 @@ ILLEGAL = [
     ("resolved", "triaged"),
     ("closed", "reopened"),
     ("awaiting_customer", "triaged"),
+    ("escalated", "triaged"),  # only a review for a model reason has this exit
 ]
 
 

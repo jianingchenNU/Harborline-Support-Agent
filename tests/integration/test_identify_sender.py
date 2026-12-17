@@ -71,6 +71,10 @@ async def _verified_first(env: IntakeEnv, lookup: FakeContactLookup) -> dict[str
     return ids
 
 
+async def _events(env: IntakeEnv, ticket_id: str, type_: str) -> list[Any]:
+    return [e for e in await env.events_of(ticket_id) if e.type == type_]
+
+
 async def _identified(env: IntakeEnv, ticket_id: str) -> list[Any]:
     return [e for e in await env.events_of(ticket_id) if e.type == "sender.identified"]
 
@@ -317,7 +321,7 @@ def _other_buyer_mail(ref: str, mid: str) -> bytes:
     )
 
 
-async def test_cross_buyer_message_is_appended_flagged_and_sent_to_human_review(
+async def test_cross_buyer_message_is_appended_and_flagged_and_the_ticket_status_stays(
     intake: IntakeEnv,
 ) -> None:
     lookup = FakeContactLookup()
@@ -334,7 +338,15 @@ async def test_cross_buyer_message_is_appended_flagged_and_sent_to_human_review(
     assert ticket.buyer_id == BUYER_A  # never changed
     assert ticket.contact_id == ANNA_CONTACT
     assert ticket.flags.count("cross_account_reference") == 1
-    assert (ticket.status, ticket.status_reason) == ("human_review", "cross_buyer_sender")
+    # owner ruling 3 (2026-12-17) replaces item A's "ends in human_review": the TICKET keeps its
+    # status; the run may still end at node human_review (node names are a public contract)
+    assert (ticket.status, ticket.status_reason) == ("triaged", None)
+    assert [
+        e.payload for e in await _events(intake, first["ticket_id"], "ticket.status_changed")
+    ] == [{"from": "new", "to": "triaged", "reason": None}]  # the first message's, nothing else
+    (flagged,) = await _events(intake, first["ticket_id"], "ticket.cross_account_reference")
+    assert flagged.actor == "system"
+    assert flagged.payload == {"message_id": ids["message_id"], "reason": "cross_buyer_sender"}
     assert result.review_reason == "cross_buyer_sender"
     assert result.path[-3:] == ["identify_sender", "human_review", "update_ticket"]
     assert result.sender["buyer_id"] == BUYER_B  # its own buyer, never the ticket's
@@ -357,7 +369,8 @@ async def test_the_cross_account_flag_is_added_once_across_messages(intake: Inta
     ticket = await intake.ticket(first["ticket_id"])
     assert ticket.flags.count("cross_account_reference") == 1
     assert ticket.buyer_id == BUYER_A
-    assert ticket.status == "human_review"
+    assert (ticket.status, ticket.status_reason) == ("triaged", None)  # ruling 3: it stays
+    assert len(await _events(intake, first["ticket_id"], "ticket.cross_account_reference")) == 2
 
 
 async def test_the_database_still_refuses_to_change_the_ticket_buyer(intake: IntakeEnv) -> None:
