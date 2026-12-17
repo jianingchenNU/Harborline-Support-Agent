@@ -65,7 +65,8 @@ Key decisions:
 | Queue / jobs | Valkey 9 (see §2.1) + `arq` (async), cron for SLA timers | Async-native, simple | Celery (sync-first), Kafka (overkill) |
 | Object storage | MinIO (dev; Chainguard build, see §2.1) / S3 (prod) | Raw MIME + attachments | DB blobs |
 | PII | Microsoft Presidio (analyzer+anonymizer) | Redact before traces/logs | Regex-only |
-| Language ID | `lingua-py` | Accurate on short texts | langdetect |
+| Language ID | `lingua-py` (`lingua-language-detector==2.2.0`, §2.1), limited to en, de, fr, es, it, nl, pt, da, sv, zh; undecidable text counts as `en` | Accurate on short texts | langdetect |
+| Email HTML → text, quote stripping | `inscriptis==2.9.0` for HTML → text; own quote/signature stripper in `agent.normalize.text` (§2.1) | Apache-2.0, layout-aware (blocks and `<br>` become lines, script/style dropped); the stripper must leave unquoted text byte-for-byte unchanged | `html2text` (GPL), `mail-parser-reply` (re-flows the text it keeps, §2.1) |
 | Observability | OpenTelemetry SDK (GenAI semantic conventions) → **Langfuse** (self-hosted, OTel-native ingestion); Prometheus + Grafana; structlog JSON | Open-source, self-hostable traces + evals + prompt mgmt; standard OTel | LangSmith (SaaS, fine alternative), Phoenix |
 | Evals | pytest + custom harness, LLM-judge rubrics, Langfuse datasets/experiments, τ²-bench adapter | Reproducible, CI-gated | Only ad-hoc manual review |
 | BDD | `pytest-bdd` (Gherkin), tags `@deterministic @live @security @chat` | Same runner as unit tests | behave (separate runner) |
@@ -108,6 +109,22 @@ Key decisions:
   (boto/boto3 issue 4392). Proven against the Chainguard MinIO of `compose.dev.yml` by
   `tests/integration/test_storage_minio.py`. `apps/api` also depends on `arq==0.28.0` (it
   enqueues the inbound jobs).
+- **Normalizer libraries (M3.2, researched 2026-12-16, PyPI).** New workspace package
+  `packages/agent` (import name `agent`):
+  `langgraph==1.3.4` (MIT) — the ticket graph; needs langchain-core ≥ 1.4.7 < 2, so
+  `langchain-core==1.9.4` (already locked for the fake chat model) is now a runtime dependency.
+  `lingua-language-detector==2.2.0` (Apache-2.0) — language ID; the detector is built once,
+  lazily, for the ten languages above (its wheel is about 160 MB: the worker image grows by that).
+  `inscriptis==2.9.0` (Apache-2.0) — HTML → text (pulls `lxml`); `html2text` is GPL and not used.
+  `pypdf==7.3.1` — PDF text of attachments, now a runtime dependency (was dev-only).
+  `mail-parser-reply==1.36` (MIT) was tried for quote stripping and **not kept**: it finds the
+  reply headers but re-flows the text it keeps (leading indentation removed, `-- ` rewritten)
+  and leaves `>` lines and the signature block in place, so the stripper is our own code
+  (reply headers for en, de, fr, es, it, nl, pt, da, sv; Outlook separator and header block;
+  `-- ` signature delimiter; every `>` line).
+  Prompt files live in `packages/agent/src/agent/prompts/` so that they are inside the wheel
+  (the Docker images install non-editable); `packages/agent/prompts` is a symlink to that
+  directory (a checkout without symlink support must read the `src` path).
 - **`/readyz` scope:** in M0 it checks Postgres and Valkey only. The commerce-mcp check is added
   with M2 and the model-gateway check with the model router (M5/M8); `contracts/rest-api.md`
   states the same.
@@ -197,6 +214,17 @@ flowchart TD
 
 `human_triage` and `human_review` are node names; both set ticket status `human_review` with a
 reason (`human_triage` → `low_confidence` or `classification_schema_error`).
+
+**M3.2** implements `normalize`, `guard_input` (FR-INT-04 headers only), `close_silently`,
+`human_review` and `update_ticket`; `normalize` skips model enrichment (image description,
+translation) for auto-submitted mail. Until `identify_sender` (M3.3) exists a message that
+passes the guard ends after `guard_input`. A failed translation sets the run's review reason
+and `guard_input` routes to `human_review` (`model_unavailable`); a failed image description is
+an `attachment.vision_failed` event and the run goes on. `close_silently` closes only a ticket
+that is still `new`: automatic mail threaded onto an existing ticket leaves its status alone.
+The graph is compiled without a checkpointer until M5.1; the database session and the
+dependencies (object store, model router, outbound-mail port, clock) reach the nodes through
+the run config, never through the state.
 
 Each inbound message starts a new run on the same thread; state from earlier runs
 (summary, facts, pending approvals) is preserved by the checkpointer.
@@ -354,9 +382,18 @@ supplier names), tone/rubric check, language check.
   auth_results, sender_verified, contact_id, buyer_id, classification, received_at,
   processed_at) — `sender_verified` (default false), `contact_id`, `buyer_id` are per message,
   never inherited from the ticket; `processed_at` is NULL until the worker finished the
-  message; CHECK on `direction` (inbound, outbound)
+  message; CHECK on `direction` (inbound, outbound). M3.2 (normalizer): `body_text` = the full
+  original body (quoted history and signature included; the text of an HTML-only mail),
+  `language` = ISO 639-1 code of the newest message text, `body_en` = the English working text
+  of the newest message only (quotes and signature block stripped, at most 20,000 characters;
+  translated when `language` ≠ `en`) — the classification input; NULL when the translation
+  failed or was skipped (automatic mail)
 - `attachments` (id, message_id, filename, mime, size, uri, sha256, extracted_text,
-  vision_summary, quarantined, quarantine_reason)
+  vision_summary, quarantined, quarantine_reason) — M3.2: `uri` = `s3://<bucket>/attachments/
+  <ticket id>/<sha256>`; a quarantined file keeps filename, declared MIME, size and sha256 but
+  has no `uri` (its bytes are not stored); `quarantine_reason` ∈ `too_large`, `too_many`,
+  `mime_not_allowed`, `content_mismatch`; `vision_summary` = `{category: damage|document|other,
+  description (≤ 300 characters)}` for images, `extracted_text` for PDFs (DOCX/XLSX: M4.2)
 - `approval_requests` (id, ticket_id, thread_id, checkpoint_ns, node, action jsonb,
   verdict jsonb, level, approvers_required, status, requested_at, due_at, decided_at)
 - `approval_decisions` (id, approval_id, user_id, decision, edited_action, comment, at)

@@ -1,0 +1,201 @@
+"""Node `normalize` (FR-INT-05..07): body, working text, language, attachments.
+
+Writes on the message row: `body_text` (full original body, quotes included), `language`,
+`body_en` (English working text of the newest message only). Attachments become rows; accepted
+files go to object storage under `attachments/<ticket id>/<sha256>`, refused ones are
+quarantined (row without `uri`, event, ticket flag) and reach neither the store nor a model.
+
+Model use: image description and translation through the "fast" model, never for mail with
+FR-INT-04 auto-reply headers. A failed description is recorded and the run goes on; a failed
+translation sends the ticket to a human (`model_unavailable`), nothing is made up.
+
+Nothing here decides who the sender is (`sender_verified`, `contact_id`, `buyer_id` belong to
+identify_sender). Bodies, attachment bytes and extracted text are never logged.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from langchain_core.runnables import RunnableConfig
+
+from agent.deps import RunContext, load_message, load_ticket, run_context
+from agent.nodes.guard_input import is_auto_reply
+from agent.normalize.attachments import (
+    IMAGE_MIME,
+    PDF_MIME,
+    attachment_key,
+    extract_pdf_text,
+    screen_attachment,
+)
+from agent.normalize.enrich import describe_image, translate_to_english
+from agent.normalize.language import DEFAULT_LANGUAGE, detect_language
+from agent.normalize.mime import ParsedAttachment, parse_email
+from agent.normalize.text import strip_quotes_and_signature
+from agent.state import TicketState
+from common.errors import ValidationError
+from common.logging import get_logger
+from common.storage import raw_mime_key
+from common.tickets.events import append_event
+from common.tickets.models import Attachment, Message, Ticket
+
+NAME = "normalize"
+ACTOR = "system"  # deterministic intake code, like the webhook
+QUARANTINE_FLAG = "attachment_quarantined"
+MODEL_UNAVAILABLE = "model_unavailable"
+# Upper bound of the working text (classification and translation input).
+MAX_WORKING_CHARS = 20_000
+
+_log = get_logger(__name__)
+
+
+async def _attachments(
+    ctx: RunContext,
+    ticket: Ticket,
+    message: Message,
+    parsed: list[ParsedAttachment],
+    *,
+    use_models: bool,
+) -> int:
+    """Create one row per attachment; return how many were quarantined."""
+    session, store = ctx.session, ctx.deps.object_store
+    stored: dict[str, str] = {}  # sha256 -> uri (identical files are stored once)
+    summaries: dict[str, dict[str, Any] | None] = {}  # sha256 -> vision summary
+    quarantined = 0
+    for index, att in enumerate(parsed):
+        reason = screen_attachment(
+            filename=att.filename, mime=att.mime, size=att.size, data=att.data, index=index
+        )
+        row = Attachment(
+            message_id=message.id,
+            filename=att.filename,
+            mime=att.mime,
+            size=att.size,
+            sha256=att.sha256,
+            quarantined=reason is not None,
+            quarantine_reason=reason,
+        )
+        session.add(row)
+        details = {
+            "message_id": str(message.id),
+            "filename": att.filename,
+            "mime": att.mime,
+            "size": att.size,
+            "sha256": att.sha256,
+        }
+        if reason is not None:
+            quarantined += 1
+            await append_event(
+                session,
+                ticket_id=ticket.id,
+                type="attachment.quarantined",
+                actor=ACTOR,
+                payload={**details, "reason": reason},
+            )
+            _log.warning(
+                "attachment_quarantined", ticket_id=str(ticket.id), **details, reason=reason
+            )
+            continue
+        if att.sha256 not in stored:
+            key = attachment_key(ticket.id, att.sha256)
+            stored[att.sha256] = await store.put(key, att.data, content_type=att.mime)
+        row.uri = stored[att.sha256]
+        if att.mime == PDF_MIME:
+            row.extracted_text = await asyncio.to_thread(extract_pdf_text, att.data) or None
+        elif att.mime in IMAGE_MIME and use_models:
+            if att.sha256 not in summaries:
+                try:
+                    model = ctx.deps.models.get("fast")
+                    summary = await describe_image(model, data=att.data, mime=att.mime)
+                    summaries[att.sha256] = summary.model_dump()
+                except Exception as err:
+                    summaries[att.sha256] = None
+                    await append_event(
+                        session,
+                        ticket_id=ticket.id,
+                        type="attachment.vision_failed",
+                        actor=ACTOR,
+                        payload={**details, "error": type(err).__name__},
+                    )
+                    _log.warning(
+                        "attachment_vision_failed",
+                        ticket_id=str(ticket.id),
+                        **details,
+                        error=type(err).__name__,
+                    )
+            row.vision_summary = summaries[att.sha256]
+    if quarantined and QUARANTINE_FLAG not in ticket.flags:
+        ticket.flags = [*ticket.flags, QUARANTINE_FLAG]
+    return quarantined
+
+
+async def normalize(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
+    ctx = run_context(config)
+    session = ctx.session
+    message = await load_message(session, state)
+    ticket = await load_ticket(session, state)
+    if message.raw_sha256 is None:
+        raise ValidationError(
+            "message has no stored raw MIME", details={"message_id": state["message_id"]}
+        )
+    raw = await ctx.deps.object_store.get(raw_mime_key(message.raw_sha256))
+    parsed = await asyncio.to_thread(parse_email, raw)
+    del raw
+
+    # Mail with auto-reply headers is closed without a reply: no model is spent on it.
+    use_models = not is_auto_reply(message.headers)
+
+    message.body_text = parsed.text_body
+    working = strip_quotes_and_signature(parsed.text_body)[:MAX_WORKING_CHARS]
+    language = await asyncio.to_thread(detect_language, working)
+    message.language = language
+
+    quarantined = await _attachments(
+        ctx, ticket, message, parsed.attachments, use_models=use_models
+    )
+
+    review_reason: str | None = None
+    body_en: str | None = None
+    if language == DEFAULT_LANGUAGE or not working:
+        body_en = working
+    elif use_models:
+        try:
+            body_en = await translate_to_english(ctx.deps.models.get("fast"), working)
+        except Exception as err:
+            review_reason = MODEL_UNAVAILABLE
+            _log.warning(
+                "translation_failed",
+                ticket_id=str(ticket.id),
+                message_id=str(message.id),
+                language=language,
+                error=type(err).__name__,
+            )
+    message.body_en = body_en.replace("\x00", "") if body_en is not None else None
+
+    await append_event(
+        session,
+        ticket_id=ticket.id,
+        type="message.normalized",
+        actor=ACTOR,
+        payload={
+            "message_id": str(message.id),
+            "language": language,
+            "attachments": len(parsed.attachments),
+            "quarantined": quarantined,
+            "has_working_text": body_en is not None,
+        },
+    )
+    _log.info(
+        "message_normalized",
+        ticket_id=str(ticket.id),
+        message_id=str(message.id),
+        language=language,
+        body_chars=len(parsed.text_body),
+        attachments=len(parsed.attachments),
+        quarantined=quarantined,
+    )
+    return {"path": [NAME], "language": language, "review_reason": review_reason}
+
+
+__all__ = ["MAX_WORKING_CHARS", "MODEL_UNAVAILABLE", "NAME", "QUARANTINE_FLAG", "normalize"]

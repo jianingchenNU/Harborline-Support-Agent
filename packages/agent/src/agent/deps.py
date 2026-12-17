@@ -1,0 +1,77 @@
+"""Dependencies of a graph run and how nodes reach them.
+
+`GraphDeps` is built once per process. The database session belongs to the worker job's
+transaction and changes per run. Both travel in the run config (`configurable`), never in the
+graph state.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from langchain_core.runnables import RunnableConfig
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent.llm.router import ModelRouter
+from agent.outbound import OutboundMail
+from agent.state import TicketState
+from common.errors import NotFound
+from common.storage import ObjectStore
+from common.tickets.models import Message, Ticket
+
+SESSION_KEY = "session"
+DEPS_KEY = "deps"
+
+
+@dataclass(frozen=True)
+class GraphDeps:
+    object_store: ObjectStore
+    models: ModelRouter
+    outbound: OutboundMail
+    clock: Callable[[], datetime]
+
+
+@dataclass(frozen=True)
+class RunContext:
+    session: AsyncSession
+    deps: GraphDeps
+
+
+def run_config(session: AsyncSession, deps: GraphDeps) -> RunnableConfig:
+    return {"configurable": {SESSION_KEY: session, DEPS_KEY: deps}}
+
+
+def run_context(config: RunnableConfig) -> RunContext:
+    configurable: dict[str, Any] = config.get("configurable") or {}
+    session, deps = configurable.get(SESSION_KEY), configurable.get(DEPS_KEY)
+    if not isinstance(session, AsyncSession) or not isinstance(deps, GraphDeps):
+        raise RuntimeError("the graph run has no session/deps in its config (use run_config)")
+    return RunContext(session=session, deps=deps)
+
+
+async def load_message(session: AsyncSession, state: TicketState) -> Message:
+    message = await session.get(Message, UUID(state["message_id"]))
+    if message is None:
+        raise NotFound("message of the run does not exist")
+    return message
+
+
+async def load_ticket(session: AsyncSession, state: TicketState) -> Ticket:
+    ticket = await session.get(Ticket, UUID(state["ticket_id"]))
+    if ticket is None:
+        raise NotFound("ticket of the run does not exist")
+    return ticket
+
+
+__all__ = [
+    "GraphDeps",
+    "RunContext",
+    "load_message",
+    "load_ticket",
+    "run_config",
+    "run_context",
+]

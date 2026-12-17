@@ -1,8 +1,12 @@
-"""arq worker definition. Run with `python -m worker`. Graph jobs arrive in M5."""
+"""arq worker definition. Run with `python -m worker`.
+
+The inbound job runs `agent.pipeline` (the intake part of the ticket graph, M3.2) for one stored
+message. Until M3.7 binds a model and M6.3 the send adapter, the default pipeline has no model
+(`UnavailableModelRouter`) and an outbound port that refuses to send."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from typing import Any, ClassVar
 from uuid import UUID
 
@@ -11,24 +15,20 @@ from arq.constants import result_key_prefix
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.deps import GraphDeps
+from agent.llm.router import UnavailableModelRouter
+from agent.outbound import RefusingOutboundMail
+from agent.pipeline import build_pipeline
 from common.config import get_settings
 from common.db import create_engine, make_session_factory
+from common.storage import S3ObjectStore
 from common.tickets.models import Message
 from common.time import utcnow
 
 INBOUND_JOB_PREFIX = "inbound:"  # api.inbound.inbound_job_id
 
-Pipeline = Callable[[AsyncSession, Message], Awaitable[None]]
-PipelineStep = Callable[[AsyncSession, Message], Awaitable[None]]
-
-# Steps of the inbound pipeline, in order. M3.1 has none; M3.2-M3.4 add normalize,
-# identify_sender and classify.
-INBOUND_STEPS: Sequence[PipelineStep] = ()
-
-
-async def default_pipeline(session: AsyncSession, message: Message) -> None:
-    for step in INBOUND_STEPS:
-        await step(session, message)
+# The pipeline's return value (agent.pipeline.RunResult) is not used by the job.
+Pipeline = Callable[[AsyncSession, Message], Awaitable[object]]
 
 
 def build_redis_settings() -> RedisSettings:
@@ -72,10 +72,18 @@ async def process_inbound_message(ctx: dict[str, Any], message_id: str) -> str:
 
 
 async def on_startup(ctx: dict[str, Any]) -> None:
-    engine = create_engine(get_settings().database_url.get_secret_value())
+    settings = get_settings()
+    engine = create_engine(settings.database_url.get_secret_value())
     ctx["engine"] = engine
     ctx["session_factory"] = make_session_factory(engine)
-    ctx["pipeline"] = default_pipeline
+    ctx["pipeline"] = build_pipeline(
+        GraphDeps(
+            object_store=S3ObjectStore.from_settings(settings),
+            models=UnavailableModelRouter(),
+            outbound=RefusingOutboundMail(),
+            clock=utcnow,
+        )
+    )
 
 
 async def on_shutdown(ctx: dict[str, Any]) -> None:

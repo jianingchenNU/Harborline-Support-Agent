@@ -88,6 +88,32 @@
   that a redelivery after a FAILED job queues again. S3 client: `aiobotocore==3.10.0` with
   checksums `when_required` (plan §2.1), verified against MinIO. `/dev/inbound/eml` is deferred
   to M7; `scripts/send_eml.py` covers local use. `apps/api` now depends on `arq`.
+- **Normalizer (M3.2).** New package `packages/agent` (LangGraph 1.3.4): nodes `normalize`,
+  `guard_input` (FR-INT-04 headers only, names compared case-insensitively: `Auto-Submitted` ≠
+  `no`, `Precedence` bulk/auto_reply/junk, any `X-Autoreply`), `close_silently`, `human_review`,
+  `update_ticket`. Limits: 15 MB per file (checked first, so a 40 MB video is `too_large`), 10
+  files, MIME allowlist (JPEG, PNG, GIF, WebP, PDF, plain text, CSV, DOCX, XLSX), blocked
+  extensions whatever the declared type (executables, scripts, video, HTML/SVG), and the content
+  must match the declared format (magic numbers). Quarantine reasons: `too_large`, `too_many`,
+  `mime_not_allowed`, `content_mismatch`; a quarantined file keeps its row (filename, declared
+  MIME, size, sha256) and an `attachment.quarantined` event, the ticket gets the flag
+  `attachment_quarantined` once, the bytes are not stored and reach no model. Accepted files are
+  stored as `attachments/<ticket id>/<sha256>`; PDFs get extracted text, images a vision summary
+  (image content block + fixed instruction, no email text); **DOCX/XLSX are stored but not
+  extracted until M4.2** (not quarantined). `messages.body_text` = full original body, `body_en`
+  = English working text of the newest message (plan §10). Language set: en, de, fr, es, it, nl,
+  pt, da, sv, zh; undecidable text counts as `en`. **Single outbound-mail port**
+  `agent.outbound.OutboundMail`: nothing sends in M3 (the worker's default adapter raises), and a
+  test refuses any mail-sender import outside that port. **Delimiter neutralisation** is in place
+  from this task on (`agent.untrusted.neutralise` / `wrap_untrusted`): the `<` of every
+  `<untrusted_email` / `</untrusted_email` look-alike becomes `&lt;`, including dangling tags
+  without a closing `>`, any case and inner blanks; the translation call is its first user.
+  **Model failure:** a failed translation leaves `body_en` NULL and sends the ticket to
+  `human_review` with reason `model_unavailable`; a failed image description is an
+  `attachment.vision_failed` event and the run continues; no model is called for automatic mail;
+  the worker's default router is `UnavailableModelRouter` until M3.7. Quote stripping is our own
+  code (`mail-parser-reply` rejected, plan §2.1). Events `message.normalized`,
+  `attachment.quarantined` and `attachment.vision_failed` carry actor `system`.
 
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for

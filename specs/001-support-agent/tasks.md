@@ -35,7 +35,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 ## M3 — Intake & classification
 - [ ] M3.0 CI pulls Docker Hub images anonymously and can be throttled on shared runners; authenticate the pulls or use a registry mirror, digests re-verified by the researcher. (Open: the repository has no `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` secrets, checked 2026-12-16.)
 - [x] M3.1 Email webhook (signature verify), raw MIME to MinIO, Message-ID dedupe, threading; a redelivery of a stored but unprocessed message enqueues its job again (deterministic job id); the API refuses to start without an `EMAIL_WEBHOOK_SECRET` of at least 32 bytes
-- [ ] M3.2 Normalizer: quote/signature stripping, HTML→text, attachments extraction, language ID
+- [x] M3.2 Normalizer: quote/signature stripping, HTML→text, attachments extraction, language ID
 - [ ] M3.3 Sender verification (contacts + Authentication-Results parsing), per message: the result is stored on the message row; `tickets.buyer_id` is set once by the first verified message and never changed; a verified contact of another buyer on the thread → flag `cross_account_reference`, `human_review`/`cross_buyer_sender`
 - [ ] M3.4 `classify` node (Haiku, structured output, repair retry), entity validators; static intent → SOP-id map (data); `plan_subtasks` ordering as a pure function; the `<untrusted_email>` delimiter is neutralised in untrusted text before the model call
 - [x] M3.5 Ticket status machine + `ticket_events` audit (append-only trigger)
