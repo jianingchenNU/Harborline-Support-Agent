@@ -116,6 +116,10 @@ def test_every_required_failure_mode_is_present() -> None:
 def test_exactly_one_of_primary_and_primary_any_of_is_set() -> None:
     for c in classify_cases():
         e = c["expected"]
+        if c.get("expect_outcome") is not None:  # graded on the outcome, no label (ruling 4)
+            assert e["primary"] is None, c["id"]
+            assert e["primary_any_of"] is None, c["id"]
+            continue
         assert (e["primary"] is None) != (e["primary_any_of"] is None), c["id"]
 
 
