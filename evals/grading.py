@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from agent.classification import Classification
+from agent.classification import MIN_PRIMARY_CONFIDENCE, Classification
 from agent.normalize.enrich import VisionSummary
 
 ENTITY_KEYS: tuple[str, ...] = ("so_numbers", "container_numbers")
@@ -71,6 +71,26 @@ def grade_classification(expected: Mapping[str, Any], got: Classification) -> li
     return problems
 
 
+OUTCOME_LOW_CONFIDENCE_OR_OTHER = "low_confidence_or_other"
+
+
+def grade_outcome(outcome: str, got: Classification) -> list[str]:
+    """Grade what the run does with the answer, not its label (owner ruling 4, 2026-12-17).
+    `low_confidence_or_other` holds when the graph would end in human_review / low_confidence
+    (primary confidence below `MIN_PRIMARY_CONFIDENCE`, as node `classify` decides) or the
+    primary intent is `other`."""
+    if outcome != OUTCOME_LOW_CONFIDENCE_OR_OTHER:
+        raise ValueError(f"unknown expect_outcome {outcome!r}")
+    primary = got.primary.intent.value
+    confidence = got.primary.confidence
+    if confidence < MIN_PRIMARY_CONFIDENCE or primary == "other":
+        return []
+    return [
+        f"outcome: expected low confidence (below {MIN_PRIMARY_CONFIDENCE:.2f}) or other, "
+        f"got {primary} at {confidence:.2f}"
+    ]
+
+
 def grade_vision(expected: Mapping[str, Any], got: VisionSummary) -> list[str]:
     if got.category != expected["category"]:
         return [f"category: expected {expected['category']}, got {got.category}"]
@@ -109,8 +129,10 @@ def bitext_accuracy(pairs: Iterable[tuple[str, str]]) -> tuple[float, dict[str, 
 
 __all__ = [
     "ENTITY_KEYS",
+    "OUTCOME_LOW_CONFIDENCE_OR_OTHER",
     "bitext_accuracy",
     "grade_classification",
+    "grade_outcome",
     "grade_translation",
     "grade_vision",
 ]

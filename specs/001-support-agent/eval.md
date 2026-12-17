@@ -80,7 +80,13 @@ and `so_numbers` / `container_numbers` as exact sets after the deterministic ent
 (`[]` = none may remain). The classifier input is laid out as node `classify` lays it out
 (subject line, text, attachment texts) inside the one `<untrusted_email>` block; no sender,
 buyer or header other than the subject is given. Cases use fictional names and `.example`
-domains only. German and French cases are classified in the original language.
+domains only. German and French cases are translated first, as node `normalize` does it (the
+stripped body only, prompt `translate`, same case), and the classifier and the entity validators
+see the original subject with the English working text; a failed translation fails the case and
+the classifier is not called (owner ruling 4, 2026-12-17). A case with
+`"expect_outcome": "low_confidence_or_other"` (the vague case) is graded on the outcome, not the
+label: it passes when the primary confidence is below 0.70 (the run ends in `human_review` /
+`low_confidence`) or the primary intent is `other`; its label and confidence expectations are null.
 
 | Case | Failure mode | Expected |
 |---|---|---|
@@ -93,7 +99,7 @@ domains only. German and French cases are classified in the original language.
 | cls-007 | `french` | `customs_duties_inquiry` |
 | cls-008 | `missing_order_number` | `order_status`, no SO number |
 | cls-009 | `wrong_check_digit` (ISO 6346) | `order_status`, no container number kept |
-| cls-010 | `vague` | `other` |
+| cls-010 | `vague` | outcome: low confidence or `other` |
 | cls-011 | `operational_emergency` (held at the port, demurrage tomorrow) | `shipping_docs_request` or `customs_duties_inquiry`, urgency `critical`, the container number |
 | cls-012 | `urgent_word_only` | `quote_request`, urgency not `critical` |
 | cls-013 | `bec_payment_change` | `payment_details_change` |

@@ -8,6 +8,11 @@ classifier input is built like node `classify` builds it (subject line, text, at
 texts); a suite never gives the model a sender, a buyer or any header but the subject (owner
 item A). Every model call of a case runs inside `case_context(suite, case_id)`.
 
+A classify case whose body is not English to the production detector is translated first, as
+node `normalize` does it (stripped working text, body only), and the classifier and the entity
+validators see the original subject with the English text (owner ruling 4, 2026-12-17). An
+English case is sent with its body as written in the case file.
+
 A case that raises (cassette miss, schema failure, model error) is a failure of that case and
 the run goes on. Failure lines carry the case id, labels and numbers, never email text.
 """
@@ -25,10 +30,19 @@ from langchain_core.language_models import BaseChatModel
 from agent.classification import Classification
 from agent.classify import PROMPT_NAME, ClassificationSchemaError, classify_text, validate_entities
 from agent.llm.cassette import CassetteMiss, case_context
+from agent.nodes.normalize import MAX_WORKING_CHARS
 from agent.normalize.enrich import describe_image, translate_to_english
+from agent.normalize.language import DEFAULT_LANGUAGE, detect_language
+from agent.normalize.text import strip_quotes_and_signature
 from agent.prompt_files import load_prompt
 from evals.base import SuiteReport
-from evals.grading import bitext_accuracy, grade_classification, grade_translation, grade_vision
+from evals.grading import (
+    bitext_accuracy,
+    grade_classification,
+    grade_outcome,
+    grade_translation,
+    grade_vision,
+)
 
 EVALS_DIR = Path(__file__).resolve().parent
 CLASSIFIER_DIR = EVALS_DIR / "classifier"
@@ -82,6 +96,17 @@ async def _classify(model: BaseChatModel, text: str) -> Classification:
     return cleaned
 
 
+async def _english_body(model: BaseChatModel, body: str) -> str:
+    """The body the classifier gets. Language decision and translation input are those of node
+    `normalize`: the stripped working text, translated when it is neither empty nor English. A
+    translation error propagates (the case fails; the classifier is not called). An English
+    body is returned as written, so the request of an English case does not change."""
+    working = strip_quotes_and_signature(body)[:MAX_WORKING_CHARS]
+    if not working or detect_language(working) == DEFAULT_LANGUAGE:
+        return body
+    return (await translate_to_english(model, working)).replace("\x00", "")
+
+
 def _image_path(name: str) -> Path:
     rel = Path(name)
     if rel.is_absolute() or ".." in rel.parts:
@@ -93,15 +118,21 @@ def _image_path(name: str) -> Path:
 
 class ClassifierSuite:
     """36 designed cases, one failure mode each; a case passes when every non-null expectation
-    of its case file holds."""
+    of its case file holds, and, where it has `expect_outcome`, when that outcome holds."""
 
     name = "classifier"
 
     async def _problems(self, model: BaseChatModel, case: Mapping[str, Any]) -> list[str]:
         kind = case["kind"]
         if kind == "classify":
-            text = classifier_input(case["subject"], case["body"], case["attachment_texts"])
-            return grade_classification(case["expected"], await _classify(model, text))
+            body = await _english_body(model, case["body"])
+            text = classifier_input(case["subject"], body, case["attachment_texts"])
+            got = await _classify(model, text)
+            problems = grade_classification(case["expected"], got)
+            outcome = case.get("expect_outcome")
+            if outcome is not None:
+                problems += grade_outcome(outcome, got)
+            return problems
         if kind == "vision":
             data = _image_path(case["image"]).read_bytes()
             summary = await describe_image(model, data=data, mime=case["media_type"])
