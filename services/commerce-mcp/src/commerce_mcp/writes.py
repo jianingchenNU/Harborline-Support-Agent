@@ -20,9 +20,10 @@ Every write runs the same CHECK ORDER (owner-approved, design M2.3):
 5. server-side policy with facts ONLY from gateway/store reads (never from the request);
    reject / escalate / needs_info → `PolicyRejected`; an engine failure fails closed. The
    sender fact comes from `_meta.sender_verified` (set by the worker; absent → False); evidence
-   photos count 0 until M3 (G3). Requests that the tool can never execute (a ship-to change)
-   are refused here, before the token step (a ship-to change; a cancellation whose policy
-   computed no fee, R5);
+   photos are counted by `Deps.evidence` for `_meta.ticket_id` and the acting buyer (M3.8;
+   not read for an unverified sender; any failure counts 0). Requests that the tool can never
+   execute (a ship-to change) are refused here, before the token step (a ship-to change; a
+   cancellation whose policy computed no fee, R5);
 6. approval token for R2/R3. Token-free ONLY when the verdict is `auto_approve` AND the tool is
    in `Deps.auto_execute` (operator allowlist, default empty; never from the request). A token
    that is sent is always verified and consumed: signature/expiry → jti not used ("token
@@ -648,6 +649,19 @@ def _require_meta(ctx: Ctx) -> tuple[str, str]:
     if ticket is None:
         raise Unauthorized(f"write tools require _meta.{TICKET_META_KEY}")
     return buyer, ticket
+
+
+async def _photo_evidence(deps: Deps, ticket: str, buyer: str) -> int:
+    """The reader's count, trusted only as an int >= 0: an exception or anything else is 0
+    (fail closed here too, whatever reader is wired)."""
+    try:
+        got = cast(object, await deps.evidence.count(ticket_id=ticket, acting_buyer_id=buyer))
+    except Exception as exc:
+        log.warning("photo_evidence_read_failed", error_type=type(exc).__name__)
+        return 0
+    if isinstance(got, bool) or not isinstance(got, int) or got < 0:
+        return 0
+    return got
 
 
 def sender_verified_from_meta(meta: object) -> bool:
@@ -1397,9 +1411,10 @@ def write_tools(deps: Deps) -> list[Tool]:
                 claim_status = claim.status  # a rejected claim pays nothing (R1)
                 reported_at = claim.opened_at.date()
                 delivered_at = await _delivered_on(deps, o)
-                # G3 (owner): until M3 attaches verified photos from the ticket, evidence counts
-                # 0; the stored evidence_uris are kept for traceability only.
-                evidence = 0
+                # M3.8: the distinct damage photos of the ticket, for the acting buyer; both
+                # keys are the call's _meta. An unverified sender is escalated by the policy
+                # without a read. The stored evidence_uris are never counted.
+                evidence = await _photo_evidence(deps, ticket, buyer) if sender_verified else 0
             else:
                 # No claim: an overpayment refund/credit, or the deposit settlement of a
                 # cancelled order. The eligible value is what the ERP shows as overpaid, never

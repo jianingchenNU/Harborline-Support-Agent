@@ -521,8 +521,8 @@ supplier names), tone/rubric check, language check.
   start when the secret is unset, empty or shorter than 32 bytes (no default anywhere); the
   webhook never marks a sender as verified (`contracts/rest-api.md` "Inbound email webhook").
 - Secrets: never in images; least-privilege DB roles (`app`, `mcp` (schema owner, migrations
-  only), `mcp_app` (commerce-mcp runtime: DML grants of mcp migration m0003 only, cannot alter
-  the audit), `logistics`, `odoo`, `readonly_eval`); Odoo API key
+  only), `mcp_app` (commerce-mcp runtime: DML grants of mcp migration m0003 and SELECT on the
+  one view `app.ticket_photo_evidence` (app migration 0003) only, cannot alter the audit), `logistics`, `odoo`, `readonly_eval`); Odoo API key
   only in commerce-mcp; Odoo web UI not exposed publicly (admin via SSH tunnel or Caddy basic auth).
 - Supply chain: `uv lock`, `pnpm` lockfile, Dependabot, `pip-audit`, Trivy image scan in CI.
 
@@ -560,6 +560,15 @@ supplier names), tone/rubric check, language check.
   has no `uri` (its bytes are not stored); `quarantine_reason` ∈ `too_large`, `too_many`,
   `mime_not_allowed`, `content_mismatch`; `vision_summary` = `{category: damage|document|other,
   description (≤ 300 characters)}` for images, `extracted_text` for PDFs (DOCX/XLSX: M4.2)
+- view `ticket_photo_evidence` (ticket_id, buyer_id, attachment_id, sha256) — M3.8 (migration
+  0003), contract in `contracts/mcp-tools.md` "Photo evidence view": image attachments, not
+  quarantined, vision category `damage`, of inbound messages verified for the ticket's buyer.
+  Read-only (`mcp_app` holds SELECT only; a join view is not updatable), owner's rights; the
+  migration grants `mcp_app` USAGE on schema `app` and SELECT on the view only (no table), and
+  fails with "role mcp_app is missing" when the role does not exist. Migration order: pg-bootstrap (`make up`; the CI step before
+  `make migrate`) creates the roles first, then the app migrations, then logistics and mcp.
+  commerce-mcp counts `DISTINCT sha256` for `_meta.ticket_id` and `_meta.acting_buyer_id` and
+  fails closed to 0. A view is not ORM metadata; `alembic check` neither sees nor drops it
 - `approval_requests` (id, ticket_id, thread_id, checkpoint_ns, node, action jsonb,
   verdict jsonb, level, approvers_required, status, requested_at, due_at, decided_at)
 - `approval_decisions` (id, approval_id, user_id, decision, edited_action, comment, at)
@@ -586,8 +595,8 @@ amount_minor, currency, recovered, reason_code (m0004: the request's reason code
 `cancellation_settlement`, round 2 R2); written in the same transaction as the completion, G5; the
 per-buyer auto-approved 30-day total sums the `auto_approve` idempotency rows and the ok
 `auto_approve` audit rows of other keys, once per key),
-`claim_evidence` (claim_id, uri, created_at; PK both) — evidence URIs of a claim (traceability;
-not counted as photo evidence until M3, owner decision G3).
+`claim_evidence` (claim_id, uri, created_at; PK both) — evidence URIs of a claim (traceability
+only; never counted as photo evidence — that is the view `app.ticket_photo_evidence`, M3.8).
 Money tools first take the per-buyer lock (entity `("buyer", buyer_id)`), then the entity lock.
 The per-entity write lock is a session-level advisory lock on `(hashtext('mcp:'||entity_type),
 hashtext(entity_id))`, held across the ERP call; round 2 R4: the buyer and order locks of one

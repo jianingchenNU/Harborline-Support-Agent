@@ -63,6 +63,23 @@
   claim is auto-approved within the L3 band" is bound as a whole in M6. The vision category
   is model output from an attacker-supplied image: an owner decision is needed before any
   claim type is put on the auto-execution allowlist (tasks M7.3).
+- **Photo evidence (M3.8).** Built as decided above; M2 decision G3 ("evidence 0 until M3",
+  v1.1.4) is closed: commerce-mcp no longer sets `evidence = 0` but reads the count through
+  `commerce_mcp.evidence` (`Deps.evidence`; `PgPhotoEvidenceReader` on the `MCP_DATABASE_URL`
+  engine, a reader that counts 0 without it). App migration 0003 creates the view (columns
+  `ticket_id, buyer_id, attachment_id, sha256`; exact filter and grants in mcp-tools.md "Photo
+  evidence view (contract)"), grants `mcp_app` USAGE on schema `app` and SELECT on the view and
+  on no table, and stops with "role mcp_app is missing" when the role does not exist
+  (pg-bootstrap runs before `make migrate`, locally and in CI; no order changed). The view is
+  read-only (`mcp_app` holds SELECT only; a join view is not updatable; no trigger). Rulings:
+  (1) the required number of photos is what the policy file says (`evidence_photos_count < 1`
+  → needs_info, so one photo meets it; feature 06 uses two); (2) `_meta.ticket_id` is the
+  ticket's UUID; anything else (such as the reference `HL-#100231`) counts 0 without a query;
+  (3) an unverified sender (CLM-SENDER-VERIFIED) is escalated without an evidence read;
+  (4) the tool trusts the reader's answer only as an integer ≥ 0; an exception or anything else
+  counts 0 at the call site too; a read error logs one line with the error class only;
+  (5) the auto-execution allowlist stays empty by default: evidence alone never moves money.
+  `evidence_uris` of `create_claim` are stored for traceability and never counted.
 - **Delimiter safety.** Untrusted text cannot open or close the `<untrusted_email>` block:
   deterministic code neutralises the tag before the model call (M3.4).
 - **CI image pulls (tasks M3.0).** Open: the repository has no Docker Hub secrets.

@@ -169,10 +169,13 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
    unit price (never the claim's stored amount) − `ClaimView.credited` (credits and refunds already
    booked with this `claim_id`), never below 0 — so a claim pays out at most once in total; the ERP
    refuses a booking above it in the same transaction too ("claim payout exceeds claim value", G1);
-   `evidence_photos_count` = 0 until M3 (owner decision G3: photo evidence is verified from ticket
-   attachments in M3; the `evidence_uris` recorded in `mcp.claim_evidence` are kept for traceability
-   but not counted — a `damage` claim is therefore `needs_info` (CLM-EVIDENCE-PHOTOS) and never
-   auto-approves on evidence; shortage / wrong_item / quality claims need no photos), `delivered_at`
+   `evidence_photos_count` = the distinct damage photos of the ticket for the acting buyer, read
+   from the view `app.ticket_photo_evidence` ("Photo evidence view (contract)" below; M3.8, which
+   closes owner decision G3) with `_meta.ticket_id` and `_meta.acting_buyer_id` only; 0 when the
+   read is skipped or fails. The `evidence_uris` recorded in `mcp.claim_evidence` are kept for
+   traceability and never counted. A `damage` claim with no counted photo is `needs_info`
+   (CLM-EVIDENCE-PHOTOS: `evidence_photos_count < 1`, so one photo meets the policy); shortage /
+   wrong_item / quality claims need no photos), `delivered_at`
    = date of the order's latest ACT EQUIPMENT GTOT at the POD from logistics; without `claim_id`:
    `claim_type = overpayment`, `affected_lines_value` = the overpaid amount from the ERP,
    `max(0, paid − due − refunded)` (refunded = every credit note and refund already issued on the
@@ -311,17 +314,56 @@ per write (M2.0; erp-integration §11): `issue_credit_note` → `sale.order.hl_b
 (a posted `out_refund` linked by `x_hl_source_invoice_id`, not `account.move.reversal`, §10.7);
 `issue_refund` → `hl_book_refund` (credit note + outbound `account.payment`).
 
-**Database roles (M2 gate G12).** Schema `mcp` is owned by role `mcp`, used only by Alembic
+## Photo evidence view (contract)
+`app.ticket_photo_evidence` (M3.8; app migration 0003) is the only object of schema `app` that
+commerce-mcp reads. It is owned by the agent database's owner role (`app`), runs with the owner's
+rights (no `security_invoker`) and is a contract: changing its columns or filter needs a
+changelog entry and this section updated.
+
+- **Columns:** `ticket_id` (uuid, `tickets.id`), `buyer_id` (text, `tickets.buyer_id`),
+  `attachment_id` (uuid), `sha256` (text). One row per attachment, so the same file attached
+  twice is two rows.
+- **Filter (exact):** `attachments` → its `messages` row → that message's `tickets` row, where
+  `tickets.buyer_id IS NOT NULL`, `messages.direction = 'inbound'`, `messages.sender_verified`,
+  `messages.buyer_id = tickets.buyer_id`, `NOT attachments.quarantined`,
+  `lower(attachments.mime) LIKE 'image/%'` and `attachments.vision_summary ->> 'category' =
+  'damage'` (exact, case-sensitive; a failed vision call leaves the summary NULL). Photos of a
+  spoofed reply, of a verified contact of another buyer on the thread, of an outbound message
+  or of a ticket without a buyer are not evidence.
+- **Grants:** `mcp_app` has USAGE on schema `app` and SELECT on this view, and no privilege on any
+  table, sequence or other object of the schema. The view is read-only: `mcp_app` holds SELECT
+  only, and a join view is not updatable (no trigger or rule on it).
+- **Read (`commerce_mcp.evidence.PgPhotoEvidenceReader`):** one statement,
+  `SELECT count(DISTINCT sha256) … WHERE ticket_id = :ticket_id AND buyer_id = :buyer_id` with
+  bound parameters: `_meta.ticket_id` (the ticket's UUID, as the agent sends it since M3.6; a
+  lookup key, never a fact) and `_meta.acting_buyer_id` (exact match). Never from tool arguments;
+  no write tool has an evidence argument.
+- **Fail closed:** a ticket id that is not a UUID (such as the ticket reference `HL-#100231`)
+  counts 0 without a query; an unknown ticket, a ticket of another buyer and an empty buyer id
+  count 0; any read error (connection, permission, timeout of 5 s) counts 0 and logs one line
+  `photo_evidence_read_failed` with the error class only (never the connection URL). The tool
+  trusts the reader's answer only as an integer ≥ 0; an exception or anything else counts 0
+  there too. Without `MCP_DATABASE_URL` (in-memory dev wiring) the count is always 0.
+- **Read skipped:** when `_meta.sender_verified` is not `true` the policy escalates
+  (CLM-SENDER-VERIFIED) and the view is not read; a call without acting buyer or ticket id is
+  refused before the policy step; payouts without a claim (overpayment) never read it.
+- **Limits:** the vision category is model output from an attacker-supplied image. Evidence only
+  lets the policy reach its verdict; the auto-execution allowlist is empty by default, so no
+  payout runs without an approval token on evidence alone (tasks.md M7.3 note).
+
+**Database roles (M2 gate G12; M3.8).** Schema `mcp` is owned by role `mcp`, used only by Alembic
 (`MCP_MIGRATE_DATABASE_URL`). commerce-mcp runs as `mcp_app` (`MCP_DATABASE_URL`) with exactly:
-USAGE on the schema; SELECT, INSERT, UPDATE on `idempotency_keys`; SELECT, INSERT on
-`approval_token_uses`, `claim_evidence`, `write_audit` (+ its identity sequence). It cannot
+USAGE on schema `mcp`; SELECT, INSERT, UPDATE on `idempotency_keys`; SELECT, INSERT on
+`approval_token_uses`, `claim_evidence`, `write_audit` (+ its identity sequence); and, from the
+app migration 0003, USAGE on schema `app` and SELECT on the view `app.ticket_photo_evidence`
+(no `app` table). It cannot
 UPDATE/DELETE/TRUNCATE the audit, disable its triggers, drop or create tables. The advisory locks
 need no grant. `idempotency_keys.status` ∈ {pending, completed, failed} (m0004). Startup check
 (round 2 R10): commerce-mcp refuses to start (`RuntimeError`, in the ASGI lifespan) when the
 role of `MCP_DATABASE_URL` owns schema `mcp` or has its privileges (`pg_has_role(current_user,
 nspowner, 'USAGE')`, which includes superusers); `make migrate` needs `make up` first (the
-bootstrap creates `mcp_app`; migration m0003 stops with "role mcp_app is missing: run make up"
-otherwise).
+bootstrap creates `mcp_app`; the mcp migration m0003 and the app migration 0003 stop with "role
+mcp_app is missing: run make up" otherwise — the role is created before any migration runs).
 
 ## Explicitly absent capabilities
 `change_company_bank_details`, `change_contact_email`, `create_buyer`, `raw_sql`,
