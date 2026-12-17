@@ -23,7 +23,9 @@ values; nothing in M3.1 reads the ERP or verifies a sender (that is identify_sen
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import re
 from collections.abc import Callable
 from functools import cache
@@ -542,7 +544,14 @@ def _no_model_for_quarantined(
         assert row.extracted_text is None and row.vision_summary is None
         assert not [k for k in intake.store.objects if row.sha256 in k]  # nothing stored
     assert enrichment_calls(ctx["fast"]) == []  # no description or translation call
-    assert classification_calls(ctx["fast"]) == []  # a quarantined file is no classifier input
+    # No model call of the run (the classifier's included) carries either file: name, bytes as
+    # base64, or extracted text. The classifier call itself is allowed (it reads the body).
+    blob = json.dumps([[str(m.content) for m in call] for call in ctx["fast"].calls], default=str)
+    for name in ("invoice.exe", "video.mov"):
+        assert name not in blob
+    for data in (b"MZ" + bytes(46), bytes(48)):  # the first bytes of each file
+        assert base64.b64encode(data).decode("ascii") not in blob
+    assert len(classification_calls(ctx["fast"])) <= 1
     events = [
         e for e in run(intake.events_of(ctx["ticket_id"])) if e.type == "attachment.quarantined"
     ]

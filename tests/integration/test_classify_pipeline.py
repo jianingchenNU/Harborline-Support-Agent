@@ -231,8 +231,8 @@ async def test_schema_failure_goes_through_human_triage(intake: IntakeEnv) -> No
     assert result.path.index("classify") < result.path.index("human_triage")
     ticket = await intake.ticket(ids["ticket_id"])
     assert (ticket.status, ticket.status_reason) == ("human_review", "classification_schema_error")
-    # only the first (verified, same-buyer) message of the ticket was ever classified
-    assert len(await events(intake, ids["ticket_id"], "message.classified")) == 1
+    assert await events(intake, ids["ticket_id"], "message.classified") == []  # nothing stored
+    assert (await intake.message(ids["message_id"])).classification is None
 
 
 async def test_an_unavailable_contact_lookup_is_never_classified(intake: IntakeEnv) -> None:
