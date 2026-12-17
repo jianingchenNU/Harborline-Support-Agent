@@ -67,7 +67,7 @@ class SenderIdentity(BaseModel):
 
 
 def sender_address(from_values: Sequence[str]) -> str | None:
-    """The single From mailbox, lower-cased; None unless there is exactly one.
+    """The single From mailbox, lower-cased; None unless there is exactly one and it is ASCII.
 
     Parsed with the stdlib address parser, so a display name that looks like an address never
     becomes the address. Any syntax defect other than obsolete-but-valid syntax is refused."""
@@ -92,12 +92,20 @@ def sender_address(from_values: Sequence[str]) -> str | None:
         return None
     if not username or not domain or "@" in domain or any(ch.isspace() for ch in domain):
         return None
+    # The addr-spec must be ASCII: `str.lower()` on other text is Unicode case mapping (the Kelvin
+    # sign becomes "k"), which would turn one address into another. An IDN arrives as punycode.
+    if not (username.isascii() and domain.isascii()):
+        return None
     return f"{username}@{domain}".lower()
 
 
 def _domain(value: str) -> str:
-    """Comparable domain of a domain or an address: lower-cased, one trailing dot removed."""
-    domain = value.strip().rpartition("@")[2].lower()
+    """Comparable domain of a domain or an address: lower-cased, one trailing dot removed.
+    Non-ASCII text gives "" (it is never case-mapped and never equal to a From domain)."""
+    domain = value.strip().rpartition("@")[2]
+    if not domain.isascii():
+        return ""
+    domain = domain.lower()
     return domain[:-1] if domain.endswith(".") else domain
 
 
@@ -164,7 +172,8 @@ def verify_sender(
     if contact is None:
         reasons.append(CONTACT_LOOKUP_UNAVAILABLE if contact_lookup_failed else CONTACT_NOT_FOUND)
     else:
-        if address is None or contact.email.strip().lower() != address:
+        stored = contact.email.strip()
+        if address is None or not stored.isascii() or stored.lower() != address:
             reasons.append(CONTACT_MISMATCH)
         if not contact.verified:
             reasons.append(CONTACT_UNVERIFIED)

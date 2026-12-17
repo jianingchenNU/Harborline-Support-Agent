@@ -48,6 +48,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 ## M4 — KB & RAG
 - [ ] M4.1 Author KB docs from `kb-outline/README.md` (LLM draft + your review), store under `kb/`
 - [ ] M4.2 Ingestion pipeline: Docling parse, section chunking, contextual headers, bge-m3 embeddings, FTS
+- **Note (M4.2, document extraction, M3 gate round 2):** parse untrusted documents in a killable subprocess (terminate on timeout); until then one stuck PDF disables PDF text until the worker restarts (gate M3 round 2).
 - [ ] M4.3 Hybrid retrieval with RRF + rerank + validity filter + threshold; `kb_search` tool
 - [ ] M4.4 KB QA eval set (≥ 150 Q incl. 30 unanswerable) + retrieval metrics
 - **Gate:** `04_knowledge_rag` deterministic scenarios pass; retrieval gates in eval.md met on dev split.

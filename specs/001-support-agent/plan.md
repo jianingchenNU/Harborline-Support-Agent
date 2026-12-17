@@ -247,7 +247,13 @@ translation) for auto-submitted mail. A failed translation sets the run's review
 the run goes on. PDF text is extracted off the event loop on one dedicated parser thread with a
 time limit (`extract_pdf_text_bounded`, 10 s, waiting for that thread included): a timeout or a
 parser error is an `attachment.extraction_failed` event (`reason` `timeout` | `parse_error`),
-the file is kept without text and the run goes on (gate round 1). `close_silently` closes only a ticket
+the file is kept without text and the run goes on (gate round 1). Known limit (gate round 2):
+the parser thread cannot be killed, so ONE hostile PDF that never finishes parsing keeps the
+single PDF worker busy for the rest of the worker process — every later PDF times out after
+10 s and is stored without text (`attachment.extraction_failed`, `timeout`) until the worker
+restarts, and the stuck parse delays worker shutdown. Nothing else is affected (other
+attachments, classification and the run go on). The fix is a killable subprocess, terminated
+on timeout (tasks.md, note under M4.2). `close_silently` closes only a ticket
 that is still `new`: automatic mail threaded onto an existing ticket leaves its status alone.
 The graph is compiled without a checkpointer until M5.1; the database session and the
 dependencies (object store, model router, outbound-mail port, clock) reach the nodes through
@@ -482,6 +488,13 @@ refers to it relative to `packages/policy`).
 **Sender verification** (M3.3, FR-ID-01; `guards.sender`, deterministic, fail closed). A sender
 is verified only when all four rules hold: (1) exactly one `From` header with exactly one
 mailbox, parsed with the stdlib address parser (a display name is never the address; no group);
+the addr-spec of From must be ASCII — a non-ASCII character in the local part or the domain is
+`from_ambiguous` (gate round 2), because lower-casing is applied to pure-ASCII text only and
+Unicode case mapping would turn one address into another (the Kelvin sign lower-cases to `k`);
+an IDN is accepted in its punycode form (`xn--…`), which is an ordinary ASCII domain compared
+exactly; a non-ASCII display name (raw or RFC 2047) is fine. For the same reason a non-ASCII
+`smtp.mailfrom` / `header.d` never aligns and a non-ASCII stored contact address is
+`contact_mismatch`;
 (2) the TOPMOST `Authentication-Results` header that carries our authserv-id
 (`EMAIL_AUTHSERV_ID`, compared exactly and case-insensitively) parses — headers of other servers
 are ignored, a header below ours is never read, and a header that claims our id but does not

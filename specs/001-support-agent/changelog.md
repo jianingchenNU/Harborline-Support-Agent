@@ -333,6 +333,28 @@
     `EMAIL_AUTHSERV_ID` must have no public default → M6 note. The designed-case score
     (36/36) is in-sample, because the prompt was revised against those cases; the Bitext
     sample is the held-out measure.
+- **Gate round 2 (M3).** Reviewer verdict: PASS, pending only the Bitext recording. Three
+  minors:
+  - *Completeness check hardened (tests only).* A scenario whose only binding is deselected by
+    `make check` (`live`, or `odoo` without `deterministic`) counts as unbound, and a run-time
+    skip or xfail of a gated scenario fails the run.
+  - *Non-ASCII From domains refused.* `guards.sender.sender_address` returns None for an
+    addr-spec with any non-ASCII character (local part or domain), so `verify_sender` reports
+    `from_ambiguous`. Before, `str.lower()` case-mapped the domain (Kelvin sign → `k`,
+    full-width letters), so a Unicode look-alike could become an existing ASCII address. Only
+    pure-ASCII text is lower-cased now; the same rule keeps a non-ASCII `smtp.mailfrom` /
+    `header.d` from aligning and makes a non-ASCII stored contact address `contact_mismatch`.
+    Punycode (`xn--…`) domains are ordinary ASCII domains; non-ASCII display names still work
+    (plan §8).
+  - *PDF trade-off recorded, not fixed.* One hostile PDF can block PDF text extraction for the
+    rest of the worker process: the parser thread cannot be killed, the single PDF worker stays
+    busy, later PDFs time out after 10 s and are stored without text
+    (`attachment.extraction_failed`), and a stuck parse delays worker shutdown (plan §4.1).
+    Fix moved to M4.2: parse untrusted documents in a killable subprocess (tasks.md note).
+  - *Deployment note.* commerce-mcp and Odoo must be rebuilt/restarted before a real mailbox
+    is connected: a commerce-mcp built before M3.G1 returns no contact `email`, which the
+    worker treats as lookup unavailable → human review; the Odoo addon's exact-recipient check
+    loads on restart.
 
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for
