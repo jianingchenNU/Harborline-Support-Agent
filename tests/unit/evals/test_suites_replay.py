@@ -1,0 +1,258 @@
+# ruff: noqa: PT018
+"""The `make check` replay gate for the classifier and Bitext suites (M3.9).
+
+Which tests need what:
+- needs only the IMPLEMENTATION: the registry test, the miss-is-a-failure tests (empty cassette
+  directory), and the no-skip guard;
+- needs the RECORDING as well (committed cassettes, ledger lines, reports): everything that
+  reads `evals/cassettes`, `evals/ledger/ledger.jsonl` or `evals/reports/`.
+
+A cassette miss is a failure naming the cases to re-record, never a skip.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from agent.llm.cassette import CassetteEntry, CassetteStore
+from common.config import Settings
+from fakes.eval_support import (
+    CASSETTE_ROOT,
+    LEDGER_PATH,
+    PRICES_PATH,
+    REPORTS_DIR,
+    classifier_case_ids,
+    evals_mod,
+    sample_rows,
+)
+
+SUITE_NAMES = {"classifier", "bitext"}
+RUN_CAP, PHASE_CAP, MAX_USAGE_LINES = 250_000, 1_000_000, 308
+
+
+def run_mod() -> Any:
+    return evals_mod("run")
+
+
+def settings() -> Settings:
+    return Settings(  # pyright: ignore[reportCallIssue]
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        database_url="postgresql+asyncpg://u:p@localhost/db",  # pyright: ignore[reportArgumentType]
+        valkey_url="redis://localhost:6379/1",  # pyright: ignore[reportArgumentType]
+    )
+
+
+def case_ids(suite: str) -> list[str]:
+    return classifier_case_ids() if suite == "classifier" else [r["id"] for r in sample_rows()]
+
+
+def replay(suite: str, root: Path = CASSETTE_ROOT) -> Any:
+    run = run_mod()
+    return asyncio.run(
+        run.run_suite(
+            run.SUITES[suite],
+            mode="replay",
+            store=CassetteStore(root),
+            model_id=settings().model_fast,
+        )
+    )
+
+
+# --- registry and the no-skip rule ------------------------------------------------------------
+
+
+def test_the_registry_holds_exactly_the_classifier_and_bitext_suites() -> None:
+    suites = run_mod().SUITES
+    assert set(suites) == SUITE_NAMES
+    assert {name: s.name for name, s in suites.items()} == {n: n for n in SUITE_NAMES}
+
+
+def test_this_file_never_skips_or_xfails() -> None:
+    text = Path(__file__).read_text(encoding="utf-8")
+    assert not re.search(r"pytest\.(?:skip|xfail|importorskip)|mark\.(?:skip|xfail)", text)
+    assert not re.search(r"^\s*@pytest\.mark\.skip", text, re.MULTILINE)
+
+
+# --- a miss is a failure (implementation only) ------------------------------------------------
+
+
+@pytest.mark.parametrize("suite", sorted(SUITE_NAMES))
+def test_replay_without_cassettes_reports_every_case_as_a_miss(suite: str, tmp_path: Path) -> None:
+    report = replay(suite, tmp_path / "empty")
+    ids = case_ids(suite)
+    assert sorted(report.misses) == sorted(ids)
+    assert report.passed == 0
+
+
+@pytest.mark.parametrize("suite", sorted(SUITE_NAMES))
+def test_main_exits_1_naming_the_cases_and_the_re_record_command(
+    suite: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = run_mod().main(
+        ["--suite", suite],
+        settings=settings(),
+        cassette_root=tmp_path / "empty",
+        ledger_path=tmp_path / "ledger.jsonl",
+    )
+    out = capsys.readouterr()
+    text = out.out + out.err
+    assert code == 1
+    assert f"make test-live SUITE={suite}" in text
+    missing = [i for i in case_ids(suite) if i not in text]
+    assert missing == [], f"cases not named: {missing[:5]}"
+    assert not (tmp_path / "ledger.jsonl").exists()  # replay never writes the ledger
+
+
+# --- replay of the committed cassettes (needs the recording) ----------------------------------
+
+
+@pytest.fixture(scope="module")
+def classifier_report() -> Any:
+    return replay("classifier")
+
+
+@pytest.fixture(scope="module")
+def bitext_report() -> Any:
+    return replay("bitext")
+
+
+def test_classifier_replay_has_no_miss_and_no_failure_over_36_cases(classifier_report: Any) -> None:
+    r = classifier_report
+    assert r.misses == [], f"re-record with: make test-live SUITE=classifier ({r.misses})"
+    assert r.failures == []
+    assert (r.cases, r.passed) == (36, 36)
+
+
+def test_bitext_replay_has_no_miss_and_reaches_the_threshold(bitext_report: Any) -> None:
+    r = bitext_report
+    assert r.misses == [], f"re-record with: make test-live SUITE=bitext ({r.misses[:5]})"
+    assert r.failures == []
+    assert r.cases == len(sample_rows())
+    assert r.metrics["accuracy"] >= 0.85
+
+
+@pytest.mark.parametrize("suite", sorted(SUITE_NAMES))
+def test_make_eval_is_green_on_the_committed_cassettes(
+    suite: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = run_mod().main(
+        ["--suite", suite],
+        settings=settings(),
+        cassette_root=CASSETTE_ROOT,
+        ledger_path=tmp_path / "ledger.jsonl",
+    )
+    out = capsys.readouterr()
+    assert code == 0, out.out + out.err
+
+
+# --- the committed cassettes -------------------------------------------------------------------
+
+
+def _entries() -> list[tuple[Path, CassetteEntry]]:
+    return [
+        (p, CassetteEntry.model_validate_json(p.read_text(encoding="utf-8")))
+        for p in sorted(CASSETTE_ROOT.rglob("*.json"))
+    ]
+
+
+def test_cassettes_exist_for_the_default_model() -> None:
+    model = settings().model_fast
+    paths = list((CASSETTE_ROOT / model).glob("*.json"))
+    assert len(paths) >= 36, f"{len(paths)} cassettes under evals/cassettes/{model}"
+
+
+def test_every_cassette_belongs_to_a_known_case_and_suite_and_none_is_orphaned() -> None:
+    known = {"classifier": set(case_ids("classifier")), "bitext": set(case_ids("bitext"))}
+    seen: dict[str, set[str]] = {"classifier": set(), "bitext": set()}
+    for path, entry in _entries():
+        assert entry.suite in known, f"{path.name}: unknown suite {entry.suite!r}"
+        assert entry.case_ids, f"{path.name}: names no case"
+        unknown = set(entry.case_ids) - known[entry.suite]
+        assert not unknown, f"{path.name}: unknown case ids {sorted(unknown)}"
+        seen[entry.suite] |= set(entry.case_ids)
+        assert path.parent.name == entry.model
+    for suite, ids in known.items():
+        assert ids <= seen[suite], f"{suite}: no cassette names {sorted(ids - seen[suite])[:5]}"
+
+
+def test_no_credential_in_a_committed_cassette() -> None:
+    from agent.llm.cassette import scan_for_credentials
+
+    paths = list(CASSETTE_ROOT.rglob("*.json"))
+    assert paths, "no committed cassette"
+    for path in paths:
+        assert scan_for_credentials(path.read_text(encoding="utf-8")) == [], path.name
+
+
+# --- the committed ledger ----------------------------------------------------------------------
+
+
+def _ledger() -> list[dict[str, Any]]:
+    return [json.loads(ln) for ln in LEDGER_PATH.read_text(encoding="utf-8").splitlines() if ln]
+
+
+def test_ledger_every_usage_has_its_reservation_and_nothing_is_left_open() -> None:
+    lines = _ledger()
+    reservations = [x["id"] for x in lines if x["type"] == "reservation"]
+    usages = [x["id"] for x in lines if x["type"] == "usage"]
+    assert usages, "the recording left no usage line"
+    assert len(set(reservations)) == len(reservations)
+    assert len(set(usages)) == len(usages)
+    assert set(usages) <= set(reservations), "usage line without a reservation"
+    assert set(reservations) <= set(usages), "unsettled reservation"
+    assert {x["type"] for x in lines} <= {"reservation", "usage"}
+
+
+def test_ledger_m3_spend_is_within_the_caps() -> None:
+    lines = _ledger()
+    spent = [x for x in lines if x["type"] == "usage"]
+    m3 = sum(x["cost_micro_usd"] for x in spent if x["phase"] == "M3")
+    assert 0 < m3 <= PHASE_CAP, f"M3 spent {m3} micro-USD"
+    per_run: dict[str, int] = {}
+    for x in spent:
+        per_run[x["run_id"]] = per_run.get(x["run_id"], 0) + x["cost_micro_usd"]
+    over = {k: v for k, v in per_run.items() if v > RUN_CAP}
+    assert over == {}, f"runs over USD 0.25: {over}"
+
+
+def test_ledger_has_at_most_308_usage_lines_and_one_per_cassette_at_least() -> None:
+    usages = [x for x in _ledger() if x["type"] == "usage"]
+    assert usages, "the recording left no usage line"
+    assert len(usages) <= MAX_USAGE_LINES, len(usages)
+    assert len(usages) >= len(list(CASSETTE_ROOT.rglob("*.json")))
+
+
+def test_ledger_models_are_priced() -> None:
+    priced = set(yaml.safe_load(PRICES_PATH.read_text(encoding="utf-8"))["models"])
+    used = {x["model"] for x in _ledger()}
+    assert used and used <= priced, sorted(used - priced)
+
+
+# --- the eval reports (needs the recording) ---------------------------------------------------
+
+
+def _latest_report(suite: str) -> str:
+    found = sorted(REPORTS_DIR.glob(f"*-{suite}.md"))
+    assert found, f"evals/reports has no *-{suite}.md"
+    return found[-1].read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("suite", sorted(SUITE_NAMES))
+def test_the_committed_report_states_the_replay_result(suite: str) -> None:
+    text = _latest_report(suite)
+    row = re.search(rf"\|\s*{suite}\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(\d+)\s*\|", text)
+    assert row, f"no table row for {suite} in the report"
+    r = replay(suite)
+    assert tuple(int(g) for g in row.groups()) == (
+        r.cases,
+        r.passed,
+        len(r.failures),
+        len(r.misses),
+    )

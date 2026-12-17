@@ -157,10 +157,18 @@ def test_every_binding_names_an_existing_scenario() -> None:
     assert sorted(_bound_scenarios() - existing) == []
 
 
-def test_the_live_bitext_scenario_is_not_bound_in_the_default_suite() -> None:
-    assert ("02_classification.feature", "Robustness on Bitext variations") not in (
-        _bound_scenarios()
-    )
+LIVE_BITEXT = ("02_classification.feature", "Robustness on Bitext variations")
+
+
+def test_the_live_bitext_scenario_is_bound_and_not_deferred() -> None:
+    assert LIVE_BITEXT in _bound_scenarios()
+    assert LIVE_BITEXT not in DEFERRED
+
+
+def test_the_live_bitext_binding_carries_the_live_marker() -> None:
+    binder = BDD_DIR / "test_classification_live.py"
+    assert binder.is_file()
+    assert "pytest.mark.live" in binder.read_text(encoding="utf-8")  # `make check` deselects it
 
 
 def test_deferred_holds_exactly_the_two_scenarios_the_owner_named() -> None:
