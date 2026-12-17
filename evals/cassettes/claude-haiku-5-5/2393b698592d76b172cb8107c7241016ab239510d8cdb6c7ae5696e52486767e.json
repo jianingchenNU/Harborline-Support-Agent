@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0081"
+  ],
+  "key": "2393b698592d76b172cb8107c7241016ab239510d8cdb6c7ae5696e52486767e",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:54Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_status\",\"confidence\":0.8,\"evidence\":\"how soon can I expect the shipment\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks for shipment ETA but names no order or shipment identifier.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks for shipment ETA but names no order or shipment identifier.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "how soon can I expect the shipment",
+        "intent": "order_status"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3673,
+      "output_tokens": 193
+    }
+  },
+  "suite": "bitext-test"
+}

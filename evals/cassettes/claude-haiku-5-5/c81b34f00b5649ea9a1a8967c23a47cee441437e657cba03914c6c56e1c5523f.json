@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "bt-0022"
+  ],
+  "key": "c81b34f00b5649ea9a1a8967c23a47cee441437e657cba03914c6c56e1c5523f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:40Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"contact_update\",\"confidence\":0.6,\"evidence\":\"I try to update my address\"},\"secondary\":[{\"intent\":\"order_modification\",\"confidence\":0.25,\"evidence\":\"I try to update my address\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Unclear whether this is the contact's address or an order delivery address; the sender also says they are trying, so the problem may be technical.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Unclear whether this is the contact's address or an order delivery address; the sender also says they are trying, so the problem may be technical.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "I try to update my address",
+        "intent": "contact_update"
+      },
+      "secondary": [
+        {
+          "confidence": 0.25,
+          "evidence": "I try to update my address",
+          "intent": "order_modification"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3662,
+      "output_tokens": 238
+    }
+  },
+  "suite": "bitext-test"
+}

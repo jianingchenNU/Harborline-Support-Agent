@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0163"
+  ],
+  "key": "59bdb9b4431d873a6fddc38fb387de3fe2cfb586529abfe05092b2dd55c0da83",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:48:46Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.9,\"evidence\":\"I expect a goddamn restitution of {{Currency Symbol}}{{Refund Amount}}\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"high\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":true,\"notes\":\"Email contains unfilled template placeholders instead of an actual amount or currency; the refund amount cannot be determined from the text.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": true,
+      "language": "en",
+      "notes": "Email contains unfilled template placeholders instead of an actual amount or currency; the refund amount cannot be determined from the text.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "I expect a goddamn restitution of {{Currency Symbol}}{{Refund Amount}}",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "high"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3689,
+      "output_tokens": 230
+    }
+  },
+  "suite": "bitext-test"
+}

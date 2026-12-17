@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0085"
+  ],
+  "key": "96e34be356c4997019f228ccc942f3d6d626daa31328d267e28a68cf0ad270b4",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:47:00Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.4,\"evidence\":\"I want information aboujt shipping periods\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Vague request; topic of shipping periods could relate to lead times or transit times, unclear which intent fits best.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Vague request; topic of shipping periods could relate to lead times or transit times, unclear which intent fits best.",
+      "primary": {
+        "confidence": 0.4,
+        "evidence": "I want information aboujt shipping periods",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3668,
+      "output_tokens": 202
+    }
+  },
+  "suite": "bitext-test"
+}

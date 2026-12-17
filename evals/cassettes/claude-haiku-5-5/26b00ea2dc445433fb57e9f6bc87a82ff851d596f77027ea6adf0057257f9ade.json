@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0055"
+  ],
+  "key": "26b00ea2dc445433fb57e9f6bc87a82ff851d596f77027ea6adf0057257f9ade",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:21Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.5,\"evidence\":\"what situatins can i ask to be reimbursed\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Vague general question about reimbursement conditions; no order or amount named.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Vague general question about reimbursement conditions; no order or amount named.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "what situatins can i ask to be reimbursed",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3676,
+      "output_tokens": 195
+    }
+  },
+  "suite": "bitext-test"
+}

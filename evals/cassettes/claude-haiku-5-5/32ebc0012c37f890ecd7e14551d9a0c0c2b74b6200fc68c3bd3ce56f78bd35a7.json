@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0136"
+  ],
+  "key": "32ebc0012c37f890ecd7e14551d9a0c0c2b74b6200fc68c3bd3ce56f78bd35a7",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:48:11Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.6,\"evidence\":\"do you have a section to send a review about your services?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks how to submit a service review; no listed intent fits, so classified as other.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks how to submit a service review; no listed intent fits, so classified as other.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "do you have a section to send a review about your services?",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3669,
+      "output_tokens": 195
+    }
+  },
+  "suite": "bitext-test"
+}

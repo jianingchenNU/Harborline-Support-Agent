@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0028"
+  ],
+  "key": "7973c4cb0c14349f92b14c5ee7dbe0565c70ff6353d914f2ce47de3c34010a79",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:48Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.55,\"evidence\":\"supports editing the address\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Terse message; unclear whether 'supports' is a typo for a person's name or the sender asks to edit an address on an order. No order number given.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Terse message; unclear whether 'supports' is a typo for a person's name or the sender asks to edit an address on an order. No order number given.",
+      "primary": {
+        "confidence": 0.55,
+        "evidence": "supports editing the address",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3662,
+      "output_tokens": 209
+    }
+  },
+  "suite": "bitext-test"
+}

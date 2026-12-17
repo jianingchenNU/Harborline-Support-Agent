@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0096"
+  ],
+  "key": "8cb62e265f3cd9d6fd8579eb6b94c49d36b9cb785348c2b72bc4087887ab1979",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:47:13Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.6,\"evidence\":\"i want help to ask for compensatiuons\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Vague request for compensation; no order or invoice referenced, so the underlying cause is unclear.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Vague request for compensation; no order or invoice referenced, so the underlying cause is unclear.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "i want help to ask for compensatiuons",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3669,
+      "output_tokens": 203
+    }
+  },
+  "suite": "bitext-test"
+}

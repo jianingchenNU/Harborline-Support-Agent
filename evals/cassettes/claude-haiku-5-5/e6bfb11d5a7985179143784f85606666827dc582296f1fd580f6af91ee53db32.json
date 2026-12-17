@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0069"
+  ],
+  "key": "e6bfb11d5a7985179143784f85606666827dc582296f1fd580f6af91ee53db32",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:38Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.5,\"evidence\":\"want help to get in touch with customer assistance\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Vague request to reach customer assistance; no order or topic named.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Vague request to reach customer assistance; no order or topic named.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "want help to get in touch with customer assistance",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3669,
+      "output_tokens": 189
+    }
+  },
+  "suite": "bitext-test"
+}

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0093"
+  ],
+  "key": "294eb22d6c501d40692bafd5c663e1c65f71364c4eed32923c83561d21fbbeaf",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:47:09Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.85,\"evidence\":\"I need to demand refunds, could you help me?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender wants money back but gives no reason, order, or amount; reason for refund unclear.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender wants money back but gives no reason, order, or amount; reason for refund unclear.",
+      "primary": {
+        "confidence": 0.85,
+        "evidence": "I need to demand refunds, could you help me?",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3670,
+      "output_tokens": 202
+    }
+  },
+  "suite": "bitext-test"
+}

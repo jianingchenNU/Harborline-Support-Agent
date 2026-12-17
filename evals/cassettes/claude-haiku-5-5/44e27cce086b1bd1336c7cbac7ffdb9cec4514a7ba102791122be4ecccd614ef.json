@@ -1,0 +1,53 @@
+{
+  "case_ids": [
+    "cls-025"
+  ],
+  "key": "44e27cce086b1bd1336c7cbac7ffdb9cec4514a7ba102791122be4ecccd614ef",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:41:16Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"delivery_delay_complaint\",\"confidence\":0.9,\"evidence\":\"SO-2026-01788 WAS PROMISED FOR 1 DECEMBER. IT IS NOW 16 DECEMBER AND WE HAVE NOTHING.\"},\"secondary\":[{\"intent\":\"order_status\",\"confidence\":0.8,\"evidence\":\"WE EXPECT AN EXPLANATION AND A DELIVERY DATE.\"}],\"entities\":{\"so_numbers\":[\"SO-2026-01788\"],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[\"2026-12-01\",\"2026-12-16\"]},\"urgency\":\"high\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Customer threatens to cancel a contract over the delay; no legal action announced.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [
+          "2026-12-01",
+          "2026-12-16"
+        ],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": [
+          "SO-2026-01788"
+        ]
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Customer threatens to cancel a contract over the delay; no legal action announced.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "SO-2026-01788 WAS PROMISED FOR 1 DECEMBER. IT IS NOW 16 DECEMBER AND WE HAVE NOTHING.",
+        "intent": "delivery_delay_complaint"
+      },
+      "secondary": [
+        {
+          "confidence": 0.8,
+          "evidence": "WE EXPECT AN EXPLANATION AND A DELIVERY DATE.",
+          "intent": "order_status"
+        }
+      ],
+      "sentiment": "negative",
+      "urgency": "high"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3857,
+      "output_tokens": 324
+    }
+  },
+  "suite": "classifier"
+}

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0032"
+  ],
+  "key": "afc6954a423809dc2d7ce7c3552e3ab610546d901d2847d29875bf364a1e7e88",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:42:10Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_cancellation\",\"confidence\":0.6,\"evidence\":\"I cannot find anything about the termination charges\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks about termination charges, possibly for a contract or order cancellation; the intent is somewhat vague.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks about termination charges, possibly for a contract or order cancellation; the intent is somewhat vague.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "I cannot find anything about the termination charges",
+        "intent": "order_cancellation"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3669,
+      "output_tokens": 209
+    }
+  },
+  "suite": "bitext-dev"
+}

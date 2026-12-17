@@ -1,0 +1,46 @@
+{
+  "case_ids": [
+    "cls-014"
+  ],
+  "key": "6c1faadd1b2a1dfc79b56c625bb2321ff923f37801e7d66165d4ec6c302f35f7",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:40:58Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"auto_reply_or_noise\",\"confidence\":0.97,\"evidence\":\"I am out of the office until 4 January with no access to email.\"},\"secondary\":[],\"entities\":{\"so_numbers\":[\"SO-2026-01411\"],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[\"2026-01-04\"]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [
+          "2026-01-04"
+        ],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": [
+          "SO-2026-01411"
+        ]
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "",
+      "primary": {
+        "confidence": 0.97,
+        "evidence": "I am out of the office until 4 January with no access to email.",
+        "intent": "auto_reply_or_noise"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3766,
+      "output_tokens": 196
+    }
+  },
+  "suite": "classifier"
+}

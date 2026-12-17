@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0031"
+  ],
+  "key": "3e11c3676410011ec920c163c32f478d6dbd67b19a0269f39bc08ca2afb0bc44",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:52Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.4,\"evidence\":\"I do not know what to do to check the early exit fee\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks how to check an early exit fee; topic is unclear and may relate to a contract or cancellation, so intent is uncertain.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks how to check an early exit fee; topic is unclear and may relate to a contract or cancellation, so intent is uncertain.",
+      "primary": {
+        "confidence": 0.4,
+        "evidence": "I do not know what to do to check the early exit fee",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3671,
+      "output_tokens": 215
+    }
+  },
+  "suite": "bitext-test"
+}

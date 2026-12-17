@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0078"
+  ],
+  "key": "d7e511f3defac51ab988f87f0a03dc7937834edf2b1b97c9a51a81af28d73645",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:51Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.6,\"evidence\":\"i do not know what to do to contact a human agent\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks how to reach a human agent; no specific business topic stated.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks how to reach a human agent; no specific business topic stated.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "i do not know what to do to contact a human agent",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3670,
+      "output_tokens": 193
+    }
+  },
+  "suite": "bitext-test"
+}

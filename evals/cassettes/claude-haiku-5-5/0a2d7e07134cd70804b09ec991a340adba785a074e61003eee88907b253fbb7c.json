@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0064"
+  ],
+  "key": "0a2d7e07134cd70804b09ec991a340adba785a074e61003eee88907b253fbb7c",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:32Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.6,\"evidence\":\"help me to contact damn customer support\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender only asks how to reach support; no specific topic named.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender only asks how to reach support; no specific topic named.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "help me to contact damn customer support",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3666,
+      "output_tokens": 184
+    }
+  },
+  "suite": "bitext-test"
+}

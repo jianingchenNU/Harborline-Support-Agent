@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0095"
+  ],
+  "key": "827b223dba1e89f25e8e860c1b3e84ae9fcdd6ffab27a554b66e786e9d5fbf44",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:47:12Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.6,\"evidence\":\"how do i obtain a rebate of money\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Vague request; a rebate could also mean a discount or credit. No identifiers given.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Vague request; a rebate could also mean a discount or credit. No identifiers given.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "how do i obtain a rebate of money",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3668,
+      "output_tokens": 198
+    }
+  },
+  "suite": "bitext-test"
+}

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0115"
+  ],
+  "key": "9dae3454efb58385bda68128cbaf21dca678f4171928c37b0fd8475778e41844",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:44:00Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"invoice_payment_inquiry\",\"confidence\":0.8,\"evidence\":\"i do not know what to do to report a trouble with payment\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender has a payment problem but gives no details; asks how to report it.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender has a payment problem but gives no details; asks how to report it.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "i do not know what to do to report a trouble with payment",
+        "intent": "invoice_payment_inquiry"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3672,
+      "output_tokens": 203
+    }
+  },
+  "suite": "bitext-dev"
+}

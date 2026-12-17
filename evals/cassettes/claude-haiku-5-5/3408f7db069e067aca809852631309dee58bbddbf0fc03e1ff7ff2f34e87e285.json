@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0037"
+  ],
+  "key": "3408f7db069e067aca809852631309dee58bbddbf0fc03e1ff7ff2f34e87e285",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:00Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_cancellation\",\"confidence\":0.8,\"evidence\":\"I want help to see the termination penalty\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks what a termination penalty would be; likely about cancelling an order or contract, no order number given.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks what a termination penalty would be; likely about cancelling an order or contract, no order number given.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "I want help to see the termination penalty",
+        "intent": "order_cancellation"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3667,
+      "output_tokens": 205
+    }
+  },
+  "suite": "bitext-test"
+}

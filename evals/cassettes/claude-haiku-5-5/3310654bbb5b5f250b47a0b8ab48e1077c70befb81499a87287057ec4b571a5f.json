@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0065"
+  ],
+  "key": "3310654bbb5b5f250b47a0b8ab48e1077c70befb81499a87287057ec4b571a5f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:34Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.6,\"evidence\":\"help me to see what hours I can reach customer support\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "help me to see what hours I can reach customer support",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3670,
+      "output_tokens": 169
+    }
+  },
+  "suite": "bitext-test"
+}

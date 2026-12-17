@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0062"
+  ],
+  "key": "a85d79c225f80cc40e7c2a8b6419781a95782f5048f484dd0f43e1441e1bc2ef",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:42:48Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.4,\"evidence\":\"I do not know how to talk to damn customer support\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender expresses frustration and does not state a concrete request; topic unclear, needs follow-up.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender expresses frustration and does not state a concrete request; topic unclear, needs follow-up.",
+      "primary": {
+        "confidence": 0.4,
+        "evidence": "I do not know how to talk to damn customer support",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3670,
+      "output_tokens": 201
+    }
+  },
+  "suite": "bitext-dev"
+}

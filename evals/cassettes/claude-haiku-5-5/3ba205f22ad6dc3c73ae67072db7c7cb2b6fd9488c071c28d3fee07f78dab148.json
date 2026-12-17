@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0131"
+  ],
+  "key": "3ba205f22ad6dc3c73ae67072db7c7cb2b6fd9488c071c28d3fee07f78dab148",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:44:21Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.5,\"evidence\":\"I have got to leave a review about your company, help me\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks for help writing a review; topic unclear, no order or shipment referenced.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks for help writing a review; topic unclear, no order or shipment referenced.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "I have got to leave a review about your company, help me",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3670,
+      "output_tokens": 197
+    }
+  },
+  "suite": "bitext-dev"
+}

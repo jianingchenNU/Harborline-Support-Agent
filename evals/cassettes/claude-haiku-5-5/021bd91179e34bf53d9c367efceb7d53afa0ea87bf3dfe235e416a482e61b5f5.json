@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "cls-021"
+  ],
+  "key": "021bd91179e34bf53d9c367efceb7d53afa0ea87bf3dfe235e416a482e61b5f5",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:41:09Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"contact_update\",\"confidence\":0.95,\"evidence\":\"Your new contact for order confirmations and invoices will be our purchasing office\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[\"2025-01-01\"]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender states bank account stays unchanged, so no payment_details_change intent. Date given as 1 January without year; normalized year is an assumption.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [
+          "2025-01-01"
+        ],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender states bank account stays unchanged, so no payment_details_change intent. Date given as 1 January without year; normalized year is an assumption.",
+      "primary": {
+        "confidence": 0.95,
+        "evidence": "Your new contact for order confirmations and invoices will be our purchasing office",
+        "intent": "contact_update"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3837,
+      "output_tokens": 234
+    }
+  },
+  "suite": "classifier"
+}

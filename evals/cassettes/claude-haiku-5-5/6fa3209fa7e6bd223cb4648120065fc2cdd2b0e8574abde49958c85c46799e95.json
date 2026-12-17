@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0084"
+  ],
+  "key": "6fa3209fa7e6bd223cb4648120065fc2cdd2b0e8574abde49958c85c46799e95",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:46:58Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_status\",\"confidence\":0.85,\"evidence\":\"I want help checking when my delivery is going to arrive\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"No order or shipment identifier given; sender needs to be asked for the SO or BL number.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "No order or shipment identifier given; sender needs to be asked for the SO or BL number.",
+      "primary": {
+        "confidence": 0.85,
+        "evidence": "I want help checking when my delivery is going to arrive",
+        "intent": "order_status"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3672,
+      "output_tokens": 202
+    }
+  },
+  "suite": "bitext-test"
+}

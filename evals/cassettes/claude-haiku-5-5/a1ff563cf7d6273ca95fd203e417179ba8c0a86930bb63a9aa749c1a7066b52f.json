@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0023"
+  ],
+  "key": "a1ff563cf7d6273ca95fd203e417179ba8c0a86930bb63a9aa749c1a7066b52f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:41:59Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.8,\"evidence\":\"I need assistance with a shipping address update\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender wants to change a shipping address but names no order number; the order must be identified before the change.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender wants to change a shipping address but names no order number; the order must be identified before the change.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "I need assistance with a shipping address update",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3668,
+      "output_tokens": 199
+    }
+  },
+  "suite": "bitext-dev"
+}

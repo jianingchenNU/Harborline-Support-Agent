@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0133"
+  ],
+  "key": "19ed4f2aaf661dd84bdb77d86cd159ba2e37e18ffb0014cc557aaff6c9fe5a8e",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:48:03Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.6,\"evidence\":\"I want to write a review about your company, how do I do it?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "I want to write a review about your company, how do I do it?",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3672,
+      "output_tokens": 171
+    }
+  },
+  "suite": "bitext-test"
+}

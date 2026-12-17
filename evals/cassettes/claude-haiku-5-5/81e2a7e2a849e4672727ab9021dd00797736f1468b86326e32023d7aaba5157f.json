@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0163"
+  ],
+  "key": "81e2a7e2a849e4672727ab9021dd00797736f1468b86326e32023d7aaba5157f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:00Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.8,\"evidence\":\"I want to know if there is anything wrong with my refund\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks about a problem with a refund; no order or amount is named, so the status of the refund is unclear.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks about a problem with a refund; no order or amount is named, so the status of the refund is unclear.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "I want to know if there is anything wrong with my refund",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3672,
+      "output_tokens": 209
+    }
+  },
+  "suite": "bitext-dev"
+}

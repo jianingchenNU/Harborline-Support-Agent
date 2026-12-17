@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0148"
+  ],
+  "key": "a150206c395078e26d6a802e76f5b68352e29d2d8f2e7a42836c9c3462f79484",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:48:26Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.6,\"evidence\":\"troubles submitting my secondary delivery addres\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender has trouble submitting a secondary delivery address; likely wants to change the delivery address of an order, but no order number given and the request is vague.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender has trouble submitting a secondary delivery address; likely wants to change the delivery address of an order, but no order number given and the request is vague.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "troubles submitting my secondary delivery addres",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3671,
+      "output_tokens": 219
+    }
+  },
+  "suite": "bitext-test"
+}

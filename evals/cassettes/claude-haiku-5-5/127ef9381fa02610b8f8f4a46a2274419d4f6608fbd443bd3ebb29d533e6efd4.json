@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0076"
+  ],
+  "key": "127ef9381fa02610b8f8f4a46a2274419d4f6608fbd443bd3ebb29d533e6efd4",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:43:03Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.5,\"evidence\":\"is it possible to talk with asn operator?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks to speak with an ASN operator; the topic is unclear, possibly a shipping notice question.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks to speak with an ASN operator; the topic is unclear, possibly a shipping notice question.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "is it possible to talk with asn operator?",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3669,
+      "output_tokens": 204
+    }
+  },
+  "suite": "bitext-dev"
+}

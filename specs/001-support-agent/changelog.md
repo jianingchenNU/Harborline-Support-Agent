@@ -419,6 +419,14 @@
      it was. This replaces item A's "run ends in `human_review`". Notes in tasks.md: M5/M6 —
      messages not from the ticket's buyer are excluded from model context and from quoted
      text in replies; M7 — the review queue lists flagged tickets.
+- **M3.9 result (recorded 2026-12-17, prompt `classify` v3, model `claude-haiku-5-5`).**
+  Designed cases 36 of 36 (fourth round). Bitext dev sample 0.947 (161 of 170; 0.812 under
+  v2). Bitext **test** sample **0.912** (155 of 170), above the 0.85 threshold, recorded
+  once; the feature 02 `@live` scenario is bound to it. Per intent on the test sample:
+  invoice_payment_inquiry 1.00, order_cancellation 0.90, order_modification 0.73,
+  order_status 0.95, other 0.94, refund_request 0.97 (`evals/reports/2026-12-17-bitext-split.md`).
+  Live spend in M3: USD 0.2842 of the USD 1.00 cap (284,171 micro-USD: classifier rounds
+  16,146 + 15,154 + 1,277 + 16,331; Bitext v2 run 75,876; dev v3 79,738; test v3 79,649).
   - *Implementation decisions (M3.4, not ruled; for the owner):* (i) the creating message of
     a ticket is recognised from the trail (`ticket.created` followed by its own
     `message.received`), not from arrival order; (ii) a threaded message whose contact lookup

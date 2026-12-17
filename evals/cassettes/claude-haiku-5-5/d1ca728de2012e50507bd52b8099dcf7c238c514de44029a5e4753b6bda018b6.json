@@ -1,0 +1,55 @@
+{
+  "case_ids": [
+    "cls-015"
+  ],
+  "key": "d1ca728de2012e50507bd52b8099dcf7c238c514de44029a5e4753b6bda018b6",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:41:01Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"legal_or_chargeback\",\"confidence\":0.9,\"evidence\":\"If we do not receive a full credit for the damaged goods within seven days, we will hand the matter to our lawyers\"},\"secondary\":[{\"intent\":\"damage_claim\",\"confidence\":0.85,\"evidence\":\"broken goods delivered under SO-2026-01522\"},{\"intent\":\"refund_request\",\"confidence\":0.6,\"evidence\":\"we need a full credit for the damaged goods\"}],\"entities\":{\"so_numbers\":[\"SO-2026-01522\"],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"critical\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Third follow-up on damaged goods; sender threatens legal proceedings within seven days.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": [
+          "SO-2026-01522"
+        ]
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Third follow-up on damaged goods; sender threatens legal proceedings within seven days.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "If we do not receive a full credit for the damaged goods within seven days, we will hand the matter to our lawyers",
+        "intent": "legal_or_chargeback"
+      },
+      "secondary": [
+        {
+          "confidence": 0.85,
+          "evidence": "broken goods delivered under SO-2026-01522",
+          "intent": "damage_claim"
+        },
+        {
+          "confidence": 0.6,
+          "evidence": "we need a full credit for the damaged goods",
+          "intent": "refund_request"
+        }
+      ],
+      "sentiment": "negative",
+      "urgency": "critical"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3885,
+      "output_tokens": 320
+    }
+  },
+  "suite": "classifier"
+}

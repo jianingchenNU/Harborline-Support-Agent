@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0103"
+  ],
+  "key": "519e819d17c1bd4e052dc4aab2d52f900ad959c2ac7896e11eeb3fa88b6d90a0",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:47:22Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.5,\"evidence\":\"I have got to sign up to the corporate newsletter\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks to subscribe to the corporate newsletter; no intent in the taxonomy fits well, so classified as other with low confidence.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks to subscribe to the corporate newsletter; no intent in the taxonomy fits well, so classified as other with low confidence.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "I have got to sign up to the corporate newsletter",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3672,
+      "output_tokens": 216
+    }
+  },
+  "suite": "bitext-test"
+}

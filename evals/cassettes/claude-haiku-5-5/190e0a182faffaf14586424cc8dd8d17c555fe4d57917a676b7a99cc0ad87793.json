@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0117"
+  ],
+  "key": "190e0a182faffaf14586424cc8dd8d17c555fe4d57917a676b7a99cc0ad87793",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:47:40Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"invoice_payment_inquiry\",\"confidence\":0.85,\"evidence\":\"my card did not work, I want to report issues with payments\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender reports a card payment failure; no order or invoice number given.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender reports a card payment failure; no order or invoice number given.",
+      "primary": {
+        "confidence": 0.85,
+        "evidence": "my card did not work, I want to report issues with payments",
+        "intent": "invoice_payment_inquiry"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3671,
+      "output_tokens": 201
+    }
+  },
+  "suite": "bitext-test"
+}

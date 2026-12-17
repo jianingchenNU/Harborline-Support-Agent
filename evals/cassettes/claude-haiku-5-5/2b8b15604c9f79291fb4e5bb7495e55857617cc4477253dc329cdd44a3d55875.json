@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0125"
+  ],
+  "key": "2b8b15604c9f79291fb4e5bb7495e55857617cc4477253dc329cdd44a3d55875",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:44:13Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.5,\"evidence\":\"how could I inform of a sign-up issue?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks how to report a sign-up issue; topic does not match any listed intent and is vague.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks how to report a sign-up issue; topic does not match any listed intent and is vague.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "how could I inform of a sign-up issue?",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3670,
+      "output_tokens": 201
+    }
+  },
+  "suite": "bitext-dev"
+}

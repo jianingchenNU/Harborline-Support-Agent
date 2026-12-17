@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bt-0010"
+  ],
+  "key": "11fd0ac2e10a2a24a8123d8b6fce5c7b2a1b499b8c4fc1abdadbeeeb3dbc4cc3",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:45:24Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_cancellation\",\"confidence\":0.8,\"evidence\":\"were can i cancel purchase {{Order Number}}\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Order number is an unfilled template placeholder, so the order cannot be identified from the email.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Order number is an unfilled template placeholder, so the order cannot be identified from the email.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "were can i cancel purchase {{Order Number}}",
+        "intent": "order_cancellation"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3673,
+      "output_tokens": 206
+    }
+  },
+  "suite": "bitext-test"
+}

@@ -1,0 +1,58 @@
+{
+  "case_ids": [
+    "cls-017"
+  ],
+  "key": "f080acdef2f690ac0e1d91f89e3132b80b453ff883118797e4ed7d7a9ee7b7ca",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:41:04Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.95,\"evidence\":\"Please return the second payment of USD 1,240.00 to the account it came from\"},\"secondary\":[{\"intent\":\"invoice_payment_inquiry\",\"confidence\":0.6,\"evidence\":\"paid invoice INV-2026-03102 twice by mistake\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[\"INV-2026-03102\"],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[{\"amount_minor\":124000,\"currency\":\"USD\"}],\"dates\":[\"2026-11-18\",\"2026-11-25\"]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Customer reports a duplicate payment of USD 1,240.00 on 18 and 25 November; the year is not stated and is assumed to be 2026 from the invoice number.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [
+          {
+            "amount_minor": 124000,
+            "currency": "USD"
+          }
+        ],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [
+          "2026-11-18",
+          "2026-11-25"
+        ],
+        "invoice_numbers": [
+          "INV-2026-03102"
+        ],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Customer reports a duplicate payment of USD 1,240.00 on 18 and 25 November; the year is not stated and is assumed to be 2026 from the invoice number.",
+      "primary": {
+        "confidence": 0.95,
+        "evidence": "Please return the second payment of USD 1,240.00 to the account it came from",
+        "intent": "refund_request"
+      },
+      "secondary": [
+        {
+          "confidence": 0.6,
+          "evidence": "paid invoice INV-2026-03102 twice by mistake",
+          "intent": "invoice_payment_inquiry"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3822,
+      "output_tokens": 335
+    }
+  },
+  "suite": "classifier"
+}
