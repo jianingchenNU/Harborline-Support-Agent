@@ -5,7 +5,9 @@ message. Models come from `build_runtime_router` (`MODEL_MODE`): none by default
 committed cassettes (`CASSETTE_DIR`; a missing directory stops the worker at start-up) — there
 is no live mode. Until M6.3 binds the send adapter the outbound port refuses to send. The
 sender's contact is looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without
-them the lookup is `Unavailable` and the message goes to a human."""
+them the lookup is `Unavailable` and the message goes to a human. The same HTTP caller is given
+to the graph as `GraphDeps.mcp_call_tool` for `agent.tools.mcp_caller` (the only builder of
+`_meta`); nothing calls a tool through it before M5."""
 
 from __future__ import annotations
 
@@ -81,16 +83,16 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     engine = create_engine(settings.database_url.get_secret_value())
     ctx["engine"] = engine
     ctx["session_factory"] = make_session_factory(engine)
+    mcp_call_tool = McpHttpToolCaller(settings.mcp_url, settings.mcp_service_token)
     ctx["pipeline"] = build_pipeline(
         GraphDeps(
             object_store=S3ObjectStore.from_settings(settings),
             models=build_runtime_router(settings, cassette_root=settings.cassette_dir),
             outbound=RefusingOutboundMail(),
             clock=utcnow,
-            contacts=McpContactLookup(
-                McpHttpToolCaller(settings.mcp_url, settings.mcp_service_token)
-            ),
+            contacts=McpContactLookup(mcp_call_tool),
             authserv_id=settings.email_authserv_id,
+            mcp_call_tool=mcp_call_tool,
         )
     )
 

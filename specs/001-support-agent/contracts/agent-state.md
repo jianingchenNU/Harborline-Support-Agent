@@ -118,5 +118,22 @@ in this run: set by `identify_sender`, never read from an earlier message of the
 the ticket. `TicketState.flags` are per-run flags (e.g. `unverified_sender`); ticket flags
 (`cross_account_reference`, `attachment_quarantined`) live in `tickets.flags`.
 
+```python
+class RunIdentity(BaseModel):  # agent.tools.mcp_caller (M3.6); frozen, extra="forbid"
+    ticket_id: str
+    message_id: str               # the message processed in THIS run
+    sender_verified: bool         # strict bool
+    acting_buyer_id: str | None   # set exactly when sender_verified (else a validation error)
+
+class ProposedToolCall(BaseModel):  # what a model may propose; frozen, extra="forbid"
+    name: str
+    arguments: dict[str, Any]     # no identity, `_meta`, approval token or idempotency key
+```
+`RunIdentity` is not stored in the state: `run_identity_from_state(state)` derives it from
+`ticket_id`, `message_id` and `sender` only (`sender["verified"] is True` with a buyer id, else
+unverified without a buyer). It is the only source of a tool call's `_meta` (plan §7): `ticket_id`,
+`sender_verified`, and `acting_buyer_id` only when verified. `RunResult.state` is the final
+graph state as a read-only mapping.
+
 `TicketState` (LangGraph `TypedDict` with reducers) — fields listed in plan §4.2.
 `graph_version: str` is stored at run start; resumes check compatibility.

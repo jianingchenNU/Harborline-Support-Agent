@@ -54,7 +54,7 @@ Key decisions:
 | Language/runtime | Python 3.12, `uv` workspaces | Agent ecosystem is Python-first; uv is fast, lockfile-based | Poetry (slower), TS-only (weaker eval/ML tooling) |
 | API | FastAPI + Pydantic v2 + SQLAlchemy 2 async + Alembic | Industry default, typed boundaries | Django (heavier), Litestar (smaller ecosystem) |
 | Orchestration | **LangGraph 1.x** (pin latest 1.x at M0), `AsyncPostgresSaver` | Durable execution, `interrupt()`/`Command(resume=…)` HITL, subgraphs, checkpoint history for audit; most widely used for production agent graphs | Temporal (excellent durability but more infra; consider if workflows grow beyond agent runs), OpenAI Agents SDK / PydanticAI (lighter, weaker durable HITL), CrewAI (multi-agent roleplay not needed) |
-| Tool protocol | **MCP**, spec revision 2026-07-28, official Python SDK `mcp==2.3.0` (stateless Streamable HTTP, JSON responses; §2.1); client via `langchain-mcp-adapters` | Stateless core scales behind a plain load balancer; standard tool contracts | Direct REST calls from nodes (no reuse, safety logic scattered) |
+| Tool protocol | **MCP**, spec revision 2026-07-28, official Python SDK `mcp==2.3.0` (stateless Streamable HTTP, JSON responses; §2.1); client: the SDK's `mcp.Client` directly, behind `agent.tools.mcp_caller` (§7) | Stateless core scales behind a plain load balancer; standard tool contracts | Direct REST calls from nodes (no reuse, safety logic scattered); `langchain-mcp-adapters` (0.3.2 requires `mcp<2` and cannot pass a per-call `_meta`; researched 2026-12-16, §2.1) |
 | LLMs | Claude Sonnet 5.5 (`claude-sonnet-5-5`) for SOP reasoning + drafting; Claude Haiku 5.5 (`claude-haiku-5-5`) for classification, guards, translation; vision for photos; fallback provider configurable | Strong tool use and instruction following; cheap fast tier for high-volume steps | Single-model setup (cost), local LLM (quality/latency on one GPU) |
 | Model gateway / LLM client | Thin `ModelRouter` (role → chat model). The only real client is `langchain-anthropic==1.9.1` (`ChatAnthropic`, §2.1), built in one module (`agent.llm.live`) and used only by `make test-live` inside a recording `CassetteChatModel` behind the cost ledger (§12). A running service has no live mode: `MODEL_MODE=unavailable` (default) or `replay` (committed cassettes). Timeout 60 s, no client retries (one reservation = one request); fallback provider and per-ticket budget meter come later | Swappable providers, uniform tracing; spend is bounded by construction | LangChain `init_chat_model` (hides which client is built; the static guard allows one import site), LiteLLM proxy (extra service; acceptable alternative) |
 | Structured output | Native tool/JSON-schema structured output + Pydantic validation + 1 repair retry | Deterministic downstream code | Regex parsing |
@@ -100,6 +100,13 @@ Key decisions:
   `MCPServer`; protocol revision 2026-07-28 removes `initialize` and sessions, so commerce-mcp
   runs stateless with JSON responses behind its own bearer check and the SDK Host allow-list
   (contracts/mcp-tools.md "Transport").
+- **MCP client (M3.6, researched 2026-12-16).** The agent uses the SDK's `mcp.Client` directly:
+  `Client.call_tool(name, arguments, *, meta=...)` of `mcp==2.3.0` passes a per-call `_meta`.
+  `langchain-mcp-adapters` (named here until v1.1.5) is not used: 0.3.2 requires `mcp<2` and
+  has no way to pass `_meta`, which commerce-mcp needs on every account call. A static test
+  keeps it out of every `pyproject.toml` and import. `jsonschema==4.26.0` (already locked as a
+  dependency of `mcp`) is a direct dependency of `harborline-agent`: the caller validates
+  proposed arguments against the tool's input schema before anything is sent (§7).
 - **`pyjwt[crypto]==2.15.1`** (researched 2026-12-14, latest stable) for the Ed25519 approval
   tokens verified by commerce-mcp (M2.3).
 - **`aiobotocore==3.10.0`** (researched 2026-12-16, Apache-2.0; used directly, not aioboto3)
@@ -397,6 +404,28 @@ Full contracts in `contracts/mcp-tools.md`; ERP/logistics mapping in `contracts/
 - `commerce-mcp` authenticates the worker with a service credential (OAuth client
   credentials or mTLS in prod; static bearer in dev) and passes the **acting buyer_id** in
   each call; the server enforces that every entity belongs to that buyer.
+- **`_meta` is built in one place (M3.6, constitution IV).** `agent.tools.mcp_caller` is the
+  only module that builds a `_meta` (static test over `packages/` and `apps/`);
+  `agent.tools.mcp_http` only passes on the one it is given. A model-proposed call
+  (`ProposedToolCall`) is a tool name and arguments, nothing else. `McpToolCaller` is built per
+  run from `RunIdentity` (agent-state.md) and sends `ticket_id`, `sender_verified` and — only
+  for a verified sender, otherwise omitted — `acting_buyer_id`. Checks, in this order, before
+  anything is sent (refusal `ToolCallRefused(reason)`): (1) `reserved_key` — an argument key at
+  any depth that is `_meta`, `meta`, `acting_buyer_id`, `sender_verified`, `ticket_id`,
+  `approval_token` or `idempotency_key`, compared on letters and digits only (case,
+  underscores, hyphens and whitespace ignored); (2) `unknown_tool` — no input schema for the
+  name; (3) `not_allowed` — outside the run's allowlist; (4) `invalid_arguments` — the tool's
+  JSON input schema (`jsonschema`, draft 2020-12), with undeclared properties refused even when
+  the schema is open. Values are never inspected for identity: text is data.
+- **Per-run allowlist, closed by default (M3.6).** `caller_for_run(state, …)`: a run with a
+  `review_reason` (e.g. `cross_buyer_sender`) may call no tool; any other run may call the
+  read-only tools `mcp_caller.READ_ONLY_TOOLS` — the R0 table of mcp-tools.md without
+  `find_contact_by_email`, which stays the worker's own lookup (`agent.contacts`, no `_meta`)
+  and is not offered to a model. A tool that is not in that constant is never allowed, so a new
+  server tool is closed until it is added. Write tools join through the SOP allowlists and the
+  risk gate in M5. **Not wired yet:** the worker gives `GraphDeps.mcp_call_tool` the HTTP
+  caller, but no node calls `caller_for_run` — M3 has no model-driven tool loop and no new
+  graph node (owner item G; M5 adds the loop). Logs: tool name, ticket id, outcome only.
 - No tool exists for changing Harborline's bank details, for creating new buyers, or for
   free-form ERP queries.
 - commerce-mcp is the **only** writer to Odoo, using the `svc_support_agent` API key with
@@ -427,6 +456,14 @@ address has exactly that address and is marked verified. Reasons, in rule order:
 `Authentication-Results` is read by our own parser (`guards.authres`, RFC 8601 §2.2 grammar:
 comments removed, quoted values, folding; no maintained library exists — `authres` was last
 released in 2019): anything it cannot read with confidence is `None`, never a partial result.
+**Identity is per message** (M3.6, owner item A). What a run tells commerce-mcp about the sender
+(`RunIdentity` → `_meta`, §7) is derived by `run_identity_from_state` from three state keys
+only: `ticket_id`, `message_id` and the `sender` written by `identify_sender` for the message
+of THIS run. Verified means `sender.verified` is the boolean `true` with a buyer id; anything
+else (missing sender, another type, no buyer) is unverified and has no acting buyer, even when
+the ticket has a buyer from an earlier message. A cross-buyer message acts as its own buyer,
+never as the ticket's, and its run may call no tool. No other state key, no classification
+field and no model output is read.
 **Classifier input** (M3.4, constitution IV). Text from an email reaches the classifier only
 through `agent.untrusted.wrap_untrusted`: one `<untrusted_email>` block in the human message in
 which every `<untrusted_email` / `</untrusted_email` look-alike is neutralised. The subject is

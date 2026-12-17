@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +31,8 @@ class RunResult:
     classification: dict[str, Any] | None = None
     # Planned subtasks `{intent, sop_id, risk_tier}`, risk-descending; empty unless planned.
     subtasks: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    # The final graph state, read-only (`agent.tools.mcp_caller.run_identity_from_state`).
+    state: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType(dict[str, Any]()))
 
 
 Pipeline = Callable[[AsyncSession, Message], Awaitable[RunResult]]
@@ -56,6 +59,7 @@ def build_pipeline(deps: GraphDeps) -> Pipeline:
             flags=list(final.get("flags", [])),
             classification=final.get("classification"),
             subtasks=list(final.get("subtasks") or []),
+            state=MappingProxyType(dict(final)),
         )
 
     return pipeline

@@ -177,6 +177,25 @@
   classification does to a ticket that already moved on (today: stored on the message only;
   the ticket keeps its status, `primary_intent` and `sla_due_at`; a `reopened` ticket is
   triaged again).
+- **`_meta` from code (M3.6).** `agent.tools.mcp_caller` is the only module that builds a
+  tool call's `_meta` (static test): `RunIdentity` comes from the run state's `ticket_id`,
+  `message_id` and the `sender` of the message of THIS run (owner item A; never the ticket's
+  buyer, never an earlier message), and `McpToolCaller` sends `ticket_id`, `sender_verified`
+  and — only for a verified sender, omitted otherwise — `acting_buyer_id`. A model-proposed
+  call is name + arguments; an argument key at any depth that looks like `_meta`, an identity
+  key, `approval_token` or `idempotency_key` is refused first, then an unknown tool, a tool
+  outside the run's allowlist, and arguments that do not fit the tool's input schema
+  (`jsonschema==4.26.0`, now a direct dependency of `harborline-agent`; undeclared properties
+  refused). tasks.md says "write calls": the rule is applied to EVERY call that goes through
+  the caller, which covers the write calls M5 adds. Per-run allowlist: none for a run with a
+  review reason (cross-buyer included), otherwise the R0 read tools without
+  `find_contact_by_email` (worker-only lookup, still sent without `_meta`); a tool not listed
+  is closed by default. The MCP client is the SDK's `mcp.Client` directly;
+  `langchain-mcp-adapters` is dropped from plan §2 (0.3.2 requires `mcp<2` and cannot pass
+  `_meta`; researched 2026-12-16). `RunResult.state` exposes the final graph state read-only;
+  `GraphDeps.mcp_call_tool` is set by the worker. Item G: no node calls a tool and no graph
+  node was added — nothing calls `caller_for_run` at runtime before M5 (plan §2.1, §7, §8;
+  mcp-tools.md "Client side"; agent-state.md `RunIdentity`).
 
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for

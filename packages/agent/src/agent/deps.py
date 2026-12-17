@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
@@ -24,6 +24,10 @@ from common.errors import NotFound
 from common.storage import ObjectStore
 from common.tickets.models import Message, Ticket
 
+if TYPE_CHECKING:
+    # type only: modules that import `agent.deps` (the model-facing nodes) do not load the caller
+    from agent.tools.mcp_caller import CallTool
+
 SESSION_KEY = "session"
 DEPS_KEY = "deps"
 
@@ -36,6 +40,9 @@ class GraphDeps:
     clock: Callable[[], datetime]
     contacts: ContactLookup  # buyer contact of a sender address (identify_sender)
     authserv_id: str  # authserv-id whose Authentication-Results headers are trusted
+    # `call_tool(name, arguments, *, meta)` of commerce-mcp, for `agent.tools.mcp_caller`
+    # (`caller_for_run`). No node uses it yet: M3 has no model-driven tool loop (M5).
+    mcp_call_tool: CallTool | None = None
 
 
 @dataclass(frozen=True)

@@ -11,6 +11,14 @@ which return no account data (`find_contact_by_email` runs before the buyer is k
 buyer is read from `_meta` only; a `buyer_id` argument is never an identity. An unknown acting
 buyer sees `NotFound`.
 
+**Client side (M3.6).** The agent builds `_meta` in one module (`agent.tools.mcp_caller`) from
+the identity of the message being processed, never from model output or email text. It sends
+`ticket_id` and `sender_verified` on every call except `find_contact_by_email` (the worker's
+contact lookup, sent without `_meta`), and `acting_buyer_id` only for a verified sender —
+omitted otherwise, never null or empty. A model-proposed call whose arguments carry a `_meta`,
+identity, `approval_token` or `idempotency_key` key at any depth is refused before it is sent.
+The server remains the enforcement point: nothing here relaxes a server check.
+
 **Transport (M2.1).** Official Python SDK `mcp==2.3.0` (`MCPServer`), protocol revision
 2026-07-28: stateless (no `initialize`, no sessions), JSON responses
 (`streamable_http_app(stateless_http=True, json_response=True)`). `/mcp` requires
