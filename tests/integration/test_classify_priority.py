@@ -17,12 +17,18 @@ from typing import Any
 
 import pytest
 
-from fakes.classify_env import classification_response
+from fakes.classify_env import classification_calls, classification_response
+from fakes.contacts import BUYER_A, OTHER_BUYER_CONTACT
 from fakes.eml import build_eml
+from fakes.fake_chat_model import FakeResponse
 from fakes.intake_env import FIXED_NOW, IntakeEnv
 
 pytestmark = pytest.mark.integration
 
+KYSTBO_AUTH = (
+    "mx.harborline.example; spf=pass smtp.mailfrom=kystbo.example;"
+    " dkim=pass header.d=kystbo.example",
+)
 URGENCIES = ["low", "normal", "high", "critical"]
 LATE_SLA = datetime(2026, 12, 30, 3, 0, tzinfo=UTC)  # later than every candidate below
 EARLY_SLA = datetime(2026, 12, 16, 13, 0, tzinfo=UTC)  # earlier than every candidate below
@@ -334,13 +340,102 @@ async def test_a_reopened_ticket_without_an_intent_is_triaged_normally(intake: I
     assert (await intake.message(ids["message_id"])).classification is not None
 
 
-async def test_an_open_ticket_that_was_never_triaged_takes_the_first_candidate(
+@pytest.mark.parametrize("status", ["human_review", "escalated"])
+async def test_a_never_triaged_open_ticket_is_triaged_by_its_first_accepted_reply(
+    intake: IntakeEnv, status: str
+) -> None:
+    """Owner rulings: no intent, priority or due time yet -> the first accepted classification
+    is the ticket's first triage (intent, priority, SLA together, one `ticket.triaged`); no
+    `priority_raised` from null, no `sla_restarted`. My reading: a human still owns the ticket,
+    so the status is NOT moved out of human_review / escalated by this run."""
+    ticket = await intake.add_ticket(ticket_no=100407, status=status)
+    ids, _ = await reply(
+        intake, ticket, "rp-first", intent="invoice_payment_inquiry", urgency="high"
+    )
+    row = await intake.ticket(ticket.id)
+    assert row.status == status
+    assert row.primary_intent == "invoice_payment_inquiry"
+    assert row.priority == "high"
+    assert row.sla_due_at == CANDIDATE["high"]
+    (triaged,) = await events(intake, ticket.id, "ticket.triaged")
+    assert triaged.actor == "agent"
+    assert triaged.payload["priority"] == "high"
+    assert triaged.payload["urgency"] == "high"
+    assert triaged.payload["message_id"] == ids["message_id"]
+    assert await events(intake, ticket.id, "ticket.priority_raised") == []
+    assert await events(intake, ticket.id, "ticket.sla_restarted") == []
+    assert len(await events(intake, ticket.id, "message.classified")) == 1
+
+    # a second accepted reply follows the normal open-ticket rule
+    ids2, _ = await reply(intake, ticket, "rp-second", intent="refund_request", urgency="critical")
+    row = await intake.ticket(ticket.id)
+    assert row.primary_intent == "invoice_payment_inquiry"  # kept
+    assert row.priority == "critical"
+    assert row.sla_due_at == CANDIDATE["critical"]  # min(high, critical candidate)
+    assert len(await events(intake, ticket.id, "ticket.triaged")) == 1  # no second one
+    (raised,) = await events(intake, ticket.id, "ticket.priority_raised")
+    assert (raised.payload["from"], raised.payload["to"]) == ("high", "critical")
+    assert raised.payload["message_id"] == ids2["message_id"]
+    assert raised.payload["sla_due_at_from"] == CANDIDATE["high"].isoformat()
+    assert raised.payload["sla_due_at_to"] == CANDIDATE["critical"].isoformat()
+    assert await events(intake, ticket.id, "ticket.sla_restarted") == []
+
+
+# --- runs that are not accepted leave priority and due time alone -------------------------------
+async def test_a_cross_buyer_reply_changes_neither_priority_nor_due_time(
     intake: IntakeEnv,
 ) -> None:
-    """A ticket that went to human_review before triage has no intent, priority or due time."""
-    ticket = await intake.add_ticket(ticket_no=100407, status="human_review")
-    await reply(intake, ticket, "rp-first", urgency="high")
+    ticket = await intake.add_ticket(
+        ticket_no=100408,
+        status="triaged",
+        buyer_id=BUYER_A,
+        primary_intent="order_status",
+        priority="normal",
+        sla_due_at=LATE_SLA,
+    )
+    raw = build_eml(
+        message_id="<cross-prio@kystbo.example>",
+        subject=f"Re: Where is PO NH-4471? [{ticket.ref}]",
+        sender=f"Lars Holm <{OTHER_BUYER_CONTACT}>",
+        auth_results=KYSTBO_AUTH,
+    )
+    ids = await ingest(intake, raw)
+    result = await intake.process(
+        ids["message_id"], classify=[classification_response(urgency="critical")]
+    )
+    assert result.review_reason == "cross_buyer_sender"
+    assert intake.fast_model is not None
+    assert classification_calls(intake.fast_model) == []
     row = await intake.ticket(ticket.id)
-    assert row.status == "human_review"  # the status machine has no way back to triaged
-    assert row.priority == "high"
-    assert row.sla_due_at == CANDIDATE["high"]  # min(nothing, candidate): the candidate
+    assert row.status == "human_review"  # as in the existing cross-buyer tests
+    assert (row.priority, row.sla_due_at, row.primary_intent) == (
+        "normal",
+        LATE_SLA,
+        "order_status",
+    )
+    for type_ in ("ticket.priority_raised", "ticket.sla_restarted", "ticket.triaged"):
+        assert await events(intake, ticket.id, type_) == []
+
+
+async def test_a_model_outage_at_classify_changes_neither_priority_nor_due_time(
+    intake: IntakeEnv,
+) -> None:
+    ticket = await intake.add_ticket(
+        ticket_no=100409,
+        status="triaged",
+        primary_intent="order_status",
+        priority="normal",
+        sla_due_at=LATE_SLA,
+    )
+    ids = await ingest(intake, mail("rp-out", subject=f"Re: Hello [{ticket.ref}]"))
+    result = await intake.process(ids["message_id"], classify=[FakeResponse(error="unavailable")])
+    assert result.review_reason == "model_unavailable"
+    row = await intake.ticket(ticket.id)
+    assert (row.priority, row.sla_due_at, row.primary_intent) == (
+        "normal",
+        LATE_SLA,
+        "order_status",
+    )
+    assert (await intake.message(ids["message_id"])).classification is None
+    for type_ in ("ticket.priority_raised", "ticket.sla_restarted", "ticket.triaged"):
+        assert await events(intake, ticket.id, type_) == []

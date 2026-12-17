@@ -171,6 +171,26 @@ async def priority_raised(env: IntakeEnv) -> str:
     return str(first["ticket_id"])
 
 
+async def never_triaged_then_replied(env: IntakeEnv) -> str:
+    first = await ingest(env, mail("act-nt-1"))
+    await env.process(first["message_id"], classify=[classification_response("other", 0.41)])
+    ref = (await env.ticket(first["ticket_id"])).ref
+    await run(env, mail("act-nt-2", subject=f"Re: Hello [{ref}]"))
+    return str(first["ticket_id"])
+
+
+async def outage_on_a_triaged_ticket(env: IntakeEnv) -> str:
+    first = await ingest(env, mail("act-ot-1"))
+    await env.process(first["message_id"])
+    ref = (await env.ticket(first["ticket_id"])).ref
+    await run(
+        env,
+        mail("act-ot-2", subject=f"Re: Hello [{ref}]"),
+        classify=[FakeResponse(error="unavailable")],
+    )
+    return str(first["ticket_id"])
+
+
 # flow -> a key that must be present (proves the flow reached the case it is named for)
 FLOWS: list[tuple[Flow, Key]] = [
     (verified_triaged, ("ticket.triaged",)),
@@ -185,6 +205,8 @@ FLOWS: list[tuple[Flow, Key]] = [
     (vision_failure, ("attachment.vision_failed",)),
     (reopened_by_a_reply, (STATUS, "reopened", None)),
     (priority_raised, ("ticket.priority_raised",)),
+    (never_triaged_then_replied, ("ticket.triaged",)),
+    (outage_on_a_triaged_ticket, (STATUS, "human_review", "model_unavailable")),
 ]
 
 

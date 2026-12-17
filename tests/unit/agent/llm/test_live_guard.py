@@ -91,16 +91,52 @@ def test_build_live_model_without_a_key_says_so_without_a_secret(
     assert "sk-ant" not in str(e.value)
 
 
+PINNED_LANGCHAIN_ANTHROPIC = "1.9.1"
+
+
+def request_payload(model: Any, text: str = "ping") -> dict[str, Any]:
+    """The request body `model` would send, without any network call. It reads the private
+    `ChatAnthropic._get_request_payload`; if a library upgrade removes it, fail with what to do."""
+    from importlib.metadata import version
+
+    method = getattr(model, "_get_request_payload", None)
+    if method is None:
+        pytest.fail(
+            f"langchain_anthropic {version('langchain-anthropic')} (this test was written "
+            f"against {PINNED_LANGCHAIN_ANTHROPIC}) has no `_get_request_payload`: find the "
+            "library's new way to inspect the request body offline and update "
+            "`request_payload` in this file. The classifier must keep "
+            '`thinking: {"type": "disabled"}` and send no sampling parameter.'
+        )
+    payload: dict[str, Any] = method(text)
+    return payload
+
+
+def test_the_payload_helper_fails_clearly_without_the_private_method() -> None:
+    from importlib.metadata import version
+
+    with pytest.raises(pytest.fail.Exception) as info:
+        request_payload(object())
+    message = str(info.value)
+    assert version("langchain-anthropic") in message
+    assert PINNED_LANGCHAIN_ANTHROPIC in message
+    assert "thinking" in message
+
+
 def test_the_fast_model_sends_thinking_disabled_and_no_sampling_parameter() -> None:
     """Owner ruling 2026-12-17: classifier thinking off (a short structured-output task, every
-    token is billed). The client is only constructed (no request is sent); the payload is read
-    through `ChatAnthropic._get_request_payload` (private, but the one place that shows the
-    exact request body offline; checked against langchain-anthropic 1.9.1)."""
+    token is billed). The client is only constructed (no request is sent)."""
     from pydantic import SecretStr
 
     s = make_settings(anthropic_api_key=SecretStr("test-not-a-key"))
     model: Any = live.build_live_model(s, role="fast", max_tokens=1024)
-    payload: dict[str, Any] = model._get_request_payload("ping")  # pyright: ignore[reportPrivateUsage]
+    payload = request_payload(model)
+    if "thinking" not in payload:
+        pytest.fail(
+            "the fast model's request has no `thinking` key: the classifier must send "
+            '`thinking: {"type": "disabled"}` (owner ruling 2); payload keys: '
+            f"{sorted(payload)}"
+        )
     assert payload["thinking"] == {"type": "disabled"}
     assert payload["max_tokens"] == 1024
     assert payload["model"] == _f(s, "model_fast")
