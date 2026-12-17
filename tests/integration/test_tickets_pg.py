@@ -15,10 +15,10 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from common.config import Settings
-from common.db import create_engine, make_session_factory
+from common.db import create_engine
 from common.errors import Conflict
 
 pytestmark = pytest.mark.integration
@@ -47,18 +47,25 @@ def _u() -> str:
 
 
 @pytest.fixture
-async def engine() -> AsyncIterator[AsyncEngine]:
+async def factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Sessions bound to ONE connection-level transaction that is rolled back at the end.
+
+    Every `commit()` of the code under test only releases a savepoint, so nothing survives the
+    test (`app.ticket_events` is append-only, committed events could never be removed). A failing
+    statement is undone by the session's own `rollback()` (rollback to its savepoint), so the
+    outer transaction stays usable. No test here needs a real COMMIT."""
     settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
     eng = create_engine(settings.database_url.get_secret_value())
+    conn = await eng.connect()
+    trans = await conn.begin()
     try:
-        yield eng
+        yield async_sessionmaker(
+            bind=conn, expire_on_commit=False, join_transaction_mode="create_savepoint"
+        )
     finally:
+        await trans.rollback()
+        await conn.close()
         await eng.dispose()
-
-
-@pytest.fixture
-def factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
-    return make_session_factory(engine)
 
 
 async def _ticket(factory: async_sessionmaker[AsyncSession], **kw: Any) -> Any:
