@@ -386,6 +386,39 @@
   7. *Before the final review:* commerce-mcp and Odoo are rebuilt and restarted (addon
      upgraded), then `make test-odoo` and the addon tests run once; `make reset-odoo` only if
      a test needs a clean state.
+- **Owner rulings 2026-12-17, third set (after the Bitext dev run).**
+  1. *Bitext: dev/test split.* The first recording under prompt v2 gave 0.812 (138 of 170),
+     below 0.85. The mapping in data.md §4 was fixed before the run and stays; re-grading
+     against a changed mapping, re-recording the same sample after tuning on it, and lowering
+     the threshold are ruled out. (a) The recorded 170 become the DEV sample; 0.812 stays in
+     the report as the result of prompt v2. (b) One principled prompt revision (v3), written as
+     rules and not as fixes for single utterances: an intent covers every question about its
+     topic, including general ones that name no order or invoice (cancellation fees →
+     `order_cancellation`; payment methods and payment problems → `invoice_payment_inquiry`);
+     `other` only when no listed intent's topic fits; `auto_reply_or_noise` only for messages
+     not written by a person asking something of us (auto-replies, bounces, bulk advertising)
+     — a person's request, including an unsubscribe request, is never noise, because noise is
+     closed without a reply. (c) A TEST sample: 170 more utterances, same 17 intents, 10 each,
+     new recorded seed, disjoint from the dev sample, not looked at while v3 is written.
+     (d) Recorded under v3, each once: the 30 designed classifier cases (a fourth round,
+     allowed for this), the dev sample, the test sample. (e) The 0.85 threshold and the
+     feature 02 `@live` scenario apply to the TEST sample only; the dev sample is replayed in
+     `make check` and reported without a threshold; the report shows dev v2, dev v3 and test
+     v3, overall and per intent. (f) Stop rule: test below 0.85 → no further prompt round, the
+     result is committed as measured, the Bitext scenario is deferred to M8 by a changelog
+     decision stating the number, M3.9 stays open only for that item; a designed case failing
+     under v3 also stops the work. eval.md and data.md §4 amended.
+  2. *`human_review → triaged`* is added to rest-api.md and the status machine, only for the
+     reasons `low_confidence`, `classification_schema_error` and `model_unavailable`, and only
+     from a message whose sender is verified as a contact of the ticket's buyer.
+  3. *Cross-buyer messages: ruling 2 of the second set wins over item A.* No message from
+     anyone other than a verified contact of the ticket's buyer changes the ticket's status,
+     priority, due time or intent. A cross-buyer message is appended, sets the flag
+     `cross_account_reference`, writes an event with reason `cross_buyer_sender`, gets an
+     empty tool allowlist and never acts as the ticket's buyer; the ticket's status stays as
+     it was. This replaces item A's "run ends in `human_review`". Notes in tasks.md: M5/M6 —
+     messages not from the ticket's buyer are excluded from model context and from quoted
+     text in replies; M7 — the review queue lists flagged tickets.
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for
   `find_contact_by_email`, `get_product`, `search_products`, `get_fx_rate`; list results are
