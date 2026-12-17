@@ -337,3 +337,215 @@ def test_self_check_accepts_the_real_bindings_and_every_outline_row(
     assert ("selfcheck.feature", "Outline fully bound") not in reasons
     # the `@scenario` decorator renders every examples row, so the clash scenario is bound too
     assert ("selfcheck.feature", "Outline with a name clash") not in reasons
+
+
+# --- self-tests (M3 gate round 2): deselected markers and run-time skips ---
+_MARKER_FEATURE = """\
+Feature: Marker self-test
+
+  @live
+  Scenario: Live binding
+    Given a thing
+
+  @odoo
+  Scenario: Odoo only binding
+    Given a thing
+
+  @deterministic @odoo
+  Scenario: Deterministic odoo binding
+    Given a thing
+
+  @deterministic
+  Scenario: Fine binding
+    Given a thing
+"""
+
+_MARKER_MODULE = """\
+import pytest
+from pytest_bdd import scenario
+
+FEATURE = {feature!r}
+
+
+@pytest.mark.live
+@scenario(FEATURE, "Live binding")
+def test_live() -> None:
+    pass
+
+
+@pytest.mark.odoo
+@scenario(FEATURE, "Odoo only binding")
+def test_odoo() -> None:
+    pass
+
+
+@pytest.mark.odoo
+@pytest.mark.deterministic
+@scenario(FEATURE, "Deterministic odoo binding")
+def test_det_odoo() -> None:
+    pass
+
+
+@scenario(FEATURE, "Fine binding")
+def test_fine() -> None:
+    pass
+"""
+
+
+def test_self_check_reports_a_live_or_odoo_only_marker_as_unbound(tmp_path: Path) -> None:
+    import uuid
+
+    from pytest_bdd.parser import FeatureParser
+
+    (tmp_path / "markers.feature").write_text(_MARKER_FEATURE, encoding="utf-8")
+    module = tmp_path / f"test_markers_{uuid.uuid4().hex}.py"
+    module.write_text(
+        _MARKER_MODULE.format(feature=str(tmp_path / "markers.feature")), encoding="utf-8"
+    )
+    bindings = collect_bindings([module], rootdir=tmp_path)
+    feature = FeatureParser(str(tmp_path), "markers.feature", "utf-8").parse()
+    expected = {("markers.feature", s.name): example_rows(s) for s in feature.scenarios.values()}
+    reasons = unbound_reasons(expected, bindings)
+    assert "live" in reasons[("markers.feature", "Live binding")]
+    assert "odoo" in reasons[("markers.feature", "Odoo only binding")]
+    assert ("markers.feature", "Deterministic odoo binding") not in reasons  # runs in make check
+    assert ("markers.feature", "Fine binding") not in reasons
+
+
+def test_the_deselection_rule_is_the_makefile_expression() -> None:
+    from fakes.bdd_collection import deselected_by
+
+    makefile = (Path(__file__).resolve().parents[2] / "Makefile").read_text()
+    assert "PYTEST_MARKERS ?= not live and not (odoo and not deterministic)" in makefile
+    assert deselected_by(frozenset({"live"})) == "live"
+    assert deselected_by(frozenset({"live", "deterministic"})) == "live"
+    assert deselected_by(frozenset({"odoo"})) == "odoo"
+    assert deselected_by(frozenset({"odoo", "deterministic"})) is None
+    assert deselected_by(frozenset({"deterministic", "security"})) is None
+
+
+_SKIP_FEATURE = """\
+Feature: Run-time skip self-test
+
+  @deterministic
+  Scenario: Step skips
+    Given a skipping step
+
+  @deterministic
+  Scenario: Step xfails
+    Given an xfailing step
+
+  @deterministic
+  Scenario: Passes
+    Given a passing step
+
+  @odoo
+  Scenario: Odoo only is skipped for a missing container
+    Given a skipping step
+"""
+
+_SKIP_STEPS = """\
+import pytest
+from pytest_bdd import given, scenario
+
+FEATURE = {feature!r}
+
+
+@given("a skipping step")
+def _skip() -> None:
+    pytest.skip("no container")
+
+
+@given("an xfailing step")
+def _xfail() -> None:
+    pytest.xfail("later")
+
+
+@given("a passing step")
+def _ok() -> None:
+    pass
+
+
+@scenario(FEATURE, "Step skips")
+def test_step_skips() -> None:
+    pass
+
+
+@scenario(FEATURE, "Step xfails")
+def test_step_xfails() -> None:
+    pass
+
+
+@scenario(FEATURE, "Passes")
+def test_passes() -> None:
+    pass
+
+
+@scenario(FEATURE, "Odoo only is skipped for a missing container")
+def test_odoo_skip() -> None:
+    pass
+
+
+def test_plain_skip() -> None:
+    pytest.skip("not a scenario")
+"""
+
+
+def _run_inner(pytester: pytest.Pytester, feature_name: str) -> dict[str, str]:
+    from fakes.gated_guard import GatedSkipGuard
+
+    feature = pytester.path / feature_name
+    feature.write_text(_SKIP_FEATURE, encoding="utf-8")
+    pytester.makepyfile(test_inner=_SKIP_STEPS.format(feature=str(feature)))
+    run = pytester.inline_run(
+        "-p",
+        "no:cacheprovider",
+        "-o",
+        "asyncio_default_fixture_loop_scope=function",
+        plugins=[GatedSkipGuard()],
+    )
+    outcomes: dict[str, str] = {}
+    for report in run.getreports("pytest_runtest_logreport"):
+        if report.when == "call" or report.outcome != "passed":
+            outcomes[report.nodeid.split("::")[-1]] = report.outcome
+    return outcomes
+
+
+def test_a_run_time_skip_of_a_gated_scenario_is_a_failure(pytester: pytest.Pytester) -> None:
+    out = _run_inner(pytester, "01_intake.feature")
+    assert out["test_step_skips"] == "failed"
+    assert out["test_step_xfails"] == "failed"
+
+
+def test_the_failure_names_the_scenario_and_the_remedy(pytester: pytest.Pytester) -> None:
+    from fakes.gated_guard import GatedSkipGuard
+
+    feature = pytester.path / "02_classification.feature"
+    feature.write_text(_SKIP_FEATURE, encoding="utf-8")
+    pytester.makepyfile(test_inner=_SKIP_STEPS.format(feature=str(feature)))
+    run = pytester.inline_run(
+        "-p",
+        "no:cacheprovider",
+        "-o",
+        "asyncio_default_fixture_loop_scope=function",
+        plugins=[GatedSkipGuard()],
+    )
+    failed = [r for r in run.getreports("pytest_runtest_logreport") if r.failed]
+    text = " ".join(str(r.longrepr) for r in failed)
+    assert "gated scenario 'Step skips' was skipped at run time" in text
+    assert "bind it or list it in DEFERRED" in text
+
+
+def test_a_passing_gated_binding_is_unaffected(pytester: pytest.Pytester) -> None:
+    assert _run_inner(pytester, "01_intake.feature")["test_passes"] == "passed"
+
+
+def test_non_gated_skips_stay_skips(pytester: pytest.Pytester) -> None:
+    out = _run_inner(pytester, "01_intake.feature")
+    assert out["test_odoo_skip"] == "skipped"  # tagged @odoo only, not @deterministic
+    assert out["test_plain_skip"] == "skipped"
+
+
+def test_a_feature_outside_01_and_02_is_not_guarded(pytester: pytest.Pytester) -> None:
+    out = _run_inner(pytester, "07_other.feature")
+    assert out["test_step_skips"] == "skipped"

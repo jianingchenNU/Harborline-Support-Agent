@@ -25,6 +25,7 @@ from fakes.erp_arrange import ErpArranger, FakeArranger, OdooArranger
 from fakes.erp_backends import BACKEND_PARAMS, make_fake, make_odoo
 from fakes.erp_builders import idem_key, maybe_await, state
 from fakes.fake_chat_model import FakeChatModel
+from fakes.gated_guard import guard_report
 from fakes.intake_env import IntakeEnv
 from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
 
@@ -35,6 +36,13 @@ ODOO_ONLY = {
     "test_only_json2_is_used",
     "test_credit_note_is_booked_in_odoo",
 }
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Any:
+    """A gated @deterministic scenario of 01/02 must not be skipped or xfailed at run time."""
+    outcome = yield
+    guard_report(item, outcome.get_result())
 
 
 @pytest.fixture

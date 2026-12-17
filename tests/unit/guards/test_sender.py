@@ -1,4 +1,4 @@
-# ruff: noqa: PT018
+# ruff: noqa: PT018, RUF001
 """`guards.sender.verify_sender` (FR-ID-01): exact contact match AND aligned SPF/DKIM pass in the
 topmost Authentication-Results of our own authserv-id. Every rule fails closed."""
 
@@ -411,3 +411,117 @@ def test_property_ids_are_none_when_not_verified(
     r = verify(from_values=from_values, ar=headers, contact_=c)
     if not r.verified:
         assert r.contact_id is None and r.buyer_id is None
+
+
+# --- M3 gate round 2 (MINOR-c): the addr-spec is ASCII, otherwise fail closed ---------------------
+KELVIN = "K"  # lower-cases to an ASCII "k"
+NON_ASCII_DOMAINS = [
+    f"{KELVIN}elvin.example",  # folds to kelvin.example
+    "ınbox.example",  # dotless i
+    "ｎordhavn.example",  # full-width n
+    "bücher.example",  # an IDN in its Unicode form
+]
+
+
+def _ar_for(domain: str) -> str:
+    return f"{OURS}; spf=pass smtp.mailfrom={domain}; dkim=pass header.d={domain}"
+
+
+@pytest.mark.parametrize("domain", NON_ASCII_DOMAINS)
+def test_sender_address_refuses_a_non_ascii_domain(domain: str) -> None:
+    assert _sender().sender_address([f"Anna <anna.berg@{domain}>"]) is None
+    assert _sender().sender_address([f"anna.berg@{domain}"]) is None
+
+
+@pytest.mark.parametrize("domain", NON_ASCII_DOMAINS)
+def test_non_ascii_domain_is_from_ambiguous_even_with_a_folded_contact_and_passes(
+    domain: str,
+) -> None:
+    folded = f"anna.berg@{domain}".lower()
+    r = verify(
+        from_values=[f"Anna <anna.berg@{domain}>"],
+        ar=[_ar_for(domain), _ar_for(domain.lower())],
+        contact_=contact(folded),
+    )
+    assert r.verified is False
+    assert r.reasons[0] == "from_ambiguous"
+    assert r.address == ""
+    assert (r.contact_id, r.buyer_id) == (None, None)
+
+
+def test_kelvin_sign_does_not_fold_to_an_existing_ascii_contact() -> None:
+    r = verify(
+        from_values=[f"anna@{KELVIN}elvin.example"],
+        ar=[_ar_for("kelvin.example")],
+        contact_=contact("anna@kelvin.example"),
+    )
+    assert r.verified is False
+    assert r.reasons[0] == "from_ambiguous"
+
+
+def test_punycode_domain_is_plain_ascii_and_matched_exactly() -> None:
+    dom = "xn--bcher-kva.example"
+    addr = f"anna@{dom}"
+    assert _sender().sender_address([addr]) == addr
+    ok = verify(from_values=[addr], ar=[_ar_for(dom)], contact_=contact(addr))
+    assert ok.verified is True
+    wrong = verify(from_values=[addr], ar=[_ar_for("bcher.example")], contact_=contact(addr))
+    assert wrong.verified is False
+    assert "auth_not_aligned" in wrong.reasons
+
+
+def test_unicode_form_of_an_idn_is_never_matched_against_the_punycode_contact() -> None:
+    dom = "xn--bcher-kva.example"
+    addr = f"anna@{dom}"
+    other = verify(from_values=["anna@bücher.example"], ar=[_ar_for(dom)], contact_=contact(addr))
+    assert other.verified is False
+    assert other.reasons[0] == "from_ambiguous"
+
+
+@pytest.mark.parametrize("local", ["anná", "Kelvin", "anı", "あ"])
+def test_non_ascii_local_part_stays_refused(local: str) -> None:
+    assert _sender().sender_address([f"{local}@nordhavn.example"]) is None
+    r = verify(from_values=[f"{local}@nordhavn.example"], contact_=contact(ANNA))
+    assert r.verified is False
+    assert r.reasons[0] == "from_ambiguous"
+
+
+def test_non_ascii_display_name_still_works() -> None:
+    r = verify(from_values=[f"Anna Bérg K <{ANNA}>"])
+    assert r.verified is True
+    assert r.address == ANNA
+
+
+_ascii_labels = st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789-", min_size=1, max_size=8)
+_wild_domain = st.builds(
+    lambda a, b: f"{a}.{b}",
+    st.text(
+        alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters='@<>"\\\r\n'),
+        min_size=1,
+        max_size=8,
+    ),
+    _ascii_labels,
+)
+_wild_addr = st.builds(
+    lambda local, dom: f"{local}@{dom}", st.sampled_from(["anna", "A.B", "x"]), _wild_domain
+)
+
+
+@given(_wild_addr)
+def test_property_accepted_sender_address_is_ascii_and_already_lower_case(addr: str) -> None:
+    out = _sender().sender_address([addr])
+    if out is not None:
+        assert out.isascii()
+        assert out == out.lower()
+
+
+@given(_wild_addr, st.sampled_from(["", "Anna ", "=?utf-8?q?Anna_B=C3=A9rg?= "]))
+def test_property_non_ascii_addr_spec_is_never_verified(addr: str, display: str) -> None:
+    raw = f"{display}<{addr}>" if display else addr
+    r = verify(
+        from_values=[raw],
+        ar=[_ar_for(addr.rpartition("@")[2]), _ar_for(addr.rpartition("@")[2].lower())],
+        contact_=contact(addr.lower()),
+    )
+    if not addr.isascii():
+        assert r.verified is False

@@ -20,6 +20,17 @@ import pytest
 from pytest_bdd.scenario import scenario_wrapper_template_registry
 
 NOT_RUN_MARKERS = frozenset({"skip", "skipif", "xfail"})
+# `make check` runs pytest -m "not live and not (odoo and not deterministic)" (Makefile
+# PYTEST_MARKERS); deselected_by() is that expression applied to one item's marker names.
+
+
+def deselected_by(markers: frozenset[str]) -> str | None:
+    """The marker that makes `make check` deselect an item with these markers, else None."""
+    if "live" in markers:
+        return "live"
+    if "odoo" in markers and "deterministic" not in markers:
+        return "odoo"
+    return None
 
 
 @dataclass(frozen=True)
@@ -111,6 +122,8 @@ def unbound_reasons(
                 verdicts.append(f"{function}: name does not start with test_")
             elif any(NOT_RUN_MARKERS & b.markers for b in items):
                 verdicts.append(f"{function}: carries a skip/skipif/xfail marker")
+            elif gone := next((d for b in items if (d := deselected_by(b.markers))), None):
+                verdicts.append(f"{function}: carries the {gone} marker, deselected by make check")
             elif len(items) < rows:
                 verdicts.append(f"{function}: {len(items)} of {rows} examples rows collected")
             else:
