@@ -21,6 +21,10 @@ class RunResult:
     path: list[str]  # node names in the order they ran
     language: str | None
     review_reason: str | None
+    # Identity of the sender of THIS message (`guards.sender.SenderIdentity` as a dict); None
+    # when identify_sender did not run (automatic mail).
+    sender: dict[str, Any] | None
+    flags: list[str]  # per-run flags, e.g. `unverified_sender`
 
 
 Pipeline = Callable[[AsyncSession, Message], Awaitable[RunResult]]
@@ -34,6 +38,7 @@ def build_pipeline(deps: GraphDeps) -> Pipeline:
             "ticket_id": str(message.ticket_id),
             "message_id": str(message.id),
             "path": [],
+            "flags": [],
         }
         final: dict[str, Any] = await graph.ainvoke(initial, config=run_config(session, deps))
         return RunResult(
@@ -42,6 +47,8 @@ def build_pipeline(deps: GraphDeps) -> Pipeline:
             path=list(final.get("path", [])),
             language=final.get("language"),
             review_reason=final.get("review_reason"),
+            sender=final.get("sender"),
+            flags=list(final.get("flags", [])),
         )
 
     return pipeline

@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     # commerce-mcp: bearer token callers must present on /mcp (required to serve /mcp), and
     # the Host header values the MCP endpoint accepts (DNS-rebinding guard; `host:*` = any port).
     mcp_service_token: SecretStr | None = None
+    # commerce-mcp endpoint the worker calls (the full URL of its /mcp path). Unset → the worker
+    # starts, but every tool call is `Unavailable` (mail goes to human_review/erp_unavailable).
+    mcp_url: str | None = None
     mcp_allowed_hosts: list[str] = ["127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*"]
     # commerce-mcp's own Postgres schema `mcp` (idempotency, token uses, write audit). Runtime
     # connections use the least-privilege role `mcp_app` (MCP_DATABASE_URL); only Alembic uses

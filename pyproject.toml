@@ -3,7 +3,7 @@ name = "harborline-support-agent"
 version = "0.0.0"
 description = "Harborline B2B support ticket agent (workspace root)"
 requires-python = ">=3.12,<3.13"
-dependencies = ["harborline-common", "harborline-api", "harborline-worker", "harborline-erp-gateway", "harborline-logistics-mock", "harborline-commerce-mcp", "harborline-policy", "harborline-agent"]
+dependencies = ["harborline-common", "harborline-api", "harborline-worker", "harborline-erp-gateway", "harborline-logistics-mock", "harborline-commerce-mcp", "harborline-policy", "harborline-agent", "harborline-guards"]
 
 [dependency-groups]
 dev = [
@@ -38,6 +38,7 @@ harborline-logistics-mock = { workspace = true }
 harborline-commerce-mcp = { workspace = true }
 harborline-policy = { workspace = true }
 harborline-agent = { workspace = true }
+harborline-guards = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -50,7 +51,7 @@ select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "DTZ", "RUF", "SIM", "PT"
 ignore = []
 
 [tool.ruff.lint.isort]
-known-first-party = ["common", "api", "worker", "fakes", "erp_gateway", "commerce_mcp", "policy", "agent"]
+known-first-party = ["common", "api", "worker", "fakes", "erp_gateway", "commerce_mcp", "policy", "agent", "guards"]
 # logistics-mock is a separately deployed service: callers and tests import it like a
 # third-party package (its own sources follow the same rule).
 known-third-party = ["logistics_mock"]

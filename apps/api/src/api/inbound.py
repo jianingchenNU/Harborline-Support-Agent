@@ -33,6 +33,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.logging import get_logger
+from common.mailheaders import is_auto_reply
 from common.storage import ObjectStore, raw_mime_key
 from common.tickets.events import append_event
 from common.tickets.models import Message, Ticket
@@ -332,11 +333,14 @@ async def ingest(
     elif target.status == TicketStatus.CLOSED.value:
         ticket = await _new_ticket(session, now, target)
     elif target.status == TicketStatus.RESOLVED.value:
-        if now - target.updated_at <= REOPEN_WINDOW:
-            await set_status(session, target, TicketStatus.REOPENED, actor=ACTOR)
+        if now - target.updated_at > REOPEN_WINDOW:
+            ticket = await _new_ticket(session, now, target)
+        elif is_auto_reply(parsed.headers):
+            # FR-INT-04: an automatic message is appended but never changes the status.
             ticket = target
         else:
-            ticket = await _new_ticket(session, now, target)
+            await set_status(session, target, TicketStatus.REOPENED, actor=ACTOR)
+            ticket = target
     else:
         ticket = target
 

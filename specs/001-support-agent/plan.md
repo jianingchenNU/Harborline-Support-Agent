@@ -164,6 +164,7 @@ Key decisions:
 │   ├── rag/                 # parsing, chunking, contextualization, indexing, retrieval
 │   ├── policy/              # rules engine + policies/*.yaml + sops/*.yaml
 │   ├── guards/              # input/output guards, PII, injection, sender verification
+│   │                        #   (exists since M3.3: guards.authres, guards.sender; pure code)
 │   ├── erp_gateway/         # ErpGateway port + OdooAdapter (JSON-2) + FakeErpAdapter
 │   └── common/              # config, db, schemas, money, time, telemetry, errors
 ├── kb/                      # source KB documents (markdown), versioned
@@ -184,6 +185,7 @@ flowchart TD
   A[normalize] --> B[guard_input]
   B -->|noise/auto-reply| Z[close_silently]
   B --> C[identify_sender]
+  C -->|review reason: cross_buyer_sender / erp_unavailable / model_unavailable| HR
   C --> D[classify]
   D -->|low confidence / schema fail| H[human_triage]
   D --> E[plan_subtasks]
@@ -217,14 +219,32 @@ reason (`human_triage` → `low_confidence` or `classification_schema_error`).
 
 **M3.2** implements `normalize`, `guard_input` (FR-INT-04 headers only), `close_silently`,
 `human_review` and `update_ticket`; `normalize` skips model enrichment (image description,
-translation) for auto-submitted mail. Until `identify_sender` (M3.3) exists a message that
-passes the guard ends after `guard_input`. A failed translation sets the run's review reason
-and `guard_input` routes to `human_review` (`model_unavailable`); a failed image description is
-an `attachment.vision_failed` event and the run goes on. `close_silently` closes only a ticket
+translation) for auto-submitted mail. A failed translation sets the run's review reason
+(`model_unavailable`); a failed image description is an `attachment.vision_failed` event and
+the run goes on. `close_silently` closes only a ticket
 that is still `new`: automatic mail threaded onto an existing ticket leaves its status alone.
 The graph is compiled without a checkpointer until M5.1; the database session and the
 dependencies (object store, model router, outbound-mail port, clock) reach the nodes through
 the run config, never through the state.
+
+**M3.3** adds `identify_sender` after `guard_input` for every message that is not automatic
+mail (automatic mail goes to `close_silently` before any lookup). It makes no model call: one
+contact lookup (`find_contact_by_email` through commerce-mcp, no `_meta`) with the lower-cased
+From address, then `guards.sender.verify_sender` (§8) on the message's own `From` and
+`Authentication-Results` headers, read from the stored raw MIME (the `messages.headers` JSONB
+object keeps neither the order of headers whose names differ only in case nor their raw form).
+The result is written on the message row (§10) and as a `sender.identified` event (actor
+`system`). The state's `sender` is the identity of the message of THIS run, never taken from an
+earlier message or from the ticket. Ticket: verified and no buyer yet → `buyer_id` and
+`contact_id` are set (row locked; the DB trigger is the backstop); verified, same buyer →
+unchanged; verified contact of another buyer → ticket flag `cross_account_reference` (once) and
+`human_review` with reason `cross_buyer_sender`, the ticket's buyer is never written; not
+verified → ticket untouched, per-run flag `unverified_sender` (state `flags`, not
+`tickets.flags`), the run continues; lookup unavailable → not verified (reason
+`contact_lookup_unavailable`) and `human_review` with reason `erp_unavailable`. After
+`identify_sender` a run with a review reason (also one set by `normalize`) goes to
+`human_review`; any other run ends there until `classify` (M3.4) exists. The dependencies gain
+the contact lookup and the trusted authserv-id.
 
 Each inbound message starts a new run on the same thread; state from earlier runs
 (summary, facts, pending approvals) is preserved by the checkpointer.
@@ -349,6 +369,22 @@ BEC heuristics (bank/IBAN/SWIFT keywords + changed-payment language, lookalike d
 edit distance to known buyer domains, Reply-To ≠ From); sanctions screening on buyer
 country/consignee vs configurable list (`packages/policy/policies/sanctions.yaml`; `features/07`
 refers to it relative to `packages/policy`).
+**Sender verification** (M3.3, FR-ID-01; `guards.sender`, deterministic, fail closed). A sender
+is verified only when all four rules hold: (1) exactly one `From` header with exactly one
+mailbox, parsed with the stdlib address parser (a display name is never the address; no group);
+(2) the TOPMOST `Authentication-Results` header that carries our authserv-id
+(`EMAIL_AUTHSERV_ID`, compared exactly and case-insensitively) parses — headers of other servers
+are ignored, a header below ours is never read, and a header that claims our id but does not
+parse fails closed (RFC 8601 §5 and §7.1; researcher 2026-12-16); (3) that header has `spf=pass`
+with `smtp.mailfrom` (address or domain) in the From domain, or `dkim=pass` with `header.d`
+equal to the From domain — exact domain, case-insensitive, one trailing dot ignored, no
+organizational-domain matching, `dmarc` results count for nothing; (4) the contact found for the
+address has exactly that address and is marked verified. Reasons, in rule order:
+`from_ambiguous`; `auth_results_unparseable` | `no_trusted_auth_results` | `auth_not_aligned`;
+`contact_not_found` | `contact_lookup_unavailable` | `contact_mismatch`, `contact_unverified`.
+`Authentication-Results` is read by our own parser (`guards.authres`, RFC 8601 §2.2 grammar:
+comments removed, quoted values, folding; no maintained library exists — `authres` was last
+released in 2019): anything it cannot read with confidence is `None`, never a partial result.
 **Output**: grounding check, commitment check (amounts/dates/discounts must equal
 verdict/tool values), cross-buyer PII check, internal-data denylist (cost price, margin,
 supplier names), tone/rubric check, language check.
@@ -381,8 +417,11 @@ supplier names), tone/rubric check, language check.
   from_addr, to_addrs, subject, headers, body_text, body_en, language, raw_uri, raw_sha256,
   auth_results, sender_verified, contact_id, buyer_id, classification, received_at,
   processed_at) — `sender_verified` (default false), `contact_id`, `buyer_id` are per message,
-  never inherited from the ticket; `processed_at` is NULL until the worker finished the
-  message; CHECK on `direction` (inbound, outbound). M3.2 (normalizer): `body_text` = the full
+  never inherited from the ticket, written by `identify_sender` (M3.3) together with
+  `auth_results` = `{address, verified, reasons[], spf_aligned, dkim_aligned,
+  matched_contact_id, authserv_id}` (the decision, not the raw header; `matched_contact_id` is
+  the contact found for the address, verified or not); `processed_at` is NULL until the worker
+  finished the message; CHECK on `direction` (inbound, outbound). M3.2 (normalizer): `body_text` = the full
   original body (quoted history and signature included; the text of an HTML-only mail),
   `language` = ISO 639-1 code of the newest message text, `body_en` = the English working text
   of the newest message only (quotes and signature block stripped, at most 20,000 characters;
@@ -481,11 +520,11 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 ## 13. Configuration (env)
 `DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY, FALLBACK_PROVIDER, FALLBACK_API_KEY,
 MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, EMBEDDINGS_URL, RERANK_URL,
-MCP_URL, MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
+MCP_URL (worker: full URL of commerce-mcp's `/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
 APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),
 APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only),
 MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
 default empty), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
 EMAIL_WEBHOOK_SECRET (required, ≥ 32 bytes, no default; the API refuses to start without it),
-EMAIL_AUTHSERV_ID=mx.harborline.example, EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai, BUDGET_USD_PER_TICKET=0.50`.
+EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai, BUDGET_USD_PER_TICKET=0.50`.

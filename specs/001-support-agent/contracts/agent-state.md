@@ -92,5 +92,21 @@ class GuardReport(BaseModel):
     findings: list[str]
 ```
 
+class SenderIdentity(BaseModel):  # guards.sender (M3.3); frozen, extra="forbid"
+    address: str                   # lower-cased From address; "" when From is ambiguous
+    verified: bool                 # set only by deterministic code (plan §8), never by a model
+    reasons: tuple[str, ...]       # why not verified, in rule order (plan §8); () when verified
+    spf_aligned: bool
+    dkim_aligned: bool
+    contact_id: str | None         # only when verified
+    buyer_id: str | None           # only when verified: the acting buyer of THIS message
+    matched_contact_id: str | None # the contact found for the address, verified or not
+    authserv_id: str               # the authserv-id that was trusted for the decision
+
+`TicketState.sender` is the `SenderIdentity` (as a plain dict) of the message being processed
+in this run: set by `identify_sender`, never read from an earlier message of the thread or from
+the ticket. `TicketState.flags` are per-run flags (e.g. `unverified_sender`); ticket flags
+(`cross_account_reference`, `attachment_quarantined`) live in `tickets.flags`.
+
 `TicketState` (LangGraph `TypedDict` with reducers) — fields listed in plan §4.2.
 `graph_version: str` is stored at run start; resumes check compatibility.

@@ -21,7 +21,6 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 
 from agent.deps import RunContext, load_message, load_ticket, run_context
-from agent.nodes.guard_input import is_auto_reply
 from agent.normalize.attachments import (
     IMAGE_MIME,
     PDF_MIME,
@@ -36,6 +35,7 @@ from agent.normalize.text import strip_quotes_and_signature
 from agent.state import TicketState
 from common.errors import ValidationError
 from common.logging import get_logger
+from common.mailheaders import is_auto_reply
 from common.storage import raw_mime_key
 from common.tickets.events import append_event
 from common.tickets.models import Attachment, Message, Ticket

@@ -39,10 +39,18 @@ Providers sit behind an adapter (`api.inbound.InboundEmailAdapter`); v1 ships on
   `[HL-#<ticket_no>]`. Target `closed` → a new ticket with a `ticket.linked` event
   (`previous_ticket_id`, `previous_ticket_no`); target `resolved` at most 14 days ago
   (`updated_at`) → `reopened`; resolved longer ago → new linked ticket; any other status → the
-  message is appended and the status stays. Events: `ticket.created`, `message.received`
+  message is appended and the status stays. A message with FR-INT-04 auto-reply headers
+  (`Auto-Submitted` ≠ `no`, `Precedence` bulk/auto_reply/junk, any `X-Autoreply`) never reopens:
+  on a ticket resolved at most 14 days ago it is appended without a status change or status
+  event (closed and longer-resolved targets still get a new linked ticket). Events: `ticket.created`, `message.received`
   (`threaded_by`: `none | in_reply_to | references | subject_token`).
 - The webhook never sets `sender_verified`, `contact_id` or `buyer_id` on a message or ticket;
   a threaded reply never inherits the ticket's buyer (`identify_sender`, M3.3).
+- `Authentication-Results` (provider adapter duty, RFC 8601 §5): before a message is posted
+  here, the provider side (our border MTA or its adapter) must delete every inbound
+  `Authentication-Results` field that carries our authserv-id (`EMAIL_AUTHSERV_ID`) and add its
+  own result as the topmost one. `identify_sender` trusts only the topmost header with our
+  authserv-id and reads it from the raw MIME exactly as posted.
 
 ## Console
 | Method | Path | Roles | Purpose |

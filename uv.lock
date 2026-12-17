@@ -9,6 +9,7 @@ members = [
     "harborline-commerce-mcp",
     "harborline-common",
     "harborline-erp-gateway",
+    "harborline-guards",
     "harborline-logistics-mock",
     "harborline-policy",
     "harborline-support-agent",
@@ -469,10 +470,13 @@ version = "0.0.0"
 source = { editable = "packages/agent" }
 dependencies = [
     { name = "harborline-common" },
+    { name = "harborline-guards" },
+    { name = "httpx2" },
     { name = "inscriptis" },
     { name = "langchain-core" },
     { name = "langgraph" },
     { name = "lingua-language-detector" },
+    { name = "mcp" },
     { name = "pydantic" },
     { name = "pypdf" },
     { name = "sqlalchemy", extra = ["asyncio"] },
@@ -481,10 +485,13 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "harborline-common", editable = "packages/common" },
+    { name = "harborline-guards", editable = "packages/guards" },
+    { name = "httpx2", specifier = "==2.18.1" },
     { name = "inscriptis", specifier = "==2.9.0" },
     { name = "langchain-core", specifier = "==1.9.4" },
     { name = "langgraph", specifier = "==1.3.4" },
     { name = "lingua-language-detector", specifier = "==2.2.0" },
+    { name = "mcp", specifier = "==2.3.0" },
     { name = "pydantic", specifier = "==2.14.4" },
     { name = "pypdf", specifier = "==7.3.1" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = "==2.1.10" },
@@ -601,6 +608,17 @@ requires-dist = [
 ]
 
 [[package]]
+name = "harborline-guards"
+version = "0.0.0"
+source = { editable = "packages/guards" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = "==2.14.4" }]
+
+[[package]]
 name = "harborline-logistics-mock"
 version = "0.0.0"
 source = { editable = "services/logistics-mock" }
@@ -658,6 +676,7 @@ dependencies = [
     { name = "harborline-commerce-mcp" },
     { name = "harborline-common" },
     { name = "harborline-erp-gateway" },
+    { name = "harborline-guards" },
     { name = "harborline-logistics-mock" },
     { name = "harborline-policy" },
     { name = "harborline-worker" },
@@ -687,6 +706,7 @@ requires-dist = [
     { name = "harborline-commerce-mcp", editable = "services/commerce-mcp" },
     { name = "harborline-common", editable = "packages/common" },
     { name = "harborline-erp-gateway", editable = "packages/erp_gateway" },
+    { name = "harborline-guards", editable = "packages/guards" },
     { name = "harborline-logistics-mock", editable = "services/logistics-mock" },
     { name = "harborline-policy", editable = "packages/policy" },
     { name = "harborline-worker", editable = "apps/worker" },

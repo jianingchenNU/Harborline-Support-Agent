@@ -16,6 +16,7 @@ from uuid import UUID
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.contacts import ContactLookup
 from agent.llm.router import ModelRouter
 from agent.outbound import OutboundMail
 from agent.state import TicketState
@@ -33,6 +34,8 @@ class GraphDeps:
     models: ModelRouter
     outbound: OutboundMail
     clock: Callable[[], datetime]
+    contacts: ContactLookup  # buyer contact of a sender address (identify_sender)
+    authserv_id: str  # authserv-id whose Authentication-Results headers are trusted
 
 
 @dataclass(frozen=True)

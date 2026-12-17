@@ -114,6 +114,30 @@
   the worker's default router is `UnavailableModelRouter` until M3.7. Quote stripping is our own
   code (`mail-parser-reply` rejected, plan §2.1). Events `message.normalized`,
   `attachment.quarantined` and `attachment.vision_failed` carry actor `system`.
+- **Sender verification (M3.3).** New package `packages/guards` (pure code): `guards.authres`
+  (own RFC 8601 parser; unparseable → nothing, never a partial result) and `guards.sender`.
+  Rules, all required: one `From` header with one mailbox; the topmost `Authentication-Results`
+  header with our authserv-id (`EMAIL_AUTHSERV_ID`; other servers' headers are ignored, a header
+  below ours is never read, a broken header claiming our id fails closed); `spf=pass` with
+  `smtp.mailfrom` in the From domain or `dkim=pass` with `header.d` equal to it (exact domain,
+  no organizational-domain matching, `dmarc` counts for nothing); a contact with exactly that
+  address, marked verified. Reasons: `from_ambiguous`, `auth_results_unparseable`,
+  `no_trusted_auth_results`, `auth_not_aligned`, `contact_not_found`,
+  `contact_lookup_unavailable`, `contact_mismatch`, `contact_unverified`. Node `identify_sender`
+  runs for every non-automatic message, makes no model call and one contact lookup
+  (`find_contact_by_email` through commerce-mcp, without `_meta`), reads the headers from the
+  raw MIME, writes `sender_verified`, `contact_id`, `buyer_id` and `auth_results` (the decision)
+  on the message row and a `sender.identified` event. Ticket: first verified message sets
+  `buyer_id`/`contact_id`; a verified contact of another buyer adds the TICKET flag
+  `cross_account_reference` (once) and ends in `human_review`/`cross_buyer_sender` with the
+  ticket's buyer untouched; an unverified sender leaves the ticket alone and sets the PER-RUN
+  flag `unverified_sender` (graph state, not `tickets.flags`), the run continues. **Lookup
+  failure:** anything but a clean answer from commerce-mcp is `Unavailable` → the message is
+  unverified and the ticket goes to `human_review`/`erp_unavailable`; a worker without `MCP_URL`
+  / `MCP_SERVICE_TOKEN` starts and behaves the same way. The provider adapter must strip inbound
+  `Authentication-Results` fields with our authserv-id (rest-api.md). **Correction to M3.1:** a
+  message with FR-INT-04 auto-reply headers threaded onto a resolved ticket is appended but no
+  longer reopens it (no status event); `is_auto_reply` moved to `common.mailheaders`.
 
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for

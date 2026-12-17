@@ -2,7 +2,9 @@
 
 The inbound job runs `agent.pipeline` (the intake part of the ticket graph, M3.2) for one stored
 message. Until M3.7 binds a model and M6.3 the send adapter, the default pipeline has no model
-(`UnavailableModelRouter`) and an outbound port that refuses to send."""
+(`UnavailableModelRouter`) and an outbound port that refuses to send. The sender's contact is
+looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without them the lookup is
+`Unavailable` and the message goes to a human."""
 
 from __future__ import annotations
 
@@ -15,10 +17,12 @@ from arq.constants import result_key_prefix
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.contacts import McpContactLookup
 from agent.deps import GraphDeps
 from agent.llm.router import UnavailableModelRouter
 from agent.outbound import RefusingOutboundMail
 from agent.pipeline import build_pipeline
+from agent.tools.mcp_http import McpHttpToolCaller
 from common.config import get_settings
 from common.db import create_engine, make_session_factory
 from common.storage import S3ObjectStore
@@ -82,6 +86,10 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             models=UnavailableModelRouter(),
             outbound=RefusingOutboundMail(),
             clock=utcnow,
+            contacts=McpContactLookup(
+                McpHttpToolCaller(settings.mcp_url, settings.mcp_service_token)
+            ),
+            authserv_id=settings.email_authserv_id,
         )
     )
 
