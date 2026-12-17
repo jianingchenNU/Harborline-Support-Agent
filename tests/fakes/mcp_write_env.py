@@ -400,12 +400,16 @@ class WriteEnv:
         buyer: str = BUYER,
         auto_execute: Iterable[str] = (),
         second_buyer: bool = False,
+        evidence: Any = None,
     ) -> None:
         """`auto_execute`: tool names for `Deps.auto_execute` (G9; default empty = the
         production default: every write needs an approval token). `buyer`: rename the seeded
         buyer B-10421 (fake ERP only) for runs against a shared Postgres mcp schema, whose
-        30-day auto-approval audit must not leak between runs."""
+        30-day auto-approval audit must not leak between runs. `evidence` (M3.8): the photo
+        evidence reader for `Deps.evidence` (a `commerce_mcp.evidence.PhotoEvidenceReader`);
+        default: the Deps default, which counts 0 photos."""
         self.buyer = buyer
+        self.evidence = evidence
         self.auto_execute = frozenset(auto_execute)
         self.clock = clock or TestClock()
         self.signer = signer or TestSigner()
@@ -441,6 +445,8 @@ class WriteEnv:
         server_mod = importlib.import_module("commerce_mcp.server")
         policy_mod = importlib.import_module("policy")
         extra: dict[str, Any] = {"auto_execute": self.auto_execute} if self.auto_execute else {}
+        if self.evidence is not None:
+            extra["evidence"] = self.evidence
         return server_mod.build_server(
             server_mod.Deps(
                 erp=self.erp,
@@ -672,9 +678,10 @@ class WriteEnv:
         evidence: list[str] | None = None,
         so_no: str = SO,
     ) -> str:
-        """create_claim (R1, no token); returns the claim_id. Default type `shortage` (M2 gate
-        G3: commerce-mcp counts 0 evidence photos until M3, so a `damage` claim is always
-        needs_info; the tests that are about damage pass claim_type="damage")."""
+        """create_claim (R1, no token); returns the claim_id. Default type `shortage` (the
+        `evidence_uris` are never counted; photo evidence comes from `Deps.evidence`, M3.8, which
+        counts 0 unless a test passes a reader to WriteEnv, so a `damage` claim is needs_info
+        by default; the tests that are about damage pass claim_type="damage")."""
         out = await self.ok(
             "create_claim",
             {
@@ -719,7 +726,7 @@ class WriteEnv:
 
         Opens a claim whose ERP line value (qty x the order's unit price of `sku`, default the
         first order line that can carry `value`) is at least `value`, with photo evidence
-        recorded in the store (which commerce-mcp does not count, G3).
+        recorded in the store (which commerce-mcp does not count as photo evidence).
         Shipped claims_refunds verdict for it (type `shortage` by default: no photos needed):
         auto_approve up to USD 200 (EUR 185.18), supervisor up to USD 2,000, finance + supervisor
         above. Returns the claim_id.
