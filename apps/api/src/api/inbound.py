@@ -7,7 +7,11 @@ An enqueue failure answers 503 so the provider retries; a redelivery of a known 
 message is not processed yet enqueues its job again (job id `inbound:<message row id>`).
 
 The webhook never decides who the sender is: `sender_verified`, `contact_id` and `buyer_id` stay
-unset here, also for a threaded reply (identify_sender, M3.3; changelog v1.1.5 item A).
+unset here, also for a threaded reply (identify_sender, M3.3; changelog v1.1.5 item A). For the
+same reason it never reopens a resolved ticket (owner ruling 2, 2026-12-17): a reply inside the
+14-day window is appended with the status still `resolved`, and the worker reopens the ticket
+only for a verified contact of the ticket's buyer. Routing to a new linked ticket (closed, or
+resolved more than 14 days ago) stays here.
 Secrets, signatures and message bodies are never logged.
 """
 
@@ -33,11 +37,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.logging import get_logger
-from common.mailheaders import is_auto_reply
 from common.storage import ObjectStore, raw_mime_key
 from common.tickets.events import append_event
 from common.tickets.models import Message, Ticket
-from common.tickets.service import set_status
 from common.tickets.status import TicketStatus
 
 TIMESTAMP_HEADER = "X-Harborline-Timestamp"
@@ -330,18 +332,13 @@ async def ingest(
     target, threaded_by = await _find_thread(session, parsed)
     if target is None:
         ticket = await _new_ticket(session, now, None)
-    elif target.status == TicketStatus.CLOSED.value:
+    elif target.status == TicketStatus.CLOSED.value or (
+        target.status == TicketStatus.RESOLVED.value and now - target.updated_at > REOPEN_WINDOW
+    ):
         ticket = await _new_ticket(session, now, target)
-    elif target.status == TicketStatus.RESOLVED.value:
-        if now - target.updated_at > REOPEN_WINDOW:
-            ticket = await _new_ticket(session, now, target)
-        elif is_auto_reply(parsed.headers):
-            # FR-INT-04: an automatic message is appended but never changes the status.
-            ticket = target
-        else:
-            await set_status(session, target, TicketStatus.REOPENED, actor=ACTOR)
-            ticket = target
     else:
+        # Also a resolved ticket inside the window: appended only. Reopening needs to know who
+        # sent the message, which only the worker knows (identify_sender).
         ticket = target
 
     # Never a buyer, a contact or `sender_verified` here (owner item A).

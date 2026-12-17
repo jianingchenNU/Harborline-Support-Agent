@@ -1,4 +1,10 @@
-"""Node `human_review`: hand the ticket to a person, always with a reason (constitution VIII)."""
+"""Node `human_review`: hand the ticket to a person, always with a reason (constitution VIII).
+
+A run whose message may not change the ticket (`may_change_ticket` false: a threaded message not
+from a verified contact of the ticket's buyer, owner rulings 2 and 3 of 2026-12-17) still ends
+here, but the ticket's status stays; the ticket flags and events written by identify_sender are
+what the human sees.
+"""
 
 from __future__ import annotations
 
@@ -31,6 +37,16 @@ async def hand_to_human(state: TicketState, config: RunnableConfig) -> None:
     ctx = run_context(config)
     ticket = await load_ticket(ctx.session, state)
     reason = state.get("review_reason") or DEFAULT_REASON
+    if state.get("may_change_ticket") is False:
+        _log.info(
+            "human_review_status_kept",
+            ticket_id=str(ticket.id),
+            message_id=state["message_id"],
+            status=ticket.status,
+            reason=reason,
+            not_from_ticket_buyer=True,
+        )
+        return
     if can_transition(TicketStatus(ticket.status), TicketStatus.HUMAN_REVIEW):
         await set_status(
             ctx.session, ticket, TicketStatus.HUMAN_REVIEW, reason=reason, actor=actor_for(reason)

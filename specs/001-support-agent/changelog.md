@@ -419,6 +419,17 @@
      it was. This replaces item A's "run ends in `human_review`". Notes in tasks.md: M5/M6 —
      messages not from the ticket's buyer are excluded from model context and from quoted
      text in replies; M7 — the review queue lists flagged tickets.
+  - *Implementation decisions (M3.4, not ruled; for the owner):* (i) the creating message of
+    a ticket is recognised from the trail (`ticket.created` followed by its own
+    `message.received`), not from arrival order; (ii) a threaded message whose contact lookup
+    failed (`erp_unavailable`) is not verified and therefore also changes nothing and is
+    flagged `unverified_reply`; it is not retried; (iii) a message that may not change the
+    ticket does not move `tickets.updated_at`, so it cannot extend the 14-day reopen window
+    (there is no resolution timestamp column; none was added); (iv) the review exit
+    `human_review → triaged` is taken only at the first triage — a ticket that already has an
+    intent and later went to `human_review` for a model-side reason keeps that status;
+    (v) a reply of an unverified sender never reopens a resolved ticket, also when the ticket
+    has no buyer because an unverified sender created it.
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for
   `find_contact_by_email`, `get_product`, `search_products`, `get_fx_rate`; list results are

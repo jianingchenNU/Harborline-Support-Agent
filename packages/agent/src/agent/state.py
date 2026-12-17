@@ -18,6 +18,11 @@ class TicketState(TypedDict, total=False):
     # `guards.sender.SenderIdentity` (as a plain dict) of the message processed in THIS run; set
     # by identify_sender, never read from an earlier message or from the ticket (owner item A).
     sender: dict[str, Any] | None
+    # False when THIS message threads onto an existing ticket and its sender is not a verified
+    # contact of the ticket's buyer (owner ruling 2, 2026-12-17): the run may then change neither
+    # the ticket's status nor its priority, due time or intent. Set by identify_sender; absent
+    # (= allowed) for the message that created the ticket and for automatic mail.
+    may_change_ticket: bool
     # The validated `agent.classification.Classification` of THIS message as JSON (set by
     # classify; absent when the model failed or answered outside the schema twice). It holds
     # nothing about the sender (owner item A).

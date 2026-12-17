@@ -1,7 +1,9 @@
 """Node `update_ticket`: last node of every path that changed the ticket.
 
-Only a run whose classification was accepted (classified, planned, no review reason) changes
-the ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-12-17):
+Only a run whose classification was accepted (classified, planned, no review reason) AND whose
+message may change the ticket (`may_change_ticket`: the creating message, or a message from a
+verified contact of the ticket's buyer; owner ruling 2 of 2026-12-17, second set) changes the
+ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-12-17):
 
 - priority = `raise_priority(current, PRIORITY_BY_URGENCY[urgency])`: the model proposes an
   urgency, code sets the priority, and it only ever goes up;
@@ -9,13 +11,19 @@ the ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-1
   this message;
 - first triage = the ticket has no primary intent yet (no accepted classification so far),
   whatever its status (owner ruling of 2026-12-17 on a never-triaged ticket): `primary_intent`,
-  priority and `sla_due_at` = candidate are set together, event `ticket.triaged` (carries
-  priority and urgency; emitted once per ticket), no `ticket.priority_raised`, no
+  priority and `sla_due_at` = candidate are set together, no `ticket.priority_raised`, no
   `ticket.sla_restarted`. An existing intent is never overwritten;
-- status: `→ triaged` only from `new` or `reopened`. A ticket in `human_review` or `escalated`
-  keeps its status: a human owns it, the graph never pulls it back;
+- status: `→ triaged` from `new` or `reopened`, and at the first triage from `human_review`
+  when the review reason is `low_confidence`, `classification_schema_error` or
+  `model_unavailable` (the reason is gone; owner ruling 3, second set). A ticket in
+  `human_review` for any other reason, a ticket in `human_review` that already has an intent,
+  and an `escalated` ticket keep their status: a human owns it;
+- event `ticket.triaged` (carries priority and urgency): at most one per ticket, emitted at the
+  first triage when the status becomes `triaged`; a first triage that leaves the status alone
+  sets the fields without it;
 - a ticket that was resolved and reopened by this message (status `reopened` when the run gets
-  here; intake set it) and already has an intent: back to `triaged`, the old due time is stale,
+  here; identify_sender set it) and already has an intent: back to `triaged`, the old due time
+  is stale,
   `sla_due_at` = candidate (may be later), event `ticket.sla_restarted`; the intent stays;
 - any other open ticket: status and intent stay, `sla_due_at` = min(current, candidate) (the
   candidate when there is none): earlier, never later;
@@ -25,9 +33,10 @@ the ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-1
 
 These events and the `→ triaged` change follow from model output: actor "agent" (ruling 1).
 
-`updated_at` is set to the run clock for every message a person wrote. Automatic mail
-(FR-INT-04) never touches it: the 14-day reopen window of a resolved ticket counts from
-`updated_at` and must not be extended by an out-of-office note.
+`updated_at` is set to the run clock for every message that may change the ticket. Automatic
+mail (FR-INT-04) and a message not from the ticket's buyer never touch it: the 14-day reopen
+window of a resolved ticket counts from `updated_at` and must not be extended by an
+out-of-office note or by an outsider.
 """
 
 from __future__ import annotations
@@ -46,7 +55,7 @@ from common.tickets.events import append_event
 from common.tickets.models import Ticket
 from common.tickets.priority import PRIORITY_BY_URGENCY, raise_priority
 from common.tickets.service import set_status
-from common.tickets.status import TicketStatus, can_transition
+from common.tickets.status import TicketStatus, review_exit_allowed
 from common.time import BusinessCalendar
 
 NAME = "update_ticket"
@@ -86,8 +95,10 @@ async def _apply_classification(
     hours = SLA_BUSINESS_HOURS[priority]
     candidate = calendar.add_business_hours(message.received_at, timedelta(hours=hours))
 
-    to_triaged = status in _TRIAGE_FROM and can_transition(status, TicketStatus.TRIAGED)
     first_triage = ticket.primary_intent is None  # no accepted classification so far
+    # The review reason of a never-triaged ticket is gone with this classification (ruling 3).
+    review_exit = first_triage and review_exit_allowed(status, ticket.status_reason)
+    to_triaged = status in _TRIAGE_FROM or review_exit
     restarted = status is TicketStatus.REOPENED and not first_triage
     due = candidate
     if old_due is not None and not first_triage and not restarted:
@@ -100,6 +111,8 @@ async def _apply_classification(
     message_id = str(message.id)
     if first_triage:
         ticket.primary_intent = classification.primary.intent.value
+        if not to_triaged:  # a human keeps the ticket: the fields are set, nothing is announced
+            return
         await append_event(
             session,
             ticket_id=ticket.id,
@@ -149,9 +162,10 @@ async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str,
     ctx = run_context(config)
     ticket = await load_ticket(ctx.session, state)
     planned = state.get("subtasks")
-    if planned and state.get("classification") and not state.get("review_reason"):
+    may_change = state.get("may_change_ticket") is not False
+    if may_change and planned and state.get("classification") and not state.get("review_reason"):
         await _apply_classification(ctx.session, state, ticket, ctx.deps.calendar)
-    if not state.get("auto_reply"):
+    if may_change and not state.get("auto_reply"):
         ticket.updated_at = ctx.deps.clock()
     await ctx.session.flush()
     return {"path": [NAME]}

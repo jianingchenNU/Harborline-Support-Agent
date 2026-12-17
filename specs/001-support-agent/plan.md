@@ -238,7 +238,9 @@ flowchart TD
 ```
 
 `human_triage` and `human_review` are node names; both set ticket status `human_review` with a
-reason (`human_triage` → `low_confidence` or `classification_schema_error`).
+reason (`human_triage` → `low_confidence` or `classification_schema_error`) — except in a run
+whose message may not change the ticket (below): the run still passes through the node, the
+ticket's status stays.
 
 **M3.2** implements `normalize`, `guard_input` (FR-INT-04 headers only), `close_silently`,
 `human_review` and `update_ticket`; `normalize` skips model enrichment (image description,
@@ -269,14 +271,33 @@ The result is written on the message row (§10) and as a `sender.identified` eve
 `system`). The state's `sender` is the identity of the message of THIS run, never taken from an
 earlier message or from the ticket. Ticket: verified and no buyer yet → `buyer_id` and
 `contact_id` are set (row locked; the DB trigger is the backstop); verified, same buyer →
-unchanged; verified contact of another buyer → ticket flag `cross_account_reference` (once) and
-`human_review` with reason `cross_buyer_sender`, the ticket's buyer is never written; not
-verified → ticket untouched, per-run flag `unverified_sender` (state `flags`, not
+unchanged; verified contact of another buyer → ticket flag `cross_account_reference` (once), one
+event `ticket.cross_account_reference` (`message_id`, `reason: cross_buyer_sender`) per message,
+review reason `cross_buyer_sender` (node `human_review`, not classified, empty tool allowlist),
+the ticket's buyer is never written and — owner ruling 3 of 2026-12-17 (third set), replacing
+item A's "run ends in `human_review`" — the ticket's status stays as it was; not
+verified → per-run flag `unverified_sender` (state `flags`, not
 `tickets.flags`), the run continues; lookup unavailable → not verified (reason
-`contact_lookup_unavailable`) and `human_review` with reason `erp_unavailable`. After
+`contact_lookup_unavailable`) and review reason `erp_unavailable`. After
 `identify_sender` a run with a review reason (also one set by `normalize`) goes to
 `human_review` and is not classified; any other run goes to `classify` (M3.4). The dependencies
 gain the contact lookup and the trusted authserv-id.
+
+**Who may change a ticket (owner rulings 2026-12-17, second and third set).** Only a message
+whose sender is verified as a contact of the ticket's buyer (this message `sender_verified` and
+its `buyer_id` = `tickets.buyer_id` after the set-once rule ran) may change the ticket's
+status, priority, `sla_due_at` or primary intent. `identify_sender` decides it per message and
+puts it in the state (`may_change_ticket`). Any other message that threads onto an existing
+ticket is appended and classified on its message row, and: no status change (not to
+`human_review` either, whatever the review reason of the run; no reopen), no priority, due
+time or intent change, `updated_at` untouched; ticket flag `unverified_reply` (once) and one
+`ticket.unverified_reply` event (`message_id`, `reasons`; actor `system`) per message, also
+for a cross-buyer message (`reasons: ["cross_buyer"]`). The message that created the ticket
+(the webhook's `ticket.created` followed by this message's `message.received`) is triaged as
+before, verified or not. A resolved ticket is reopened by `identify_sender` (`resolved →
+reopened`, actor `system`), not by the webhook, and only for a message from a verified contact
+of the ticket's buyer; the webhook still routes replies to closed tickets and to tickets
+resolved more than 14 days ago to a new linked ticket.
 
 **M3.4** adds `classify`, `human_triage` and `plan_subtasks`; the graph is now `normalize →
 guard_input → close_silently | identify_sender → human_review | classify → human_triage |
@@ -303,8 +324,9 @@ kept) using the static intent → SOP map `policy/sops/intent_map.yaml` (data fr
 checks its SOP ids against the registry); the SOPs themselves run from M5. `classify` never
 writes the sender, `sender_verified` or a buyer. `update_ticket` then applies the accepted
 classification to the ticket (owner rulings 3 and 4 of 2026-12-17; only for a run that was
-classified, planned and has no review reason — a low-confidence or schema-failed message,
-automatic mail, a cross-buyer message and an outage change neither priority nor `sla_due_at`):
+classified, planned, has no review reason and whose message may change the ticket — a
+low-confidence or schema-failed message, automatic mail, a message not from the ticket's buyer
+(cross-buyer or unverified reply) and an outage change neither priority nor `sla_due_at`):
 - **Priority.** The model proposes an urgency, code sets `tickets.priority` =
   `raise_priority(current, PRIORITY_BY_URGENCY[urgency])` (`common.tickets.priority`; the map
   is the identity over `low | normal | high | critical`). A priority only goes up.
@@ -313,15 +335,18 @@ automatic mail, a cross-buyer message and an outage change neither priority nor 
 - **First triage** = `primary_intent IS NULL` (no accepted classification so far), whatever
   the status: a `new` ticket, a `reopened` one that never had an intent, or a ticket that went
   to `human_review` / `escalated` before any triage (owner, 2026-12-17). `primary_intent`,
-  `priority` and `sla_due_at` = candidate are set together, event `ticket.triaged` (carries
-  `priority` and `urgency`; once per ticket; no `ticket.priority_raised`, no
-  `ticket.sla_restarted`). "Keep the first primary intent" means an existing intent is never
+  `priority` and `sla_due_at` = candidate are set together (no `ticket.priority_raised`, no
+  `ticket.sla_restarted`). Event `ticket.triaged` (carries `priority` and `urgency`): at most
+  once per ticket, emitted when the status becomes `triaged` at the first triage. "Keep the first primary intent" means an existing intent is never
   overwritten; a ticket without one takes the intent of the first accepted classification.
-- **Status.** `→ triaged` only from `new` or `reopened`. A ticket in `human_review` or
-  `escalated` keeps its status at its first triage and afterwards: a human owns it, the graph
-  never pulls it back.
+- **Status.** `→ triaged` from `new` or `reopened`; and, at the first triage, from
+  `human_review` when the review reason is `low_confidence`, `classification_schema_error` or
+  `model_unavailable` (the reason is gone; owner ruling 2026-12-17; `set_status` refuses the
+  edge for any other reason). A never-triaged ticket in `human_review` for another reason, or
+  `escalated`, gets intent, priority and `sla_due_at` but keeps its status, without
+  `ticket.triaged`; a human-owned ticket that already has an intent keeps its status as well.
 - **Resolved and reopened by this message** (status `reopened` when the run reaches
-  `update_ticket` — intake set it — and the ticket has an intent): back to `triaged`, the old
+  `update_ticket` — `identify_sender` set it — and the ticket has an intent): back to `triaged`, the old
   due time is stale, so `sla_due_at` = candidate (may be later), event `ticket.sla_restarted`;
   the first `primary_intent` stays; no second `ticket.triaged`.
 - **Any other open ticket**: status and `primary_intent` stay; `sla_due_at` = min(current,
@@ -332,13 +357,15 @@ automatic mail, a cross-buyer message and an outage change neither priority nor 
   priority, `from` is never null.
 The message's own classification is always on its message row with a `message.classified`
 event. **Event actors (owner ruling 1, 2026-12-17):** `system` for deterministic code (webhook,
-normaliser, sender verification, validators, the auto-reply close, the reopen at intake, the
-`human_review` status for `model_unavailable`, `cross_buyer_sender`, `erp_unavailable`);
+normaliser, sender verification, validators, the auto-reply close, the reopen by the worker,
+`ticket.unverified_reply`, `ticket.cross_account_reference`, the
+`human_review` status for `model_unavailable`, `erp_unavailable`);
 `agent` only for what model output caused (`message.classified`, the `→ triaged` change,
 `ticket.triaged`, `ticket.priority_raised`, `ticket.sla_restarted`, the `human_review` status
 for `low_confidence` and `classification_schema_error`; from M5 a proposed tool call). Humans
-get their user id from M7. `update_ticket` sets `updated_at` to the run clock except for automatic mail,
-which never touches it (the 14-day reopen window of a resolved ticket counts from `updated_at`).
+get their user id from M7. `update_ticket` sets `updated_at` to the run clock except for automatic mail
+and for a message that may not change the ticket, which never touch it (the 14-day reopen window
+of a resolved ticket counts from `updated_at`; an outsider must not be able to keep it open).
 
 Each inbound message starts a new run on the same thread; state from earlier runs
 (summary, facts, pending approvals) is preserved by the checkpointer.

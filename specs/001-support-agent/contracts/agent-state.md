@@ -116,7 +116,12 @@ class SenderIdentity(BaseModel):  # guards.sender (M3.3); frozen, extra="forbid"
 `TicketState.sender` is the `SenderIdentity` (as a plain dict) of the message being processed
 in this run: set by `identify_sender`, never read from an earlier message of the thread or from
 the ticket. `TicketState.flags` are per-run flags (e.g. `unverified_sender`); ticket flags
-(`cross_account_reference`, `attachment_quarantined`) live in `tickets.flags`.
+(`cross_account_reference`, `unverified_reply`, `attachment_quarantined`) live in
+`tickets.flags`. `TicketState.may_change_ticket` (bool, set by `identify_sender`; owner ruling
+2026-12-17) is false when the message threads onto an existing ticket and its sender is not a
+verified contact of the ticket's buyer: no node of that run changes the ticket's status,
+priority, due time, intent or `updated_at`. Absent means allowed (the creating message,
+automatic mail).
 
 ```python
 class RunIdentity(BaseModel):  # agent.tools.mcp_caller (M3.6); frozen, extra="forbid"

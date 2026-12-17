@@ -37,12 +37,15 @@ Providers sit behind an adapter (`api.inbound.InboundEmailAdapter`); v1 ships on
   Message-ID gets `<sha256-of-the-raw-bytes@generated.harborline.example>`.
 - Threading, first match wins: `In-Reply-To` → `References` from last to first → subject token
   `[HL-#<ticket_no>]`. Target `closed` → a new ticket with a `ticket.linked` event
-  (`previous_ticket_id`, `previous_ticket_no`); target `resolved` at most 14 days ago
-  (`updated_at`) → `reopened`; resolved longer ago → new linked ticket; any other status → the
-  message is appended and the status stays. A message with FR-INT-04 auto-reply headers
-  (`Auto-Submitted` ≠ `no`, `Precedence` bulk/auto_reply/junk, any `X-Autoreply`) never reopens:
-  on a ticket resolved at most 14 days ago it is appended without a status change or status
-  event (closed and longer-resolved targets still get a new linked ticket). Events: `ticket.created`, `message.received`
+  (`previous_ticket_id`, `previous_ticket_no`); target `resolved` more than 14 days ago
+  (`updated_at`) → new linked ticket; any other status, including `resolved` at most 14 days
+  ago → the message is appended and the status stays. The webhook never reopens a ticket (owner
+  ruling 2026-12-17): it does not know who sent the message. The worker reopens a resolved
+  ticket (`resolved → reopened`, actor `system`) after sender verification, only for a message
+  from a verified contact of the ticket's buyer; a message with FR-INT-04 auto-reply headers
+  (`Auto-Submitted` ≠ `no`, `Precedence` bulk/auto_reply/junk, any `X-Autoreply`) never reopens
+  (closed and longer-resolved targets still get a new linked ticket, whoever sent the message).
+  Events: `ticket.created`, `message.received`
   (`threaded_by`: `none | in_reply_to | references | subject_token`).
 - The webhook never sets `sender_verified`, `contact_id` or `buyer_id` on a message or ticket;
   a threaded reply never inherits the ticket's buyer (`identify_sender`, M3.3).
@@ -88,6 +91,8 @@ router in M5/M8) · `GET /metrics` (Prometheus).
 new → triaged → in_progress → (awaiting_approval ↔ in_progress) → awaiting_customer → resolved → closed
 any → escalated (human owns) ; any → human_review (always with a reason, e.g. low_confidence,
 classification_schema_error, guard_failed, model_unavailable) ; resolved → reopened on new buyer message (≤ 14 days)
+human_review → triaged (only with review reason low_confidence, classification_schema_error or model_unavailable,
+and only by a message from a verified contact of the ticket's buyer)
 ```
 Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
 - `closed` is terminal: no transition leaves it. "any → escalated / human_review" means any
@@ -99,13 +104,42 @@ Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
 - `reopened → triaged | in_progress`.
 - Humans leave `human_review` / `escalated` to `in_progress`, `awaiting_customer`, `resolved`,
   `closed`, or to the other of the two.
+- `human_review → triaged` (owner ruling 2026-12-17) has two conditions. (1) The ticket's
+  current `status_reason` is `low_confidence`, `classification_schema_error` or
+  `model_unavailable`; with any other reason the transition is refused (`Conflict`, nothing
+  changes; enforced by `common.tickets.service.set_status`). (2) It is taken only by the worker
+  for the first accepted classification of a message whose sender is verified as a contact of
+  the ticket's buyer. `escalated → triaged` does not exist. `status_reason` is cleared.
+- `resolved → reopened` is taken by the worker, only for a message from a verified contact of
+  the ticket's buyer (see "Who may change a ticket").
 - Every status change writes one `ticket.status_changed` event (`{from, to, reason}`) to
   `ticket_events`.
 
+Who may change a ticket (owner rulings 2026-12-17, second and third set; plan §4.1). Only a
+message whose sender is verified as a contact of the ticket's buyer — the message's own
+`sender_verified` is true and its `buyer_id` equals `tickets.buyer_id` after the set-once rule
+ran (the first verified message of a ticket without a buyer sets it and counts) — may change
+the ticket's status (including the reopen and `→ human_review`), `priority`, `sla_due_at` or
+`primary_intent`. Any other message that threads onto an existing ticket (not authenticated,
+unknown address, contact lookup unavailable, verified contact of another buyer) is appended and
+classified on its own message row (a cross-buyer message is not classified), changes none of
+those and does not move `tickets.updated_at` (so it cannot extend the 14-day reopen window);
+it sets the ticket flag `unverified_reply` (once) and writes one `ticket.unverified_reply`
+event. A cross-buyer message also sets the flag `cross_account_reference` (once) and writes one
+`ticket.cross_account_reference` event; it gets an empty tool allowlist and never acts as the
+ticket's buyer; the ticket's status stays as it was. The message that creates a ticket is not
+covered: it is triaged as before, verified or not. Automatic mail is not verified and not
+flagged.
+
+| Event (actor `system`) | When | Payload |
+|---|---|---|
+| `ticket.unverified_reply` | each message threaded onto an existing ticket whose sender is not a verified contact of the ticket's buyer | `message_id`, `reasons` (the verification reasons of the message; `["cross_buyer"]` for a verified contact of another buyer). No address, no email text |
+| `ticket.cross_account_reference` | each message from a verified contact of another buyer | `message_id`, `reason` (`cross_buyer_sender`) |
+
 Priority and SLA on inbound buyer messages (owner rulings 2026-12-17; plan §4.1). They apply
-only to a message whose classification is accepted (confident, valid, no review reason);
-automatic mail, low-confidence or schema-failed messages, cross-buyer messages and outages
-change neither value.
+only to a message that may change the ticket (above) and whose classification is accepted
+(confident, valid, no review reason); automatic mail, low-confidence or schema-failed messages,
+messages not from the ticket's buyer and outages change neither value.
 - `priority` ∈ `low | normal | high | critical`: the classifier's urgency mapped by code (same
   word); it only goes up. The first `primary_intent` is kept.
 - candidate = receipt time of the message + the FR-SLA-01 business hours of the ticket's
@@ -113,8 +147,13 @@ change neither value.
 - First triage = `primary_intent IS NULL` (no accepted classification so far), whatever the
   status: `primary_intent`, `priority` and `sla_due_at` = candidate are set together. An
   existing `primary_intent` is never overwritten.
-- Status at an accepted classification: `new` or `reopened` → `triaged`; a ticket in
-  `human_review` or `escalated` keeps its status (a human owns it), also at its first triage.
+- Status at an accepted classification: `new` or `reopened` → `triaged`.
+- A never-triaged ticket in `human_review` with reason `low_confidence`,
+  `classification_schema_error` or `model_unavailable`: the reason is gone, so intent, priority
+  and `sla_due_at` are set, the status becomes `triaged` and `ticket.triaged` is emitted.
+- A never-triaged ticket in `human_review` for any other reason, or `escalated`: the status
+  stays (a human owns it); intent, priority and `sla_due_at` are set; no `ticket.triaged`.
+  A ticket in `human_review` / `escalated` that already has an intent keeps its status too.
 - Resolved and reopened by this message (ticket already has an intent): back to `triaged`,
   `sla_due_at` = candidate (the old due time is stale; the new one may be later).
 - Any other open status: status unchanged, `sla_due_at` = min(current, candidate), the
@@ -124,7 +163,7 @@ Events of these rules (all actor `agent`; timestamps ISO-8601 UTC or null):
 
 | Event | When | Payload |
 |---|---|---|
-| `ticket.triaged` | first triage only, once per ticket | `message_id`, `primary_intent`, `urgency`, `priority`, `sla_business_hours`, `sla_due_at`, `subtasks` |
+| `ticket.triaged` | at most once per ticket: at the first triage, when the status becomes `triaged` (not when a human-owned status is kept) | `message_id`, `primary_intent`, `urgency`, `priority`, `sla_business_hours`, `sla_due_at`, `subtasks` |
 | `ticket.priority_raised` | an existing priority is raised by a later message (`from` is never null) | `from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to` |
 | `ticket.sla_restarted` | a resolved ticket reopened by the message, not a first triage | `message_id`, `sla_due_at_from`, `sla_due_at_to`, `priority` |
 
@@ -135,8 +174,9 @@ Normaliser event (actor `system`; no file content, no extracted text):
 | `attachment.extraction_failed` | the text of an accepted PDF could not be extracted: the parser did not finish in time or raised. The file is kept, `attachments.extracted_text` stays NULL, the run continues. An extraction that finds no text is not a failure (no event) | `attachment_id`, `message_id`, `filename`, `mime`, `size`, `sha256`, `reason` (`timeout` \| `parse_error`) |
 
 Event actors (`ticket_events.actor`): `system` for deterministic code (webhook, normaliser,
-sender verification, validators; the reopen at intake, `new → closed` for automatic mail, and
-`human_review` for `model_unavailable`, `cross_buyer_sender`, `erp_unavailable`); `agent` only
-for events caused by model output (`message.classified`, `→ triaged`, the three events above,
+sender verification, validators; the reopen by the worker, `ticket.unverified_reply`,
+`ticket.cross_account_reference`, `new → closed` for automatic mail, and
+`human_review` for `model_unavailable`, `erp_unavailable`); `agent` only
+for events caused by model output (`message.classified`, `→ triaged` (also from `human_review`), the three events above,
 `human_review` for `low_confidence` and `classification_schema_error`, a proposed tool call
 from M5); a human's user id from M7.

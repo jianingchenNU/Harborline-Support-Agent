@@ -62,6 +62,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M5.5 Escalation paths (R4, sanctions, BEC), takeover
 - [ ] M5.6 SLA cron (remind/reassign/holding reply)
 - [ ] M5.7 Sweeper: periodic worker job re-enqueues inbound messages with `processed_at IS NULL` older than N minutes (owner 2026-12-17; webhook redelivery covers the provider path until then)
+- **Note (M5, owner ruling 2026-12-17, third set):** messages not from the ticket's buyer (not verified as a contact of `tickets.buyer_id`: unverified, unknown or cross-buyer senders) are excluded from model context and from quoted text in replies.
 - **Gate:** `03`, `05`, `06`, `07` deterministic scenarios pass, including worker-kill resume test.
 
 ## M6 — Drafting & guards
@@ -71,6 +72,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - **Note:** Once outbound replies exist, decide whether our reply stops the first-response clock (owner 2026-12-17).
 - **Note (M6.3, M3 gate round 1):** the reply address must be the verified sender address of the message (the address `verify_sender` accepted), not `messages.from_addr` (with several `From` headers the stored value is not a verified address).
 - **Note (M3 gate round 1; before a real mailbox is connected):** the provider adapter strips inbound `Authentication-Results` carrying our authserv-id, and `EMAIL_AUTHSERV_ID` has no public default.
+- **Note (M6, owner ruling 2026-12-17, third set):** messages not from the ticket's buyer are excluded from model context and from quoted text in replies.
 - **Gate:** `08`, `09` deterministic scenarios pass; deferred from M3 (changelog v1.1.5): `02` "Multi-intent email is split into ordered subtasks" and `01` "Reply rate limit protects against mail loops" pass; `06` "Small in-policy claim is auto-approved within the L3 band" passes as a whole (evidence from M3.8, reply from M6.1); every send goes through the single outbound-mail port introduced in M3, and `01` "Automatic emails never get a reply" is re-run against Mailpit.
 
 ## M7 — Console
@@ -78,6 +80,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M7.2 Approval queue + decision UI (approve/edit/reject/takeover) with evidence panel
 - [ ] M7.3 KB admin (upload, publish, reindex) + autonomy settings. Note for the auto-execution allowlist (owner, 2026-12-16): the vision category that makes a photo count as evidence is model output from an attacker-supplied image; an owner decision is needed before any claim type is allowlisted; M3 gate round 1: photo evidence is counted per ticket, not per claim (two claims on one ticket share the same photos), to be decided in the same owner decision
 - [ ] M7.4 Playwright e2e: approve a refund end-to-end
+- **Note (M7, owner ruling 2026-12-17, third set):** the review queue lists flagged tickets (`unverified_reply`, `cross_account_reference`); a flagged ticket keeps its status, so the flag is the only signal.
 - **Gate:** Playwright suite green; manual demo script `docs/demo.md` runs in < 5 minutes.
 
 ## M8 — Resilience, observability, evals
