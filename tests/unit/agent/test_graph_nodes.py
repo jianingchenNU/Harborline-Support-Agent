@@ -141,3 +141,21 @@ def test_a_run_without_a_review_reason_goes_from_identify_sender_to_classify() -
 def test_a_run_with_a_review_reason_goes_to_human_review_not_to_classify(reason: str) -> None:
     route: Any = lookup("route_after_identify", "graph")
     assert route({"ticket_id": "t", "message_id": "m", "review_reason": reason}) == "human_review"
+
+
+# M3.4 node list, transcribed: M3.6 adds no node (the caller is a tool wrapper, not a graph node).
+M36_NODE_NAMES = (
+    "normalize",
+    "guard_input",
+    "identify_sender",
+    "close_silently",
+    "classify",
+    "human_triage",
+    "plan_subtasks",
+    "human_review",
+    "update_ticket",
+)
+
+
+def test_m3_6_adds_no_graph_node() -> None:
+    assert tuple(lookup("NODE_NAMES", "graph")) == M36_NODE_NAMES
