@@ -13,6 +13,7 @@ of an applied write never fails on the version. Records created here are stamped
 from odoo import _, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools import SQL, float_compare
+from odoo.tools.sql import escape_psql
 
 from .version_token import version_scope
 
@@ -297,18 +298,21 @@ class SaleOrderGatewayHelpers(models.Model):
                 raise ValidationError(_("The document does not belong to the order."))
             email = (to_email or "").strip().lower()
             buyer = self.partner_id.commercial_partner_id
+            # The address is never a pattern: wildcards are escaped for `=ilike`, and the stored
+            # address of each candidate is compared as well.
             contact = (
                 self.env["res.partner"]
                 .sudo()
                 .search(
                     [
-                        ("email", "=ilike", email),
+                        ("email", "=ilike", escape_psql(email)),
                         ("commercial_partner_id", "=", buyer.id),
                         ("is_company", "=", False),
                         ("x_support_verified", "=", True),
                     ],
-                    limit=1,
+                    order="id",
                 )
+                .filtered(lambda p: (p.email or "").strip().lower() == email)
             )
             if not email or not contact:
                 raise ValidationError(_("Documents go only to verified contacts of the buyer."))

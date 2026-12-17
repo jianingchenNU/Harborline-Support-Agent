@@ -6,8 +6,9 @@ files go to object storage under `attachments/<ticket id>/<sha256>`, refused one
 quarantined (row without `uri`, event, ticket flag) and reach neither the store nor a model.
 
 Model use: image description and translation through the "fast" model, never for mail with
-FR-INT-04 auto-reply headers. A failed description is recorded and the run goes on; a failed
-translation sends the ticket to a human (`model_unavailable`), nothing is made up.
+FR-INT-04 auto-reply headers. A failed description is recorded and the run goes on; so is a PDF
+whose text extraction timed out or raised (`attachment.extraction_failed`, text stays NULL); a
+failed translation sends the ticket to a human (`model_unavailable`), nothing is made up.
 
 Nothing here decides who the sender is (`sender_verified`, `contact_id`, `buyer_id` belong to
 identify_sender). Bodies, attachment bytes and extracted text are never logged.
@@ -24,8 +25,9 @@ from agent.deps import RunContext, load_message, load_ticket, run_context
 from agent.normalize.attachments import (
     IMAGE_MIME,
     PDF_MIME,
+    PdfFailure,
     attachment_key,
-    extract_pdf_text,
+    extract_pdf_text_bounded,
     screen_attachment,
 )
 from agent.normalize.enrich import describe_image, translate_to_english
@@ -102,7 +104,21 @@ async def _attachments(
             stored[att.sha256] = await store.put(key, att.data, content_type=att.mime)
         row.uri = stored[att.sha256]
         if att.mime == PDF_MIME:
-            row.extracted_text = await asyncio.to_thread(extract_pdf_text, att.data) or None
+            failures: list[PdfFailure] = []
+            text = await extract_pdf_text_bounded(att.data, on_failure=failures.append)
+            row.extracted_text = text or None  # "" (nothing readable) is not a failure
+            if text is None:
+                # the file is kept; without a reported cause the extraction counts as timed out
+                failure: PdfFailure = failures[0] if failures else "timeout"
+                failed = {**details, "attachment_id": str(row.id), "reason": failure}
+                await append_event(
+                    session,
+                    ticket_id=ticket.id,
+                    type="attachment.extraction_failed",
+                    actor=ACTOR,
+                    payload=failed,
+                )
+                _log.warning("attachment_extraction_failed", ticket_id=str(ticket.id), **failed)
         elif att.mime in IMAGE_MIME and use_models:
             if att.sha256 not in summaries:
                 try:

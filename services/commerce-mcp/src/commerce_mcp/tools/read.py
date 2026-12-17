@@ -92,7 +92,8 @@ def read_tools(deps: Deps) -> list[Tool]:
     erp, logistics = deps.erp, deps.logistics
 
     async def find_contact_by_email(email: Email, ctx: Ctx) -> ContactOut:
-        """Find the buyer contact for a sender email address (case-insensitive)."""
+        """Find the buyer contact whose stored email address is exactly this one (case aside;
+        never a pattern). The result carries the stored address."""
         contact = await erp.find_contact_by_email(email)
         if contact is None:
             raise NotFound("no contact for this email address")
@@ -100,6 +101,7 @@ def read_tools(deps: Deps) -> list[Tool]:
             contact_id=contact.contact_id,
             buyer_id=contact.buyer_id,
             name=contact.name,
+            email=contact.email.strip().lower(),
             role=contact.role,
             verified=contact.verified,
         )

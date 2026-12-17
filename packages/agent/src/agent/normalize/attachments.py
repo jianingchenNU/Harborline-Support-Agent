@@ -8,8 +8,12 @@ DOCX/XLSX are stored but not extracted until M4.2.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import io
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from typing import Literal
 from uuid import UUID
 
 from pypdf import PdfReader
@@ -105,6 +109,42 @@ def extract_pdf_text(data: bytes) -> str:
     return "\n".join(pages).replace("\x00", "").strip()[:_MAX_EXTRACTED_CHARS]
 
 
+# --- bounded extraction (M3 gate round 1) -------------------------------------------------
+PDF_TIMEOUT_S = 10.0
+PdfFailure = Literal["timeout", "parse_error"]
+
+# One dedicated worker: a parser stuck on a hostile file cannot be killed and keeps this thread
+# until it ends, so it must not be able to use up the default thread pool. While it is stuck,
+# later PDFs wait behind it and time out (their text stays empty; nothing else is affected).
+_PDF_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pdf-extract")
+
+
+def _parse_pdf(data: bytes) -> str:
+    return extract_pdf_text(data)  # looked up at call time
+
+
+async def extract_pdf_text_bounded(
+    data: bytes,
+    *,
+    timeout_s: float = PDF_TIMEOUT_S,
+    on_failure: Callable[[PdfFailure], None] | None = None,
+) -> str | None:
+    """`extract_pdf_text` off the event loop with a time limit. None when the parser did not
+    finish in `timeout_s` seconds (waiting for the single parser thread included) or raised;
+    `on_failure` is then told which of the two it was. Never raises. "" is a valid result."""
+    future = asyncio.get_running_loop().run_in_executor(_PDF_EXECUTOR, _parse_pdf, data)
+    failure: PdfFailure
+    try:
+        return await asyncio.wait_for(future, timeout=timeout_s)
+    except TimeoutError:
+        failure = "timeout"  # a parser that already started keeps running until it ends
+    except Exception:
+        failure = "parse_error"
+    if on_failure is not None:
+        on_failure(failure)
+    return None
+
+
 __all__ = [
     "ALLOWED_MIME",
     "BLOCKED_EXTENSIONS",
@@ -113,9 +153,12 @@ __all__ = [
     "MAX_ATTACHMENTS",
     "MAX_ATTACHMENT_BYTES",
     "PDF_MIME",
+    "PDF_TIMEOUT_S",
     "QUARANTINE_REASONS",
     "XLSX_MIME",
+    "PdfFailure",
     "attachment_key",
     "extract_pdf_text",
+    "extract_pdf_text_bounded",
     "screen_attachment",
 ]

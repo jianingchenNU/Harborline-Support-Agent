@@ -210,6 +210,7 @@ flowchart TD
   C -->|review reason: cross_buyer_sender / erp_unavailable / model_unavailable| HR
   C --> D[classify]
   D -->|low confidence / schema fail| H[human_triage]
+  D -->|model_unavailable| HR
   D --> E[plan_subtasks]
   E --> F{next subtask?}
   F -->|yes| G[run_sop  subgraph]
@@ -243,7 +244,10 @@ reason (`human_triage` → `low_confidence` or `classification_schema_error`).
 `human_review` and `update_ticket`; `normalize` skips model enrichment (image description,
 translation) for auto-submitted mail. A failed translation sets the run's review reason
 (`model_unavailable`); a failed image description is an `attachment.vision_failed` event and
-the run goes on. `close_silently` closes only a ticket
+the run goes on. PDF text is extracted off the event loop on one dedicated parser thread with a
+time limit (`extract_pdf_text_bounded`, 10 s, waiting for that thread included): a timeout or a
+parser error is an `attachment.extraction_failed` event (`reason` `timeout` | `parse_error`),
+the file is kept without text and the run goes on (gate round 1). `close_silently` closes only a ticket
 that is still `new`: automatic mail threaded onto an existing ticket leaves its status alone.
 The graph is compiled without a checkpointer until M5.1; the database session and the
 dependencies (object store, model router, outbound-mail port, clock) reach the nodes through
@@ -485,7 +489,13 @@ parse fails closed (RFC 8601 §5 and §7.1; researcher 2026-12-16); (3) that hea
 with `smtp.mailfrom` (address or domain) in the From domain, or `dkim=pass` with `header.d`
 equal to the From domain — exact domain, case-insensitive, one trailing dot ignored, no
 organizational-domain matching, `dmarc` results count for nothing; (4) the contact found for the
-address has exactly that address and is marked verified. Reasons, in rule order:
+address has exactly that address and is marked verified. "Exactly" is enforced three times
+(gate round 1): the Odoo adapter escapes `\`, `%` and `_` in the `=ilike` operand so the address
+is never a pattern, and compares the stored `email` of every returned row with the query after
+`strip().lower()` (two different contacts with one address → not found); the tool returns the
+STORED address (`email`); `agent.contacts` passes that stored address to `verify_sender` (a
+result without a usable `email` is `Unavailable`), so a look-alike hit is `contact_mismatch`.
+The addon's document-recipient check (`hl_register_document_sent`) follows the same rule. Reasons, in rule order:
 `from_ambiguous`; `auth_results_unparseable` | `no_trusted_auth_results` | `auth_not_aligned`;
 `contact_not_found` | `contact_lookup_unavailable` | `contact_mismatch`, `contact_unverified`.
 `Authentication-Results` is read by our own parser (`guards.authres`, RFC 8601 §2.2 grammar:
@@ -643,7 +653,9 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 - **CI** (`ci.yml`): lint, typecheck, unit, BDD deterministic, alembic check, build images,
   Trivy scan, eval smoke (30 golden tickets with fake model replay).
 - **Live runs are on demand** (owner decision 2026-12-16, changelog v1.1.5; was a nightly
-  `nightly-live.yml`): `make test-live` records `@live` BDD and eval cases against real models
+  `nightly-live.yml`): `make test-live SUITE=<suite>` records the eval suites through
+  `python -m evals.run --record` against real models (the `@live` BDD scenario replays what a
+  suite recorded; no BDD step calls a model)
   behind the committed cost ledger (`evals/ledger/`; project cap USD 20 for M3–M9); no CI or
   scheduled job calls a real model. `make check`/CI replay the committed cassettes
   (`evals/cassettes/`, keyed by model + request hash); a cassette miss fails the test.
@@ -671,6 +683,12 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     missing field, non-integer number) is an error naming the line.
   - *Caps.* `Caps()` in code: USD 0.25 per run, USD 1.00 for phase M3, USD 20 for the project.
     No flag and no environment variable changes a cap.
+  - *Phase.* The ledger phase of a recording run is the code constant
+    `evals.run.CURRENT_PHASE` (`"M3"`); there is no `--phase` option and no environment
+    variable. Phases are the closed set `agent.llm.ledger.KNOWN_PHASES` (`M3, M4, M5, M6, M8`):
+    `Ledger(phase=...)` refuses any other name before it touches the file, and a file line
+    with another phase is an error naming the line, so a made-up phase cannot start from an
+    empty phase total. Changing the phase or a cap is a code change the owner reviews.
   - *Replay.* A missing cassette raises `CassetteMiss` (model, key, suite, case, and
     `make test-live SUITE=<suite>`); never a skip, never a call.
   - *Exit codes of `python -m evals.run`.* 0 green (also: no suite registered) · 1 failures or
@@ -694,4 +712,4 @@ APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_
 MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
 default empty), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
 EMAIL_WEBHOOK_SECRET (required, ≥ 32 bytes, no default; the API refuses to start without it),
-EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai, BUDGET_USD_PER_TICKET=0.50`.
+EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai (time zone of the SLA calendar: `common.time.calendar_from_settings` → `GraphDeps.calendar`; hours 09–18 Mon–Fri and no holidays are code defaults), BUDGET_USD_PER_TICKET=0.50`.

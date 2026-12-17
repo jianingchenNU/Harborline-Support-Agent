@@ -128,6 +128,12 @@ Events of these rules (all actor `agent`; timestamps ISO-8601 UTC or null):
 | `ticket.priority_raised` | an existing priority is raised by a later message (`from` is never null) | `from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to` |
 | `ticket.sla_restarted` | a resolved ticket reopened by the message, not a first triage | `message_id`, `sla_due_at_from`, `sla_due_at_to`, `priority` |
 
+Normaliser event (actor `system`; no file content, no extracted text):
+
+| Event | When | Payload |
+|---|---|---|
+| `attachment.extraction_failed` | the text of an accepted PDF could not be extracted: the parser did not finish in time or raised. The file is kept, `attachments.extracted_text` stays NULL, the run continues. An extraction that finds no text is not a failure (no event) | `attachment_id`, `message_id`, `filename`, `mime`, `size`, `sha256`, `reason` (`timeout` \| `parse_error`) |
+
 Event actors (`ticket_events.actor`): `system` for deterministic code (webhook, normaliser,
 sender verification, validators; the reopen at intake, `new → closed` for automatic mail, and
 `human_review` for `model_unavailable`, `cross_buyer_sender`, `erp_unavailable`); `agent` only

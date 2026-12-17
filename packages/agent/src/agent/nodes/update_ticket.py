@@ -67,7 +67,9 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-async def _apply_classification(session: AsyncSession, state: TicketState, ticket: Ticket) -> None:
+async def _apply_classification(
+    session: AsyncSession, state: TicketState, ticket: Ticket, calendar: BusinessCalendar
+) -> None:
     classification = Classification.model_validate(state.get("classification"))
     status = TicketStatus(ticket.status)
     if status in _NOT_OPEN:  # intake never threads a buyer message onto such a ticket
@@ -82,7 +84,7 @@ async def _apply_classification(session: AsyncSession, state: TicketState, ticke
     old_priority, old_due = ticket.priority, ticket.sla_due_at
     priority = raise_priority(old_priority, PRIORITY_BY_URGENCY[classification.urgency])
     hours = SLA_BUSINESS_HOURS[priority]
-    candidate = BusinessCalendar().add_business_hours(message.received_at, timedelta(hours=hours))
+    candidate = calendar.add_business_hours(message.received_at, timedelta(hours=hours))
 
     to_triaged = status in _TRIAGE_FROM and can_transition(status, TicketStatus.TRIAGED)
     first_triage = ticket.primary_intent is None  # no accepted classification so far
@@ -148,7 +150,7 @@ async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str,
     ticket = await load_ticket(ctx.session, state)
     planned = state.get("subtasks")
     if planned and state.get("classification") and not state.get("review_reason"):
-        await _apply_classification(ctx.session, state, ticket)
+        await _apply_classification(ctx.session, state, ticket, ctx.deps.calendar)
     if not state.get("auto_reply"):
         ticket.updated_at = ctx.deps.clock()
     await ctx.session.flush()

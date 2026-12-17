@@ -3,8 +3,8 @@
 Default is offline replay from the committed cassettes (`make eval`): a case whose request has
 no cassette is a failure that names the case and the command to re-record it. `--record`
 (`make test-live SUITE=...`, the only live door) fills missing cassettes through the real
-model behind the cost ledger. The caps are `Caps()`: no flag and no environment variable
-changes them.
+model behind the cost ledger. The caps are `Caps()` and the ledger phase is `CURRENT_PHASE`:
+no flag and no environment variable changes either.
 
 A run is green when no suite reports a failure or a cassette miss. `passed` may be lower than
 `cases` in a threshold suite (Bitext: `passed` counts the correct utterances and the one failure
@@ -38,6 +38,10 @@ EVALS_DIR = Path(__file__).resolve().parent
 CASSETTE_ROOT = EVALS_DIR / "cassettes"
 LEDGER_PATH = EVALS_DIR / "ledger" / "ledger.jsonl"
 PRICES_PATH = EVALS_DIR / "ledger" / "prices.yaml"
+
+# The ledger phase of every recording run. Changing the phase or a cap is a code change the
+# owner reviews: there is no command-line option and no environment variable for either.
+CURRENT_PHASE = "M3"
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NO_KEY, EXIT_BUDGET = 0, 1, 2, 3, 4
 
@@ -154,18 +158,16 @@ def main(
     ledger_path: Path | None = None,
     inner_factory: InnerFactory | None = None,
 ) -> int:
-    parser = argparse.ArgumentParser(prog="python -m evals.run")
+    parser = argparse.ArgumentParser(prog="python -m evals.run", allow_abbrev=False)
     parser.add_argument("--suite", help="suite to run (default: every registered suite)")
     parser.add_argument(
         "--record", action="store_true", help="record missing cassettes (live, behind the ledger)"
     )
     parser.add_argument("--report", type=Path, help="write a Markdown report to this path")
-    parser.add_argument("--phase", default="M3", help="ledger phase of a recording run")
     args = parser.parse_args(argv)
     suite_name: str | None = args.suite
     record: bool = args.record
     report_path: Path | None = args.report
-    phase: str = args.phase
 
     known = ", ".join(sorted(SUITES)) or "none"
     if suite_name is not None and suite_name not in SUITES:
@@ -195,7 +197,7 @@ def main(
         ledger = Ledger(
             ledger_path if ledger_path is not None else LEDGER_PATH,
             PriceTable.load(PRICES_PATH),
-            phase=phase,
+            phase=CURRENT_PHASE,
             run_id=_new_run_id(),
         )
 
@@ -261,7 +263,7 @@ def _register_suites() -> None:
 
 _register_suites()
 
-__all__ = ["SUITES", "Suite", "SuiteReport", "main", "run_suite"]
+__all__ = ["CURRENT_PHASE", "SUITES", "Suite", "SuiteReport", "main", "run_suite"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

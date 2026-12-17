@@ -9,6 +9,10 @@ integer. Anything unexpected in the file is an error (fail closed).
 
 `reserve` checks, in this order: unknown model, more than `MAX_INPUT_TOKENS` input tokens, then
 the run, phase and project caps. A refusal writes nothing.
+
+Phases are a closed set (`KNOWN_PHASES`, M3 gate round 1): a ledger cannot be built for another
+phase, and a file line that names another phase is an error. A made-up phase would otherwise
+start with an empty phase total and sidestep the phase cap.
 """
 
 from __future__ import annotations
@@ -27,6 +31,10 @@ from agent.llm.prices import PriceTable
 from common.time import utcnow
 
 MAX_INPUT_TOKENS = 20_000
+
+# The phases with a live-call budget (changelog v1.1.5). Adding one is a code change the owner
+# reviews; nothing on the command line or in the environment names a phase.
+KNOWN_PHASES: frozenset[str] = frozenset({"M3", "M4", "M5", "M6", "M8"})
 
 RefusalReason = Literal["unknown_model", "input_too_large", "run_cap", "phase_cap", "project_cap"]
 
@@ -123,6 +131,8 @@ def _parse(text: str) -> _State:
         for name in _COMMON_TEXT:
             if not isinstance(obj.get(name), str):
                 raise corrupt(f"{name} must be a string")
+        if obj["phase"] not in KNOWN_PHASES:
+            raise corrupt("unknown phase")
         for name in _RESERVATION_INTS if kind == "reservation" else _USAGE_INTS:
             value = obj.get(name)
             if type(value) is not int or value < 0:
@@ -159,6 +169,10 @@ class Ledger:
         caps: Caps | None = None,
         clock: Callable[[], datetime] = utcnow,
     ) -> None:
+        if phase not in KNOWN_PHASES:  # before any use of the path
+            raise ValueError(
+                f"unknown ledger phase {phase!r}; known phases: {', '.join(sorted(KNOWN_PHASES))}"
+            )
         self.path = path
         self.prices = prices
         self.phase = phase
@@ -283,4 +297,12 @@ class Ledger:
         return cost
 
 
-__all__ = ["MAX_INPUT_TOKENS", "BudgetRefused", "Caps", "Ledger", "RefusalReason", "Usage"]
+__all__ = [
+    "KNOWN_PHASES",
+    "MAX_INPUT_TOKENS",
+    "BudgetRefused",
+    "Caps",
+    "Ledger",
+    "RefusalReason",
+    "Usage",
+]

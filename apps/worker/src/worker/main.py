@@ -30,7 +30,7 @@ from common.config import get_settings
 from common.db import create_engine, make_session_factory
 from common.storage import S3ObjectStore
 from common.tickets.models import Message
-from common.time import utcnow
+from common.time import calendar_from_settings, utcnow
 
 INBOUND_JOB_PREFIX = "inbound:"  # api.inbound.inbound_job_id
 
@@ -92,6 +92,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             clock=utcnow,
             contacts=McpContactLookup(mcp_call_tool),
             authserv_id=settings.email_authserv_id,
+            calendar=calendar_from_settings(settings),
             mcp_call_tool=mcp_call_tool,
         )
     )

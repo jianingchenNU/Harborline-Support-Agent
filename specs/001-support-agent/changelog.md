@@ -288,6 +288,51 @@
   the ledger totals; they carry ids and labels, never email or utterance text. German and
   French designed cases go to the classifier in the original language (the graph classifies
   the English working text; translation has its own three cases).
+- **Gate round 1 (M3).** Findings of the first M3 gate review and what was done.
+  - *BLOCKER-1, the contact lookup treated the sender address as a pattern.* The Odoo adapter
+    searched `email =ilike <address>`; Odoo hands that operand to PostgreSQL `ILIKE`
+    unchanged, so `%` and `_` in a From address were wildcards (`anna_berg@…` found
+    `anna.berg@…`) and nobody compared the stored address. Fixed in four places:
+    `OdooAdapter.find_contact_by_email` escapes `\`, `%` and `_` (backslash is the escape
+    character; same rule as Odoo's `escape_psql`), requests `email`, orders by `id` and
+    compares the stored address of every row with the query after `strip().lower()`; an empty
+    query, no exact row, or two different contacts with the same address give not-found (fail
+    closed; the fake adapter does the same). The tool result gains `email`, the STORED address
+    lower-cased (`ContactOut`, mcp-tools.md). `agent.contacts` puts that stored address into
+    `ContactInfo.email` (before: the query) and fails closed as `Unavailable` when it is
+    missing, empty or not a string, so `verify_sender` answers `contact_mismatch` for a
+    look-alike. The addon's `hl_register_document_sent` recipient check escapes and compares
+    the same way. The contract suite covers the rule on both adapters.
+  - *MAJOR-1, the phase cap could be sidestepped.* `evals.run` took `--phase`; a new phase
+    name started with an empty phase total. Now the phase is the code constant
+    `CURRENT_PHASE = "M3"`, the option is gone, phases are the closed set `KNOWN_PHASES`
+    (`M3, M4, M5, M6, M8`), `Ledger` refuses another phase before any file access and a file
+    line with another phase is an error naming the line. No environment variable names a phase
+    or a cap.
+  - *MINOR, SLA calendar.* `update_ticket` used a hard-coded `BusinessCalendar()`. The
+    calendar is now `GraphDeps.calendar`, built by the worker with
+    `common.time.calendar_from_settings` (`BUSINESS_TZ`; hours, workdays and holidays stay
+    code defaults). No SLA number moves for the default settings.
+  - *MINOR, unbounded PDF extraction.* PDF text extraction now runs through
+    `extract_pdf_text_bounded` (10 s, off the event loop). A timeout or a parser error is an
+    `attachment.extraction_failed` event (actor `system`; `reason` `timeout` | `parse_error`;
+    no content), the file is kept with `extracted_text` NULL and the run continues; an
+    extraction that finds no text is not a failure. Known limit: a timed-out parser thread
+    cannot be killed and keeps running until it ends. The damage is bounded by one dedicated
+    single-worker executor for PDF parsing: stuck parsers cannot use up the default thread
+    pool, and while one is stuck later PDFs wait behind it and time out (kept without text).
+  - *MINOR, docs.* plan §12 (`make test-live` records eval suites through
+    `evals.run --record`; the `@live` BDD scenario replays), §4.1 (edge `classify →
+    human_review` for `model_unavailable`), §8, §13; rest-api.md events; the scenario
+    completeness check now reads pytest's real collection.
+  - *Recorded, not fixed in M3.* Row locks are held across model calls (the worker job's
+    transaction) → M5.1 note. Photo evidence is counted per ticket, not per claim → M7.3
+    note. `messages.from_addr` with several `From` headers is not a verified address; the
+    reply address must be the verified sender address → M6.3 note. Before a real mailbox: the
+    provider adapter must strip inbound `Authentication-Results` carrying our authserv-id and
+    `EMAIL_AUTHSERV_ID` must have no public default → M6 note. The designed-case score
+    (36/36) is in-sample, because the prompt was revised against those cases; the Bitext
+    sample is the held-out measure.
 
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for

@@ -23,6 +23,7 @@ from agent.state import TicketState
 from common.errors import NotFound
 from common.storage import ObjectStore
 from common.tickets.models import Message, Ticket
+from common.time import BusinessCalendar
 
 if TYPE_CHECKING:
     # type only: modules that import `agent.deps` (the model-facing nodes) do not load the caller
@@ -40,6 +41,8 @@ class GraphDeps:
     clock: Callable[[], datetime]
     contacts: ContactLookup  # buyer contact of a sender address (identify_sender)
     authserv_id: str  # authserv-id whose Authentication-Results headers are trusted
+    # SLA calendar (FR-SLA-01); the worker builds it with `common.time.calendar_from_settings`
+    calendar: BusinessCalendar
     # `call_tool(name, arguments, *, meta)` of commerce-mcp, for `agent.tools.mcp_caller`
     # (`caller_for_run`). No node uses it yet: M3 has no model-driven tool loop (M5).
     mcp_call_tool: CallTool | None = None

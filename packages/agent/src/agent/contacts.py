@@ -24,7 +24,8 @@ CallTool = Callable[[str, dict[str, Any]], Awaitable[Any]]
 class ContactLookup(Protocol):
     async def find_by_email(self, address: str) -> ContactInfo | None:
         """The contact with exactly this address, None when there is none; raises
-        `Unavailable` when the answer cannot be obtained."""
+        `Unavailable` when the answer cannot be obtained. `ContactInfo.email` is the address
+        stored for the contact, not `address`."""
         ...
 
 
@@ -62,10 +63,11 @@ class McpContactLookup:
         if is_error is not False or content is None:
             raise Unavailable("contact lookup gave no usable answer")
 
-        contact_id, buyer_id, verified = (
+        contact_id, buyer_id, verified, email = (
             content.get("contact_id"),
             content.get("buyer_id"),
             content.get("verified"),
+            content.get("email"),
         )
         if (
             not isinstance(contact_id, str)
@@ -73,12 +75,13 @@ class McpContactLookup:
             or not isinstance(buyer_id, str)
             or not buyer_id
             or not isinstance(verified, bool)
+            or not isinstance(email, str)
+            or not email.strip()
         ):
             raise Unavailable("contact lookup gave an incomplete contact")
-        # The tool matches the address exactly (case-insensitively) and does not echo it.
-        return ContactInfo(
-            contact_id=contact_id, buyer_id=buyer_id, email=address, verified=verified
-        )
+        # The email is the address STORED for the contact, as the tool returned it, never the
+        # query: `verify_sender` compares it with the sender address (contact_mismatch).
+        return ContactInfo(contact_id=contact_id, buyer_id=buyer_id, email=email, verified=verified)
 
 
 __all__ = ["FIND_CONTACT_TOOL", "CallTool", "ContactLookup", "McpContactLookup"]

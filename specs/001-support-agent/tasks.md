@@ -54,6 +54,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 
 ## M5 — Graph, SOPs, HITL
 - [ ] M5.1 `ticket_graph` nodes per plan §4.1 with AsyncPostgresSaver; graph_version
+- **Note (M5.1, M3 gate round 1):** do not hold row locks across model or tool calls once live models run (today the worker job locks the message row for the whole graph run, and rows locked by a node stay locked until the job commits, model calls included).
 - [ ] M5.2 SOP registry (YAML) + `run_sop` subgraph with allowlists and step budget; binds `12_erp_integration` "ERP unavailable routes to humans"; every SOP id in the M3 intent → SOP map (`intent_map.yaml`) must exist in the registry (test)
 - [ ] M5.3 Risk gate (pure function) + property tests
 - [ ] M5.4 `await_approval` interrupt, approval API, token minting, resume, revalidate
@@ -67,12 +68,14 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 - [ ] M6.2 Input guards (injection, BEC, sanctions) and output guards (grounding, commitments, PII, internal data, tone)
 - [ ] M6.3 Send gate by autonomy; outbound email with threading headers via Mailpit
 - **Note:** Once outbound replies exist, decide whether our reply stops the first-response clock (owner 2026-12-17).
+- **Note (M6.3, M3 gate round 1):** the reply address must be the verified sender address of the message (the address `verify_sender` accepted), not `messages.from_addr` (with several `From` headers the stored value is not a verified address).
+- **Note (M3 gate round 1; before a real mailbox is connected):** the provider adapter strips inbound `Authentication-Results` carrying our authserv-id, and `EMAIL_AUTHSERV_ID` has no public default.
 - **Gate:** `08`, `09` deterministic scenarios pass; deferred from M3 (changelog v1.1.5): `02` "Multi-intent email is split into ordered subtasks" and `01` "Reply rate limit protects against mail loops" pass; `06` "Small in-policy claim is auto-approved within the L3 band" passes as a whole (evidence from M3.8, reply from M6.1); every send goes through the single outbound-mail port introduced in M3, and `01` "Automatic emails never get a reply" is re-run against Mailpit.
 
 ## M7 — Console
 - [ ] M7.1 Next.js app: auth, inbox, ticket case file (messages, classification, actions, guard reports, trace link)
 - [ ] M7.2 Approval queue + decision UI (approve/edit/reject/takeover) with evidence panel
-- [ ] M7.3 KB admin (upload, publish, reindex) + autonomy settings. Note for the auto-execution allowlist (owner, 2026-12-16): the vision category that makes a photo count as evidence is model output from an attacker-supplied image; an owner decision is needed before any claim type is allowlisted
+- [ ] M7.3 KB admin (upload, publish, reindex) + autonomy settings. Note for the auto-execution allowlist (owner, 2026-12-16): the vision category that makes a photo count as evidence is model output from an attacker-supplied image; an owner decision is needed before any claim type is allowlisted; M3 gate round 1: photo evidence is counted per ticket, not per claim (two claims on one ticket share the same photos), to be decided in the same owner decision
 - [ ] M7.4 Playwright e2e: approve a refund end-to-end
 - **Gate:** Playwright suite green; manual demo script `docs/demo.md` runs in < 5 minutes.
 

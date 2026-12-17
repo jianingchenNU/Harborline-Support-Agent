@@ -49,7 +49,7 @@ Outputs are exact projections (no extra keys). List results are wrapped in an ob
 
 | Tool | Input | Output (projection) |
 |---|---|---|
-| `find_contact_by_email` | `email` (case-insensitive) | `contact_id, buyer_id, name, role, verified`; unknown email → `NotFound` |
+| `find_contact_by_email` | `email` (exact address; case and outer whitespace aside; never a pattern: `%`, `_` and `\` are ordinary characters) | `contact_id, buyer_id, name, email, role, verified`; `email` is the address STORED for the contact, lower-cased, never the query (the caller compares it with the sender address); unknown email, or two different contacts with the same address → `NotFound` |
 | `get_buyer_profile` | — (uses acting buyer) | `buyer_id, company, country, currency, payment_terms` (default terms), `lc_capable` (bool), `default_incoterm, account_flags[]` |
 | `list_orders` | `status?`, `since?` (UTC datetime), `limit` 1–20 (default 20) | `{orders: [ {so_no, po_no, status, total, created_at} ]}` newest first |
 | `get_order` | `ref` (SO or PO number) | `so_no, po_no, status, incoterm, lines[{sku, desc, qty, unit_price}], totals, paid, refunded, version, milestones` — `totals` = the order total (Money); `milestones` = the logistics events of the order's B/L, oldest first, `[{code, classifier, location, at}]` (`[]` without a shipment) |

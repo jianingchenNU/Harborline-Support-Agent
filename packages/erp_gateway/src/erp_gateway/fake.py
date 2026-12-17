@@ -385,7 +385,11 @@ class FakeErpAdapter:
     async def find_contact_by_email(self, email: str) -> Contact | None:
         self._enter("find_contact_by_email")
         needle = email.strip().lower()
-        return next((c for c in self._contacts.values() if c.email.lower() == needle), None)
+        if not needle:
+            return None
+        # plain string equality: `%`, `_` and backslash are ordinary characters
+        hits = [c for c in self._contacts.values() if c.email.strip().lower() == needle]
+        return hits[0] if len(hits) == 1 else None  # two contacts, one address: fail closed
 
     async def get_contact(self, buyer_id: str, contact_id: str) -> Contact:
         self._enter("get_contact")
