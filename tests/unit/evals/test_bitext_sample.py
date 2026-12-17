@@ -16,7 +16,15 @@ from hypothesis import strategies as st
 
 from agent.classification import IntentId
 from agent.llm.cassette import scan_for_credentials
-from fakes.eval_support import LICENSE_REPORT, SAMPLE_MD, SAMPLE_PATH, evals_mod, sample_rows
+from fakes.eval_support import (
+    BITEXT_DIR,
+    BITEXT_SUITES,
+    LICENSE_REPORT,
+    OLD_SAMPLE_PATH,
+    SAMPLE_MD,
+    bitext_rows,
+    evals_mod,
+)
 
 INTENTS = {i.value for i in IntentId}
 
@@ -171,58 +179,87 @@ def test_sampler_properties(counts: dict[str, int], per_intent: int, seed: int) 
     assert again == out
 
 
-# --- the committed sample ---------------------------------------------------------------------
+# --- the committed samples (dev and test) -----------------------------------------------------
+
+SAMPLES = sorted(BITEXT_SUITES)  # bitext-dev, bitext-test
+ID_PREFIX = {"bitext-dev": "bx", "bitext-test": "bt"}
 
 
-def test_committed_sample_is_at_most_200_lines_and_at_most_ten_per_intent() -> None:
-    rows = sample_rows()
-    assert 0 < len(rows) <= 200
+@pytest.mark.parametrize("suite", SAMPLES)
+def test_committed_sample_is_170_lines_ten_per_intent_over_all_17_intents(suite: str) -> None:
+    rows = bitext_rows(suite)
+    assert len(rows) == 170
     counts = Counter(r["bitext_intent"] for r in rows)
-    assert max(counts.values()) <= 10
-    assert set(counts) == set(sample_mod().INTENT_MAP), "every mapped intent must be sampled"
+    assert set(counts) == set(sample_mod().INTENT_MAP)
+    assert set(counts.values()) == {10}
 
 
-def test_committed_sample_rows_follow_the_map_and_ids_are_ordered() -> None:
-    rows = sample_rows()
+@pytest.mark.parametrize("suite", SAMPLES)
+def test_committed_sample_rows_follow_the_map_and_ids_are_ordered(suite: str) -> None:
+    rows = bitext_rows(suite)
     m = sample_mod().INTENT_MAP
+    prefix = ID_PREFIX[suite]
     for r in rows:
         assert set(r) == {"id", "utterance", "bitext_intent", "expected"}
         assert r["expected"] == m[r["bitext_intent"]], r["id"]
         assert r["expected"] in INTENTS
-    ids = [r["id"] for r in rows]
-    assert all(re.fullmatch(r"bx-\d{4}", i) for i in ids)
-    assert ids == [f"bx-{n:04d}" for n in range(1, len(rows) + 1)]
+    assert [r["id"] for r in rows] == [f"{prefix}-{n:04d}" for n in range(1, len(rows) + 1)]
 
 
-def test_committed_sample_utterances_are_clean() -> None:
-    text = SAMPLE_PATH.read_text(encoding="utf-8")
+@pytest.mark.parametrize("suite", SAMPLES)
+def test_committed_sample_utterances_are_clean(suite: str) -> None:
+    text = BITEXT_SUITES[suite].read_text(encoding="utf-8")
     assert scan_for_credentials(text) == []
     hosts = [m.group(1).lower() for m in EMAIL.finditer(text)]
     hosts += [m.group(1).lower() for m in URL_HOST.finditer(text)]
     assert [h for h in hosts if not h.endswith(".example")] == []
-    for r in sample_rows():
+    for r in bitext_rows(suite):
         assert r["utterance"].strip(), r["id"]
         assert len(r["utterance"]) <= 500, r["id"]
 
 
-def test_committed_sample_has_no_duplicate_utterance() -> None:
-    utterances = [r["utterance"] for r in sample_rows()]
+@pytest.mark.parametrize("suite", SAMPLES)
+def test_committed_sample_has_no_duplicate_utterance(suite: str) -> None:
+    utterances = [normalise(r["utterance"]) for r in bitext_rows(suite)]
     assert len(set(utterances)) == len(utterances)
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def test_dev_and_test_are_disjoint_after_normalisation() -> None:
+    dev = {normalise(r["utterance"]) for r in bitext_rows("bitext-dev")}
+    test = {normalise(r["utterance"]) for r in bitext_rows("bitext-test")}
+    assert len(dev & test) == 0, f"{len(dev & test)} utterances occur in both samples"
+
+
+def test_the_test_sample_has_its_own_recorded_seed() -> None:
+    mod = sample_mod()
+    assert isinstance(mod.TEST_SEED, int)
+    assert mod.TEST_SEED != mod.SEED
+
+
+def test_the_old_single_sample_file_is_gone() -> None:
+    assert not OLD_SAMPLE_PATH.exists()
 
 
 # --- licence notice ---------------------------------------------------------------------------
 
 
-def test_sample_md_records_source_licence_attribution_seed_counts_and_date() -> None:
+def test_sample_md_records_source_licence_attribution_both_seeds_counts_and_date() -> None:
     text = SAMPLE_MD.read_text(encoding="utf-8")
     assert "Bitext-customer-support-llm-chatbot-training-dataset" in text  # source dataset
     assert "CDLA-Sharing-1.0" in text
     assert re.search(r"https://\S+", text), "a licence URL"
     assert "Bitext" in text
     assert re.search(r"attribution", text, re.IGNORECASE)
-    assert re.search(rf"seed\D{{0,20}}{sample_mod().SEED}\b", text, re.IGNORECASE)
+    for seed in (sample_mod().SEED, sample_mod().TEST_SEED):
+        assert re.search(rf"seed\D{{0,20}}{seed}\b", text, re.IGNORECASE), seed
     assert re.search(r"\b20\d{2}-\d{2}-\d{2}\b", text), "the date"
-    counts = Counter(r["bitext_intent"] for r in sample_rows())
+    for word in ("dev", "test"):
+        assert re.search(rf"\b{word}\b", text, re.IGNORECASE), word
+    counts = Counter(r["bitext_intent"] for r in bitext_rows("bitext-dev"))
     for intent, n in counts.items():
         lines = [ln for ln in text.splitlines() if intent in ln]
         assert any(re.search(rf"(?<!\d){n}(?!\d)", ln.replace(intent, "")) for ln in lines), (
@@ -235,10 +272,15 @@ def test_licence_report_has_the_bitext_entry_with_what_is_redistributed() -> Non
     text = LICENSE_REPORT.read_text(encoding="utf-8")
     assert "Bitext" in text
     assert "CDLA-Sharing-1.0" in text
-    assert "evals/bitext/sample.jsonl" in text
+    assert "evals/bitext/dev.jsonl" in text
+    assert "evals/bitext/test.jsonl" in text
+    assert "evals/bitext/sample.jsonl" not in text
+    assert "170" in text  # utterances per sample
     assert re.search(r"attribution", text, re.IGNORECASE)
 
 
-@pytest.mark.parametrize("name", ["sample.py", "SAMPLE.md", "sample.jsonl"])
+@pytest.mark.parametrize(
+    "name", ["sample.py", "SAMPLE.md", "dev.jsonl", "test.jsonl", "dev_v2_result.json"]
+)
 def test_bitext_files_exist(name: str) -> None:
-    assert (SAMPLE_PATH.parent / name).is_file()
+    assert (BITEXT_DIR / name).is_file()

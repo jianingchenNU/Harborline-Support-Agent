@@ -7,18 +7,19 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import pytest
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from fakes.eval_support import (
     ScriptedModel,
     bitext_answers,
+    bitext_rows,
     case_text,
     classifier_answers,
     classifier_translations,
     classify_cases,
     evals_mod,
     is_translate_call,
-    sample_rows,
     translation_cases,
     vision_cases,
 )
@@ -135,48 +136,86 @@ async def test_tag_breakout_case_keeps_one_open_and_one_close_tag_with_the_instr
     assert hum.rstrip().endswith(CLOSE)
 
 
-async def test_bitext_suite_all_right_reports_accuracy_one_and_no_failure() -> None:
-    model = ScriptedModel(responses=[], answers=bitext_answers())
-    report = await suites().BitextSuite().run(model)
-    n = len(sample_rows())
-    assert report.suite == "bitext"
-    assert report.cases == n
+BITEXT = ["bitext-dev", "bitext-test"]
+
+
+def bitext_suite(name: str) -> Any:
+    return getattr(suites(), "BitextDevSuite" if name == "bitext-dev" else "BitextTestSuite")()
+
+
+@pytest.mark.parametrize("name", BITEXT)
+async def test_bitext_suite_all_right_reports_accuracy_one_and_no_failure(name: str) -> None:
+    model = ScriptedModel(responses=[], answers=bitext_answers(name))
+    report = await bitext_suite(name).run(model)
+    rows = bitext_rows(name)
+    assert report.suite == name
+    assert report.cases == len(rows) == 170
     assert report.failures == [] and report.misses == []
     assert report.metrics["accuracy"] == 1.0
-    assert {s for s, _, _ in model.seen} == {"bitext"}
-    assert {cid for _, cid, _ in model.seen} == {r["id"] for r in sample_rows()}
+    assert {s for s, _, _ in model.seen} == {name}
+    assert {cid for _, cid, _ in model.seen} == {r["id"] for r in rows}
 
 
-async def test_bitext_utterance_is_the_body_with_an_empty_subject() -> None:
-    row = sample_rows()[0]
-    model = ScriptedModel(responses=[], answers=bitext_answers())
-    await suites().BitextSuite().run(model)
+@pytest.mark.parametrize("name", BITEXT)
+async def test_bitext_utterance_is_the_body_with_an_empty_subject(name: str) -> None:
+    row = bitext_rows(name)[0]
+    model = ScriptedModel(responses=[], answers=bitext_answers(name))
+    await bitext_suite(name).run(model)
     (messages,) = calls_of(model, row["id"])
     hum = text_of(next(m for m in messages if isinstance(m, HumanMessage)))
     assert row["utterance"] in hum
     assert hum.lstrip().startswith(OPEN)
 
 
-async def test_bitext_with_a_few_wrong_answers_stays_above_the_threshold() -> None:
-    rows = sample_rows()
+@pytest.mark.parametrize("name", BITEXT)
+async def test_bitext_with_a_few_wrong_answers_reports_the_accuracy(name: str) -> None:
+    rows = bitext_rows(name)
+    wrong = {r["id"] for r in rows[: len(rows) // 4]}  # 25 % wrong
+    report = await bitext_suite(name).run(
+        ScriptedModel(responses=[], answers=bitext_answers(name, wrong=wrong))
+    )
+    accuracy = (len(rows) - len(wrong)) / len(rows)
+    assert report.metrics["accuracy"] == accuracy
+    assert report.passed == len(rows) - len(wrong)
+    assert {m["id"] for m in report.metrics["misclassified"]} == wrong
+
+
+async def test_bitext_dev_has_no_threshold_even_when_accuracy_is_low() -> None:
+    rows = bitext_rows("bitext-dev")
+    wrong = {r["id"] for r in rows[: len(rows) // 4]}
+    report = await bitext_suite("bitext-dev").run(
+        ScriptedModel(responses=[], answers=bitext_answers("bitext-dev", wrong=wrong))
+    )
+    assert report.failures == [], "the dev sample carries no threshold"
+    assert report.metrics.get("threshold") is None
+
+
+async def test_bitext_dev_counts_an_errored_case_as_wrong_and_goes_on() -> None:
+    # a case whose model call raises is counted wrong; the suite keeps going
+    rows = bitext_rows("bitext-dev")
+    answers = bitext_answers("bitext-dev")
+    del answers[rows[0]["id"]]
+    report = await bitext_suite("bitext-dev").run(ScriptedModel(responses=[], answers=answers))
+    assert report.cases == len(rows)
+    assert report.passed == len(rows) - 1
+
+
+async def test_bitext_test_with_a_few_wrong_answers_stays_above_the_threshold() -> None:
+    rows = bitext_rows("bitext-test")
     wrong = {r["id"] for r in rows[: max(1, len(rows) // 20)]}  # 5 %
-    report = (
-        await suites()
-        .BitextSuite()
-        .run(ScriptedModel(responses=[], answers=bitext_answers(wrong=wrong)))
+    report = await bitext_suite("bitext-test").run(
+        ScriptedModel(responses=[], answers=bitext_answers("bitext-test", wrong=wrong))
     )
     assert report.failures == []
     assert 0.85 <= report.metrics["accuracy"] < 1.0
-    assert report.metrics["accuracy"] == (len(rows) - len(wrong)) / len(rows)
+    assert report.metrics["threshold"] == 0.85
 
 
-async def test_bitext_below_the_threshold_fails_and_names_the_accuracy() -> None:
-    rows = sample_rows()
+async def test_bitext_test_below_the_threshold_fails_and_names_the_accuracy() -> None:
+    rows = bitext_rows("bitext-test")
     wrong = {r["id"] for r in rows[: len(rows) // 4]}  # 25 % wrong
-    report = (
-        await suites()
-        .BitextSuite()
-        .run(ScriptedModel(responses=[], answers=bitext_answers(wrong=wrong)))
+    report = await bitext_suite("bitext-test").run(
+        ScriptedModel(responses=[], answers=bitext_answers("bitext-test", wrong=wrong))
     )
     accuracy = (len(rows) - len(wrong)) / len(rows)
     assert report.metrics["accuracy"] == accuracy
@@ -185,3 +224,7 @@ async def test_bitext_below_the_threshold_fails_and_names_the_accuracy() -> None
     assert "accuracy" in joined.lower()
     assert "0.85" in joined
     assert f"{accuracy:.2f}" in joined
+
+
+def test_the_old_bitext_suite_class_is_gone() -> None:
+    assert not hasattr(suites(), "BitextSuite")

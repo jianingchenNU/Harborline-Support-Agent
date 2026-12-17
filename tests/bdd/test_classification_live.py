@@ -2,8 +2,9 @@
 
 Marked `live`: `make check` deselects it (`-m "not live"`), and plain pytest skips it unless
 `--live` / RUN_LIVE=1 (tests/conftest.py). Run as `pytest -m live --live`, the steps REPLAY the
-committed Bitext cassettes through `BitextSuite` (no network, no model, no ledger) and assert the
-threshold named in the scenario. Recording them is `make test-live SUITE=bitext`.
+committed Bitext TEST-sample cassettes through suite `bitext-test` (no network, no model,
+no ledger) and assert the threshold named in the scenario. Recording them is
+`make test-live SUITE=bitext-test`.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from pytest_bdd import given, parsers, scenario, then, when
 from agent.classification import IntentId
 from agent.llm.cassette import CassetteStore
 from common.config import Settings
-from fakes.eval_support import CASSETTE_ROOT, sample_rows
+from fakes.eval_support import BITEXT_DIR, CASSETTE_ROOT, TEST_PATH, bitext_test_rows
 
 FEATURE = "02_classification.feature"
 
@@ -42,8 +43,10 @@ def _settings() -> Settings:
     target_fixture="bitext_slice",
 )
 def _slice() -> list[dict[str, Any]]:
-    rows = sample_rows()
-    assert rows, "evals/bitext/sample.jsonl is empty"
+    assert TEST_PATH == BITEXT_DIR / "test.jsonl"  # the threshold applies to the TEST sample only
+    rows = bitext_test_rows()
+    assert rows, "evals/bitext/test.jsonl is empty"
+    assert all(r["id"].startswith("bt-") for r in rows), "not the dev sample"
     assert {r["expected"] for r in rows} <= {i.value for i in IntentId}
     return rows
 
@@ -56,14 +59,16 @@ def _classify(bitext_slice: list[dict[str, Any]]) -> Any:
     run = importlib.import_module("evals.run")
     report = asyncio.run(
         run.run_suite(
-            run.SUITES["bitext"],
-            mode="replay",  # recording is `make test-live SUITE=bitext`, never pytest
+            run.SUITES["bitext-test"],
+            mode="replay",  # recording is `make test-live SUITE=bitext-test`, never pytest
             store=CassetteStore(CASSETTE_ROOT),
             model_id=_settings().model_fast,
         )
     )
     assert report.cases == len(bitext_slice)
-    assert report.misses == [], f"re-record with: make test-live SUITE=bitext ({report.misses[:5]})"
+    assert report.misses == [], (
+        f"re-record with: make test-live SUITE=bitext-test ({report.misses[:5]})"
+    )
     return report
 
 

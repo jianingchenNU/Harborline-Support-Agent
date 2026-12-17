@@ -88,7 +88,7 @@ def suite(monkeypatch: pytest.MonkeyPatch) -> FakeSuite:
 
 
 def test_no_suites_are_registered_before_m3_9() -> None:
-    assert run.SUITES == {} or set(run.SUITES) <= {"classifier", "bitext"}
+    assert run.SUITES == {} or set(run.SUITES) <= {"classifier", "bitext-dev", "bitext-test"}
 
 
 def test_suite_report_fields() -> None:

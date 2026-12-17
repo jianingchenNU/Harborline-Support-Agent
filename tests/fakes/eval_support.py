@@ -24,7 +24,10 @@ VISION_PATH = CLASSIFIER_DIR / "vision_cases.jsonl"
 TRANSLATION_PATH = CLASSIFIER_DIR / "translation_cases.jsonl"
 IMAGES_DIR = CLASSIFIER_DIR / "images"
 BITEXT_DIR = EVALS / "bitext"
-SAMPLE_PATH = BITEXT_DIR / "sample.jsonl"
+OLD_SAMPLE_PATH = BITEXT_DIR / "sample.jsonl"  # gone after the split (owner ruling 2026-12-17)
+DEV_PATH = BITEXT_DIR / "dev.jsonl"
+TEST_PATH = BITEXT_DIR / "test.jsonl"
+DEV_V2_RESULT_PATH = BITEXT_DIR / "dev_v2_result.json"
 SAMPLE_MD = BITEXT_DIR / "SAMPLE.md"
 CASSETTE_ROOT = EVALS / "cassettes"
 LEDGER_PATH = EVALS / "ledger" / "ledger.jsonl"
@@ -68,8 +71,19 @@ def translation_cases() -> list[dict[str, Any]]:
     return load_jsonl(TRANSLATION_PATH)
 
 
-def sample_rows() -> list[dict[str, Any]]:
-    return load_jsonl(SAMPLE_PATH)
+def bitext_dev_rows() -> list[dict[str, Any]]:
+    return load_jsonl(DEV_PATH)
+
+
+def bitext_test_rows() -> list[dict[str, Any]]:
+    return load_jsonl(TEST_PATH)
+
+
+BITEXT_SUITES = {"bitext-dev": DEV_PATH, "bitext-test": TEST_PATH}
+
+
+def bitext_rows(suite: str) -> list[dict[str, Any]]:
+    return load_jsonl(BITEXT_SUITES[suite])
 
 
 def classifier_case_ids() -> list[str]:
@@ -206,9 +220,13 @@ def classifier_answers(*, wrong: set[str] | None = None) -> dict[str, FakeRespon
     return out
 
 
-def bitext_answers(*, wrong: set[str] | None = None) -> dict[str, FakeResponse]:
+def bitext_answers(
+    suite: str = "bitext-test", *, wrong: set[str] | None = None
+) -> dict[str, FakeResponse]:
     wrong = wrong or set()
-    return {row["id"]: answer_for_bitext(row, wrong=row["id"] in wrong) for row in sample_rows()}
+    return {
+        row["id"]: answer_for_bitext(row, wrong=row["id"] in wrong) for row in bitext_rows(suite)
+    }
 
 
 def classifier_translations() -> dict[str, FakeResponse]:
