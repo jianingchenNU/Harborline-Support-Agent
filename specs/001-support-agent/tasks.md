@@ -56,6 +56,7 @@ after each phase. `[P]` = can be done in parallel with other `[P]` tasks in the 
 ## M5 — Graph, SOPs, HITL
 - [ ] M5.1 `ticket_graph` nodes per plan §4.1 with AsyncPostgresSaver; graph_version
 - **Note (M5.1, M3 gate round 1):** do not hold row locks across model or tool calls once live models run (today the worker job locks the message row for the whole graph run, and rows locked by a node stay locked until the job commits, model calls included).
+- **Note (M5.1/M7, M3 gate round 4):** a message of the ticket's buyer that reaches a ticket closed between webhook and worker (today: a ticket created by automatic mail that the buyer replied onto while it was still `new`; from M7 also a human closing it) is classified but nothing is applied and no human sees it. Move such a message to a new linked ticket in the worker, as the webhook does for closed tickets, or flag it with an event.
 - [ ] M5.2 SOP registry (YAML) + `run_sop` subgraph with allowlists and step budget; binds `12_erp_integration` "ERP unavailable routes to humans"; every SOP id in the M3 intent → SOP map (`intent_map.yaml`) must exist in the registry (test)
 - [ ] M5.3 Risk gate (pure function) + property tests
 - [ ] M5.4 `await_approval` interrupt, approval API, token minting, resume, revalidate

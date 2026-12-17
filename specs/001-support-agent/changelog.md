@@ -458,6 +458,11 @@
     keeps its rights and, by the existing first-triage rules, overwrites nothing.
   - *Open, for the owner:* a threaded automatic mail leaves only a log line
     (`auto_reply_ignored`), no event; whether a human-visible trace is wanted is undecided.
+- **Gate round 4 (M3): PASS.** No blocker or major finding. One minor recorded, not fixed in
+  M3: a buyer's reply threaded onto a ticket that closes before the worker processes the reply
+  (a ticket created by automatic mail) is classified but applied nowhere and leaves no trace
+  for a human → tasks note under M5.1/M7. Open for the owner: whether a threaded automatic
+  mail should write an event (today only the webhook's `message.received` and a log line).
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for
   `find_contact_by_email`, `get_product`, `search_products`, `get_fx_rate`; list results are
