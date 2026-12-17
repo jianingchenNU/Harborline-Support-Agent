@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0148"
+  ],
+  "key": "4ba0927eefcf944b7b74cce42c1f0041e3485858f00b163e893083e9dc01fb75",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:05:01Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.6,\"evidence\":\"want help setting the secondary delivery address up\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Request is brief; unclear whether it concerns an existing order or a general account setting. Sender gives no order reference.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Request is brief; unclear whether it concerns an existing order or a general account setting. Sender gives no order reference.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "want help setting the secondary delivery address up",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3435,
+      "output_tokens": 208
+    }
+  },
+  "suite": "bitext"
+}

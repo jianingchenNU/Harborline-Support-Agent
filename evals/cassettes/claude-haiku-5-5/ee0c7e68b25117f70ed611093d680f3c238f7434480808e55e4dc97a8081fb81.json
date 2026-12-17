@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0147"
+  ],
+  "key": "ee0c7e68b25117f70ed611093d680f3c238f7434480808e55e4dc97a8081fb81",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:04:59Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.4,\"evidence\":\"there is an error setting the delivery address up\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender reports an error when setting up a delivery address; unclear whether this concerns an existing order or account setup, and no order number is given.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender reports an error when setting up a delivery address; unclear whether this concerns an existing order or account setup, and no order number is given.",
+      "primary": {
+        "confidence": 0.4,
+        "evidence": "there is an error setting the delivery address up",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3433,
+      "output_tokens": 212
+    }
+  },
+  "suite": "bitext"
+}

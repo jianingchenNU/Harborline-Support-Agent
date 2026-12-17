@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0039"
+  ],
+  "key": "1d51afa00d24a5f36f39fd1ef184cfbd00b48afa2ba27f182058122ac5646733",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:02:38Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.4,\"evidence\":\"i have got to see the early termination charges\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Request is vague; sender wants early termination charges, which fits no clear intent. Could relate to a contract or order cancellation, so confidence is low.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Request is vague; sender wants early termination charges, which fits no clear intent. Could relate to a contract or order cancellation, so confidence is low.",
+      "primary": {
+        "confidence": 0.4,
+        "evidence": "i have got to see the early termination charges",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3432,
+      "output_tokens": 214
+    }
+  },
+  "suite": "bitext"
+}

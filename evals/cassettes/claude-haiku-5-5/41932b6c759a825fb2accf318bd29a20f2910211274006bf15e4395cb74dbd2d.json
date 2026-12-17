@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0140"
+  ],
+  "key": "41932b6c759a825fb2accf318bd29a20f2910211274006bf15e4395cb74dbd2d",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:04:49Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.3,\"evidence\":\"writing review for a service\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Email is very short and vague; it appears to be a service review rather than a trade request.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Email is very short and vague; it appears to be a service review rather than a trade request.",
+      "primary": {
+        "confidence": 0.3,
+        "evidence": "writing review for a service",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3427,
+      "output_tokens": 186
+    }
+  },
+  "suite": "bitext"
+}

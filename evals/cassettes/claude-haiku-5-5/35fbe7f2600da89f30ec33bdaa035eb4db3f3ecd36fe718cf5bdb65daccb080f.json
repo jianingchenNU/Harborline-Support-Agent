@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0068"
+  ],
+  "key": "35fbe7f2600da89f30ec33bdaa035eb4db3f3ecd36fe718cf5bdb65daccb080f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:03:15Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.5,\"evidence\":\"need help to talk to customer assistance\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender only asks to reach customer assistance; no specific order or request stated.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender only asks to reach customer assistance; no specific order or request stated.",
+      "primary": {
+        "confidence": 0.5,
+        "evidence": "need help to talk to customer assistance",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3432,
+      "output_tokens": 191
+    }
+  },
+  "suite": "bitext"
+}

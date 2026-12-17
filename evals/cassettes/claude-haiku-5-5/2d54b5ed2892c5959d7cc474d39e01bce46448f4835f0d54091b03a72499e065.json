@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0033"
+  ],
+  "key": "2d54b5ed2892c5959d7cc474d39e01bce46448f4835f0d54091b03a72499e065",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:02:29Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"other\",\"confidence\":0.35,\"evidence\":\"I dln't know how I can see the termination penalties\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks how to view termination penalties; intent unclear, could relate to order cancellation or contract terms. Low confidence.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks how to view termination penalties; intent unclear, could relate to order cancellation or contract terms. Low confidence.",
+      "primary": {
+        "confidence": 0.35,
+        "evidence": "I dln't know how I can see the termination penalties",
+        "intent": "other"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3436,
+      "output_tokens": 212
+    }
+  },
+  "suite": "bitext"
+}

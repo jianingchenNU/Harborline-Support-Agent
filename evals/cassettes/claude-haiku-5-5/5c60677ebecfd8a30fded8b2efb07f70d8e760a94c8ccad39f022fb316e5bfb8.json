@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0157"
+  ],
+  "key": "5c60677ebecfd8a30fded8b2efb07f70d8e760a94c8ccad39f022fb316e5bfb8",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:05:12Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_status\",\"confidence\":0.8,\"evidence\":\"i dont know how i can check the eta of my last delivery\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "i dont know how i can check the eta of my last delivery",
+        "intent": "order_status"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3438,
+      "output_tokens": 175
+    }
+  },
+  "suite": "bitext"
+}

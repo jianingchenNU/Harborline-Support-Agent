@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0005"
+  ],
+  "key": "f6644f4c9fe8982058fa653600339dcab4e89aa07b6993b0c1d0fd90cbcb758d",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:01:50Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"invoice_payment_inquiry\",\"confidence\":0.55,\"evidence\":\"i cant pay for order {{Order Number}}\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Order number is an unfilled template placeholder, not a real identifier. Unclear whether the sender wants payment instructions or is reporting a payment problem.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Order number is an unfilled template placeholder, not a real identifier. Unclear whether the sender wants payment instructions or is reporting a payment problem.",
+      "primary": {
+        "confidence": 0.55,
+        "evidence": "i cant pay for order {{Order Number}}",
+        "intent": "invoice_payment_inquiry"
+      },
+      "secondary": [],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3436,
+      "output_tokens": 229
+    }
+  },
+  "suite": "bitext"
+}

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0058"
+  ],
+  "key": "683a3a5c3c902d22b7de625f0af98ad0705b77fa2829309c32026309a7e96941",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:03:03Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.45,\"evidence\":\"could you show me inwhat cases can I ask for refunds?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"General policy question about refund eligibility; no specific order referenced. Intent is vague and may be informational rather than an actual refund claim.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "General policy question about refund eligibility; no specific order referenced. Intent is vague and may be informational rather than an actual refund claim.",
+      "primary": {
+        "confidence": 0.45,
+        "evidence": "could you show me inwhat cases can I ask for refunds?",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3440,
+      "output_tokens": 219
+    }
+  },
+  "suite": "bitext"
+}

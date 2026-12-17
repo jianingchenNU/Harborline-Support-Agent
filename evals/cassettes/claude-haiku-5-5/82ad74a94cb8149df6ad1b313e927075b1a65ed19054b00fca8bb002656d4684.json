@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "bx-0107"
+  ],
+  "key": "82ad74a94cb8149df6ad1b313e927075b1a65ed19054b00fca8bb002656d4684",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-17T07:04:01Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"auto_reply_or_noise\",\"confidence\":0.6,\"evidence\":\"i do not know how to unsubscribe from ur company newsletter\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"low\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks how to unsubscribe from the newsletter; no order-related request. Not a customer transaction.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks how to unsubscribe from the newsletter; no order-related request. Not a customer transaction.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "i do not know how to unsubscribe from ur company newsletter",
+        "intent": "auto_reply_or_noise"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "low"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3441,
+      "output_tokens": 219
+    }
+  },
+  "suite": "bitext"
+}
