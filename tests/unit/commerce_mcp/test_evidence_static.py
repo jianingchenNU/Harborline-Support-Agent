@@ -39,6 +39,29 @@ def _string_literals(path: Path, source: str) -> list[str]:
     ]
 
 
+def _names_schema_app_otherwise(path: Path, source: str) -> list[str]:
+    """`schema="app"` keyword arguments and `search_path` strings naming `app`. A bare "app" in an
+    `__all__` list (the ASGI app object of asgi.py) is not a schema."""
+    if path.name == "evidence.py":
+        return []
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source, filename=str(path))):
+        if (
+            isinstance(node, ast.keyword)
+            and node.arg in {"schema", "schema_name"}
+            and isinstance(node.value, ast.Constant)
+            and node.value.value == "app"
+        ):
+            found.append(f"{node.arg}=app")
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and re.search(r"search_path[^;]*\bapp\b", node.value, re.IGNORECASE)
+        ):
+            found.append(node.value)
+    return found
+
+
 def test_the_evidence_module_exists_and_is_the_only_file_that_names_schema_app() -> None:
     assert (SRC / "evidence.py").is_file(), "commerce_mcp/evidence.py does not exist"
     for path, source in _sources().items():
@@ -48,7 +71,7 @@ def test_the_evidence_module_exists_and_is_the_only_file_that_names_schema_app()
             assert names, "the evidence reader must name app.ticket_photo_evidence"
         else:
             assert names == [], f"{path.name} names schema app in a string: {names}"
-        assert "app" not in literals, f'{path.name}: schema="app" is not for commerce-mcp'
+        assert not _names_schema_app_otherwise(path, source), path.name
 
 
 def test_the_only_app_relation_named_is_the_evidence_view_in_one_select() -> None:

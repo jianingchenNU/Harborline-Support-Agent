@@ -214,14 +214,43 @@ async def test_mcp_app_cannot_read_an_app_table(table: str) -> None:
     ids=["insert", "update", "delete"],
 )
 async def test_mcp_app_cannot_write_the_view(statement: str) -> None:
+    """The property, not the wording: a database error (permission denied or not updatable), no
+    write privilege, no trigger on the view, and the rows unchanged."""
+    buyer = f"B-ev-{uniq()}"
     mcp = mcp_app_engine()
     try:
-        async with mcp.connect() as c:
-            with pytest.raises((DBAPIError, ProgrammingError)) as info:
-                await c.execute(text(statement))
-            assert "permission denied" in str(info.value).lower()
+        async with committed_rows() as rows:
+            ticket = await rows.ticket(buyer)
+            await rows.photo(ticket, buyer)
+            before = await view_rows(mcp, ticket)
+            assert len(before) == 1
+            async with mcp.connect() as c:
+                with pytest.raises((DBAPIError, ProgrammingError)):
+                    await c.execute(text(statement))
+            assert await view_rows(mcp, ticket) == before
     finally:
         await mcp.dispose()
+
+
+async def test_the_view_has_no_write_privilege_for_mcp_app_and_no_trigger() -> None:
+    engine = owner_engine()
+    try:
+        async with engine.connect() as c:
+            for priv in ("INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+                q = text("SELECT has_table_privilege('mcp_app', :v, :p)")
+                assert (await c.execute(q, {"v": VIEW, "p": priv})).scalar_one() is False, priv
+            triggers = (
+                await c.execute(
+                    text(
+                        "SELECT tgname FROM pg_trigger WHERE tgrelid = CAST(:v AS regclass)"
+                        " AND NOT tgisinternal"
+                    ),
+                    {"v": VIEW},
+                )
+            ).all()
+            assert triggers == []  # a read-only view needs none
+    finally:
+        await engine.dispose()
 
 
 _TABLE_PRIVS = "SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER"
@@ -234,7 +263,8 @@ async def test_mcp_app_has_no_privilege_on_any_other_object_of_schema_app() -> N
             rels = (
                 await c.execute(
                     text(
-                        "SELECT c.oid::regclass::text AS name, c.relkind::text AS kind"
+                        "SELECT format('%I.%I', n.nspname, c.relname) AS name,"
+                        " c.relkind::text AS kind"
                         " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
                         " WHERE n.nspname = 'app' AND c.relkind IN ('r','p','v','m','f','S')"
                     )
