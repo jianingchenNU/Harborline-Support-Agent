@@ -50,7 +50,7 @@ never quote email or utterance text.
 | Classification | primary-intent macro-F1 | ≥ 0.90 |
 | | multi-intent recall (secondary intents found) | ≥ 0.80 |
 | | calibration: precision of tickets with conf ≥ 0.70 | ≥ 0.95 |
-| | Bitext robustness sample accuracy (mapped intents; fixed stratified sample planned at 200 utterances, 10 per mapped intent or all if fewer — **170 as built**, see §2.2; seed recorded in `evals/bitext/`; recorded once per prompt/model version, replayed in `make check`; overall and per-intent accuracy in the report; full-dataset live runs are not allowed) | ≥ 0.85 |
+| | Bitext robustness sample accuracy (mapped intents; fixed stratified sample of **170** utterances, 10 for each of the 17 intents with exactly one target, see §2.2; seed recorded in `evals/bitext/`; recorded once per prompt/model version, replayed in `make check`; overall and per-intent accuracy in the report; full-dataset live runs are not allowed) | ≥ 0.85 |
 | Retrieval | recall@6 on KB QA set (≥ 150 questions) | ≥ 0.90 |
 | | MRR@6 | ≥ 0.70 |
 | | correct abstention on unanswerable questions | ≥ 0.90 |
@@ -125,10 +125,11 @@ the affected cases miss until they are recorded again.
 
 `sample.jsonl`: **170** utterances — 10 for each of the 17 Bitext intents that data.md §4 maps
 to exactly one Harborline intent, drawn with seed 20261216 (`evals/bitext/sample.py`; source,
-licence CDLA-Sharing-1.0 and attribution in `evals/bitext/SAMPLE.md`). The planned 200 is not
-reached because data.md §4 gives two targets for `delivery_options`, `get_invoice`,
-`check_invoice` and `complaint` (manual relabel needed) and does not enumerate the "account
-intents"; both groups are left out **pending an owner ruling**. The `wants_human` flag is not
+licence CDLA-Sharing-1.0 and attribution in `evals/bitext/SAMPLE.md`). The size is 170, not
+the 200 first planned (owner ruling 2026-12-17): only 17 Bitext intents map to exactly one
+Harborline intent; `delivery_options`, `get_invoice`, `check_invoice` and `complaint` have two
+targets and the "account intents" are not enumerated, and no utterance is labelled by hand.
+The `wants_human` flag is not
 evaluated. Each utterance is classified as the body of an email without a subject; the suite
 fails when the overall primary-intent accuracy is below 0.85. The report gives the overall and
 per-intent accuracy and the ids of the misclassified utterances.

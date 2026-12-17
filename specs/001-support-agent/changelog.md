@@ -13,12 +13,14 @@
   actual usage after it. Eval sets are small and designed (one failure mode per case).
   "Nightly eval" becomes on-demand (plan §12, eval.md, tasks M8.5, AGENTS.md). Provisional
   split: M3 ≈ 2, M4 ≈ 2, M5/M6 ≈ 6, M8 ≈ 6, reserve 4. **M3:** hard cap USD 1.00, USD 0.25
-  per run; at most 308 live calls planned (36 designed cases × up to 3 rounds + 200 Bitext).
+  per run; at most 308 live calls planned (36 designed cases × up to 3 rounds + 200 Bitext;
+  278 after the sample became 170, see "Owner rulings 2026-12-17, second set").
 - **Cassettes are public.** Nothing secret reaches disk: no credential headers, no request
   field that the replay key does not need; a `make check` test scans every cassette for
   credential patterns; fixture emails use only the fictional `.example` domains.
 - **Bitext robustness (refines "no bulk datasets for live calls").** A fixed, committed,
-  stratified sample of 200 utterances (10 per mapped intent; all if an intent has fewer),
+  stratified sample of 170 utterances (amended 2026-12-17 from 200: 10 for each of the 17
+  intents that map to exactly one Harborline intent; no hand labelling),
   chosen with a recorded seed, is recorded once in M3 after the designed cases pass and
   replayed in `make check`; a cassette miss is a failure, never a skip. Precondition: the
   researcher verifies that the dataset licence allows committing the utterances
@@ -356,6 +358,34 @@
     worker treats as lookup unavailable → human review; the Odoo addon's exact-recipient check
     loads on restart.
 
+- **Owner rulings 2026-12-17, second set (after gate round 2).**
+  1. *Bitext sample is 170* — the 17 single-target intents, 10 each; threshold 0.85 unchanged;
+     recorded once; below 0.85 the work stops and is reported. Decision 7 and eval.md amended
+     from 200 (only 17 intents map to exactly one Harborline intent; no hand labelling).
+  2. *Unverified senders change nothing on a ticket.* Only a message whose sender is verified
+     as a contact of the ticket's buyer may change ticket state (reopen, status, priority,
+     `sla_due_at`, primary intent). Any other message that threads onto a ticket is appended
+     and classified, changes none of those, and sets the ticket flag `unverified_reply` with
+     an event, so a human sees it.
+  3. *Never-triaged ticket, first confident classification from a verified sender of its
+     buyer.* In `human_review` with reason `low_confidence`, `classification_schema_error` or
+     `model_unavailable`: the reason is gone — intent, priority and `sla_due_at` are set, the
+     ticket moves to `triaged` and `ticket.triaged` is emitted. In `human_review` for any other
+     reason, or `escalated`: the status stays; intent, priority and `sla_due_at` are set; no
+     `ticket.triaged` ("exactly one" becomes "at most one, emitted when the status becomes
+     triaged").
+  4. *Eval set (third classifier round, only the affected cases re-recorded).* German and
+     French cases are translated first and the classifier sees the English working text, as
+     in production. The vague case asserts the outcome, not the label: it passes when the run
+     ends in `human_review`/`low_confidence` or the intent is `other`.
+  5. *Ledger phases* stay M3, M4, M5, M6, M8; no M7 or reserve phase; adding one is a reviewed
+     code change.
+  6. *Accepted:* the killable-subprocess PDF parser moves to M4.2; the forged
+     `Authentication-Results` question goes to the provider-adapter task; the rows the old
+     ticket-table test left in the local dev database stay.
+  7. *Before the final review:* commerce-mcp and Odoo are rebuilt and restarted (addon
+     upgraded), then `make test-odoo` and the addon tests run once; `make reset-odoo` only if
+     a test needs a clean state.
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for
   `find_contact_by_email`, `get_product`, `search_products`, `get_fx_rate`; list results are
