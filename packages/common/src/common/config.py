@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     budget_usd_per_ticket: Decimal = Decimal("0.50")
     model_reasoning: str = "claude-sonnet-5-5"
     model_fast: str = "claude-haiku-5-5"
+    # How a running service gets its models: `unavailable` (every model step takes its failure
+    # path) or `replay` (committed cassettes under CASSETTE_DIR only). There is no live mode.
+    model_mode: Literal["unavailable", "replay"] = "unavailable"
+    cassette_dir: Path = Path("evals/cassettes")
+    # Placed by the owner; used only by `make test-live` (agent.llm.live), never by a service.
+    anthropic_api_key: SecretStr | None = None
     erp_adapter: Literal["odoo", "fake"] = "fake"
     odoo_url: str | None = None
     odoo_db: str = "odoo"

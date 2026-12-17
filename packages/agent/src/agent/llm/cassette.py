@@ -1,0 +1,512 @@
+"""Record/replay cassettes for model calls (M3.7; owner decision "budget", changelog v1.1.5).
+
+A cassette is one JSON file `<root>/<model>/<key>.json`; `key` is the SHA-256 of the canonical
+request (model, messages, structured-output schema, params). Only what replay needs is stored:
+the response text, the structured value, the token usage and which suite/cases use it. The
+request itself (prompt text, images, headers, credentials) never reaches disk, and `save`
+refuses any entry in which a credential pattern is found: cassettes are committed to a public
+repository.
+
+`CassetteChatModel` in `replay` mode answers from cassettes only; a missing cassette raises
+`CassetteMiss` naming the case to re-record (never a skip, never a live call). In `record` mode
+a missing cassette is filled by ONE call to the inner model, between a ledger reservation
+(worst case: input estimate + `max_tokens` output) and the usage line.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from pathlib import Path
+from typing import Any, Literal, cast
+
+from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
+from langchain_core.exceptions import OutputParserException
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.messages.ai import InputTokenDetails, UsageMetadata
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import Runnable, RunnableLambda
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import ValidationError as PydanticValidationError
+
+from agent.llm.ledger import Ledger, Usage
+from common.time import utcnow
+
+DEFAULT_MAX_TOKENS = 1024
+IMAGE_TOKENS = 4784  # the most one image can cost (researched 2026-12-16)
+MESSAGE_OVERHEAD_TOKENS = 64
+STRUCTURED_METHOD = "json_schema"
+
+_KEY = re.compile(r"[0-9a-f]{64}")
+_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+_CREDENTIAL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("sk-ant key", re.compile(r"sk-ant-", re.IGNORECASE)),
+    ("x-api-key header", re.compile(r"x-api-key", re.IGNORECASE)),
+    ("api_key field", re.compile(r"api[_-]?key", re.IGNORECASE)),
+    (
+        "authorization header",
+        re.compile(r"authorization\W{0,6}(?:bearer|basic)\b", re.IGNORECASE),
+    ),
+    ("bearer token", re.compile(r"bearer\s+[A-Za-z0-9._~+/=-]{16,}", re.IGNORECASE)),
+)
+
+
+def scan_for_credentials(text: str) -> list[str]:
+    """Names of the credential patterns found in `text` (empty when clean)."""
+    return [name for name, pattern in _CREDENTIAL_PATTERNS if pattern.search(text)]
+
+
+# --- the request: size estimate and key ---------------------------------------------------
+
+
+def _utf8_len(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+def _content_tokens(content: Any) -> int:
+    if isinstance(content, str):
+        return _utf8_len(content)
+    total = 0
+    for block in cast("list[Any]", content):
+        if isinstance(block, str):
+            total += _utf8_len(block)
+            continue
+        fields = cast("dict[str, Any]", block)
+        kind = fields.get("type")
+        if kind in ("image", "image_url"):
+            total += IMAGE_TOKENS
+        elif kind == "text":
+            total += _utf8_len(str(fields.get("text", "")))
+        else:
+            total += _utf8_len(json.dumps(fields, sort_keys=True, default=str))
+    return total
+
+
+def estimate_input_tokens(
+    messages: Sequence[BaseMessage], *, schema: Mapping[str, Any] | None = None
+) -> int:
+    """Upper bound of the input tokens of a request, without a network call: one token per
+    UTF-8 byte of text (a token is never shorter than a byte), `MESSAGE_OVERHEAD_TOKENS` per
+    message, `IMAGE_TOKENS` per image (image bytes are not text) and the bytes of the
+    structured-output schema."""
+    total = 0
+    for message in messages:
+        total += MESSAGE_OVERHEAD_TOKENS + _content_tokens(message.content)
+        if isinstance(message, AIMessage) and message.tool_calls:
+            total += _utf8_len(json.dumps(message.tool_calls, sort_keys=True, default=str))
+    if schema is not None:
+        total += _utf8_len(json.dumps(schema, sort_keys=True))
+    return total
+
+
+def _canonical_message(message: BaseMessage) -> dict[str, Any]:
+    out: dict[str, Any] = {"role": message.type, "content": message.content}
+    if isinstance(message, AIMessage) and message.tool_calls:
+        out["tool_calls"] = [
+            {"name": c["name"], "args": c["args"], "id": c.get("id")} for c in message.tool_calls
+        ]
+    if isinstance(message, ToolMessage):
+        out["tool_call_id"] = message.tool_call_id
+    return out
+
+
+def request_key(
+    model: str,
+    messages: Sequence[BaseMessage],
+    *,
+    schema: Mapping[str, Any] | None,
+    params: Mapping[str, Any],
+) -> str:
+    """SHA-256 (hex) of the canonical request. Stable across processes and dict order; any
+    change to the model, a message (image bytes included), the schema or a param changes it."""
+    payload = {
+        "v": 1,
+        "model": model,
+        "messages": [_canonical_message(m) for m in messages],
+        "schema": schema,
+        "params": dict(params),
+    }
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# --- what is on disk ----------------------------------------------------------------------
+
+
+class CassetteUsage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    input_tokens: int = Field(ge=0)  # uncached
+    output_tokens: int = Field(ge=0)
+    cache_write_tokens: int = Field(ge=0)
+    cache_read_tokens: int = Field(ge=0)
+
+
+class CassetteResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: str
+    structured: Any | None
+    usage: CassetteUsage
+
+
+class CassetteEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    model: str
+    recorded_at: AwareDatetime
+    suite: str
+    case_ids: list[str]
+    response: CassetteResponse
+
+
+class CassetteStore:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def path(self, model: str, key: str) -> Path:
+        if not _MODEL.fullmatch(model) or not _KEY.fullmatch(key):
+            raise ValueError("invalid cassette model id or key")
+        return self.root / model / f"{key}.json"
+
+    def load(self, model: str, key: str) -> CassetteEntry | None:
+        path = self.path(model, key)
+        if not path.is_file():
+            return None
+        return CassetteEntry.model_validate_json(path.read_text(encoding="utf-8"))
+
+    def save(self, entry: CassetteEntry) -> Path:
+        """Write the entry (pretty, sorted keys). `ValueError`, and nothing written, when a
+        credential pattern is found in it."""
+        path = self.path(entry.model, entry.key)
+        data = entry.model_dump(mode="json")
+        text = json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+        found = scan_for_credentials(text)
+        if found:
+            raise ValueError(f"cassette {entry.key} not saved: it contains {', '.join(found)}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+        return path
+
+    def all_paths(self) -> list[Path]:
+        return sorted(self.root.rglob("*.json")) if self.root.is_dir() else []
+
+
+# --- which case is running ----------------------------------------------------------------
+
+_NO_CASE = ("adhoc", "-")
+_case: ContextVar[tuple[str, str]] = ContextVar("cassette_case", default=_NO_CASE)
+
+
+@contextmanager
+def case_context(suite: str, case_id: str) -> Generator[None]:
+    """Name the suite and case whose model calls run inside the block (for the ledger, the
+    cassette's `case_ids` and the message of a `CassetteMiss`)."""
+    token = _case.set((suite, case_id))
+    try:
+        yield
+    finally:
+        _case.reset(token)
+
+
+class CassetteMiss(Exception):
+    """Replay found no cassette for a request. A failure, never a skip."""
+
+    def __init__(self, *, model: str, key: str, suite: str, case_id: str) -> None:
+        super().__init__(
+            f"no cassette for case {case_id!r} of suite {suite!r} "
+            f"(model {model}, key {key}); re-record with: make test-live SUITE={suite}"
+        )
+        self.model = model
+        self.key = key
+        self.suite = suite
+        self.case_id = case_id
+
+
+# --- the model ----------------------------------------------------------------------------
+
+
+def _text(message: BaseMessage) -> str:
+    content: Any = message.content
+    if isinstance(content, str):
+        return content
+    parts: list[str] = []
+    for block in cast("list[Any]", content):
+        if isinstance(block, str):
+            parts.append(block)
+        elif cast("dict[str, Any]", block).get("type") == "text":
+            parts.append(str(cast("dict[str, Any]", block).get("text", "")))
+    return "".join(parts)
+
+
+def _raw_structured(raw: Any, schema: type[BaseModel]) -> Any | None:
+    """The structured value a model sent when it did not parse: the arguments of a tool call
+    named after the schema, else the text as JSON, else nothing."""
+    if not isinstance(raw, BaseMessage):
+        return None
+    if isinstance(raw, AIMessage):
+        for call in raw.tool_calls:
+            if call["name"] == schema.__name__:
+                return call["args"]
+    try:
+        return json.loads(_text(raw))
+    except json.JSONDecodeError:
+        return None
+
+
+def _message(response: CassetteResponse) -> AIMessage:
+    u = response.usage
+    total_in = u.input_tokens + u.cache_write_tokens + u.cache_read_tokens
+    usage = UsageMetadata(
+        input_tokens=total_in,
+        output_tokens=u.output_tokens,
+        total_tokens=total_in + u.output_tokens,
+        input_token_details=InputTokenDetails(
+            cache_creation=u.cache_write_tokens, cache_read=u.cache_read_tokens
+        ),
+    )
+    return AIMessage(content=response.content, usage_metadata=usage)
+
+
+def _parse[S: BaseModel](response: CassetteResponse, schema: type[S]) -> S:
+    if response.structured is None:
+        raise OutputParserException(f"no structured output for {schema.__name__}")
+    try:
+        return schema.model_validate(response.structured)
+    except PydanticValidationError as exc:
+        # Count only: the validation error text would carry the model's answer.
+        raise OutputParserException(
+            f"invalid structured output for {schema.__name__}: {exc.error_count()} error(s)"
+        ) from None
+
+
+class CassetteChatModel(BaseChatModel):
+    """`CassetteChatModel(model_id, store, mode=..., inner=..., ledger=..., max_tokens=...)`.
+
+    `misses` collects the case ids whose replay found no cassette (the eval runner reports
+    them even when a suite swallows the exception per case)."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True, protected_namespaces=())
+
+    model_id: str
+    store: CassetteStore
+    mode: Literal["replay", "record"]
+    inner: BaseChatModel | None = None
+    ledger: Ledger | None = None
+    max_tokens: int = DEFAULT_MAX_TOKENS
+    misses: list[str] = Field(default_factory=list[str])
+
+    def __init__(
+        self,
+        model_id: str,
+        store: CassetteStore,
+        *,
+        mode: Literal["replay", "record"],
+        inner: BaseChatModel | None = None,
+        ledger: Ledger | None = None,
+        max_tokens: int = DEFAULT_MAX_TOKENS,
+    ) -> None:
+        if mode == "record" and (inner is None or ledger is None):
+            raise ValueError("record mode needs an inner model and a ledger")
+        fields: dict[str, Any] = {
+            "model_id": model_id,
+            "store": store,
+            "mode": mode,
+            "inner": inner,
+            "ledger": ledger,
+            "max_tokens": max_tokens,
+        }
+        super().__init__(**fields)
+
+    @property
+    def _llm_type(self) -> str:
+        return "harborline-cassette"
+
+    # --- shared steps (synchronous: small local files only) -------------------------------
+
+    def _key(self, messages: Sequence[BaseMessage], schema: Mapping[str, Any] | None) -> str:
+        return request_key(
+            self.model_id, messages, schema=schema, params={"max_tokens": self.max_tokens}
+        )
+
+    def _hit(self, key: str) -> CassetteEntry | None:
+        """The stored entry; `CassetteMiss` in replay mode; None when it must be recorded."""
+        suite, case_id = _case.get()
+        entry = self.store.load(self.model_id, key)
+        if entry is None:
+            if self.mode == "replay":
+                if case_id not in self.misses:
+                    self.misses.append(case_id)
+                raise CassetteMiss(model=self.model_id, key=key, suite=suite, case_id=case_id)
+            return None
+        if self.mode == "record" and case_id not in entry.case_ids:
+            entry = entry.model_copy(update={"case_ids": [*entry.case_ids, case_id]})
+            self.store.save(entry)
+        return entry
+
+    def _recording(self) -> tuple[BaseChatModel, Ledger]:
+        if self.inner is None or self.ledger is None:  # excluded by __init__
+            raise RuntimeError("record mode needs an inner model and a ledger")
+        return self.inner, self.ledger
+
+    def _reserve(
+        self, messages: Sequence[BaseMessage], schema: Mapping[str, Any] | None
+    ) -> tuple[str, int]:
+        suite, case_id = _case.get()
+        estimate = estimate_input_tokens(messages, schema=schema)
+        rid = self._recording()[1].reserve(
+            model=self.model_id,
+            input_tokens=estimate,
+            max_output_tokens=self.max_tokens,
+            suite=suite,
+            case_id=case_id,
+        )
+        return rid, estimate
+
+    def _settle_and_save(
+        self, key: str, reserved: tuple[str, int], raw: Any, structured: Any | None
+    ) -> CassetteEntry:
+        """Usage line first (the call was paid for), then the cassette."""
+        rid, estimate = reserved
+        meta = raw.usage_metadata if isinstance(raw, AIMessage) else None
+        # No usage reported: book the worst case that was reserved.
+        usage = (
+            Usage.from_usage_metadata(meta)
+            if meta is not None
+            else Usage(input_tokens=estimate, output_tokens=self.max_tokens)
+        )
+        self._recording()[1].settle(rid, usage)
+        suite, case_id = _case.get()
+        entry = CassetteEntry(
+            key=key,
+            model=self.model_id,
+            recorded_at=utcnow().replace(microsecond=0),
+            suite=suite,
+            case_ids=[case_id],
+            response=CassetteResponse(
+                content=_text(raw) if isinstance(raw, BaseMessage) else "",
+                structured=structured,
+                usage=CassetteUsage(
+                    input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens,
+                    cache_write_tokens=usage.cache_write_tokens,
+                    cache_read_tokens=usage.cache_read_tokens,
+                ),
+            ),
+        )
+        self.store.save(entry)
+        return entry
+
+    # --- plain calls ----------------------------------------------------------------------
+
+    @staticmethod
+    def _result(entry: CassetteEntry) -> ChatResult:
+        return ChatResult(generations=[ChatGeneration(message=_message(entry.response))])
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        key = self._key(messages, None)
+        entry = self._hit(key)
+        if entry is None:
+            reserved = self._reserve(messages, None)
+            raw = self._recording()[0].invoke(messages)
+            entry = self._settle_and_save(key, reserved, raw, None)
+        return self._result(entry)
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        key = self._key(messages, None)
+        entry = self._hit(key)
+        if entry is None:
+            reserved = self._reserve(messages, None)
+            raw = await self._recording()[0].ainvoke(messages)
+            entry = self._settle_and_save(key, reserved, raw, None)
+        return self._result(entry)
+
+    # --- structured output ----------------------------------------------------------------
+
+    def with_structured_output[S: BaseModel](  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, schema: type[S], *, include_raw: bool = False, **kwargs: Any
+    ) -> Runnable[LanguageModelInput, Any]:
+        """Structured output for a Pydantic class. The JSON schema is part of the request key
+        and of the reservation. A recorded answer that does not fit the schema is kept (the
+        call was paid for) and raises `OutputParserException`, at record time and on replay."""
+        schema_json = schema.model_json_schema()
+
+        def stored(out: Any) -> Any | None:
+            parsed = out.get("parsed")
+            if isinstance(parsed, BaseModel) and out.get("parsing_error") is None:
+                return parsed.model_dump(mode="json")
+            return _raw_structured(out.get("raw"), schema)
+
+        def finish(entry: CassetteEntry) -> Any:
+            if not include_raw:
+                return _parse(entry.response, schema)
+            raw = _message(entry.response)
+            try:
+                return {"raw": raw, "parsed": _parse(entry.response, schema), "parsing_error": None}
+            except OutputParserException as exc:
+                return {"raw": raw, "parsed": None, "parsing_error": exc}
+
+        def inner_runnable() -> Runnable[LanguageModelInput, Any]:
+            return self._recording()[0].with_structured_output(
+                schema, include_raw=True, method=STRUCTURED_METHOD
+            )
+
+        def run(value: LanguageModelInput) -> Any:
+            messages = self._convert_input(value).to_messages()
+            key = self._key(messages, schema_json)
+            entry = self._hit(key)
+            if entry is None:
+                reserved = self._reserve(messages, schema_json)
+                out = inner_runnable().invoke(messages)
+                entry = self._settle_and_save(key, reserved, out.get("raw"), stored(out))
+            return finish(entry)
+
+        async def arun(value: LanguageModelInput) -> Any:
+            messages = self._convert_input(value).to_messages()
+            key = self._key(messages, schema_json)
+            entry = self._hit(key)
+            if entry is None:
+                reserved = self._reserve(messages, schema_json)
+                out = await inner_runnable().ainvoke(messages)
+                entry = self._settle_and_save(key, reserved, out.get("raw"), stored(out))
+            return finish(entry)
+
+        return RunnableLambda(run, afunc=arun)
+
+
+__all__ = [
+    "DEFAULT_MAX_TOKENS",
+    "IMAGE_TOKENS",
+    "CassetteChatModel",
+    "CassetteEntry",
+    "CassetteMiss",
+    "CassetteResponse",
+    "CassetteStore",
+    "CassetteUsage",
+    "case_context",
+    "estimate_input_tokens",
+    "request_key",
+    "scan_for_credentials",
+]

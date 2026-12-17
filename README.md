@@ -122,6 +122,15 @@ The API refuses to start without `EMAIL_WEBHOOK_SECRET` (at least 32 bytes, no d
 - `make test-odoo`: reset → seed the feature fixtures (`tests/fixtures/erp`) → contract suite
   and `@odoo` scenarios against the real Odoo.
 
+## Evals and live model calls
+- `make eval`: offline. Replays every registered eval suite from the committed cassettes
+  (`evals/cassettes/`) and writes `evals/reports/<date>.md`. A request without a cassette is a
+  failure that names the case and the command to re-record it.
+- `make test-live SUITE=<suite>`: the only command that calls a real model, on demand (never
+  CI). It needs `ANTHROPIC_API_KEY` in `.env` (placed by the owner) and records only the
+  missing cassettes, each call behind the committed cost ledger (`evals/ledger/`: verified
+  price table, USD 0.25 per run, USD 1.00 for M3, USD 20 for the project). Mechanics: plan §12.
+
 ## Datasets and licenses
 This is a non-commercial portfolio project. **No dataset is redistributed in this repository:**
 `data/raw/` and `data/build/` are git-ignored, and `make seed` downloads the pinned sources

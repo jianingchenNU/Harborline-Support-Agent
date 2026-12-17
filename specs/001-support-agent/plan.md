@@ -56,7 +56,7 @@ Key decisions:
 | Orchestration | **LangGraph 1.x** (pin latest 1.x at M0), `AsyncPostgresSaver` | Durable execution, `interrupt()`/`Command(resume=…)` HITL, subgraphs, checkpoint history for audit; most widely used for production agent graphs | Temporal (excellent durability but more infra; consider if workflows grow beyond agent runs), OpenAI Agents SDK / PydanticAI (lighter, weaker durable HITL), CrewAI (multi-agent roleplay not needed) |
 | Tool protocol | **MCP**, spec revision 2026-07-28, official Python SDK `mcp==2.3.0` (stateless Streamable HTTP, JSON responses; §2.1); client via `langchain-mcp-adapters` | Stateless core scales behind a plain load balancer; standard tool contracts | Direct REST calls from nodes (no reuse, safety logic scattered) |
 | LLMs | Claude Sonnet 5.5 (`claude-sonnet-5-5`) for SOP reasoning + drafting; Claude Haiku 5.5 (`claude-haiku-5-5`) for classification, guards, translation; vision for photos; fallback provider configurable | Strong tool use and instruction following; cheap fast tier for high-volume steps | Single-model setup (cost), local LLM (quality/latency on one GPU) |
-| Model gateway | Thin `ModelRouter` over LangChain `init_chat_model`, with retries, timeouts, fallback, per-ticket budget meter | Swappable providers, uniform tracing | LiteLLM proxy (extra service; acceptable alternative) |
+| Model gateway / LLM client | Thin `ModelRouter` (role → chat model). The only real client is `langchain-anthropic==1.9.1` (`ChatAnthropic`, §2.1), built in one module (`agent.llm.live`) and used only by `make test-live` inside a recording `CassetteChatModel` behind the cost ledger (§12). A running service has no live mode: `MODEL_MODE=unavailable` (default) or `replay` (committed cassettes). Timeout 60 s, no client retries (one reservation = one request); fallback provider and per-ticket budget meter come later | Swappable providers, uniform tracing; spend is bounded by construction | LangChain `init_chat_model` (hides which client is built; the static guard allows one import site), LiteLLM proxy (extra service; acceptable alternative) |
 | Structured output | Native tool/JSON-schema structured output + Pydantic validation + 1 repair retry | Deterministic downstream code | Regex parsing |
 | Embeddings | `BAAI/bge-m3` (1024-d, multilingual) served by Hugging Face TEI | Multilingual buyers, self-hosted, no per-token cost; runs on CPU, faster on GPU | Hosted embeddings (configurable via `EMBEDDINGS_PROVIDER`) |
 | Reranker | `BAAI/bge-reranker-v2-m3` via TEI | Multilingual cross-encoder; big precision gain on policy text | Hosted rerank API (configurable) |
@@ -109,6 +109,16 @@ Key decisions:
   (boto/boto3 issue 4392). Proven against the Chainguard MinIO of `compose.dev.yml` by
   `tests/integration/test_storage_minio.py`. `apps/api` also depends on `arq==0.28.0` (it
   enqueues the inbound jobs).
+- **LLM client pin (M3.7, researched 2026-12-16).** `langchain-anthropic==1.9.1` (class
+  `ChatAnthropic`; structured output through `with_structured_output(schema,
+  method="json_schema", include_raw=True)`), compatible with the locked `langchain-core==1.9.4`;
+  it brings the `anthropic` SDK 2.22.0. Why: the one provider client of the project, needed
+  only to record cassettes (`agent.llm.live`, the only module that may import it; a `make check`
+  test enforces that). Constructor parameters checked against the installed source: `model`,
+  `max_tokens`, `api_key`, `timeout`, `max_retries`; the request payload then holds `model`,
+  `max_tokens` and `messages` only (no sampling parameter; thinking is left at the model's
+  default, and thinking tokens are output tokens inside `max_tokens`). `pyyaml==6.0.4` (already
+  locked for dev) is now a runtime dependency of `packages/agent` (price table).
 - **Normalizer libraries (M3.2, researched 2026-12-16, PyPI).** New workspace package
   `packages/agent` (import name `agent`):
   `langgraph==1.3.4` (MIT) — the ticket graph; needs langchain-core ≥ 1.4.7 < 2, so
@@ -512,13 +522,44 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   scheduled job calls a real model. `make check`/CI replay the committed cassettes
   (`evals/cassettes/`, keyed by model + request hash); a cassette miss fails the test.
   Deployment is local only until the project is finished (same decision).
+- **Cassette and ledger mechanics (M3.7; `agent.llm.{prices,ledger,cassette,live}`, `evals/run.py`).**
+  - *Key.* SHA-256 over the canonical JSON (sorted keys) of model id, messages (role, content
+    with image bytes, tool calls), the structured-output JSON schema and the params
+    (`max_tokens`). Any change to one of them is a different key, i.e. a miss.
+  - *Files.* `evals/cassettes/<model>/<key>.json` (pretty, sorted keys): `key`, `model`,
+    `recorded_at`, `suite`, `case_ids`, `response{content, structured, usage}`. The request is
+    not stored. `save` refuses an entry in which a credential pattern is found.
+    `evals/ledger/prices.yaml`: per model four prices (USD per million tokens, quoted strings),
+    `source_url`, `checked`. `evals/ledger/ledger.jsonl`: append-only JSON Lines, sorted keys,
+    integers only (micro-USD, 1 USD = 1,000,000; costs are rounded up). `evals/reports/*.md`
+    are committed.
+  - *Record, per missing cassette.* `reserve` checks in this order and writes nothing on a
+    refusal: model not in the price table → more than 20,000 input tokens → run cap → phase
+    cap → project cap (a cap is passed when spent + worst case > cap). The `reservation` line
+    (worst case = input estimate at the input price + `max_tokens` at the output price; the
+    estimate is one token per UTF-8 byte of text and schema, 64 per message, 4,784 per image)
+    is flushed and fsynced before the call; the `usage` line (actual tokens × price) follows
+    the call, then the cassette is written. A failed call leaves the reservation unsettled.
+    Totals are always computed from the file under a file lock; a reservation without a usage
+    line counts at its worst case; a corrupt line (not JSON, not an object, unknown `type`,
+    missing field, non-integer number) is an error naming the line.
+  - *Caps.* `Caps()` in code: USD 0.25 per run, USD 1.00 for phase M3, USD 20 for the project.
+    No flag and no environment variable changes a cap.
+  - *Replay.* A missing cassette raises `CassetteMiss` (model, key, suite, case, and
+    `make test-live SUITE=<suite>`); never a skip, never a call.
+  - *Exit codes of `python -m evals.run`.* 0 green (also: no suite registered) · 1 failures or
+    cassette misses · 2 usage (unknown suite; `make test-live` without `SUITE`) ·
+    3 `ANTHROPIC_API_KEY` missing (`LiveKeyMissing`) · 4 budget refused.
+  - *Worker.* `build_runtime_router`: `MODEL_MODE=replay` binds replay-only cassette models
+    from `CASSETTE_DIR` and refuses to start when that directory does not exist (the worker
+    image does not contain `evals/`; mount it to use replay there).
 - **Release** (`release.yml`): tag → push images to GHCR → SSH deploy (`docker compose pull
   && up -d`) → run migrations → smoke test → rollback on failure.
 - Migrations: Alembic for app/mcp/logistics; Odoo addon upgrades via `odoo-bin -u harborline_trade`; checkpointer `setup()` idempotent; deploy refuses if
   pending approvals reference removed nodes (§4.6).
 
 ## 13. Configuration (env)
-`DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY, FALLBACK_PROVIDER, FALLBACK_API_KEY,
+`DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY (placed by the owner; read only by `make test-live` through `common.config`, never by a service), MODEL_MODE=unavailable|replay (default `unavailable`; there is no live mode), CASSETTE_DIR=evals/cassettes (replay only), FALLBACK_PROVIDER, FALLBACK_API_KEY,
 MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, EMBEDDINGS_URL, RERANK_URL,
 MCP_URL (worker: full URL of commerce-mcp's `/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),

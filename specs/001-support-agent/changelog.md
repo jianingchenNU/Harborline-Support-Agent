@@ -114,6 +114,25 @@
   the worker's default router is `UnavailableModelRouter` until M3.7. Quote stripping is our own
   code (`mail-parser-reply` rejected, plan §2.1). Events `message.normalized`,
   `attachment.quarantined` and `attachment.vision_failed` carry actor `system`.
+- **Cassettes and cost ledger (M3.7).** `agent.llm.prices` (table `evals/ledger/prices.yaml`:
+  only `claude-haiku-5-5`, checked 2026-12-16; `Decimal` inside the arithmetic, integer
+  micro-USD out, rounded up), `agent.llm.ledger` (append-only `evals/ledger/ledger.jsonl`;
+  check order unknown model → 20,000 input tokens → run / phase / project cap; reservation
+  fsynced before the call, usage after; an unsettled reservation counts at worst case; corrupt
+  line fails closed), `agent.llm.cassette` (`evals/cassettes/<model>/<key>.json`, replay and
+  record modes), `agent.llm.live` (the only module importing `langchain-anthropic==1.9.1`),
+  `evals/run.py`, `make eval` (offline replay) and `make test-live SUITE=…` (the only live
+  target). Readings fixed by the tests: `run_suite` gives the suite a cassette model that
+  notes the case id of every `CassetteMiss`, so misses are reported even when the suite
+  swallows the exception per case; `max_tokens` is part of the key params; the reservation of
+  a structured call counts the schema bytes; a structured answer that does not parse while
+  recording is still kept as a cassette (the call was paid for) and raises
+  `OutputParserException`, then and on replay; `[]`, a line with missing fields, an unknown
+  `type` or a float cost is a corrupt ledger line; `evals.run.main` takes the model id from
+  `settings.model_fast`. There is no live runtime mode; the worker can only replay
+  (`MODEL_MODE=unavailable|replay`, `CASSETTE_DIR`; replay without the directory refuses to
+  start). No flag or environment variable raises a cap. `evals/reports/*.md` are committed
+  (the `.gitignore` rule is removed). plan §2/§2.1/§12/§13, eval.md.
 - **Sender verification (M3.3).** New package `packages/guards` (pure code): `guards.authres`
   (own RFC 8601 parser; unparseable → nothing, never a partial result) and `guards.sender`.
   Rules, all required: one `From` header with one mailbox; the topmost `Authentication-Results`

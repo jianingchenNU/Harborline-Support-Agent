@@ -14,6 +14,18 @@ failure mode. Where the table below says "on demand (live)", the real model is c
 when recording; every other run replays. A cassette miss is a test failure naming the cases
 to re-record, never a skip.
 
+**Recording and replay (M3.7; mechanics in plan §12).** `make eval` runs
+`python -m evals.run` over every registered suite in replay mode and writes
+`evals/reports/<date>.md`; with no suite registered it says so and exits 0. A case whose
+request has no cassette fails: the run goes on, lists the case ids, prints
+`make test-live SUITE=<suite>` and exits 1. To record: the owner places `ANTHROPIC_API_KEY` in
+`.env`, then `make test-live SUITE=<suite>` — it calls the real model only for requests
+without a cassette, each call between a reservation and a usage line of
+`evals/ledger/ledger.jsonl`, and writes `evals/reports/<date>-<suite>.md`. It stops with exit
+code 3 when the key is missing and with 4 when the ledger refuses (cap, unknown model,
+request over 20,000 input tokens). Commit the new cassettes, the ledger and the report together.
+A suite wraps each case's model calls in `case_context(suite, case_id)`.
+
 ## 1. Layers
 
 | Layer | When | Model | What |
