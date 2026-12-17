@@ -45,6 +45,7 @@ EXPECTED: dict[tuple[str | None, ...], str] = {
     ("message.classified",): AGENT,
     ("ticket.triaged",): AGENT,
     ("ticket.priority_raised",): AGENT,
+    ("ticket.sla_restarted",): AGENT,
     (STATUS, "reopened", None): SYSTEM,  # reopen at intake
     (STATUS, "triaged", None): AGENT,  # follows from the classification
     (STATUS, "human_review", "low_confidence"): AGENT,
