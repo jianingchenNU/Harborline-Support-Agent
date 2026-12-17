@@ -120,8 +120,10 @@ the ticket. `TicketState.flags` are per-run flags (e.g. `unverified_sender`); ti
 `tickets.flags`. `TicketState.may_change_ticket` (bool, set by `identify_sender`; owner ruling
 2026-12-17) is false when the message threads onto an existing ticket and its sender is not a
 verified contact of the ticket's buyer: no node of that run changes the ticket's status,
-priority, due time, intent or `updated_at`. Absent means allowed (the creating message,
-automatic mail).
+priority, due time, intent or `updated_at`. The creating message is exempt only while the
+ticket has no buyer; `true` does not by itself open `human_review → triaged`, which needs a
+verified contact of the ticket's buyer. Absent means automatic mail (never identified), which
+changes a ticket only by closing the one it created.
 
 ```python
 class RunIdentity(BaseModel):  # agent.tools.mcp_caller (M3.6); frozen, extra="forbid"

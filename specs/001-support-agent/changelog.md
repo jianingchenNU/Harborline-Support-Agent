@@ -438,6 +438,26 @@
     intent and later went to `human_review` for a model-side reason keeps that status;
     (v) a reply of an unverified sender never reopens a resolved ticket, also when the ticket
     has no buyer because an unverified sender created it.
+- **Gate round 3 (M3).** Two findings on out-of-order processing, both fixed
+  (`tests/integration/test_gate3_ordering.py`).
+  - *MAJOR-1: a threaded automatic mail could close a ticket.* `close_silently` closed any
+    ticket still `new`, so an automatic mail threaded onto a new ticket (subject token or
+    `In-Reply-To`) and processed before the creating message closed it. Fix: `new → closed`
+    (`auto_reply_or_noise`) only when this very message created the ticket (trail:
+    `ticket.created` followed by its own `message.received`; helper
+    `agent.deps.message_created_ticket`, shared with `identify_sender`). A threaded automatic
+    mail changes nothing on any ticket.
+  - *MINOR-1: the creating-message exemption was too wide.* (a) The `human_review → triaged`
+    exit was open to any message that "may change the ticket", so also to an unverified
+    creating message; it now requires the message itself to be from a verified contact of the
+    ticket's buyer (`messages.sender_verified` and `messages.buyer_id` = `tickets.buyer_id`).
+    (b) The exemption lapses once the ticket has a buyer: a creating message that is processed
+    after a verified message set the buyer, and is not from a verified contact of that buyer,
+    changes nothing and is flagged (`unverified_reply` flag and event) like any other
+    outsider's message. A verified creating message of the ticket's own buyer processed late
+    keeps its rights and, by the existing first-triage rules, overwrites nothing.
+  - *Open, for the owner:* a threaded automatic mail leaves only a log line
+    (`auto_reply_ignored`), no event; whether a human-visible trace is wanted is undecided.
 ## v1.1.4 — 2026-12-14 (M2 start; owner decisions)
 - **M2.1 read-tool contract clarifications** (mcp-tools.md): acting buyer required except for
   `find_contact_by_email`, `get_product`, `search_products`, `get_fx_rate`; list results are

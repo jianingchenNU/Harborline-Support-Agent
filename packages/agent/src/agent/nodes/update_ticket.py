@@ -1,8 +1,9 @@
 """Node `update_ticket`: last node of every path that changed the ticket.
 
 Only a run whose classification was accepted (classified, planned, no review reason) AND whose
-message may change the ticket (`may_change_ticket`: the creating message, or a message from a
-verified contact of the ticket's buyer; owner ruling 2 of 2026-12-17, second set) changes the
+message may change the ticket (`may_change_ticket`: a message from a verified contact of the
+ticket's buyer, or the creating message while the ticket has no buyer; owner ruling 2 of
+2026-12-17, second set) changes the
 ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-12-17):
 
 - priority = `raise_priority(current, PRIORITY_BY_URGENCY[urgency])`: the model proposes an
@@ -15,7 +16,9 @@ ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-12-17
   `ticket.sla_restarted`. An existing intent is never overwritten;
 - status: `→ triaged` from `new` or `reopened`, and at the first triage from `human_review`
   when the review reason is `low_confidence`, `classification_schema_error` or
-  `model_unavailable` (the reason is gone; owner ruling 3, second set). A ticket in
+  `model_unavailable` AND the message is from a verified contact of the ticket's buyer (the
+  reason is gone; owner rulings 2 and 3, second set; an unverified creating message never
+  takes this exit, it sets the fields and the status stays). A ticket in
   `human_review` for any other reason, a ticket in `human_review` that already has an intent,
   and an `escalated` ticket keep their status: a human owns it;
 - event `ticket.triaged` (carries priority and urgency): at most one per ticket, emitted at the
@@ -97,7 +100,16 @@ async def _apply_classification(
 
     first_triage = ticket.primary_intent is None  # no accepted classification so far
     # The review reason of a never-triaged ticket is gone with this classification (ruling 3).
-    review_exit = first_triage and review_exit_allowed(status, ticket.status_reason)
+    # Only a verified contact of the ticket's buyer takes that exit; the creating-message
+    # exemption (`may_change_ticket`) is not enough (ruling 2, gate round 3).
+    from_ticket_buyer = (
+        message.sender_verified is True
+        and message.buyer_id is not None
+        and message.buyer_id == ticket.buyer_id
+    )
+    review_exit = (
+        first_triage and from_ticket_buyer and review_exit_allowed(status, ticket.status_reason)
+    )
     to_triaged = status in _TRIAGE_FROM or review_exit
     restarted = status is TicketStatus.REOPENED and not first_triage
     due = candidate

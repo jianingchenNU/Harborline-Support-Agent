@@ -23,7 +23,11 @@ existing ticket sets `may_change_ticket` to false for the run (no status, priori
 intent change by any later node, `updated_at` untouched), puts the flag `unverified_reply` on
 the ticket (once) and writes one `ticket.unverified_reply` event {message_id, reasons} (the
 verification reasons; `["cross_buyer"]` for a verified contact of another buyer). The message
-that created the ticket is not covered: it is triaged as before, verified or not.
+that created the ticket is exempt, verified or not, but only while the ticket has no buyer: once
+a verified message that was processed first has given the ticket a buyer, a creating message
+that is not from a verified contact of that buyer is treated like any other outsider's (frozen,
+flag and event). The exemption never opens the `human_review → triaged` exit: `update_ticket`
+takes it only for a message from a verified contact of the ticket's buyer.
 
 A resolved ticket is reopened here, not at the webhook: `resolved → reopened` only for a message
 from a verified contact of the ticket's buyer (the 14-day window was checked at the webhook).
@@ -40,16 +44,13 @@ from email.parser import BytesHeaderParser
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import load_message, load_ticket, run_context
+from agent.deps import load_message, load_ticket, message_created_ticket, run_context
 from agent.state import TicketState
 from common.errors import Unavailable, ValidationError
 from common.logging import get_logger
 from common.storage import raw_mime_key
 from common.tickets.events import append_event
-from common.tickets.models import Message, Ticket, TicketEvent
 from common.tickets.service import set_status
 from common.tickets.status import TicketStatus
 from guards.sender import ContactInfo, sender_address, verify_sender
@@ -73,26 +74,6 @@ def raw_header_values(raw: bytes, name: str) -> list[str]:
     """All raw values of header `name`, topmost first, exactly as received (still folded)."""
     headers = BytesHeaderParser(policy=policy.compat32).parsebytes(raw, headersonly=True)
     return [str(value) for value in headers.get_all(name, [])]
-
-
-async def _created_ticket(session: AsyncSession, ticket: Ticket, message: Message) -> bool:
-    """True when `message` is the one whose arrival created `ticket`: the webhook wrote
-    `ticket.created` and, in the same transaction, this message's `message.received` as the
-    ticket's first. Read from the append-only trail, so a later message that is processed
-    first is still a reply."""
-    stmt = (
-        select(TicketEvent.type, TicketEvent.payload)
-        .where(
-            TicketEvent.ticket_id == ticket.id,
-            TicketEvent.type.in_(("ticket.created", "message.received")),
-        )
-        .order_by(TicketEvent.id)
-        .limit(2)
-    )
-    rows = (await session.execute(stmt)).all()
-    if len(rows) < 2 or rows[0][0] != "ticket.created" or rows[1][0] != "message.received":
-        return False
-    return rows[1][1].get("message_id") == str(message.id)
 
 
 async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
@@ -153,7 +134,12 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
             ticket.flags = [*ticket.flags, CROSS_ACCOUNT_FLAG]
         review_reason = CROSS_BUYER_SENDER
     from_ticket_buyer = identity.verified and not cross_buyer
-    may_change_ticket = from_ticket_buyer or await _created_ticket(session, ticket, message)
+    # The creating message's exemption lasts only while the ticket has no buyer: once a verified
+    # message has given it one, a late creating message that is not from that buyer is an
+    # outsider's like any other (gate round 3).
+    may_change_ticket = from_ticket_buyer or (
+        ticket.buyer_id is None and await message_created_ticket(session, ticket, message)
+    )
 
     await append_event(
         session,

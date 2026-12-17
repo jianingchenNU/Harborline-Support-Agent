@@ -256,7 +256,10 @@ single PDF worker busy for the rest of the worker process — every later PDF ti
 restarts, and the stuck parse delays worker shutdown. Nothing else is affected (other
 attachments, classification and the run go on). The fix is a killable subprocess, terminated
 on timeout (tasks.md, note under M4.2). `close_silently` closes only a ticket
-that is still `new`: automatic mail threaded onto an existing ticket leaves its status alone.
+that is still `new` AND was created by this very message (read from the trail, as below):
+automatic mail threaded onto an existing ticket changes nothing on it, whatever its status and
+whatever the order in which the queue processes the messages; it leaves a log line
+(`auto_reply_ignored`).
 The graph is compiled without a checkpointer until M5.1; the database session and the
 dependencies (object store, model router, outbound-mail port, clock) reach the nodes through
 the run config, never through the state.
@@ -294,7 +297,11 @@ time or intent change, `updated_at` untouched; ticket flag `unverified_reply` (o
 `ticket.unverified_reply` event (`message_id`, `reasons`; actor `system`) per message, also
 for a cross-buyer message (`reasons: ["cross_buyer"]`). The message that created the ticket
 (the webhook's `ticket.created` followed by this message's `message.received`) is triaged as
-before, verified or not. A resolved ticket is reopened by `identify_sender` (`resolved →
+before, verified or not, as long as the ticket has no buyer; once a verified message processed
+first has set the buyer, a creating message not from a verified contact of that buyer is
+treated like any other outsider's. The `human_review → triaged` exit is never taken on that
+exemption: `update_ticket` requires the message itself to be from a verified contact of the
+ticket's buyer. A resolved ticket is reopened by `identify_sender` (`resolved →
 reopened`, actor `system`), not by the webhook, and only for a message from a verified contact
 of the ticket's buyer; the webhook still routes replies to closed tickets and to tickets
 resolved more than 14 days ago to a new linked ticket.

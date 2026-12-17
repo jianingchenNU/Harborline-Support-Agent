@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.contacts import ContactLookup
@@ -22,7 +23,7 @@ from agent.outbound import OutboundMail
 from agent.state import TicketState
 from common.errors import NotFound
 from common.storage import ObjectStore
-from common.tickets.models import Message, Ticket
+from common.tickets.models import Message, Ticket, TicketEvent
 from common.time import BusinessCalendar
 
 if TYPE_CHECKING:
@@ -80,11 +81,32 @@ async def load_ticket(session: AsyncSession, state: TicketState) -> Ticket:
     return ticket
 
 
+async def message_created_ticket(session: AsyncSession, ticket: Ticket, message: Message) -> bool:
+    """True when `message` is the one whose arrival created `ticket`: the webhook wrote
+    `ticket.created` and, in the same transaction, this message's `message.received` as the
+    ticket's first. Read from the append-only trail, so a later message that is processed
+    first is still a reply."""
+    stmt = (
+        select(TicketEvent.type, TicketEvent.payload)
+        .where(
+            TicketEvent.ticket_id == ticket.id,
+            TicketEvent.type.in_(("ticket.created", "message.received")),
+        )
+        .order_by(TicketEvent.id)
+        .limit(2)
+    )
+    rows = (await session.execute(stmt)).all()
+    if len(rows) < 2 or rows[0][0] != "ticket.created" or rows[1][0] != "message.received":
+        return False
+    return rows[1][1].get("message_id") == str(message.id)
+
+
 __all__ = [
     "GraphDeps",
     "RunContext",
     "load_message",
     "load_ticket",
+    "message_created_ticket",
     "run_config",
     "run_context",
 ]

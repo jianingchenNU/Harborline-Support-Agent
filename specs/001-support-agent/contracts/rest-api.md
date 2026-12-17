@@ -98,7 +98,8 @@ Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
 - `closed` is terminal: no transition leaves it. "any → escalated / human_review" means any
   status except `closed`. A transition to the current status is refused (`Conflict`).
 - `new → closed` exists for noise and automatic replies and needs a reason
-  (e.g. `auto_reply_or_noise`).
+  (e.g. `auto_reply_or_noise`); the worker takes it only for the message that created the
+  ticket.
 - `human_review`, `escalated` and `new → closed` always carry a reason; a missing or blank
   reason is a `ValidationError`.
 - `reopened → triaged | in_progress`.
@@ -127,9 +128,14 @@ those and does not move `tickets.updated_at` (so it cannot extend the 14-day reo
 it sets the ticket flag `unverified_reply` (once) and writes one `ticket.unverified_reply`
 event. A cross-buyer message also sets the flag `cross_account_reference` (once) and writes one
 `ticket.cross_account_reference` event; it gets an empty tool allowlist and never acts as the
-ticket's buyer; the ticket's status stays as it was. The message that creates a ticket is not
-covered: it is triaged as before, verified or not. Automatic mail is not verified and not
-flagged.
+ticket's buyer; the ticket's status stays as it was. The message that creates a ticket is
+exempt, verified or not, but only while the ticket has no buyer: if a verified message was
+processed first and gave the ticket a buyer, a creating message that is not from a verified
+contact of that buyer is treated like any other such message (no change, flag and event). The
+exemption never opens `human_review → triaged`: that exit needs a message from a verified
+contact of the ticket's buyer. Automatic mail is not verified and not flagged; it closes
+(`new → closed`, `auto_reply_or_noise`) only a ticket that this very message created, and an
+automatic mail threaded onto a ticket changes nothing on it, also while it is still `new`.
 
 | Event (actor `system`) | When | Payload |
 |---|---|---|
@@ -150,7 +156,9 @@ messages not from the ticket's buyer and outages change neither value.
 - Status at an accepted classification: `new` or `reopened` → `triaged`.
 - A never-triaged ticket in `human_review` with reason `low_confidence`,
   `classification_schema_error` or `model_unavailable`: the reason is gone, so intent, priority
-  and `sla_due_at` are set, the status becomes `triaged` and `ticket.triaged` is emitted.
+  and `sla_due_at` are set, the status becomes `triaged` and `ticket.triaged` is emitted —
+  only when the message is from a verified contact of the ticket's buyer; otherwise the status
+  stays.
 - A never-triaged ticket in `human_review` for any other reason, or `escalated`: the status
   stays (a human owns it); intent, priority and `sla_due_at` are set; no `ticket.triaged`.
   A ticket in `human_review` / `escalated` that already has an intent keeps its status too.
