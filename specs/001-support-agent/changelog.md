@@ -1,5 +1,64 @@
 # Spec changelog
 
+## v1.1.12 — 2026-12-18 (M4.3/M4.4: reranker input, gate on the top score, M4 gates redefined before the test run)
+Owner rulings of 2026-12-18, recorded before the KB test split is run.
+- **Reranker input and gate (plan §6).** The reranker receives "title — section" and the
+  section text instead of the full context header; the threshold decides answer-or-abstain on
+  the top score, and the top 6 by score are then returned. Reason: with a per-chunk threshold
+  no setting met the gates on dev, while the ranking without a threshold was good.
+- **Dev split enlarged, labels audited, before tuning.** 150 new questions written blind from
+  the outline and the section titles and label-checked against the text; dev is now 161 = 121
+  answerable + 40 unanswerable (31 near-misses, 9 out-of-domain). The 25 lowest-scoring
+  answerable dev questions were confirmed. The test split was audited blind by the
+  label-checking subagent: 119 confirmed, one relabelled unanswerable (near-miss), so test is
+  150 = 119 + 31 (26 near-misses, 5 out-of-domain); ids and order unchanged. Seventeen usable
+  new questions that the label checker identified as variants of existing questions (mostly
+  test items) in another language or typo stratum are kept out of dev.
+- **Reason for the gate change: the dev table** (161 questions, gate on the reranker's top
+  score; ranking before the gate: correct section in the top 1 / 3 / 6 for 0.851 / 0.967 /
+  0.983 of the answerable questions):
+
+  | Threshold | recall@6 | MRR@6 | Abstention (all unanswerable) | False abstention |
+  |---|---|---|---|---|
+  | 0.001 | 0.942 | 0.883 | 0.750 | 0.041 |
+  | 0.002 | 0.901 | 0.847 | 0.800 | 0.083 |
+  | 0.005 | 0.851 | 0.813 | 0.900 | 0.132 |
+  | 0.01 | 0.793 | 0.764 | 0.900 | 0.190 |
+  | 0.02 | 0.719 | 0.694 | 0.925 | 0.281 |
+
+  No threshold meets recall@6 ≥ 0.90 and abstention ≥ 0.90 together.
+- **M4 gates redefined (eval.md §2.3, tasks.md M4 gate).** Owner: "Similarity can tell whether
+  a section is about the question, not whether it answers it." Out-of-domain questions
+  (unanswerable, not near-miss): retrieval must refuse them, gate abstention ≥ 0.90 on this
+  subset. Near-misses: reported at M4, no gate; deciding them needs reading comprehension,
+  which is the M6 grounding guard's job. M4 gates on the test split: recall@6 ≥ 0.90 and
+  MRR@6 ≥ 0.70 on answerable questions; abstention ≥ 0.90 on out-of-domain questions. The
+  original overall abstention figure is still reported, labelled "original gate, not met" if
+  so. **The 0.90 abstention gate predates the owner's requirement that at least half of the
+  unanswerable questions be near-misses.** No second signal for abstention is added.
+- **The overall requirement moves to M6** (tasks.md M6 gate, eval.md): "end-to-end abstention
+  ≥ 0.90 on all unanswerable questions of the KB test split (out-of-domain and near-miss),
+  with the false abstention on answerable questions reported", measured on the full pipeline
+  with the grounding guard.
+- **Threshold rule, fixed before tuning.** Among thresholds where dev recall@6 ≥ 0.92 and dev
+  MRR@6 ≥ 0.72, the highest one that also keeps dev out-of-domain abstention ≥ 0.90; the
+  interval and the number of dev top scores within ±0.0005 of the chosen value are reported.
+  If no threshold satisfies this on dev: stop and report, the test split is not run. The test
+  split is run once with the frozen value; below a gate: committed as measured, no retuning.
+- **Reranker backends.** The CPU service is pinned to the ONNX export of
+  `BAAI/bge-reranker-v2-m3` (pull request 63 in the official repository, unmerged, by an
+  individual contributor, Apache-2.0, pinned by commit
+  `899034cc25aaef83055f54eedb14cb51a3a0601f`), served by TEI through ONNX Runtime; a GPU
+  service (profile `rag-gpu`, image `120-1.10.1`, official main revision, forced to full
+  precision) exists for building the eval cache; `make kb-rerank-compare` compares two
+  services on 100 dev question/section pairs. Measurements and the open point on the score
+  difference between backends: plan §2.1. This corrects v1.1.11: "about 3 s per pair on CPU"
+  held for the candle backend with several texts per request.
+- **FOB sources.** shiphub.co and tradefinanceglobal.com are accepted by the owner as the
+  secondary sources (register entry `incoterms-fob-cost-split`).
+- **tasks.md.** M9.6: runtime reranker on a CPU-only server, decided with measurements before
+  the public deployment.
+
 ## v1.1.11 — 2026-12-17 (M4.3: hybrid retrieval, kb_search; reranker timing corrected)
 - **Retrieval.** Dense and full-text candidates are each filtered to published documents in
   force at `now` before their limit; the dense branch sorts the valid chunks exactly (no HNSW

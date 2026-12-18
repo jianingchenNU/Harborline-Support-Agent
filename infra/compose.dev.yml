@@ -163,13 +163,13 @@ services:
   # cache, because the CPU reranker needs about 0.6 s per pair with ONNX Runtime (candle: 2 to
   # 3 s). Revision 953dc6f6 = main of the official repository (safetensors; the GPU image has no
   # ONNX backend), so the cache holds scores of the official weights. Image tag 120 = CUDA 12.x build for RTX 50 series, marked
-  # experimental upstream. Half precision by default on GPU; measured 2026-12-17 on an
-  # RTX 5070 Ti: about 0.01 s per pair.
+  # experimental upstream. Forced to full precision (--dtype float32, owner ruling 2026-12-18):
+  # the GPU default is half precision, which differs from the CPU ONNX service by up to 0.0045.
   tei-rerank-gpu:
     profiles: [rag-gpu]
     mem_limit: ${TEI_RERANK_MEM_LIMIT:-6g}
     image: ghcr.io/huggingface/text-embeddings-inference:120-1.10.1@sha256:c5336282ecbe204387cdc9f869caf9484f7949efb10ba17671ee80abc7022f0c
-    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--revision", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", "--json-output", "--tokenization-workers", "2"]
+    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--revision", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", "--json-output", "--dtype", "float32", "--tokenization-workers", "2"]
     volumes: [tei-cache:/data]
     ports: ["127.0.0.1:${TEI_RERANK_GPU_PORT:-18083}:80"]
     gpus: all
