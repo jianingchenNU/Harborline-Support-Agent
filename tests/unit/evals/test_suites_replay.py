@@ -254,6 +254,13 @@ def test_ledger_m3_spend_is_within_the_caps() -> None:
     assert over == {}, f"runs over USD 0.25: {over}"
 
 
+def test_ledger_m4_total_is_within_the_cap() -> None:
+    """Expected M4 live spend is zero; the cap (USD 1.00) holds for zero and for any recording."""
+    spent = [x for x in _ledger() if x["type"] == "usage"]
+    m4 = sum(x["cost_micro_usd"] for x in spent if x["phase"] == "M4")
+    assert m4 <= PHASE_CAP, f"M4 spent {m4} micro-USD"
+
+
 def test_ledger_has_at_most_308_usage_lines_and_one_per_cassette_at_least() -> None:
     usages = [x for x in _ledger() if x["type"] == "usage"]
     assert usages, "the recording left no usage line"

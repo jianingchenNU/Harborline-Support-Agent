@@ -439,6 +439,10 @@ def test_known_phases_are_the_planned_phases_with_a_live_budget() -> None:
     assert ledger.KNOWN_PHASES == PLAN_PHASES
 
 
+def test_default_phase_cap_is_one_dollar() -> None:
+    assert ledger.Caps().phase_micro_usd == 1_000_000
+
+
 class _Tripwire:
     """A path that fails the test on ANY use: construction must not touch the file."""
 
