@@ -1,0 +1,27 @@
+{
+  "dev": {
+    "answerable": 72,
+    "lang": {
+      "de": 9,
+      "en": 72,
+      "fr": 9
+    },
+    "near_miss": 13,
+    "total": 90,
+    "typo": 14,
+    "unanswerable": 18
+  },
+  "seed": 20261217,
+  "test": {
+    "answerable": 120,
+    "lang": {
+      "de": 15,
+      "en": 120,
+      "fr": 15
+    },
+    "near_miss": 25,
+    "total": 150,
+    "typo": 24,
+    "unanswerable": 30
+  }
+}
