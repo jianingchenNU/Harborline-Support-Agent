@@ -386,8 +386,11 @@ write-tool rules (risk tier, `idempotency_key`, SOP allowlist, approval-path sce
 - Output: `{status: "ok" | "no_match" | "unavailable", reason: string | null, results: [{chunk_id,
   doc_id, title, version, section, score, text}]}`. `section` is the section path joined with
   ` > `; `score` is the rerank score in [0, 1]; `results` are ordered best first.
-  - `ok`: at least one chunk has a rerank score at or above the threshold.
-  - `no_match`: nothing was retrieved, or no chunk reached the threshold; `results` is empty.
+  - `ok`: the top rerank score is at or above the threshold. The gate is on the top score only
+    (owner ruling 2026-12-18): `results` are then the `top_k` best chunks, and an item after the
+    first may have a `score` below the threshold.
+  - `no_match`: nothing was retrieved, or the top score is below the threshold; `results` is
+    empty.
   - `unavailable`: the embedder or the reranker gave no complete result; `reason` is
     `embedder_unavailable` or `reranker_unavailable`; `results` is empty. It is never reported as
     `no_match`, and un-reranked chunks are never returned (constitution VIII).

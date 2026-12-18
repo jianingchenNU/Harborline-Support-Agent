@@ -41,7 +41,7 @@ class KbSearchItem(BaseModel):
     title: str
     version: str
     section: str  # section path joined with " > "
-    score: float  # rerank score in [0, 1]
+    score: float  # rerank score in [0, 1]; only the first item is known to reach the threshold
     text: str  # one <retrieved_document> block
 
 

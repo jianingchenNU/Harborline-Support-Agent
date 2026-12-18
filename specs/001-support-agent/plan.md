@@ -94,6 +94,32 @@ Key decisions:
   `mem_limit` (`TEI_MEM_LIMIT`, default 4g; re-measure in M4). Reason: on CPU each model needs
   several GB of RAM and a ~2 GB first download, which M0–M3 do not use (a `make up` pulling the
   models crashed the dev box during M0). Model revisions are pinned by Hugging Face commit SHA.
+- **CPU reranker: ONNX export, provenance** (owner ruling 2026-12-18: "repin the compose CPU
+  service to the ONNX revision 899034cc25aaef83055f54eedb14cb51a3a0601f. Record its provenance
+  in plan §2.1 and the changelog (unmerged pull request in the official repository, individual
+  contributor, Apache-2.0, pinned by commit), and keep a make target that re-runs the 100-pair
+  comparison against the official weights so the equivalence can be re-checked."). The official
+  repository `BAAI/bge-reranker-v2-m3` has no ONNX weights on `main`, so TEI's CPU image falls
+  back to candle. The compose service `tei-rerank` is pinned to commit
+  `899034cc25aaef83055f54eedb14cb51a3a0601f`: pull request #63 of that repository, "Add exported
+  onnx model 'model.onnx'", opened 2026-08-26, unmerged, by an individual contributor (not
+  BAAI), exported with the Sentence Transformers backend-export Space, Apache-2.0 like the
+  model. Its parent is `main` `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`; it is pinned by commit,
+  never by branch. TEI 1.10.1 serves it through ONNX Runtime on CPU.
+  Measured 2026-12-18 on 100 real dev question/section pairs: ONNX about 0.65 s per pair in
+  repeated runs (0.23 s in the best run), candle 1.98 s, largest score difference 0.00012. GPU
+  image `120-1.10.1` (service `tei-rerank-gpu`, official weights, half precision): 0.01 s per
+  pair, largest difference to CPU ONNX 0.00017, about 1.5 GB VRAM after load. The committed
+  eval cache (`evals/kb/cache`) holds the GPU scores of the official weights ("The cache keeps
+  the GPU scores of the official weights."). `make kb-rerank-compare`
+  (`evals/kb/rerank_compare.py`) re-checks the equivalence: 100 dev pairs (fixed seed, up to
+  half of them a question with its own gold section) to both services, model revisions from
+  `/info`, seconds per pair, largest absolute score difference, non-zero exit above 0.001.
+  Re-run on 2026-12-18 with the short reranker input of §6 (ONNX `899034cc` on CPU against
+  `953dc6f6` on GPU, half precision): 0.11 s and 0.01 s per pair; largest difference 0.0045,
+  14 of 100 pairs over 0.001, all of them pairs with a score above 0.05 (pairs with both scores
+  below 0.05: at most 0.0006). This is above the tolerance of 0.001 and above the 0.00017
+  measured before, which came from pairs with low scores: open point for the owner.
 - **arq 0.28 requires redis-py < 6**, so the workspace pins redis-py 5.x. Revisit if arq blocks a
   redis-py or Valkey upgrade (alternatives then: Valkey-native client, or another async queue).
 - **MCP SDK `mcp==2.3.0`** (researched 2026-12-14, latest stable). SDK v2: `FastMCP` is renamed
@@ -490,17 +516,33 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
 - **Query** (M4): the buyer's own text, no rewrite → dense top-30 + full-text top-30, each
   branch filtered by validity (`status = published`, `effective_from ≤ now < effective_to`)
   before fusion, so a superseded chunk never takes a candidate slot → weighted RRF (start
-  k=60, both weights 1.0) → rerank top-20 in one reranker call → keep score ≥ τ_rel (start
-  0.3) → top ≤ 6, ordered by score. Dense is an exact cosine scan over the valid chunks (the
+  k=60, both weights 1.0) → rerank top-20 in one reranker call → gate on the top score: if the
+  highest rerank score is below τ_rel (start 0.3) the result is `no_match`; otherwise the top
+  ≤ 6 by score are returned, including chunks whose own score is below τ_rel. Dense is an exact cosine scan over the valid chunks (the
   HNSW index is not used while the KB is this small: an index scan with a filter can return
   fewer than k rows). Full text is OR over the query's terms (at most 32; split only, bound
   parameters): a term matches by its English stem or as the exact `simple` lexeme, English
   stop words are dropped, rank is the sum of `ts_rank` over the matched terms. RRF k, the
   branch weights and τ_rel
-  are tuned on the dev split of the KB question set only (eval.md). A Haiku rewrite into 1–3
+  are tuned on the dev split of the KB question set only (eval.md §2.3: fusion by the ranking
+  before the gate, τ_rel as the midpoint of the interval that meets all gates on dev). A Haiku rewrite into 1–3
   English queries is added only if German or French falls short on the **dev** split, after
   the owner is told the cost; a test split below a gate is committed as measured, and any
   later change to retrieval then needs a new test sample.
+- **Reranker input and gate** (owner ruling 2026-12-18: "adopt both changes in plan §6 (short
+  reranker header "title — section"; the threshold gates answer-or-abstain on the top score,
+  then the top 6 are returned)"). The reranker receives `rag.chunking.rerank_text`: "<document
+  title> — <section path below the title, joined with " > ">", a blank line, the section text
+  (the introduction has the title alone as header). The `Document: … (id version)` and
+  `Effective: …` lines of the context header are not sent to it; what is embedded, full-text
+  indexed, stored and shown stays the chunk content with the full header (the section text is
+  derived from the stored content by `rag.chunking.section_text`; no schema change).
+  `rag.retrieval.apply_gate` decides on the top score only: a top score equal to τ_rel answers.
+  `SearchOutcome.candidates` holds every reranked candidate best first (ties by chunk id),
+  also when the outcome is `no_match`; the evaluation reads the ungated ranking from it. Dev
+  evidence for the ruling (dev split of 2026-12-17, 72 answerable questions): with a per-chunk
+  threshold no setting met the gates on dev, while the ranking without a threshold had the
+  correct section in the top 6 for 72 of 72.
 - **Retrieved text is data** (constitution IV): `kb_search` returns each chunk, with its title
   and section path, inside one neutralised `<retrieved_document>` block (§9). An unavailable
   embedder or reranker is a typed result, never an empty one (constitution VIII).

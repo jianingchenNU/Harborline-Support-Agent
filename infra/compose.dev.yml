@@ -142,13 +142,37 @@ services:
 
   tei-rerank:
     profiles: [rag]
-    # Measured 2026-12-17 (M4.2b): 2.7 GB steady, 5.3 GB peak at warm-up (candle backend, no ONNX
-    # weights for this model); about 0.42 s per query-document pair on CPU.
+    # Revision 899034cc = pull request #63 of BAAI/bge-reranker-v2-m3 (ONNX export of main
+    # 953dc6f6, open, by an individual contributor): TEI then uses ONNX Runtime instead of candle.
+    # Measured 2026-12-17 on 100 real question/chunk pairs: ONNX 0.23 s per pair in the best run
+    # and 0.56 to 0.65 s in repeated runs, candle 1.98 s; largest score difference 0.00012.
+    # Memory with ONNX: 1.9 GB steady, 4.5 GB peak at the first start (2.1 GB at later starts).
     mem_limit: ${TEI_RERANK_MEM_LIMIT:-6g}
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f
-    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--revision", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", "--json-output", "--max-batch-tokens", "1024", "--max-batch-requests", "1", "--tokenization-workers", "2"]
+    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--revision", "899034cc25aaef83055f54eedb14cb51a3a0601f", "--json-output", "--max-batch-tokens", "1024", "--max-batch-requests", "1", "--tokenization-workers", "2"]
     volumes: [tei-cache:/data]
     ports: ["127.0.0.1:${TEI_RERANK_PORT:-18082}:80"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15m
+
+  # GPU reranker (profile rag-gpu; owner decision 2026-12-17): used to build the committed eval
+  # cache, because the CPU reranker needs about 0.6 s per pair with ONNX Runtime (candle: 2 to
+  # 3 s). Revision 953dc6f6 = main of the official repository (safetensors; the GPU image has no
+  # ONNX backend), so the cache holds scores of the official weights. Image tag 120 = CUDA 12.x build for RTX 50 series, marked
+  # experimental upstream. Half precision by default on GPU; measured 2026-12-17 on an
+  # RTX 5070 Ti: about 0.01 s per pair.
+  tei-rerank-gpu:
+    profiles: [rag-gpu]
+    mem_limit: ${TEI_RERANK_MEM_LIMIT:-6g}
+    image: ghcr.io/huggingface/text-embeddings-inference:120-1.10.1@sha256:c5336282ecbe204387cdc9f869caf9484f7949efb10ba17671ee80abc7022f0c
+    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--revision", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", "--json-output", "--tokenization-workers", "2"]
+    volumes: [tei-cache:/data]
+    ports: ["127.0.0.1:${TEI_RERANK_GPU_PORT:-18083}:80"]
+    gpus: all
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]
       interval: 10s

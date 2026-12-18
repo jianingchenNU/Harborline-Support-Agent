@@ -13,6 +13,7 @@ here calls a model.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from markdown_it import MarkdownIt
@@ -69,6 +70,25 @@ def context_header(doc: KbDocument, section_path: tuple[str, ...]) -> str:
         f"Section: {' > '.join(section_path)}\n"
         f"Effective: from {doc.effective_from.date().isoformat()} {until}"
     )
+
+
+def section_text(content: str) -> str:
+    """The section text of a stored chunk content (`context_header` + blank line + text): what
+    follows the header. The header has no blank line, so the first one ends it."""
+    header, separator, body = content.partition(_HEADER_SEPARATOR)
+    if not separator or not header.startswith("Document: "):
+        raise ValueError("content does not start with a context header")
+    return body
+
+
+def rerank_text(title: str, section_path: Sequence[str], text: str) -> str:
+    """What the reranker receives for one chunk (plan §6): "<title> — <section path>", a blank
+    line, the section text. `section_path` is the chunk's own path, whose first element is the
+    document title; the introduction (path of length one) has the title alone as header. The
+    id, version and effective dates of the context header are not sent to the reranker."""
+    section = " > ".join(section_path[1:])
+    header = f"{title} — {section}" if section else title
+    return header + _HEADER_SEPARATOR + text
 
 
 def _sections(doc: KbDocument, line_count: int) -> list[_Section]:
@@ -167,4 +187,12 @@ def chunk_document(doc: KbDocument) -> list[Chunk]:
     return chunks
 
 
-__all__ = ["MAX_CHUNK_TOKENS", "Chunk", "chunk_document", "context_header", "estimate_tokens"]
+__all__ = [
+    "MAX_CHUNK_TOKENS",
+    "Chunk",
+    "chunk_document",
+    "context_header",
+    "estimate_tokens",
+    "rerank_text",
+    "section_text",
+]

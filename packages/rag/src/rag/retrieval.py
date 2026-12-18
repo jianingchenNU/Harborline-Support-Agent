@@ -1,5 +1,11 @@
 """Hybrid retrieval over `app.kb_chunks` (plan §6): dense and full-text candidates, each
-filtered by validity inside its own query, weighted RRF, one rerank call, threshold, cap.
+filtered by validity inside its own query, weighted RRF, one rerank call, the gate on the top
+score, cap.
+
+The reranker receives `rerank_text` ("title — section", blank line, section text), not the
+stored content with its full context header. The threshold decides answer-or-abstain on the
+TOP rerank score; when it answers, the top `min(top_k, 6)` candidates by score are the hits,
+whatever their own score (owner ruling 2026-12-18).
 
 The buyer's text is used as it is: no rewrite and no model call other than the embedder and
 the reranker. Either of them failing gives a typed `unavailable` outcome, never an empty one
@@ -20,6 +26,7 @@ from opentelemetry import trace
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from rag.chunking import rerank_text, section_text
 from rag.embedding import EMBEDDING_DIM, Embedder, EmbedderUnavailable
 from rag.rerank import Reranker, RerankerUnavailable
 
@@ -39,7 +46,7 @@ class RetrievalParams:
     dense_weight: float = 1.0
     fts_weight: float = 1.0
     rerank_k: int = 20  # fused candidates sent to the reranker
-    threshold: float = 0.3  # minimum rerank score of a hit
+    threshold: float = 0.3  # the top rerank score must reach it, or the outcome is no_match
     top_k: int = MAX_TOP_K
 
     def __post_init__(self) -> None:
@@ -70,9 +77,11 @@ class Candidate:
 
 @dataclass(frozen=True, slots=True)
 class SearchOutcome:
-    """`hits`: at most `top_k` candidates with a rerank score of at least the threshold, best
-    first. `candidates`: everything that was reranked, in fused order (for the eval harness).
-    `reason` is set only when `status` is `unavailable`."""
+    """`candidates`: everything that was reranked, with its score, best first (ties by chunk
+    id), whatever the gate decided (the eval harness reads the ungated ranking from it).
+    `hits`: the first `top_k` of them when the top score is at least the threshold, else empty
+    (`no_match`); a hit's own score may be below the threshold. `reason` is set only when
+    `status` is `unavailable`."""
 
     status: Status
     hits: tuple[Candidate, ...]
@@ -90,6 +99,21 @@ def rrf_fuse(
         for rank, item in enumerate(ranking, start=1):
             scores[item] = scores.get(item, 0.0) + weight / (k + rank)
     return sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))
+
+
+def apply_gate(
+    scored: Sequence[tuple[str, float]], *, threshold: float, top_k: int
+) -> list[tuple[str, float]]:
+    """The answer-or-abstain gate on `[(chunk_id, rerank_score), ...]` (any order): `[]` when
+    nothing was scored or the highest score is below the threshold; otherwise the top
+    `min(top_k, MAX_TOP_K)` pairs by score (ties by chunk id), including pairs whose own score
+    is below the threshold. A top score equal to the threshold answers."""
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1")
+    ordered = sorted(scored, key=lambda pair: (-pair[1], pair[0]))
+    if not ordered or ordered[0][1] < threshold:
+        return []
+    return ordered[: min(top_k, MAX_TOP_K)]
 
 
 # Runs of letters and digits, joined by single `.`, `/` or `-`: "6912.00", "b/l", "85123a".
@@ -210,6 +234,8 @@ def _finish(
     span.set_attribute("retrieval.status", status)
     span.set_attribute("retrieval.hits", len(hits))
     span.set_attribute("retrieval.candidates", len(candidates))
+    if candidates and candidates[0].rerank_score is not None:
+        span.set_attribute("retrieval.top_score", candidates[0].rerank_score)
     if reason is not None:
         span.set_attribute("retrieval.reason", reason)
     return SearchOutcome(status=status, hits=hits, reason=reason, candidates=candidates)
@@ -232,7 +258,7 @@ async def search(
     now: datetime,
     params: RetrievalParams | None = None,
 ) -> SearchOutcome:
-    """`ok` with hits, `no_match` (nothing retrieved, or nothing at or above the threshold), or
+    """`ok` with hits, `no_match` (nothing retrieved, or the top score below the threshold), or
     `unavailable` with reason `embedder_unavailable` / `reranker_unavailable`. Read-only."""
     _require_aware(now)
     p = params or RetrievalParams()
@@ -273,22 +299,30 @@ async def search(
             span.set_attribute("retrieval.rerank_model", reranker.model_id)
             span.set_attribute("retrieval.count", len(candidates))
             try:
-                scores = await reranker.rerank(query, [c.content for c in candidates])
+                texts = [
+                    rerank_text(c.title, c.section_path, section_text(c.content))
+                    for c in candidates
+                ]
+                scores = await reranker.rerank(query, texts)
             except RerankerUnavailable:
                 scores = []
             if not _valid_scores(scores, len(candidates)):
                 span.set_attribute("retrieval.error", "reranker_unavailable")
                 return _finish(root, "unavailable", reason="reranker_unavailable")
 
-        scored = tuple(
-            replace(c, rerank_score=float(s)) for c, s in zip(candidates, scores, strict=True)
+        by_id = {
+            c.chunk_id: replace(c, rerank_score=float(s))
+            for c, s in zip(candidates, scores, strict=True)
+        }
+        # Best first, ties by chunk id: the ranking before the gate.
+        scored = tuple(sorted(by_id.values(), key=lambda c: (-(c.rerank_score or 0.0), c.chunk_id)))
+        kept = apply_gate(
+            [(c.chunk_id, c.rerank_score or 0.0) for c in scored],
+            threshold=p.threshold,
+            top_k=p.top_k,
         )
-        hits = tuple(
-            sorted(
-                (c for c in scored if (c.rerank_score or 0.0) >= p.threshold),
-                key=lambda c: (-(c.rerank_score or 0.0), c.chunk_id),
-            )[: p.top_k]
-        )
+        hits = tuple(by_id[chunk_id] for chunk_id, _ in kept)
+        root.set_attribute("retrieval.threshold", p.threshold)
         return _finish(root, "ok" if hits else "no_match", hits=hits, candidates=scored)
 
 
@@ -298,6 +332,7 @@ __all__ = [
     "Candidate",
     "RetrievalParams",
     "SearchOutcome",
+    "apply_gate",
     "dense_candidates",
     "fts_candidates",
     "fts_terms",
