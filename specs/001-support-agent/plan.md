@@ -490,7 +490,13 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
 - **Query** (M4): the buyer's own text, no rewrite → dense top-30 + full-text top-30, each
   branch filtered by validity (`status = published`, `effective_from ≤ now < effective_to`)
   before fusion, so a superseded chunk never takes a candidate slot → weighted RRF (start
-  k=60) → rerank top-20 → keep score ≥ τ_rel → top ≤ 6. RRF k, the branch weights and τ_rel
+  k=60, both weights 1.0) → rerank top-20 in one reranker call → keep score ≥ τ_rel (start
+  0.3) → top ≤ 6, ordered by score. Dense is an exact cosine scan over the valid chunks (the
+  HNSW index is not used while the KB is this small: an index scan with a filter can return
+  fewer than k rows). Full text is OR over the query's terms (at most 32; split only, bound
+  parameters): a term matches by its English stem or as the exact `simple` lexeme, English
+  stop words are dropped, rank is the sum of `ts_rank` over the matched terms. RRF k, the
+  branch weights and τ_rel
   are tuned on the dev split of the KB question set only (eval.md). A Haiku rewrite into 1–3
   English queries is added only if German or French falls short on the **dev** split, after
   the owner is told the cost; a test split below a gate is committed as measured, and any

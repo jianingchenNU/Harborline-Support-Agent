@@ -1,5 +1,25 @@
 # Spec changelog
 
+## v1.1.11 — 2026-12-17 (M4.3: hybrid retrieval, kb_search; reranker timing corrected)
+- **Retrieval.** Dense and full-text candidates are each filtered to published documents in
+  force at `now` before their limit; the dense branch sorts the valid chunks exactly (no HNSW
+  scan: with 88 chunks an index scan under a filter can return fewer than k rows); full text
+  is OR over the query terms, bound as parameters, against the english + simple vector, with
+  English stop words dropped; weighted RRF; one rerank call for the top 20; score threshold;
+  at most 6. An embedder or reranker outage is the typed result `unavailable`, different from
+  `no_match`. Spans `retrieval.*` carry no query text.
+- **`kb_search`** (internal tool, read-only): each chunk is returned inside one
+  `<retrieved_document>` block; `<untrusted_email>` look-alikes inside are neutralised.
+  mcp-tools.md amended.
+- **Reranker timing corrected.** v1.1.10 gave 0.42 s per pair; that was measured on the first
+  25 sections, which are short. Time grows steeply with length: about 0.3 s per pair for the
+  shortest sections, 1.8 s for the longest, and about 3 s per pair for full chunk contents
+  with their header (20 pairs: 62 s on an idle machine). One live query therefore takes about
+  a minute on CPU and can pass the client's 60 s timeout. The cache run and the runtime
+  setting need an owner decision (GPU image for the reranker, or CPU overnight).
+- **Worker image.** `apps/worker/Dockerfile` copies `packages/rag` (the agent depends on it);
+  the image was not rebuilt.
+
 ## v1.1.10 — 2026-12-17 (M4.2b: ingestion; TEI measured)
 - **Ingestion.** New package `packages/rag`: Markdown documents with front matter, one section
   is one chunk, deterministic context header (title, section path, effective dates), TEI
