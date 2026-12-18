@@ -1,0 +1,5 @@
+{
+  "reason": "Batch 3 questions that the label checker found to be the same intent as an existing question in another language or typo stratum (mostly test questions). They are kept out of the dev enlargement so that the dev set holds no variant of a test item.",
+  "ids": ["q342", "q352", "q388", "q399", "q408", "q419", "q442", "q443",
+          "q305", "q316", "q335", "q347", "q371", "q383", "q390", "q436", "q437"]
+}
