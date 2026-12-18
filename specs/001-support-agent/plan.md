@@ -538,9 +538,9 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
   embed (bge-m3) → store with `doc_id, version, status, effective_from/to, lang, tags`.
 - **Query** (M4): the buyer's own text, no rewrite → dense top-30 + full-text top-30, each
   branch filtered by validity (`status = published`, `effective_from ≤ now < effective_to`)
-  before fusion, so a superseded chunk never takes a candidate slot → weighted RRF (start
-  k=60, both weights 1.0) → rerank top-20 in one reranker call → gate on the top score: if the
-  highest rerank score is below τ_rel (start 0.3) the result is `no_match`; otherwise the top
+  before fusion, so a superseded chunk never takes a candidate slot → weighted RRF (
+  frozen 2026-12-18: k=10, dense weight 1.0, full-text weight 0.25; the first plan value was k=60 with both weights 1.0) → rerank top-20 in one reranker call → gate on the top score: if the
+  highest rerank score is below τ_rel (0.00173, frozen on 2026-12-18 with `rrf_k` 10 and weights 1.0 / 0.25; these are the defaults of `rag.retrieval.RetrievalParams`, kept equal to `evals/kb/params.json` by a test) the result is `no_match`; otherwise the top
   ≤ 6 by score are returned, including chunks whose own score is below τ_rel. Dense is an exact cosine scan over the valid chunks (the
   HNSW index is not used while the KB is this small: an index scan with a filter can return
   fewer than k rows). Full text is OR over the query's terms (at most 32; split only, bound

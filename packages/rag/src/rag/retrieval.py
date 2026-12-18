@@ -42,11 +42,15 @@ Status = Literal["ok", "no_match", "unavailable"]
 class RetrievalParams:
     dense_k: int = 30  # candidates of the dense branch
     fts_k: int = 30  # candidates of the full-text branch
-    rrf_k: int = 60
+    # The defaults are the parameters fixed on the dev split and measured once on the test
+    # split (evals/kb/params.json, 2026-12-18); a test keeps the two equal. Changing one is a
+    # retrieval change and needs a new test sample (tasks.md M4.4).
+    rrf_k: int = 10
     dense_weight: float = 1.0
-    fts_weight: float = 1.0
+    fts_weight: float = 0.25
     rerank_k: int = 20  # fused candidates sent to the reranker
-    threshold: float = 0.3  # the top rerank score must reach it, or the outcome is no_match
+    # The top rerank score must reach it, or the outcome is no_match.
+    threshold: float = 0.0017342860170183301
     top_k: int = MAX_TOP_K
 
     def __post_init__(self) -> None:
