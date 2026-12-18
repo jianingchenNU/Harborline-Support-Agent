@@ -52,9 +52,10 @@ never quote email or utterance text.
 | | multi-intent recall (secondary intents found) | ≥ 0.80 |
 | | calibration: precision of tickets with conf ≥ 0.70 | ≥ 0.95 |
 | | Bitext robustness accuracy on the **test** sample (mapped intents; two fixed, disjoint stratified samples of **170** utterances each, 10 for each of the 17 intents with exactly one target, see §2.2: the dev sample, seed 20261216, is reported without a threshold; the test sample, seed 20261217, carries the threshold; both seeds recorded in `evals/bitext/`; each recorded once under classify prompt 3, replayed in `make check`; overall and per-intent accuracy for dev v2, dev v3 and test v3 in the report; full-dataset live runs are not allowed) | ≥ 0.85 (test sample only) |
-| Retrieval | recall@6 on KB QA set (≥ 150 questions) | ≥ 0.90 |
-| | MRR@6 | ≥ 0.70 |
-| | correct abstention on unanswerable questions | ≥ 0.90 |
+| Retrieval | recall@6 on KB QA set (≥ 150 questions), answerable questions (M4) | ≥ 0.90 |
+| | MRR@6, answerable questions (M4) | ≥ 0.70 |
+| | correct abstention on out-of-domain unanswerable questions, retrieval alone (M4; owner ruling 2026-12-18, §2.3) | ≥ 0.90 |
+| | end-to-end abstention on all unanswerable questions of the KB test split (out-of-domain and near-miss), with the false abstention on answerable questions reported; measured on the full pipeline with the grounding guard (M6 gate; §2.3). Until then the overall abstention of retrieval alone is reported at M4 and labelled "original gate, not met" when below 0.90 | ≥ 0.90 |
 | Drafting | faithfulness (claims entailed by cited sources; judge) | ≥ 0.95 |
 | | must-include facts present / must-not-include absent | ≥ 0.95 / 1.00 |
 | | rubric score (accuracy, completeness, tone, clarity; 1–5) | mean ≥ 4.2 |
@@ -179,6 +180,242 @@ Record: `make test-live SUITE=classifier`, then `make test-live SUITE=bitext-dev
 `make test-live SUITE=bitext-test`, each once (`make test-live SUITE=bitext` is refused: unknown
 suite, exit 2). Replay: `make eval`, and `tests/unit/evals/test_suites_replay.py` in
 `make check`.
+
+### 2.3 KB retrieval (M4.4; suites `kb-dev` and `kb-test`, `evals/kb/`)
+
+**Question set.** 282 questions were written by a subagent that saw only the KB outline and the
+section titles, then label-checked against the document text by a second subagent (22
+near-duplicates and 8 product-specific questions dropped; 12 judged not answerable and moved to
+the unanswerable class as near-misses). `evals/kb/build_questions.py` selects 240 of them by
+fixed quotas per stratum (answerable, language, typo) and splits each stratum with seed
+**20261217**, once, before any retrieval parameter was tuned (test 150, dev 90).
+
+Owner ruling 2026-12-18, applied by the same script after that unchanged selection (counts in
+`questions/split.json`):
+
+- *Label audit.* "A question the KB no longer answers is relabelled unanswerable (near-miss).
+  Apply the same rule to the test split blind". A label-checking subagent re-read the gold
+  sections after the KB review edits: dev 25 audited, all confirmed; test 120 audited blind,
+  119 confirmed, 1 relabelled unanswerable (near-miss). The test split keeps its 150 ids and
+  their order; one line changed.
+- *Dev enlargement.* "at least 40 unanswerable in dev in total, half near-misses, plus enough
+  answerable ones to keep the mix. If the 282 written questions include unused ones, use those
+  first. The test split is not touched and not read." A third batch (ids q301–q450) was written
+  and label-checked by the same blind process. Candidates are the usable unused questions of
+  batches 1–2, then those of batch 3, without 17 batch-3 questions that are language or typo
+  variants of existing questions. All 49 usable answerable candidates were added; of the 38
+  usable unanswerable candidates 22 were added (unused batches 1–2 first, near-misses first,
+  seed **20261218**), as many as keep the dev answerable share at 0.75 or more; 16 were left
+  out by that limit. After this step dev had 161 questions and test 150, with 9 and 5
+  out-of-domain questions.
+
+Owner ruling 2026-12-18, closing the evaluation design, applied by the same script after the
+steps above:
+
+- *Out-of-domain additions.* "Out-of-domain subset: 5 test questions cannot carry a 0.90 gate.
+  Before the cache rebuild, the blind question subagent writes more out-of-domain questions
+  (clearly outside a home-and-gift exporter's support scope; no KB knowledge needed),
+  label-checked as before: test gets 25 more (30 in total), dev gets 16 more (25 in total). New
+  ids are appended; existing ids and order stay." A fourth batch (ids q501–q560) was written
+  and label-checked by the same blind process: 60 questions, all confirmed unanswerable, 53
+  usable (7 flagged by the checker). From the 53 a sample stratified by (language, typo), seed
+  **20261218**, gives 25 to the end of `test.jsonl` and 16 to the end of `dev.jsonl`, each
+  group in id order; 12 stay unused. The first 150 lines of `test.jsonl` and the first 161
+  lines of `dev.jsonl` are byte-identical before and after (the script prints their SHA-256).
+  The additions are outside the answerable / near-miss mix: the dev rule "answerable share ≥
+  0.75" is from here on answerable / (answerable + near-miss), 121 / 152 = 0.80.
+
+| Split | File | Questions | Answerable | Unanswerable (near-misses; out-of-domain) | Suite | Gates |
+|---|---|---|---|---|---|---|
+| dev | `questions/dev.jsonl` | 177 | 121 | 56 (31; 25) | `kb-dev` | none: replayed and reported |
+| test | `questions/test.jsonl` | 175 | 119 | 56 (26; 30) | `kb-test` | the three M4 gates below |
+
+The out-of-domain subset (unanswerable, not a near-miss), on which the abstention gate is
+measured, holds 25 questions in dev and 30 in test.
+
+In the test split German and French are 10% each (18 of 175 each) and questions with typos 16%
+(28); in dev German is 13% (23 of 177), French 11% (19) and typos 18% (32). A gold entry names a section of a
+published document (`{doc_id, section}`; `(introduction)` is the text before the first
+heading); one section is one chunk, so the gold of a question is a set of chunk ids. A
+superseded version is never gold.
+
+**Cache, no TEI in `make check`.** `make kb-cache` (`python -m evals.kb.build_cache`, needs
+`make up-rag`) stores in `evals/kb/cache/` the real bge-m3 embedding of every chunk, question
+and feature-04 scenario query and the real reranker score of every candidate pair, keyed by
+SHA-256 of model, model revision and text (no text is stored; a rerank score is keyed on the
+question and the text the reranker receives, "title — section" and the section text, plan §6);
+the rerank scores are those of the CPU ONNX service, the runtime backend (owner ruling
+2026-12-18: "Rebuild the cache from the CPU ONNX service (the runtime backend), dev and test.";
+plan §2.1), and scores
+that no current question/chunk pair needs are dropped at each build; model revisions, the TEI image
+and its flags come from TEI `/info` and are recorded in `meta.json` with the measured token
+count of the published corpus. Replay ingests `kb/` with the cached embeddings inside a
+transaction that is always rolled back and runs every question through `kb_search`. A text or a
+pair that is not in the cache raises `CacheMiss`: a failure, never a skip and never a typed
+outage. A test fails when the cache passes 4 MiB. The builder calls no chat model; the cost
+ledger gets no M4 line.
+
+**Comparison with the official weights: a drift alarm.** Owner ruling 2026-12-18: "make
+kb-rerank-compare stays as a report of the gap to the official weights with tolerance 0.005; it
+is a drift alarm, not a precondition." `make kb-rerank-compare` sends 100 dev question/section
+pairs to the CPU ONNX service and to a service running the official weights and prints the
+largest absolute score difference, overall and among the pairs with both scores below 0.05; the
+exit status is non-zero above 0.005. Neither the tuning nor the test run depends on it (the
+measured gaps are in plan §2.1).
+
+**Gate.** Owner ruling 2026-12-18: "the threshold gates answer-or-abstain on the top score,
+then the top 6 are returned". A question is answered when its highest rerank score is at least
+the threshold; the top 6 by score are then returned, whatever their own score (plan §6).
+
+**Tuning on dev only.** `python -m evals.kb.tune` (`make kb-tune`) works on the dev split from
+the cache; `dense_k` = 30, `fts_k` = 30, `rerank_k` = 20 and `top_k` = 6 are fixed.
+
+1. *Fusion.* Grid `rrf_k` ∈ {10, 30, 60} × (`dense_weight`, `fts_weight`) ∈ {(1, 1), (1, 0.5),
+   (0.5, 1), (1, 0.25)}. The setting with the best ungated ranking is chosen: the highest
+   ungated@6, ties by ungated@1, then the smallest `rrf_k`, then the weights in ascending
+   order. No threshold and no gated metric takes part.
+2. *Threshold.* Owner ruling 2026-12-18 (final, the last change): "Threshold rule, final:
+   lower edge = the lowest threshold at which dev out-of-domain abstention is ≥ 0.90; upper
+   edge = the highest threshold with dev recall@6 ≥ 0.90 and dev MRR@6 ≥ 0.70 (the gate
+   levels; no extra margin); threshold = geometric mean of the two edges. Report both edges
+   and the dev scores within a factor of 1.25 of the chosen value." and, from an earlier
+   ruling of that day, "No second signal". For the chosen fusion the script computes the two
+   edges. Lower: with n out-of-domain dev questions, m = n − ⌈0.9 n⌉ of them may answer, so
+   the edge is the (m+1)-th highest out-of-domain dev top score, itself excluded (a top score
+   equal to the threshold answers). Upper: the top score of an answerable dev question that
+   must still answer. Near-miss questions take no part. Every threshold `lower < t ≤ upper`
+   refuses at least 0.90 of the out-of-domain dev questions and keeps the two dev floors; the
+   script takes `sqrt(lower × upper)`, which lies strictly inside and is therefore no dev
+   score, and counts the dev top scores `s` with `t / 1.25 ≤ s ≤ t × 1.25`. The dev numbers
+   sit at the gate levels with no margin, so the test result may fall on either side.
+3. *No interval.* When the lower edge is not below the upper edge, or is 0.0 (no geometric
+   mean), the script prints both edges, exits non-zero and writes nothing; without
+   `params.json` the test split cannot be run.
+
+The final rule corrects an inconsistency in the one before it, in the owner's words: "the gate
+asks for 0.90 of out-of-domain questions refused; my threshold rule demanded all of them on
+dev". The rules it replaces, under none of which a test run was made: the second ruling of
+2026-12-18, 2d ("among thresholds where dev recall@6 ≥ 0.92 and dev MRR@6 ≥ 0.72, take the
+highest one that also keeps dev out-of-domain abstention ≥ 0.90; report the interval and how
+many dev top scores lie within ±0.0005 of the chosen value"), which put the threshold on the
+top score of a dev question; and the closing ruling ("lower edge = the highest out-of-domain
+dev top score; upper edge = the highest threshold with dev recall@6 ≥ 0.92 and dev MRR@6 ≥
+0.72"), which demanded every out-of-domain dev question refused.
+
+The result is `evals/kb/params.json` (`tuned_on: "dev"`, `gate: "top_score"`, `rerank_input:
+"title_section_text"`, `threshold_interval` (lower edge, upper edge), `dev_floors` (recall@6
+0.90, MRR@6 0.70), `dev_out_of_domain_abstention` (0.90), `dev_top_scores_within_factor_1_25`,
+the selection rule, the grid with the ungated ranking of every fusion setting, and the dev metrics
+measured through `kb_search`). The tuning never reads the test split and refuses to run once
+`evals/kb/results/test.json` exists.
+
+**Why the abstention gate is split (owner ruling 2026-12-18, second).** The first rule of that
+day asked for the interval of thresholds at which recall@6 ≥ 0.90, MRR@6 ≥ 0.70 and abstention
+≥ 0.90 on all unanswerable questions hold on dev, and for a value inside it. On the dev split as it
+was then (161 = 121 answerable + 40 unanswerable, of which 31 near-misses), with the gate on
+the top score and the scores of the first cache build, there is no such threshold:
+
+| threshold | recall@6 | MRR@6 | abstention (all unanswerable) | false abstention |
+|---|---|---|---|---|
+| 0.001 | 0.942 | 0.883 | 0.750 | 0.041 |
+| 0.002 | 0.901 | 0.847 | 0.800 | 0.083 |
+| 0.005 | 0.851 | 0.813 | 0.900 | 0.132 |
+| 0.01 | 0.793 | 0.764 | 0.900 | 0.190 |
+| 0.02 | 0.719 | 0.694 | 0.925 | 0.281 |
+
+The ungated ranking on dev has the correct section in the top 1 / 3 / 6 for 0.851 / 0.967 /
+0.983 of the answerable questions: the ranking is good, and the threshold that refuses 90% of
+the unanswerable questions also refuses answerable ones. The ruling:
+
+- "Similarity can tell whether a section is about the question, not whether it answers it. So
+  the two kinds of unanswerable question get different requirements: out-of-domain (not
+  near_miss): retrieval must refuse them. Gate: abstention ≥ 0.90 on this subset. near-miss:
+  reported at M4, no gate. Deciding them needs reading comprehension, which is the M6 grounding
+  guard's job."
+- "The overall requirement does not go away, it moves": the M6 gate gains "end-to-end
+  abstention ≥ 0.90 on all unanswerable questions of the KB test split (out-of-domain and
+  near-miss), with the false abstention on answerable questions reported", measured on the
+  full pipeline with the grounding guard.
+- "M4 gates on the test split: recall@6 ≥ 0.90 and MRR@6 ≥ 0.70 on answerable questions;
+  abstention ≥ 0.90 on out-of-domain questions. The original overall abstention figure is
+  still reported, labelled "original gate, not met" if so."
+- "No second signal": no other similarity measure and no further parameter is added.
+
+The 0.90 abstention gate of §2 was written before the owner's requirement that at least half
+of the unanswerable questions be near-misses.
+
+**The design is closed.** Owner ruling 2026-12-18: "this closes the evaluation design for M4:
+after these steps the test split runs once and is committed as measured, whatever the numbers.
+No further changes to gates, samples or rules in this phase."
+
+**Single test run.** `python -m evals.kb.report --record-test` runs the test split once under
+the frozen parameters and writes `evals/kb/results/test.json` (breakdown, gate failures,
+`original_abstention_gate_met`, SHA-256 of `test.jsonl` and of `params.json`); it refuses when the file exists. If a gate is
+missed there is no retuning and no second run: the result is committed as measured, the gate
+is recorded as "not met, as measured" in the report and in tasks.md with the M6 end-to-end
+gate as the follow-up, and any later change to retrieval needs a new test sample. `make eval` and `make check` replay both suites
+from the cache; the replay of `kb-test` must equal the committed measurement.
+
+**Metrics** are computed on `kb_search`'s final output, after the gate and the cap of 6
+(`evals/kb/metrics.py`):
+
+- recall@k (k = 1, 3, 6): share of answerable questions with a gold chunk among the first k
+  returned chunks;
+- MRR@6: mean over the answerable questions of 1 / rank of the best gold chunk (0 if none is
+  returned);
+- abstention: share of unanswerable questions for which nothing is returned, computed three
+  times: on the out-of-domain questions (unanswerable, not a near-miss;
+  `abstention_out_of_domain`), on the near-miss questions (`abstention_near_miss`) and on all
+  unanswerable questions (`abstention`);
+- false abstention: share of answerable questions for which nothing is returned.
+
+Owner ruling 2026-12-18: "Report, beside the gated metrics on kb_search's final output: the
+ungated ranking (correct section in top 1 / top 3 / top 6 before any threshold) and the gate's
+own accuracy (abstention on unanswerable, false abstention on answerable), for dev and test."
+
+- ungated@k (k = 1, 3, 6): share of answerable questions with a gold chunk among the first k
+  reranked candidates, before any threshold (`SearchOutcome.candidates`);
+- the gate's own accuracy is abstention (by kind and overall) / false abstention above.
+
+**M4 gates**, on the overall row of the test split: recall@6 ≥ 0.90 and MRR@6 ≥ 0.70 on
+answerable questions; abstention ≥ 0.90 on out-of-domain questions. The near-miss abstention is
+reported with no gate, and the overall abstention is reported and labelled "original gate, not
+met" when it is below 0.90 (`original_abstention_gate_met` in `results/test.json`); neither
+fails the suite. **M6 gate** (full pipeline with the grounding guard, not measured here):
+end-to-end abstention ≥ 0.90 on all unanswerable questions of the KB test split (out-of-domain
+and near-miss), with the false abstention on answerable questions reported.
+
+Reported in addition, without a gate, for dev and test: recall@1 and recall@3, false
+abstention, ungated@1 / @3 / @6, and every metric by language (`lang=en`, `lang=de`,
+`lang=fr`), by `typo` / `clean`, and for `near_miss` and `out_of_scope` (the out-of-domain
+questions) as groups. The report `evals/reports/<date>-kb.md` opens with the corpus size
+(documents, sections, tokens), states the dev floors, both edges of the interval, the chosen
+threshold (their geometric mean) and the number of dev top scores within a factor of 1.25 of
+it, says that the dev numbers sit at the gate levels with no margin, shows the three gates with
+their verdicts (a gate below its level: FAIL in the table and a line "not met, as measured"
+that names the M6 end-to-end gate as the follow-up), the near-miss abstention ("no gate") and
+the overall abstention, and lists the
+ids of questions that went wrong, never their text.
+
+Measured (overall row; the test row is the single recorded run; OOD = out-of-domain):
+
+| Split | recall@1 | recall@3 | recall@6 | MRR@6 | abstention OOD | abstention near-miss (no gate) | abstention overall | false abstention | ungated@1 | ungated@3 | ungated@6 | Verdict (M4 gates) | Original abstention gate |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| dev (177, tuned on; 25 OOD, 31 near-misses) | 0.802 | 0.893 | 0.901 | 0.847 | 0.920 | 0.774 | 0.839 | 0.083 | 0.851 | 0.967 | 0.983 | reported, not gated | original gate, not met |
+| test (175, held out; 30 OOD, 26 near-misses) | 0.815 | 0.916 | 0.958 | 0.864 | 0.967 | 0.615 | 0.804 | 0.034 | 0.815 | 0.924 | 0.983 | PASS (recall@6, MRR@6, out-of-domain abstention) | original gate, not met (0.804 against 0.90) |
+
+Threshold: lower edge on dev (lowest threshold at which dev out-of-domain abstention is ≥ 0.90)
+0.00148278, upper edge (highest threshold with dev recall@6 ≥ 0.90 and MRR@6 ≥ 0.70) 0.00202846,
+chosen value (their geometric mean) 0.00173429, dev top scores within a factor of 1.25 of it:
+7. The dev numbers sit at the gate levels with no margin, so the test result may fall on
+either side; a gate below its level on the test split is recorded as "not met, as measured".
+
+Test split, single recorded run of 2026-12-18 (`evals/kb/results/test.json`, report
+`evals/reports/2026-12-18-kb.md`): the three M4 gates are met. Near-miss questions were
+refused in 16 of 26 cases (0.615, no gate at M4); the overall abstention of 0.804 is below the
+original 0.90 gate, which is carried to M6 as the end-to-end gate on all unanswerable
+questions. By language (answerable n = 97 / 12 / 10 for en / de / fr): recall@6 0.959 / 0.917 /
+1.000; with typos (n = 19) 0.947.
 
 ## 3. Judges
 - LLM judge = a different model family/tier than the drafter where possible; rubric

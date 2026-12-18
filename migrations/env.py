@@ -10,13 +10,14 @@ from sqlalchemy.engine import Connection
 from common.config import get_settings
 from common.db import APP_SCHEMA, Base, create_engine
 from common.tickets import models as ticket_models
+from rag import models as kb_models
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Importing the model modules registers their tables on Base.metadata (autogenerate / check).
-MODEL_MODULES = (ticket_models,)
+MODEL_MODULES = (ticket_models, kb_models)
 target_metadata = Base.metadata
 
 

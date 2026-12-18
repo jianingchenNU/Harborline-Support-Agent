@@ -1,5 +1,295 @@
 # Spec changelog
 
+## v1.1.14 — 2026-12-18 (M4.4: KB retrieval measured on the test split)
+- **Threshold.** Fixed on dev by the rule of v1.1.13: lower edge 0.00148278, upper edge
+  0.00202846, threshold 0.00173429 (geometric mean); 7 dev top scores lie within a factor of
+  1.25 of it. Dev at that value: recall@6 0.901, MRR@6 0.847, out-of-domain abstention 0.920.
+- **Test split, run once (175 questions: 119 answerable, 26 near-misses, 30 out-of-domain).**
+  recall@6 0.958, MRR@6 0.864, out-of-domain abstention 0.967: the three M4 gates are met.
+  Ranking before the gate: correct section in the top 1 / 3 / 6 for 0.815 / 0.924 / 0.983.
+  False abstention on answerable questions 0.034. Near-miss abstention 0.615 (no gate at M4).
+  Overall abstention 0.804: original gate, not met, as measured; the follow-up is the M6
+  end-to-end gate on all unanswerable questions. Report `evals/reports/2026-12-18-kb.md`,
+  eval.md §2.3.
+- **Drift alarm.** `make kb-rerank-compare` run once on 2026-12-18 after the test run (CPU
+  ONNX export against the official weights on the GPU service at full precision, 100 dev
+  pairs): largest difference 0.0035 overall, 0.0012 among the 76 pairs scoring below 0.05;
+  within the tolerance of 0.005.
+- **Frozen.** Parameters, cache and result are committed; `make kb-tune` refuses to run once
+  the test result exists. Any later change to retrieval needs a new test sample.
+
+## v1.1.13 — 2026-12-18 (M4.4: evaluation design closed; recorded before the test run)
+Owner rulings of 2026-12-18 after v1.1.12, recorded before the KB test split is run.
+- **Cache and runtime use the same backend.** The committed eval cache is built from the CPU
+  ONNX service, which is the runtime backend. TEI's candle backend (used for the official
+  safetensors weights, on CPU and GPU) uses an approximate GeLU; on 100 dev question/section
+  pairs the ONNX export differs from it by up to 0.0035 (0.0012 among pairs scoring below
+  0.05), while candle on CPU and on GPU agree within 0.0004. `make kb-rerank-compare` reports
+  the gap to the official weights with tolerance 0.005: a drift alarm, not a precondition.
+  Details: plan §2.1.
+- **Out-of-domain subset enlarged.** Five test questions cannot carry a 0.90 gate: 60
+  questions clearly outside the support scope were written blind and label-checked (53
+  usable); 25 appended to test (30 out-of-domain, 175 questions) and 16 to dev (25
+  out-of-domain, 177 questions). Existing lines unchanged.
+- **Threshold rule, final** (replaces the rule of v1.1.12, which demanded on dev more than
+  the gate asks; first attempt with "every out-of-domain dev question refused" and floors
+  0.92 / 0.72 gave lower edge 0.0114 ≥ upper edge 0.0013, three of 25 out-of-domain dev
+  questions scoring above the upper edge): lower edge = the lowest threshold at which dev
+  out-of-domain abstention is ≥ 0.90; upper edge = the highest threshold with dev recall@6 ≥
+  0.90 and dev MRR@6 ≥ 0.70; threshold = geometric mean of the two edges; both edges and the
+  dev scores within a factor of 1.25 of the chosen value are reported. If lower ≥ upper: stop,
+  no test run.
+- **No margin.** The dev numbers sit at the gate levels with no margin (dev at threshold
+  0.002: recall@6 0.901, 23 of 25 out-of-domain questions refused), so the test result may
+  fall on either side of the gates.
+- **Test run.** The test split is run once with the frozen value and committed as measured,
+  above or below the gates: no retuning, no second run, no change to samples or rules. A gate
+  below its level is recorded as "not met, as measured", with the M6 end-to-end gate as the
+  follow-up.
+
+## v1.1.12 — 2026-12-18 (M4.3/M4.4: reranker input, gate on the top score, M4 gates redefined before the test run)
+Owner rulings of 2026-12-18, recorded before the KB test split is run.
+- **Reranker input and gate (plan §6).** The reranker receives "title — section" and the
+  section text instead of the full context header; the threshold decides answer-or-abstain on
+  the top score, and the top 6 by score are then returned. Reason: with a per-chunk threshold
+  no setting met the gates on dev, while the ranking without a threshold was good.
+- **Dev split enlarged, labels audited, before tuning.** 150 new questions written blind from
+  the outline and the section titles and label-checked against the text; dev is now 161 = 121
+  answerable + 40 unanswerable (31 near-misses, 9 out-of-domain). The 25 lowest-scoring
+  answerable dev questions were confirmed. The test split was audited blind by the
+  label-checking subagent: 119 confirmed, one relabelled unanswerable (near-miss), so test is
+  150 = 119 + 31 (26 near-misses, 5 out-of-domain); ids and order unchanged. Seventeen usable
+  new questions that the label checker identified as variants of existing questions (mostly
+  test items) in another language or typo stratum are kept out of dev.
+- **Reason for the gate change: the dev table** (161 questions, gate on the reranker's top
+  score; ranking before the gate: correct section in the top 1 / 3 / 6 for 0.851 / 0.967 /
+  0.983 of the answerable questions):
+
+  | Threshold | recall@6 | MRR@6 | Abstention (all unanswerable) | False abstention |
+  |---|---|---|---|---|
+  | 0.001 | 0.942 | 0.883 | 0.750 | 0.041 |
+  | 0.002 | 0.901 | 0.847 | 0.800 | 0.083 |
+  | 0.005 | 0.851 | 0.813 | 0.900 | 0.132 |
+  | 0.01 | 0.793 | 0.764 | 0.900 | 0.190 |
+  | 0.02 | 0.719 | 0.694 | 0.925 | 0.281 |
+
+  No threshold meets recall@6 ≥ 0.90 and abstention ≥ 0.90 together.
+- **M4 gates redefined (eval.md §2.3, tasks.md M4 gate).** Owner: "Similarity can tell whether
+  a section is about the question, not whether it answers it." Out-of-domain questions
+  (unanswerable, not near-miss): retrieval must refuse them, gate abstention ≥ 0.90 on this
+  subset. Near-misses: reported at M4, no gate; deciding them needs reading comprehension,
+  which is the M6 grounding guard's job. M4 gates on the test split: recall@6 ≥ 0.90 and
+  MRR@6 ≥ 0.70 on answerable questions; abstention ≥ 0.90 on out-of-domain questions. The
+  original overall abstention figure is still reported, labelled "original gate, not met" if
+  so. **The 0.90 abstention gate predates the owner's requirement that at least half of the
+  unanswerable questions be near-misses.** No second signal for abstention is added.
+- **The overall requirement moves to M6** (tasks.md M6 gate, eval.md): "end-to-end abstention
+  ≥ 0.90 on all unanswerable questions of the KB test split (out-of-domain and near-miss),
+  with the false abstention on answerable questions reported", measured on the full pipeline
+  with the grounding guard.
+- **Threshold rule, fixed before tuning.** Among thresholds where dev recall@6 ≥ 0.92 and dev
+  MRR@6 ≥ 0.72, the highest one that also keeps dev out-of-domain abstention ≥ 0.90; the
+  interval and the number of dev top scores within ±0.0005 of the chosen value are reported.
+  If no threshold satisfies this on dev: stop and report, the test split is not run. The test
+  split is run once with the frozen value; below a gate: committed as measured, no retuning.
+- **Reranker backends.** The CPU service is pinned to the ONNX export of
+  `BAAI/bge-reranker-v2-m3` (pull request 63 in the official repository, unmerged, by an
+  individual contributor, Apache-2.0, pinned by commit
+  `899034cc25aaef83055f54eedb14cb51a3a0601f`), served by TEI through ONNX Runtime; a GPU
+  service (profile `rag-gpu`, image `120-1.10.1`, official main revision, forced to full
+  precision) exists for building the eval cache; `make kb-rerank-compare` compares two
+  services on 100 dev question/section pairs. Measurements and the open point on the score
+  difference between backends: plan §2.1. This corrects v1.1.11: "about 3 s per pair on CPU"
+  held for the candle backend with several texts per request.
+- **FOB sources.** shiphub.co and tradefinanceglobal.com are accepted by the owner as the
+  secondary sources (register entry `incoterms-fob-cost-split`).
+- **tasks.md.** M9.6: runtime reranker on a CPU-only server, decided with measurements before
+  the public deployment.
+
+## v1.1.11 — 2026-12-17 (M4.3: hybrid retrieval, kb_search; reranker timing corrected)
+- **Retrieval.** Dense and full-text candidates are each filtered to published documents in
+  force at `now` before their limit; the dense branch sorts the valid chunks exactly (no HNSW
+  scan: with 88 chunks an index scan under a filter can return fewer than k rows); full text
+  is OR over the query terms, bound as parameters, against the english + simple vector, with
+  English stop words dropped; weighted RRF; one rerank call for the top 20; score threshold;
+  at most 6. An embedder or reranker outage is the typed result `unavailable`, different from
+  `no_match`. Spans `retrieval.*` carry no query text.
+- **`kb_search`** (internal tool, read-only): each chunk is returned inside one
+  `<retrieved_document>` block; `<untrusted_email>` look-alikes inside are neutralised.
+  mcp-tools.md amended.
+- **Reranker timing corrected.** v1.1.10 gave 0.42 s per pair; that was measured on the first
+  25 sections, which are short. Time grows steeply with length: about 0.3 s per pair for the
+  shortest sections, 1.8 s for the longest, and about 3 s per pair for full chunk contents
+  with their header (20 pairs: 62 s on an idle machine). One live query therefore takes about
+  a minute on CPU and can pass the client's 60 s timeout. The cache run and the runtime
+  setting need an owner decision (GPU image for the reranker, or CPU overnight).
+- **Worker image.** `apps/worker/Dockerfile` copies `packages/rag` (the agent depends on it);
+  the image was not rebuilt.
+
+## v1.1.10 — 2026-12-17 (M4.2b: ingestion; TEI measured)
+- **Ingestion.** New package `packages/rag`: Markdown documents with front matter, one section
+  is one chunk, deterministic context header (title, section path, effective dates), TEI
+  embedding client, idempotent ingest per (doc_id, version), migration `0004_kb`
+  (`kb_documents`, `kb_chunks` with `vector(1024)`, generated `tsv` from the english and simple
+  configurations, HNSW and GIN indexes, one published version per doc_id). markdown-it-py
+  4.4.0, pgvector 0.5.1 (PyPI, 2026-12-17). The corpus gives 88 chunks, none split.
+- **TEI on the owner's machine (measured, cpu-1.10.1, 24 cores).** With TEI's defaults both
+  containers were killed at 4 GB and still filled a 10 GB limit at warm-up. With
+  `--max-batch-tokens 1024 --max-batch-requests 1 --tokenization-workers 2`: embedder 1.8 GB
+  steady, 3.2 GB peak; reranker 2.7 GB steady, 5.3 GB peak (candle backend; the model has no
+  ONNX weights). Limits: 4 GB (`TEI_MEM_LIMIT`) and 6 GB (`TEI_RERANK_MEM_LIMIT`). The input
+  limit is then 1024 tokens per text (longest KB section: 194 tokens). Embedding the corpus
+  takes about 12 s; reranking takes about 0.42 s per query-document pair (100 pairs in 42 s).
+- **Settings.** `TEI_EMBED_URL`, `TEI_RERANK_URL`, `EMBEDDING_MODEL`, `RERANK_MODEL` (plan §13).
+- **Not compared by `alembic check`:** the expression of the generated `tsv` column.
+
+## v1.1.9 — 2026-12-17 (M4.2a: killable document extraction, DOCX/XLSX)
+- **Untrusted documents are parsed in a child process** (deferred from the M3 gate, round 2):
+  one process per document, bytes in on stdin, one JSON object out; the process group is
+  killed and the child reaped on a timeout (10 s) or when the output passes 4 MiB; at most two
+  at once; the child sets 1 GiB address space and 20 CPU-seconds on itself before a parser is
+  imported and runs with an allowlisted environment (no secrets). A stuck document no longer
+  stops later documents. plan §4 and rest-api.md amended.
+- **DOCX and XLSX text** (deferred from M3): python-docx 1.2.0, openpyxl 3.1.5 in read-only
+  mode with defusedxml 0.7.1 (versions from PyPI on 2026-12-17). A zip pre-check in the parent
+  (1000 entries, 50 MiB declared, ratio 100 above 1 MiB) refuses an archive before any parser
+  starts.
+- **`attachment.extraction_failed`** now covers PDF, DOCX and XLSX; `reason` gains
+  `unsafe_archive`.
+
+## v1.1.8 — 2026-12-17 (KB review accepted; two owner rulings)
+- **FOB row of the Incoterms table.** "See your PI" is replaced by the standard split, taken
+  from two secondary sources because ICC's full text is not freely available; the register
+  entry `incoterms-fob-cost-split` records them as "secondary source, not ICC". Main freight
+  arranged and paid by the buyer; import clearance and duties by the buyer; export clearance
+  by Harborline; insurance not required of either party by the rule, the buyer carries the
+  risk from on board. Sources read on 2026-12-17: shiphub.co and tradefinanceglobal.com (they
+  agree; import duties are stated by the second only). The UPS glossary page the owner named
+  returned "Access Denied" to two fetchers and was not read; the register says so.
+- **care-instructions.md accepted as narrowed.** Owner decision amending the outline line
+  "Dishwasher/microwave guidance per material family": product care facts come from product
+  data, not the KB. `kb-outline/README.md` amended; tasks.md note under M7 (care attributes on
+  products, if wanted later).
+- **M4.1 released** by the owner; M4.2a, M4.2b and M4.3 may start.
+
+## v1.1.7 — 2026-12-17 (owner review of the KB documents)
+- **Documents brought in line with what the system does.** payment-terms: smaller orders are
+  normally paid in full before shipment and the PI shows the terms of each order (the seed
+  assigns "100% T/T before shipment" to smaller orders; no threshold in the text; class
+  `process`). order-changes: a change of delivery address is checked and handled by our team
+  (commerce-mcp refuses an address change today; tasks.md M5.2 note: such requests go to a
+  human until the tool supports them); the 15% cancellation fee also applies to an order on
+  hold (`CXL-ON-HOLD`), with the engine entry and its test extended. Claims: claims must come
+  from a registered contact, and a message from another address is checked by our staff
+  before anything is done (`CLM-SENDER-VERIFIED` escalates, it does not refuse).
+- **Statements nobody enforces.** shipping-guide: the "within 2 business days" delay notice
+  is removed (no code sends proactive notices); the current estimate is in the tracking
+  updates and the buyer can ask at any time. Compensation for carrier or port delays "is not
+  part of our standard terms; your contract terms apply". The COO "is normally available
+  within 3–5 business days after vessel departure".
+- **Unverified facts removed.** care-instructions and product-compliance keep only general
+  statements the researcher confirmed (metallic decoration and melamine not in the microwave;
+  LFGB is a German law; no product is "FDA approved"); everything product-specific points to
+  the specification of the product. This narrows the outline line "Dishwasher/microwave
+  guidance per material family" (owner decision). EN 71 and REACH are named without a
+  description: the second researcher pass (2026-12-17) could not confirm either from a primary
+  source. incoterms-guide FOB: kept only what ICC pages confirm (sea and inland waterway
+  only; delivery on board the vessel nominated by the buyer at the named port of shipment;
+  risk passes once the goods are on board; the seller clears for export); the cost split
+  under FOB was not confirmed and is left to the PI. customs-faq: HS 6912.00 kept (confirmed
+  for HS 2017, not for 2022), with "classification is confirmed by the importer's customs
+  broker".
+- **Accepted as written:** production lead times and sea transit ranges (planning values that
+  agree with the seed's transit days), the bank-fee examples, no refund to a third party,
+  courier cost credited when an order follows, the ISF 24-hour statement, business hours, the
+  Incoterms attribution line, and the two pending/linked entries.
+- **Corpus size and eval design.** The KB is about 4,500 words in about 80 sections, not the
+  ~200 chunks of 300–500 tokens the plan assumed. One section is one chunk (no splitting or
+  overlap unless a section exceeds the limit); the eval report opens with the corpus size
+  (documents, sections, tokens) and reports recall@1 and recall@3 beside recall@6. The gates
+  in eval.md stay. The documents are not padded. plan §6 and tasks.md M4.2b/M4.4 amended.
+- **Process.** An implementer's working files never live in a folder a test-author writes to,
+  and the content of what is staged is checked before a commit (after commit `f64a71b`, which
+  holds the test-author's sample KB under a message describing the real documents; replaced by
+  `d071d14`, whose message gives wrong class counts; neither is rewritten).
+
+## v1.1.6 — 2026-12-17 (M4 start; owner decisions)
+- **Owner rulings at the M3 merge (2026-12-17), recorded in tasks.md.** (1) M5.1: no inbound
+  buyer message may end without an effect on a ticket or a flag a human can see (covers the
+  reply that arrives while its ticket is being closed). (2) A threaded automatic mail gets its
+  own event `message.auto_ignored` on the ticket. (3) M5.2: a contact-lookup outage on a
+  threaded reply is retried with backoff; if it still fails the message is flagged
+  `lookup_unavailable`, not `unverified_reply`. (4) M5.2: a message from a verified contact of
+  the ticket's buyer is never closed without a reply or a human, even when the classifier says
+  `auto_reply_or_noise`; silent closing stays header-based. (5) M5: commerce-mcp runs as a
+  service in the compose file before the worker calls tools at runtime. (6) Accepted as they
+  are: the review exit only at first triage; the creating-message exemption only while the
+  ticket has no buyer; the `refund_request` wording of classify prompt v3.
+- **M4 budget.** Expected live spend is zero: embeddings and reranking are local (TEI), the
+  retrieval metrics need no model call, and the KB documents are drafted by the agent from
+  `kb-outline/README.md` without an API call. The ledger phase becomes `M4` with a phase cap
+  of USD 1.00 (task M4.0). Contextual chunk headers are deterministic (document title +
+  section path + effective dates); there is no query rewrite. An LLM-written context per chunk
+  or a Haiku rewrite is added only if the **dev** numbers fall short (never because of test
+  numbers), after the owner is told the expected cost, through the ledger and cassettes.
+  plan §6 amended.
+- **No TEI in CI.** Unit tests use a deterministic fake embedder. The eval replay uses a
+  committed cache of embeddings and rerank scores keyed by model + text hash; a miss is a
+  failure, never a skip; a test keeps the cache at or below 4 MB (planned: about 440 vectors
+  of 1024 float32 = about 1.8 MB, rerank scores under 0.2 MB).
+- **KB eval method.** The question set is split into dev and test before any tuning (recorded
+  seed). RRF k, the branch weights and the threshold are tuned on dev only; the gates of
+  eval.md and every reported number apply to test, which is run once. A test split below a
+  gate is committed as measured and reported, with no retuning; any later change to retrieval
+  then needs a new test sample. Questions are written by a subagent that sees only the outline
+  and the section titles, never the chunk text; a separate subagent checks the labels. The set
+  holds typos, German and French questions, and unanswerable questions of which at least half
+  are in-domain near-misses (a plausible buyer question the KB does not cover); the label check
+  confirms for each that no section answers it. Metrics are computed on `kb_search`'s final
+  output, after the threshold and the cap of 6; the report adds false abstention on answerable
+  questions and every metric by language (English, German, French) and by typo / clean. The
+  gates stay on the overall test numbers. The M4 gate in tasks.md said "on dev split"; corrected.
+- **features/04 deferred as a whole to M6.** Every scenario of `04_knowledge_rag` has steps
+  that need the drafter and the grounding guard (M6), the routing to `human_review` with
+  reason `no_grounding` (M5 graph) or the runtime `get_product` call (M5). As in M3, no
+  placeholder passes a step it cannot truly satisfy: the six scenarios are deferred as a whole
+  and named in the M6 gate; M4 tests the retrieval step of each (M4 gate reworded);
+  `tests/bdd/test_feature_collection.py` tracks them.
+- **KB statements register (refines the M4 carry-over "the KB may not state a rule the policy
+  engine does not enforce").** `kb/statements.yaml` lists every statement a buyer could rely
+  on, with id, document, exact wording, class and source. Class `engine`: enforced by a policy
+  file; a test matches value and unit against the YAML and fails on any difference. Class
+  `process`: how we normally work, not enforced by the engine, worded as practice and never as
+  an entitlement or guarantee; its source is the owner decision or outline line it comes from.
+  The test fails on any amount, percentage, duration or deadline in a KB document that is in
+  neither class. Approval bands (USD 200 / 2,000) and the auto-execution allowlist are internal
+  and appear in no buyer-facing document. Per item: refund processing 5–10 business days, bank
+  fees borne by the party at fault, and an overpayment refunded or held as credit at the
+  buyer's choice are `process`. Credit note as the default for claims under USD 500 is
+  `process` and marked pending: it is an owner decision (spec Q1) that no code implements yet
+  (new task M5.2b; the entry then moves to `engine`). "Quality claims need defect samples" is
+  `process` (checked by the human approver) and linked to the M7.3 note on evidence
+  requirements. The superseded Claims & Returns v4 (10-day damage window) is excluded from the
+  engine-consistency test by its explicit `superseded` status, not by a silent skip; a test
+  asserts that a superseded document contributes no register entry and no retrievable chunk.
+  M6 note: the grounding guard treats a `process` statement as support for describing
+  practice, never for a promise of outcome. The owner reviews the documents and the register
+  after M4.1; M4.3 does not start before that.
+- **No Docling in M4.** The KB is Markdown; M4.2b ingests Markdown only (`markdown-it-py`).
+  Docling and DOCX/PDF as KB sources move to M7.3 (KB upload), where a real path exercises
+  them. tasks.md M4.2 and plan §2, §6 amended. M4.2a keeps the two items deferred from M3:
+  untrusted documents are parsed in a killable child process, and DOCX/XLSX text is extracted
+  for email attachments.
+- **Retrieval details.** The validity filter runs inside each search branch before fusion
+  (plan §6 listed it after RRF). Retrieved text is data (constitution IV): wrapped and
+  neutralised the same way as untrusted email, in `<retrieved_document>`.
+- **TEI (researched 2026-12-17).** `cpu-1.10.1` is the latest stable release and stays the
+  pin; the owner chose the CPU image. First start downloads about 2.3 GB per model (bge-m3
+  ONNX; bge-reranker-v2-m3 has no ONNX weights at the pinned revision and runs on the candle
+  backend from `model.safetensors`), about 4.6 GB in all. The GPU tag for RTX 50-series is
+  `120-1.10.1`, marked experimental, not used. Memory per model and reranker throughput are
+  not documented; both are measured in M4 and reported.
+
 ## v1.1.5 — 2026-12-16 (M3 start; owner decisions)
 - **API budget.** Total Anthropic API spend for the whole project (M3–M9) is USD 20, less is
   better. No test in `make check` or CI calls a real model: unit and BDD tests use the fake

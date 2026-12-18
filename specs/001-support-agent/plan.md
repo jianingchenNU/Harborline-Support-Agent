@@ -61,7 +61,7 @@ Key decisions:
 | Embeddings | `BAAI/bge-m3` (1024-d, multilingual) served by Hugging Face TEI | Multilingual buyers, self-hosted, no per-token cost; runs on CPU, faster on GPU | Hosted embeddings (configurable via `EMBEDDINGS_PROVIDER`) |
 | Reranker | `BAAI/bge-reranker-v2-m3` via TEI | Multilingual cross-encoder; big precision gain on policy text | Hosted rerank API (configurable) |
 | Vector + lexical search | Postgres 17 + pgvector (HNSW, cosine) + `tsvector` full-text; RRF fusion in SQL | One datastore, transactional with doc versions | Qdrant/Weaviate (extra infra), Elasticsearch |
-| Doc parsing | Docling for PDF/DOCX, markdown-it for MD | Layout-aware parsing (tables in policies) | Unstructured (heavier), pypdf only (loses tables) |
+| Doc parsing | markdown-it for MD (M4); Docling for uploaded PDF/DOCX from M7.3 | Layout-aware parsing (tables in policies) | Unstructured (heavier), pypdf only (loses tables) |
 | Queue / jobs | Valkey 9 (see §2.1) + `arq` (async), cron for SLA timers | Async-native, simple | Celery (sync-first), Kafka (overkill) |
 | Object storage | MinIO (dev; Chainguard build, see §2.1) / S3 (prod) | Raw MIME + attachments | DB blobs |
 | PII | Microsoft Presidio (analyzer+anonymizer) | Redact before traces/logs | Regex-only |
@@ -94,6 +94,55 @@ Key decisions:
   `mem_limit` (`TEI_MEM_LIMIT`, default 4g; re-measure in M4). Reason: on CPU each model needs
   several GB of RAM and a ~2 GB first download, which M0–M3 do not use (a `make up` pulling the
   models crashed the dev box during M0). Model revisions are pinned by Hugging Face commit SHA.
+- **CPU reranker: ONNX export, provenance** (owner ruling 2026-12-18: "repin the compose CPU
+  service to the ONNX revision 899034cc25aaef83055f54eedb14cb51a3a0601f. Record its provenance
+  in plan §2.1 and the changelog (unmerged pull request in the official repository, individual
+  contributor, Apache-2.0, pinned by commit), and keep a make target that re-runs the 100-pair
+  comparison against the official weights so the equivalence can be re-checked."). The official
+  repository `BAAI/bge-reranker-v2-m3` has no ONNX weights on `main`, so TEI's CPU image falls
+  back to candle. The compose service `tei-rerank` is pinned to commit
+  `899034cc25aaef83055f54eedb14cb51a3a0601f`: pull request #63 of that repository, "Add exported
+  onnx model 'model.onnx'", opened 2026-08-26, unmerged, by an individual contributor (not
+  BAAI), exported with the Sentence Transformers backend-export Space, Apache-2.0 like the
+  model. Its parent is `main` `953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e`; it is pinned by commit,
+  never by branch. TEI 1.10.1 serves it through ONNX Runtime on CPU.
+  Measured 2026-12-18 on 100 real dev question/section pairs: ONNX about 0.65 s per pair in
+  repeated runs (0.23 s in the best run), candle 1.98 s, largest score difference 0.00012. GPU
+  image `120-1.10.1` (service `tei-rerank-gpu`, official weights, half precision): 0.01 s per
+  pair, largest difference to CPU ONNX 0.00017 (on pairs with low scores), about 1.5 GB VRAM
+  after load.
+  **Runtime and eval cache use the same backend** (owner ruling 2026-12-18, closing the
+  evaluation design: "Rebuild the cache from the CPU ONNX service (the runtime backend), dev
+  and test. make kb-rerank-compare stays as a report of the gap to the official weights with
+  tolerance 0.005; it is a drift alarm, not a precondition. Record in plan §2.1 that the
+  runtime and the cache both use the ONNX export, and that TEI's candle backend uses an
+  approximate GeLU."). The runtime reranker and the committed eval cache (`evals/kb/cache`)
+  both use the ONNX export, commit `899034cc25aaef83055f54eedb14cb51a3a0601f`, on CPU through
+  ONNX Runtime; this replaces the earlier cache of GPU scores of the official weights. TEI's
+  candle backend, which serves the official weights on CPU and on GPU, uses an approximate
+  GeLU; TEI logs at start-up: "GeLU + tanh approximation will be used instead of exact GeLU …
+  which might lead to subtle differences with Transformers". Measured 2026-12-18 with the
+  short reranker input of §6 on 100 dev question/section pairs, largest absolute score
+  difference:
+
+  | pair of services | largest difference |
+  |---|---|
+  | CPU ONNX vs GPU candle, full precision (official weights) | 0.0035 overall; 0.0012 among pairs below 0.05 |
+  | CPU ONNX vs CPU candle (official weights) | 0.0033 |
+  | CPU candle vs GPU candle (official weights) | 0.0004 |
+  | GPU candle, half precision vs CPU ONNX | 0.0045 |
+
+  No PyTorch (Transformers) reference was run, so which of the two backends is closer to the
+  exact model is not measured. `make kb-rerank-compare` (`evals/kb/rerank_compare.py`) is a
+  drift alarm on the gap of the CPU ONNX service to the official weights, not a precondition
+  of tuning or of the test run: 100 dev pairs (fixed seed, up to half of them a question with
+  its own gold section) to both services, model revisions from `/info`, seconds per pair,
+  largest absolute score difference overall and among pairs below 0.05, non-zero exit above
+  the tolerance of 0.005.
+  CPU ONNX timing on the idle development machine: 0.08–0.13 s per pair, 1.4–2.6 s of
+  reranking for one search with 20 candidates; this is what a live search should expect on
+  comparable hardware. The 0.65 s per pair above (about 11 s for 20 candidates) was measured
+  while other jobs were running on the machine.
 - **arq 0.28 requires redis-py < 6**, so the workspace pins redis-py 5.x. Revisit if arq blocks a
   redis-py or Valkey upgrade (alternatives then: Valkey-native client, or another async queue).
 - **MCP SDK `mcp==2.3.0`** (researched 2026-12-14, latest stable). SDK v2: `FastMCP` is renamed
@@ -147,6 +196,15 @@ Key decisions:
   Prompt files live in `packages/agent/src/agent/prompts/` so that they are inside the wheel
   (the Docker images install non-editable); `packages/agent/prompts` is a symlink to that
   directory (a checkout without symlink support must read the `src` path).
+- **KB ingestion libraries (M4.2b, researched 2026-12-17, PyPI).** New workspace package
+  `packages/rag` (import name `rag`): `markdown-it-py==4.4.0` (CommonMark plus the `table`
+  rule; block tokens carry source line ranges, which give the sections and, for an oversized
+  section, the split points; front matter is split off by our own code and read with
+  `pyyaml==6.0.4`), `pgvector==0.5.1` (SQLAlchemy type `Vector`; brings `numpy`),
+  `httpx==0.29.0` (already locked) for the TEI client `rag.embedding.TeiEmbedder`
+  (`POST <TEI_EMBED_URL>/embed` with `{"inputs", "normalize": true, "truncate": false}`,
+  at most 32 texts per request). `make kb-ingest` runs `python -m rag.ingest --kb-dir kb`
+  in one transaction; it needs `TEI_EMBED_URL` and a reachable TEI, `make check` does not.
 - **`/readyz` scope:** in M0 it checks Postgres and Valkey only. The commerce-mcp check is added
   with M2 and the model-gateway check with the model router (M5/M8); `contracts/rest-api.md`
   states the same.
@@ -246,16 +304,21 @@ ticket's status stays.
 `human_review` and `update_ticket`; `normalize` skips model enrichment (image description,
 translation) for auto-submitted mail. A failed translation sets the run's review reason
 (`model_unavailable`); a failed image description is an `attachment.vision_failed` event and
-the run goes on. PDF text is extracted off the event loop on one dedicated parser thread with a
-time limit (`extract_pdf_text_bounded`, 10 s, waiting for that thread included): a timeout or a
-parser error is an `attachment.extraction_failed` event (`reason` `timeout` | `parse_error`),
-the file is kept without text and the run goes on (gate round 1). Known limit (gate round 2):
-the parser thread cannot be killed, so ONE hostile PDF that never finishes parsing keeps the
-single PDF worker busy for the rest of the worker process — every later PDF times out after
-10 s and is stored without text (`attachment.extraction_failed`, `timeout`) until the worker
-restarts, and the stuck parse delays worker shutdown. Nothing else is affected (other
-attachments, classification and the run go on). The fix is a killable subprocess, terminated
-on timeout (tasks.md, note under M4.2). `close_silently` closes only a ticket
+the run goes on. The text of PDF, DOCX and XLSX attachments is extracted by
+`extract_text_bounded` (M4.2a; replaces the single parser thread of M3, which could not be
+killed): every document is parsed in a child process of its own
+(`python -I -m agent.normalize.extract_child <pdf|docx|xlsx>`, file on stdin, one JSON object
+`{"text": ...}` on stdout, new session, environment reduced to `PATH`, `LANG`, `LC_ALL`,
+`PYTHONHASHSEED`). Limits: 10 s wall clock for the child run (waiting for a free place does not
+count), at most 2 children at once, 4 MiB of child output; the child limits itself to 1 GiB
+address space and 20 CPU-seconds before any parser sees the file. On a timeout or when the
+output passes the cap the parent kills the whole process group (SIGKILL) and reaps the child,
+so a stuck document costs one place for at most 10 s and never blocks the next one. A DOCX or
+XLSX is first checked in the parent (zip pre-check from the declared sizes: at most 1000
+entries, 50 MiB uncompressed in total, ratio 100 above 1 MiB); a failed check starts no
+parser. A failure is an `attachment.extraction_failed` event (`reason` `timeout` |
+`parse_error` | `unsafe_archive`), the file is kept without text and the run goes on; the text
+is capped at 200,000 characters. `close_silently` closes only a ticket
 that is still `new` AND was created by this very message (read from the trail, as below):
 automatic mail threaded onto an existing ticket changes nothing on it, whatever its status and
 whatever the order in which the queue processes the messages; it leaves a log line
@@ -464,13 +527,55 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
 - **Corpus**: KB markdown/PDF policies, SOP explanations, product spec sheets, customs/
   Incoterms guide, FAQ (list in `kb-outline/README.md`), plus product catalog facts
   served by tools (not embedded).
-- **Ingestion**: parse (Docling) → section-aware chunking (by heading, 300–500 tokens,
-  15% overlap, tables kept whole) → **contextual chunk headers** (doc title, section path,
-  effective dates, 1–2 sentence LLM-generated context prepended before embedding) →
+- **Ingestion** (M4; owner decisions 2026-12-17, changelog v1.1.6): parse Markdown
+  (`markdown-it-py`; Docling and DOCX/PDF as KB sources come with the upload path, M7.3) →
+  one section is one chunk (owner review 2026-12-17, changelog v1.1.7: the KB is about 4,500
+  words in about 80 sections; a section is split, with overlap, only if it exceeds the model
+  limit; tables kept whole) →
+  **contextual chunk headers**, deterministic: doc title, section path, effective dates,
+  prepended before embedding (an LLM-written 1–2 sentence context per chunk only if the dev
+  metrics fall short, after the owner is told the cost, through the ledger and cassettes) →
   embed (bge-m3) → store with `doc_id, version, status, effective_from/to, lang, tags`.
-- **Query**: rewrite (Haiku) into 1–3 English queries + keep original-language query →
-  dense top-30 + full-text top-30 per query → RRF (k=60) → filter by validity → rerank
-  top-20 → keep score ≥ τ_rel (calibrate on eval set; start 0.35) → top ≤ 6.
+- **Query** (M4): the buyer's own text, no rewrite → dense top-30 + full-text top-30, each
+  branch filtered by validity (`status = published`, `effective_from ≤ now < effective_to`)
+  before fusion, so a superseded chunk never takes a candidate slot → weighted RRF (
+  frozen 2026-12-18: k=10, dense weight 1.0, full-text weight 0.25; the first plan value was k=60 with both weights 1.0) → rerank top-20 in one reranker call → gate on the top score: if the
+  highest rerank score is below τ_rel (0.00173, frozen on 2026-12-18 with `rrf_k` 10 and weights 1.0 / 0.25; these are the defaults of `rag.retrieval.RetrievalParams`, kept equal to `evals/kb/params.json` by a test) the result is `no_match`; otherwise the top
+  ≤ 6 by score are returned, including chunks whose own score is below τ_rel. Dense is an exact cosine scan over the valid chunks (the
+  HNSW index is not used while the KB is this small: an index scan with a filter can return
+  fewer than k rows). Full text is OR over the query's terms (at most 32; split only, bound
+  parameters): a term matches by its English stem or as the exact `simple` lexeme, English
+  stop words are dropped, rank is the sum of `ts_rank` over the matched terms. RRF k, the
+  branch weights and τ_rel
+  are tuned on the dev split of the KB question set only (eval.md §2.3: fusion by the ranking
+  before the gate; τ_rel as the geometric mean of two dev edges, the lowest threshold at which
+  dev out-of-domain abstention is ≥ 0.90 and the highest threshold with dev recall@6 ≥ 0.90
+  and dev MRR@6 ≥ 0.70, final owner ruling of 2026-12-18; the dev numbers sit at the gate
+  levels with no margin, so the test result may fall on either side). A Haiku rewrite into 1–3
+  English queries is added only if German or French falls short on the **dev** split, after
+  the owner is told the cost; a test split below a gate is committed as measured and the gate
+  recorded as "not met, as measured" (follow-up: the M6 end-to-end abstention gate), and any
+  later change to retrieval then needs a new test sample.
+- **Reranker input and gate** (owner ruling 2026-12-18: "adopt both changes in plan §6 (short
+  reranker header "title — section"; the threshold gates answer-or-abstain on the top score,
+  then the top 6 are returned)"). The reranker receives `rag.chunking.rerank_text`: "<document
+  title> — <section path below the title, joined with " > ">", a blank line, the section text
+  (the introduction has the title alone as header). The `Document: … (id version)` and
+  `Effective: …` lines of the context header are not sent to it; what is embedded, full-text
+  indexed, stored and shown stays the chunk content with the full header (the section text is
+  derived from the stored content by `rag.chunking.section_text`; no schema change).
+  `rag.retrieval.apply_gate` decides on the top score only: a top score equal to τ_rel answers.
+  `SearchOutcome.candidates` holds every reranked candidate best first (ties by chunk id),
+  also when the outcome is `no_match`; the evaluation reads the ungated ranking from it. Dev
+  evidence for the ruling (dev split of 2026-12-17, 72 answerable questions): with a per-chunk
+  threshold no setting met the gates on dev, while the ranking without a threshold had the
+  correct section in the top 6 for 72 of 72.
+- **Retrieved text is data** (constitution IV): `kb_search` returns each chunk, with its title
+  and section path, inside one neutralised `<retrieved_document>` block (§9). An unavailable
+  embedder or reranker is a typed result, never an empty one (constitution VIII).
+- **No TEI in CI**: unit tests use a deterministic fake embedder; the eval replay uses a
+  committed cache of embeddings and rerank scores keyed by model + text hash (a miss is a
+  failure, never a skip; at most 4 MB).
 - **Grounding**: drafter must cite chunk ids `[kb:<chunk_id>]` and tool results
   `[tool:<call_id>]`; guard verifies each cited claim is entailed (Haiku NLI-style check).
 - **Freshness**: publishing a new version sets `effective_to` on the old one; reindex job
@@ -616,7 +721,7 @@ supplier names), tone/rubric check, language check.
   <ticket id>/<sha256>`; a quarantined file keeps filename, declared MIME, size and sha256 but
   has no `uri` (its bytes are not stored); `quarantine_reason` ∈ `too_large`, `too_many`,
   `mime_not_allowed`, `content_mismatch`; `vision_summary` = `{category: damage|document|other,
-  description (≤ 300 characters)}` for images, `extracted_text` for PDFs (DOCX/XLSX: M4.2)
+  description (≤ 300 characters)}` for images, `extracted_text` for PDF, DOCX and XLSX files
 - view `ticket_photo_evidence` (ticket_id, buyer_id, attachment_id, sha256) — M3.8 (migration
   0003), contract in `contracts/mcp-tools.md` "Photo evidence view": image attachments, not
   quarantined, vision category `damage`, of inbound messages verified for the ticket's buyer.
@@ -631,7 +736,20 @@ supplier names), tone/rubric check, language check.
 - `approval_decisions` (id, approval_id, user_id, decision, edited_action, comment, at)
 - `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
   trace_id, at) — DB triggers block UPDATE/DELETE (row) and TRUNCATE (statement), M3.5
-- `kb_documents`, `kb_chunks` (embedding vector(1024), tsv tsvector, context_header, …)
+- `kb_documents` (id, doc_id, version, title, status draft|published|superseded, effective_from,
+  effective_to, lang, tags text[], content_sha256 of the source file, created_at, updated_at) —
+  M4.2b (migration 0004): unique (doc_id, version); a partial unique index allows one
+  `published` version per doc_id; superseded versions stay stored with their chunks (the
+  validity filter is in each search branch, §6)
+- `kb_chunks` (id, document_id → kb_documents ON DELETE CASCADE, chunk_id
+  `<doc_id>:<version>:<ordinal>` unique, ordinal, section_path text[], heading, context_header,
+  content = header + section text, token_estimate, content_sha256, embedding vector(1024),
+  embedding_model, tsv tsvector generated and stored as `to_tsvector('english', content) ||
+  to_tsvector('simple', content)`) — unique (document_id, ordinal); HNSW index
+  (`vector_cosine_ops`) on embedding, GIN index on tsv. The extension `vector` is created by
+  the database init script as the superuser (role `app` may not create it); migration 0004
+  stops with a clear message when it is missing. `alembic check` compares the vector width and
+  all four indexes; it does not compare the text of the generated-column expression
 - `autonomy_settings`, `users`, `roles`, `eval_runs`, `feedback` (thumbs + reason on drafts)
 - LangGraph checkpoint tables (managed by `AsyncPostgresSaver.setup()`).
 
@@ -728,10 +846,10 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     Totals are always computed from the file under a file lock; a reservation without a usage
     line counts at its worst case; a corrupt line (not JSON, not an object, unknown `type`,
     missing field, non-integer number) is an error naming the line.
-  - *Caps.* `Caps()` in code: USD 0.25 per run, USD 1.00 for phase M3, USD 20 for the project.
+  - *Caps.* `Caps()` in code: USD 0.25 per run, USD 1.00 per phase (M3, and M4 by owner decision 2026-12-17), USD 20 for the project.
     No flag and no environment variable changes a cap.
   - *Phase.* The ledger phase of a recording run is the code constant
-    `evals.run.CURRENT_PHASE` (`"M3"`); there is no `--phase` option and no environment
+    `evals.run.CURRENT_PHASE` (`"M4"` since task M4.0; `"M3"` before); there is no `--phase` option and no environment
     variable. Phases are the closed set `agent.llm.ledger.KNOWN_PHASES` (`M3, M4, M5, M6, M8`):
     `Ledger(phase=...)` refuses any other name before it touches the file, and a file line
     with another phase is an error naming the line, so a made-up phase cannot start from an
@@ -751,7 +869,7 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 
 ## 13. Configuration (env)
 `DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY (placed by the owner; read only by `make test-live` through `common.config`, never by a service), MODEL_MODE=unavailable|replay (default `unavailable`; there is no live mode), CASSETTE_DIR=evals/cassettes (replay only), FALLBACK_PROVIDER, FALLBACK_API_KEY,
-MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, EMBEDDINGS_URL, RERANK_URL,
+MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, TEI_EMBED_URL, TEI_RERANK_URL (TEI base URLs; unset by default, `make kb-ingest` refuses to run without TEI_EMBED_URL), EMBEDDING_MODEL=BAAI/bge-m3, RERANK_MODEL=BAAI/bge-reranker-v2-m3,
 MCP_URL (worker: full URL of commerce-mcp's `/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
 APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),

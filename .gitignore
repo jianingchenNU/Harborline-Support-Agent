@@ -19,3 +19,4 @@ data/snapshots/
 # Node
 node_modules/
 .secrets/
+.claude/worktrees/

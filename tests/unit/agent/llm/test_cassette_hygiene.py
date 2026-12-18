@@ -23,7 +23,8 @@ CASSETTES = EVALS / "cassettes"
 LEDGER = EVALS / "ledger" / "ledger.jsonl"
 PRICES = EVALS / "ledger" / "prices.yaml"
 
-EMAIL = re.compile(r"[A-Za-z0-9._%+-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*")
+# `@` followed by digits alone (`recall@6`, `mrr@6`) is a metric key, not a domain.
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]*@(?!\d+(?![A-Za-z0-9.-]))[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*")
 
 
 def non_example_addresses(text: str) -> list[str]:
@@ -142,3 +143,17 @@ def test_address_check_accepts_only_example_domains() -> None:
     assert non_example_addresses("bob@gmail.com") == ["bob@gmail.com"]
     assert non_example_addresses("x@harborline.example.com") == ["x@harborline.example.com"]
     assert non_example_addresses("@real.org") == ["@real.org"]
+
+
+@pytest.mark.parametrize(
+    "key", ["recall@1", "recall@3", "recall@6", "mrr@6", "ungated@1", "ungated@3", "ungated@6"]
+)
+def test_metric_keys_are_not_addresses(key: str) -> None:
+    assert non_example_addresses(f'{{"{key}": 0.9}}') == []
+
+
+@pytest.mark.parametrize(
+    "text", ["someone@gmail.com", "ops@harborline.com", "@acme.io", "user@localhost", "x@123.com"]
+)
+def test_real_addresses_are_still_reported(text: str) -> None:
+    assert non_example_addresses(f"contact {text}, thanks") == [text]

@@ -1,0 +1,105 @@
+{
+  "audit": {
+    "dev": {
+      "confirmed": 25,
+      "not_answerable": 0,
+      "relabelled": 0
+    },
+    "test": {
+      "confirmed": 119,
+      "not_answerable": 1,
+      "relabelled": 0
+    }
+  },
+  "dev": {
+    "answerable": 121,
+    "lang": {
+      "de": 23,
+      "en": 135,
+      "fr": 19
+    },
+    "near_miss": 31,
+    "out_of_domain": 25,
+    "total": 177,
+    "typo": 32,
+    "unanswerable": 56
+  },
+  "dev_enlargement": {
+    "added": {
+      "answerable": {
+        "batch_3": 48,
+        "unused_batches_1_2": 1
+      },
+      "near_miss": 18,
+      "unanswerable": {
+        "batch_3": 11,
+        "unused_batches_1_2": 11
+      }
+    },
+    "left_out": {
+      "excluded_variants_of_existing_questions": 17,
+      "unanswerable_over_the_answerable_share_limit": 16
+    },
+    "rule": "all usable answerable candidates; unanswerable candidates as many as the dev answerable share >= 3/4 allows (unused batches 1-2 first, near-misses first, seeded order)",
+    "seed": 20261218,
+    "usable_candidates": {
+      "answerable": 49,
+      "near_miss": 25,
+      "unanswerable": 38
+    }
+  },
+  "out_of_domain_additions": {
+    "added": {
+      "dev": 16,
+      "test": 25
+    },
+    "added_by_stratum": {
+      "dev": {
+        "de": 1,
+        "de_typo": 1,
+        "en": 11,
+        "en_typo": 1,
+        "fr": 1,
+        "fr_typo": 1
+      },
+      "test": {
+        "de": 2,
+        "de_typo": 1,
+        "en": 17,
+        "en_typo": 2,
+        "fr": 2,
+        "fr_typo": 1
+      }
+    },
+    "batch_4": {
+      "flagged": 7,
+      "rows": 60,
+      "usable": 53
+    },
+    "rule": "from the usable rows of batch 4 (all confirmed unanswerable, not near-miss) a seeded sample stratified by (lang, typo): 25 appended to the end of test, 16 appended to the end of dev, each in id order; the rest unused; the dev answerable share >= 3/4 is now answerable / (answerable + near-miss)",
+    "seed": 20261218,
+    "unused": 12,
+    "usable_by_stratum": {
+      "de": 4,
+      "de_typo": 2,
+      "en": 37,
+      "en_typo": 4,
+      "fr": 4,
+      "fr_typo": 2
+    }
+  },
+  "seed": 20261217,
+  "test": {
+    "answerable": 119,
+    "lang": {
+      "de": 18,
+      "en": 139,
+      "fr": 18
+    },
+    "near_miss": 26,
+    "out_of_domain": 30,
+    "total": 175,
+    "typo": 28,
+    "unanswerable": 56
+  }
+}

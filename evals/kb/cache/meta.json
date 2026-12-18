@@ -1,0 +1,45 @@
+{
+  "built_at": "2026-12-18T20:02:04Z",
+  "counts": {
+    "embeddings": 445,
+    "rerank": 9891
+  },
+  "embedding_dim": 1024,
+  "embedding_model": "BAAI/bge-m3",
+  "embedding_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+  "rerank_model": "BAAI/bge-reranker-v2-m3",
+  "rerank_revision": "899034cc25aaef83055f54eedb14cb51a3a0601f",
+  "tei_flags": {
+    "embed": {
+      "auto_truncate": true,
+      "max_batch_requests": 8,
+      "max_batch_tokens": 1024,
+      "max_client_batch_size": 32,
+      "max_concurrent_requests": 512,
+      "max_input_length": 1024,
+      "model_dtype": "float32"
+    },
+    "rerank": {
+      "auto_truncate": true,
+      "max_batch_requests": 8,
+      "max_batch_tokens": 1024,
+      "max_client_batch_size": 32,
+      "max_concurrent_requests": 512,
+      "max_input_length": 1024,
+      "model_dtype": "float32"
+    }
+  },
+  "tei_image": {
+    "embed": {
+      "docker_label": "sha-e5bae87",
+      "sha": "e5bae877d23aa17f2f5d44717efb0a7c72e7de44",
+      "version": "1.10.1"
+    },
+    "rerank": {
+      "docker_label": "sha-e5bae87",
+      "sha": "e5bae877d23aa17f2f5d44717efb0a7c72e7de44",
+      "version": "1.10.1"
+    }
+  },
+  "tokens_measured": 8654
+}

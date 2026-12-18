@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,11 @@ from evals.grading import (
     grade_translation,
     grade_vision,
 )
+from evals.kb.metrics import breakdown, gate_failures
+from evals.kb.run import Factory, evaluate_split
+from rag.embedding import Embedder
+from rag.rerank import Reranker
+from rag.retrieval import RetrievalParams
 
 EVALS_DIR = Path(__file__).resolve().parent
 CLASSIFIER_DIR = EVALS_DIR / "classifier"
@@ -254,11 +260,77 @@ class BitextTestSuite(_BitextSuite):
     threshold = BITEXT_THRESHOLD
 
 
+class _KbSuite:
+    """One split of the KB question set through `kb_search` (M4.4). It needs a database in
+    which `kb/` is ingested, an embedder and a reranker (the cache wrappers in replay) and no
+    chat model, so it is not in `evals.run.SUITES`; `python -m evals.kb.report` runs it. A
+    cache miss or an `unavailable` result is raised: it fails the run, it is not a case."""
+
+    name: str
+    split: str
+    gated: bool
+
+    def __init__(
+        self,
+        *,
+        session_factory: Factory,
+        embedder: Embedder,
+        reranker: Reranker,
+        params: RetrievalParams,
+        now: datetime,
+    ) -> None:
+        self._session_factory = session_factory
+        self._embedder = embedder
+        self._reranker = reranker
+        self._params = params
+        self._now = now
+
+    async def run(self, model: BaseChatModel | None = None) -> SuiteReport:
+        async with self._session_factory() as session:
+            results = await evaluate_split(
+                session,
+                self.split,
+                embedder=self._embedder,
+                reranker=self._reranker,
+                params=self._params,
+                now=self._now,
+            )
+        table = breakdown(results)
+        failed_gates = gate_failures(table["all"])
+        wrong = len(table.missed) + len(table.answered)
+        return SuiteReport(
+            suite=self.name,
+            cases=len(results),
+            passed=len(results) - wrong,
+            failures=list(failed_gates) if self.gated else [],
+            metrics={"breakdown": table, "gate_failures": failed_gates},
+        )
+
+
+class KbDevSuite(_KbSuite):
+    """The dev split: the parameters are tuned on it; reported, not gated."""
+
+    name = "kb-dev"
+    split = "dev"
+    gated = False
+
+
+class KbTestSuite(_KbSuite):
+    """The held-out split (150 questions): the M4 gates of eval.md §2.3 (recall@6, MRR@6,
+    abstention on out-of-domain questions) apply to its overall row."""
+
+    name = "kb-test"
+    split = "test"
+    gated = True
+
+
 __all__ = [
     "BITEXT_THRESHOLD",
     "BitextDevSuite",
     "BitextTestSuite",
     "ClassifierSuite",
+    "KbDevSuite",
+    "KbTestSuite",
     "classifier_input",
     "describe_error",
 ]

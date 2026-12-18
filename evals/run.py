@@ -47,7 +47,7 @@ PRICES_PATH = EVALS_DIR / "ledger" / "prices.yaml"
 
 # The ledger phase of every recording run. Changing the phase or a cap is a code change the
 # owner reviews: there is no command-line option and no environment variable for either.
-CURRENT_PHASE = "M3"
+CURRENT_PHASE = "M4"
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NO_KEY, EXIT_BUDGET = 0, 1, 2, 3, 4
 

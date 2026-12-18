@@ -251,7 +251,7 @@ def _record_args(tmp_path: Path) -> dict[str, Any]:
 
 
 def test_the_current_phase_is_a_code_constant() -> None:
-    assert run.CURRENT_PHASE == "M3"
+    assert run.CURRENT_PHASE == "M4"
     assert run.CURRENT_PHASE in llm("ledger").KNOWN_PHASES
 
 
@@ -297,10 +297,10 @@ def test_no_environment_variable_changes_the_phase_or_the_caps(
     code = run.main(["--suite", "fake", "--record"], **_record_args(tmp_path))
     assert code == 0
     (ledger,) = seen
-    assert ledger.phase == run.CURRENT_PHASE == "M3"
+    assert ledger.phase == run.CURRENT_PHASE == "M4"
     assert ledger.caps == llm("ledger").Caps()
     phases = {json.loads(x)["phase"] for x in (tmp_path / "ledger.jsonl").read_text().splitlines()}
-    assert phases == {"M3"}
+    assert phases == {"M4"}
 
 
 def test_run_py_declares_no_option_about_a_cap_or_a_phase() -> None:

@@ -11,7 +11,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval
+.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval kb-ingest kb-cache kb-tune kb-rerank-compare
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -112,8 +112,32 @@ test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against 
 	$(UV) run --frozen python data/snapshot_guard.py clear
 	$(UV) run --frozen pytest -m odoo -q
 
-eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3)
+eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md
 	$(UV) run --frozen python -m evals.run --report evals/reports/$$(date -u +%F).md --split-report evals/reports/$$(date -u +%F)-bitext-split.md
+	$(UV) run --frozen python -m evals.kb.report --report evals/reports/$$(date -u +%F)-kb.md
+
+kb-ingest: ## Chunk, embed (TEI, needs make up-rag) and store kb/*.md in app.kb_documents / kb_chunks; unchanged versions are skipped
+	$(UV) run --frozen python -m rag.ingest --kb-dir kb
+
+# The KB eval cache (evals/kb/cache): real embeddings and rerank scores from TEI (needs make
+# up-rag and make migrate; no chat model, no cost). Resumable. The rerank scores come from
+# TEI_RERANK_URL, the CPU ONNX service (the runtime backend, plan §2.1; about 0.1 s per pair on
+# an idle machine). PHASE=embed|dev|test|all (all = embed, dev, and test once params.json exists).
+PHASE ?= all
+kb-cache: ## Fill evals/kb/cache from TEI (PHASE=embed|dev|test|all; resumable); commit the cache afterwards
+	$(UV) run --frozen python -m evals.kb.build_cache --phase $(PHASE)
+
+kb-tune: ## Choose the retrieval parameters on the dev split from the cache → evals/kb/params.json: fusion by the ungated ranking, threshold = geometric mean of the lower edge (lowest threshold at which dev out-of-domain abstention is ≥ 0.90) and the upper edge (highest threshold with dev recall@6 ≥ 0.90 and MRR@6 ≥ 0.70: the gate levels, no extra margin); lower ≥ upper or lower = 0: non-zero exit, nothing written; refused once the held-out split has been run
+	$(UV) run --frozen python -m evals.kb.tune
+
+# Drift alarm on the gap between the CPU reranker (ONNX export, plan §2.1: the runtime backend
+# and the source of the eval cache) and the official weights: 100 dev question/section pairs to
+# both services. A report, not a precondition (owner ruling 2026-12-18). The reference must be
+# running (the GPU service on port 18083 by default); no chat model, no cost, the held-out
+# split is not used.
+REFERENCE_URL ?= http://127.0.0.1:18083
+kb-rerank-compare: ## Drift alarm: the gap of the CPU (ONNX) reranker to the official weights on 100 dev pairs (REFERENCE_URL=...): revisions, s per pair, largest score difference; non-zero exit above 0.005
+	$(UV) run --frozen python -m evals.kb.rerank_compare --reference-url $(REFERENCE_URL)
 
 # The ONLY target that calls a real model (on demand; never CI, never nightly). Not listed in
 # .PHONY on purpose: the live-guard test reads any line naming it as a dependency. Needs

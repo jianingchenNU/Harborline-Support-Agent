@@ -73,6 +73,12 @@ TASKS_MD = Path(__file__).resolve().parents[2] / "specs" / "001-support-agent" /
 DEFERRED: dict[tuple[str, str], str] = {
     ("01_intake.feature", "Reply rate limit protects against mail loops"): "M6",
     ("02_classification.feature", "Multi-intent email is split into ordered subtasks"): "M6",
+    ("04_knowledge_rag.feature", "Answer cites the supporting chunks"): "M6",
+    ("04_knowledge_rag.feature", "Superseded policy versions are never retrieved"): "M6",
+    ("04_knowledge_rag.feature", "Unanswerable question does not use model memory"): "M6",
+    ("04_knowledge_rag.feature", "Multilingual query retrieves English policy"): "M6",
+    ("04_knowledge_rag.feature", "Hybrid search finds exact codes that dense search misses"): "M6",
+    ("04_knowledge_rag.feature", "Grounding guard catches an unsupported claim"): "M6",
 }
 
 
