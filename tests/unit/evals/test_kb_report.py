@@ -3,6 +3,13 @@
 Owner decisions: "the eval report opens with the corpus size (documents, sections, tokens); and
 it reports recall@1 and recall@3 beside recall@6. The gates in eval.md stay as they are." and
 "Expected live spend is zero: nothing in M4.4 calls a chat model; the ledger gets no M4 line."
+Owner ruling 2026-12-18: "Report, beside the gated metrics on kb_search's final output: the
+ungated ranking (correct section in top 1 / top 3 / top 6 before any threshold) and the gate's
+own accuracy (abstention on unanswerable, false abstention on answerable), for dev and test." and
+"report the interval of thresholds that meets all gates on dev ... and report how many dev top
+scores lie within +-0.0005 of it": the report states the interval, the chosen threshold and
+that count (`render_report(..., tuning=...)`, where `tuning` holds `threshold_interval` and
+`dev_top_scores_within_0_0005` as in params.json).
 
 Suite shape (read from evals/base.py): the `Suite` protocol is `run(model: BaseChatModel)`
 and `evals.run.run_suite` wraps a CassetteChatModel around it. The KB suites need a database
@@ -61,11 +68,14 @@ META = {
 }
 
 
+TUNING = {"threshold_interval": [0.0123, 0.0456], "dev_top_scores_within_0_0005": 2}
+
+
 def render(test: list[Any], dev: list[Any] | None = None) -> str:
     metrics = kb_module("metrics")
-    params = rag_module("retrieval").RetrievalParams(threshold=0.37, rrf_k=42)
+    params = rag_module("retrieval").RetrievalParams(threshold=0.0289, rrf_k=42)
     split = {"test": metrics.breakdown(test), "dev": metrics.breakdown(dev or good_results())}
-    return str(kb_module("run").render_report(split, CORPUS, params, META))
+    return str(kb_module("run").render_report(split, CORPUS, params, META, tuning=TUNING))
 
 
 # --- corpus statistics ----------------------------------------------------------------------
@@ -119,7 +129,7 @@ def test_parameters_and_the_tuning_statement_follow() -> None:
     heads = [line for line in md.splitlines() if line.startswith("## ")]
     assert re.search(r"param", heads[1], re.IGNORECASE)
     assert "tuned on dev only" in md.lower()
-    for text in ("0.37", "42", "bge-m3", "bge-reranker-v2-m3"):
+    for text in ("0.0289", "42", "bge-m3", "bge-reranker-v2-m3"):
         assert text in md
 
 
@@ -129,6 +139,60 @@ def test_report_has_all_metric_columns_and_group_rows() -> None:
         assert col.lower() in md.lower(), col
     for group in ("all", "lang=en", "lang=de", "lang=fr", "typo", "clean"):
         assert re.search(rf"^\|\s*{re.escape(group)}\s*\|", md, re.MULTILINE), group
+
+
+def sections(md: str) -> dict[str, str]:
+    parts = re.split(r"^(?=## )", md, flags=re.MULTILINE)
+    return {p.splitlines()[0]: p for p in parts if p.startswith("## ")}
+
+
+def section_of(md: str, word: str) -> str:
+    found = [body for head, body in sections(md).items() if re.search(word, head, re.IGNORECASE)]
+    assert len(found) == 1, (word, list(sections(md)))
+    return found[0]
+
+
+def gated_out_results() -> list[Any]:
+    """Distinct gated and ungated numbers: the gate abstains on two answerable questions whose
+    gold section was ranked 1st and 3rd, and answers one unanswerable question."""
+    rs: list[Any] = [result(f"a{i}", returned=("g",)) for i in range(4)]
+    rs += [
+        result("m1", returned=(), ranked=("g", "x")),
+        result("m2", returned=(), ranked=("x", "y", "g")),
+    ]
+    rs += [result("m3", returned=("x",), ranked=("x", "y", "z", "w", "v", "u"))]
+    rs += [result(f"u{i}", answerable=False, returned=()) for i in range(3)]
+    rs += [result("u9", answerable=False, returned=("x",), ranked=("x",))]
+    return rs
+
+
+@pytest.mark.parametrize("word", ["test", "dev"])
+def test_each_split_shows_the_ungated_ranking_and_the_gate_accuracy(word: str) -> None:
+    rs = gated_out_results()
+    md = render(rs, rs)
+    body = section_of(md, rf"\b{word}\b")
+    row_all = next(x for x in body.splitlines() if re.match(r"^\|\s*all\s*\|", x))
+    head = next(x for x in body.splitlines() if "ungated" in x.lower() and x.startswith("|"))
+    for key in ("ungated@1", "ungated@3", "ungated@6", "false abstention", "abstention"):
+        assert key in head.lower(), key
+    want = kb_module("metrics").breakdown(rs)["all"]
+    assert want["ungated@1"] == pytest.approx(5 / 7)  # distinct from every gated number
+    assert want["ungated@3"] == pytest.approx(6 / 7)
+    assert want["ungated@6"] == pytest.approx(6 / 7)
+    for key in ("ungated@1", "ungated@3", "ungated@6", "abstention", "false_abstention"):
+        assert f"{want[key]:.3f}" in row_all, key
+    # the order of the columns: ungated numbers are shown with the others in one row
+    assert row_all.count("|") == head.count("|")
+
+
+def test_the_report_states_the_threshold_interval_the_choice_and_the_crowding() -> None:
+    md = render(good_results())
+    body = section_of(md, r"param")
+    for text in ("0.0123", "0.0456", "0.0289"):
+        assert text in body, text
+    line = next(x for x in body.splitlines() if "0.0005" in x)
+    assert re.search(r"\b2\b", line), line
+    assert "interval" in body.lower()
 
 
 def test_gates_pass_and_dev_is_labelled_not_gated() -> None:

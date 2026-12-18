@@ -5,6 +5,13 @@ cap of 6. Report in addition: false abstention on answerable questions, and ever
 down by language (English, German, French) and by typo / clean. The gates stay on the overall
 test numbers." and "it reports recall@1 and recall@3 beside recall@6".
 
+Owner ruling 2026-12-18: "Report, beside the gated metrics on kb_search's final output: the
+ungated ranking (correct section in top 1 / top 3 / top 6 before any threshold) and the gate's
+own accuracy (abstention on unanswerable, false abstention on answerable)". `QuestionResult.ranked`
+holds the reranked candidate ids before the gate; `ungated_recall_at(results, k)` is recall of
+`ranked[:k]` over answerable questions, and every breakdown row carries `ungated@1`, `ungated@3`
+and `ungated@6`.
+
 Group semantics fixed here: `near_miss` = questions flagged near_miss (all unanswerable);
 `out_of_scope` = unanswerable questions that are not near-misses; `typo` / `clean` split on the
 typo flag. A metric with an empty denominator in a group is None.
@@ -19,7 +26,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from fakes.kb_cache import GROUPS, METRIC_KEYS, kb_module, result
+from fakes.kb_cache import GROUPS, METRIC_KEYS, UNGATED_KEYS, kb_module, result
 
 
 def m() -> Any:
@@ -95,6 +102,96 @@ def test_question_result_is_frozen() -> None:
     r = result("a", returned=("g",))
     with pytest.raises(dataclasses.FrozenInstanceError):
         r.status = "no_match"
+
+
+# --- the ungated ranking ----------------------------------------------------------------------
+
+
+def gated_out() -> list[Any]:
+    return [
+        # the gate abstained although the gold section was ranked 2nd
+        result("a", returned=(), ranked=("x", "g", "y")),
+        # answered, gold 1st
+        result("b", returned=("g", "x"), ranked=("g", "x", "y")),
+        # gold ranked 5th: in the top 6, not the top 3
+        result("c", returned=(), ranked=("x", "y", "z", "w", "g")),
+        # gold not ranked at all
+        result("d", returned=("x",), ranked=("x", "y")),
+        result("u", answerable=False, returned=(), ranked=("g",)),  # not counted
+    ]
+
+
+def test_ungated_recall_at_k_hand_computed() -> None:
+    r = gated_out()
+    assert m().ungated_recall_at(r, 1) == pytest.approx(1 / 4)
+    assert m().ungated_recall_at(r, 3) == pytest.approx(2 / 4)
+    assert m().ungated_recall_at(r, 6) == pytest.approx(3 / 4)
+
+
+def test_the_gated_metrics_ignore_ranked_and_the_ungated_ones_ignore_returned() -> None:
+    r = gated_out()
+    assert m().recall_at(r, 6) == pytest.approx(1 / 4)  # only "b" returned its gold chunk
+    assert m().false_abstention(r) == pytest.approx(2 / 4)
+    only_returned_changed = [
+        result(x.id, answerable=x.answerable, returned=(), ranked=x.ranked, gold=x.gold) for x in r
+    ]
+    for k in (1, 3, 6):
+        assert m().ungated_recall_at(only_returned_changed, k) == m().ungated_recall_at(r, k)
+
+
+def test_ungated_recall_uses_only_answerable_questions_and_a_second_gold_chunk() -> None:
+    r = [
+        result("a", returned=(), ranked=("x", "g2"), gold=frozenset({"g1", "g2"})),
+        result("u", answerable=False, ranked=("g1",)),
+    ]
+    assert m().ungated_recall_at(r, 1) == 0.0
+    assert m().ungated_recall_at(r, 2) == 1.0
+
+
+def test_ungated_recall_without_an_answerable_question_raises() -> None:
+    with pytest.raises(ValueError, match=r".*"):
+        m().ungated_recall_at([result("u", answerable=False)], 6)
+    with pytest.raises(ValueError, match=r".*"):
+        m().ungated_recall_at([], 6)
+
+
+def test_breakdown_rows_carry_the_ungated_keys() -> None:
+    b = m().breakdown(gated_out())
+    for g in GROUPS:
+        for k in UNGATED_KEYS:
+            assert k in b[g], (g, k)
+    assert b["all"]["ungated@1"] == pytest.approx(1 / 4)
+    assert b["all"]["ungated@3"] == pytest.approx(2 / 4)
+    assert b["all"]["ungated@6"] == pytest.approx(3 / 4)
+    assert b["all"]["recall@6"] == pytest.approx(1 / 4)  # the gated numbers are unchanged
+    assert b["near_miss"]["ungated@6"] is None  # empty denominator
+
+
+def test_gates_are_still_on_the_gated_row_only() -> None:
+    row = {"recall@6": 0.1, "mrr@6": 0.1, "abstention": 0.1, "ungated@6": 1.0}
+    assert len(m().gate_failures(row)) == 3
+    assert m().gate_failures({"recall@6": 0.95, "mrr@6": 0.8, "abstention": 0.95}) == []
+
+
+@given(st.integers(1, 12), st.data())
+@settings(max_examples=100, deadline=None)
+def test_property_ungated_dominates_the_gated_recall_when_returned_is_a_ranked_prefix(
+    n: int, data: st.DataObject
+) -> None:
+    chunks = [f"c{i}" for i in range(8)]
+    rs: list[Any] = []
+    for i in range(n):
+        ranked = tuple(data.draw(st.lists(st.sampled_from(chunks), max_size=8, unique=True)))
+        returned = ranked[: data.draw(st.integers(0, 6))] if ranked else ()
+        gold = frozenset(data.draw(st.lists(st.sampled_from(chunks), min_size=1, max_size=2)))
+        rs.append(result(f"q{i}", returned=returned, ranked=ranked, gold=gold))
+    for k in (1, 3, 6):
+        assert m().ungated_recall_at(rs, k) >= m().recall_at(rs, k) - 1e-12
+    assert (
+        m().ungated_recall_at(rs, 1)
+        <= m().ungated_recall_at(rs, 3)
+        <= (m().ungated_recall_at(rs, 6))
+    )
 
 
 # --- breakdown ------------------------------------------------------------------------------

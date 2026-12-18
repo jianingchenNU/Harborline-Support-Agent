@@ -13,9 +13,11 @@ from typing import Any
 from fakes.kb_cache import (
     CACHE_DIR,
     MAX_CACHE_BYTES,
+    PARAMS_PATH,
     corpus_chunks,
     kb_module,
     load_questions,
+    rerank_texts,
 )
 
 
@@ -83,8 +85,20 @@ def test_the_five_scenario_queries_have_embeddings() -> None:
         assert name
 
 
-def test_the_cache_holds_at_least_one_rerank_score_per_question() -> None:
+def test_the_cache_holds_rerank_scores_for_every_question_keyed_on_the_reranker_input() -> None:
+    """The rerank cache is keyed on the text the reranker receives (`rerank_text`: title,
+    section, section text), not on `Chunk.content`: for every question of both splits at least
+    `rerank_k` published chunks have a score."""
     kc = cache()
-    n_questions = len(load_questions("dev")) + len(load_questions("test"))
-    assert kc.n_embeddings >= len(corpus_chunks()) + n_questions
-    assert kc.n_rerank >= n_questions  # at least one scored candidate each (20 each in fact)
+    texts = rerank_texts()
+    rerank_k = int(json.loads(PARAMS_PATH.read_text("utf-8"))["rerank_k"])
+    short: dict[str, int] = {}
+    for split in ("dev", "test"):
+        for q in load_questions(split):
+            have = sum(1 for t in texts.values() if kc.has_rerank(q["question"], t))
+            if have < rerank_k:
+                short[q["id"]] = have
+    assert not short, (
+        f"{len(short)} question(s) have fewer than {rerank_k} scored candidates keyed on the "
+        f"reranker input (first: {dict(list(short.items())[:5])}); run `make kb-cache`"
+    )

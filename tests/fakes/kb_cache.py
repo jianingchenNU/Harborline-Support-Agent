@@ -29,8 +29,9 @@ GROUPS = (
 )  # fmt: skip
 METRIC_KEYS = (
     "n_answerable", "n_unanswerable", "recall@1", "recall@3", "recall@6", "mrr@6",
-    "abstention", "false_abstention",
+    "abstention", "false_abstention", "ungated@1", "ungated@3", "ungated@6",
 )  # fmt: skip
+UNGATED_KEYS = ("ungated@1", "ungated@3", "ungated@6")
 
 
 def kb_module(name: str) -> Any:
@@ -59,18 +60,30 @@ def corpus_chunks(*, published_only: bool = False) -> list[Any]:
     return [c for d in docs for c in chunking.chunk_document(d)]
 
 
+def rerank_texts(*, published_only: bool = True) -> dict[str, str]:
+    """chunk_id -> the text the reranker receives for that chunk (`rag.chunking.rerank_text`).
+    The title is the first element of a chunk's section path (the document title)."""
+    rerank_text = rag_module("chunking").rerank_text
+    return {
+        c.chunk_id: rerank_text(c.section_path[0], c.section_path, c.text)
+        for c in corpus_chunks(published_only=published_only)
+    }
+
+
 def result(
     qid: str = "q",
     *,
     answerable: bool = True,
     returned: tuple[str, ...] = (),
+    ranked: tuple[str, ...] | None = None,
     gold: frozenset[str] | None = None,
     lang: str = "en",
     typo: bool = False,
     near_miss: bool = False,
     status: str | None = None,
 ) -> Any:
-    """A `QuestionResult`; an answerable question gets the gold chunk `g` unless told."""
+    """A `QuestionResult`; an answerable question gets the gold chunk `g` unless told. `ranked`
+    (the reranked candidates before the gate) defaults to `returned`."""
     if gold is None:
         gold = frozenset({"g"}) if answerable else frozenset()
     return kb_module("metrics").QuestionResult(
@@ -81,5 +94,6 @@ def result(
         near_miss=near_miss,
         status=status or ("ok" if returned else "no_match"),
         returned=returned,
+        ranked=returned if ranked is None else ranked,
         gold=gold,
     )

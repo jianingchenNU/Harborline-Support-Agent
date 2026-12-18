@@ -14,6 +14,10 @@ Owner decisions:
   committed measurement, that the measurement belongs to the committed questions and
   parameters (hashes), and that every document states the same verdict.
 - "Metrics are computed on kb_search's final output, after the threshold and the cap of 6."
+- Owner ruling 2026-12-18: the threshold gates answer-or-abstain on the top rerank score and
+  the top 6 are then returned; results carry `ranked` (the reranked candidates before the
+  gate) for the ungated metrics; the frozen threshold lies inside the recorded interval and the
+  recorded crowding count equals the count recomputed from the dev top scores.
 - features/04 is deferred to M6; "the retrieval step of each 04 scenario passes as an M4 test":
   five tests below, from the cache, not from fakes.
 """
@@ -33,6 +37,7 @@ from fakes.embedder import REPO_ROOT, rag_module
 from fakes.kb_cache import (
     CACHE_DIR,
     PARAMS_PATH,
+    QUESTIONS_DIR,
     REPORTS_DIR,
     RESULTS_TEST_PATH,
     TEST_PATH,
@@ -110,6 +115,60 @@ async def test_dev_replays_without_a_miss_and_equals_the_frozen_dev_metrics(
         assert numbers_close(all_row[key], value), (key, all_row[key], value)
 
 
+async def test_ranked_is_the_reranked_candidates_before_the_gate(corpus: Factory) -> None:
+    results = await run_split(corpus, "dev")
+    _, _, params = replay_tools()
+    for r in results:
+        assert len(r.ranked) == params.rerank_k, r.id
+        assert len(set(r.ranked)) == len(r.ranked)
+        if r.status == "ok":
+            assert r.returned == r.ranked[: params.top_k], r.id
+        else:
+            assert r.returned == (), r.id
+    assert any(r.status == "ok" for r in results)
+    assert any(r.status == "no_match" for r in results)
+
+
+async def dev_top_scores(fac: Factory) -> dict[str, float]:
+    emb, rr, params = replay_tools()
+    out: dict[str, float] = {}
+    async with fac() as s:
+        for q in load_questions("dev"):
+            res = await rag_module("retrieval").search(
+                s, q["question"], embedder=emb, reranker=rr, now=NOW, params=params
+            )
+            out[q["id"]] = res.candidates[0].rerank_score or 0.0
+    return out
+
+
+async def test_the_frozen_threshold_is_inside_the_recorded_interval_and_the_numbers_are_real(
+    corpus: Factory,
+) -> None:
+    """The interval and the crowding count in params.json are recomputed from the dev run."""
+    tune = kb_module("tune")
+    params = json.loads(PARAMS_PATH.read_text("utf-8"))
+    results = await run_split(corpus, "dev")
+    tops = await dev_top_scores(corpus)
+    facts = []
+    for r in results:
+        rank = next((i for i, c in enumerate(r.ranked[:6], start=1) if c in r.gold), None)
+        facts.append(tune.DevFact(answerable=r.answerable, top_score=tops[r.id], gold_rank=rank))
+    lo, hi = tune.threshold_interval(facts)
+    assert [lo, hi] == pytest.approx(params["threshold_interval"], abs=1e-9)
+    assert lo < params["threshold"] < hi
+    assert (
+        tune.crowding(list(tops.values()), params["threshold"])
+        == (params["dev_top_scores_within_0_0005"])
+    )
+
+
+async def test_the_dev_results_meet_the_gates_at_the_frozen_threshold(corpus: Factory) -> None:
+    """The point of the interval: the gates hold on dev with the threshold that was frozen."""
+    results = await run_split(corpus, "dev")
+    row = kb_module("metrics").breakdown(results)["all"]
+    assert kb_module("metrics").gate_failures(row) == []
+
+
 async def test_results_carry_the_question_labels(corpus: Factory) -> None:
     results = await run_split(corpus, "dev")
     for r, q in zip(results, load_questions("dev"), strict=True):
@@ -129,6 +188,7 @@ def committed() -> dict[str, Any]:
 async def test_test_split_replay_equals_the_committed_measurement(corpus: Factory) -> None:
     results = await run_split(corpus, "test")
     assert len(results) == 150
+    assert all(len(r.ranked) > 0 for r in results)
     metrics = kb_module("metrics")
     got = metrics.breakdown(results)
     assert_breakdown_equal(got, committed()["breakdown"])
@@ -144,8 +204,16 @@ def test_the_committed_measurement_belongs_to_these_questions_and_parameters() -
         "parameters or questions changed after the recorded test run: per the owner's rule a "
         "later change to retrieval needs a new test sample"
     )
-    assert rec["breakdown"]["all"]["n_answerable"] == 120
-    assert rec["breakdown"]["all"]["n_unanswerable"] == 30
+    row = rec["breakdown"]["all"]
+    assert row["n_answerable"] + row["n_unanswerable"] == 150
+    want = json.loads((QUESTIONS_DIR / "split.json").read_text("utf-8"))["test"]
+    assert (row["n_answerable"], row["n_unanswerable"]) == (
+        want["answerable"],
+        want["unanswerable"],
+    )
+    for group in rec["breakdown"].values():  # the ungated ranking is recorded with the rest
+        for key in ("ungated@1", "ungated@3", "ungated@6"):
+            assert key in group, key
 
 
 def test_the_recorded_gate_failures_are_what_the_metrics_imply() -> None:
@@ -262,7 +330,7 @@ async def test_kb_dev_suite_reports_without_gating_and_without_cost(corpus: Fact
     )
     report = await suite.run()
     assert report.suite == "kb-dev"
-    assert report.cases == 90
+    assert report.cases == len(load_questions("dev"))
     assert report.misses == []
     assert report.failures == []  # reported, not gated
     assert report.prompt_versions == {}
@@ -315,11 +383,15 @@ async def kb_call(fac: Factory, query: str) -> Any:
         )
 
 
-async def test_scenario_dap_returns_an_incoterms_chunk_above_the_threshold(corpus: Factory) -> None:
+async def test_scenario_dap_returns_an_incoterms_chunk_when_the_top_score_clears_the_threshold(
+    corpus: Factory,
+) -> None:
     res = await kb_call(corpus, DAP)
     assert res.status == "ok"
     assert any(i.doc_id == "incoterms-guide" for i in res.results)
-    assert all(i.score >= replay_tools()[2].threshold for i in res.results)
+    # the gate is on the top score; the items after it may score lower
+    assert res.results[0].score >= replay_tools()[2].threshold
+    assert len(res.results) <= 6
 
 
 async def test_scenario_superseded_claims_policy_is_never_returned(corpus: Factory) -> None:
