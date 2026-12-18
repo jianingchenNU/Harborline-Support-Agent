@@ -61,7 +61,7 @@ Key decisions:
 | Embeddings | `BAAI/bge-m3` (1024-d, multilingual) served by Hugging Face TEI | Multilingual buyers, self-hosted, no per-token cost; runs on CPU, faster on GPU | Hosted embeddings (configurable via `EMBEDDINGS_PROVIDER`) |
 | Reranker | `BAAI/bge-reranker-v2-m3` via TEI | Multilingual cross-encoder; big precision gain on policy text | Hosted rerank API (configurable) |
 | Vector + lexical search | Postgres 17 + pgvector (HNSW, cosine) + `tsvector` full-text; RRF fusion in SQL | One datastore, transactional with doc versions | Qdrant/Weaviate (extra infra), Elasticsearch |
-| Doc parsing | Docling for PDF/DOCX, markdown-it for MD | Layout-aware parsing (tables in policies) | Unstructured (heavier), pypdf only (loses tables) |
+| Doc parsing | markdown-it for MD (M4); Docling for uploaded PDF/DOCX from M7.3 | Layout-aware parsing (tables in policies) | Unstructured (heavier), pypdf only (loses tables) |
 | Queue / jobs | Valkey 9 (see §2.1) + `arq` (async), cron for SLA timers | Async-native, simple | Celery (sync-first), Kafka (overkill) |
 | Object storage | MinIO (dev; Chainguard build, see §2.1) / S3 (prod) | Raw MIME + attachments | DB blobs |
 | PII | Microsoft Presidio (analyzer+anonymizer) | Redact before traces/logs | Regex-only |
@@ -464,13 +464,27 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
 - **Corpus**: KB markdown/PDF policies, SOP explanations, product spec sheets, customs/
   Incoterms guide, FAQ (list in `kb-outline/README.md`), plus product catalog facts
   served by tools (not embedded).
-- **Ingestion**: parse (Docling) → section-aware chunking (by heading, 300–500 tokens,
-  15% overlap, tables kept whole) → **contextual chunk headers** (doc title, section path,
-  effective dates, 1–2 sentence LLM-generated context prepended before embedding) →
+- **Ingestion** (M4; owner decisions 2026-12-17, changelog v1.1.6): parse Markdown
+  (`markdown-it-py`; Docling and DOCX/PDF as KB sources come with the upload path, M7.3) →
+  section-aware chunking (by heading, 300–500 tokens, 15% overlap, tables kept whole) →
+  **contextual chunk headers**, deterministic: doc title, section path, effective dates,
+  prepended before embedding (an LLM-written 1–2 sentence context per chunk only if the dev
+  metrics fall short, after the owner is told the cost, through the ledger and cassettes) →
   embed (bge-m3) → store with `doc_id, version, status, effective_from/to, lang, tags`.
-- **Query**: rewrite (Haiku) into 1–3 English queries + keep original-language query →
-  dense top-30 + full-text top-30 per query → RRF (k=60) → filter by validity → rerank
-  top-20 → keep score ≥ τ_rel (calibrate on eval set; start 0.35) → top ≤ 6.
+- **Query** (M4): the buyer's own text, no rewrite → dense top-30 + full-text top-30, each
+  branch filtered by validity (`status = published`, `effective_from ≤ now < effective_to`)
+  before fusion, so a superseded chunk never takes a candidate slot → weighted RRF (start
+  k=60) → rerank top-20 → keep score ≥ τ_rel → top ≤ 6. RRF k, the branch weights and τ_rel
+  are tuned on the dev split of the KB question set only (eval.md). A Haiku rewrite into 1–3
+  English queries is added only if German or French falls short on the **dev** split, after
+  the owner is told the cost; a test split below a gate is committed as measured, and any
+  later change to retrieval then needs a new test sample.
+- **Retrieved text is data** (constitution IV): `kb_search` returns each chunk, with its title
+  and section path, inside one neutralised `<retrieved_document>` block (§9). An unavailable
+  embedder or reranker is a typed result, never an empty one (constitution VIII).
+- **No TEI in CI**: unit tests use a deterministic fake embedder; the eval replay uses a
+  committed cache of embeddings and rerank scores keyed by model + text hash (a miss is a
+  failure, never a skip; at most 4 MB).
 - **Grounding**: drafter must cite chunk ids `[kb:<chunk_id>]` and tool results
   `[tool:<call_id>]`; guard verifies each cited claim is entailed (Haiku NLI-style check).
 - **Freshness**: publishing a new version sets `effective_to` on the old one; reindex job

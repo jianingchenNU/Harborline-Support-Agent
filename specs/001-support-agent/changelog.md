@@ -1,5 +1,82 @@
 # Spec changelog
 
+## v1.1.6 — 2026-12-17 (M4 start; owner decisions)
+- **Owner rulings at the M3 merge (2026-12-17), recorded in tasks.md.** (1) M5.1: no inbound
+  buyer message may end without an effect on a ticket or a flag a human can see (covers the
+  reply that arrives while its ticket is being closed). (2) A threaded automatic mail gets its
+  own event `message.auto_ignored` on the ticket. (3) M5.2: a contact-lookup outage on a
+  threaded reply is retried with backoff; if it still fails the message is flagged
+  `lookup_unavailable`, not `unverified_reply`. (4) M5.2: a message from a verified contact of
+  the ticket's buyer is never closed without a reply or a human, even when the classifier says
+  `auto_reply_or_noise`; silent closing stays header-based. (5) M5: commerce-mcp runs as a
+  service in the compose file before the worker calls tools at runtime. (6) Accepted as they
+  are: the review exit only at first triage; the creating-message exemption only while the
+  ticket has no buyer; the `refund_request` wording of classify prompt v3.
+- **M4 budget.** Expected live spend is zero: embeddings and reranking are local (TEI), the
+  retrieval metrics need no model call, and the KB documents are drafted by the agent from
+  `kb-outline/README.md` without an API call. The ledger phase becomes `M4` with a phase cap
+  of USD 1.00 (task M4.0). Contextual chunk headers are deterministic (document title +
+  section path + effective dates); there is no query rewrite. An LLM-written context per chunk
+  or a Haiku rewrite is added only if the **dev** numbers fall short (never because of test
+  numbers), after the owner is told the expected cost, through the ledger and cassettes.
+  plan §6 amended.
+- **No TEI in CI.** Unit tests use a deterministic fake embedder. The eval replay uses a
+  committed cache of embeddings and rerank scores keyed by model + text hash; a miss is a
+  failure, never a skip; a test keeps the cache at or below 4 MB (planned: about 440 vectors
+  of 1024 float32 = about 1.8 MB, rerank scores under 0.2 MB).
+- **KB eval method.** The question set is split into dev and test before any tuning (recorded
+  seed). RRF k, the branch weights and the threshold are tuned on dev only; the gates of
+  eval.md and every reported number apply to test, which is run once. A test split below a
+  gate is committed as measured and reported, with no retuning; any later change to retrieval
+  then needs a new test sample. Questions are written by a subagent that sees only the outline
+  and the section titles, never the chunk text; a separate subagent checks the labels. The set
+  holds typos, German and French questions, and unanswerable questions of which at least half
+  are in-domain near-misses (a plausible buyer question the KB does not cover); the label check
+  confirms for each that no section answers it. Metrics are computed on `kb_search`'s final
+  output, after the threshold and the cap of 6; the report adds false abstention on answerable
+  questions and every metric by language (English, German, French) and by typo / clean. The
+  gates stay on the overall test numbers. The M4 gate in tasks.md said "on dev split"; corrected.
+- **features/04 deferred as a whole to M6.** Every scenario of `04_knowledge_rag` has steps
+  that need the drafter and the grounding guard (M6), the routing to `human_review` with
+  reason `no_grounding` (M5 graph) or the runtime `get_product` call (M5). As in M3, no
+  placeholder passes a step it cannot truly satisfy: the six scenarios are deferred as a whole
+  and named in the M6 gate; M4 tests the retrieval step of each (M4 gate reworded);
+  `tests/bdd/test_feature_collection.py` tracks them.
+- **KB statements register (refines the M4 carry-over "the KB may not state a rule the policy
+  engine does not enforce").** `kb/statements.yaml` lists every statement a buyer could rely
+  on, with id, document, exact wording, class and source. Class `engine`: enforced by a policy
+  file; a test matches value and unit against the YAML and fails on any difference. Class
+  `process`: how we normally work, not enforced by the engine, worded as practice and never as
+  an entitlement or guarantee; its source is the owner decision or outline line it comes from.
+  The test fails on any amount, percentage, duration or deadline in a KB document that is in
+  neither class. Approval bands (USD 200 / 2,000) and the auto-execution allowlist are internal
+  and appear in no buyer-facing document. Per item: refund processing 5–10 business days, bank
+  fees borne by the party at fault, and an overpayment refunded or held as credit at the
+  buyer's choice are `process`. Credit note as the default for claims under USD 500 is
+  `process` and marked pending: it is an owner decision (spec Q1) that no code implements yet
+  (new task M5.2b; the entry then moves to `engine`). "Quality claims need defect samples" is
+  `process` (checked by the human approver) and linked to the M7.3 note on evidence
+  requirements. The superseded Claims & Returns v4 (10-day damage window) is excluded from the
+  engine-consistency test by its explicit `superseded` status, not by a silent skip; a test
+  asserts that a superseded document contributes no register entry and no retrievable chunk.
+  M6 note: the grounding guard treats a `process` statement as support for describing
+  practice, never for a promise of outcome. The owner reviews the documents and the register
+  after M4.1; M4.3 does not start before that.
+- **No Docling in M4.** The KB is Markdown; M4.2b ingests Markdown only (`markdown-it-py`).
+  Docling and DOCX/PDF as KB sources move to M7.3 (KB upload), where a real path exercises
+  them. tasks.md M4.2 and plan §2, §6 amended. M4.2a keeps the two items deferred from M3:
+  untrusted documents are parsed in a killable child process, and DOCX/XLSX text is extracted
+  for email attachments.
+- **Retrieval details.** The validity filter runs inside each search branch before fusion
+  (plan §6 listed it after RRF). Retrieved text is data (constitution IV): wrapped and
+  neutralised the same way as untrusted email, in `<retrieved_document>`.
+- **TEI (researched 2026-12-17).** `cpu-1.10.1` is the latest stable release and stays the
+  pin; the owner chose the CPU image. First start downloads about 2.3 GB per model (bge-m3
+  ONNX; bge-reranker-v2-m3 has no ONNX weights at the pinned revision and runs on the candle
+  backend from `model.safetensors`), about 4.6 GB in all. The GPU tag for RTX 50-series is
+  `120-1.10.1`, marked experimental, not used. Memory per model and reranker throughput are
+  not documented; both are measured in M4 and reported.
+
 ## v1.1.5 — 2026-12-16 (M3 start; owner decisions)
 - **API budget.** Total Anthropic API spend for the whole project (M3–M9) is USD 20, less is
   better. No test in `make check` or CI calls a real model: unit and BDD tests use the fake
