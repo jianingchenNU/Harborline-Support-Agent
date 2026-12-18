@@ -1,5 +1,46 @@
 # Spec changelog
 
+## v1.1.7 — 2026-12-17 (owner review of the KB documents)
+- **Documents brought in line with what the system does.** payment-terms: smaller orders are
+  normally paid in full before shipment and the PI shows the terms of each order (the seed
+  assigns "100% T/T before shipment" to smaller orders; no threshold in the text; class
+  `process`). order-changes: a change of delivery address is checked and handled by our team
+  (commerce-mcp refuses an address change today; tasks.md M5.2 note: such requests go to a
+  human until the tool supports them); the 15% cancellation fee also applies to an order on
+  hold (`CXL-ON-HOLD`), with the engine entry and its test extended. Claims: claims must come
+  from a registered contact, and a message from another address is checked by our staff
+  before anything is done (`CLM-SENDER-VERIFIED` escalates, it does not refuse).
+- **Statements nobody enforces.** shipping-guide: the "within 2 business days" delay notice
+  is removed (no code sends proactive notices); the current estimate is in the tracking
+  updates and the buyer can ask at any time. Compensation for carrier or port delays "is not
+  part of our standard terms; your contract terms apply". The COO "is normally available
+  within 3–5 business days after vessel departure".
+- **Unverified facts removed.** care-instructions and product-compliance keep only general
+  statements the researcher confirmed (metallic decoration and melamine not in the microwave;
+  LFGB is a German law; no product is "FDA approved"); everything product-specific points to
+  the specification of the product. This narrows the outline line "Dishwasher/microwave
+  guidance per material family" (owner decision). EN 71 and REACH are named without a
+  description: the second researcher pass (2026-12-17) could not confirm either from a primary
+  source. incoterms-guide FOB: kept only what ICC pages confirm (sea and inland waterway
+  only; delivery on board the vessel nominated by the buyer at the named port of shipment;
+  risk passes once the goods are on board; the seller clears for export); the cost split
+  under FOB was not confirmed and is left to the PI. customs-faq: HS 6912.00 kept (confirmed
+  for HS 2017, not for 2022), with "classification is confirmed by the importer's customs
+  broker".
+- **Accepted as written:** production lead times and sea transit ranges (planning values that
+  agree with the seed's transit days), the bank-fee examples, no refund to a third party,
+  courier cost credited when an order follows, the ISF 24-hour statement, business hours, the
+  Incoterms attribution line, and the two pending/linked entries.
+- **Corpus size and eval design.** The KB is about 4,500 words in about 80 sections, not the
+  ~200 chunks of 300–500 tokens the plan assumed. One section is one chunk (no splitting or
+  overlap unless a section exceeds the limit); the eval report opens with the corpus size
+  (documents, sections, tokens) and reports recall@1 and recall@3 beside recall@6. The gates
+  in eval.md stay. The documents are not padded. plan §6 and tasks.md M4.2b/M4.4 amended.
+- **Process.** An implementer's working files never live in a folder a test-author writes to,
+  and the content of what is staged is checked before a commit (after commit `f64a71b`, which
+  holds the test-author's sample KB under a message describing the real documents; replaced by
+  `d071d14`, whose message gives wrong class counts; neither is rewritten).
+
 ## v1.1.6 — 2026-12-17 (M4 start; owner decisions)
 - **Owner rulings at the M3 merge (2026-12-17), recorded in tasks.md.** (1) M5.1: no inbound
   buyer message may end without an effect on a ticket or a flag a human can see (covers the

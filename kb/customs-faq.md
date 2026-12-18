@@ -12,7 +12,7 @@ tags: [customs, hs-codes, eu, uk, us]
 
 ## Which HS code applies to my goods?
 
-Our documents show an HS code for each product as guidance, for example heading 6912 (code 6912.00) for ceramic tableware and kitchenware other than porcelain. The code on our documents is the one we use for export from China. The final classification for import is decided by the buyer's customs broker and the customs authority of the destination country, and it can differ from ours. Harborline does not confirm that a code is correct for your import; please check with your broker.
+Our documents show an HS code for each product as guidance, for example heading 6912 (code 6912.00) for ceramic tableware and kitchenware other than porcelain. The code on our documents is the one we use for export from China. For import, the classification is confirmed by the importer's customs broker; the final classification is decided by the broker and the customs authority of the destination country, and it can differ from ours. Harborline does not confirm that a code is correct for your import; please check with your broker.
 
 ## Can you put a different HS code on the invoice?
 

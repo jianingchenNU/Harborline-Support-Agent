@@ -466,7 +466,9 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
   served by tools (not embedded).
 - **Ingestion** (M4; owner decisions 2026-12-17, changelog v1.1.6): parse Markdown
   (`markdown-it-py`; Docling and DOCX/PDF as KB sources come with the upload path, M7.3) →
-  section-aware chunking (by heading, 300–500 tokens, 15% overlap, tables kept whole) →
+  one section is one chunk (owner review 2026-12-17, changelog v1.1.7: the KB is about 4,500
+  words in about 80 sections; a section is split, with overlap, only if it exceeds the model
+  limit; tables kept whole) →
   **contextual chunk headers**, deterministic: doc title, section path, effective dates,
   prepended before embedding (an LLM-written 1–2 sentence context per chunk only if the dev
   metrics fall short, after the owner is told the cost, through the ledger and cassettes) →

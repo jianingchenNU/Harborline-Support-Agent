@@ -10,31 +10,23 @@ tags: [care, dishwasher, microwave, materials]
 ---
 # Product Care & Use
 
-This is general guidance per material family. The care marking on the product or its packaging, and the product data for the SKU, take precedence.
+Care depends on the material, the glaze and the decoration of each product, so this page gives only general guidance. For any product, see the specification of the product and the care marking on the product or its packaging; they take precedence over this page.
 
-## Glazed ceramic and stoneware
+## Dishwasher and microwave: see the specification
 
-Plain glazed ceramic and stoneware are generally suitable for the dishwasher and the microwave. Pieces with metallic decoration, such as gold or silver rims, must not go in the microwave, and washing by hand is recommended. Avoid sudden temperature changes, for example pouring boiling water into a cold piece.
+Whether a product may go in the dishwasher or the microwave is stated in the specification of the product. If the specification does not say, do not assume that it may; ask your Harborline contact, who will check the product data.
 
-## Hand-painted and decal-decorated ceramic
+## Ceramic and glass with metallic decoration
 
-Hand-painted pieces and pieces with applied decals should be washed by hand; repeated dishwasher cycles fade the decoration.
+Pieces with metallic decoration, such as gold or silver rims, must not go in the microwave. For such pieces washing by hand is recommended.
 
-## Glass
+## Melamine
 
-Soda-lime glassware is generally dishwasher safe on a gentle cycle and is not intended for the microwave or for boiling liquids. Borosilicate glass, where stated in the product data, tolerates hot liquids.
+Melamine tableware must not go in the microwave. For other care points, see the specification of the product.
 
-## Enamel and metal
+## Other materials
 
-Enamelled steel is dishwasher safe but must not go in the microwave. Tinplate and other decorative metal items should be wiped clean and kept dry.
-
-## Wood and bamboo
-
-Wood and bamboo items are washed by hand and dried straight away. They are not suitable for the dishwasher or the microwave.
-
-## Melamine and plastics
-
-Melamine is generally suitable for the top rack of the dishwasher and must not go in the microwave.
+For ceramic, stoneware, glass, enamel, metal and wood items, see the specification of the product.
 
 ## Textiles
 

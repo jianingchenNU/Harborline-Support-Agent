@@ -14,7 +14,7 @@ This policy explains how to report a problem with goods you received from Harbor
 
 ## How to file a claim
 
-Reply to your order email or write to your Harborline contact from an address registered on your account. State the order number (SO), the SKUs and quantities affected, and what went wrong. We can only act on a claim from a registered contact of the buying company.
+Reply to your order email or write to your Harborline contact from an address registered on your account. State the order number (SO), the SKUs and quantities affected, and what went wrong. Claims must come from a registered contact; a message from another address is checked by our staff before anything is done.
 
 ## Damage claims
 

@@ -10,19 +10,19 @@ tags: [compliance, lfgb, fda, en71, reach, certificates]
 ---
 # Product Compliance & Certifications
 
-Whether a particular SKU is covered by a test report or certificate is recorded per product in our product data. This document explains the standards we work with in general; it does not state that a given SKU complies.
+Whether a particular SKU is covered by a test report or certificate is recorded per product in our product data. This document explains where to find that information; it makes no statement about any particular SKU.
 
 ## Food-contact products
 
-Products intended for food contact, such as mugs, plates, bowls and drinking glasses, are tested for the European market to the requirements of the German LFGB food-contact law, and for the United States to the FDA limits for food-contact ceramics and glass. We do not describe any product as "FDA approved". Decorative items are not food-contact products, even if they resemble tableware; they are marked as decoration only.
+For food-contact products, such as mugs, plates, bowls and drinking glasses, the relevant reference for Germany is the LFGB, the German Food, Consumer Goods and Feed Code, and for the United States the FDA limits for lead in ceramics. Which tests were carried out for a product, and which reports we hold, is stated in the specification of the product. We do not describe any product as "FDA approved". Items sold as decoration only are not food-contact products, even if they resemble tableware.
 
 ## Toy safety
 
-Products sold as toys for the European market are tested under EN 71, the European toy safety standard. Many of our gift and decoration items are not toys and are not tested as toys; they must not be sold as toys.
+Buyers often ask about toy safety (EN 71). Whether a product is sold as a toy, and whether we hold a toy safety report for it, is stated in the specification of the product. Items that are not described as toys in their specification must not be sold as toys.
 
 ## REACH
 
-For the European market we follow the REACH regulation on chemical substances. A REACH statement for the materials of a product family is available on request.
+For questions about REACH, see the specification of the product; a registered contact can ask for the statements we hold for the products on their order.
 
 ## Where certificates are available
 

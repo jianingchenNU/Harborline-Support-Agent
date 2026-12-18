@@ -28,4 +28,4 @@ We do not send phone numbers for bank detail changes by email, and Harborline ne
 
 ## Who can act on an account
 
-We discuss orders, invoices and claims only with registered contacts of the buying company. If your colleague needs access, ask an existing registered contact to request it.
+Details of orders, invoices and claims are shared with the registered contacts of the buying company; a message from another address is checked by our staff first. If your colleague needs access, ask an existing registered contact to request it.

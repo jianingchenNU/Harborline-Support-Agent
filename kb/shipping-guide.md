@@ -47,6 +47,6 @@ The bill of lading (B/L) number identifies your shipment with the carrier; it is
 
 We send the vessel name, the B/L number and the estimated arrival once the goods are on board. Tracking events come from the carrier and can lag behind the physical movement of the goods.
 
-## Delay notifications
+## Delays
 
-When we learn that the planned ready date or the estimated arrival of your order will move, we normally inform you within 2 business days and give the new estimate and the reason as far as we know it. We do not pay compensation for carrier or port delays; if a delay puts your order at risk, reply HUMAN and a specialist will look at the options with you.
+Planned ready dates and estimated arrivals can move. The current estimate for your order is in the tracking updates, and when there is a delay you can ask us at any time for the latest estimate and the reason as far as we know it. Compensation for carrier or port delays is not part of our standard terms; your contract terms apply. If a delay puts your order at risk, reply HUMAN and a specialist will look at the options with you.

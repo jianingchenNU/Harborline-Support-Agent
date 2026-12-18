@@ -18,7 +18,7 @@ Under EXW the goods are made available at our factory or warehouse. The buyer ar
 
 ## FOB Ningbo (Free On Board)
 
-Under FOB Ningbo, Harborline delivers the goods on board the vessel at the port of Ningbo and pays for export clearance and local charges up to loading. The buyer pays the sea freight, insurance, import clearance, duties and VAT. Risk passes to the buyer once the goods are on board the vessel at Ningbo.
+FOB is used only for transport by sea or inland waterway. Under FOB Ningbo, Harborline delivers the goods on board the vessel nominated by the buyer at the port of Ningbo and clears the goods for export. Risk passes to the buyer once the goods are on board the vessel at Ningbo. The costs each side bears under FOB are shown on your PI; ask your Harborline contact or your forwarder if a charge is unclear.
 
 ## CIF (Cost, Insurance and Freight)
 
@@ -37,7 +37,7 @@ Under DDP, Harborline arranges carriage to the named place and also carries out 
 | Term | Main freight | Insurance | Export clearance | Import clearance | Duties and VAT | Risk passes to the buyer |
 |---|---|---|---|---|---|---|
 | EXW | Buyer | Buyer | Buyer | Buyer | Buyer | At our premises |
-| FOB Ningbo | Buyer | Buyer | Harborline | Buyer | Buyer | On board at Ningbo |
+| FOB Ningbo | See your PI | See your PI | Harborline | See your PI | See your PI | On board at Ningbo |
 | CIF | Harborline | Harborline | Harborline | Buyer | Buyer | On board at the port of loading |
 | DAP | Harborline | Harborline's choice | Harborline | Buyer | Buyer | Ready for unloading at destination |
 | DDP | Harborline | Harborline's choice | Harborline | Harborline | Harborline | Ready for unloading at destination |

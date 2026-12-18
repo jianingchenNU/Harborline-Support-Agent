@@ -1,4 +1,4 @@
-# Statements a buyer could rely on (owner decision 2026-12-17, changelog v1.1.6).
+# Statements a buyer could rely on (owner decision 2026-12-17, changelog v1.1.6; owner review 2026-12-17, changelog v1.1.7).
 # class engine: enforced by a policy file, matched by tests/unit/kb. class process: how we
 # normally work, not enforced by the engine; worded as practice, never as an entitlement.
 statements:
@@ -86,7 +86,8 @@ statements:
 - id: claims-registered-contact
   doc_id: claims-returns-policy
   version: v5
-  wording: We can only act on a claim from a registered contact of the buying company.
+  wording: Claims must come from a registered contact; a message from another address is checked by our
+    staff before anything is done.
   class: engine
   source:
     policy: claims_refunds
@@ -170,6 +171,13 @@ statements:
     unit: percent
   - value: 70
     unit: percent
+- id: payment-small-orders-in-full
+  doc_id: payment-terms
+  version: v3
+  wording: Smaller orders are normally paid in full by T/T before shipment.
+  class: process
+  source: owner review 2026-12-17 (changelog v1.1.7); the seed assigns 100% T/T before shipment to smaller
+    orders
 - id: payment-lc-approved-buyers
   doc_id: payment-terms
   version: v3
@@ -278,30 +286,19 @@ statements:
   values:
   - value: 16-22
     unit: days
-- id: shipping-delay-notice
-  doc_id: shipping-guide
-  version: v2
-  wording: When we learn that the planned ready date or the estimated arrival of your order will move,
-    we normally inform you within 2 business days and give the new estimate and the reason as far as we
-    know it.
-  class: process
-  source: drafted for kb-outline/README.md shipping-guide ("delay notification policy"); figure not in
-    the outline
-  values:
-  - value: 2
-    unit: business_days
 - id: shipping-no-delay-compensation
   doc_id: shipping-guide
   version: v2
-  wording: We do not pay compensation for carrier or port delays
+  wording: Compensation for carrier or port delays is not part of our standard terms; your contract terms
+    apply.
   class: process
-  source: drafted for kb-outline/README.md shipping-guide; not in the outline
+  source: owner review 2026-12-17 (changelog v1.1.7)
 - id: documents-coo-time
   doc_id: documents-guide
   version: v2
-  wording: The COO is issued after vessel departure and normally takes 3–5 business days.
+  wording: The COO is normally available within 3–5 business days after vessel departure.
   class: process
-  source: kb-outline/README.md documents-guide
+  source: kb-outline/README.md documents-guide; owner review 2026-12-17 (changelog v1.1.7)
   values:
   - value: 3-5
     unit: business_days
@@ -320,8 +317,7 @@ statements:
 - id: changes-free-before-production
   doc_id: order-changes
   version: v3
-  wording: Before production starts, changes to quantities or to the delivery address are normally made
-    free of charge.
+  wording: Before production starts, changes to quantities are normally made free of charge.
   class: process
   source: kb-outline/README.md order-changes; the policy engine computes no change fee
 - id: changes-during-production
@@ -330,6 +326,13 @@ statements:
   wording: Once production has started, a change is subject to feasibility and may carry a fee
   class: process
   source: kb-outline/README.md order-changes; the policy engine computes no change fee
+- id: changes-address-handled-by-team
+  doc_id: order-changes
+  version: v3
+  wording: A change of delivery address is checked and handled by our team; it is not made automatically.
+  class: process
+  source: owner review 2026-12-17 (changelog v1.1.7); commerce-mcp refuses an address change today (tasks.md
+    M5.2 note)
 - id: changes-not-once-ready
   doc_id: order-changes
   version: v3
@@ -341,7 +344,8 @@ statements:
 - id: changes-destination-screened
   doc_id: order-changes
   version: v3
-  wording: A new delivery destination is checked before it is accepted, including against trade restrictions.
+  wording: A new delivery destination is checked by our staff before it is accepted, including against
+    trade restrictions.
   class: engine
   source:
     policy: order_change
@@ -358,8 +362,8 @@ statements:
 - id: cancel-fee-in-production
   doc_id: order-changes
   version: v3
-  wording: If an order is cancelled once it is in production or ready to ship, a cancellation fee of 15%
-    of the value of the affected order lines applies.
+  wording: If an order is cancelled once it is in production, ready to ship or on hold, a cancellation
+    fee of 15% of the value of the affected order lines applies.
   class: engine
   source:
     policy: cancellation
@@ -367,6 +371,15 @@ statements:
   values:
   - value: 15
     unit: percent
+- id: cancel-on-hold-reviewed
+  doc_id: order-changes
+  version: v3
+  wording: The cancellation of an order that is on hold is always reviewed by our staff, whatever the
+    reason for the hold.
+  class: engine
+  source:
+    policy: cancellation
+    rule: CXL-ON-HOLD
 - id: cancel-not-after-shipment
   doc_id: order-changes
   version: v3

@@ -26,7 +26,7 @@ A B/L copy is sent once the carrier has issued it after the vessel has departed.
 
 ## Certificate of origin (COO)
 
-The COO is issued after vessel departure and normally takes 3–5 business days. Please tell us before shipment which form you need, because a COO cannot be changed easily once issued.
+The COO is normally available within 3–5 business days after vessel departure. Please tell us before shipment which form you need, because a COO cannot be changed easily once issued.
 
 ## Test reports
 

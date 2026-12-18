@@ -12,7 +12,7 @@ tags: [payments, deposit, bank-details, security]
 
 ## Standard terms
 
-Our standard payment terms are a 30% deposit by T/T when the order is confirmed and the remaining 70% by T/T before shipment. Production is scheduled once the deposit has been received. The proforma invoice (PI) shows the amounts and the currency for your order.
+Our standard payment terms are a 30% deposit by T/T when the order is confirmed and the remaining 70% by T/T before shipment. Production is scheduled once the deposit has been received. Smaller orders are normally paid in full by T/T before shipment. The proforma invoice (PI) shows the payment terms of each order, with the amounts and the currency.
 
 ## Letter of credit
 
