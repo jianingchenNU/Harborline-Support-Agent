@@ -369,7 +369,12 @@ async def test_the_reranker_gets_one_call_with_at_most_rerank_k_candidate_texts(
     assert len(out.candidates) == 20
     assert emb.calls == [[DAP_QUERY]]
     # the scores belong to the candidates: re-score the texts in the order they were sent
-    fused = r().rrf_fuse([await dense(corpus, DAP_QUERY), await fts(corpus, DAP_QUERY)], [1, 1], 60)
+    params = r().RetrievalParams()  # the frozen defaults the search ran with
+    fused = r().rrf_fuse(
+        [await dense(corpus, DAP_QUERY), await fts(corpus, DAP_QUERY)],
+        [params.dense_weight, params.fts_weight],
+        params.rrf_k,
+    )
     sent_ids = [chunk_id for chunk_id, _ in fused[:20]]
     by_id = {c.chunk_id: c.rerank_score for c in out.candidates}
     assert [by_id[i] for i in sent_ids] == pytest.approx(
@@ -384,7 +389,12 @@ async def test_the_reranker_receives_title_dash_section_and_text_not_the_context
     rr = FakeReranker()
     await run_search(corpus, DAP_QUERY, reranker=rr)
     _, texts = rr.calls[0]
-    fused = r().rrf_fuse([await dense(corpus, DAP_QUERY), await fts(corpus, DAP_QUERY)], [1, 1], 60)
+    params = r().RetrievalParams()  # the frozen defaults the search ran with
+    fused = r().rrf_fuse(
+        [await dense(corpus, DAP_QUERY), await fts(corpus, DAP_QUERY)],
+        [params.dense_weight, params.fts_weight],
+        params.rrf_k,
+    )
     expected = rerank_texts()
     assert texts == [expected[chunk_id] for chunk_id, _ in fused[:20]]
     for t in texts:
