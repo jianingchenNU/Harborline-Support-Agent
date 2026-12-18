@@ -14,14 +14,15 @@
   "dev": {
     "answerable": 121,
     "lang": {
-      "de": 21,
-      "en": 123,
-      "fr": 17
+      "de": 23,
+      "en": 135,
+      "fr": 19
     },
     "near_miss": 31,
-    "total": 161,
-    "typo": 29,
-    "unanswerable": 40
+    "out_of_domain": 25,
+    "total": 177,
+    "typo": 32,
+    "unanswerable": 56
   },
   "dev_enlargement": {
     "added": {
@@ -47,17 +48,58 @@
       "unanswerable": 38
     }
   },
+  "out_of_domain_additions": {
+    "added": {
+      "dev": 16,
+      "test": 25
+    },
+    "added_by_stratum": {
+      "dev": {
+        "de": 1,
+        "de_typo": 1,
+        "en": 11,
+        "en_typo": 1,
+        "fr": 1,
+        "fr_typo": 1
+      },
+      "test": {
+        "de": 2,
+        "de_typo": 1,
+        "en": 17,
+        "en_typo": 2,
+        "fr": 2,
+        "fr_typo": 1
+      }
+    },
+    "batch_4": {
+      "flagged": 7,
+      "rows": 60,
+      "usable": 53
+    },
+    "rule": "from the usable rows of batch 4 (all confirmed unanswerable, not near-miss) a seeded sample stratified by (lang, typo): 25 appended to the end of test, 16 appended to the end of dev, each in id order; the rest unused; the dev answerable share >= 3/4 is now answerable / (answerable + near-miss)",
+    "seed": 20261218,
+    "unused": 12,
+    "usable_by_stratum": {
+      "de": 4,
+      "de_typo": 2,
+      "en": 37,
+      "en_typo": 4,
+      "fr": 4,
+      "fr_typo": 2
+    }
+  },
   "seed": 20261217,
   "test": {
     "answerable": 119,
     "lang": {
-      "de": 15,
-      "en": 120,
-      "fr": 15
+      "de": 18,
+      "en": 139,
+      "fr": 18
     },
     "near_miss": 26,
-    "total": 150,
-    "typo": 24,
-    "unanswerable": 31
+    "out_of_domain": 30,
+    "total": 175,
+    "typo": 28,
+    "unanswerable": 56
   }
 }

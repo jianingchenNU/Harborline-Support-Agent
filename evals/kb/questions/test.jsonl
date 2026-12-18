@@ -148,3 +148,28 @@
 {"answerable": true, "gold": [{"doc_id": "samples-policy", "section": "Free samples"}], "id": "q279", "lang": "de", "near_miss": false, "question": "Unter welchen Voraussetzungen gelten wir als qualifizierter Käufer für kostenlose Muster?", "typo": false}
 {"answerable": false, "gold": [], "id": "q280", "lang": "en", "near_miss": true, "question": "Instead of a credit, could the broken pieces simply be replaced with new goods in our next shipment?", "typo": false}
 {"answerable": true, "gold": [{"doc_id": "documents-guide", "section": "Corrections"}], "id": "q281", "lang": "en", "near_miss": false, "question": "Can a bill of lading still be amended once the vessel has sailed, and does that cost anything?", "typo": false}
+{"answerable": false, "gold": [], "id": "q502", "lang": "en", "near_miss": false, "question": "Could you explain photosynthesis in simple words? It is for my son's sixth grade biology worksheet.", "typo": false}
+{"answerable": false, "gold": [], "id": "q504", "lang": "en", "near_miss": false, "question": "when to prunne tomatoe plants", "typo": true}
+{"answerable": false, "gold": [], "id": "q505", "lang": "en", "near_miss": false, "question": "How do I solve the integral of x squared times e to the x?", "typo": false}
+{"answerable": false, "gold": [], "id": "q507", "lang": "en", "near_miss": false, "question": "guitar chrods for beginers easiest songs", "typo": true}
+{"answerable": false, "gold": [], "id": "q512", "lang": "de", "near_miss": false, "question": "Bundesliga tabele aktueler spieltag", "typo": true}
+{"answerable": false, "gold": [], "id": "q514", "lang": "en", "near_miss": false, "question": "Do I need a tourist visa to visit Japan for two weeks with a Canadian passport?", "typo": false}
+{"answerable": false, "gold": [], "id": "q515", "lang": "en", "near_miss": false, "question": "Who painted The Night Watch?", "typo": false}
+{"answerable": false, "gold": [], "id": "q517", "lang": "en", "near_miss": false, "question": "How do I cancel my Netflix subscription?", "typo": false}
+{"answerable": false, "gold": [], "id": "q518", "lang": "en", "near_miss": false, "question": "What is the difference between ser and estar in Spanish?", "typo": false}
+{"answerable": false, "gold": [], "id": "q519", "lang": "de", "near_miss": false, "question": "Wie hoch ist die Zugspitze?", "typo": false}
+{"answerable": false, "gold": [], "id": "q522", "lang": "en", "near_miss": false, "question": "When do babies usually start sleeping through the night?", "typo": false}
+{"answerable": false, "gold": [], "id": "q528", "lang": "en", "near_miss": false, "question": "Which noise cancelling headphones have the best battery life?", "typo": false}
+{"answerable": false, "gold": [], "id": "q532", "lang": "de", "near_miss": false, "question": "Wie beantrage ich Elterngeld und welche Unterlagen brauche ich dafür?", "typo": false}
+{"answerable": false, "gold": [], "id": "q533", "lang": "en", "near_miss": false, "question": "How many penalty points until I lose my driving licence in the UK?", "typo": false}
+{"answerable": false, "gold": [], "id": "q535", "lang": "fr", "near_miss": false, "question": "Comment conjuguer le verbe « aller » au subjonctif présent ?", "typo": false}
+{"answerable": false, "gold": [], "id": "q536", "lang": "en", "near_miss": false, "question": "My car's check engine light is flashing and the engine shakes at idle. Is it still safe to drive to work?", "typo": false}
+{"answerable": false, "gold": [], "id": "q540", "lang": "en", "near_miss": false, "question": "What is a normal resting heart rate for a 45-year-old man?", "typo": false}
+{"answerable": false, "gold": [], "id": "q541", "lang": "en", "near_miss": false, "question": "how to fix a flat bicycle tyre", "typo": false}
+{"answerable": false, "gold": [], "id": "q542", "lang": "en", "near_miss": false, "question": "How often should I feed an eight-week-old kitten?", "typo": false}
+{"answerable": false, "gold": [], "id": "q545", "lang": "fr", "near_miss": false, "question": "Bonjour, comment calculer mes droits à la retraite si j'ai travaillé plusieurs années à temps partiel ?", "typo": false}
+{"answerable": false, "gold": [], "id": "q547", "lang": "en", "near_miss": false, "question": "My laptop won't connect to wifi after the latest Windows update. How do I roll the update back?", "typo": false}
+{"answerable": false, "gold": [], "id": "q549", "lang": "en", "near_miss": false, "question": "Can you summarise the plot of Hamlet in five sentences?", "typo": false}
+{"answerable": false, "gold": [], "id": "q557", "lang": "en", "near_miss": false, "question": "Explain the difference between TCP and UDP.", "typo": false}
+{"answerable": false, "gold": [], "id": "q558", "lang": "fr", "near_miss": false, "question": "Coment réusir une pate à crêpes sans grumaux ?", "typo": true}
+{"answerable": false, "gold": [], "id": "q560", "lang": "en", "near_miss": false, "question": "How long does recovery take after wisdom tooth removal?", "typo": false}

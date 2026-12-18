@@ -159,3 +159,19 @@
 {"answerable": true, "gold": [{"doc_id": "product-compliance", "section": "Where certificates are available"}], "id": "q441", "lang": "en", "near_miss": false, "question": "Is there a charge if we need a fresh lab test instead of an existing report?", "typo": false}
 {"answerable": true, "gold": [{"doc_id": "order-changes", "section": "Change of delivery address"}], "id": "q444", "lang": "en", "near_miss": false, "question": "Can the destination port be switched from Hamburg to Rotterdam after the booking is made?", "typo": false}
 {"answerable": true, "gold": [{"doc_id": "care-instructions", "section": "Textiles"}], "id": "q445", "lang": "en", "near_miss": false, "question": "can the table linnen go in the tumble dryer or will it shrnik", "typo": true}
+{"answerable": false, "gold": [], "id": "q501", "lang": "en", "near_miss": false, "question": "Good morning, I am 52 and would like to run my first marathon next autumn. Could you suggest a 16-week training plan?", "typo": false}
+{"answerable": false, "gold": [], "id": "q506", "lang": "en", "near_miss": false, "question": "Who won the Oscar for best picture in 1995?", "typo": false}
+{"answerable": false, "gold": [], "id": "q508", "lang": "en", "near_miss": false, "question": "Is it better to rent or to buy a flat when mortgage rates are this high?", "typo": false}
+{"answerable": false, "gold": [], "id": "q509", "lang": "de", "near_miss": false, "question": "Ab welchem Alter darf mein Kind allein zu Hause bleiben?", "typo": false}
+{"answerable": false, "gold": [], "id": "q510", "lang": "en", "near_miss": false, "question": "What caused the fall of the Western Roman Empire?", "typo": false}
+{"answerable": false, "gold": [], "id": "q511", "lang": "fr", "near_miss": false, "question": "Quel est le meilleur moment pour observer les étoiles filantes en août ?", "typo": false}
+{"answerable": false, "gold": [], "id": "q513", "lang": "fr", "near_miss": false, "question": "Qui a gagné le tour de Frnace en 2019", "typo": true}
+{"answerable": false, "gold": [], "id": "q521", "lang": "en", "near_miss": false, "question": "What should I take with me on a three-day hiking trip in the Alps in September?", "typo": false}
+{"answerable": false, "gold": [], "id": "q526", "lang": "en", "near_miss": false, "question": "offside rule football explained", "typo": false}
+{"answerable": false, "gold": [], "id": "q529", "lang": "en", "near_miss": false, "question": "How does a vaccine train the immune system?", "typo": false}
+{"answerable": false, "gold": [], "id": "q531", "lang": "en", "near_miss": false, "question": "balance the chemical equation C3H8 + O2 -> CO2 + H2O", "typo": false}
+{"answerable": false, "gold": [], "id": "q537", "lang": "en", "near_miss": false, "question": "Is free will compatible with determinism?", "typo": false}
+{"answerable": false, "gold": [], "id": "q548", "lang": "en", "near_miss": false, "question": "mincraft how to find dimonds fast", "typo": true}
+{"answerable": false, "gold": [], "id": "q550", "lang": "en", "near_miss": false, "question": "What are the five pillars of Islam?", "typo": false}
+{"answerable": false, "gold": [], "id": "q553", "lang": "de", "near_miss": false, "question": "Was hilft gegen Schimel im Badezimer?", "typo": true}
+{"answerable": false, "gold": [], "id": "q554", "lang": "en", "near_miss": false, "question": "Hello, I am doing my personal income tax declaration for the first time as an employee. Can I deduct the rent for my home office?", "typo": false}

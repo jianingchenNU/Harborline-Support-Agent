@@ -31,9 +31,24 @@ Owner ruling 2026-12-18 (steps 5 and 6 run only when their input files exist):
      The script fails when dev ends with fewer than 40 unanswerable questions or fewer than
      half of them near-misses.
 
+Owner ruling 2026-12-18, closing the evaluation design (step 7 runs only when its input file
+exists):
+  7. Out-of-domain additions (`source/checked_batch4.jsonl`): "Out-of-domain subset: 5 test
+     questions cannot carry a 0.90 gate. Before the cache rebuild, the blind question subagent
+     writes more out-of-domain questions (clearly outside a home-and-gift exporter's support
+     scope; no KB knowledge needed), label-checked as before: test gets 25 more (30 in total),
+     dev gets 16 more (25 in total). New ids are appended; existing ids and order stay."
+     Every usable row of batch 4 must be `confirmed_unanswerable` and not a near-miss. A seeded
+     sample stratified by (lang, typo) gives 25 questions to the END of the test split and 16
+     to the END of the dev split (each group in id order, after the existing lines); the rest
+     stay unused. Nothing already in either file changes. The out-of-domain additions are
+     outside the answerable / near-miss mix: after this step the dev rule "answerable share
+     >= 0.75" is checked on answerable / (answerable + near-miss).
+
 Run: uv run --frozen python -m evals.kb.build_questions
 It prints counts only, never question text; for the test split it prints the SHA-256 of the
-sorted id list before and after and the number of changed lines.
+sorted id list before and after and the number of changed lines, and for both splits the
+SHA-256 of the lines that existed before step 7 (in the file on disk and as rebuilt).
 """
 
 from __future__ import annotations
@@ -70,6 +85,9 @@ AUDIT_VERDICTS: tuple[str, ...] = ("confirmed", "relabelled", "not_answerable")
 SEED_ADDITIONS = 20261218  # its own generator: the original selection is not disturbed
 MIN_DEV_UNANSWERABLE = 40
 MIN_DEV_ANSWERABLE_SHARE = (3, 4)  # 0.75 as a fraction: answerable * 4 >= total * 3
+OUT_OF_DOMAIN_BATCH = "checked_batch4.jsonl"
+OUT_OF_DOMAIN_ADDED = {"test": 25, "dev": 16}  # 30 and 25 out-of-domain questions in total
+OUT_OF_DOMAIN_TOTAL = {"test": 30, "dev": 25}
 
 Row = dict[str, Any]
 Stratum = tuple[bool, str, bool]
@@ -259,12 +277,91 @@ def enlarge_dev(source: Path, test: list[Row], dev: list[Row]) -> dict[str, Any]
     }
 
 
+def add_out_of_domain(source: Path, test: list[Row], dev: list[Row]) -> dict[str, Any] | None:
+    """Step 7, in place: appends to the END of both splits. Counts for split.json; None when
+    there is no batch 4."""
+    if not (source / OUT_OF_DOMAIN_BATCH).is_file():
+        return None
+    raws = sorted(_read_jsonl(source / OUT_OF_DOMAIN_BATCH), key=lambda r: r["id"])
+    usable = [labelled(raw) for raw in raws if not raw.get("issue")]
+    wrong = sorted(r["id"] for r in usable if r["answerable"] or r["near_miss"])
+    if wrong:
+        raise ValueError(f"out-of-domain additions: {wrong} are not out-of-domain questions")
+    used = {r["id"] for r in (*test, *dev)}
+    ids = [r["id"] for r in usable]
+    if len(ids) != len(set(ids)) or used & set(ids):
+        raise ValueError("out-of-domain additions: an id is used twice")
+    taken_texts = {r["question"] for r in (*test, *dev)}
+    texts = [r["question"] for r in usable]
+    clash = sorted(r["id"] for r in usable if r["question"] in taken_texts)
+    if clash or len(texts) != len(set(texts)):
+        raise ValueError(f"out-of-domain additions: a question text is used twice ({clash})")
+    need = sum(OUT_OF_DOMAIN_ADDED.values())
+    if len(usable) < need:
+        raise ValueError(f"out-of-domain additions: need {need}, have {len(usable)}")
+
+    rng = random.Random(SEED_ADDITIONS)  # noqa: S311 - a reproducible sample, not a secret
+    strata: dict[tuple[str, bool], list[Row]] = defaultdict(list)
+    for row in usable:
+        strata[(row["lang"], row["typo"])].append(row)
+    for key in sorted(strata):
+        rng.shuffle(strata[key])
+    added: dict[str, list[Row]] = {}
+    for name in ("test", "dev"):  # test first; dev from what is left in each stratum
+        sizes = {(False, *key): len(rows) for key, rows in strata.items()}
+        take = allocate_test(sizes, OUT_OF_DOMAIN_ADDED[name])
+        chosen: list[Row] = []
+        for key in sorted(strata):
+            n = take[(False, *key)]
+            chosen += strata[key][:n]
+            strata[key] = strata[key][n:]
+        added[name] = sorted(chosen, key=lambda r: r["id"])
+        if len(added[name]) != OUT_OF_DOMAIN_ADDED[name]:
+            raise RuntimeError(f"out-of-domain additions: wrong number for {name}")
+    test.extend(added["test"])
+    dev.extend(added["dev"])
+
+    for name, rows in (("test", test), ("dev", dev)):
+        have = sum(1 for r in rows if not r["answerable"] and not r["near_miss"])
+        if have != OUT_OF_DOMAIN_TOTAL[name]:
+            raise ValueError(
+                f"out-of-domain additions: {name} has {have} out-of-domain questions, not"
+                f" {OUT_OF_DOMAIN_TOTAL[name]}"
+            )
+    n_answerable = sum(1 for r in dev if r["answerable"])
+    n_near = sum(1 for r in dev if r["near_miss"])
+    num, den = MIN_DEV_ANSWERABLE_SHARE
+    if n_answerable * den < (n_answerable + n_near) * num:
+        raise ValueError(
+            f"dev: answerable {n_answerable} / (answerable + near-miss {n_near}) is below"
+            f" {num}/{den}"
+        )
+
+    def strata_counts(rows: list[Row]) -> dict[str, int]:
+        counts = Counter((r["lang"], r["typo"]) for r in rows)
+        return {f"{lang}{'_typo' if typo else ''}": n for (lang, typo), n in sorted(counts.items())}
+
+    return {
+        "rule": "from the usable rows of batch 4 (all confirmed unanswerable, not near-miss) a"
+        " seeded sample stratified by (lang, typo): 25 appended to the end of test, 16 appended"
+        " to the end of dev, each in id order; the rest unused; the dev answerable share >="
+        f" {num}/{den} is now answerable / (answerable + near-miss)",
+        "seed": SEED_ADDITIONS,
+        "batch_4": {"rows": len(raws), "usable": len(usable), "flagged": len(raws) - len(usable)},
+        "usable_by_stratum": strata_counts(usable),
+        "added": {name: len(rows) for name, rows in sorted(added.items())},
+        "added_by_stratum": {name: strata_counts(rows) for name, rows in sorted(added.items())},
+        "unused": len(usable) - need,
+    }
+
+
 def summary(rows: list[Row]) -> dict[str, Any]:
     return {
         "total": len(rows),
         "answerable": sum(r["answerable"] for r in rows),
         "unanswerable": sum(not r["answerable"] for r in rows),
         "near_miss": sum(r["near_miss"] for r in rows),
+        "out_of_domain": sum(1 for r in rows if not r["answerable"] and not r["near_miss"]),
         "lang": dict(sorted(Counter(r["lang"] for r in rows).items())),
         "typo": sum(r["typo"] for r in rows),
     }
@@ -272,6 +369,10 @@ def summary(rows: list[Row]) -> dict[str, Any]:
 
 def _lines(rows: list[Row]) -> list[str]:
     return [json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n" for r in rows]
+
+
+def _lines_sha256(lines: list[str]) -> str:
+    return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
 
 
 def _ids_sha256(lines: list[str]) -> str:
@@ -283,7 +384,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="python -m evals.kb.build_questions",
         description="Select and split the KB question set; apply the label audit and the dev"
-        " enlargement when their input files exist. Prints counts only.",
+        " enlargement and the out-of-domain additions when their input files exist. Prints"
+        " counts and hashes only.",
     )
     parser.add_argument("--source", type=Path, default=SOURCE)
     parser.add_argument("--out", type=Path, default=OUT)
@@ -298,27 +400,47 @@ def main(argv: list[str] | None = None) -> None:
     enlargement = enlarge_dev(source, test, dev)
     if [r["id"] for r in test] != original_test_ids:
         raise RuntimeError("the test split changed its ids or their order")
+    before_additions = {"test": _lines(test), "dev": _lines(dev)}
+    out_of_domain = add_out_of_domain(source, test, dev)
+    if [r["id"] for r in test][: len(original_test_ids)] != original_test_ids:
+        raise RuntimeError("the test split changed its ids or their order")
     info |= {"test": summary(test), "dev": summary(dev)}
     if audit is not None:
         info["audit"] = audit
     if enlargement is not None:
         info["dev_enlargement"] = enlargement
+    if out_of_domain is not None:
+        info["out_of_domain_additions"] = out_of_domain
 
+    new = {"test": _lines(test), "dev": _lines(dev)}
+    for name in ("test", "dev"):
+        kept = before_additions[name]
+        if new[name][: len(kept)] != kept:
+            raise RuntimeError(f"the {name} split changed a line that existed before step 7")
     test_path = out / "test.jsonl"
-    new_test = _lines(test)
     if test_path.is_file():
         old_test = test_path.read_text("utf-8").splitlines(keepends=True)
-        before, after = _ids_sha256(old_test), _ids_sha256(new_test)
-        same_order = [json.loads(x)["id"] for x in old_test] == [r["id"] for r in test]
-        changed = sum(1 for a, b in zip(old_test, new_test, strict=False) if a != b)
-        changed += abs(len(old_test) - len(new_test))
-        print(f"test ids sha256 before: {before}")
-        print(f"test ids sha256 after:  {after}")
+        n = len(original_test_ids)
+        before, after = _ids_sha256(old_test[:n]), _ids_sha256(new["test"][:n])
+        same_order = [json.loads(x)["id"] for x in old_test[:n]] == original_test_ids
+        changed = sum(1 for a, b in zip(old_test[:n], new["test"][:n], strict=False) if a != b)
+        changed += abs(len(old_test[:n]) - n)
+        print(f"test ids sha256 before (first {n}): {before}")
+        print(f"test ids sha256 after  (first {n}): {after}")
         print(f"test ids and order unchanged: {before == after and same_order}")
-        print(f"test lines changed: {changed}")
+        print(f"test lines changed among the first {n}: {changed}")
+    for name in ("test", "dev"):
+        path = out / f"{name}.jsonl"
+        n = len(before_additions[name])
+        if path.is_file():
+            old = path.read_text("utf-8").splitlines(keepends=True)
+            print(f"{name}: lines on disk before {len(old)}, after {len(new[name])}")
+            print(f"{name} first {n} lines sha256 before: {_lines_sha256(old[:n])}")
+        print(f"{name} first {n} lines sha256 after:  {_lines_sha256(new[name][:n])}")
+        print(f"{name} file sha256 after: {_lines_sha256(new[name])}")
     out.mkdir(parents=True, exist_ok=True)
-    for name, rows in (("test", test), ("dev", dev)):
-        (out / f"{name}.jsonl").write_text("".join(_lines(rows)), "utf-8")
+    for name in ("test", "dev"):
+        (out / f"{name}.jsonl").write_text("".join(new[name]), "utf-8")
     (out / "split.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", "utf-8")
     print(json.dumps(info, indent=2, sort_keys=True))
 
