@@ -360,7 +360,9 @@ def test_no_interval_raises_a_dedicated_error_so_the_cli_can_stop() -> None:
     """`python -m evals.kb.tune` stops with a non-zero exit and writes no params.json when no
     threshold meets the dev floors (it does not add a signal or a parameter)."""
     assert issubclass(tune().NoThresholdInterval, Exception)
-    empty = facts(OUT_OF_DOMAIN, [0.10, 0.08, 0.05, 0.04, *ANSWERABLE[4:]])
+    # five of 40 answerable questions score 0.10 or below (lower edge 0.11): at most four may be
+    # lost at the 0.90 recall floor, so the upper edge is 0.10 and the interval is empty
+    empty = facts(OUT_OF_DOMAIN, [0.10, 0.08, 0.05, 0.04, 0.03, *ANSWERABLE[5:]])
     with pytest.raises(tune().NoThresholdInterval):
         tune().require_interval(empty)
 
