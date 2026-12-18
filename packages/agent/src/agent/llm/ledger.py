@@ -55,7 +55,7 @@ class Caps:
     command line or in the environment raises a cap."""
 
     run_micro_usd: int = 250_000  # USD 0.25 per run
-    phase_micro_usd: int = 1_000_000  # USD 1.00 for M3
+    phase_micro_usd: int = 1_000_000  # USD 1.00 per phase (M3; M4 from 2026-12-17)
     project_micro_usd: int = 20_000_000  # USD 20 for the project
 
 
