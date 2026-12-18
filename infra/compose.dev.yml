@@ -126,9 +126,11 @@ services:
 
   tei-embed:
     profiles: [rag]
-    mem_limit: ${TEI_MEM_LIMIT:-4g}  # researcher estimate 3–4 GB/model on CPU; re-measure in M4
+    # Measured 2026-12-17 (M4.2b, 24 cores): 1.8 GB steady, 3.2 GB peak at warm-up with the batch
+    # flags below. With TEI's defaults the warm-up batch alone passed 10 GB.
+    mem_limit: ${TEI_MEM_LIMIT:-4g}
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f
-    command: ["--model-id", "BAAI/bge-m3", "--revision", "5617a9f61b028005a4858fdac845db406aefb181", "--json-output"]
+    command: ["--model-id", "BAAI/bge-m3", "--revision", "5617a9f61b028005a4858fdac845db406aefb181", "--json-output", "--max-batch-tokens", "1024", "--max-batch-requests", "1", "--tokenization-workers", "2"]
     volumes: [tei-cache:/data]
     ports: ["127.0.0.1:${TEI_EMBED_PORT:-18081}:80"]
     healthcheck:
@@ -136,13 +138,15 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-      start_period: 15m  # first start downloads the model (~2 GB)
+      start_period: 15m  # first start downloads the model (2.3 GB)
 
   tei-rerank:
     profiles: [rag]
-    mem_limit: ${TEI_MEM_LIMIT:-4g}  # researcher estimate 3–4 GB/model on CPU; re-measure in M4
+    # Measured 2026-12-17 (M4.2b): 2.7 GB steady, 5.3 GB peak at warm-up (candle backend, no ONNX
+    # weights for this model); about 0.42 s per query-document pair on CPU.
+    mem_limit: ${TEI_RERANK_MEM_LIMIT:-6g}
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f
-    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--revision", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", "--json-output"]
+    command: ["--model-id", "BAAI/bge-reranker-v2-m3", "--revision", "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e", "--json-output", "--max-batch-tokens", "1024", "--max-batch-requests", "1", "--tokenization-workers", "2"]
     volumes: [tei-cache:/data]
     ports: ["127.0.0.1:${TEI_RERANK_PORT:-18082}:80"]
     healthcheck:

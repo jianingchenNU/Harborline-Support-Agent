@@ -147,6 +147,15 @@ Key decisions:
   Prompt files live in `packages/agent/src/agent/prompts/` so that they are inside the wheel
   (the Docker images install non-editable); `packages/agent/prompts` is a symlink to that
   directory (a checkout without symlink support must read the `src` path).
+- **KB ingestion libraries (M4.2b, researched 2026-12-17, PyPI).** New workspace package
+  `packages/rag` (import name `rag`): `markdown-it-py==4.4.0` (CommonMark plus the `table`
+  rule; block tokens carry source line ranges, which give the sections and, for an oversized
+  section, the split points; front matter is split off by our own code and read with
+  `pyyaml==6.0.4`), `pgvector==0.5.1` (SQLAlchemy type `Vector`; brings `numpy`),
+  `httpx==0.29.0` (already locked) for the TEI client `rag.embedding.TeiEmbedder`
+  (`POST <TEI_EMBED_URL>/embed` with `{"inputs", "normalize": true, "truncate": false}`,
+  at most 32 texts per request). `make kb-ingest` runs `python -m rag.ingest --kb-dir kb`
+  in one transaction; it needs `TEI_EMBED_URL` and a reachable TEI, `make check` does not.
 - **`/readyz` scope:** in M0 it checks Postgres and Valkey only. The commerce-mcp check is added
   with M2 and the model-gateway check with the model router (M5/M8); `contracts/rest-api.md`
   states the same.
@@ -652,7 +661,20 @@ supplier names), tone/rubric check, language check.
 - `approval_decisions` (id, approval_id, user_id, decision, edited_action, comment, at)
 - `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
   trace_id, at) — DB triggers block UPDATE/DELETE (row) and TRUNCATE (statement), M3.5
-- `kb_documents`, `kb_chunks` (embedding vector(1024), tsv tsvector, context_header, …)
+- `kb_documents` (id, doc_id, version, title, status draft|published|superseded, effective_from,
+  effective_to, lang, tags text[], content_sha256 of the source file, created_at, updated_at) —
+  M4.2b (migration 0004): unique (doc_id, version); a partial unique index allows one
+  `published` version per doc_id; superseded versions stay stored with their chunks (the
+  validity filter is in each search branch, §6)
+- `kb_chunks` (id, document_id → kb_documents ON DELETE CASCADE, chunk_id
+  `<doc_id>:<version>:<ordinal>` unique, ordinal, section_path text[], heading, context_header,
+  content = header + section text, token_estimate, content_sha256, embedding vector(1024),
+  embedding_model, tsv tsvector generated and stored as `to_tsvector('english', content) ||
+  to_tsvector('simple', content)`) — unique (document_id, ordinal); HNSW index
+  (`vector_cosine_ops`) on embedding, GIN index on tsv. The extension `vector` is created by
+  the database init script as the superuser (role `app` may not create it); migration 0004
+  stops with a clear message when it is missing. `alembic check` compares the vector width and
+  all four indexes; it does not compare the text of the generated-column expression
 - `autonomy_settings`, `users`, `roles`, `eval_runs`, `feedback` (thumbs + reason on drafts)
 - LangGraph checkpoint tables (managed by `AsyncPostgresSaver.setup()`).
 
@@ -772,7 +794,7 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 
 ## 13. Configuration (env)
 `DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY (placed by the owner; read only by `make test-live` through `common.config`, never by a service), MODEL_MODE=unavailable|replay (default `unavailable`; there is no live mode), CASSETTE_DIR=evals/cassettes (replay only), FALLBACK_PROVIDER, FALLBACK_API_KEY,
-MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, EMBEDDINGS_URL, RERANK_URL,
+MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, TEI_EMBED_URL, TEI_RERANK_URL (TEI base URLs; unset by default, `make kb-ingest` refuses to run without TEI_EMBED_URL), EMBEDDING_MODEL=BAAI/bge-m3, RERANK_MODEL=BAAI/bge-reranker-v2-m3,
 MCP_URL (worker: full URL of commerce-mcp's `/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
 APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),

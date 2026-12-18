@@ -1,5 +1,22 @@
 # Spec changelog
 
+## v1.1.10 — 2026-12-17 (M4.2b: ingestion; TEI measured)
+- **Ingestion.** New package `packages/rag`: Markdown documents with front matter, one section
+  is one chunk, deterministic context header (title, section path, effective dates), TEI
+  embedding client, idempotent ingest per (doc_id, version), migration `0004_kb`
+  (`kb_documents`, `kb_chunks` with `vector(1024)`, generated `tsv` from the english and simple
+  configurations, HNSW and GIN indexes, one published version per doc_id). markdown-it-py
+  4.4.0, pgvector 0.5.1 (PyPI, 2026-12-17). The corpus gives 88 chunks, none split.
+- **TEI on the owner's machine (measured, cpu-1.10.1, 24 cores).** With TEI's defaults both
+  containers were killed at 4 GB and still filled a 10 GB limit at warm-up. With
+  `--max-batch-tokens 1024 --max-batch-requests 1 --tokenization-workers 2`: embedder 1.8 GB
+  steady, 3.2 GB peak; reranker 2.7 GB steady, 5.3 GB peak (candle backend; the model has no
+  ONNX weights). Limits: 4 GB (`TEI_MEM_LIMIT`) and 6 GB (`TEI_RERANK_MEM_LIMIT`). The input
+  limit is then 1024 tokens per text (longest KB section: 194 tokens). Embedding the corpus
+  takes about 12 s; reranking takes about 0.42 s per query-document pair (100 pairs in 42 s).
+- **Settings.** `TEI_EMBED_URL`, `TEI_RERANK_URL`, `EMBEDDING_MODEL`, `RERANK_MODEL` (plan §13).
+- **Not compared by `alembic check`:** the expression of the generated `tsv` column.
+
 ## v1.1.9 — 2026-12-17 (M4.2a: killable document extraction, DOCX/XLSX)
 - **Untrusted documents are parsed in a child process** (deferred from the M3 gate, round 2):
   one process per document, bytes in on stdin, one JSON object out; the process group is

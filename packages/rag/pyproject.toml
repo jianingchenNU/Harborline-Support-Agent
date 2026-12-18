@@ -1,0 +1,23 @@
+[project]
+name = "harborline-rag"
+version = "0.0.0"
+description = "Knowledge base: Markdown documents, section chunking, TEI embeddings, pgvector ingestion"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "harborline-common",
+    "httpx==0.29.0",
+    "markdown-it-py==4.4.0",
+    "pgvector==0.5.1",
+    "pyyaml==6.0.4",
+    "sqlalchemy[asyncio]==2.1.10",
+]
+
+[tool.uv.sources]
+harborline-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "rag"

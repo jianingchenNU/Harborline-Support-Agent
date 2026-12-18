@@ -78,6 +78,13 @@ class Settings(BaseSettings):
     # the API signs (private key, PKCS8 PEM). Both written by scripts/approval_keys.py in dev.
     approval_verify_keys_file: Path | None = None
     approval_signing_key_file: Path | None = None
+    # TEI (text-embeddings-inference) base URLs, e.g. http://127.0.0.1:${TEI_EMBED_PORT}. Unset:
+    # KB ingestion refuses to run; nothing in `make check` needs TEI.
+    tei_embed_url: str | None = None
+    tei_rerank_url: str | None = None
+    # Stored with every chunk (kb_chunks.embedding_model): a different name re-embeds the KB.
+    embedding_model: str = "BAAI/bge-m3"
+    rerank_model: str = "BAAI/bge-reranker-v2-m3"
     otel_exporter: Literal["none", "console", "otlp"] = "none"
     otel_exporter_otlp_endpoint: str | None = None
     log_level: str = "INFO"
