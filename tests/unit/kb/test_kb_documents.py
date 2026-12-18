@@ -24,6 +24,7 @@ from fakes.kb_docs import (
     kb_files,
     parse_doc,
     published,
+    scan_numbers,
     superseded,
 )
 
@@ -176,6 +177,11 @@ def F(label: str, *patterns: str, same_sentence: bool = False) -> Fact:
 FACTS: dict[str, list[Fact]] = {
     "claims-returns-policy": [
         F("damage claims within 7 days", near(r"damage\w*", DAYS_7, 150)),
+        F("registered contact", r"registered contact"),
+        F(
+            "another address is checked by our staff",
+            near(r"another address", r"checked by our staff", 150),
+        ),
         F("photos of cartons", r"photos?\b", r"\bcartons?\b"),
         F("photos of items", near(r"photos?", r"\bitems?\b|\bgoods\b|\bproducts?\b", 200)),
         F("photos of shipping marks", near(r"photos?", r"shipping marks?", 200)),
@@ -239,6 +245,12 @@ FACTS: dict[str, list[Fact]] = {
             near(r"bank (?:details|account|information)", EMAIL, 200),
         ),
         F(
+            "smaller orders are paid in full before shipment",
+            near(r"smaller orders", r"in full", 200),
+            near(r"smaller orders", r"before (?:the )?(?:shipment|shipping)", 250),
+        ),
+        F("the PI shows the terms of each order", near(r"\bPI\b", r"terms", 80)),
+        F(
             "verification by phone call to a known number",
             rf"(?:{PHONE_CALL}).{{0,100}}(?:known|registered|on file|verified|already)",
         ),
@@ -274,12 +286,14 @@ FACTS: dict[str, list[Fact]] = {
         F("by region", r"\bregions?\b|\bdestinations?\b"),
         F("bill of lading", r"\bB/L\b|bills? of lading"),
         F("container number", r"container numbers?"),
-        F(
-            "delay notification",
-            near(r"delay\w*", r"notif\w+|inform\w*|tell|let you know|advise", 150),
-        ),
+        F("delay estimate is in the tracking updates", near(r"delay\w*", r"tracking updates", 250)),
+        F("buyer can ask at any time", near(r"\bask\b", r"at any time", 100)),
     ],
     "documents-guide": [
+        F(
+            "COO normally available after vessel departure",
+            near(r"normally available within", r"after vessel departure", 80),
+        ),
         F("PI", r"\bPI\b|pro[- ]?forma invoice"),
         F("CI", r"\bCI\b|commercial invoice"),
         F("PL", r"\bPL\b|packing list"),
@@ -328,6 +342,11 @@ FACTS: dict[str, list[Fact]] = {
             near(rf"\b15{PCT}", r"affected (?:order )?lines?", 150),
         ),
         F("fee applies in production", near(rf"\b15{PCT}", r"production", 250)),
+        F("fee also applies to an order on hold", near(rf"\b15{PCT}", r"on hold", 250)),
+        F(
+            "address change checked and handled by our team",
+            near(r"address", r"handled by our (?:team|staff)", 150),
+        ),
         F(
             "no cancellation after shipment",
             r"(?:not|no|never|cannot|can't|unable).{0,80}cancel\w*.{0,80}(?:after|once).{0,30}ship"
@@ -351,6 +370,7 @@ FACTS: dict[str, list[Fact]] = {
         ),
     ],
     "product-compliance": [
+        F("product facts are in the specification", r"specification of the product"),
         F("LFGB", r"\bLFGB\b"),
         F("FDA", r"\bFDA\b"),
         F("EN 71", r"\bEN\s?71\b"),
@@ -362,6 +382,7 @@ FACTS: dict[str, list[Fact]] = {
         ),
     ],
     "care-instructions": [
+        F("product facts are in the specification", r"specification of the product"),
         F("dishwasher", r"dishwasher"),
         F("microwave", r"microwave"),
         F(
@@ -380,6 +401,10 @@ FACTS: dict[str, list[Fact]] = {
             ),
         ),
         F("6912", r"6912"),
+        F(
+            "classification confirmed by the importer's customs broker",
+            near(r"classification", r"confirmed by the importer['’]s customs broker", 250),
+        ),
     ],
     "escalation-contacts": [
         F("reply HUMAN", r"(?-i:\bHUMAN\b)", r"\breply\b"),
@@ -500,3 +525,119 @@ def test_g_no_internal_figures_in_any_document(kb_docs: list[KbDoc]) -> None:
 def test_g_scans_all_documents_including_the_superseded(kb_docs: list[KbDoc]) -> None:
     assert any(d.status == "superseded" for d in kb_docs)
     assert len(kb_docs) == len(OUTLINE) + 1
+
+
+# ============================================================ J. owner review 2026-12-17
+
+
+def _sentences_with(body: str, *patterns: str) -> list[str]:
+    """Sentences (see _sentences) in which every pattern matches, case-insensitively."""
+    return [s for s in _sentences(body) if all(re.search(p, s, re.IGNORECASE) for p in patterns)]
+
+
+def _doc(kb_docs: list[KbDoc], doc_id: str) -> KbDoc:
+    d = _published(kb_docs).get(doc_id)
+    assert d is not None, f"missing published document {doc_id}"
+    return d
+
+
+def _text(kb_docs: list[KbDoc], doc_id: str) -> str:
+    return _norm_body(_doc(kb_docs, doc_id).body)
+
+
+def _no_sentence(kb_docs: list[KbDoc], doc_id: str, *patterns: str) -> None:
+    hits = _sentences_with(_doc(kb_docs, doc_id).body, *patterns)
+    assert not hits, f"{doc_id}.md has a sentence that must go or change: {hits}"
+
+
+FREE_RE = r"\bfree\b|no fee|no charge|at no cost|without (?:\w+ ){0,2}(?:fee|charge)"
+REFUSAL_ONLY_RE = r"\bonly\b"
+
+
+def test_j_sentence_helper_can_fail() -> None:
+    body = "Address changes are free of charge. Quantities cost money.\n\nOther text."
+    assert _sentences_with(body, r"address", FREE_RE)
+    assert not _sentences_with(body, r"quantit", FREE_RE)
+    assert _sentences_with(
+        "Accepted only from a registered contact.", r"registered contact", REFUSAL_ONLY_RE
+    )
+    assert not _sentences_with(
+        "On request from a registered contact.", r"registered contact", REFUSAL_ONLY_RE
+    )
+
+
+def test_j_a1_payment_terms_state_no_amount(kb_docs: list[KbDoc]) -> None:
+    d = _doc(kb_docs, "payment-terms")
+    amounts = [h.text for h in scan_numbers(d.body, d.body_line_offset) if h.kind == "amount"]
+    assert not amounts, f"payment-terms.md must not state a threshold amount: {amounts}"
+
+
+def test_j_a2_address_change_is_never_called_free(kb_docs: list[KbDoc]) -> None:
+    _no_sentence(kb_docs, "order-changes", r"address", FREE_RE)
+
+
+def test_j_b5_shipping_guide_makes_no_notice_promise(kb_docs: list[KbDoc]) -> None:
+    body = _text(kb_docs, "shipping-guide")
+    assert not re.search(r"business days?", body, re.I), (
+        "shipping-guide.md names a business-day time"
+    )
+    assert not re.search(r"(?:inform|notify|tell|advise) you within", body, re.I)
+
+
+def test_j_b6_compensation_routes_to_human(kb_docs: list[KbDoc]) -> None:
+    body = _text(kb_docs, "shipping-guide")
+    assert re.search(near(r"compensation", r"(?-i:\bHUMAN\b)", 300), body, re.I), (
+        "shipping-guide.md: reply HUMAN must stay within 300 characters of 'compensation'"
+    )
+
+
+def test_j_b7_coo_is_not_described_as_issued_after_departure(kb_docs: list[KbDoc]) -> None:
+    body = _text(kb_docs, "documents-guide")
+    assert not re.search(r"COO is issued after|issued after vessel departure", body, re.I)
+
+
+CARE_FORBIDDEN = [
+    "top rack", "bamboo", "soda-lime", "borosilicate", "generally suitable", "dishwasher safe",
+    "dishwasher-safe", "is suitable for the dishwasher", "tolerates",
+]  # fmt: skip
+
+
+def test_j_c8_care_and_compliance_point_to_the_product_specification(kb_docs: list[KbDoc]) -> None:
+    for doc_id in ("care-instructions", "product-compliance"):
+        assert "specification of the product" in _text(kb_docs, doc_id).lower(), doc_id
+
+
+def test_j_c8_care_instructions_make_no_unverified_product_claims(kb_docs: list[KbDoc]) -> None:
+    low = _text(kb_docs, "care-instructions").lower()
+    found = [w for w in CARE_FORBIDDEN if w in low]
+    assert not found, f"care-instructions.md has unverified product claims: {found}"
+
+
+def test_j_c8_every_dishwasher_sentence_defers_to_the_specification(kb_docs: list[KbDoc]) -> None:
+    offenders = [
+        s
+        for s in _sentences_with(_doc(kb_docs, "care-instructions").body, r"dishwasher")
+        if not re.search(r"specification|metallic|by hand", s, re.I)
+    ]
+    assert not offenders, (
+        "care-instructions.md: a dishwasher sentence must refer to the specification, or be the "
+        f"hand-wash advice for metallic decoration: {offenders}"
+    )
+
+
+COMPLIANCE_FORBIDDEN = r"\bare tested\b|\bis tested\b|we follow|complies|compliant"
+
+
+def test_j_c8_product_compliance_claims_nothing_about_our_products(kb_docs: list[KbDoc]) -> None:
+    hits = _sentences_with(_doc(kb_docs, "product-compliance").body, COMPLIANCE_FORBIDDEN)
+    assert not hits, f"product-compliance.md states product facts that are not verified: {hits}"
+
+
+def test_j_registered_contact_is_not_worded_as_a_refusal(kb_docs: list[KbDoc]) -> None:
+    """Unverified senders are escalated to staff, so no document may say 'only' about them."""
+    offenders = [
+        f"{d.path.name}: {s}"
+        for d in published(kb_docs)
+        for s in _sentences_with(d.body, r"registered contact", REFUSAL_ONLY_RE)
+    ]
+    assert not offenders, offenders

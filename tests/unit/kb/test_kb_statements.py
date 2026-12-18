@@ -12,11 +12,16 @@ from typing import Any, cast
 
 from fakes.kb_docs import (
     POLICY_DIR,
+    STATUS_PHRASES,
     KbDoc,
     UnknownRuleError,
     check_engine_entry,
     collapse_ws,
+    escalate_wording_problems,
+    missing_status_phrases,
     published,
+    rule_decision,
+    statuses_with_resolution,
     superseded,
 )
 
@@ -49,6 +54,7 @@ REQUIRED_ENGINE = [
     ("cancellation", "CXL-FEE", 15, "percent"),
     ("cancellation", "CXL-AFTER-SHIPPING", None, None),
     ("cancellation", "CXL-FREE-BEFORE-PRODUCTION", None, None),
+    ("cancellation", "CXL-ON-HOLD", None, None),
     ("order_change", "CHG-TOO-LATE", None, None),
 ]
 ENGINE_DOCS = {
@@ -280,3 +286,117 @@ def test_i_a_superseded_document_contributes_no_register_entry(
         assert not entries, f"{d.path.name} is superseded but has register entries {entries}"
         # nor does its wording hide under the current version of the same doc_id
         assert d.status == "superseded"
+
+
+# ============================================================ J. owner review 2026-12-17
+
+
+def _by_id(statements: list[Entry], sid: str) -> Entry:
+    for e in statements:
+        if e["id"] == sid:
+            return e
+    raise AssertionError(f"missing required register entry {sid}")
+
+
+def _w(e: Entry) -> str:
+    return collapse_ws(e["wording"]).lower()
+
+
+def _engine_for(statements: list[Entry], policy: str, rule: str) -> Entry:
+    for e in statements:
+        src = e["source"]
+        if e["class"] == "engine" and src.get("policy") == policy and src.get("rule") == rule:
+            return e
+    raise AssertionError(f"missing engine entry for {policy}:{rule}")
+
+
+def test_j_a1_payment_small_orders_in_full(statements: list[Entry]) -> None:
+    e = _by_id(statements, "payment-small-orders-in-full")
+    assert e["class"] == "process" and e["doc_id"] == "payment-terms"
+    assert not e.get("pending") and "linked_task" not in e and not _vals(e), (
+        "no pending, no linked_task and no values (no threshold amount) on this entry"
+    )
+    assert "normally" in _w(e) or "usually" in _w(e), e["wording"]
+    assert "in full" in _w(e), e["wording"]
+
+
+def test_j_a3_cancel_fee_names_every_status_the_policy_charges_it_for(
+    statements: list[Entry], policies: dict[str, dict[str, Any]]
+) -> None:
+    e = _engine_for(statements, "cancellation", "CXL-FEE")
+    statuses = statuses_with_resolution(policies, "cancellation", "cancel_with_fee")
+    assert statuses, "the policy has no cancel_with_fee rule"
+    problems = missing_status_phrases(e["wording"], statuses)
+    assert not problems, f"{e['id']} must name every status that carries the fee: {problems}"
+    assert set(STATUS_PHRASES) >= statuses
+
+
+def test_j_a3_on_hold_cancellation_is_reviewed_by_staff(statements: list[Entry]) -> None:
+    e = _engine_for(statements, "cancellation", "CXL-ON-HOLD")
+    assert e["doc_id"] == "order-changes"
+    assert not _vals(e), f"{e['id']}: the rule has no value, the entry must not list one"
+    assert "on hold" in _w(e), e["wording"]
+    assert re.search(r"(?:checked|reviewed|approved) by our (?:staff|team)", _w(e)), (
+        f"{e['id']} must say staff review the cancellation: {e['wording']!r}"
+    )
+
+
+def test_j_a4_claims_registered_contact_entry(statements: list[Entry]) -> None:
+    e = _by_id(statements, "claims-registered-contact")
+    assert e["class"] == "engine"
+    assert e["source"] == {"policy": "claims_refunds", "rule": "CLM-SENDER-VERIFIED"}
+    assert "registered contact" in _w(e) and "checked by our staff" in _w(e), e["wording"]
+
+
+def test_j_a4_escalating_rules_are_worded_as_a_check_not_a_refusal(
+    statements: list[Entry], policies: dict[str, dict[str, Any]]
+) -> None:
+    bad: list[str] = []
+    seen = 0
+    for e in statements:
+        if e["class"] != "engine":
+            continue
+        src = e["source"]
+        if rule_decision(policies, src["policy"], src["rule"]) != "escalate":
+            continue
+        seen += 1
+        bad += [
+            f"{e['id']} ({e['wording']!r}): {p}" for p in escalate_wording_problems(e["wording"])
+        ]
+    assert seen, "no engine entry maps to an escalating rule"
+    assert not bad, f"engine rules that escalate must read as a staff check: {bad}"
+
+
+def test_j_a2_no_register_wording_makes_address_changes_free(statements: list[Entry]) -> None:
+    bad = [
+        e["id"]
+        for e in statements
+        if e["doc_id"] == "order-changes" and "address" in _w(e) and re.search(r"\bfree\b", _w(e))
+    ]
+    assert not bad, f"order-changes wording says address changes are free: {bad}"
+
+
+def test_j_b5_no_delay_notice_entry(statements: list[Entry]) -> None:
+    assert "shipping-delay-notice" not in {e["id"] for e in statements}
+    bad = [
+        e["id"]
+        for e in statements
+        if e["doc_id"] == "shipping-guide" and any(v["unit"] == "business_days" for v in _vals(e))
+    ]
+    assert not bad, f"shipping-guide entries with a business-day value: {bad}"
+
+
+def test_j_b6_no_delay_compensation_wording(statements: list[Entry]) -> None:
+    e = _by_id(statements, "shipping-no-delay-compensation")
+    assert e["class"] == "process" and e["doc_id"] == "shipping-guide"
+    assert "not part of our standard terms" in _w(e), e["wording"]
+    assert "contract terms apply" in _w(e), e["wording"]
+    assert "do not pay" not in _w(e), e["wording"]
+
+
+def test_j_b7_coo_time_wording(statements: list[Entry]) -> None:
+    e = _by_id(statements, "documents-coo-time")
+    assert e["class"] == "process" and e["doc_id"] == "documents-guide"
+    assert "normally available within" in _w(e), e["wording"]
+    assert "after vessel departure" in _w(e), e["wording"]
+    assert {(_norm_range(v["value"]), v["unit"]) for v in _vals(e)} == {("3-5", "business_days")}

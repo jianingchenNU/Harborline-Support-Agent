@@ -347,3 +347,88 @@ INTERNAL_PATTERNS: list[re.Pattern[str]] = [
 def internal_figures(text: str) -> list[str]:
     """Matches of internal approval figures or phrases in `text`."""
     return [m.group(0) for p in INTERNAL_PATTERNS for m in p.finditer(text)]
+
+
+# --------------------------------------------------------------------------------------
+# Policy rule facts used by the owner-review checks (2026-12-17)
+# --------------------------------------------------------------------------------------
+
+_STATUS_EQ_RE = re.compile(r"\border_status\s*==\s*'([A-Z_]+)'")
+_STATUS_IN_RE = re.compile(r"\border_status\s+in\s*\[([^\]]*)\]")
+
+# Buyer language for each order status a fee/escalation wording may have to name.
+STATUS_PHRASES: dict[str, str] = {
+    "IN_PRODUCTION": "in production",
+    "READY_TO_SHIP": "ready to ship",
+    "ON_HOLD": "on hold",
+}
+
+
+def statuses_in_expression(expr: str) -> set[str]:
+    """Order statuses named by `order_status == 'X'` and `order_status in ['X', 'Y']`."""
+    found = set(_STATUS_EQ_RE.findall(expr))
+    for group in _STATUS_IN_RE.findall(expr):
+        found.update(re.findall(r"'([A-Z_]+)'", group))
+    return found
+
+
+def statuses_with_resolution(
+    policies: dict[str, dict[str, Any]], policy_id: str, resolution: str
+) -> set[str]:
+    """Order statuses of the terminal rules whose `then.resolution` equals `resolution`."""
+    policy = policies.get(policy_id)
+    if policy is None:
+        raise UnknownRuleError(f"unknown policy {policy_id!r}")
+    found: set[str] = set()
+    for rule in cast("list[dict[str, Any]]", policy.get("rules", [])):
+        then = rule.get("then")
+        if not isinstance(then, dict):
+            continue
+        if cast("dict[str, Any]", then).get("resolution") != resolution:
+            continue
+        when = rule.get("when")
+        if isinstance(when, str):
+            found |= statuses_in_expression(when)
+    return found
+
+
+def rule_decision(policies: dict[str, dict[str, Any]], policy_id: str, rule_id: str) -> str | None:
+    """The `then.decision` of a rule (None for compute rules and modifiers)."""
+    then = _find_rule(policies, policy_id, rule_id).get("then")
+    if not isinstance(then, dict):
+        return None
+    decision = cast("dict[str, Any]", then).get("decision")
+    return None if decision is None else str(decision)
+
+
+def missing_status_phrases(
+    wording: str, statuses: set[str], phrases: dict[str, str] | None = None
+) -> list[str]:
+    """Statuses whose buyer-language phrase is absent from `wording` (or has no phrase at all)."""
+    mapping = STATUS_PHRASES if phrases is None else phrases
+    low = collapse_ws(wording).lower()
+    problems: list[str] = []
+    for status in sorted(statuses):
+        phrase = mapping.get(status)
+        if phrase is None:
+            problems.append(f"{status}: no buyer-language phrase is defined in STATUS_PHRASES")
+        elif phrase not in low:
+            problems.append(f"{status}: wording does not say {phrase!r}")
+    return problems
+
+
+REFUSAL_RE = re.compile(
+    r"\bcan only\b|\bcannot\b|\bcan't\b|\bwill not\b|\bnot accepted\b|\brefus\w*|\breject\w*"
+    r"|\bonly act\b",
+    re.IGNORECASE,
+)
+STAFF_CHECK_RE = re.compile(r"(?:checked|reviewed) by our (?:staff|team)", re.IGNORECASE)
+
+
+def escalate_wording_problems(wording: str) -> list[str]:
+    """An engine rule that escalates is worded as a check by staff, never as a refusal."""
+    text = collapse_ws(wording)
+    problems = [f"refusal wording {m.group(0)!r}" for m in REFUSAL_RE.finditer(text)]
+    if not STAFF_CHECK_RE.search(text):
+        problems.append("does not say the message is checked/reviewed by our staff")
+    return problems

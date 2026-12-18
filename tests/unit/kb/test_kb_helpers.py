@@ -18,13 +18,18 @@ from fakes.kb_docs import (
     UnknownRuleError,
     check_engine_entry,
     collapse_ws,
+    escalate_wording_problems,
     expression_values,
     internal_figures,
     load_documents,
     load_policies,
+    missing_status_phrases,
+    rule_decision,
     rule_values,
     scan_numbers,
     split_front_matter,
+    statuses_in_expression,
+    statuses_with_resolution,
     uncovered_hits,
 )
 
@@ -258,3 +263,88 @@ def test_front_matter_errors(text: str) -> None:
 def test_load_documents_on_an_empty_directory_fails(tmp_path: Any) -> None:
     with pytest.raises(AssertionError, match="kb/ has no documents"):
         load_documents(tmp_path)
+
+
+# ---------------------------------------------------------------- owner review 2026-12-17
+
+_MINI: dict[str, dict[str, Any]] = {
+    "p": {
+        "policy_id": "p",
+        "rules": [
+            {"id": "A", "when": "not sender_verified", "then": {"decision": "escalate"}},
+            {
+                "id": "B",
+                "when": "order_status in ['IN_PRODUCTION', 'READY_TO_SHIP']",
+                "then": {"decision": "needs_approval", "resolution": "cancel_with_fee"},
+            },
+            {
+                "id": "C",
+                "when": "order_status == 'ON_HOLD'",
+                "then": {"decision": "needs_approval", "resolution": "cancel_with_fee"},
+            },
+            {
+                "id": "D",
+                "when": "order_status == 'PENDING_DEPOSIT'",
+                "then": {"decision": "auto_approve", "resolution": "cancel_without_fee"},
+            },
+            {"id": "E", "compute": {"fee": "pct(x, 15)"}},
+        ],
+    }
+}
+
+
+def test_statuses_in_expression() -> None:
+    assert statuses_in_expression("order_status == 'ON_HOLD'") == {"ON_HOLD"}
+    assert statuses_in_expression("order_status in ['A_B', 'C']") == {"A_B", "C"}
+    assert statuses_in_expression("not sender_verified") == set()
+
+
+def test_statuses_with_resolution_inline() -> None:
+    assert statuses_with_resolution(_MINI, "p", "cancel_with_fee") == {
+        "IN_PRODUCTION",
+        "READY_TO_SHIP",
+        "ON_HOLD",
+    }
+    assert statuses_with_resolution(_MINI, "p", "cancel_without_fee") == {"PENDING_DEPOSIT"}
+    assert statuses_with_resolution(_MINI, "p", "nothing") == set()
+    with pytest.raises(UnknownRuleError):
+        statuses_with_resolution(_MINI, "nope", "cancel_with_fee")
+
+
+def test_statuses_with_resolution_on_the_real_cancellation_policy() -> None:
+    assert statuses_with_resolution(load_policies(), "cancellation", "cancel_with_fee") == {
+        "IN_PRODUCTION",
+        "READY_TO_SHIP",
+        "ON_HOLD",
+    }
+
+
+def test_rule_decision() -> None:
+    assert rule_decision(_MINI, "p", "A") == "escalate"
+    assert rule_decision(_MINI, "p", "E") is None
+    with pytest.raises(UnknownRuleError):
+        rule_decision(_MINI, "p", "ZZ")
+    assert rule_decision(load_policies(), "claims_refunds", "CLM-SENDER-VERIFIED") == "escalate"
+    assert rule_decision(load_policies(), "cancellation", "CXL-AFTER-SHIPPING") == "reject"
+
+
+def test_missing_status_phrases_can_fail() -> None:
+    both = {"IN_PRODUCTION", "ON_HOLD"}
+    assert missing_status_phrases("a fee applies in production or on hold", both) == []
+    assert len(missing_status_phrases("a fee applies in production", both)) == 1
+    # a status without a phrase mapping fails, so a new policy status cannot slip through
+    assert missing_status_phrases("anything", {"BRAND_NEW"})
+
+
+def test_escalate_wording_check_can_fail() -> None:
+    old = "We can only act on a claim from a registered contact of the buying company."
+    assert escalate_wording_problems(old)
+    new = (
+        "Claims must come from a registered contact; a message from another address is "
+        "checked by our staff before anything is done."
+    )
+    assert escalate_wording_problems(new) == []
+    assert escalate_wording_problems("It is checked by our staff but we cannot do it.")
+    assert escalate_wording_problems("A request is reviewed by our team first.") == []
+    assert escalate_wording_problems("We refuse it. It is reviewed by our team.")
+    assert escalate_wording_problems("Nothing happens.")
