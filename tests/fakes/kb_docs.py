@@ -432,3 +432,31 @@ def escalate_wording_problems(wording: str) -> list[str]:
     if not STAFF_CHECK_RE.search(text):
         problems.append("does not say the message is checked/reviewed by our staff")
     return problems
+
+
+def parse_md_table(text: str) -> dict[str, dict[str, str]]:
+    """First Markdown table in text as {first cell: {column header: cell}}."""
+    rows = [
+        [c.strip() for c in ln.strip().strip("|").split("|")]
+        for ln in text.splitlines()
+        if ln.strip().startswith("|")
+    ]
+    if len(rows) < 2:
+        return {}
+    header, body = rows[0], rows[2:]  # rows[1] is the separator
+    return {r[0]: dict(zip(header[1:], r[1:], strict=False)) for r in body if r}
+
+
+def section_body(body: str, heading_prefix: str) -> str:
+    """Body of the '## <heading_prefix>...' section, up to the next '## ' heading."""
+    out: list[str] = []
+    inside = False
+    for ln in body.splitlines():
+        if ln.startswith("## "):
+            if inside:
+                break
+            inside = ln[3:].startswith(heading_prefix)
+            continue
+        if inside:
+            out.append(ln)
+    return "\n".join(out)

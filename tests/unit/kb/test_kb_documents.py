@@ -23,8 +23,10 @@ from fakes.kb_docs import (
     internal_figures,
     kb_files,
     parse_doc,
+    parse_md_table,
     published,
     scan_numbers,
+    section_body,
     superseded,
 )
 
@@ -641,3 +643,69 @@ def test_j_registered_contact_is_not_worded_as_a_refusal(kb_docs: list[KbDoc]) -
         for s in _sentences_with(d.body, r"registered contact", REFUSAL_ONLY_RE)
     ]
     assert not offenders, offenders
+
+
+# ---- FOB cost split (owner ruling 2026-12-17: secondary source, not ICC)
+
+SUMMARY_COLUMNS = [
+    "Main freight", "Insurance", "Export clearance", "Import clearance", "Duties and VAT",
+    "Risk passes to the buyer",
+]  # fmt: skip
+
+
+def _fob_row(kb_docs: list[KbDoc]) -> dict[str, str]:
+    body = section_body(_doc(kb_docs, "incoterms-guide").body, "Who pays what")
+    table = parse_md_table(body)
+    rows = [row for term, row in table.items() if term.startswith("FOB")]
+    assert len(rows) == 1, (
+        f"incoterms-guide.md summary table: expected one FOB row, got {len(rows)}"
+    )
+    return rows[0]
+
+
+def test_j_fob_table_helper_can_fail() -> None:
+    text = "intro\n| Term | A | B |\n|---|---|---|\n| FOB X | 1 | 2 |\n| CIF | 3 | 4 |\n\nafter"
+    assert parse_md_table(text) == {"FOB X": {"A": "1", "B": "2"}, "CIF": {"A": "3", "B": "4"}}
+    assert parse_md_table("no table") == {}
+    body = "## One\nx\n## Two words\ny\nz\n## Three\nw"
+    assert section_body(body, "Two").strip() == "y\nz"
+    assert section_body(body, "Missing") == ""
+
+
+def test_j_fob_row_has_no_see_your_pi(kb_docs: list[KbDoc]) -> None:
+    row = _fob_row(kb_docs)
+    bad = {k: v for k, v in row.items() if "see your pi" in v.lower()}
+    assert not bad, f"incoterms-guide.md FOB row still defers to the PI: {bad}"
+    table_text = section_body(_doc(kb_docs, "incoterms-guide").body, "Who pays what")
+    assert "see your pi" not in table_text.lower(), (
+        "incoterms-guide.md summary table: 'See your PI'"
+    )
+
+
+@pytest.mark.parametrize(
+    ("column", "expected"),
+    [
+        ("Main freight", "Buyer"),
+        ("Export clearance", "Harborline"),
+        ("Import clearance", "Buyer"),
+        ("Duties and VAT", "Buyer"),
+    ],
+)
+def test_j_fob_row_cells(column: str, expected: str, kb_docs: list[KbDoc]) -> None:
+    row = _fob_row(kb_docs)
+    assert set(SUMMARY_COLUMNS) <= set(row), f"FOB row columns: {sorted(row)}"
+    assert row[column] == expected, f"incoterms-guide.md FOB row, {column}: {row[column]!r}"
+
+
+def test_j_fob_row_insurance_and_risk(kb_docs: list[KbDoc]) -> None:
+    row = _fob_row(kb_docs)
+    assert "not required of either party" in row["Insurance"].lower(), row["Insurance"]
+    assert "on board" in row["Risk passes to the buyer"].lower(), row["Risk passes to the buyer"]
+
+
+def test_j_fob_section_states_insurance_and_risk(kb_docs: list[KbDoc]) -> None:
+    sec = _norm_body(section_body(_doc(kb_docs, "incoterms-guide").body, "FOB")).lower()
+    assert sec, "incoterms-guide.md has no FOB section"
+    assert "not required of either party by the rule" in sec, sec
+    assert re.search(r"the buyer carries the risk from .{0,40}on board", sec), sec
+    assert "shown on your pi" not in sec, "FOB section still defers the split to the PI"

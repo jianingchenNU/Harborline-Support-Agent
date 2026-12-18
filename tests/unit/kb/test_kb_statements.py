@@ -400,3 +400,16 @@ def test_j_b7_coo_time_wording(statements: list[Entry]) -> None:
     assert "normally available within" in _w(e), e["wording"]
     assert "after vessel departure" in _w(e), e["wording"]
     assert {(_norm_range(v["value"]), v["unit"]) for v in _vals(e)} == {("3-5", "business_days")}
+
+
+def test_j_fob_cost_split_entry(statements: list[Entry]) -> None:
+    e = _by_id(statements, "incoterms-fob-cost-split")
+    assert e["class"] == "process" and e["doc_id"] == "incoterms-guide", e
+    assert not e.get("values"), f"incoterms-fob-cost-split must carry no values: {e.get('values')}"
+    assert not e.get("pending") and not e.get("linked_task"), e
+    src = str(e["source"])
+    assert "secondary source, not ICC" in src, src
+    assert "ups.com" in src, src
+    assert src.count("https://") >= 2, f"source must name two URLs: {src}"
+    for word in ("freight", "import", "insurance"):
+        assert word in _w(e), f"incoterms-fob-cost-split wording lacks {word!r}: {e['wording']}"
