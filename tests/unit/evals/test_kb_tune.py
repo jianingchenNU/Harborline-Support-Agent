@@ -1,23 +1,30 @@
-"""`evals.kb.tune`: the pure layer of the parameter choice (M4.4, owner ruling 2026-12-18).
+"""`evals.kb.tune`: the pure layer of the parameter choice (M4.4, owner rulings 2026-12-18).
 
-"Pick the threshold for robustness, not for the best dev number: report the interval of
-thresholds that meets all gates on dev, choose a value inside it away from both edges, and
-report how many dev top scores lie within +-0.0005 of it. The backends differ by up to 0.00017,
-so a threshold with scores crowded around it is not acceptable. If no interval exists after
-step 1, stop and report; do not add a second signal or more parameters without asking."
+"Similarity can tell whether a section is about the question, not whether it answers it. So the
+two kinds of unanswerable question get different requirements: out-of-domain (not near_miss):
+retrieval must refuse them. Gate: abstention >= 0.90 on this subset. near-miss: reported at M4,
+no gate."
+
+"Threshold rule, fixed now: among thresholds where dev recall@6 >= 0.92 and dev MRR@6 >= 0.72,
+take the highest one that also keeps dev out-of-domain abstention >= 0.90; report the interval
+and how many dev top scores lie within +-0.0005 of the chosen value. If no threshold satisfies
+this on dev, stop and report; do not run test." and "No second signal".
 
 The gate is on the TOP score of a question: a question answers when its top rerank score is at
-least the threshold, and then returns the top 6 of the ranking. So per dev question only three
-facts matter, `DevFact(answerable, top_score, gold_rank)`, where `gold_rank` is the 1-based
-position of the best gold chunk within the first 6 of the ranking (None: not in the top 6).
+least the threshold, and then returns the top 6 of the ranking. So per dev question only four
+facts matter, `DevFact(answerable, top_score, gold_rank, near_miss)`, where `gold_rank` is the
+1-based position of the best gold chunk within the first 6 of the ranking (None: not in the top
+6) and `near_miss` marks a near-miss unanswerable question (meaningless for answerable ones).
 
-At threshold t: abstention = share of unanswerable questions with top_score < t; recall@6 =
-share of answerable questions with top_score >= t and a gold_rank; MRR@6 = mean of 1/gold_rank
-over the answerable questions that answer (0 for the others). All three gates (0.90 / 0.90 /
-0.70) must hold. Abstention rises with t, recall and MRR fall, so the feasible set is ONE
-interval: `threshold_interval(facts) = (lo, hi)` means exactly the thresholds with
-`lo < t <= hi` (lo is the top score of an unanswerable question that must be excluded, hi the
-top score of an answerable question that must be kept); None when the set is empty.
+At threshold t: out-of-domain abstention = share of the unanswerable questions that are NOT
+near-misses with top_score < t; recall@6 = share of answerable questions with top_score >= t and
+a gold_rank; MRR@6 = mean of 1/gold_rank over the answerable questions that answer (0 for the
+others). The three floors are `DEV_FLOORS`: 0.92 / 0.72 / 0.90. Abstention rises with t, recall
+and MRR fall, so the feasible set is ONE interval: `threshold_interval(facts) = (lo, hi)` means
+exactly the thresholds with `lo < t <= hi` (lo: the out-of-domain top score that must be
+excluded, so near-miss questions never move it; hi: the answerable top score that must be kept);
+None when the set is empty. `pick_threshold(lo, hi)` is `hi`, the highest threshold satisfying
+the rule (a top score equal to the threshold answers).
 
 Fusion parameters (rrf_k, weights) are chosen on the UNGATED ranking by `choose_fusion`.
 """
@@ -38,34 +45,52 @@ def tune() -> Any:
     return kb_module("tune")
 
 
-def fact(answerable: bool, top: float, rank: int | None = None) -> Any:
-    return tune().DevFact(answerable=answerable, top_score=top, gold_rank=rank)
+def fact(answerable: bool, top: float, rank: int | None = None, near_miss: bool = False) -> Any:
+    return tune().DevFact(answerable=answerable, top_score=top, gold_rank=rank, near_miss=near_miss)
 
 
 def facts(
-    unanswerable: list[float], answerable: list[tuple[float, int | None]] | list[float]
+    out_of_domain: list[float],
+    answerable: list[tuple[float, int | None]] | list[float],
+    near_miss: list[float] | None = None,
 ) -> list[Any]:
-    out = [fact(False, s) for s in unanswerable]
+    out = [fact(False, s) for s in out_of_domain]
+    out += [fact(False, s, near_miss=True) for s in near_miss or []]
     for a in answerable:
         score, rank = a if isinstance(a, tuple) else (a, 1)
         out.append(fact(True, score, rank))
     return out
 
 
+def test_the_dev_floors_are_the_ones_of_the_owner_ruling() -> None:
+    assert tune().DEV_FLOORS == {"recall@6": 0.92, "mrr@6": 0.72, "abstention_out_of_domain": 0.90}
+
+
 # --- threshold_interval: hand-made cases --------------------------------------------------------
 
-UNANSWERABLE = [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.11, 0.30]  # 1 of 10 may answer
-ANSWERABLE = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.25, 0.2, 0.05]  # 1 of 10 may be lost
+# 10 out-of-domain questions: 1 of 10 may answer (abstention 0.9)
+OUT_OF_DOMAIN = [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.11, 0.30]
+# 40 answerable questions, 0.41 ... 0.80, gold first: 3 of 40 may be lost (recall 37/40 = 0.925;
+# 36/40 = 0.90 is below the floor)
+ANSWERABLE = [(41 + i) / 100 for i in range(40)]
+NEAR_MISS = [0.99, 0.95, 0.9, 0.7, 0.5, 0.45, 0.2, 0.05]  # on-topic: they can score anything
 
 
 def test_a_clear_interval() -> None:
-    lo, hi = tune().threshold_interval(facts(UNANSWERABLE, ANSWERABLE))
-    assert lo == pytest.approx(0.11)  # the 2nd highest unanswerable score must be excluded
-    assert hi == pytest.approx(0.20)  # the 2nd lowest answerable score must be kept
+    lo, hi = tune().threshold_interval(facts(OUT_OF_DOMAIN, ANSWERABLE))
+    assert lo == pytest.approx(0.11)  # the 2nd highest out-of-domain score must be excluded
+    assert hi == pytest.approx(0.44)  # the 4th lowest answerable score must be kept
+
+
+def test_near_miss_questions_never_move_the_interval() -> None:
+    plain = tune().threshold_interval(facts(OUT_OF_DOMAIN, ANSWERABLE))
+    for near in (NEAR_MISS, [0.99] * 30, [0.0] * 30, [0.5]):
+        got = tune().threshold_interval(facts(OUT_OF_DOMAIN, ANSWERABLE, near))
+        assert got == pytest.approx(plain), near
 
 
 def test_the_edges_lo_excluded_hi_included() -> None:
-    fs = facts(UNANSWERABLE, ANSWERABLE)
+    fs = facts(OUT_OF_DOMAIN, ANSWERABLE, NEAR_MISS)
     lo, hi = tune().threshold_interval(fs)
     assert not gates_hold(fs, lo)  # at lo the 0.11 question still answers: abstention 0.8
     assert gates_hold(fs, hi)  # a top score equal to the threshold answers
@@ -75,90 +100,94 @@ def test_the_edges_lo_excluded_hi_included() -> None:
 
 
 def test_empty_when_the_two_edges_meet() -> None:
-    # two answerable questions are at 0.2 or below, one of them must go: hi = 0.05 ... but the
-    # 2nd highest unanswerable score is 0.11 > 0.05
-    fs = facts(UNANSWERABLE, [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.25, 0.1, 0.05])
+    # four answerable questions are at 0.10 or below, three of them may go: hi = 0.10 < lo = 0.11
+    fs = facts(OUT_OF_DOMAIN, [0.10, 0.08, 0.05, 0.04, *ANSWERABLE[4:]])
     assert tune().threshold_interval(fs) is None
 
 
 def test_empty_when_lo_equals_hi() -> None:
-    # t must be > 0.2 (a 0.2 unanswerable question is the 2nd highest) and <= 0.2
-    un = [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.2, 0.30]
-    fs = facts(un, ANSWERABLE)
-    assert tune().threshold_interval(fs) is None
-    # one hair lower and there is room
-    un[8] = 0.19
-    lo, hi = tune().threshold_interval(facts(un, ANSWERABLE))
-    assert (lo, hi) == (pytest.approx(0.19), pytest.approx(0.20))
+    # t must be > 0.44 (a 0.44 out-of-domain question is the 2nd highest) and <= 0.44
+    out = [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.44, 0.60]
+    assert tune().threshold_interval(facts(out, ANSWERABLE)) is None
+    out[8] = 0.43  # one hair lower and there is room
+    lo, hi = tune().threshold_interval(facts(out, ANSWERABLE))
+    assert (lo, hi) == (pytest.approx(0.43), pytest.approx(0.44))
 
 
-def test_all_unanswerable_low_and_all_answerable_high() -> None:
-    fs = facts([0.01] * 5, [0.5] * 5)
+def test_all_out_of_domain_low_and_all_answerable_high() -> None:
+    fs = facts([0.01] * 5, [0.5] * 5)  # 5 of 5 answerable must be kept: recall 0.8 < 0.92
     lo, hi = tune().threshold_interval(fs)
     assert (lo, hi) == (pytest.approx(0.01), pytest.approx(0.5))
 
 
+def test_lo_is_zero_when_out_of_domain_abstention_holds_for_every_positive_threshold() -> None:
+    lo, hi = tune().threshold_interval(facts([0.0] * 10, ANSWERABLE))
+    assert lo == 0.0
+    assert hi == pytest.approx(0.44)
+
+
 def test_mrr_alone_can_bound_hi() -> None:
-    """7 answerable questions have their gold section first (the lowest-scored one at 0.1),
-    3 have it 6th. Dropping the lowest keeps recall at 0.90 but MRR falls to 0.65 < 0.70."""
-    answerable: list[tuple[float, int | None]] = [
-        (0.9, 1), (0.8, 1), (0.7, 1), (0.6, 1), (0.5, 1), (0.4, 1), (0.1, 1),
-        (0.95, 6), (0.85, 6), (0.75, 6),
-    ]  # fmt: skip
+    """28 answerable questions have their gold section first, the lowest-scored ones at 0.1 and
+    0.2; 12 have it 6th. Dropping the lowest keeps recall (39/40) and MRR (0.725); dropping two
+    keeps recall (38/40 = 0.95) but MRR falls to 0.70 < 0.72."""
+    answerable: list[tuple[float, int | None]] = [(0.1, 1), (0.2, 1)]
+    answerable += [(0.3 + i / 100, 1) for i in range(26)]
+    answerable += [(0.9 + i / 1000, 6) for i in range(12)]
     lo, hi = tune().threshold_interval(facts([0.05] * 10, answerable))
-    assert (lo, hi) == (pytest.approx(0.05), pytest.approx(0.1))
+    assert (lo, hi) == (pytest.approx(0.05), pytest.approx(0.2))
 
 
 def test_a_gold_section_outside_the_top_six_counts_as_a_miss_wherever_the_gate_is() -> None:
-    # 3 of 10 answerable questions have no gold in the top 6: recall can never reach 0.90
-    hits: list[tuple[float, int | None]] = [(0.5, 1)] * 7
-    misses: list[tuple[float, int | None]] = [(0.5, None)] * 3
-    answerable = hits + misses
-    assert tune().threshold_interval(facts([0.01] * 10, answerable)) is None
+    # 4 of 40 answerable questions have no gold in the top 6: recall can never reach 0.92
+    hits: list[tuple[float, int | None]] = [(0.5, 1)] * 36
+    misses: list[tuple[float, int | None]] = [(0.5, None)] * 4
+    assert tune().threshold_interval(facts([0.01] * 10, hits + misses)) is None
 
 
-def test_recall_alone_can_make_the_set_empty() -> None:
-    hits: list[tuple[float, int | None]] = [(0.5, 1)] * 8
-    misses: list[tuple[float, int | None]] = [(0.5, None)] * 2
-    answerable = hits + misses
-    assert tune().threshold_interval(facts([0.01] * 10, answerable)) is None
+def test_three_misses_leave_no_room_for_a_further_loss() -> None:
+    hits: list[tuple[float, int | None]] = [(0.5, 1)] * 37
+    misses: list[tuple[float, int | None]] = [(0.9, None)] * 3
+    lo, hi = tune().threshold_interval(facts([0.01] * 10, hits + misses))
+    assert (lo, hi) == (pytest.approx(0.01), pytest.approx(0.5))  # t > 0.5 would lose a hit
 
 
 def test_the_input_order_does_not_matter() -> None:
-    fs = facts(UNANSWERABLE, ANSWERABLE)
+    fs = facts(OUT_OF_DOMAIN, ANSWERABLE, NEAR_MISS)
     assert tune().threshold_interval(fs) == tune().threshold_interval(list(reversed(fs)))
 
 
 def test_ties_across_the_allowed_boundary_cannot_be_split() -> None:
-    # the two highest unanswerable scores are equal: excluding one excludes both, so t > 0.30,
-    # and then four of the ten answerable questions are lost
-    un = [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.30, 0.30]
-    assert tune().threshold_interval(facts(un, ANSWERABLE)) is None
-    # with the answerable scores high enough there is room above the tie
-    lo, hi = tune().threshold_interval(facts(un, [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.35, 0.33, 0.32]))
-    assert lo == pytest.approx(0.30)
-    assert hi == pytest.approx(0.32)
+    # the two highest out-of-domain scores are equal: excluding one excludes both, so t > 0.45,
+    # and then more than three answerable questions are lost
+    out = [0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.45, 0.45]
+    assert tune().threshold_interval(facts(out, ANSWERABLE)) is None
+    # without the tie there is room between the two
+    out[8] = 0.40
+    lo, hi = tune().threshold_interval(facts(out, ANSWERABLE))
+    assert (lo, hi) == (pytest.approx(0.40), pytest.approx(0.44))
 
 
-# --- a reference implementation of the gates, and the equivalence property ----------------------
+# --- a reference implementation of the floors, and the equivalence property -----------------------
 
 
 def gates_hold(fs: list[Any], t: float) -> bool:
-    un = [f for f in fs if not f.answerable]
+    out = [f for f in fs if not f.answerable and not f.near_miss]
     an = [f for f in fs if f.answerable]
-    abstention = sum(1 for f in un if f.top_score < t) / len(un)
+    abstention = sum(1 for f in out if f.top_score < t) / len(out)
     kept = [f for f in an if f.top_score >= t and f.gold_rank is not None]
     recall = len(kept) / len(an)
     mrr = sum(1 / f.gold_rank for f in kept) / len(an)
-    return abstention >= 0.90 and recall >= 0.90 and mrr >= 0.70
+    return abstention >= 0.90 and recall >= 0.92 and mrr >= 0.72
 
 
-def test_the_reference_agrees_with_the_real_gates_on_a_hand_case() -> None:
-    """`gates_hold` is the ground truth of the property below: tie it to `evals.kb.metrics`."""
+def test_the_reference_agrees_with_the_real_floors_on_a_hand_case() -> None:
+    """`gates_hold` is the ground truth of the property below: tie it to `evals.kb.metrics`
+    (the dev floors are the M4 gates raised to 0.92 / 0.72 for recall and MRR)."""
     from fakes.kb_cache import result
 
-    fs = facts(UNANSWERABLE, ANSWERABLE)
-    for t in (0.1, 0.15, 0.2, 0.25, 0.5):
+    fs = facts(OUT_OF_DOMAIN, ANSWERABLE, NEAR_MISS)
+    metrics = kb_module("metrics")
+    for t in (0.1, 0.11, 0.2, 0.4, 0.44, 0.45, 0.5, 0.7):
         rs: list[Any] = []
         for i, f in enumerate(fs):
             ranked = ("g", "x") if f.answerable else ("x",)
@@ -166,28 +195,36 @@ def test_the_reference_agrees_with_the_real_gates_on_a_hand_case() -> None:
             gold = frozenset({"g"}) if f.answerable else frozenset()
             rs.append(
                 result(
-                    f"q{i}", answerable=f.answerable, returned=returned, ranked=ranked, gold=gold
+                    f"q{i}",
+                    answerable=f.answerable,
+                    near_miss=f.near_miss,
+                    returned=returned,
+                    ranked=ranked,
+                    gold=gold,
                 )
             )
-        row = kb_module("metrics").breakdown(rs)["all"]
-        assert (not kb_module("metrics").gate_failures(row)) == gates_hold(fs, t), t
+        row = metrics.breakdown(rs)["all"]
+        floors = tune().DEV_FLOORS
+        holds = all(row[k] >= v for k, v in floors.items())
+        assert holds == gates_hold(fs, t), t
 
 
 scores = st.integers(1, 99).map(lambda i: i / 100)
 fact_lists = st.tuples(
-    st.lists(scores, min_size=1, max_size=14),
+    st.lists(scores, min_size=1, max_size=14),  # out-of-domain
     # ranks 1, 2 and None only: their reciprocals add up exactly in binary floating point
-    st.lists(st.tuples(scores, st.sampled_from([1, 1, 1, 2, None])), min_size=1, max_size=14),
+    st.lists(st.tuples(scores, st.sampled_from([1, 1, 1, 1, 1, 2, None])), min_size=1, max_size=30),
+    st.lists(scores, max_size=8),  # near-miss
 )
 
 
 @given(fact_lists)
-@settings(max_examples=400, deadline=None)
-def test_property_the_interval_is_exactly_the_set_where_all_gates_hold(
-    data: tuple[list[float], list[tuple[float, int | None]]],
+@settings(max_examples=500, deadline=None)
+def test_property_the_interval_is_exactly_the_set_where_all_floors_hold(
+    data: tuple[list[float], list[tuple[float, int | None]], list[float]],
 ) -> None:
-    un, an = data
-    fs = facts(un, an)
+    out, an, near = data
+    fs = facts(out, an, near)
     interval = tune().threshold_interval(fs)
     distinct = sorted({f.top_score for f in fs})
     probes = [
@@ -202,18 +239,37 @@ def test_property_the_interval_is_exactly_the_set_where_all_gates_hold(
         return
     lo, hi = interval
     assert lo < hi
-    assert lo in set(un)  # an unanswerable top score
+    assert lo in set(out)  # an out-of-domain top score: near-miss scores never set it
     assert hi in {a for a, _ in an}  # an answerable top score
     for t in probes:
         assert gates_hold(fs, t) == (lo < t <= hi), t
 
 
+@given(fact_lists, st.lists(scores, max_size=10))
+@settings(max_examples=200, deadline=None)
+def test_property_near_miss_questions_never_change_the_interval(
+    data: tuple[list[float], list[tuple[float, int | None]], list[float]], more: list[float]
+) -> None:
+    out, an, near = data
+    assert tune().threshold_interval(facts(out, an, near)) == tune().threshold_interval(
+        facts(out, an, more)
+    )
+
+
 # --- pick_threshold --------------------------------------------------------------------------
 
 
-def test_pick_threshold_is_the_midpoint() -> None:
-    assert tune().pick_threshold(0.11, 0.2) == pytest.approx(0.155)
-    assert tune().pick_threshold(0.0, 1.0) == pytest.approx(0.5)
+def test_pick_threshold_is_the_highest_threshold_of_the_interval() -> None:
+    assert tune().pick_threshold(0.11, 0.2) == 0.2
+    assert tune().pick_threshold(0.0, 1.0) == 1.0
+
+
+def test_the_picked_threshold_meets_the_floors_and_no_higher_one_does() -> None:
+    fs = facts(OUT_OF_DOMAIN, ANSWERABLE, NEAR_MISS)
+    lo, hi = tune().require_interval(fs)
+    t = tune().pick_threshold(lo, hi)
+    assert gates_hold(fs, t)
+    assert not gates_hold(fs, t + 1e-9)
 
 
 @pytest.mark.parametrize(("lo", "hi"), [(0.2, 0.2), (0.3, 0.2)])
@@ -224,13 +280,11 @@ def test_pick_threshold_needs_a_real_interval(lo: float, hi: float) -> None:
 
 @given(st.floats(0.0, 0.5), st.floats(1e-6, 0.4))
 @settings(max_examples=200, deadline=None)
-def test_property_pick_threshold_is_strictly_inside_and_equidistant(
-    lo: float, width: float
-) -> None:
+def test_property_pick_threshold_is_the_upper_edge(lo: float, width: float) -> None:
     hi = lo + width
     t = tune().pick_threshold(lo, hi)
-    assert lo < t < hi
-    assert t - lo == pytest.approx(hi - t, abs=1e-12)
+    assert t == hi
+    assert lo < t
 
 
 # --- crowding --------------------------------------------------------------------------------
@@ -266,15 +320,15 @@ def test_property_crowding_is_the_count_of_close_scores_and_monotone_in_the_radi
 
 def test_no_interval_raises_a_dedicated_error_so_the_cli_can_stop() -> None:
     """`python -m evals.kb.tune` stops with a non-zero exit and writes no params.json when no
-    threshold meets all gates on dev (it does not add a signal or a parameter)."""
+    threshold meets the dev floors (it does not add a signal or a parameter)."""
     assert issubclass(tune().NoThresholdInterval, Exception)
-    empty = facts(UNANSWERABLE, [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.25, 0.1, 0.05])
+    empty = facts(OUT_OF_DOMAIN, [0.10, 0.08, 0.05, 0.04, *ANSWERABLE[4:]])
     with pytest.raises(tune().NoThresholdInterval):
         tune().require_interval(empty)
 
 
 def test_require_interval_returns_the_interval_when_there_is_one() -> None:
-    fs = facts(UNANSWERABLE, ANSWERABLE)
+    fs = facts(OUT_OF_DOMAIN, ANSWERABLE, NEAR_MISS)
     assert tune().require_interval(fs) == tune().threshold_interval(fs)
 
 

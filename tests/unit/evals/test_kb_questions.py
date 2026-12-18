@@ -39,6 +39,13 @@ def test_dev_has_at_least_40_unanswerable_and_half_of_them_near_misses() -> None
     assert 2 * len(near) >= len(unanswerable)
 
 
+@pytest.mark.parametrize("split", ["dev", "test"])
+def test_each_split_has_at_least_five_out_of_domain_unanswerable_questions(split: str) -> None:
+    """The gated subset (unanswerable, not near-miss) is never empty. Counts only."""
+    qs = load_questions(split)
+    assert sum(1 for q in qs if not q["answerable"] and not q["near_miss"]) >= 5
+
+
 def test_dev_keeps_the_mix_of_75_to_85_percent_answerable() -> None:
     dev = load_questions("dev")
     share = sum(1 for q in dev if q["answerable"]) / len(dev)

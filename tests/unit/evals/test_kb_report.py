@@ -11,6 +11,15 @@ scores lie within +-0.0005 of it": the report states the interval, the chosen th
 that count (`render_report(..., tuning=...)`, where `tuning` holds `threshold_interval` and
 `dev_top_scores_within_0_0005` as in params.json).
 
+Owner ruling 2026-12-18: "M4 gates on the test split: recall@6 >= 0.90 and MRR@6 >= 0.70 on
+answerable questions; abstention >= 0.90 on out-of-domain questions. The original overall
+abstention figure is still reported, labelled "original gate, not met" if so." and "near-miss:
+reported at M4, no gate. Deciding them needs reading comprehension, which is the M6 grounding
+guard's job." So every table shows the out-of-domain abstention (gated on test), the near-miss
+abstention ("no gate") and the overall abstention; the report says that near-misses are decided
+end to end in M6 and carries the exact phrase `original gate, not met` when the overall
+abstention of the test "all" row is below 0.90.
+
 Suite shape (read from evals/base.py): the `Suite` protocol is `run(model: BaseChatModel)`
 and `evals.run.run_suite` wraps a CassetteChatModel around it. The KB suites need a database
 session, not a chat model, so they are NOT registered in `evals.run.SUITES` (that registry is
@@ -43,6 +52,7 @@ from fakes.kb_cache import (
 
 
 def good_results(n: int = 10, *, abstain_ok: bool = True) -> list[Any]:
+    """Everything is right: the 4 unanswerable questions are out-of-domain and abstain."""
     rs: list[Any] = [result(f"a{i}", returned=("g",)) for i in range(n)]
     rs += [
         result(f"u{i}", answerable=False, returned=() if abstain_ok else ("x",)) for i in range(4)
@@ -133,6 +143,15 @@ def test_parameters_and_the_tuning_statement_follow() -> None:
         assert text in md
 
 
+def near_miss_answers_results() -> list[Any]:
+    """The M4 situation: out-of-domain questions are refused, near-misses mostly answered. The
+    overall abstention (4 of 8 = 0.5) is below the original gate, the out-of-domain one is 1.0."""
+    rs: list[Any] = [result(f"a{i}", returned=("g",)) for i in range(10)]
+    rs += [result(f"o{i}", answerable=False, returned=()) for i in range(4)]
+    rs += [result(f"n{i}", answerable=False, near_miss=True, returned=("x",)) for i in range(4)]
+    return rs
+
+
 def test_report_has_all_metric_columns_and_group_rows() -> None:
     md = render(good_results())
     for col in ("recall@1", "recall@3", "recall@6", "MRR@6", "abstention", "false abstention"):
@@ -183,6 +202,76 @@ def test_each_split_shows_the_ungated_ranking_and_the_gate_accuracy(word: str) -
         assert f"{want[key]:.3f}" in row_all, key
     # the order of the columns: ungated numbers are shown with the others in one row
     assert row_all.count("|") == head.count("|")
+
+
+@pytest.mark.parametrize("word", ["test", "dev"])
+def test_each_split_shows_the_abstention_by_kind_and_the_overall_one(word: str) -> None:
+    rs = [
+        *near_miss_answers_results(),
+        result("n8", answerable=False, near_miss=True, returned=()),
+        result("o9", answerable=False, returned=("x",)),
+    ]
+    md = render(rs, rs)
+    body = section_of(md, rf"\b{word}\b")
+    row_all = next(x for x in body.splitlines() if re.match(r"^\|\s*all\s*\|", x))
+    head = next(x for x in body.splitlines() if "ungated" in x.lower() and x.startswith("|"))
+    assert re.search(r"out[-_ ]of[-_ ]domain", head, re.IGNORECASE), head
+    assert re.search(r"near[-_ ]miss", head, re.IGNORECASE), head
+    want = kb_module("metrics").breakdown(rs)["all"]
+    assert want["abstention_out_of_domain"] == pytest.approx(4 / 5)
+    assert want["abstention_near_miss"] == pytest.approx(1 / 5)
+    assert want["abstention"] == pytest.approx(5 / 10)
+    for key in ("abstention_out_of_domain", "abstention_near_miss", "abstention"):
+        assert f"{want[key]:.3f}" in row_all, key
+    assert row_all.count("|") == head.count("|")
+
+
+def test_the_near_miss_abstention_is_labelled_no_gate() -> None:
+    md = render(near_miss_answers_results())
+    lines = [x for x in md.splitlines() if re.search(r"near[-_ ]miss", x, re.IGNORECASE)]
+    assert any("no gate" in x.lower() for x in lines), lines
+    # and the near-miss abstention is never shown with a verdict
+    assert not [x for x in lines if "FAIL" in x or "PASS" in x]
+
+
+def test_the_gates_section_lists_the_three_m4_gates_and_defers_near_misses_to_m6() -> None:
+    md = render(near_miss_answers_results())
+    test_body = section_of(md, r"\btest\b(?![^\n]*\bdev\b)")
+    gate_lines = [
+        x for x in test_body.splitlines() if x.startswith("|") and ("PASS" in x or "FAIL" in x)
+    ]
+    assert len(gate_lines) == 3, gate_lines
+    assert any("recall@6" in x and "0.90" in x for x in gate_lines)
+    assert any("mrr@6" in x.lower() and "0.70" in x for x in gate_lines)
+    assert any(
+        re.search(r"out[-_ ]of[-_ ]domain", x, re.IGNORECASE) and "0.90" in x for x in gate_lines
+    )
+    assert not [x for x in gate_lines if "FAIL" in x]  # the overall abstention is not a gate
+    assert re.search(r"near[-_ ]miss[^\n]*\bM6\b|\bM6\b[^\n]*near[-_ ]miss", md, re.IGNORECASE)
+
+
+def test_a_low_overall_test_abstention_is_labelled_original_gate_not_met() -> None:
+    md = render(near_miss_answers_results())
+    assert "original gate, not met" in md
+    assert "FAIL" not in md  # the gated numbers are fine: the label is not a verdict
+    line = next(x for x in md.splitlines() if "original gate, not met" in x)
+    assert "0.90" in line or "0.9" in line
+
+
+def test_the_label_is_absent_when_the_original_gate_is_met_and_when_only_dev_is_low() -> None:
+    assert "original gate, not met" not in render(good_results())
+    assert "original gate, not met" not in render(good_results(), near_miss_answers_results())
+
+
+def test_a_low_out_of_domain_abstention_fails_the_test_gate_even_with_a_high_overall_one() -> None:
+    rs = [result(f"a{i}", returned=("g",)) for i in range(10)]
+    rs += [result(f"o{i}", answerable=False, returned=("x",)) for i in range(2)]  # answered
+    rs += [result(f"n{i}", answerable=False, near_miss=True, returned=()) for i in range(18)]
+    md = render(rs)
+    assert kb_module("metrics").breakdown(rs)["all"]["abstention"] == pytest.approx(0.9)
+    assert "original gate, not met" not in md  # 0.90 is met
+    line = next(x for x in md.splitlines() if "FAIL" in x)
+    assert re.search(r"out[-_ ]of[-_ ]domain", line, re.IGNORECASE)
 
 
 def test_the_report_states_the_threshold_interval_the_choice_and_the_crowding() -> None:

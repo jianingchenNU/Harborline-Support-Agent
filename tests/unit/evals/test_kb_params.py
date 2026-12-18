@@ -4,10 +4,13 @@ Owner decisions: "Eval method: dev/test split, tune on dev only, numbers/thresho
 and "If the test split is below a gate, the M3 rule applies: no retuning, committed as measured,
 reported; any later change to retrieval then needs a new test sample."
 
-Owner ruling 2026-12-18: the threshold is chosen for robustness inside the interval of thresholds
-that meets all gates on dev (see test_kb_tune.py), and the file records the interval, the
-number of dev top scores within +-0.0005 of the choice, the gate (`top_score`) and the reranker
-input (`title_section_text`). The selection functions are tested in test_kb_tune.py.
+Owner ruling 2026-12-18: "Threshold rule, fixed now: among thresholds where dev recall@6 >= 0.92
+and dev MRR@6 >= 0.72, take the highest one that also keeps dev out-of-domain abstention >=
+0.90; report the interval and how many dev top scores lie within +-0.0005 of the chosen value."
+The file records the interval, the number of dev top scores within +-0.0005 of the choice, the
+floors (`dev_floors`), the gate (`top_score`) and the reranker input (`title_section_text`).
+The selection functions are tested in test_kb_tune.py. The overall dev abstention is NOT
+required here: near-miss questions are decided end to end in M6.
 """
 
 from __future__ import annotations
@@ -44,7 +47,7 @@ def test_params_record_the_gate_the_reranker_input_and_the_threshold_interval() 
     assert p["gate"] == "top_score"
     assert p["rerank_input"] == "title_section_text"
     lo, hi = p["threshold_interval"]
-    assert lo < p["threshold"] < hi  # strictly inside: away from both edges
+    assert lo < p["threshold"] <= hi  # the highest threshold of the interval (lo excluded)
     assert isinstance(p["selection_rule"], str)
     assert p["selection_rule"].strip()
     crowded = p["dev_top_scores_within_0_0005"]
@@ -53,10 +56,31 @@ def test_params_record_the_gate_the_reranker_input_and_the_threshold_interval() 
     assert crowded >= 0
 
 
-def test_the_threshold_is_the_midpoint_of_the_recorded_interval() -> None:
+def test_the_threshold_is_the_upper_edge_of_the_recorded_interval() -> None:
     p = raw()
     lo, hi = p["threshold_interval"]
-    assert p["threshold"] == pytest.approx(kb_module("tune").pick_threshold(lo, hi), abs=1e-9)
+    assert p["threshold"] == hi
+    assert lo < p["threshold"]
+    assert p["threshold"] == kb_module("tune").pick_threshold(lo, hi)
+
+
+def test_the_dev_floors_are_recorded() -> None:
+    assert raw()["dev_floors"] == kb_module("tune").DEV_FLOORS
+    assert kb_module("tune").DEV_FLOORS == {
+        "recall@6": 0.92,
+        "mrr@6": 0.72,
+        "abstention_out_of_domain": 0.90,
+    }
+
+
+def test_the_dev_metrics_meet_the_dev_floors_and_not_necessarily_the_overall_abstention() -> None:
+    row = raw()["dev_metrics"]
+    assert row["recall@6"] >= 0.92
+    assert row["mrr@6"] >= 0.72
+    assert row["abstention_out_of_domain"] >= 0.90
+    # no requirement on row["abstention"] or row["abstention_near_miss"]: reported only
+    assert row["n_out_of_domain"] >= 5
+    assert row["n_near_miss"] >= 1
 
 
 def test_no_key_mentions_test() -> None:
@@ -73,13 +97,19 @@ def test_no_key_mentions_test() -> None:
 def test_dev_metrics_is_the_all_row_of_a_breakdown() -> None:
     row = raw()["dev_metrics"]
     for key in (*METRIC_KEYS[2:], *UNGATED_KEYS):
-        assert 0.0 <= row[key] <= 1.0, key
+        if key.startswith("n_"):
+            assert isinstance(row[key], int), key
+        else:
+            assert 0.0 <= row[key] <= 1.0, key
     for key in UNGATED_KEYS:
         assert key in row
     dev = load_questions("dev")
     assert row["n_answerable"] + row["n_unanswerable"] == len(dev)
     assert row["n_answerable"] == sum(1 for q in dev if q["answerable"])
     assert row["n_unanswerable"] >= 40
+    assert row["n_out_of_domain"] + row["n_near_miss"] == row["n_unanswerable"]
+    dev_ood = sum(1 for q in dev if not q["answerable"] and not q["near_miss"])
+    assert row["n_out_of_domain"] == dev_ood
     assert row["ungated@1"] <= row["ungated@3"] <= row["ungated@6"]
 
 

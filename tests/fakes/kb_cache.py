@@ -30,6 +30,7 @@ GROUPS = (
 METRIC_KEYS = (
     "n_answerable", "n_unanswerable", "recall@1", "recall@3", "recall@6", "mrr@6",
     "abstention", "false_abstention", "ungated@1", "ungated@3", "ungated@6",
+    "abstention_out_of_domain", "abstention_near_miss", "n_out_of_domain", "n_near_miss",
 )  # fmt: skip
 UNGATED_KEYS = ("ungated@1", "ungated@3", "ungated@6")
 

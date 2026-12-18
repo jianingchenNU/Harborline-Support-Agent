@@ -12,6 +12,15 @@ holds the reranked candidate ids before the gate; `ungated_recall_at(results, k)
 `ranked[:k]` over answerable questions, and every breakdown row carries `ungated@1`, `ungated@3`
 and `ungated@6`.
 
+Owner ruling 2026-12-18: "Similarity can tell whether a section is about the question, not
+whether it answers it. So the two kinds of unanswerable question get different requirements:
+out-of-domain (not near_miss): retrieval must refuse them. Gate: abstention >= 0.90 on this
+subset. near-miss: reported at M4, no gate." and "The original overall abstention figure is
+still reported, labelled "original gate, not met" if so." So `abstention_out_of_domain` and
+`abstention_near_miss` are pure functions and every breakdown row carries them with the counts
+`n_out_of_domain` and `n_near_miss`; GATES gates the out-of-domain abstention, and
+`original_abstention_gate_met(row)` is the overall `abstention` against 0.90.
+
 Group semantics fixed here: `near_miss` = questions flagged near_miss (all unanswerable);
 `out_of_scope` = unanswerable questions that are not near-misses; `typo` / `clean` split on the
 typo flag. A metric with an empty denominator in a group is None.
@@ -88,6 +97,77 @@ def test_no_answerable_question_raises(fn: str) -> None:
 def test_no_unanswerable_question_raises_for_abstention() -> None:
     with pytest.raises(ValueError, match=r".*"):
         m().abstention([result("a", returned=("g",))])
+
+
+# --- abstention by kind of unanswerable question ------------------------------------------------
+
+
+def kinds() -> list[Any]:
+    return [
+        result("a", returned=("g",)),  # answerable: in neither subset
+        result("o1", answerable=False, returned=()),  # out-of-domain, abstains
+        result("o2", answerable=False, returned=()),  # out-of-domain, abstains
+        result("o3", answerable=False, returned=("x",)),  # out-of-domain, answers
+        result("o4", answerable=False, returned=()),  # out-of-domain, abstains
+        result("n1", answerable=False, returned=("x",), near_miss=True),  # near-miss, answers
+        result("n2", answerable=False, returned=(), near_miss=True),  # near-miss, abstains
+    ]
+
+
+def test_abstention_out_of_domain_and_near_miss_hand_computed() -> None:
+    assert m().abstention_out_of_domain(kinds()) == pytest.approx(3 / 4)
+    assert m().abstention_near_miss(kinds()) == pytest.approx(1 / 2)
+    assert m().abstention(kinds()) == pytest.approx(4 / 6)  # the overall figure is unchanged
+
+
+def test_each_subset_ignores_the_other_kind_and_the_answerable_questions() -> None:
+    only_near = [result("n", answerable=False, near_miss=True, returned=("x",))]
+    only_out = [result("o", answerable=False, returned=())]
+    assert m().abstention_near_miss(only_near) == 0.0
+    assert m().abstention_out_of_domain(only_out) == 1.0
+    with pytest.raises(ValueError, match=r".*"):
+        m().abstention_out_of_domain(only_near)
+    with pytest.raises(ValueError, match=r".*"):
+        m().abstention_near_miss(only_out)
+
+
+@pytest.mark.parametrize("fn", ["abstention_out_of_domain", "abstention_near_miss"])
+def test_a_subset_without_a_question_raises(fn: str) -> None:
+    for rs in ([], [result("a", returned=("g",))]):
+        with pytest.raises(ValueError, match=r".*"):
+            getattr(m(), fn)(rs)
+
+
+@given(st.lists(st.tuples(st.booleans(), st.booleans(), st.booleans())))
+@settings(max_examples=100, deadline=None)
+def test_property_the_subset_figures_are_shares_of_their_own_subset(
+    items: list[tuple[bool, bool, bool]],
+) -> None:
+    rs = [
+        result(
+            f"q{i}",
+            answerable=ans,
+            near_miss=nm and not ans,
+            returned=("x",) if answers else (),
+            gold=frozenset({"g"}) if ans else frozenset(),
+        )
+        for i, (ans, nm, answers) in enumerate(items)
+    ]
+    ood = [r for r in rs if not r.answerable and not r.near_miss]
+    near = [r for r in rs if not r.answerable and r.near_miss]
+    if ood:
+        want = sum(1 for r in ood if not r.returned) / len(ood)
+        assert m().abstention_out_of_domain(rs) == pytest.approx(want)
+    else:
+        with pytest.raises(ValueError, match=r".*"):
+            m().abstention_out_of_domain(rs)
+    if near:
+        assert m().abstention_near_miss(rs) == pytest.approx(
+            sum(1 for r in near if not r.returned) / len(near)
+        )
+    else:
+        with pytest.raises(ValueError, match=r".*"):
+            m().abstention_near_miss(rs)
 
 
 def test_empty_input_raises() -> None:
@@ -168,9 +248,10 @@ def test_breakdown_rows_carry_the_ungated_keys() -> None:
 
 
 def test_gates_are_still_on_the_gated_row_only() -> None:
-    row = {"recall@6": 0.1, "mrr@6": 0.1, "abstention": 0.1, "ungated@6": 1.0}
+    row = {"recall@6": 0.1, "mrr@6": 0.1, "abstention_out_of_domain": 0.1, "ungated@6": 1.0}
     assert len(m().gate_failures(row)) == 3
-    assert m().gate_failures({"recall@6": 0.95, "mrr@6": 0.8, "abstention": 0.95}) == []
+    ok = {"recall@6": 0.95, "mrr@6": 0.8, "abstention_out_of_domain": 0.95}
+    assert m().gate_failures(ok) == []
 
 
 @given(st.integers(1, 12), st.data())
@@ -249,6 +330,35 @@ def test_breakdown_values() -> None:
     assert b["out_of_scope"]["abstention"] == 1.0
 
 
+def test_breakdown_rows_split_the_abstention_by_kind() -> None:
+    b = m().breakdown(mixed())
+    counts = {g: (b[g]["n_out_of_domain"], b[g]["n_near_miss"]) for g in GROUPS}
+    assert counts == {
+        "all": (1, 2),
+        "lang=en": (0, 2),
+        "lang=de": (1, 0),
+        "lang=fr": (0, 0),
+        "typo": (0, 1),
+        "clean": (1, 1),
+        "near_miss": (0, 2),
+        "out_of_scope": (1, 0),
+    }
+    assert b["all"]["abstention_out_of_domain"] == 1.0
+    assert b["all"]["abstention_near_miss"] == pytest.approx(1 / 2)
+    assert b["all"]["abstention"] == pytest.approx(2 / 3)  # still there
+    assert b["near_miss"]["abstention_near_miss"] == pytest.approx(1 / 2)
+    assert b["out_of_scope"]["abstention_out_of_domain"] == 1.0
+    assert b["typo"]["abstention_near_miss"] == 0.0
+    assert b["clean"]["abstention_near_miss"] == 1.0
+    # an empty subset is None, not a number
+    assert b["near_miss"]["abstention_out_of_domain"] is None
+    assert b["out_of_scope"]["abstention_near_miss"] is None
+    assert b["lang=fr"]["abstention_out_of_domain"] is None
+    assert b["lang=fr"]["abstention_near_miss"] is None
+    assert b["lang=en"]["abstention_out_of_domain"] is None
+    assert b["typo"]["abstention_out_of_domain"] is None
+
+
 def test_empty_denominator_is_none_not_a_number() -> None:
     b = m().breakdown(mixed())
     assert b["lang=fr"]["abstention"] is None
@@ -262,26 +372,52 @@ def test_empty_denominator_is_none_not_a_number() -> None:
 # --- gates ----------------------------------------------------------------------------------
 
 
-def test_gates_are_the_eval_md_numbers() -> None:
-    assert m().GATES == {"recall@6": 0.90, "mrr@6": 0.70, "abstention": 0.90}
+def test_gates_are_the_m4_numbers_of_the_owner_ruling() -> None:
+    """Gated: recall@6, MRR@6 and the abstention on out-of-domain questions only."""
+    assert m().GATES == {"recall@6": 0.90, "mrr@6": 0.70, "abstention_out_of_domain": 0.90}
 
 
 def test_gate_failures_names_each_metric_below_its_gate() -> None:
-    ok = {"recall@6": 0.90, "mrr@6": 0.70, "abstention": 0.90}
+    ok = {"recall@6": 0.90, "mrr@6": 0.70, "abstention_out_of_domain": 0.90}
     assert m().gate_failures(ok) == []
-    bad = {"recall@6": 0.89, "mrr@6": 0.5, "abstention": 0.95}
+    bad = {"recall@6": 0.89, "mrr@6": 0.5, "abstention_out_of_domain": 0.95}
     failures = m().gate_failures(bad)
     assert len(failures) == 2
     assert any("recall@6" in f for f in failures)
     assert any("mrr@6" in f for f in failures)
     assert not any("abstention" in f for f in failures)
+    low = m().gate_failures({**ok, "abstention_out_of_domain": 0.89})
+    assert len(low) == 1
+    assert "abstention_out_of_domain" in low[0]
+
+
+def test_the_overall_abstention_is_not_gated_any_more() -> None:
+    row = {"recall@6": 0.95, "mrr@6": 0.8, "abstention": 0.5, "abstention_out_of_domain": 0.95}
+    assert m().gate_failures(row) == []
+
+
+def test_a_gated_metric_without_a_value_is_a_failure() -> None:
+    row = {"recall@6": 0.95, "mrr@6": 0.8, "abstention_out_of_domain": None}
+    assert len(m().gate_failures(row)) == 1
+
+
+def test_the_original_abstention_gate_is_still_reported() -> None:
+    assert m().ORIGINAL_ABSTENTION_GATE == 0.90
+    assert m().original_abstention_gate_met({"abstention": 0.90}) is True
+    assert m().original_abstention_gate_met({"abstention": 0.95}) is True
+    assert m().original_abstention_gate_met({"abstention": 0.8999}) is False
+    both = {"abstention": 0.5, "abstention_out_of_domain": 1.0}  # independent of the gated figure
+    assert m().original_abstention_gate_met(both) is False
 
 
 def test_gate_failures_accepts_a_breakdown_row_with_extra_keys() -> None:
     row = {k: 1.0 for k in METRIC_KEYS}
     assert m().gate_failures(row) == []
-    row["abstention"] = 0.5
+    row["abstention_out_of_domain"] = 0.5
     assert len(m().gate_failures(row)) == 1
+    row["abstention_out_of_domain"] = 1.0
+    row["abstention"] = 0.0  # reported, not gated
+    assert m().gate_failures(row) == []
 
 
 # --- properties -----------------------------------------------------------------------------

@@ -152,21 +152,35 @@ async def test_the_frozen_threshold_is_inside_the_recorded_interval_and_the_numb
     facts = []
     for r in results:
         rank = next((i for i, c in enumerate(r.ranked[:6], start=1) if c in r.gold), None)
-        facts.append(tune.DevFact(answerable=r.answerable, top_score=tops[r.id], gold_rank=rank))
+        facts.append(
+            tune.DevFact(
+                answerable=r.answerable,
+                top_score=tops[r.id],
+                gold_rank=rank,
+                near_miss=r.near_miss,
+            )
+        )
     lo, hi = tune.threshold_interval(facts)
     assert [lo, hi] == pytest.approx(params["threshold_interval"], abs=1e-9)
-    assert lo < params["threshold"] < hi
+    assert params["threshold"] == pytest.approx(hi, abs=1e-12)  # the highest threshold of the rule
+    assert lo < params["threshold"] <= hi
     assert (
         tune.crowding(list(tops.values()), params["threshold"])
         == (params["dev_top_scores_within_0_0005"])
     )
 
 
-async def test_the_dev_results_meet_the_gates_at_the_frozen_threshold(corpus: Factory) -> None:
-    """The point of the interval: the gates hold on dev with the threshold that was frozen."""
+async def test_the_dev_results_meet_the_dev_floors_at_the_frozen_threshold(
+    corpus: Factory,
+) -> None:
+    """The point of the interval: the dev floors hold with the threshold that was frozen. The
+    overall abstention (near-misses included) is not a requirement."""
     results = await run_split(corpus, "dev")
     row = kb_module("metrics").breakdown(results)["all"]
-    assert kb_module("metrics").gate_failures(row) == []
+    floors = kb_module("tune").DEV_FLOORS
+    assert floors == json.loads(PARAMS_PATH.read_text("utf-8"))["dev_floors"]
+    for key, floor in floors.items():
+        assert row[key] >= floor, (key, row[key], floor)
 
 
 async def test_results_carry_the_question_labels(corpus: Factory) -> None:
@@ -193,11 +207,21 @@ async def test_test_split_replay_equals_the_committed_measurement(corpus: Factor
     got = metrics.breakdown(results)
     assert_breakdown_equal(got, committed()["breakdown"])
     assert list(metrics.gate_failures(got["all"])) == committed()["gate_failures"]
+    assert committed()["original_abstention_gate_met"] is metrics.original_abstention_gate_met(
+        got["all"]
+    )
 
 
 def test_the_committed_measurement_belongs_to_these_questions_and_parameters() -> None:
     rec = committed()
-    for key in ("breakdown", "gate_failures", "run_at", "test_questions_sha256", "params_sha256"):
+    for key in (
+        "breakdown",
+        "gate_failures",
+        "original_abstention_gate_met",
+        "run_at",
+        "test_questions_sha256",
+        "params_sha256",
+    ):
         assert key in rec, key
     assert rec["test_questions_sha256"] == sha256_file(TEST_PATH)
     assert rec["params_sha256"] == sha256_file(PARAMS_PATH), (
@@ -214,6 +238,13 @@ def test_the_committed_measurement_belongs_to_these_questions_and_parameters() -
     for group in rec["breakdown"].values():  # the ungated ranking is recorded with the rest
         for key in ("ungated@1", "ungated@3", "ungated@6"):
             assert key in group, key
+        for key in (  # and the abstention by kind of unanswerable question
+            "abstention_out_of_domain",
+            "abstention_near_miss",
+            "n_out_of_domain",
+            "n_near_miss",
+        ):
+            assert key in group, key
 
 
 def test_the_recorded_gate_failures_are_what_the_metrics_imply() -> None:
@@ -221,7 +252,14 @@ def test_the_recorded_gate_failures_are_what_the_metrics_imply() -> None:
     assert rec["gate_failures"] == kb_module("metrics").gate_failures(rec["breakdown"]["all"])
     row = rec["breakdown"]["all"]
     gates = kb_module("metrics").GATES
+    assert set(gates) == {"recall@6", "mrr@6", "abstention_out_of_domain"}
     assert bool(rec["gate_failures"]) == any(row[k] < v for k, v in gates.items())
+    # the original overall abstention gate is recorded as a bool, and is not a gate any more
+    assert isinstance(rec["original_abstention_gate_met"], bool)
+    assert rec["original_abstention_gate_met"] is kb_module("metrics").original_abstention_gate_met(
+        row
+    )
+    assert rec["original_abstention_gate_met"] == (row["abstention"] >= 0.90)
 
 
 def newest_report() -> Path:
@@ -251,8 +289,9 @@ def test_the_newest_report_shows_the_committed_test_numbers_and_verdict() -> Non
     test_section = section(md, r"## [^\n]*\btest\b(?![^\n]*\bdev\b)")
     row = next(x for x in test_section.splitlines() if re.match(r"^\|\s*all\s*\|", x))
     all_row = rec["breakdown"]["all"]
-    for key in ("recall@6", "mrr@6", "abstention"):
+    for key in ("recall@6", "mrr@6", "abstention_out_of_domain", "abstention"):
         assert f"{all_row[key]:.3f}" in row, key
+    assert ("original gate, not met" in md) == (not rec["original_abstention_gate_met"])
     verdict = "FAIL" if rec["gate_failures"] else "PASS"
     other = "PASS" if verdict == "FAIL" else "FAIL"
     assert verdict in test_section
@@ -263,7 +302,9 @@ def test_the_newest_report_shows_the_committed_test_numbers_and_verdict() -> Non
 def test_eval_md_states_the_same_test_numbers() -> None:
     text = (REPO_ROOT / "specs" / "001-support-agent" / "eval.md").read_text("utf-8")
     all_row = committed()["breakdown"]["all"]
-    for key in ("recall@6", "mrr@6", "abstention"):
+    # the three gated numbers (recall@6, MRR@6, out-of-domain abstention) and, beside them, the
+    # overall abstention of the original gate
+    for key in ("recall@6", "mrr@6", "abstention_out_of_domain", "abstention"):
         assert f"{all_row[key]:.3f}" in text, f"eval.md does not state the measured {key}"
 
 
@@ -353,6 +394,9 @@ async def test_kb_test_suite_is_gated_and_reports_the_committed_verdict(corpus: 
     assert_breakdown_equal(report.metrics["breakdown"], committed()["breakdown"])
     assert report.metrics["gate_failures"] == committed()["gate_failures"]
     assert len(report.failures) == len(committed()["gate_failures"])  # gated: one line per gate
+    assert report.metrics["gate_failures"] == kb_module("metrics").gate_failures(
+        report.metrics["breakdown"]["all"]
+    )  # the verdict follows GATES: the overall abstention is not part of it
 
 
 def agent_suites() -> Any:
