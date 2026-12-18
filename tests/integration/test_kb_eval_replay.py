@@ -164,7 +164,10 @@ async def test_the_frozen_threshold_is_inside_the_recorded_interval_and_the_numb
     lo, hi = tune.threshold_interval(facts)
     assert [lo, hi] == pytest.approx(params["threshold_interval"], abs=1e-9)
     ood_tops = [tops[r.id] for r in results if not r.answerable and not r.near_miss]
-    assert lo == pytest.approx(max(ood_tops), abs=1e-12)  # the highest out-of-domain top score
+    # the lowest threshold with out-of-domain abstention >= 0.90: the (m+1)-th highest top score,
+    # m = n - ceil(0.9 n) allowed misses (integer arithmetic)
+    allowed_misses = len(ood_tops) - -(-9 * len(ood_tops) // 10)
+    assert lo == pytest.approx(sorted(ood_tops, reverse=True)[allowed_misses], abs=1e-12)
     assert params["threshold"] == pytest.approx(math.sqrt(lo * hi), rel=1e-9)  # geometric mean
     assert lo < params["threshold"] < hi
     assert params["threshold"] not in set(tops.values())
@@ -185,7 +188,8 @@ async def test_the_dev_results_meet_the_dev_floors_at_the_frozen_threshold(
     assert floors == json.loads(PARAMS_PATH.read_text("utf-8"))["dev_floors"]
     for key, floor in floors.items():
         assert row[key] >= floor, (key, row[key], floor)
-    assert row["abstention_out_of_domain"] == kb_module("tune").DEV_OUT_OF_DOMAIN_ABSTENTION
+    assert row["abstention_out_of_domain"] >= kb_module("tune").DEV_OUT_OF_DOMAIN_ABSTENTION
+    assert kb_module("tune").DEV_OUT_OF_DOMAIN_ABSTENTION == 0.90
 
 
 async def test_results_carry_the_question_labels(corpus: Factory) -> None:

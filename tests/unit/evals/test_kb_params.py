@@ -4,10 +4,12 @@ Owner decisions: "Eval method: dev/test split, tune on dev only, numbers/thresho
 and "If the test split is below a gate, the M3 rule applies: no retuning, committed as measured,
 reported; any later change to retrieval then needs a new test sample."
 
-Owner ruling 2026-12-18 (closing): "Threshold rule ...: lower edge = the highest out-of-domain
-dev top score; upper edge = the highest threshold with dev recall@6 >= 0.92 and dev MRR@6 >=
-0.72. If lower < upper, the threshold is the geometric mean of the two edges. Report both edges
-and the dev scores within a factor of 1.25 of the chosen value."
+Owner ruling 2026-12-18 (final; it corrects an inconsistency: "the gate asks for 0.90 of
+out-of-domain questions refused; my threshold rule demanded all of them on dev"): "Threshold
+rule, final: lower edge = the lowest threshold at which dev out-of-domain abstention is >= 0.90;
+upper edge = the highest threshold with dev recall@6 >= 0.90 and dev MRR@6 >= 0.70 (the gate
+levels; no extra margin); threshold = geometric mean of the two edges. Report both edges and the
+dev scores within a factor of 1.25 of the chosen value."
 The file records the interval, the number of dev top scores within a factor of 1.25 of the
 choice (`dev_top_scores_within_factor_1_25`), the floors (`dev_floors`), the gate (`top_score`)
 and the reranker input (`title_section_text`).
@@ -69,15 +71,16 @@ def test_the_threshold_is_the_geometric_mean_of_the_recorded_edges() -> None:
 
 def test_the_dev_floors_are_recorded() -> None:
     assert raw()["dev_floors"] == kb_module("tune").DEV_FLOORS
-    assert kb_module("tune").DEV_FLOORS == {"recall@6": 0.92, "mrr@6": 0.72}
-    assert kb_module("tune").DEV_OUT_OF_DOMAIN_ABSTENTION == 1.0
+    assert kb_module("tune").DEV_FLOORS == {"recall@6": 0.90, "mrr@6": 0.70}
+    assert kb_module("tune").DEV_OUT_OF_DOMAIN_ABSTENTION == 0.90
+    assert raw()["dev_out_of_domain_abstention"] == 0.90
 
 
 def test_the_dev_metrics_meet_the_dev_floors_and_not_necessarily_the_overall_abstention() -> None:
     row = raw()["dev_metrics"]
-    assert row["recall@6"] >= 0.92
-    assert row["mrr@6"] >= 0.72
-    assert row["abstention_out_of_domain"] == 1.0  # every out-of-domain dev question is refused
+    assert row["recall@6"] >= 0.90
+    assert row["mrr@6"] >= 0.70
+    assert row["abstention_out_of_domain"] >= 0.90  # no extra margin over the gate level
     # no requirement on row["abstention"] or row["abstention_near_miss"]: reported only
     assert row["n_out_of_domain"] == 25
     assert row["n_near_miss"] >= 1
