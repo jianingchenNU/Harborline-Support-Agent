@@ -1,17 +1,21 @@
+# Terms that are never translated in replies (M6.1 glossary protection).
 never_translate:
-- EXW
-- FOB
-- CIF
-- DAP
-- DDP
-- PI
-- CI
-- PL
-- B/L
-- COO
-- HS
-- SKU
-- SO
-- PO
-- T/T
-- L/C
+  - EXW
+  - FOB
+  - FOB Ningbo
+  - CIF
+  - DAP
+  - DDP
+  - PI
+  - CI
+  - PL
+  - B/L
+  - COO
+  - HS
+  - SKU
+  - SO
+  - PO
+  - T/T
+  - L/C
+  - MOQ
+  - Incoterms

@@ -1,51 +1,15 @@
+# Statements a buyer could rely on (owner decision 2026-12-17, changelog v1.1.6).
+# class engine: enforced by a policy file, matched by tests/unit/kb. class process: how we
+# normally work, not enforced by the engine; worded as practice, never as an entitlement.
 statements:
-- id: claims-damage-window
-  doc_id: claims-returns-policy
-  version: v5
-  wording: Damage claims must be reported within 7 days of delivery
-  class: engine
-  source:
-    policy: claims_refunds
-    rule: CLM-WINDOW-DAMAGE-7D
-  values:
-  - value: 7
-    unit: days
-- id: a2
-  doc_id: claims-returns-policy
-  version: v5
-  wording: Shortage and wrong item claims must be reported within 14 days of delivery
-  class: engine
-  source:
-    policy: claims_refunds
-    rule: CLM-WINDOW-SHORTAGE-14D
-  values:
-  - value: 14
-    unit: days
-- id: a3
-  doc_id: claims-returns-policy
-  version: v5
-  wording: Quality claims must be reported within 30 days of delivery
-  class: engine
-  source:
-    policy: claims_refunds
-    rule: CLM-WINDOW-QUALITY-30D
-  values:
-  - value: 30
-    unit: days
-- id: a4
-  doc_id: claims-returns-policy
-  version: v5
-  wording: with photos of the cartons, the items and the shipping marks
-  class: engine
-  source:
-    policy: claims_refunds
-    rule: CLM-EVIDENCE-PHOTOS
 - id: claims-credit-note-default
   doc_id: claims-returns-policy
   version: v5
-  wording: For claims under USD 500 we normally propose a credit note.
+  wording: For accepted claims under USD 500 our usual resolution is a credit note against your next order
+    rather than a bank refund.
   class: process
-  source: owner
+  source: 'spec.md Q1 (decided v1.1.2); kb-outline/README.md claims-returns-policy; owner decision 2026-12-17
+    (changelog v1.1.6): no code implements it yet'
   values:
   - value: 500
     unit: USD
@@ -54,48 +18,348 @@ statements:
 - id: claims-quality-defect-samples
   doc_id: claims-returns-policy
   version: v5
-  wording: with defect samples
+  wording: For a quality claim our team normally asks for defect samples, together with the share of the
+    delivered quantity that is affected.
   class: process
-  source: owner
+  source: 'kb-outline/README.md claims-returns-policy; owner decision 2026-12-17 (changelog v1.1.6): checked
+    by the human approver'
   linked_task: M7.3
+- id: claims-damage-window
+  doc_id: claims-returns-policy
+  version: v5
+  wording: Damage claims must be reported within 7 days of delivery.
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-WINDOW-DAMAGE-7D
+  values:
+  - value: 7
+    unit: days
+- id: claims-damage-photos
+  doc_id: claims-returns-policy
+  version: v5
+  wording: 'A damage claim needs photos: please send photos of the cartons, photos of the damaged items
+    and photos of the shipping marks.'
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-EVIDENCE-PHOTOS
+- id: claims-shortage-window
+  doc_id: claims-returns-policy
+  version: v5
+  wording: Shortage claims and wrong-item claims must be reported within 14 days of delivery.
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-WINDOW-SHORTAGE-14D
+  values:
+  - value: 14
+    unit: days
+- id: claims-quality-window
+  doc_id: claims-returns-policy
+  version: v5
+  wording: Quality claims must be reported within 30 days of delivery.
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-WINDOW-QUALITY-30D
+  values:
+  - value: 30
+    unit: days
+- id: claims-settled-value
+  doc_id: claims-returns-policy
+  version: v5
+  wording: An accepted claim is settled for the value of the affected order lines, never more than what
+    was paid for the order.
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: REF-CUMULATIVE-CAP
+- id: claims-rejected-not-paid
+  doc_id: claims-returns-policy
+  version: v5
+  wording: A claim that our staff has rejected is not paid out.
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-REJECTED-CLAIM
+- id: claims-registered-contact
+  doc_id: claims-returns-policy
+  version: v5
+  wording: We can only act on a claim from a registered contact of the buying company.
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-SENDER-VERIFIED
+- id: claims-no-unsold-returns
+  doc_id: claims-returns-policy
+  version: v5
+  wording: Harborline does not accept returns of unsold stock.
+  class: process
+  source: kb-outline/README.md claims-returns-policy
 - id: refund-processing-time
   doc_id: refund-policy
   version: v2
-  wording: Approved refunds are normally processed within 5–10 business days after
-    approval.
+  wording: Approved refunds are normally processed within 5–10 business days after approval.
   class: process
-  source: owner
+  source: kb-outline/README.md refund-policy; owner decision 2026-12-17 (changelog v1.1.6)
   values:
   - value: 5-10
     unit: business_days
 - id: refund-bank-fees
   doc_id: refund-policy
   version: v2
-  wording: Bank fees are borne by the party at fault.
+  wording: Bank fees for a refund are normally borne by the party at fault.
   class: process
-  source: owner
+  source: kb-outline/README.md refund-policy; owner decision 2026-12-17 (changelog v1.1.6)
+- id: refund-bank-fees-examples
+  doc_id: refund-policy
+  version: v2
+  wording: If the refund is due to a Harborline error, we normally bear the transfer fees; if it results
+    from a duplicate or mistaken payment by the buyer, the fees are normally deducted from the refunded
+    amount.
+  class: process
+  source: drafted from kb-outline/README.md refund-policy ("bank fees borne by party at fault"); wording
+    not in the outline
 - id: refund-overpayment-choice
   doc_id: refund-policy
   version: v2
-  wording: An overpayment is refunded or held as credit, at the buyer's choice.
+  wording: If you have paid more than the amount due, the overpayment is normally refunded or held as
+    a credit on your account, at your choice.
   class: process
-  source: owner
-- id: c1
+  source: kb-outline/README.md refund-policy; owner decision 2026-12-17 (changelog v1.1.6)
+- id: refund-original-method
+  doc_id: refund-policy
+  version: v2
+  wording: When a refund is paid out, it is normally sent to the original payment method, that is the
+    bank account the payment came from.
+  class: process
+  source: kb-outline/README.md refund-policy
+- id: refund-no-third-party
+  doc_id: refund-policy
+  version: v2
+  wording: We do not refund to a different account or a third party on an email request.
+  class: process
+  source: drafted from kb-outline/README.md refund-policy and payment-terms (bank details never changed
+    by email)
+- id: refund-overpayment-cap
+  doc_id: refund-policy
+  version: v2
+  wording: The amount returned is never more than the amount shown as overpaid on your account.
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: REF-OVERPAYMENT-EXCEEDS
+- id: refund-cumulative-cap
+  doc_id: refund-policy
+  version: v2
+  wording: Refunds and credit notes together never exceed the amount you paid for the order.
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: REF-CUMULATIVE-CAP
+- id: payment-deposit-balance
   doc_id: payment-terms
-  version: v1
-  wording: a 30% T/T deposit and the remaining 70%
+  version: v3
+  wording: Our standard payment terms are a 30% deposit by T/T when the order is confirmed and the remaining
+    70% by T/T before shipment.
   class: process
-  source: o
-- id: c2
+  source: kb-outline/README.md payment-terms
+  values:
+  - value: 30
+    unit: percent
+  - value: 70
+    unit: percent
+- id: payment-lc-approved-buyers
+  doc_id: payment-terms
+  version: v3
+  wording: Payment by L/C at sight is available for approved buyers only.
+  class: process
+  source: kb-outline/README.md payment-terms
+- id: payment-bank-details-never-by-email
+  doc_id: payment-terms
+  version: v3
+  wording: Harborline never changes bank details by email.
+  class: process
+  source: kb-outline/README.md payment-terms; constitution III (no tool changes the company's bank details)
+- id: payment-bank-details-phone-verification
+  doc_id: payment-terms
+  version: v3
+  wording: Any change of bank details is verified by a phone call to the known number you already have
+    on file for your Harborline contact.
+  class: process
+  source: kb-outline/README.md payment-terms
+- id: payment-shipment-after-balance
+  doc_id: payment-terms
+  version: v3
+  wording: Shipment is released once the balance has been received.
+  class: process
+  source: kb-outline/README.md payment-terms (70% before shipment)
+- id: shipping-lead-ceramic
+  doc_id: shipping-guide
+  version: v2
+  wording: Production normally takes 35–45 days.
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide ("production lead times by category"); figure
+    not in the outline
+  values:
+  - value: 35-45
+    unit: days
+- id: shipping-lead-glass
+  doc_id: shipping-guide
+  version: v2
+  wording: Production normally takes 30–40 days.
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide; figure not in the outline
+  values:
+  - value: 30-40
+    unit: days
+- id: shipping-lead-textiles
+  doc_id: shipping-guide
+  version: v2
+  wording: Production normally takes 25–35 days.
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide; figure not in the outline
+  values:
+  - value: 25-35
+    unit: days
+- id: shipping-lead-decor
+  doc_id: shipping-guide
+  version: v2
+  wording: Production normally takes 40–50 days.
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide; figure not in the outline
+  values:
+  - value: 40-50
+    unit: days
+- id: shipping-transit-north-europe
+  doc_id: shipping-guide
+  version: v2
+  wording: Sea transit normally takes 30–45 days, depending on the carrier's routing.
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide ("sea transit times by region"); figure not
+    in the outline
+  values:
+  - value: 30-45
+    unit: days
+- id: shipping-transit-mediterranean
+  doc_id: shipping-guide
+  version: v2
+  wording: Sea transit normally takes 26–34 days.
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide; figure not in the outline
+  values:
+  - value: 26-34
+    unit: days
+- id: shipping-transit-us-west
+  doc_id: shipping-guide
+  version: v2
+  wording: Sea transit normally takes 15–20 days.
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide; figure not in the outline
+  values:
+  - value: 15-20
+    unit: days
+- id: shipping-transit-us-east
+  doc_id: shipping-guide
+  version: v2
+  wording: Sea transit normally takes 28–36 days.
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide; figure not in the outline
+  values:
+  - value: 28-36
+    unit: days
+- id: shipping-transit-australia
+  doc_id: shipping-guide
+  version: v2
+  wording: Sea transit normally takes 16–22 days.
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide; figure not in the outline
+  values:
+  - value: 16-22
+    unit: days
+- id: shipping-delay-notice
+  doc_id: shipping-guide
+  version: v2
+  wording: When we learn that the planned ready date or the estimated arrival of your order will move,
+    we normally inform you within 2 business days and give the new estimate and the reason as far as we
+    know it.
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide ("delay notification policy"); figure not in
+    the outline
+  values:
+  - value: 2
+    unit: business_days
+- id: shipping-no-delay-compensation
+  doc_id: shipping-guide
+  version: v2
+  wording: We do not pay compensation for carrier or port delays
+  class: process
+  source: drafted for kb-outline/README.md shipping-guide; not in the outline
+- id: documents-coo-time
   doc_id: documents-guide
-  version: v1
-  wording: 3–5 business days
+  version: v2
+  wording: The COO is issued after vessel departure and normally takes 3–5 business days.
   class: process
-  source: o
-- id: c3
+  source: kb-outline/README.md documents-guide
+  values:
+  - value: 3-5
+    unit: business_days
+- id: documents-bl-release-after-balance
+  doc_id: documents-guide
+  version: v2
+  wording: Original B/Ls or a telex release are provided once the balance has been received.
+  class: process
+  source: kb-outline/README.md documents-guide and payment-terms
+- id: documents-test-reports-on-request
+  doc_id: documents-guide
+  version: v2
+  wording: Test reports are provided on request.
+  class: process
+  source: kb-outline/README.md documents-guide
+- id: changes-free-before-production
   doc_id: order-changes
-  version: v1
-  wording: Cancellation fee is 15% of the affected lines in production.
+  version: v3
+  wording: Before production starts, changes to quantities or to the delivery address are normally made
+    free of charge.
+  class: process
+  source: kb-outline/README.md order-changes; the policy engine computes no change fee
+- id: changes-during-production
+  doc_id: order-changes
+  version: v3
+  wording: Once production has started, a change is subject to feasibility and may carry a fee
+  class: process
+  source: kb-outline/README.md order-changes; the policy engine computes no change fee
+- id: changes-not-once-ready
+  doc_id: order-changes
+  version: v3
+  wording: An order cannot be changed once it is ready to ship.
+  class: engine
+  source:
+    policy: order_change
+    rule: CHG-TOO-LATE
+- id: changes-destination-screened
+  doc_id: order-changes
+  version: v3
+  wording: A new delivery destination is checked before it is accepted, including against trade restrictions.
+  class: engine
+  source:
+    policy: order_change
+    rule: CHG-SANCTIONS-SCREEN
+- id: cancel-free-before-production
+  doc_id: order-changes
+  version: v3
+  wording: An order that is still waiting for its deposit, before production has started, can be cancelled
+    free of charge.
+  class: engine
+  source:
+    policy: cancellation
+    rule: CXL-FREE-BEFORE-PRODUCTION
+- id: cancel-fee-in-production
+  doc_id: order-changes
+  version: v3
+  wording: If an order is cancelled once it is in production or ready to ship, a cancellation fee of 15%
+    of the value of the affected order lines applies.
   class: engine
   source:
     policy: cancellation
@@ -103,27 +367,65 @@ statements:
   values:
   - value: 15
     unit: percent
-- id: c4
+- id: cancel-not-after-shipment
   doc_id: order-changes
-  version: v1
-  wording: No cancellation is possible after shipment.
+  version: v3
+  wording: An order cannot be cancelled after it has shipped.
   class: engine
   source:
     policy: cancellation
     rule: CXL-AFTER-SHIPPING
-- id: c5
-  doc_id: order-changes
+- id: samples-free-skus
+  doc_id: samples-policy
   version: v1
-  wording: Changes before production are free.
-  class: engine
-  source:
-    policy: cancellation
-    rule: CXL-FREE-BEFORE-PRODUCTION
-- id: c6
-  doc_id: order-changes
+  wording: For qualified buyers, samples of up to 3 SKUs are normally provided free of charge.
+  class: process
+  source: kb-outline/README.md samples-policy
+  values:
+  - value: 3
+    unit: SKUs
+- id: samples-courier-cost
+  doc_id: samples-policy
   version: v1
-  wording: Changes during production are subject to feasibility and a fee.
-  class: engine
-  source:
-    policy: order_change
-    rule: CHG-TOO-LATE
+  wording: The courier cost for samples is paid by the buyer, normally through the buyer's own courier
+    account.
+  class: process
+  source: kb-outline/README.md samples-policy
+- id: samples-courier-credited
+  doc_id: samples-policy
+  version: v1
+  wording: If an order for the sampled goods follows, the courier cost is normally credited against that
+    order.
+  class: process
+  source: kb-outline/README.md samples-policy ("unless order follows")
+- id: contact-business-hours
+  doc_id: escalation-contacts
+  version: v1
+  wording: Our support team works Monday to Friday, 09:00 to 18:00, in the Asia/Shanghai time zone, excluding
+    Chinese public holidays.
+  class: process
+  source: kb-outline/README.md escalation-contacts; plan §13 BUSINESS_TZ (hours 09–18 Mon–Fri are code
+    defaults; holidays are not modelled)
+- id: customs-isf-24h
+  doc_id: customs-faq
+  version: v2
+  wording: the importer or its broker files the Importer Security Filing at least 24 hours before the
+    goods are loaded at the port of origin
+  class: process
+  source: US 19 CFR part 149 (researcher 2026-12-18); a legal duty of the importer, stated for information
+  values:
+  - value: 24
+    unit: hours
+- id: contact-reply-human
+  doc_id: escalation-contacts
+  version: v1
+  wording: 'You can ask for a person at any time: reply HUMAN to any message from Harborline support.'
+  class: process
+  source: kb-outline/README.md escalation-contacts
+- id: contact-no-phone-numbers-by-email
+  doc_id: escalation-contacts
+  version: v1
+  wording: We do not send phone numbers for bank detail changes by email, and Harborline never changes
+    bank details by email.
+  class: process
+  source: kb-outline/README.md escalation-contacts; constitution III
