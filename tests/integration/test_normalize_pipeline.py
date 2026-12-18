@@ -3,7 +3,7 @@
 (outer transaction, rolled back) with the in-memory object store and FakeChatModel.
 
 Covers the paths the BDD scenarios do not: model failures (constitution VIII), the attachment
-count limit, deferred DOCX extraction, the sender fields staying untouched (owner item A), the
+count limit, DOCX and XLSX extraction, the sender fields staying untouched (owner item A), the
 `message.normalized` event, content-addressed storage of identical files.
 """
 
@@ -20,11 +20,13 @@ from fakes.classify_env import enrichment_calls
 from fakes.eml import FAILING_AUTH_RESULTS, build_eml, build_eml_with_attachments, load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
+from fakes.ooxml import DOCX_BYTES, DOCX_TEXT, XLSX_BYTES, XLSX_TEXT
 
 pytestmark = pytest.mark.integration
 
 MB = 1024 * 1024
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 VISION_DAMAGE = FakeResponse(structured={"category": "damage", "description": "crushed corner"})
 
 
@@ -130,8 +132,10 @@ async def test_declared_image_with_other_bytes_is_quarantined_as_content_mismatc
     assert intake.fast_model is not None and enrichment_calls(intake.fast_model) == []
 
 
-async def test_a_docx_is_stored_but_not_extracted_or_quarantined(intake: IntakeEnv) -> None:
-    data = b"PK\x03\x04" + bytes(range(200))  # DOCX text extraction waits for M4.2
+async def test_a_docx_with_an_unreadable_archive_is_stored_without_text_and_not_quarantined(
+    intake: IntakeEnv,
+) -> None:
+    data = b"PK\x03\x04" + bytes(range(200))  # starts like a zip (screening passes), is not one
     ids = await _ingest(
         intake, _with_files("<docx-1@nordhavn.example>", [("claim.docx", DOCX, data)])
     )
@@ -146,6 +150,8 @@ async def test_a_docx_is_stored_but_not_extracted_or_quarantined(intake: IntakeE
     )
     assert row.extracted_text is None and row.vision_summary is None
     assert intake.store.objects[f"attachments/{ids['ticket_id']}/{digest}"] == data
+    (event,) = await _events(intake, ids["ticket_id"], "attachment.extraction_failed")
+    assert event.payload["reason"] == "unsafe_archive"
     ticket = await intake.ticket(ids["ticket_id"])
     assert "attachment_quarantined" not in ticket.flags
 
@@ -266,10 +272,10 @@ def _pdf_mail(mid: str) -> bytes:
 async def test_a_pdf_whose_extraction_times_out_is_stored_without_text_and_the_run_continues(
     intake: IntakeEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def gave_up(data: bytes, **_kw: Any) -> None:
+    async def gave_up(data: bytes, mime: str, **_kw: Any) -> None:
         return None
 
-    monkeypatch.setattr(agent_module("nodes.normalize"), "extract_pdf_text_bounded", gave_up)
+    monkeypatch.setattr(agent_module("nodes.normalize"), "extract_text_bounded", gave_up)
     ids = await _ingest(intake, _pdf_mail("<pdf-timeout-1@nordhavn.example>"))
     result = await intake.process(ids["message_id"])
     (row,) = await intake.attachments_of(ids["message_id"])
@@ -289,10 +295,10 @@ async def test_a_pdf_whose_extraction_times_out_is_stored_without_text_and_the_r
 async def test_an_empty_extraction_is_not_a_failure(
     intake: IntakeEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def empty(data: bytes, **_kw: Any) -> str:
+    async def empty(data: bytes, mime: str, **_kw: Any) -> str:
         return ""
 
-    monkeypatch.setattr(agent_module("nodes.normalize"), "extract_pdf_text_bounded", empty)
+    monkeypatch.setattr(agent_module("nodes.normalize"), "extract_text_bounded", empty)
     ids = await _ingest(intake, _pdf_mail("<pdf-empty-1@nordhavn.example>"))
     await intake.process(ids["message_id"])
     (row,) = await intake.attachments_of(ids["message_id"])
@@ -307,3 +313,106 @@ async def test_a_readable_pdf_keeps_its_text_and_has_no_failure_event(intake: In
     assert row.extracted_text is not None
     assert "Packing list for PO NH-4471" in row.extracted_text
     assert await _events(intake, ids["ticket_id"], "attachment.extraction_failed") == []
+
+
+# --- M4.2a: DOCX and XLSX text, failures of every format ------------------------------------------
+OFFICE_FILES = {
+    "pdf": ("packing_list.pdf", "application/pdf", fixture_bytes("packing_list.pdf")),
+    "docx": ("claim.docx", DOCX, DOCX_BYTES),
+    "xlsx": ("stock.xlsx", XLSX, XLSX_BYTES),
+}
+
+
+async def test_a_readable_docx_keeps_its_text(intake: IntakeEnv) -> None:
+    ids = await _ingest(
+        intake, _with_files("<docx-ok-1@nordhavn.example>", [("claim.docx", DOCX, DOCX_BYTES)])
+    )
+    await intake.process(ids["message_id"])
+    (row,) = await intake.attachments_of(ids["message_id"])
+    assert row.quarantined is False and row.uri is not None
+    assert row.extracted_text == DOCX_TEXT
+    assert await _events(intake, ids["ticket_id"], "attachment.extraction_failed") == []
+
+
+async def test_a_readable_xlsx_keeps_its_text(intake: IntakeEnv) -> None:
+    ids = await _ingest(
+        intake, _with_files("<xlsx-ok-1@nordhavn.example>", [("stock.xlsx", XLSX, XLSX_BYTES)])
+    )
+    await intake.process(ids["message_id"])
+    (row,) = await intake.attachments_of(ids["message_id"])
+    assert row.quarantined is False and row.uri is not None
+    assert row.extracted_text == XLSX_TEXT
+    assert await _events(intake, ids["ticket_id"], "attachment.extraction_failed") == []
+
+
+@pytest.mark.parametrize("reason", ["timeout", "parse_error", "unsafe_archive"])
+@pytest.mark.parametrize("fmt", ["pdf", "docx", "xlsx"])
+async def test_a_failed_extraction_of_any_format_is_one_event_and_no_text(
+    intake: IntakeEnv, monkeypatch: pytest.MonkeyPatch, fmt: str, reason: str
+) -> None:
+    calls: list[str] = []
+
+    async def failing(data: bytes, mime: str, *, on_failure: Any = None, **_kw: Any) -> None:
+        calls.append(mime)
+        assert on_failure is not None
+        on_failure(reason)
+
+    monkeypatch.setattr(agent_module("nodes.normalize"), "extract_text_bounded", failing)
+    name, mime, data = OFFICE_FILES[fmt]
+    ids = await _ingest(
+        intake, _with_files(f"<fail-{fmt}-{reason}@nordhavn.example>", [(name, mime, data)])
+    )
+    result = await intake.process(ids["message_id"])
+    (row,) = await intake.attachments_of(ids["message_id"])
+    assert calls == [mime]
+    assert row.quarantined is False and row.uri is not None
+    assert row.extracted_text is None
+    (event,) = await _events(intake, ids["ticket_id"], "attachment.extraction_failed")
+    assert event.actor == "system"
+    assert event.payload["reason"] == reason
+    assert event.payload["filename"] == name
+    assert event.payload["mime"] == mime
+    assert event.payload["attachment_id"] == str(row.id)
+    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert "human_review" not in result.path
+
+
+async def test_text_and_image_files_are_not_sent_to_the_extractor(
+    intake: IntakeEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    async def spy(data: bytes, mime: str, **_kw: Any) -> str:
+        calls.append(mime)
+        return "x"
+
+    monkeypatch.setattr(agent_module("nodes.normalize"), "extract_text_bounded", spy)
+    raw = _with_files(
+        "<plain-1@nordhavn.example>",
+        [
+            ("note.txt", "text/plain", b"plain"),
+            ("a.jpg", "image/jpeg", fixture_bytes("damage_photo_1.jpg")),
+        ],
+    )
+    ids = await _ingest(intake, raw)
+    await intake.process(ids["message_id"])
+    assert calls == []
+
+
+async def test_a_quarantined_office_file_is_never_extracted(
+    intake: IntakeEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    async def spy(data: bytes, mime: str, **_kw: Any) -> str:
+        calls.append(mime)
+        return "x"
+
+    monkeypatch.setattr(agent_module("nodes.normalize"), "extract_text_bounded", spy)
+    ids = await _ingest(
+        intake, _with_files("<q-docx-1@nordhavn.example>", [("claim.docx", DOCX, b"not a zip")])
+    )
+    await intake.process(ids["message_id"])
+    (row,) = await intake.attachments_of(ids["message_id"])
+    assert (row.quarantined, row.quarantine_reason) == (True, "content_mismatch")
+    assert calls == []
