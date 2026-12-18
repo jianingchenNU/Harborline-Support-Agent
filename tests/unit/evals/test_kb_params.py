@@ -133,3 +133,40 @@ def test_the_tuned_values_are_inside_the_searched_grid() -> None:
         for key in ("rrf_k", "dense_weight", "fts_weight", "threshold"):
             if key in grid:
                 assert p[key] in grid[key], key
+
+
+# --- runtime defaults are the evaluated, frozen values -----------------------------------------
+
+
+def test_every_runtime_default_equals_the_frozen_value() -> None:
+    """A caller that passes no params (`kb_search`, `search`) must get the evaluated retrieval."""
+    defaults = rag_module("retrieval").RetrievalParams()
+    frozen = raw()
+    for f in dataclasses.fields(defaults):
+        assert f.name in frozen, f.name
+        assert getattr(defaults, f.name) == frozen[f.name], f.name  # exact, threshold included
+
+
+def test_load_params_equals_the_runtime_defaults() -> None:
+    assert kb_module("params").load_params() == rag_module("retrieval").RetrievalParams()
+
+
+def test_no_runtime_package_imports_evals() -> None:
+    """The frozen values are literals in `rag.retrieval`; runtime code never imports `evals`."""
+    import ast
+    from pathlib import Path
+
+    root = PARAMS_PATH.parents[2] / "packages"
+    offenders: list[str] = []
+    for path in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text("utf-8"))):
+            names = (
+                [a.name for a in node.names]
+                if isinstance(node, ast.Import)
+                else [node.module or ""]
+                if isinstance(node, ast.ImportFrom) and node.level == 0
+                else []
+            )
+            if any(n == "evals" or n.startswith("evals.") for n in names):
+                offenders.append(str(Path(path).relative_to(root)))
+    assert offenders == []

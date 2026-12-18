@@ -353,7 +353,7 @@ async def test_default_threshold_gates_on_the_top_score(corpus: Factory) -> None
     out = await run_search(corpus, DAP_QUERY)
     assert len(out.hits) <= 6
     top = out.candidates[0].rerank_score or 0.0
-    assert (out.status == "ok") == (top >= 0.3)
+    assert (out.status == "ok") == (top >= r().RetrievalParams().threshold)
     assert bool(out.hits) == (out.status == "ok")
 
 
@@ -441,7 +441,7 @@ async def test_candidates_are_the_reranked_order_before_the_gate(corpus: Factory
 
 
 async def test_candidates_hold_the_fused_top_with_ranks_and_rrf_scores(corpus: Factory) -> None:
-    out = await run_search(corpus, DAP_QUERY)
+    out = await run_search(corpus, DAP_QUERY, rrf_k=60, dense_weight=1.0, fts_weight=1.0)
     dense_ids = await dense(corpus, DAP_QUERY)
     fts_ids = await fts(corpus, DAP_QUERY)
     fused = r().rrf_fuse([dense_ids, fts_ids], [1, 1], 60)[:20]

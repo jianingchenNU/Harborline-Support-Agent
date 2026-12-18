@@ -27,11 +27,11 @@ def mod() -> Any:
 # --- RetrievalParams ------------------------------------------------------------------------
 
 
-def test_defaults_are_the_plan_values() -> None:
+def test_defaults_are_the_frozen_evaluated_values() -> None:
     p = mod().RetrievalParams()
-    assert (p.dense_k, p.fts_k, p.rrf_k) == (30, 30, 60)
-    assert (p.dense_weight, p.fts_weight) == (1.0, 1.0)
-    assert (p.rerank_k, p.threshold, p.top_k) == (20, 0.3, 6)
+    assert (p.dense_k, p.fts_k, p.rrf_k) == (30, 30, 10)
+    assert (p.dense_weight, p.fts_weight) == (1.0, 0.25)
+    assert (p.rerank_k, p.threshold, p.top_k) == (20, 0.0017342860170183301, 6)
     assert mod().MAX_TOP_K == 6
 
 
