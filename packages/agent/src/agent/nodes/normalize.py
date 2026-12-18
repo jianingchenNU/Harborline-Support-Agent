@@ -6,9 +6,10 @@ files go to object storage under `attachments/<ticket id>/<sha256>`, refused one
 quarantined (row without `uri`, event, ticket flag) and reach neither the store nor a model.
 
 Model use: image description and translation through the "fast" model, never for mail with
-FR-INT-04 auto-reply headers. A failed description is recorded and the run goes on; so is a PDF
-whose text extraction timed out or raised (`attachment.extraction_failed`, text stays NULL); a
-failed translation sends the ticket to a human (`model_unavailable`), nothing is made up.
+FR-INT-04 auto-reply headers. A failed description is recorded and the run goes on; so is a PDF,
+DOCX or XLSX file whose text could not be extracted (`attachment.extraction_failed`: the parser
+child timed out or failed, or the archive was refused as unsafe; text stays NULL); a failed
+translation sends the ticket to a human (`model_unavailable`), nothing is made up.
 
 Nothing here decides who the sender is (`sender_verified`, `contact_id`, `buyer_id` belong to
 identify_sender). Bodies, attachment bytes and extracted text are never logged.
@@ -23,11 +24,11 @@ from langchain_core.runnables import RunnableConfig
 
 from agent.deps import RunContext, load_message, load_ticket, run_context
 from agent.normalize.attachments import (
+    EXTRACTABLE_MIME,
     IMAGE_MIME,
-    PDF_MIME,
-    PdfFailure,
+    ExtractFailure,
     attachment_key,
-    extract_pdf_text_bounded,
+    extract_text_bounded,
     screen_attachment,
 )
 from agent.normalize.enrich import describe_image, translate_to_english
@@ -103,13 +104,13 @@ async def _attachments(
             key = attachment_key(ticket.id, att.sha256)
             stored[att.sha256] = await store.put(key, att.data, content_type=att.mime)
         row.uri = stored[att.sha256]
-        if att.mime == PDF_MIME:
-            failures: list[PdfFailure] = []
-            text = await extract_pdf_text_bounded(att.data, on_failure=failures.append)
+        if att.mime in EXTRACTABLE_MIME:
+            failures: list[ExtractFailure] = []
+            text = await extract_text_bounded(att.data, att.mime, on_failure=failures.append)
             row.extracted_text = text or None  # "" (nothing readable) is not a failure
             if text is None:
                 # the file is kept; without a reported cause the extraction counts as timed out
-                failure: PdfFailure = failures[0] if failures else "timeout"
+                failure: ExtractFailure = failures[0] if failures else "timeout"
                 failed = {**details, "attachment_id": str(row.id), "reason": failure}
                 await append_event(
                     session,

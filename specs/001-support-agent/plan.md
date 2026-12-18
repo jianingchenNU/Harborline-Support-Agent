@@ -246,16 +246,21 @@ ticket's status stays.
 `human_review` and `update_ticket`; `normalize` skips model enrichment (image description,
 translation) for auto-submitted mail. A failed translation sets the run's review reason
 (`model_unavailable`); a failed image description is an `attachment.vision_failed` event and
-the run goes on. PDF text is extracted off the event loop on one dedicated parser thread with a
-time limit (`extract_pdf_text_bounded`, 10 s, waiting for that thread included): a timeout or a
-parser error is an `attachment.extraction_failed` event (`reason` `timeout` | `parse_error`),
-the file is kept without text and the run goes on (gate round 1). Known limit (gate round 2):
-the parser thread cannot be killed, so ONE hostile PDF that never finishes parsing keeps the
-single PDF worker busy for the rest of the worker process — every later PDF times out after
-10 s and is stored without text (`attachment.extraction_failed`, `timeout`) until the worker
-restarts, and the stuck parse delays worker shutdown. Nothing else is affected (other
-attachments, classification and the run go on). The fix is a killable subprocess, terminated
-on timeout (tasks.md, note under M4.2). `close_silently` closes only a ticket
+the run goes on. The text of PDF, DOCX and XLSX attachments is extracted by
+`extract_text_bounded` (M4.2a; replaces the single parser thread of M3, which could not be
+killed): every document is parsed in a child process of its own
+(`python -I -m agent.normalize.extract_child <pdf|docx|xlsx>`, file on stdin, one JSON object
+`{"text": ...}` on stdout, new session, environment reduced to `PATH`, `LANG`, `LC_ALL`,
+`PYTHONHASHSEED`). Limits: 10 s wall clock for the child run (waiting for a free place does not
+count), at most 2 children at once, 4 MiB of child output; the child limits itself to 1 GiB
+address space and 20 CPU-seconds before any parser sees the file. On a timeout or when the
+output passes the cap the parent kills the whole process group (SIGKILL) and reaps the child,
+so a stuck document costs one place for at most 10 s and never blocks the next one. A DOCX or
+XLSX is first checked in the parent (zip pre-check from the declared sizes: at most 1000
+entries, 50 MiB uncompressed in total, ratio 100 above 1 MiB); a failed check starts no
+parser. A failure is an `attachment.extraction_failed` event (`reason` `timeout` |
+`parse_error` | `unsafe_archive`), the file is kept without text and the run goes on; the text
+is capped at 200,000 characters. `close_silently` closes only a ticket
 that is still `new` AND was created by this very message (read from the trail, as below):
 automatic mail threaded onto an existing ticket changes nothing on it, whatever its status and
 whatever the order in which the queue processes the messages; it leaves a log line
@@ -632,7 +637,7 @@ supplier names), tone/rubric check, language check.
   <ticket id>/<sha256>`; a quarantined file keeps filename, declared MIME, size and sha256 but
   has no `uri` (its bytes are not stored); `quarantine_reason` ∈ `too_large`, `too_many`,
   `mime_not_allowed`, `content_mismatch`; `vision_summary` = `{category: damage|document|other,
-  description (≤ 300 characters)}` for images, `extracted_text` for PDFs (DOCX/XLSX: M4.2)
+  description (≤ 300 characters)}` for images, `extracted_text` for PDF, DOCX and XLSX files
 - view `ticket_photo_evidence` (ticket_id, buyer_id, attachment_id, sha256) — M3.8 (migration
   0003), contract in `contracts/mcp-tools.md` "Photo evidence view": image attachments, not
   quarantined, vision category `damage`, of inbound messages verified for the ticket's buyer.

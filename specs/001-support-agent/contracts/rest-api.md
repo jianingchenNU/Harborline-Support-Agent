@@ -179,7 +179,7 @@ Normaliser event (actor `system`; no file content, no extracted text):
 
 | Event | When | Payload |
 |---|---|---|
-| `attachment.extraction_failed` | the text of an accepted PDF could not be extracted: the parser did not finish in time or raised. The file is kept, `attachments.extracted_text` stays NULL, the run continues. An extraction that finds no text is not a failure (no event) | `attachment_id`, `message_id`, `filename`, `mime`, `size`, `sha256`, `reason` (`timeout` \| `parse_error`) |
+| `attachment.extraction_failed` | the text of an accepted PDF, DOCX or XLSX file could not be extracted. The parser runs in a child process, one per document: `timeout` = it did not finish in time and was killed; `parse_error` = the child failed (could not be started, non-zero exit, output over the cap or not the expected JSON); `unsafe_archive` = a DOCX/XLSX whose zip archive is unreadable or over the limits (entries, declared size, compression ratio), no parser was started. The file is kept, `attachments.extracted_text` stays NULL, the run continues. An extraction that finds no text is not a failure (no event) | `attachment_id`, `message_id`, `filename`, `mime`, `size`, `sha256`, `reason` (`timeout` \| `parse_error` \| `unsafe_archive`) |
 
 Event actors (`ticket_events.actor`): `system` for deterministic code (webhook, normaliser,
 sender verification, validators; the reopen by the worker, `ticket.unverified_reply`,

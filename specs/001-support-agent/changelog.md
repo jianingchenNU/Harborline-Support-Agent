@@ -1,5 +1,19 @@
 # Spec changelog
 
+## v1.1.9 — 2026-12-17 (M4.2a: killable document extraction, DOCX/XLSX)
+- **Untrusted documents are parsed in a child process** (deferred from the M3 gate, round 2):
+  one process per document, bytes in on stdin, one JSON object out; the process group is
+  killed and the child reaped on a timeout (10 s) or when the output passes 4 MiB; at most two
+  at once; the child sets 1 GiB address space and 20 CPU-seconds on itself before a parser is
+  imported and runs with an allowlisted environment (no secrets). A stuck document no longer
+  stops later documents. plan §4 and rest-api.md amended.
+- **DOCX and XLSX text** (deferred from M3): python-docx 1.2.0, openpyxl 3.1.5 in read-only
+  mode with defusedxml 0.7.1 (versions from PyPI on 2026-12-17). A zip pre-check in the parent
+  (1000 entries, 50 MiB declared, ratio 100 above 1 MiB) refuses an archive before any parser
+  starts.
+- **`attachment.extraction_failed`** now covers PDF, DOCX and XLSX; `reason` gains
+  `unsafe_archive`.
+
 ## v1.1.8 — 2026-12-17 (KB review accepted; two owner rulings)
 - **FOB row of the Incoterms table.** "See your PI" is replaced by the standard split, taken
   from two secondary sources because ICC's full text is not freely available; the register
