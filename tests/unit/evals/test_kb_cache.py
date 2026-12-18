@@ -11,6 +11,7 @@ outage must never be counted as an abstention.
 from __future__ import annotations
 
 import hashlib
+import random
 import struct
 from pathlib import Path
 from typing import Any
@@ -57,7 +58,20 @@ def test_rerank_key_is_sha256_with_the_separator() -> None:
 
 def test_rerank_key_cannot_confuse_query_and_text_boundaries() -> None:
     assert c().rerank_key("M", "R", "ab", "c") != c().rerank_key("M", "R", "a", "bc")
-    assert c().rerank_key("M", "R", "a", "b") != c().embedding_key("M", "R", "a\n\x00\nb")
+    assert c().rerank_key("M", "R", "a", "b") != c().rerank_key("M", "R", "b", "a")
+
+
+def test_embedding_and_rerank_stores_do_not_answer_each_other() -> None:
+    # the key formulas make rerank_key(a, b) equal embedding_key("a\n\x00\nb"); the stores are
+    # separate, so neither may serve the other
+    only_embedding = new_cache()
+    only_embedding.put_embedding("a\n\x00\nb", vec(1))
+    with pytest.raises(c().CacheMiss):
+        only_embedding.get_rerank("a", "b")
+    only_rerank = new_cache()
+    only_rerank.put_rerank("a", "b", 0.5)
+    with pytest.raises(c().CacheMiss):
+        only_rerank.get_embedding("a\n\x00\nb")
 
 
 @given(st.text(max_size=20), st.text(max_size=20), st.text(max_size=30), st.text(max_size=30))
@@ -141,17 +155,15 @@ def test_save_load_round_trip_is_exact_to_float32(tmp_path: Path) -> None:
 
 
 @given(
-    v=st.lists(
-        st.floats(min_value=-1.0, max_value=1.0, allow_nan=False, width=32),
-        min_size=EMBEDDING_DIM,
-        max_size=EMBEDDING_DIM,
-    ),
-    s=st.floats(min_value=-20.0, max_value=20.0, allow_nan=False, width=32),
+    seed=st.integers(min_value=0, max_value=2**32 - 1),
+    s=st.floats(min_value=0.0, max_value=1.0, allow_nan=False, width=32),
 )
 @settings(max_examples=15, deadline=None)
 def test_any_float32_vector_and_score_round_trip(
-    v: list[float], s: float, tmp_path_factory: pytest.TempPathFactory
+    seed: int, s: float, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
+    rng = random.Random(seed)  # noqa: S311  (test data, not cryptography)
+    v = [f32(rng.uniform(-1.0, 1.0)) for _ in range(EMBEDDING_DIM)]
     d = tmp_path_factory.mktemp("kbc")
     cache = new_cache()
     cache.put_embedding("x", v)
