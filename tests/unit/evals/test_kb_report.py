@@ -7,9 +7,11 @@ Owner ruling 2026-12-18: "Report, beside the gated metrics on kb_search's final 
 ungated ranking (correct section in top 1 / top 3 / top 6 before any threshold) and the gate's
 own accuracy (abstention on unanswerable, false abstention on answerable), for dev and test." and
 "report the interval of thresholds that meets all gates on dev ... and report how many dev top
-scores lie within +-0.0005 of it": the report states the interval, the chosen threshold and
+scores lie within +-0.0005 of it" (replaced by the closing ruling: "Report both edges and the
+dev scores within a factor of 1.25 of the chosen value", the threshold being "the geometric mean
+of the two edges"): the report states the interval, the chosen threshold and
 that count (`render_report(..., tuning=...)`, where `tuning` holds `threshold_interval` and
-`dev_top_scores_within_0_0005` as in params.json).
+`dev_top_scores_within_factor_1_25` as in params.json).
 
 Owner ruling 2026-12-18: "M4 gates on the test split: recall@6 >= 0.90 and MRR@6 >= 0.70 on
 answerable questions; abstention >= 0.90 on out-of-domain questions. The original overall
@@ -78,7 +80,7 @@ META = {
 }
 
 
-TUNING = {"threshold_interval": [0.0123, 0.0456], "dev_top_scores_within_0_0005": 2}
+TUNING = {"threshold_interval": [0.0123, 0.0456], "dev_top_scores_within_factor_1_25": 2}
 
 
 def render(test: list[Any], dev: list[Any] | None = None) -> str:
@@ -279,7 +281,9 @@ def test_the_report_states_the_threshold_interval_the_choice_and_the_crowding() 
     body = section_of(md, r"param")
     for text in ("0.0123", "0.0456", "0.0289"):
         assert text in body, text
-    line = next(x for x in body.splitlines() if "0.0005" in x)
+    assert "geometric mean" in body.lower()
+    assert "0.0005" not in body
+    line = next(x for x in body.splitlines() if "1.25" in x)
     assert re.search(r"\b2\b", line), line
     assert "interval" in body.lower()
 

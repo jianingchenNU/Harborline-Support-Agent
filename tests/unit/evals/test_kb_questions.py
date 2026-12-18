@@ -1,13 +1,16 @@
 """Invariants of the KB question set (M4.4), stated as properties of the files, not as counts.
 
 Owner ruling 2026-12-18: "Enlarge the dev negatives ... at least 40 unanswerable in dev in
-total, half near-misses, plus enough answerable ones to keep the mix. ... The test split is not
-touched and not read." and "Label audit ... A question the KB no longer answers is relabelled
-unanswerable (near-miss). Apply the same rule to the test split blind".
+total, half near-misses, plus enough answerable ones to keep the mix." Closing ruling:
+"Out-of-domain subset: 5 test questions cannot carry a 0.90 gate. ... the blind question
+subagent writes more
+out-of-domain questions ..., label-checked as before: test gets 25 more (30 in total), dev gets 16
+more (25 in total). New ids are appended; existing ids and order stay."
 
-So the test split keeps its 150 questions but its answerable / unanswerable counts may move with
-the audit: only the total and the agreement with `split.json` are asserted for it. The test
-file is loaded for counts and field names only; no question text is ever printed.
+So the test split has 175 questions: 30 out-of-domain (unanswerable, not near-miss) and the
+rest as audited; dev has exactly 25 out-of-domain. The out-of-domain additions are outside the
+answerable / near-miss mix. Only counts and field names are asserted; no question text is ever
+printed (the test split is held out).
 """
 
 from __future__ import annotations
@@ -27,8 +30,17 @@ def split_json() -> dict[str, Any]:
     return json.loads((QUESTIONS_DIR / "split.json").read_text("utf-8"))
 
 
-def test_the_test_split_has_150_questions() -> None:
-    assert len(load_questions("test")) == 150
+def out_of_domain(split: str) -> list[dict[str, Any]]:
+    return [q for q in load_questions(split) if not q["answerable"] and not q["near_miss"]]
+
+
+def test_the_test_split_has_175_questions() -> None:
+    assert len(load_questions("test")) == 175
+
+
+def test_out_of_domain_subsets_are_30_in_test_and_25_in_dev() -> None:
+    assert len(out_of_domain("test")) == 30
+    assert len(out_of_domain("dev")) == 25
 
 
 def test_dev_has_at_least_40_unanswerable_and_half_of_them_near_misses() -> None:
@@ -40,16 +52,17 @@ def test_dev_has_at_least_40_unanswerable_and_half_of_them_near_misses() -> None
 
 
 @pytest.mark.parametrize("split", ["dev", "test"])
-def test_each_split_has_at_least_five_out_of_domain_unanswerable_questions(split: str) -> None:
-    """The gated subset (unanswerable, not near-miss) is never empty. Counts only."""
+def test_each_split_has_at_least_25_near_miss_unanswerable_questions(split: str) -> None:
     qs = load_questions(split)
-    assert sum(1 for q in qs if not q["answerable"] and not q["near_miss"]) >= 5
+    assert sum(1 for q in qs if not q["answerable"] and q["near_miss"]) >= 25
 
 
-def test_dev_keeps_the_mix_of_75_to_85_percent_answerable() -> None:
+def test_dev_keeps_at_least_75_percent_answerable_among_answerable_and_near_miss() -> None:
+    """The out-of-domain additions are outside the mix."""
     dev = load_questions("dev")
-    share = sum(1 for q in dev if q["answerable"]) / len(dev)
-    assert 0.75 <= share <= 0.85, share
+    answerable = sum(1 for q in dev if q["answerable"])
+    near = sum(1 for q in dev if not q["answerable"] and q["near_miss"])
+    assert answerable / (answerable + near) >= 0.75, (answerable, near)
 
 
 def label_problems(q: dict[str, Any]) -> list[str]:
@@ -101,10 +114,10 @@ def test_split_json_counts_equal_the_files(split: str) -> None:
     assert want["lang"] == dict(Counter(q["lang"] for q in qs))
 
 
-def test_the_test_split_counts_add_up_to_150() -> None:
+def test_the_test_split_counts_add_up() -> None:
     qs = load_questions("test")
     n_answerable = sum(1 for q in qs if q["answerable"])
     n_unanswerable = sum(1 for q in qs if not q["answerable"])
-    assert n_answerable + n_unanswerable == 150
+    assert n_answerable + n_unanswerable == len(qs)
     assert n_answerable > 0
     assert n_unanswerable > 0

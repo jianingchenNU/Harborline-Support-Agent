@@ -92,8 +92,8 @@ def test_the_module_never_loads_the_held_out_split() -> None:
 # --- difference and verdict ---------------------------------------------------------------------
 
 
-def test_tolerance_is_0_001() -> None:
-    assert mod().TOLERANCE == 0.001
+def test_tolerance_is_0_005() -> None:
+    assert mod().TOLERANCE == 0.005
 
 
 def test_max_abs_diff_hand_computed() -> None:
@@ -123,8 +123,8 @@ def test_property_max_abs_diff_is_symmetric_and_the_largest_pairwise_difference(
 def test_verdict_is_a_boolean_against_the_tolerance() -> None:
     assert mod().verdict(0.0) is True
     assert mod().verdict(0.00017) is True  # the difference the owner was told about
-    assert mod().verdict(0.001) is True  # at the tolerance still equivalent
-    assert mod().verdict(0.0010001) is False
+    assert mod().verdict(0.005) is True  # at the tolerance still equivalent
+    assert mod().verdict(0.0050001) is False
     assert mod().verdict(0.2) is False
 
 

@@ -25,6 +25,7 @@ Owner decisions:
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -162,11 +163,14 @@ async def test_the_frozen_threshold_is_inside_the_recorded_interval_and_the_numb
         )
     lo, hi = tune.threshold_interval(facts)
     assert [lo, hi] == pytest.approx(params["threshold_interval"], abs=1e-9)
-    assert params["threshold"] == pytest.approx(hi, abs=1e-12)  # the highest threshold of the rule
-    assert lo < params["threshold"] <= hi
+    ood_tops = [tops[r.id] for r in results if not r.answerable and not r.near_miss]
+    assert lo == pytest.approx(max(ood_tops), abs=1e-12)  # the highest out-of-domain top score
+    assert params["threshold"] == pytest.approx(math.sqrt(lo * hi), rel=1e-9)  # geometric mean
+    assert lo < params["threshold"] < hi
+    assert params["threshold"] not in set(tops.values())
     assert (
-        tune.crowding(list(tops.values()), params["threshold"])
-        == (params["dev_top_scores_within_0_0005"])
+        tune.crowding(list(tops.values()), params["threshold"], factor=1.25)
+        == (params["dev_top_scores_within_factor_1_25"])
     )
 
 
@@ -181,6 +185,7 @@ async def test_the_dev_results_meet_the_dev_floors_at_the_frozen_threshold(
     assert floors == json.loads(PARAMS_PATH.read_text("utf-8"))["dev_floors"]
     for key, floor in floors.items():
         assert row[key] >= floor, (key, row[key], floor)
+    assert row["abstention_out_of_domain"] == kb_module("tune").DEV_OUT_OF_DOMAIN_ABSTENTION
 
 
 async def test_results_carry_the_question_labels(corpus: Factory) -> None:
@@ -201,7 +206,7 @@ def committed() -> dict[str, Any]:
 
 async def test_test_split_replay_equals_the_committed_measurement(corpus: Factory) -> None:
     results = await run_split(corpus, "test")
-    assert len(results) == 150
+    assert len(results) == len(load_questions("test"))
     assert all(len(r.ranked) > 0 for r in results)
     metrics = kb_module("metrics")
     got = metrics.breakdown(results)
@@ -229,7 +234,7 @@ def test_the_committed_measurement_belongs_to_these_questions_and_parameters() -
         "later change to retrieval needs a new test sample"
     )
     row = rec["breakdown"]["all"]
-    assert row["n_answerable"] + row["n_unanswerable"] == 150
+    assert row["n_answerable"] + row["n_unanswerable"] == len(load_questions("test"))
     want = json.loads((QUESTIONS_DIR / "split.json").read_text("utf-8"))["test"]
     assert (row["n_answerable"], row["n_unanswerable"]) == (
         want["answerable"],
@@ -389,7 +394,7 @@ async def test_kb_test_suite_is_gated_and_reports_the_committed_verdict(corpus: 
     )
     report = await suite.run()
     assert report.suite == "kb-test"
-    assert report.cases == 150
+    assert report.cases == len(load_questions("test"))
     assert report.misses == []
     assert_breakdown_equal(report.metrics["breakdown"], committed()["breakdown"])
     assert report.metrics["gate_failures"] == committed()["gate_failures"]

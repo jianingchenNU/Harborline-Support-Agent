@@ -4,11 +4,13 @@ Owner decisions: "Eval method: dev/test split, tune on dev only, numbers/thresho
 and "If the test split is below a gate, the M3 rule applies: no retuning, committed as measured,
 reported; any later change to retrieval then needs a new test sample."
 
-Owner ruling 2026-12-18: "Threshold rule, fixed now: among thresholds where dev recall@6 >= 0.92
-and dev MRR@6 >= 0.72, take the highest one that also keeps dev out-of-domain abstention >=
-0.90; report the interval and how many dev top scores lie within +-0.0005 of the chosen value."
-The file records the interval, the number of dev top scores within +-0.0005 of the choice, the
-floors (`dev_floors`), the gate (`top_score`) and the reranker input (`title_section_text`).
+Owner ruling 2026-12-18 (closing): "Threshold rule ...: lower edge = the highest out-of-domain
+dev top score; upper edge = the highest threshold with dev recall@6 >= 0.92 and dev MRR@6 >=
+0.72. If lower < upper, the threshold is the geometric mean of the two edges. Report both edges
+and the dev scores within a factor of 1.25 of the chosen value."
+The file records the interval, the number of dev top scores within a factor of 1.25 of the
+choice (`dev_top_scores_within_factor_1_25`), the floors (`dev_floors`), the gate (`top_score`)
+and the reranker input (`title_section_text`).
 The selection functions are tested in test_kb_tune.py. The overall dev abstention is NOT
 required here: near-miss questions are decided end to end in M6.
 """
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 from typing import Any
 
 import pytest
@@ -47,39 +50,36 @@ def test_params_record_the_gate_the_reranker_input_and_the_threshold_interval() 
     assert p["gate"] == "top_score"
     assert p["rerank_input"] == "title_section_text"
     lo, hi = p["threshold_interval"]
-    assert lo < p["threshold"] <= hi  # the highest threshold of the interval (lo excluded)
+    assert lo < p["threshold"] < hi  # strictly inside: never on an edge, never on a dev score
     assert isinstance(p["selection_rule"], str)
     assert p["selection_rule"].strip()
-    crowded = p["dev_top_scores_within_0_0005"]
+    crowded = p["dev_top_scores_within_factor_1_25"]
     assert isinstance(crowded, int)
     assert not isinstance(crowded, bool)
     assert crowded >= 0
 
 
-def test_the_threshold_is_the_upper_edge_of_the_recorded_interval() -> None:
+def test_the_threshold_is_the_geometric_mean_of_the_recorded_edges() -> None:
     p = raw()
     lo, hi = p["threshold_interval"]
-    assert p["threshold"] == hi
-    assert lo < p["threshold"]
-    assert p["threshold"] == kb_module("tune").pick_threshold(lo, hi)
+    assert 0 < lo < hi
+    assert p["threshold"] == pytest.approx(math.sqrt(lo * hi))
+    assert p["threshold"] == pytest.approx(kb_module("tune").pick_threshold(lo, hi))
 
 
 def test_the_dev_floors_are_recorded() -> None:
     assert raw()["dev_floors"] == kb_module("tune").DEV_FLOORS
-    assert kb_module("tune").DEV_FLOORS == {
-        "recall@6": 0.92,
-        "mrr@6": 0.72,
-        "abstention_out_of_domain": 0.90,
-    }
+    assert kb_module("tune").DEV_FLOORS == {"recall@6": 0.92, "mrr@6": 0.72}
+    assert kb_module("tune").DEV_OUT_OF_DOMAIN_ABSTENTION == 1.0
 
 
 def test_the_dev_metrics_meet_the_dev_floors_and_not_necessarily_the_overall_abstention() -> None:
     row = raw()["dev_metrics"]
     assert row["recall@6"] >= 0.92
     assert row["mrr@6"] >= 0.72
-    assert row["abstention_out_of_domain"] >= 0.90
+    assert row["abstention_out_of_domain"] == 1.0  # every out-of-domain dev question is refused
     # no requirement on row["abstention"] or row["abstention_near_miss"]: reported only
-    assert row["n_out_of_domain"] >= 5
+    assert row["n_out_of_domain"] == 25
     assert row["n_near_miss"] >= 1
 
 
