@@ -1,5 +1,34 @@
 # Spec changelog
 
+## v1.1.13 — 2026-12-18 (M4.4: evaluation design closed; recorded before the test run)
+Owner rulings of 2026-12-18 after v1.1.12, recorded before the KB test split is run.
+- **Cache and runtime use the same backend.** The committed eval cache is built from the CPU
+  ONNX service, which is the runtime backend. TEI's candle backend (used for the official
+  safetensors weights, on CPU and GPU) uses an approximate GeLU; on 100 dev question/section
+  pairs the ONNX export differs from it by up to 0.0035 (0.0012 among pairs scoring below
+  0.05), while candle on CPU and on GPU agree within 0.0004. `make kb-rerank-compare` reports
+  the gap to the official weights with tolerance 0.005: a drift alarm, not a precondition.
+  Details: plan §2.1.
+- **Out-of-domain subset enlarged.** Five test questions cannot carry a 0.90 gate: 60
+  questions clearly outside the support scope were written blind and label-checked (53
+  usable); 25 appended to test (30 out-of-domain, 175 questions) and 16 to dev (25
+  out-of-domain, 177 questions). Existing lines unchanged.
+- **Threshold rule, final** (replaces the rule of v1.1.12, which demanded on dev more than
+  the gate asks; first attempt with "every out-of-domain dev question refused" and floors
+  0.92 / 0.72 gave lower edge 0.0114 ≥ upper edge 0.0013, three of 25 out-of-domain dev
+  questions scoring above the upper edge): lower edge = the lowest threshold at which dev
+  out-of-domain abstention is ≥ 0.90; upper edge = the highest threshold with dev recall@6 ≥
+  0.90 and dev MRR@6 ≥ 0.70; threshold = geometric mean of the two edges; both edges and the
+  dev scores within a factor of 1.25 of the chosen value are reported. If lower ≥ upper: stop,
+  no test run.
+- **No margin.** The dev numbers sit at the gate levels with no margin (dev at threshold
+  0.002: recall@6 0.901, 23 of 25 out-of-domain questions refused), so the test result may
+  fall on either side of the gates.
+- **Test run.** The test split is run once with the frozen value and committed as measured,
+  above or below the gates: no retuning, no second run, no change to samples or rules. A gate
+  below its level is recorded as "not met, as measured", with the M6 end-to-end gate as the
+  follow-up.
+
 ## v1.1.12 — 2026-12-18 (M4.3/M4.4: reranker input, gate on the top score, M4 gates redefined before the test run)
 Owner rulings of 2026-12-18, recorded before the KB test split is run.
 - **Reranker input and gate (plan §6).** The reranker receives "title — section" and the
