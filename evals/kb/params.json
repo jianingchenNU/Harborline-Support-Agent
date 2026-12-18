@@ -1,0 +1,178 @@
+{
+  "dense_k": 30,
+  "dense_weight": 1.0,
+  "dev_floors": {
+    "mrr@6": 0.7,
+    "recall@6": 0.9
+  },
+  "dev_metrics": {
+    "abstention": 0.8392857142857143,
+    "abstention_near_miss": 0.7741935483870968,
+    "abstention_out_of_domain": 0.92,
+    "false_abstention": 0.08264462809917356,
+    "mrr@6": 0.8473829201101928,
+    "n_answerable": 121,
+    "n_near_miss": 31,
+    "n_out_of_domain": 25,
+    "n_unanswerable": 56,
+    "recall@1": 0.8016528925619835,
+    "recall@3": 0.8925619834710744,
+    "recall@6": 0.9008264462809917,
+    "ungated@1": 0.8512396694214877,
+    "ungated@3": 0.9669421487603306,
+    "ungated@6": 0.9834710743801653
+  },
+  "dev_out_of_domain_abstention": 0.9,
+  "dev_top_scores_within_factor_1_25": 7,
+  "embedding_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+  "fts_k": 30,
+  "fts_weight": 0.25,
+  "gate": "top_score",
+  "grid": {
+    "dense_weight": [
+      0.5,
+      1.0
+    ],
+    "fts_weight": [
+      0.25,
+      0.5,
+      1.0
+    ],
+    "rrf_k": [
+      10,
+      30,
+      60
+    ],
+    "settings": 12,
+    "ungated_ranking": [
+      {
+        "dense_weight": 1.0,
+        "fts_weight": 1.0,
+        "rrf_k": 10,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9669421487603306,
+        "ungated@6": 0.9834710743801653
+      },
+      {
+        "dense_weight": 1.0,
+        "fts_weight": 0.5,
+        "rrf_k": 10,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9669421487603306,
+        "ungated@6": 0.9834710743801653
+      },
+      {
+        "dense_weight": 0.5,
+        "fts_weight": 1.0,
+        "rrf_k": 10,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9421487603305785,
+        "ungated@6": 0.9586776859504132
+      },
+      {
+        "dense_weight": 1.0,
+        "fts_weight": 0.25,
+        "rrf_k": 10,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9669421487603306,
+        "ungated@6": 0.9834710743801653
+      },
+      {
+        "dense_weight": 1.0,
+        "fts_weight": 1.0,
+        "rrf_k": 30,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9504132231404959,
+        "ungated@6": 0.9669421487603306
+      },
+      {
+        "dense_weight": 1.0,
+        "fts_weight": 0.5,
+        "rrf_k": 30,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9669421487603306,
+        "ungated@6": 0.9834710743801653
+      },
+      {
+        "dense_weight": 0.5,
+        "fts_weight": 1.0,
+        "rrf_k": 30,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9421487603305785,
+        "ungated@6": 0.9586776859504132
+      },
+      {
+        "dense_weight": 1.0,
+        "fts_weight": 0.25,
+        "rrf_k": 30,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9669421487603306,
+        "ungated@6": 0.9834710743801653
+      },
+      {
+        "dense_weight": 1.0,
+        "fts_weight": 1.0,
+        "rrf_k": 60,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9504132231404959,
+        "ungated@6": 0.9669421487603306
+      },
+      {
+        "dense_weight": 1.0,
+        "fts_weight": 0.5,
+        "rrf_k": 60,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9504132231404959,
+        "ungated@6": 0.9669421487603306
+      },
+      {
+        "dense_weight": 0.5,
+        "fts_weight": 1.0,
+        "rrf_k": 60,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9421487603305785,
+        "ungated@6": 0.9586776859504132
+      },
+      {
+        "dense_weight": 1.0,
+        "fts_weight": 0.25,
+        "rrf_k": 60,
+        "ungated@1": 0.8512396694214877,
+        "ungated@3": 0.9669421487603306,
+        "ungated@6": 0.9834710743801653
+      }
+    ],
+    "weight_pairs": [
+      [
+        1.0,
+        1.0
+      ],
+      [
+        1.0,
+        0.5
+      ],
+      [
+        0.5,
+        1.0
+      ],
+      [
+        1.0,
+        0.25
+      ]
+    ]
+  },
+  "rerank_input": "title_section_text",
+  "rerank_k": 20,
+  "rerank_revision": "899034cc25aaef83055f54eedb14cb51a3a0601f",
+  "rrf_k": 10,
+  "selection_rule": "fusion (rrf_k, dense_weight, fts_weight): highest ungated@6 on dev, then ungated@1, then the smallest rrf_k, then the weights ascending; threshold: lower edge = the lowest threshold at which dev out-of-domain abstention is >= 0.90 (out-of-domain: unanswerable, not near-miss; with n such questions and m = n - ceil(0.9 n), the (m+1)-th highest of their top scores, excluded), upper edge = the highest threshold with dev recall@6 >= 0.90 and dev MRR@6 >= 0.70 at that fusion setting (the gate levels, no extra margin); with lower < upper the threshold is the geometric mean sqrt(lower * upper) of the two edges, otherwise no parameters are written; near-miss questions take no part",
+  "threshold": 0.0017342860170183301,
+  "threshold_interval": [
+    0.0014827774139121175,
+    0.0020284554921090603
+  ],
+  "top_k": 6,
+  "tuned_at": "2026-12-18T19:56:16Z",
+  "tuned_on": "dev",
+  "validity_instant": "2026-12-17T12:00:00Z"
+}

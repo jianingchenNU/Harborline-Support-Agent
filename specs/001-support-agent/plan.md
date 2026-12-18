@@ -109,17 +109,40 @@ Key decisions:
   Measured 2026-12-18 on 100 real dev question/section pairs: ONNX about 0.65 s per pair in
   repeated runs (0.23 s in the best run), candle 1.98 s, largest score difference 0.00012. GPU
   image `120-1.10.1` (service `tei-rerank-gpu`, official weights, half precision): 0.01 s per
-  pair, largest difference to CPU ONNX 0.00017, about 1.5 GB VRAM after load. The committed
-  eval cache (`evals/kb/cache`) holds the GPU scores of the official weights ("The cache keeps
-  the GPU scores of the official weights."). `make kb-rerank-compare`
-  (`evals/kb/rerank_compare.py`) re-checks the equivalence: 100 dev pairs (fixed seed, up to
-  half of them a question with its own gold section) to both services, model revisions from
-  `/info`, seconds per pair, largest absolute score difference, non-zero exit above 0.001.
-  Re-run on 2026-12-18 with the short reranker input of §6 (ONNX `899034cc` on CPU against
-  `953dc6f6` on GPU, half precision): 0.11 s and 0.01 s per pair; largest difference 0.0045,
-  14 of 100 pairs over 0.001, all of them pairs with a score above 0.05 (pairs with both scores
-  below 0.05: at most 0.0006). This is above the tolerance of 0.001 and above the 0.00017
-  measured before, which came from pairs with low scores: open point for the owner.
+  pair, largest difference to CPU ONNX 0.00017 (on pairs with low scores), about 1.5 GB VRAM
+  after load.
+  **Runtime and eval cache use the same backend** (owner ruling 2026-12-18, closing the
+  evaluation design: "Rebuild the cache from the CPU ONNX service (the runtime backend), dev
+  and test. make kb-rerank-compare stays as a report of the gap to the official weights with
+  tolerance 0.005; it is a drift alarm, not a precondition. Record in plan §2.1 that the
+  runtime and the cache both use the ONNX export, and that TEI's candle backend uses an
+  approximate GeLU."). The runtime reranker and the committed eval cache (`evals/kb/cache`)
+  both use the ONNX export, commit `899034cc25aaef83055f54eedb14cb51a3a0601f`, on CPU through
+  ONNX Runtime; this replaces the earlier cache of GPU scores of the official weights. TEI's
+  candle backend, which serves the official weights on CPU and on GPU, uses an approximate
+  GeLU; TEI logs at start-up: "GeLU + tanh approximation will be used instead of exact GeLU …
+  which might lead to subtle differences with Transformers". Measured 2026-12-18 with the
+  short reranker input of §6 on 100 dev question/section pairs, largest absolute score
+  difference:
+
+  | pair of services | largest difference |
+  |---|---|
+  | CPU ONNX vs GPU candle, full precision (official weights) | 0.0035 overall; 0.0012 among pairs below 0.05 |
+  | CPU ONNX vs CPU candle (official weights) | 0.0033 |
+  | CPU candle vs GPU candle (official weights) | 0.0004 |
+  | GPU candle, half precision vs CPU ONNX | 0.0045 |
+
+  No PyTorch (Transformers) reference was run, so which of the two backends is closer to the
+  exact model is not measured. `make kb-rerank-compare` (`evals/kb/rerank_compare.py`) is a
+  drift alarm on the gap of the CPU ONNX service to the official weights, not a precondition
+  of tuning or of the test run: 100 dev pairs (fixed seed, up to half of them a question with
+  its own gold section) to both services, model revisions from `/info`, seconds per pair,
+  largest absolute score difference overall and among pairs below 0.05, non-zero exit above
+  the tolerance of 0.005.
+  CPU ONNX timing on the idle development machine: 0.08–0.13 s per pair, 1.4–2.6 s of
+  reranking for one search with 20 candidates; this is what a live search should expect on
+  comparable hardware. The 0.65 s per pair above (about 11 s for 20 candidates) was measured
+  while other jobs were running on the machine.
 - **arq 0.28 requires redis-py < 6**, so the workspace pins redis-py 5.x. Revisit if arq blocks a
   redis-py or Valkey upgrade (alternatives then: Valkey-native client, or another async queue).
 - **MCP SDK `mcp==2.3.0`** (researched 2026-12-14, latest stable). SDK v2: `FastMCP` is renamed
@@ -525,9 +548,13 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
   stop words are dropped, rank is the sum of `ts_rank` over the matched terms. RRF k, the
   branch weights and τ_rel
   are tuned on the dev split of the KB question set only (eval.md §2.3: fusion by the ranking
-  before the gate, τ_rel as the midpoint of the interval that meets all gates on dev). A Haiku rewrite into 1–3
+  before the gate; τ_rel as the geometric mean of two dev edges, the lowest threshold at which
+  dev out-of-domain abstention is ≥ 0.90 and the highest threshold with dev recall@6 ≥ 0.90
+  and dev MRR@6 ≥ 0.70, final owner ruling of 2026-12-18; the dev numbers sit at the gate
+  levels with no margin, so the test result may fall on either side). A Haiku rewrite into 1–3
   English queries is added only if German or French falls short on the **dev** split, after
-  the owner is told the cost; a test split below a gate is committed as measured, and any
+  the owner is told the cost; a test split below a gate is committed as measured and the gate
+  recorded as "not met, as measured" (follow-up: the M6 end-to-end abstention gate), and any
   later change to retrieval then needs a new test sample.
 - **Reranker input and gate** (owner ruling 2026-12-18: "adopt both changes in plan §6 (short
   reranker header "title — section"; the threshold gates answer-or-abstain on the top score,

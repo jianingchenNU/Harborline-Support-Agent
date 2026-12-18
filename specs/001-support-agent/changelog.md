@@ -1,5 +1,23 @@
 # Spec changelog
 
+## v1.1.14 — 2026-12-18 (M4.4: KB retrieval measured on the test split)
+- **Threshold.** Fixed on dev by the rule of v1.1.13: lower edge 0.00148278, upper edge
+  0.00202846, threshold 0.00173429 (geometric mean); 7 dev top scores lie within a factor of
+  1.25 of it. Dev at that value: recall@6 0.901, MRR@6 0.847, out-of-domain abstention 0.920.
+- **Test split, run once (175 questions: 119 answerable, 26 near-misses, 30 out-of-domain).**
+  recall@6 0.958, MRR@6 0.864, out-of-domain abstention 0.967: the three M4 gates are met.
+  Ranking before the gate: correct section in the top 1 / 3 / 6 for 0.815 / 0.924 / 0.983.
+  False abstention on answerable questions 0.034. Near-miss abstention 0.615 (no gate at M4).
+  Overall abstention 0.804: original gate, not met, as measured; the follow-up is the M6
+  end-to-end gate on all unanswerable questions. Report `evals/reports/2026-12-18-kb.md`,
+  eval.md §2.3.
+- **Drift alarm.** `make kb-rerank-compare` run once on 2026-12-18 after the test run (CPU
+  ONNX export against the official weights on the GPU service at full precision, 100 dev
+  pairs): largest difference 0.0035 overall, 0.0012 among the 76 pairs scoring below 0.05;
+  within the tolerance of 0.005.
+- **Frozen.** Parameters, cache and result are committed; `make kb-tune` refuses to run once
+  the test result exists. Any later change to retrieval needs a new test sample.
+
 ## v1.1.13 — 2026-12-18 (M4.4: evaluation design closed; recorded before the test run)
 Owner rulings of 2026-12-18 after v1.1.12, recorded before the KB test split is run.
 - **Cache and runtime use the same backend.** The committed eval cache is built from the CPU
