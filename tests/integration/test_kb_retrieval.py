@@ -30,6 +30,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from fakes.embedder import FailingEmbedder, FakeEmbedder, rag_module
+from fakes.kb_cache import rerank_texts
 from fakes.kb_pg import (
     NOW,
     V4_PREFIX,
@@ -305,30 +306,55 @@ async def test_a_query_without_usable_terms_gives_an_empty_full_text_list(
 DAP_QUERY = "Who pays import duties and VAT under DAP shipping?"
 
 
-async def test_hits_are_sorted_by_rerank_score_above_threshold_and_capped(corpus: Factory) -> None:
-    rr = FakeReranker()
-    out = await run_search(corpus, DAP_QUERY, reranker=rr, threshold=0.2)
+async def test_hits_are_the_top_six_by_score_once_the_top_score_clears_the_threshold(
+    corpus: Factory,
+) -> None:
+    """Owner ruling 2026-12-18: "the threshold gates answer-or-abstain on the top score, then
+    the top 6 are returned": the hits are the top six candidates, whatever their own score."""
+    out = await run_search(corpus, DAP_QUERY, reranker=FakeReranker(), threshold=0.2)
     assert out.status == "ok"
     assert out.reason is None
-    assert 1 <= len(out.hits) <= 6
-    scores = [h.rerank_score for h in out.hits]
-    assert all(s is not None and s >= 0.2 for s in scores)
+    assert len(out.hits) == 6
+    assert out.hits[0].rerank_score is not None
+    assert out.hits[0].rerank_score >= 0.2
     keys = [(-(h.rerank_score or 0.0), h.chunk_id) for h in out.hits]
     assert keys == sorted(keys)
-    in_candidates = {c.chunk_id for c in out.candidates}
-    assert {h.chunk_id for h in out.hits} <= in_candidates
-    # every candidate that clears the threshold and ranks inside the cap is a hit
-    cleared = sorted(
-        (c for c in out.candidates if (c.rerank_score or 0.0) >= 0.2),
-        key=lambda c: (-(c.rerank_score or 0.0), c.chunk_id),
-    )
-    assert [h.chunk_id for h in out.hits] == [c.chunk_id for c in cleared[:6]]
+    assert [h.chunk_id for h in out.hits] == [c.chunk_id for c in out.candidates[:6]]
 
 
-async def test_default_threshold_keeps_only_scores_of_at_least_point_three(corpus: Factory) -> None:
+async def test_hits_include_candidates_whose_own_score_is_below_the_threshold(
+    corpus: Factory,
+) -> None:
+    probe = await run_search(corpus, DAP_QUERY, threshold=0.0)
+    top = probe.candidates[0].rerank_score
+    assert top is not None
+    assert any((c.rerank_score or 0.0) < top for c in probe.candidates[:6])  # data precondition
+    out = await run_search(corpus, DAP_QUERY, threshold=top)  # the top score is the threshold
+    assert out.status == "ok"
+    assert [h.chunk_id for h in out.hits] == [c.chunk_id for c in probe.candidates[:6]]
+    assert any((h.rerank_score or 0.0) < top for h in out.hits)
+
+
+async def test_a_top_score_equal_to_the_threshold_answers_and_just_above_abstains(
+    corpus: Factory,
+) -> None:
+    probe = await run_search(corpus, DAP_QUERY, threshold=0.0)
+    top = probe.candidates[0].rerank_score
+    assert top is not None
+    assert top < 1.0
+    assert (await run_search(corpus, DAP_QUERY, threshold=top)).status == "ok"
+    above = await run_search(corpus, DAP_QUERY, threshold=min(1.0, top + 1e-6))
+    assert above.status == "no_match"
+    assert above.hits == ()
+    assert above.reason is None
+
+
+async def test_default_threshold_gates_on_the_top_score(corpus: Factory) -> None:
     out = await run_search(corpus, DAP_QUERY)
-    assert all((h.rerank_score or 0.0) >= 0.3 for h in out.hits)
     assert len(out.hits) <= 6
+    top = out.candidates[0].rerank_score or 0.0
+    assert (out.status == "ok") == (top >= 0.3)
+    assert bool(out.hits) == (out.status == "ok")
 
 
 async def test_the_reranker_gets_one_call_with_at_most_rerank_k_candidate_texts(
@@ -340,11 +366,57 @@ async def test_the_reranker_gets_one_call_with_at_most_rerank_k_candidate_texts(
     query, texts = rr.calls[0]
     assert query == DAP_QUERY  # the buyer's own text, no rewrite
     assert len(texts) == 20  # the corpus has far more than 20 valid chunks
-    assert texts == [c.content for c in out.candidates]
+    assert len(out.candidates) == 20
     assert emb.calls == [[DAP_QUERY]]
-    assert [c.rerank_score for c in out.candidates] == pytest.approx(
+    # the scores belong to the candidates: re-score the texts in the order they were sent
+    fused = r().rrf_fuse([await dense(corpus, DAP_QUERY), await fts(corpus, DAP_QUERY)], [1, 1], 60)
+    sent_ids = [chunk_id for chunk_id, _ in fused[:20]]
+    by_id = {c.chunk_id: c.rerank_score for c in out.candidates}
+    assert [by_id[i] for i in sent_ids] == pytest.approx(
         await FakeReranker().rerank(DAP_QUERY, texts)
     )
+
+
+async def test_the_reranker_receives_title_dash_section_and_text_not_the_context_header(
+    corpus: Factory,
+) -> None:
+    """Owner ruling 2026-12-18: short reranker header "title — section"."""
+    rr = FakeReranker()
+    await run_search(corpus, DAP_QUERY, reranker=rr)
+    _, texts = rr.calls[0]
+    fused = r().rrf_fuse([await dense(corpus, DAP_QUERY), await fts(corpus, DAP_QUERY)], [1, 1], 60)
+    expected = rerank_texts()
+    assert texts == [expected[chunk_id] for chunk_id, _ in fused[:20]]
+    for t in texts:
+        assert not t.startswith("Document:")
+        assert "Effective: from" not in t
+        assert " (" + "claims-returns-policy" not in t  # no "(doc_id version)" in the header
+
+
+async def test_a_synthetic_chunk_is_sent_as_title_dash_section_blank_line_text(
+    factory: Factory,
+) -> None:
+    await ingest(factory, [synthetic("zeta-doc", "Zeta body text.", title="Zeta Guide")])
+    rr = FakeReranker()
+    out = await run_search(factory, "zeta body", reranker=rr, threshold=0.0)
+    assert rr.calls[0][1] == ["Zeta Guide — Section\n\nZeta body text."]
+    # what is stored, embedded and shown is still the full context header
+    (candidate,) = out.candidates
+    assert candidate.content.startswith("Document: Zeta Guide (zeta-doc v1)\n")
+    assert "Effective: from 2026-01-01" in candidate.content
+
+
+async def test_candidates_keep_the_full_chunk_content_with_header(corpus: Factory) -> None:
+    out = await run_search(corpus, DAP_QUERY, reranker=FakeReranker())
+    full = {c.chunk_id: c.content for c in corpus_chunk_objects()}
+    for c in out.candidates:
+        assert c.content == full[c.chunk_id]
+        assert c.content.startswith("Document: ")
+
+
+def corpus_chunk_objects() -> list[Any]:
+    chunking = rag_module("chunking")
+    return [ch for d in real_corpus() for ch in chunking.chunk_document(d)]
 
 
 async def test_rerank_k_is_a_parameter(corpus: Factory) -> None:
@@ -355,32 +427,44 @@ async def test_rerank_k_is_a_parameter(corpus: Factory) -> None:
     assert len(out.candidates) == 5
 
 
-async def test_candidates_are_in_fused_order_with_ranks_and_scores(corpus: Factory) -> None:
+async def test_candidates_are_the_reranked_order_before_the_gate(corpus: Factory) -> None:
+    """`SearchOutcome.candidates`: every reranked candidate with its score, best first (ties by
+    chunk id), whatever the gate decided; the evaluation's ungated ranking is read from it."""
+    for threshold in (0.0, 0.99):  # answer and abstain alike
+        out = await run_search(corpus, DAP_QUERY, threshold=threshold)
+        assert len(out.candidates) == 20
+        assert all(c.rerank_score is not None for c in out.candidates)
+        keys = [(-(c.rerank_score or 0.0), c.chunk_id) for c in out.candidates]
+        assert keys == sorted(keys)
+        if out.status == "ok":
+            assert [h.chunk_id for h in out.hits] == [c.chunk_id for c in out.candidates[:6]]
+
+
+async def test_candidates_hold_the_fused_top_with_ranks_and_rrf_scores(corpus: Factory) -> None:
     out = await run_search(corpus, DAP_QUERY)
-    scores = [c.rrf_score for c in out.candidates]
-    assert scores == sorted(scores, reverse=True)
-    assert all(c.dense_rank is not None or c.fts_rank is not None for c in out.candidates)
+    dense_ids = await dense(corpus, DAP_QUERY)
+    fts_ids = await fts(corpus, DAP_QUERY)
+    fused = r().rrf_fuse([dense_ids, fts_ids], [1, 1], 60)[:20]
+    assert {c.chunk_id for c in out.candidates} == {i for i, _ in fused}
     both = [c for c in out.candidates if c.dense_rank and c.fts_rank]
     assert both  # the same question reaches some chunks by both branches
     for c in out.candidates:
+        assert c.dense_rank is not None or c.fts_rank is not None
         want = sum(1 / (60 + rank) for rank in (c.dense_rank, c.fts_rank) if rank is not None)
         assert c.rrf_score == pytest.approx(want)
-    dense_ids = await dense(corpus, DAP_QUERY)
-    fts_ids = await fts(corpus, DAP_QUERY)
-    for c in out.candidates:
         assert c.dense_rank == (
             dense_ids.index(c.chunk_id) + 1 if c.chunk_id in dense_ids else None
         )
         assert c.fts_rank == (fts_ids.index(c.chunk_id) + 1 if c.chunk_id in fts_ids else None)
 
 
-async def test_branch_weights_change_the_fused_order(corpus: Factory) -> None:
+async def test_branch_weights_change_the_fused_candidate_set(corpus: Factory) -> None:
     only_dense = await run_search(corpus, DAP_QUERY, fts_weight=0.001, rerank_k=10)
     only_fts = await run_search(corpus, DAP_QUERY, dense_weight=0.001, rerank_k=10)
     dense_ids = await dense(corpus, DAP_QUERY)
     fts_ids = await fts(corpus, DAP_QUERY)
-    assert [c.chunk_id for c in only_dense.candidates] == dense_ids[:10]
-    assert [c.chunk_id for c in only_fts.candidates] == fts_ids[:10]
+    assert {c.chunk_id for c in only_dense.candidates} == set(dense_ids[:10])
+    assert {c.chunk_id for c in only_fts.candidates} == set(fts_ids[:10])
 
 
 async def test_top_k_one_gives_the_best_hit_only(corpus: Factory) -> None:

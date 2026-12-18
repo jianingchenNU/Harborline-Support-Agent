@@ -179,3 +179,31 @@ async def test_hostile_chunk_text_stays_inside_one_block(corpus: Factory) -> Non
         assert len(CLOSE.findall(item.text)) == 1, item.text
         assert EMAIL_TAG.search(item.text) is None, item.text
         assert INJECTION in item.text
+
+
+async def test_the_gate_decides_on_the_top_score_and_the_top_six_are_returned(
+    corpus: Factory,
+) -> None:
+    """Owner ruling 2026-12-18: "the threshold gates answer-or-abstain on the top score, then
+    the top 6 are returned": items below the threshold are returned beside the top one."""
+    probe = await direct(corpus, QUERY, threshold=0.0)
+    top = probe.candidates[0].rerank_score
+    assert top is not None
+    assert top < 1.0
+    assert any((c.rerank_score or 0.0) < top for c in probe.candidates[:6])  # data precondition
+    at_threshold = await call(corpus, params=rag_module("retrieval").RetrievalParams(threshold=top))
+    assert at_threshold.status == "ok"
+    assert [i.chunk_id for i in at_threshold.results] == [c.chunk_id for c in probe.candidates[:6]]
+    assert at_threshold.results[0].score == pytest.approx(top)
+    assert any(i.score < top for i in at_threshold.results)
+    above = rag_module("retrieval").RetrievalParams(threshold=min(1.0, top + 1e-6))
+    res = await call(corpus, params=above)
+    assert res.status == "no_match"
+    assert res.results == []
+    assert res.reason is None
+
+
+async def test_top_k_below_six_still_applies_after_the_gate(corpus: Factory) -> None:
+    res = await call(corpus, params=rag_module("retrieval").RetrievalParams(threshold=0.0), top_k=3)
+    assert res.status == "ok"
+    assert len(res.results) == 3
