@@ -1,0 +1,129 @@
+statements:
+- id: claims-damage-window
+  doc_id: claims-returns-policy
+  version: v5
+  wording: Damage claims must be reported within 7 days of delivery
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-WINDOW-DAMAGE-7D
+  values:
+  - value: 7
+    unit: days
+- id: a2
+  doc_id: claims-returns-policy
+  version: v5
+  wording: Shortage and wrong item claims must be reported within 14 days of delivery
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-WINDOW-SHORTAGE-14D
+  values:
+  - value: 14
+    unit: days
+- id: a3
+  doc_id: claims-returns-policy
+  version: v5
+  wording: Quality claims must be reported within 30 days of delivery
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-WINDOW-QUALITY-30D
+  values:
+  - value: 30
+    unit: days
+- id: a4
+  doc_id: claims-returns-policy
+  version: v5
+  wording: with photos of the cartons, the items and the shipping marks
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-EVIDENCE-PHOTOS
+- id: claims-credit-note-default
+  doc_id: claims-returns-policy
+  version: v5
+  wording: For claims under USD 500 we normally propose a credit note.
+  class: process
+  source: owner
+  values:
+  - value: 500
+    unit: USD
+  pending: true
+  linked_task: M5.2b
+- id: claims-quality-defect-samples
+  doc_id: claims-returns-policy
+  version: v5
+  wording: with defect samples
+  class: process
+  source: owner
+  linked_task: M7.3
+- id: refund-processing-time
+  doc_id: refund-policy
+  version: v2
+  wording: Approved refunds are normally processed within 5–10 business days after
+    approval.
+  class: process
+  source: owner
+  values:
+  - value: 5-10
+    unit: business_days
+- id: refund-bank-fees
+  doc_id: refund-policy
+  version: v2
+  wording: Bank fees are borne by the party at fault.
+  class: process
+  source: owner
+- id: refund-overpayment-choice
+  doc_id: refund-policy
+  version: v2
+  wording: An overpayment is refunded or held as credit, at the buyer's choice.
+  class: process
+  source: owner
+- id: c1
+  doc_id: payment-terms
+  version: v1
+  wording: a 30% T/T deposit and the remaining 70%
+  class: process
+  source: o
+- id: c2
+  doc_id: documents-guide
+  version: v1
+  wording: 3–5 business days
+  class: process
+  source: o
+- id: c3
+  doc_id: order-changes
+  version: v1
+  wording: Cancellation fee is 15% of the affected lines in production.
+  class: engine
+  source:
+    policy: cancellation
+    rule: CXL-FEE
+  values:
+  - value: 15
+    unit: percent
+- id: c4
+  doc_id: order-changes
+  version: v1
+  wording: No cancellation is possible after shipment.
+  class: engine
+  source:
+    policy: cancellation
+    rule: CXL-AFTER-SHIPPING
+- id: c5
+  doc_id: order-changes
+  version: v1
+  wording: Changes before production are free.
+  class: engine
+  source:
+    policy: cancellation
+    rule: CXL-FREE-BEFORE-PRODUCTION
+- id: c6
+  doc_id: order-changes
+  version: v1
+  wording: Changes during production are subject to feasibility and a fee.
+  class: engine
+  source:
+    policy: order_change
+    rule: CHG-TOO-LATE
