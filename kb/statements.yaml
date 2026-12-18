@@ -203,6 +203,18 @@ statements:
   wording: Shipment is released once the balance has been received.
   class: process
   source: kb-outline/README.md payment-terms (70% before shipment)
+- id: incoterms-fob-cost-split
+  doc_id: incoterms-guide
+  version: v3
+  wording: Under FOB the buyer arranges and pays the main sea freight and is responsible for import clearance
+    and import duties; insurance is not required of either party by the rule, and the buyer carries the
+    risk from the moment the goods are on board.
+  class: process
+  source: 'secondary source, not ICC (owner ruling 2026-12-17, changelog v1.1.8), read 2026-12-17: https://www.shiphub.co/incoterms-2020-fob/
+    and https://www.tradefinanceglobal.com/incoterms/fob-price-free-on-board-meaning/ ; the two agree
+    on freight, import clearance, insurance and risk; import duties are stated by the second only. The
+    page the owner named, https://www.ups.com/us/en/supplychain/resources/glossary-term/free-on-board
+    , returned Access Denied on 2026-12-17 and was NOT read.'
 - id: shipping-lead-ceramic
   doc_id: shipping-guide
   version: v2

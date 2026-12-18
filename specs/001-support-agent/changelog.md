@@ -1,5 +1,20 @@
 # Spec changelog
 
+## v1.1.8 — 2026-12-17 (KB review accepted; two owner rulings)
+- **FOB row of the Incoterms table.** "See your PI" is replaced by the standard split, taken
+  from two secondary sources because ICC's full text is not freely available; the register
+  entry `incoterms-fob-cost-split` records them as "secondary source, not ICC". Main freight
+  arranged and paid by the buyer; import clearance and duties by the buyer; export clearance
+  by Harborline; insurance not required of either party by the rule, the buyer carries the
+  risk from on board. Sources read on 2026-12-17: shiphub.co and tradefinanceglobal.com (they
+  agree; import duties are stated by the second only). The UPS glossary page the owner named
+  returned "Access Denied" to two fetchers and was not read; the register says so.
+- **care-instructions.md accepted as narrowed.** Owner decision amending the outline line
+  "Dishwasher/microwave guidance per material family": product care facts come from product
+  data, not the KB. `kb-outline/README.md` amended; tasks.md note under M7 (care attributes on
+  products, if wanted later).
+- **M4.1 released** by the owner; M4.2a, M4.2b and M4.3 may start.
+
 ## v1.1.7 — 2026-12-17 (owner review of the KB documents)
 - **Documents brought in line with what the system does.** payment-terms: smaller orders are
   normally paid in full before shipment and the PI shows the terms of each order (the seed

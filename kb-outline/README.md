@@ -27,7 +27,7 @@ tags: [claims, refunds, returns]
 | order-changes | Order Changes & Cancellations | Free changes before production; changes during production subject to feasibility + fee; cancellation fee 15% of affected lines in production; no cancellation after shipment |
 | samples-policy | Samples | Up to 3 SKUs free for qualified buyers, courier cost paid by buyer unless order follows |
 | product-compliance | Product Compliance & Certifications | Food-contact (LFGB, FDA), toy safety (EN 71), REACH; where certificates are available |
-| care-instructions | Product Care & Use | Dishwasher/microwave guidance per material family |
+| care-instructions | Product Care & Use | Where to find dishwasher/microwave guidance: product care facts come from product data (the specification of the product), not the KB; only general, verified statements (owner decision 2026-12-17, changelog v1.1.8; before: "Dishwasher/microwave guidance per material family") |
 | customs-faq | Customs FAQ | HS code disclaimer (buyer's broker decides final classification), common EU/UK/US questions |
 | escalation-contacts | How to Reach a Human | Reply HUMAN; business hours (Asia/Shanghai); no phone numbers for bank changes in email |
 | faq-general | General FAQ | MOQ, mixed containers, labeling/private label routing to Sales |
