@@ -14,6 +14,12 @@ phase since M5.0). A refusal writes nothing.
 Phases are a closed set (`KNOWN_PHASES`, M3 gate round 1): a ledger cannot be built for another
 phase, and a file line that names another phase is an error. A made-up phase would otherwise
 start with an empty phase total and sidestep the phase cap.
+
+A ledger may name read-only `baseline` ledger files (M5.0b, owner ruling A: the runtime ledger
+shares the caps with the committed eval ledger). Their lines count toward the phase and project
+totals, never the run total; they are parsed with the same strict parser (fail closed), read under
+a shared lock and never written. A missing baseline file is an error, except the ledger's own path,
+which is ignored as a baseline (it is already counted once).
 """
 
 from __future__ import annotations
@@ -22,7 +28,7 @@ import fcntl
 import json
 import os
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -207,6 +213,7 @@ class Ledger:
         run_id: str,
         caps: Caps | None = None,
         clock: Callable[[], datetime] = utcnow,
+        baseline: Sequence[Path] = (),
     ) -> None:
         if phase not in KNOWN_PHASES:  # before any use of the path
             raise ValueError(
@@ -218,28 +225,56 @@ class Ledger:
         self.run_id = run_id
         self.caps = caps if caps is not None else Caps()
         self._clock = clock
+        own = path.resolve()
+        unique: dict[Path, Path] = {}
+        for base in baseline:
+            resolved = base.resolve()
+            if resolved != own:  # the ledger's own file is counted once, as itself
+                unique.setdefault(resolved, base)
+        self.baseline: tuple[Path, ...] = tuple(unique.values())
 
-    # --- totals (always from the file) ---------------------------------------------------
+    # --- totals (always from the files) --------------------------------------------------
 
     def _read(self) -> _State:
         if not self.path.exists():
             return _State({}, {})
         return _parse(self.path.read_text(encoding="utf-8"))
 
+    def _read_baseline(self) -> tuple[int, int]:
+        """(phase total, project total) of the baseline files: read-only, under a shared lock.
+        A missing or corrupt baseline file raises (fail closed)."""
+        phase_total = project_total = 0
+        for base in self.baseline:
+            with base.open("r", encoding="utf-8") as handle:  # FileNotFoundError if missing
+                fcntl.flock(handle, fcntl.LOCK_SH)
+                try:
+                    state = _parse(handle.read())
+                except ValueError as exc:
+                    raise ValueError(f"baseline ledger {base}: {exc}") from None
+            phase_total += state.total(phase=self.phase)
+            project_total += state.total()
+        return phase_total, project_total
+
     def run_total(self) -> int:
         return self._read().total(run_id=self.run_id)
 
     def phase_total(self) -> int:
-        return self._read().total(phase=self.phase)
+        base_phase, _ = self._read_baseline()
+        return base_phase + self._read().total(phase=self.phase)
 
     def project_total(self) -> int:
-        return self._read().total()
+        _, base_project = self._read_baseline()
+        return base_project + self._read().total()
 
     # --- writes --------------------------------------------------------------------------
 
     def _append_checked(self, build: Callable[[_State], dict[str, Any]]) -> None:
         """Under an exclusive file lock: read the file, let `build` check it and make the new
-        line, append it, flush and fsync. `build` raising leaves the bytes untouched."""
+        line, append it, flush and fsync. `build` raising leaves the bytes untouched, and when
+        the file does not exist yet a refusal does not create it (checked against the empty
+        state first; the check is repeated under the lock)."""
+        if not self.path.exists():
+            build(_State({}, {}))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a+", encoding="utf-8") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
@@ -265,12 +300,18 @@ class Ledger:
             model, input_tokens=input_tokens, output_tokens=max_output_tokens
         )
         rid = uuid.uuid4().hex
+        # Before the own file is opened, so a missing or corrupt baseline leaves nothing behind.
+        base_phase, base_project = self._read_baseline()
 
         def build(state: _State) -> dict[str, Any]:
             checks: tuple[tuple[RefusalReason, int, int], ...] = (
                 ("run_cap", state.total(run_id=self.run_id), self.caps.run_micro_usd),
-                ("phase_cap", state.total(phase=self.phase), self.caps.phase_cap(self.phase)),
-                ("project_cap", state.total(), self.caps.project_micro_usd),
+                (
+                    "phase_cap",
+                    base_phase + state.total(phase=self.phase),
+                    self.caps.phase_cap(self.phase),
+                ),
+                ("project_cap", base_project + state.total(), self.caps.project_micro_usd),
             )
             for reason, spent, cap in checks:
                 if spent + worst > cap:

@@ -892,6 +892,10 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     inner call; nothing is cached and no cassette is written. With `RUNTIME_LIVE_MODELS=false`
     (default) and a key present, `unavailable` and `replay` send nothing (tested). A per-day
     runtime spend cap comes before any public deployment (M8.1 note).
+    Runtime spend shares the phase and project caps with the committed eval ledger: the runtime
+    `Ledger` reads `evals/ledger/ledger.jsonl` as a read-only `baseline` (same strict parser,
+    shared lock, never written; missing or corrupt fails closed) counted toward the phase and
+    project totals, never the run total, so the run cap counts per worker process.
 - **Release** (`release.yml`): tag → push images to GHCR → SSH deploy (`docker compose pull
   && up -d`) → run migrations → smoke test → rollback on failure.
 - Migrations: Alembic for app/mcp/logistics; Odoo addon upgrades via `odoo-bin -u harborline_trade`; checkpointer `setup()` idempotent; deploy refuses if

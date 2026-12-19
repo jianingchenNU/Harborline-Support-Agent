@@ -29,6 +29,8 @@ ROLES: tuple[ModelRole, ...] = ("fast", "reasoning")
 _REPO = Path(__file__).resolve().parents[5]
 PRICES_PATH = _REPO / "evals" / "ledger" / "prices.yaml"
 _EVAL_LEDGER = ("evals", "ledger", "ledger.jsonl")
+# The committed eval ledger: a read-only baseline of the runtime ledger (owner ruling A).
+EVAL_LEDGER_PATH = _REPO.joinpath(*_EVAL_LEDGER)
 
 
 class ModelRouter(Protocol):
@@ -57,7 +59,7 @@ class UnavailableModelRouter:
 
 def _is_eval_ledger(path: Path) -> bool:
     resolved = path.resolve()
-    return resolved == _REPO.joinpath(*_EVAL_LEDGER) or resolved.parts[-3:] == _EVAL_LEDGER
+    return resolved == EVAL_LEDGER_PATH or resolved.parts[-3:] == _EVAL_LEDGER
 
 
 def _build_live_router(
@@ -95,6 +97,8 @@ def _build_live_router(
         if not PRICES_PATH.is_file():
             raise RuntimeError(f"MODEL_MODE=live needs the price table {PRICES_PATH}")
         prices = PriceTable.load(PRICES_PATH)
+    if not EVAL_LEDGER_PATH.is_file():
+        raise RuntimeError(f"MODEL_MODE=live needs the committed eval ledger {EVAL_LEDGER_PATH}")
     if inner_factory is None:
         from agent.llm.live import live_model_factory
 
@@ -105,6 +109,7 @@ def _build_live_router(
         phase=CURRENT_PHASE,
         run_id=f"{RUNTIME_SUITE}-{utcnow():%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}",
         caps=caps,
+        baseline=(EVAL_LEDGER_PATH,),  # shares the phase and project caps; never written
     )
     model_ids: dict[ModelRole, str] = {
         "fast": settings.model_fast,
@@ -154,6 +159,7 @@ def build_runtime_router(
 
 
 __all__ = [
+    "EVAL_LEDGER_PATH",
     "PRICES_PATH",
     "ROLES",
     "ModelRole",
