@@ -40,6 +40,8 @@ SERVICES: dict[str, Any] = yaml.safe_load(COMPOSE_TEXT)["services"]
 ENV_EXAMPLE = (REPO / ".env.example").read_text(encoding="utf-8")
 SCRIPT = REPO / "scripts" / "dev_env.sh"
 
+APP_PASSWORD_VAR = re.compile(r"(?<![A-Z_])APP_DB_PASSWORD")
+
 FORBIDDEN_ENV = (
     "CHECKPOINT_DATABASE_URL",
     "DATABASE_URL",
@@ -133,8 +135,16 @@ def test_service_holds_no_app_checkpoint_owner_signing_or_model_credentials() ->
         assert key not in env, f"commerce-mcp must not get {key}"
     assert not any("API_KEY" in k for k in env if k != "ODOO_API_KEY_FILE")
     block = json.dumps(_svc())
-    for needle in ("app_worker", "lg_checkpoints", "signing_key", "APP_DB_PASSWORD"):
+    for needle in ("app_worker", "lg_checkpoints", "signing_key"):
         assert needle not in block, f"{needle} appears in the commerce-mcp definition"
+    assert not APP_PASSWORD_VAR.search(block), "the app role's password is not for commerce-mcp"
+
+
+def test_app_password_pattern_matches_only_the_apps_own_variable() -> None:
+    assert APP_PASSWORD_VAR.search("${APP_DB_PASSWORD}")
+    assert APP_PASSWORD_VAR.search("app:${APP_DB_PASSWORD:?x}@")
+    assert not APP_PASSWORD_VAR.search("${MCP_APP_DB_PASSWORD}")
+    assert not APP_PASSWORD_VAR.search("mcp_app:${MCP_APP_DB_PASSWORD:?run make env}@")
     assert "<<" not in _svc().get("environment", {}), "no shared env anchor with api/worker"
 
 
