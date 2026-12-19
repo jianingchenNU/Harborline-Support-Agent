@@ -11,7 +11,9 @@ unset here, also for a threaded reply (identify_sender, M3.3; changelog v1.1.5 i
 same reason it never reopens a resolved ticket (owner ruling 2, 2026-12-17): a reply inside the
 14-day window is appended with the status still `resolved`, and the worker reopens the ticket
 only for a verified contact of the ticket's buyer. Routing to a new linked ticket (closed, or
-resolved more than 14 days ago) stays here.
+resolved more than 14 days ago) stays here, through `common.tickets.service`
+(`routes_to_new_ticket`, `open_linked_ticket`), the functions the worker uses for a message
+whose ticket is closed after the webhook stored it (M5.1c).
 Secrets, signatures and message bodies are never logged.
 """
 
@@ -24,7 +26,7 @@ import hmac
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from email.message import EmailMessage
 from typing import Any, Literal, Protocol
 from uuid import UUID
@@ -40,13 +42,12 @@ from common.logging import get_logger
 from common.storage import ObjectStore, raw_mime_key
 from common.tickets.events import append_event
 from common.tickets.models import Message, Ticket
-from common.tickets.status import TicketStatus
+from common.tickets.service import open_linked_ticket, open_ticket, routes_to_new_ticket
 
 TIMESTAMP_HEADER = "X-Harborline-Timestamp"
 SIGNATURE_HEADER = "X-Harborline-Signature"
 SIGNATURE_SCHEME = "v1"
 REPLAY_WINDOW_SECONDS = 300
-REOPEN_WINDOW = timedelta(days=14)
 INBOUND_JOB = "process_inbound_message"
 GENERATED_ID_DOMAIN = "generated.harborline.example"
 ACTOR = "system"
@@ -290,32 +291,6 @@ async def _find_thread(
     return None, "none"
 
 
-async def _new_ticket(session: AsyncSession, now: datetime, previous: Ticket | None) -> Ticket:
-    ticket = Ticket(status=TicketStatus.NEW.value, created_at=now, updated_at=now)
-    session.add(ticket)
-    await session.flush()
-    await session.refresh(ticket)  # ticket_no comes from the sequence
-    await append_event(
-        session,
-        ticket_id=ticket.id,
-        type="ticket.created",
-        actor=ACTOR,
-        payload={"ticket_no": ticket.ticket_no},
-    )
-    if previous is not None:
-        await append_event(
-            session,
-            ticket_id=ticket.id,
-            type="ticket.linked",
-            actor=ACTOR,
-            payload={
-                "previous_ticket_id": str(previous.id),
-                "previous_ticket_no": previous.ticket_no,
-            },
-        )
-    return ticket
-
-
 async def ingest(
     session: AsyncSession,
     parsed: ParsedEmail,
@@ -331,11 +306,11 @@ async def ingest(
 
     target, threaded_by = await _find_thread(session, parsed)
     if target is None:
-        ticket = await _new_ticket(session, now, None)
-    elif target.status == TicketStatus.CLOSED.value or (
-        target.status == TicketStatus.RESOLVED.value and now - target.updated_at > REOPEN_WINDOW
-    ):
-        ticket = await _new_ticket(session, now, target)
+        ticket = await open_ticket(session, now)
+    elif routes_to_new_ticket(target, now):
+        # The worker routes a message whose ticket was closed after this point with the same
+        # functions (`agent.runs.move`, M5.1c).
+        ticket = await open_linked_ticket(session, target, now)
     else:
         # Also a resolved ticket inside the window: appended only. Reopening needs to know who
         # sent the message, which only the worker knows (identify_sender).
@@ -489,6 +464,8 @@ __all__ = [
     "build_router",
     "inbound_job_id",
     "ingest",
+    "open_linked_ticket",
     "parse_email",
+    "routes_to_new_ticket",
     "sign",
 ]

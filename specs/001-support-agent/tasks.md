@@ -67,7 +67,8 @@ read-only tools only, no write tool is called); **M5b** = M5.4–M5.7 (approval,
 resume, escalation, SLA cron, sweeper).
 - [x] M5.0 Ledger phase M5 (`evals.run.CURRENT_PHASE`), per-phase caps (M5 USD 3.00; others unchanged), `claude-sonnet-5-5` in the price table
 - [x] M5.0b Runtime live model calls are opt-in (`RUNTIME_LIVE_MODELS`, default off, also in compose and `.env.example`) and, when on, go through the ledger caps under suite `runtime`; with a key present and the setting off no request leaves the process
-- [ ] M5.1 `ticket_graph` nodes per plan §4.1 with AsyncPostgresSaver; graph_version
+- [x] M5.1 `ticket_graph` nodes per plan §4.1 with AsyncPostgresSaver; graph_version
+  - Done in three parts: M5.1a storage and roles, M5.1b durable run, M5.1c owner notes (`message.auto_ignored`, the worker's move to a new linked ticket with `message.moved`, every route leaves an effect, the creating message of a linked ticket).
 - **Note (M5.1, owner ruling 2026-12-17 at the M3 merge):** no inbound buyer message may end without an effect on a ticket or a flag a human can see; this covers the reply that arrives while its ticket is being closed (see the M5.1/M7 note below).
 - **Note (M5.1, owner ruling 2026-12-17 at the M3 merge):** a threaded automatic mail gets its own event `message.auto_ignored` on the ticket.
 - **Note (M5.1, M3 gate round 1):** do not hold row locks across model or tool calls once live models run (today the worker job locks the message row for the whole graph run, and rows locked by a node stay locked until the job commits, model calls included).

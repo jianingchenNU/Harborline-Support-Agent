@@ -45,6 +45,10 @@ Providers sit behind an adapter (`api.inbound.InboundEmailAdapter`); v1 ships on
   from a verified contact of the ticket's buyer; a message with FR-INT-04 auto-reply headers
   (`Auto-Submitted` ≠ `no`, `Precedence` bulk/auto_reply/junk, any `X-Autoreply`) never reopens
   (closed and longer-resolved targets still get a new linked ticket, whoever sent the message).
+  The rule is `common.tickets.service.routes_to_new_ticket` and the new ticket is opened by
+  `open_linked_ticket`; the worker applies the same two functions when the ticket of a
+  non-automatic message became closed (or older than 14 days resolved) after the webhook stored
+  it (M5.1c, event `message.moved` below).
   Events: `ticket.created`, `message.received`
   (`threaded_by`: `none | in_reply_to | references | subject_token`).
 - The webhook never sets `sender_verified`, `contact_id` or `buyer_id` on a message or ticket;
@@ -135,12 +139,25 @@ contact of that buyer is treated like any other such message (no change, flag an
 exemption never opens `human_review → triaged`: that exit needs a message from a verified
 contact of the ticket's buyer. Automatic mail is not verified and not flagged; it closes
 (`new → closed`, `auto_reply_or_noise`) only a ticket that this very message created, and an
-automatic mail threaded onto a ticket changes nothing on it, also while it is still `new`.
+automatic mail threaded onto a ticket changes nothing else on it, also while it is still `new`:
+it writes one `message.auto_ignored` event (M5.1c, below). The creating message of a ticket is
+the first `message.received` after `ticket.created`, with only `ticket.linked` allowed in
+between (so the first message of a linked ticket is its creating message, also when the worker
+moved it there).
 
 | Event (actor `system`) | When | Payload |
 |---|---|---|
 | `ticket.unverified_reply` | each message threaded onto an existing ticket whose sender is not a verified contact of the ticket's buyer | `message_id`, `reasons` (the verification reasons of the message; `["cross_buyer"]` for a verified contact of another buyer). No address, no email text |
 | `ticket.cross_account_reference` | each message from a verified contact of another buyer | `message_id`, `reason` (`cross_buyer_sender`) |
+
+Intake routing events of the worker (M5.1c; owner notes of M5.1: "no inbound buyer message may
+end without an effect on a ticket or a flag a human can see; this covers the reply that arrives
+while its ticket is being closed"), actor `system`:
+
+| Event | When | Payload |
+|---|---|---|
+| `message.auto_ignored` | on the ticket of an automatic mail (FR-INT-04 headers) that does not close it: a mail threaded onto an existing ticket, whatever its status (also `new` while its creating message is unprocessed, and `closed` between webhook and worker). Nothing else on the ticket changes; replaces the M3 log line `auto_reply_ignored` | `message_id`, `reason` (the header that made the mail automatic, `"<Header>: <value>"`, e.g. `Auto-Submitted: auto-replied`, `Precedence: bulk`, `X-Autoreply: yes`) |
+| `message.moved` | on the OLD ticket, when the worker finds the ticket of a non-automatic message closed, or resolved more than 14 days ago, when its run starts (the status changed after the webhook stored the message). The worker opens a new linked ticket exactly as the webhook does (`ticket.created`, `ticket.linked`, then the message's `message.received` on the new ticket), moves the message row there and runs it on the new ticket. Nothing else on the old ticket changes | `message_id`, `to_ticket_id` |
 
 Priority and SLA on inbound buyer messages (owner rulings 2026-12-17; plan §4.1). They apply
 only to a message that may change the ticket (above) and whose classification is accepted
@@ -183,7 +200,9 @@ Normaliser event (actor `system`; no file content, no extracted text):
 
 Event actors (`ticket_events.actor`): `system` for deterministic code (webhook, normaliser,
 sender verification, validators; the reopen by the worker, `ticket.unverified_reply`,
-`ticket.cross_account_reference`, `new → closed` for automatic mail, and
+`ticket.cross_account_reference`, `new → closed` for automatic mail, `message.auto_ignored`,
+the worker's move (`message.moved`, and `ticket.created`, `ticket.linked`, `message.received`
+on the new ticket), and
 `human_review` for `model_unavailable`, `erp_unavailable`); `agent` only
 for events caused by model output (`message.classified`, `→ triaged` (also from `human_review`), the three events above,
 `human_review` for `low_confidence` and `classification_schema_error`, a proposed tool call

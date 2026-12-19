@@ -1,6 +1,14 @@
-"""Ticket operations that must leave an audit event."""
+"""Ticket operations that must leave an audit event.
+
+Linking (M5.1c, owner note 3 of M5.1 / M3 gate round 4: "Move such a message to a new linked
+ticket in the worker, as the webhook does for closed tickets"): the webhook (`api.inbound`) and
+the worker (`agent.runs.move`) route a message to a new linked ticket with the SAME two
+functions, `routes_to_new_ticket` and `open_linked_ticket`; nothing else writes `ticket.linked`.
+"""
 
 from __future__ import annotations
+
+from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +19,58 @@ from common.tickets.status import TicketStatus, review_exit_allowed, validate_tr
 from common.time import utcnow
 
 STATUS_CHANGED = "ticket.status_changed"
+TICKET_CREATED = "ticket.created"
+TICKET_LINKED = "ticket.linked"
+# A resolved ticket older than this (by `updated_at`) gets no more messages: a reply opens a new
+# linked ticket (rest-api.md "Threading"). Exactly 14 days is still inside the window.
+REOPEN_WINDOW = timedelta(days=14)
+ACTOR_SYSTEM = "system"
+
+
+def routes_to_new_ticket(ticket: Ticket, now: datetime) -> bool:
+    """True when a message for `ticket` must go to a new linked ticket instead: the ticket is
+    `closed`, or `resolved` and `now - updated_at` is more than `REOPEN_WINDOW` (14 days)."""
+    if ticket.status == TicketStatus.CLOSED.value:
+        return True
+    return ticket.status == TicketStatus.RESOLVED.value and now - ticket.updated_at > REOPEN_WINDOW
+
+
+async def open_ticket(session: AsyncSession, now: datetime) -> Ticket:
+    """A new ticket (`new`, created and updated at `now`) and its `ticket.created` event
+    (actor `system`; payload `ticket_no`). Flushed, not committed."""
+    ticket = Ticket(status=TicketStatus.NEW.value, created_at=now, updated_at=now)
+    session.add(ticket)
+    await session.flush()
+    await session.refresh(ticket)  # ticket_no comes from the sequence
+    await append_event(
+        session,
+        ticket_id=ticket.id,
+        type=TICKET_CREATED,
+        actor=ACTOR_SYSTEM,
+        payload={"ticket_no": ticket.ticket_no},
+    )
+    return ticket
+
+
+async def open_linked_ticket(session: AsyncSession, previous: Ticket, now: datetime) -> Ticket:
+    """A new ticket linked to `previous`: `ticket.created`, then `ticket.linked`
+    (`previous_ticket_id`, `previous_ticket_no`; actor `system`) on the new ticket, nothing on
+    `previous`. Flushed, not committed.
+
+    The caller writes the moved or received message's `message.received` on the new ticket in
+    the same transaction, right after: `agent.deps.message_created_ticket` recognises the
+    creating message only when nothing but `ticket.linked` stands between `ticket.created` and
+    its `message.received`.
+    """
+    ticket = await open_ticket(session, now)
+    await append_event(
+        session,
+        ticket_id=ticket.id,
+        type=TICKET_LINKED,
+        actor=ACTOR_SYSTEM,
+        payload={"previous_ticket_id": str(previous.id), "previous_ticket_no": previous.ticket_no},
+    )
+    return ticket
 
 
 async def set_status(
@@ -50,4 +110,13 @@ async def set_status(
     )
 
 
-__all__ = ["STATUS_CHANGED", "set_status"]
+__all__ = [
+    "REOPEN_WINDOW",
+    "STATUS_CHANGED",
+    "TICKET_CREATED",
+    "TICKET_LINKED",
+    "open_linked_ticket",
+    "open_ticket",
+    "routes_to_new_ticket",
+    "set_status",
+]

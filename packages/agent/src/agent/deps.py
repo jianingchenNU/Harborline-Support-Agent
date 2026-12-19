@@ -29,12 +29,16 @@ from agent.state import TicketState
 from common.errors import NotFound
 from common.storage import ObjectStore
 from common.tickets.models import Message, Ticket, TicketEvent
+from common.tickets.service import TICKET_CREATED, TICKET_LINKED
 from common.time import BusinessCalendar
 
 if TYPE_CHECKING:
     # type only: modules that import `agent.deps` (the model-facing nodes) do not load the caller
     from agent.tools.mcp_caller import CallTool
 
+MESSAGE_RECEIVED = "message.received"
+# Events that may stand between `ticket.created` and the creating message's `message.received`.
+CREATING_PREFIX: frozenset[str] = frozenset({TICKET_LINKED})
 LEASE_KEY = "lease"
 DEPS_KEY = "deps"
 THREAD_KEY = "thread_id"
@@ -119,23 +123,31 @@ async def load_ticket(session: AsyncSession, state: TicketState) -> Ticket:
 
 
 async def message_created_ticket(session: AsyncSession, ticket: Ticket, message: Message) -> bool:
-    """True when `message` is the one whose arrival created `ticket`: the webhook wrote
-    `ticket.created` and, in the same transaction, this message's `message.received` as the
-    ticket's first. Read from the append-only trail, so a later message that is processed
-    first is still a reply."""
+    """True when `message` is the one whose arrival created `ticket`.
+
+    Rule (M5.1c): the ticket's events, in order, are `ticket.created`, then only
+    `ticket.linked` may come before the FIRST `message.received`, and that event names this
+    message. Any other event before it means "not the creator". The webhook (new or linked
+    ticket) and the worker's move to a new linked ticket (`agent.runs.move`) write these events
+    in one transaction (`common.tickets.service.open_linked_ticket`, then `message.received`),
+    and no other transaction can write on a ticket that is not committed yet. Read from the
+    append-only trail, so a later message that is processed first is still a reply.
+    """
     stmt = (
         select(TicketEvent.type, TicketEvent.payload)
-        .where(
-            TicketEvent.ticket_id == ticket.id,
-            TicketEvent.type.in_(("ticket.created", "message.received")),
-        )
+        .where(TicketEvent.ticket_id == ticket.id)
         .order_by(TicketEvent.id)
-        .limit(2)
+        .limit(len(CREATING_PREFIX) + 2)
     )
     rows = (await session.execute(stmt)).all()
-    if len(rows) < 2 or rows[0][0] != "ticket.created" or rows[1][0] != "message.received":
+    if not rows or rows[0][0] != TICKET_CREATED:
         return False
-    return rows[1][1].get("message_id") == str(message.id)
+    for type_, payload in rows[1:]:
+        if type_ == MESSAGE_RECEIVED:
+            return payload.get("message_id") == str(message.id)
+        if type_ not in CREATING_PREFIX:
+            return False
+    return False
 
 
 __all__ = [

@@ -330,8 +330,10 @@ parser. A failure is an `attachment.extraction_failed` event (`reason` `timeout`
 is capped at 200,000 characters. `close_silently` closes only a ticket
 that is still `new` AND was created by this very message (read from the trail, as below):
 automatic mail threaded onto an existing ticket changes nothing on it, whatever its status and
-whatever the order in which the queue processes the messages; it leaves a log line
-(`auto_reply_ignored`).
+whatever the order in which the queue processes the messages; since M5.1c it writes one
+`message.auto_ignored` event (actor `system`; `message_id`, `reason` = the FR-INT-04 header,
+`common.mailheaders.auto_reply_reason`) instead of the M3 log line (owner note of M5.1: "a
+threaded automatic mail gets its own event `message.auto_ignored` on the ticket").
 The graph is compiled without a checkpointer until M5.1; the database session and the
 dependencies (object store, model router, outbound-mail port, clock) reach the nodes through
 the run config, never through the state. (Since M5.1b: compiled with the checkpointer, and the
@@ -370,7 +372,10 @@ ticket is appended and classified on its message row, and: no status change (not
 time or intent change, `updated_at` untouched; ticket flag `unverified_reply` (once) and one
 `ticket.unverified_reply` event (`message_id`, `reasons`; actor `system`) per message, also
 for a cross-buyer message (`reasons: ["cross_buyer"]`). The message that created the ticket
-(the webhook's `ticket.created` followed by this message's `message.received`) is triaged as
+(M5.1c rule, `agent.deps.message_created_ticket`: the ticket's events begin with
+`ticket.created`, only `ticket.linked` may stand before the first `message.received`, and that
+event names this message — so the first message of a linked ticket, from the webhook or moved
+there by the worker, is its creating message) is triaged as
 before, verified or not, as long as the ticket has no buyer; once a verified message processed
 first has set the buyer, a creating message not from a verified contact of that buyer is
 treated like any other outsider's. The `human_review → triaged` exit is never taken on that
@@ -378,7 +383,8 @@ exemption: `update_ticket` requires the message itself to be from a verified con
 ticket's buyer. A resolved ticket is reopened by `identify_sender` (`resolved →
 reopened`, actor `system`), not by the webhook, and only for a message from a verified contact
 of the ticket's buyer; the webhook still routes replies to closed tickets and to tickets
-resolved more than 14 days ago to a new linked ticket.
+resolved more than 14 days ago to a new linked ticket (`common.tickets.service`:
+`routes_to_new_ticket`, `open_linked_ticket`; the worker uses the same functions, M5.1c below).
 
 **M3.4** adds `classify`, `human_triage` and `plan_subtasks`; the graph is now `normalize →
 guard_input → close_silently | identify_sender → human_review | classify → human_triage |
@@ -438,7 +444,8 @@ low-confidence or schema-failed message, automatic mail, a message not from the 
   priority, `from` is never null.
 The message's own classification is always on its message row with a `message.classified`
 event. **Event actors (owner ruling 1, 2026-12-17):** `system` for deterministic code (webhook,
-normaliser, sender verification, validators, the auto-reply close, the reopen by the worker,
+normaliser, sender verification, validators, the auto-reply close, `message.auto_ignored`,
+the worker's move (`message.moved` and the new ticket's events), the reopen by the worker,
 `ticket.unverified_reply`, `ticket.cross_account_reference`, the
 `human_review` status for `model_unavailable`, `erp_unavailable`);
 `agent` only for what model output caused (`message.classified`, the `→ triaged` change,
@@ -499,6 +506,36 @@ tool call (M5.1 note, M3 gate round 1).
   run's lease and a pending run of another message). Known gap until the M5b sweeper: a
   message whose job failed for good keeps its ticket's thread pending, and later messages of
   that ticket are deferred until their tries run out.
+
+**M5.1c — owner notes of M5.1** (`agent.runs.move`, `worker.main`, `close_silently`,
+`agent.deps`). Note 1 (ruling 2026-12-17 at the M3 merge): "no inbound buyer message may end
+without an effect on a ticket or a flag a human can see; this covers the reply that arrives
+while its ticket is being closed" — every terminal route of a non-automatic message changes the
+ticket a human sees (status, priority, due time, `updated_at`) or sets a flag with an event
+naming the message (`tests/integration/test_every_route_leaves_an_effect.py`, one row per
+route; M5.2 appends its routes).
+- **Automatic mail** that does not close its own `new` ticket → `message.auto_ignored` (above).
+  An automatic mail whose ticket is closed by the time the worker runs it is ignored the same
+  way and not moved.
+- **The worker's move** (note 3, approved: "Move such a message to a new linked ticket in the
+  worker, as the webhook does for closed tickets"). After the job has taken the lease of the
+  message's ticket and before the run starts, one short fenced transaction under that lease
+  (`move_if_routed`) locks and re-reads the message and the ticket; when the message is not
+  automatic, not processed, has no recorded node effect yet, and
+  `routes_to_new_ticket(ticket, now)` holds (closed, or resolved and `now - updated_at` > 14
+  days at the worker's clock), it calls `open_linked_ticket` (new ticket: `ticket.created`,
+  `ticket.linked`), sets `messages.ticket_id` to the new ticket, writes the message's
+  `message.received` there (payload as the webhook's, `threaded_by` copied) and
+  `message.moved` (`message_id`, `to_ticket_id`) on the old ticket; all actor `system`, nothing
+  else on the old ticket changes. The job then releases the old lease and takes the new
+  ticket's (thread = new ticket id; `Retry` if another run holds it). A redelivered job finds
+  the message on the new ticket, which does not route, and moves nothing; a processed message
+  is `already_processed`. A run interrupted after its first node effect is resumed on its
+  ticket, not moved. No model or tool is called in the move.
+- **Creating message** rule (above, "Who may change a ticket"). Checked: the webhook
+  (`ingest`) and the move write `ticket.created`, `ticket.linked` and the creating
+  `message.received` in one transaction on a ticket no other transaction can see yet, so no
+  other event can stand between them.
 
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),

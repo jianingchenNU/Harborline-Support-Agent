@@ -40,6 +40,7 @@ from agent.outbound import RefusingOutboundMail
 from agent.pipeline import ThreadBusy, build_pipeline
 from agent.runs.effects import fenced_transaction
 from agent.runs.lease import LEASE_DURATION, Lease, LeaseLost, acquire, live_until, release
+from agent.runs.move import move_if_routed
 from agent.tools.mcp_http import McpHttpToolCaller
 from common.config import get_settings
 from common.db import create_engine, make_session_factory
@@ -110,6 +111,16 @@ async def process_inbound_message(ctx: dict[str, Any], message_id: str) -> str:
     It raises `arq.worker.Retry(defer=...)` while another run's lease is live or the ticket's
     thread is pending for another message; when the pipeline raises, the lease is released and
     the error re-raised (the message stays unprocessed).
+
+    M5.1c, owner note 1 (ruling 2026-12-17): "no inbound buyer message may end without an
+    effect on a ticket or a flag a human can see; this covers the reply that arrives while its
+    ticket is being closed". Owner note 3: "Move such a message to a new linked ticket in the
+    worker, as the webhook does for closed tickets". Under the lease, before the run, a
+    non-automatic message whose ticket is now closed (or resolved more than 14 days ago) is
+    moved to a new linked ticket in one short fenced transaction (`agent.runs.move`, with the
+    webhook's `routes_to_new_ticket` and `open_linked_ticket`); the old lease is released and
+    the run takes the new ticket's lease (`Retry` if another run holds it: the redelivered job
+    finds the message on the new ticket and does not move it again).
     """
     factory: SessionFactory = ctx["session_factory"]
     pipeline: Pipeline = ctx["pipeline"]
@@ -124,19 +135,62 @@ async def process_inbound_message(ctx: dict[str, Any], message_id: str) -> str:
     ticket_id, processed_at = found
     if processed_at is not None:
         return "already_processed"
-    now = clock()
-    lease = await acquire(
-        factory, ticket_id=ticket_id, message_id=mid, holder=holder, now=now, duration=duration
-    )
-    if lease is None:
-        raise Retry(
-            defer=await _foreign_lease_defer(factory, ticket_id, now=now, duration=duration)
-        )
+    lease = await _lease(factory, ticket_id, mid, holder=holder, now=clock(), duration=duration)
     try:
         again = await _message(factory, mid)  # another run may have finished it meanwhile
         if again is None or again[1] is not None:
             await release(factory, lease, now=clock())
             return "already_processed" if again is not None else "unknown"
+        moved_to = await move_if_routed(factory, lease, clock=clock)
+    except LeaseLost:
+        await release(factory, lease, now=clock())  # fenced: a no-op when taken over
+        return "lease_lost"
+    except BaseException:
+        await release(factory, lease, now=clock())
+        raise
+    if moved_to is not None:
+        # The message now belongs to a new linked ticket (M5.1c): its run holds THAT ticket's
+        # lease and runs on its thread. A redelivered job finds the message there.
+        await release(factory, lease, now=clock())
+        lease = await _lease(factory, moved_to, mid, holder=holder, now=clock(), duration=duration)
+    return await _run(factory, pipeline, lease, mid, clock=clock)
+
+
+async def _lease(
+    factory: SessionFactory,
+    ticket_id: UUID,
+    message_id: UUID,
+    *,
+    holder: str,
+    now: datetime,
+    duration: timedelta,
+) -> Lease:
+    """The ticket's lease, or `Retry` deferred past the expiry of another run's live lease."""
+    lease = await acquire(
+        factory,
+        ticket_id=ticket_id,
+        message_id=message_id,
+        holder=holder,
+        now=now,
+        duration=duration,
+    )
+    if lease is None:
+        raise Retry(
+            defer=await _foreign_lease_defer(factory, ticket_id, now=now, duration=duration)
+        )
+    return lease
+
+
+async def _run(
+    factory: SessionFactory,
+    pipeline: Pipeline,
+    lease: Lease,
+    mid: UUID,
+    *,
+    clock: Callable[[], datetime],
+) -> str:
+    """Run the pipeline under `lease`, set `processed_at` fenced, release the lease."""
+    try:
         await pipeline(mid, lease)
         async with fenced_transaction(factory, lease, clock=clock) as session:
             message = await session.get(Message, mid)
