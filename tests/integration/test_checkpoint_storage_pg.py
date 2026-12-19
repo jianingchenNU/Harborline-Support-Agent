@@ -265,8 +265,8 @@ async def _seed_ticket_and_message(c: AsyncConnection) -> tuple[uuid.UUID, uuid.
     mid = (
         await c.execute(
             text(
-                "INSERT INTO app.messages (ticket_id, direction, message_id, from_addr)"
-                " VALUES (:t, 'inbound', :m, 'a@b.example') RETURNING id"
+                "INSERT INTO app.messages (ticket_id, direction, message_id, from_addr, received_at)"
+                " VALUES (:t, 'inbound', :m, 'a@b.example', now()) RETURNING id"
             ),
             {"t": tid, "m": f"<{uuid.uuid4().hex}@t.example>"},
         )
