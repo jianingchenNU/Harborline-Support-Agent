@@ -8,6 +8,8 @@
 # EMAIL_WEBHOOK_SECRET is named in .env.example with an EMPTY value (no default anywhere, owner
 # decision E): here it is generated when the key is missing or empty in .env; a non-empty value
 # is never changed.
+# MCP_SERVICE_TOKEN (M5.2a; commerce-mcp refuses to start without it) is treated the same way:
+# an empty line left from the commented M2 example is replaced, a set value is kept.
 # Secrets are never printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -50,9 +52,9 @@ if ! has MCP_MIGRATE_DATABASE_URL && grep -qE '^MCP_DATABASE_URL=postgresql\+asy
   mv "$tmp.new" "$tmp"
   echo "dev_env.sh: MCP_DATABASE_URL now uses the runtime role mcp_app (owner → MCP_MIGRATE_DATABASE_URL)"
 fi
-# Keys that .env.example names with an empty value but that must hold a generated secret: an
-# empty line is replaced, a missing key is added, a set value is kept. Never printed.
-for key in EMAIL_WEBHOOK_SECRET; do
+# Keys that must hold a generated secret even when .env has them with an empty value: an empty
+# line is replaced, a missing key is added, a set value is kept. Never printed.
+for key in EMAIL_WEBHOOK_SECRET MCP_SERVICE_TOKEN; do
   if grep -qE "^$key=[[:space:]]*$" "$tmp"; then
     grep -vE "^$key=" "$tmp" > "$tmp.new" || true
     mv "$tmp.new" "$tmp"

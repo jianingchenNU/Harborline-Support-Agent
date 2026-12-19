@@ -52,6 +52,8 @@ check: lint typecheck migrate test alembic-check ## Lint + typecheck + tests + a
 
 env: ## Create .env, or append keys new in .env.example (never changes existing lines)
 	./scripts/dev_env.sh
+	@# commerce-mcp bind-mounts data/build (fake ERP seed); create it so Docker does not.
+	@mkdir -p data/build
 
 up: env ## Core services + Odoo (profile erp); wait until healthy
 	$(COMPOSE) --profile erp up -d --wait --wait-timeout 1200

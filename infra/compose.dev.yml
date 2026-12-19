@@ -221,9 +221,58 @@ services:
       # psycopg. Worker only, never the api: checkpoints hold email text and tool results
       # (owner ruling C; schema lg_checkpoints, plan §10).
       CHECKPOINT_DATABASE_URL: postgresql://app_worker:${APP_WORKER_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      # commerce-mcp (M5.2a): the worker is its only caller; the api gets neither the URL nor
+      # the token.
+      MCP_URL: http://commerce-mcp:8080/mcp
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?run make env}
     depends_on:
       postgres: {condition: service_healthy}
       valkey: {condition: service_healthy}
+      commerce-mcp: {condition: service_healthy}
+
+  # MCP tool server over ErpGateway + logistics (M5.2a; plan §7, contracts/mcp-tools.md).
+  # Own environment, no shared anchor with api/worker: runtime role `mcp_app` only (never the
+  # schema owner `mcp`, no app or checkpoint credentials), no signing key (only the public JWKS),
+  # no model keys. Startup guards (commerce_mcp.asgi): refuses to start without
+  # MCP_SERVICE_TOKEN or LOGISTICS_URL, and refuses to serve when MCP_DATABASE_URL's role owns
+  # schema `mcp` or when that schema is missing (run make migrate). ERP_ADAPTER=odoo also needs
+  # ODOO_URL and the Odoo API key file, which this definition does not mount: with odoo in .env
+  # the service refuses to start (fail closed).
+  commerce-mcp:
+    build: {context: .., dockerfile: services/commerce-mcp/Dockerfile}
+    image: harborline/commerce-mcp:dev
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: dev
+      MCP_DATABASE_URL: postgresql+asyncpg://mcp_app:${MCP_APP_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?run make env}
+      # Host header values /mcp accepts: the worker's (service name and container port) and
+      # host-side callers through the published 127.0.0.1 port.
+      MCP_ALLOWED_HOSTS: '["commerce-mcp:8080","127.0.0.1","127.0.0.1:*","localhost","localhost:*"]'
+      MCP_AUTO_EXECUTE_ACTIONS: ${MCP_AUTO_EXECUTE_ACTIONS:-}
+      LOGISTICS_URL: http://logistics-mock:8070
+      ERP_ADAPTER: ${ERP_ADAPTER:-fake}
+      ERP_FAKE_SEED_DIR: /srv/commerce-mcp/seed
+      APPROVAL_VERIFY_KEYS_FILE: /run/harborline/approval_verify_keys.json
+      BUSINESS_TZ: ${BUSINESS_TZ:-Asia/Shanghai}
+      OTEL_EXPORTER: ${OTEL_EXPORTER:-none}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    volumes:
+      # The public JWKS only (mode 0644, written by scripts/approval_keys.py via make env); never
+      # the signing key and never the whole .secrets directory.
+      - ../.secrets/approval_verify_keys.json:/run/harborline/approval_verify_keys.json:ro
+      # FakeErpAdapter seed (JSONL written by make seed / make data; ERP_ADAPTER=fake).
+      - ../data/build:/srv/commerce-mcp/seed:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      pg-bootstrap: {condition: service_completed_successfully}  # creates role mcp_app
+    ports: ["127.0.0.1:${MCP_PORT:-18090}:8080"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
 
   # ---- obs profile: Langfuse v4 (ClickHouse = observability-only exception, plan.md §2) ----
   # Odoo 19 Community (system of record; erp-integration.md §2). Image pinned by digest
