@@ -8,7 +8,8 @@ under-count. Money is whole micro-USD (1 USD = 1,000,000); every number in the f
 integer. Anything unexpected in the file is an error (fail closed).
 
 `reserve` checks, in this order: unknown model, more than `MAX_INPUT_TOKENS` input tokens, then
-the run, phase and project caps. A refusal writes nothing.
+the run, phase and project caps. The phase cap is the cap of the ledger's own phase (caps are per
+phase since M5.0). A refusal writes nothing.
 
 Phases are a closed set (`KNOWN_PHASES`, M3 gate round 1): a ledger cannot be built for another
 phase, and a file line that names another phase is an error. A made-up phase would otherwise
@@ -22,9 +23,10 @@ import json
 import os
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal, Self, cast
 
 from agent.llm.prices import PriceTable
@@ -49,14 +51,47 @@ _USAGE_INTS = (
 )
 
 
+# Phase caps in micro-USD (changelog v1.1.5; M5 USD 3.00 from task M5.0, changelog v1.1.15).
+# The keys are exactly KNOWN_PHASES. Raising one is a reviewed code change.
+DEFAULT_PHASE_CAPS: Mapping[str, int] = MappingProxyType(
+    {
+        "M3": 1_000_000,  # USD 1.00
+        "M4": 1_000_000,  # USD 1.00 (owner decision 2026-12-17)
+        "M5": 3_000_000,  # USD 3.00 (owner decision at M5 start, task M5.0)
+        "M6": 1_000_000,  # USD 1.00 until M6 raises it by its own reviewed change
+        "M8": 1_000_000,  # USD 1.00
+    }
+)
+
+
 @dataclass(frozen=True)
 class Caps:
-    """Owner caps (changelog v1.1.5). Changing one is a reviewed code change: nothing on the
-    command line or in the environment raises a cap."""
+    """Owner caps (changelog v1.1.5, v1.1.15). Changing one is a reviewed code change: nothing on
+    the command line or in the environment raises a cap.
+
+    `phase_micro_usd` is a cap per phase; its keys must equal `KNOWN_PHASES`. An `int` means that
+    one cap for every known phase. It is stored as a read-only mapping."""
 
     run_micro_usd: int = 250_000  # USD 0.25 per run
-    phase_micro_usd: int = 1_000_000  # USD 1.00 per phase (M3; M4 from 2026-12-17)
+    phase_micro_usd: Mapping[str, int] | int = field(default_factory=lambda: DEFAULT_PHASE_CAPS)
     project_micro_usd: int = 20_000_000  # USD 20 for the project
+
+    def __post_init__(self) -> None:
+        raw = self.phase_micro_usd
+        caps = dict.fromkeys(KNOWN_PHASES, raw) if isinstance(raw, int) else dict(raw)
+        if frozenset(caps) != KNOWN_PHASES:
+            raise ValueError(
+                f"phase caps must name exactly the known phases {sorted(KNOWN_PHASES)}, "
+                f"got {sorted(caps)}"
+            )
+        for phase, cap in caps.items():
+            if type(cap) is not int:
+                raise ValueError(f"phase cap of {phase} must be an integer micro-USD amount")
+        object.__setattr__(self, "phase_micro_usd", MappingProxyType(caps))
+
+    def phase_cap(self, phase: str) -> int:
+        caps = self.phase_micro_usd
+        return caps if isinstance(caps, int) else caps[phase]  # a mapping after __post_init__
 
 
 class BudgetRefused(Exception):
@@ -230,7 +265,7 @@ class Ledger:
         def build(state: _State) -> dict[str, Any]:
             checks: tuple[tuple[RefusalReason, int, int], ...] = (
                 ("run_cap", state.total(run_id=self.run_id), self.caps.run_micro_usd),
-                ("phase_cap", state.total(phase=self.phase), self.caps.phase_micro_usd),
+                ("phase_cap", state.total(phase=self.phase), self.caps.phase_cap(self.phase)),
                 ("project_cap", state.total(), self.caps.project_micro_usd),
             )
             for reason, spent, cap in checks:
@@ -298,6 +333,7 @@ class Ledger:
 
 
 __all__ = [
+    "DEFAULT_PHASE_CAPS",
     "KNOWN_PHASES",
     "MAX_INPUT_TOKENS",
     "BudgetRefused",

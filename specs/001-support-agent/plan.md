@@ -846,10 +846,13 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     Totals are always computed from the file under a file lock; a reservation without a usage
     line counts at its worst case; a corrupt line (not JSON, not an object, unknown `type`,
     missing field, non-integer number) is an error naming the line.
-  - *Caps.* `Caps()` in code: USD 0.25 per run, USD 1.00 per phase (M3, and M4 by owner decision 2026-12-17), USD 20 for the project.
-    No flag and no environment variable changes a cap.
+  - *Caps.* `Caps()` in code: USD 0.25 per run, a cap per phase, USD 20 for the project. Phase
+    caps (`Caps.phase_micro_usd`, a read-only mapping whose keys equal `KNOWN_PHASES`): M5
+    USD 3.00 (task M5.0, changelog v1.1.15); M3, M4, M6 and M8 USD 1.00 (M6 is raised later by
+    its own reviewed change). `reserve` checks the cap of the ledger's own phase. No flag and no
+    environment variable changes a cap.
   - *Phase.* The ledger phase of a recording run is the code constant
-    `evals.run.CURRENT_PHASE` (`"M4"` since task M4.0; `"M3"` before); there is no `--phase` option and no environment
+    `evals.run.CURRENT_PHASE` (`"M5"` since task M5.0; `"M4"` from M4.0; `"M3"` before); there is no `--phase` option and no environment
     variable. Phases are the closed set `agent.llm.ledger.KNOWN_PHASES` (`M3, M4, M5, M6, M8`):
     `Ledger(phase=...)` refuses any other name before it touches the file, and a file line
     with another phase is an error naming the line, so a made-up phase cannot start from an

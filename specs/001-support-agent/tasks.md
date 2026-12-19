@@ -65,7 +65,7 @@ Split into two PRs, each with its own gate review and merge (owner, 2026-12-18; 
 v1.1.15): **M5a** = M5.0, M5.0b, M5.1, M5.2a, M5.2, M5.2b, M5.3 (graph, SOP registry, risk gate;
 read-only tools only, no write tool is called); **M5b** = M5.4–M5.7 (approval, token minting,
 resume, escalation, SLA cron, sweeper).
-- [ ] M5.0 Ledger phase M5 (`evals.run.CURRENT_PHASE`), per-phase caps (M5 USD 3.00; others unchanged), `claude-sonnet-5-5` in the price table
+- [x] M5.0 Ledger phase M5 (`evals.run.CURRENT_PHASE`), per-phase caps (M5 USD 3.00; others unchanged), `claude-sonnet-5-5` in the price table
 - [ ] M5.0b Runtime live model calls are opt-in (`RUNTIME_LIVE_MODELS`, default off, also in compose and `.env.example`) and, when on, go through the ledger caps under suite `runtime`; with a key present and the setting off no request leaves the process
 - [ ] M5.1 `ticket_graph` nodes per plan §4.1 with AsyncPostgresSaver; graph_version
 - **Note (M5.1, owner ruling 2026-12-17 at the M3 merge):** no inbound buyer message may end without an effect on a ticket or a flag a human can see; this covers the reply that arrives while its ticket is being closed (see the M5.1/M7 note below).
