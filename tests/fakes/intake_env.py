@@ -189,6 +189,8 @@ class IntakeEnv:
     fast_model: FakeChatModel | None = field(default=None, repr=False)  # of the last process()
     outbound: RecordingOutboundMail | None = field(default=None, repr=False)
     contacts: Any = field(default=None, repr=False)  # of the last process()
+    mcp: Any = field(default=None, repr=False)  # RecordingMcp of the last process()
+    reasoning_model: Any = field(default=None, repr=False)  # of the last process()
     _trans: Any = None
 
     # --- lifecycle -------------------------------------------------------------------------
@@ -393,6 +395,8 @@ class IntakeEnv:
         contacts: Any = None,
         authserv_id: str = AUTHSERV_ID,
         calendar: Any = None,
+        mcp: Any = None,
+        reasoning: Any = None,
     ) -> Any:
         """Run the worker job with the real pipeline (`build_pipeline`) and return its RunResult.
 
@@ -405,6 +409,10 @@ class IntakeEnv:
         (default: a FakeContactLookup that knows Anna Berg, an unverified contact of her buyer
         and a verified contact of another buyer). The model, the outbound fake and the lookup are
         kept in `self.fast_model` / `self.outbound` / `self.contacts` for assertions.
+        M5.2: the run also executes the SOP of its intent. By default `mcp` is a recording
+        commerce-mcp over a fresh fake ERP (`self.mcp` afterwards), `reasoning` is the
+        `AutoGatherModel` (gathers what the SOP's tools offer, then finishes) and one extraction
+        answer is queued after the classification for the facts only the buyer states.
         `calendar` (M3 gate round 1) is the `BusinessCalendar` of the SLA; the default is the
         calendar the SLA tests assume (`BusinessCalendar()`, Asia/Shanghai 09-18 Mon-Fri). It is
         handed to `GraphDeps(calendar=...)` as soon as that field exists.
@@ -412,19 +420,29 @@ class IntakeEnv:
         deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
         build_pipeline: Any = lookup("build_pipeline", "pipeline", "graph")
         static_router: Any = lookup("StaticModelRouter", "llm.router")
+        sop_env: Any = importlib.import_module("fakes.sop_env")
         self.fast_model = fast if fast is not None else FakeChatModel(responses=[])
         if router is None:
             self.fast_model.responses.extend(
                 [DEFAULT_CLASSIFICATION] if classify is None else classify
             )
+            self.fast_model.responses.append(sop_env.extraction_response())
+        self.mcp = mcp if mcp is not None else sop_env.default_mcp()
+        self.reasoning_model = (
+            reasoning if reasoning is not None else sop_env.AutoGatherModel(responses=[])
+        )
         self.outbound = outbound if outbound is not None else RecordingOutboundMail()
         self.contacts = contacts if contacts is not None else FakeContactLookup()
         models = (
             router
             if router is not None
-            else static_router({"fast": self.fast_model, "reasoning": FakeChatModel(responses=[])})
+            else static_router({"fast": self.fast_model, "reasoning": self.reasoning_model})
         )
-        extra: dict[str, Any] = {"session_factory": self.factory}  # M5.1b: a factory, no session
+        extra: dict[str, Any] = {
+            "session_factory": self.factory,  # M5.1b: a factory, no session
+            "mcp_call_tool": self.mcp,
+            "mcp_tool_schemas": sop_env.default_schemas(self.mcp),
+        }
         if calendar is not None or "calendar" in getattr(deps_cls, "__dataclass_fields__", {}):
             extra["calendar"] = calendar if calendar is not None else BusinessCalendar()
         pipeline = build_pipeline(

@@ -7,8 +7,8 @@ carry-over "A worker killed mid-run resumes from the checkpoint without repeatin
 tool call (idempotency keys are derived deterministically from ticket and action)"; M5.1 note
 "No row lock is held across a model or tool call".
 
-The crash is in-process (`FlakySaver`, as in test_durable_run_pg.py): armed inside the 2nd of 3
-tool calls, the first checkpoint write after it fails, so the effect of call 2 is committed and
+The crash is in-process (`CheckpointPutFails`, below): armed inside tool call N of 3 (N = 1, 2, 3),
+the first awaited checkpoint write after it fails, so the effect of call 2 is committed and
 its checkpoint is not. The re-run must find that effect and send nothing again.
 A SIGKILL variant (`fakes/durable_runner.py`) is not written: the runner child process would
 need the SOP model, MCP and schema fakes of `fakes/sop_env.py` (reported to the owner).
@@ -27,7 +27,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from common.time import utcnow
-from fakes.durable_env import DurableEnv, FlakySaver, SimulatedCrash, dump
+from fakes.durable_env import DurableEnv, SimulatedCrash, dump
 from fakes.sop_env import (
     FINISH,
     PO,
@@ -91,31 +91,48 @@ async def prepared(
     return ids, model, mcp, build_pipeline(deps, saver), lease
 
 
+class CheckpointPutFails(InMemorySaver):
+    """Fails ONCE on the first AWAITED checkpoint write (`aput`, the superstep's checkpoint) after
+    `arm()`. The pending writes of a task (`aput_writes`) are saved in the background in
+    LangGraph 1.3.x and their failure only surfaces at the end of the run, so only `aput` stops
+    the run at the superstep that holds the tool call: the call's effect is committed, its
+    checkpoint is not."""
+
+    armed = False
+
+    def arm(self) -> None:
+        self.armed = True
+
+    async def aput(self, *args: Any, **kwargs: Any) -> Any:
+        if self.armed:
+            self.armed = False
+            raise SimulatedCrash("process died between the tool call's commit and its checkpoint")
+        return await super().aput(*args, **kwargs)
+
+
+@pytest.mark.parametrize("crash_after", [1, 2, 3])
 async def test_a_completed_tool_call_is_not_repeated_after_a_crash(
-    env: DurableEnv, tmp_path: Path
+    env: DurableEnv, tmp_path: Path, crash_after: int
 ) -> None:
-    saver = FlakySaver()
+    saver = CheckpointPutFails()
     ids, model, mcp, pipeline, lease = await prepared(env, tmp_path, saver)
 
-    async def crash_inside_the_second_call(index: int) -> None:
-        if index == 1:
-            saver.arm()  # the next checkpoint write is the one of the superstep of call 2
+    async def crash_inside_the_call(index: int) -> None:
+        if index == crash_after - 1:
+            saver.arm()  # the next checkpoint write is the one of this call's superstep
 
-    mcp.on_call = crash_inside_the_second_call
+    mcp.on_call = crash_inside_the_call
+    sent = ["get_order", "get_shipment_tracking", "list_orders"]
     with pytest.raises(SimulatedCrash):
         await pipeline(UUID(ids["message_id"]), lease)
-    assert mcp.names == ["get_order", "get_shipment_tracking"]  # call 2 was sent and committed
+    assert mcp.names == sent[:crash_after]  # the call was sent and its effect committed
 
     result = await pipeline(UUID(ids["message_id"]), lease)  # the re-run
-    assert mcp.names == ["get_order", "get_shipment_tracking", "list_orders"]  # 1-2 not repeated
+    assert mcp.names == sent  # no completed call was sent again
     assert mcp.write_calls == []
     assert result.review_reason is None
     (sop_result,) = result.state["sop_results"]
-    assert [c["name"] for c in sop_result["calls"]] == [
-        "get_order",
-        "get_shipment_tracking",
-        "list_orders",
-    ]
+    assert [c["name"] for c in sop_result["calls"]] == sent
     assert len(model.gather_calls) == 4  # 3 proposals + finish: no model turn is asked twice
     effects = await env.effects(ids["message_id"])
     assert len(effects) == len(set(effects))
@@ -126,24 +143,6 @@ async def test_a_completed_tool_call_is_not_repeated_after_a_crash(
     keys = Counter((e.type, dump(e.payload)) for e in await env.events(ids["ticket_id"]))
     assert max(keys.values()) == 1, [k for k, n in keys.items() if n > 1]
     assert (await env.ticket(ids["ticket_id"])).status == "triaged"
-
-
-async def test_a_crash_after_the_first_call_does_not_resend_it(
-    env: DurableEnv, tmp_path: Path
-) -> None:
-    saver = FlakySaver()
-    ids, model, mcp, pipeline, lease = await prepared(env, tmp_path, saver)
-
-    async def crash_inside_the_first_call(index: int) -> None:
-        if index == 0:
-            saver.arm()
-
-    mcp.on_call = crash_inside_the_first_call
-    with pytest.raises(SimulatedCrash):
-        await pipeline(UUID(ids["message_id"]), lease)
-    await pipeline(UUID(ids["message_id"]), lease)
-    assert mcp.names == ["get_order", "get_shipment_tracking", "list_orders"]
-    assert len(model.gather_calls) == 4
 
 
 async def test_a_completed_run_replayed_from_its_checkpoint_calls_nothing(

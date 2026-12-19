@@ -235,7 +235,55 @@ async def r_moved_from_ticket_resolved_over_14_days(env: IntakeEnv) -> Armed:
     return Armed(ids["message_id"])
 
 
-# M5.2 appends its routes here (one `Route` per terminal route the SOP nodes add).
+# --- the routes the SOP nodes add (M5.2): each ends in human_review with an SOP reason ----------
+def sop_route(
+    reason: str, *, intent: str = "order_status", script: list[Any], mode: str = "real", **kw: Any
+) -> Callable[[IntakeEnv], Awaitable[Armed]]:
+    async def arrange(env: IntakeEnv) -> Armed:
+        sop_env: Any = importlib.import_module("fakes.sop_env")
+        ids = await deliver(env, f"rt-sop-{reason}")
+        mcp = sop_env.default_mcp()
+        mcp.mode = mode
+        reasoning = sop_env.SopScriptModel(responses=[], script=script, **kw)
+        return Armed(
+            ids["message_id"],
+            {
+                "classify": [classification_response(intent, 0.93)],
+                "mcp": mcp,
+                "reasoning": reasoning,
+            },
+        )
+
+    return arrange
+
+
+def _call(name: str, **arguments: Any) -> Any:
+    return importlib.import_module("fakes.sop_env").call(name, **arguments)
+
+
+# M5.2: one `Route` per terminal route the SOP nodes add.
+SOP_ROUTES: list[Route] = [
+    Route(
+        "human_review/sop_step_budget_exceeded",
+        sop_route(
+            "sbe",
+            intent="shipping_docs_request",
+            script=[_call("list_documents", so_no="SO-2026-01842")],
+            repeat_last=True,
+        ),
+    ),
+    Route(
+        "human_review/sop_tool_not_allowed_loop",
+        sop_route(
+            "tna", script=[_call("issue_refund", so_no="SO-2026-01842", amount=1)], repeat_last=True
+        ),
+    ),
+    Route(
+        "human_review/sop_erp_unavailable",
+        sop_route("eu", script=[_call("get_order", ref="NH-4471")], mode="unavailable"),
+    ),
+    Route("human_review/sop_needs_info", sop_route("ni", script=[])),
+]
 ROUTES: list[Route] = [
     Route("human_review/model_unavailable", r_model_unavailable),
     Route("human_review/erp_unavailable", r_erp_unavailable),
@@ -257,6 +305,7 @@ ROUTES: list[Route] = [
         "moved_from_ticket_closed_by_automatic_mail", r_moved_from_ticket_closed_by_automatic_mail
     ),
     Route("moved_from_ticket_resolved_over_14_days", r_moved_from_ticket_resolved_over_14_days),
+    *SOP_ROUTES,
 ]
 
 
@@ -312,6 +361,9 @@ def test_the_table_covers_every_review_reason_of_m5a_so_far() -> None:
         "classification_schema_error",
         "low_confidence",
         "graph_version_incompatible",
+        "step_budget_exceeded",
+        "tool_not_allowed",
+        "needs_info",
     ):
         assert reason in names
     assert len({r.name for r in ROUTES}) == len(ROUTES)

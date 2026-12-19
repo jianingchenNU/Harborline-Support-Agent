@@ -314,12 +314,10 @@ async def test_a_ticket_created_by_an_unverified_sender_is_changed_by_its_first_
         classify=[classification_response("order_status", 0.9, urgency="normal")],
     )
     ticket = await intake.ticket(first["ticket_id"])
-    # the creating message is triaged as before although nobody verified it, and no flag (a)
-    assert (ticket.status, ticket.primary_intent, ticket.priority) == (
-        "triaged",
-        "order_status",
-        "normal",
-    )
+    # the creating message is classified as before although nobody verified it, and no flag (a);
+    # M5.2: its SOP has no account data to gather and ends in human_review `needs_info`
+    assert (ticket.status, ticket.status_reason) == ("human_review", "needs_info")
+    assert (ticket.primary_intent, ticket.priority) == ("order_status", "normal")
     assert ticket.buyer_id is None and ticket.flags == []
     assert await events(intake, ticket.id, "ticket.unverified_reply") == []
 
@@ -327,7 +325,12 @@ async def test_a_ticket_created_by_an_unverified_sender_is_changed_by_its_first_
     await intake.process(ids["message_id"], classify=critical_refund())
     row = await intake.ticket(first["ticket_id"])
     assert (row.buyer_id, row.contact_id) == (BUYER_A, ANNA_CONTACT)  # set once, now
-    assert (row.status, row.priority, row.primary_intent) == ("triaged", "critical", "order_status")
+    # a human owns the ticket (human_review, intent already set): the status stays (M5.2)
+    assert (row.status, row.priority, row.primary_intent) == (
+        "human_review",
+        "critical",
+        "order_status",
+    )
     assert row.sla_due_at == CANDIDATE["critical"]
     assert row.flags == []
     assert await events(intake, ticket.id, "ticket.unverified_reply") == []
@@ -406,7 +409,11 @@ async def test_a_reply_that_opens_a_new_linked_ticket_does_so_whoever_sent_it(
     ]
     await intake.process(ids["message_id"], classify=critical_refund())
     new = await intake.ticket(ids["ticket_id"])
-    assert (new.status, new.primary_intent) == ("triaged", "refund_request")  # as today
+    assert new.primary_intent == "refund_request"  # as today
+    # a verified sender's SOP finishes cleanly (triaged as today); an unverified sender's has no
+    # account data to gather and ends in human_review `needs_info` (M5.2)
+    expected = ("triaged", None) if kind == "ticket_buyer" else ("human_review", "needs_info")
+    assert (new.status, new.status_reason) == expected
     assert new.flags == []  # it is the creating message of its ticket (reading a)
     assert await events(intake, ids["ticket_id"], "ticket.unverified_reply") == []
     old_row = await intake.ticket(ticket.id)

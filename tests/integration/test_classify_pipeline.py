@@ -39,6 +39,8 @@ PATH_TRIAGED = [
     "identify_sender",
     "classify",
     "plan_subtasks",
+    "run_sop",
+    "risk_gate",
     "update_ticket",
 ]
 
@@ -260,11 +262,14 @@ async def test_a_translation_failure_is_never_classified(intake: IntakeEnv) -> N
 async def test_an_unverified_sender_is_still_classified_and_triaged(intake: IntakeEnv) -> None:
     ids, result = await run(intake, load_eml("sender_spf_dkim_fail.eml"))
     assert "unverified_sender" in result.flags
-    assert result.path == PATH_TRIAGED
+    # M5.2: it is classified and planned as before; the SOP has no account data to gather for
+    # an unverified sender and hands the ticket to a human (`needs_info`), classification applied
+    assert result.path == [*PATH_TRIAGED[:5], "run_sop", "human_review", "update_ticket"]
     assert len(classifier_calls(intake)) == 1
     ticket = await intake.ticket(ids["ticket_id"])
-    assert ticket.status == "triaged"
+    assert (ticket.status, ticket.status_reason) == ("human_review", "needs_info")
     assert ticket.primary_intent == "order_status"
+    assert ticket.priority == "normal" and ticket.sla_due_at is not None
     assert ticket.buyer_id is None  # classification gives nobody a buyer
     message = await intake.message(ids["message_id"])
     assert message.classification is not None

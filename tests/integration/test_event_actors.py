@@ -43,6 +43,8 @@ EXPECTED: dict[tuple[str | None, ...], str] = {
     ("attachment.vision_failed",): SYSTEM,
     ("sender.identified",): SYSTEM,
     ("ticket.unverified_reply",): SYSTEM,  # owner ruling 2, 2026-12-17
+    ("sop.started",): SYSTEM,  # M5.2: the registry lookup is deterministic code
+    ("sop.tool_not_allowed",): AGENT,  # M5.2: the refused proposal is model output
     ("message.classified",): AGENT,
     ("ticket.triaged",): AGENT,
     ("ticket.priority_raised",): AGENT,

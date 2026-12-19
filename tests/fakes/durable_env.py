@@ -240,19 +240,37 @@ def make_deps(
     fast: FakeChatModel,
     contacts: Any,
     clock: Callable[[], datetime] = utcnow,
+    mcp: Any = None,
+    reasoning: Any = None,
 ) -> Any:
-    """`GraphDeps` with a session FACTORY (M5.1b), fake models and a recording outbound."""
+    """`GraphDeps` with a session FACTORY (M5.1b), fake models and a recording outbound.
+
+    M5.2: the run executes the SOP of its intent. By default `mcp` is a recording commerce-mcp
+    over a fresh fake ERP, `reasoning` is the `AutoGatherModel` and one extraction answer is
+    queued on `fast` after its recorded answers."""
     deps_cls: Any = importlib.import_module("agent.deps").GraphDeps
     router: Any = importlib.import_module("agent.llm.router").StaticModelRouter
+    sop_env: Any = importlib.import_module("fakes.sop_env")
+    fast.responses.append(sop_env.extraction_response())
+    mcp = mcp if mcp is not None else sop_env.default_mcp()
     return deps_cls(
         object_store=store,
-        models=router({"fast": fast, "reasoning": FakeChatModel(responses=[])}),
+        models=router(
+            {
+                "fast": fast,
+                "reasoning": reasoning
+                if reasoning is not None
+                else sop_env.AutoGatherModel(responses=[]),
+            }
+        ),
         outbound=RecordingOutboundMail(),
         clock=clock,
         contacts=contacts,
         authserv_id=AUTHSERV_ID,
         calendar=BusinessCalendar(),
         session_factory=session_factory,
+        mcp_call_tool=mcp,
+        mcp_tool_schemas=sop_env.default_schemas(mcp),
     )
 
 

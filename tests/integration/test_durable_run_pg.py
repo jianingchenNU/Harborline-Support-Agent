@@ -65,6 +65,8 @@ PATH_TRIAGED = [
     "identify_sender",
     "classify",
     "plan_subtasks",
+    "run_sop",
+    "risk_gate",
     "update_ticket",
 ]
 

@@ -28,7 +28,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID
 
 import pytest
@@ -382,3 +382,70 @@ async def process_ticket(
         ticket=await intake.ticket(ids["ticket_id"]),
         events=await intake.events_of(ids["ticket_id"]),
     )
+
+
+# --- defaults for the older pipeline tests (M5.2: every run with a classification runs an SOP) --
+class AutoGatherModel(FakeChatModel):
+    """The "reasoning" model of the shared drivers: a gather turn calls, in this order, each of
+    `get_order`, `get_invoice`, `list_documents` that the run was offered and has not called
+    yet, then finishes. So any SOP of a verified sender gathers its tool facts and ends without
+    a review reason. It answers nothing else (a classifier or an extractor call fails loudly)."""
+
+    ARGS: ClassVar[dict[str, dict[str, Any]]] = {
+        "get_order": {"ref": PO},
+        "get_invoice": {"so_no": SO},
+        "list_documents": {"so_no": SO},
+    }
+    done: list[str] = Field(default_factory=list[str])
+    gather_calls: list[list[BaseMessage]] = Field(default_factory=list[list[BaseMessage]])
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        self.gather_calls.append(list(messages))
+        if len(messages) <= 2:  # system + email only: the first turn of a new SOP run
+            self.done.clear()
+        name = next(
+            (n for n in self.ARGS if n in self.bound_tool_names and n not in self.done), None
+        )
+        if name is None:
+            call_ = {"name": finish_tool_name(), "args": {}, "id": "finish"}
+        else:
+            self.done.append(name)
+            call_ = {"name": name, "args": dict(self.ARGS[name]), "id": f"call_{len(self.done)}"}
+        self.responses = [FakeResponse(tool_calls=[call_])]
+        self.cursor = 0
+        return self._generate(messages, stop=stop, **kwargs)
+
+
+_SCHEMAS: dict[str, dict[str, Any]] = {}
+
+
+def default_mcp() -> RecordingMcp:
+    """A recording commerce-mcp over a fresh FakeErpAdapter (a temp dir per call)."""
+    import tempfile
+
+    return RecordingMcp(Path(tempfile.mkdtemp(prefix="sop-mcp-")))
+
+
+def default_schemas(mcp: RecordingMcp) -> dict[str, dict[str, Any]]:
+    """Tool input schemas, read once per process (a thread of its own: callable from a running
+    event loop)."""
+    if not _SCHEMAS:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            _SCHEMAS.update(pool.submit(asyncio.run, mcp.tool_schemas()).result())
+    return dict(_SCHEMAS)
+
+
+def extraction_response() -> FakeResponse:
+    """The `sop_extract` answer the shared drivers queue after the classification: every fact
+    only the buyer can state, as a statement."""
+    policy_registry = importlib.import_module("policy.sops.registry")
+    facts = {name: "stated by the buyer" for name in sorted(policy_registry.BUYER_FACTS)}
+    return FakeResponse(structured={"facts": facts})
