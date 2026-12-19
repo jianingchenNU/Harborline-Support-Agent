@@ -68,8 +68,9 @@ def test_settings_defaults_and_mode_validation() -> None:
     assert _f(s, "anthropic_api_key") is None
     assert _f(s, "model_mode") == "unavailable"
     assert _f(make_settings(model_mode="replay"), "model_mode") == "replay"
+    assert _f(make_settings(model_mode="live"), "model_mode") == "live"  # M5.0b: opt-in mode
     with pytest.raises(ValidationError):
-        make_settings(model_mode="live")
+        make_settings(model_mode="bogus")
 
 
 def test_the_api_key_is_a_secret_str() -> None:
