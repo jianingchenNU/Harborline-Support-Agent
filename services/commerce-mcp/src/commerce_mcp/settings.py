@@ -58,7 +58,11 @@ class McpSettings(BaseSettings):
     # Public JWKS (Ed25519) that verifies approval tokens; ERP_ADAPTER=odoo refuses without it.
     approval_verify_keys_file: Path | None = None
     # ERP_ADAPTER=odoo: JSON-2 base URL, database and API key file (written by
-    # `make odoo-bootstrap`, never in .env); refuses to start without the URL or the key.
+    # `make odoo-bootstrap`, never in .env); refuses to start without a URL or a non-empty,
+    # readable key file. MCP_ODOO_URL is the in-network address the container uses (compose
+    # default http://odoo:8069, owner ruling 2026-12-19); ODOO_URL is the host-side address in
+    # .env, used only when MCP_ODOO_URL is unset (host-side dev runs; compose never passes it).
+    mcp_odoo_url: str | None = None
     odoo_url: str | None = None
     odoo_db: str = "odoo"
     odoo_api_key_file: Path = Path(".secrets/odoo_api_key")
@@ -71,10 +75,30 @@ class McpSettings(BaseSettings):
             return frozenset(part.strip() for part in value.split(",") if part.strip())
         return value
 
-    def odoo_api_key(self) -> SecretStr | None:
-        if not self.odoo_api_key_file.is_file():
-            return None
-        return SecretStr(self.odoo_api_key_file.read_text(encoding="utf-8").strip())
+    def odoo_json2_url(self) -> str | None:
+        return self.mcp_odoo_url or self.odoo_url or None
+
+    def odoo_api_key(self) -> SecretStr:
+        """The Odoo API key from ODOO_API_KEY_FILE. Raises RuntimeError naming the variable (never
+        the content) when the file is missing, unreadable or empty."""
+        path = self.odoo_api_key_file
+        try:
+            value = path.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            raise RuntimeError(
+                f"ERP_ADAPTER=odoo: ODOO_API_KEY_FILE {path} does not exist "
+                "(run make odoo-bootstrap)"
+            ) from None
+        except (OSError, UnicodeDecodeError) as exc:
+            raise RuntimeError(
+                f"ERP_ADAPTER=odoo: ODOO_API_KEY_FILE {path} is not readable "
+                f"({type(exc).__name__}; the container runs as HOST_UID:HOST_GID, see make env)"
+            ) from None
+        if not value:
+            raise RuntimeError(
+                f"ERP_ADAPTER=odoo: ODOO_API_KEY_FILE {path} is empty (run make odoo-bootstrap)"
+            )
+        return SecretStr(value)
 
 
 @lru_cache(maxsize=1)

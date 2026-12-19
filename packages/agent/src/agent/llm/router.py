@@ -26,6 +26,7 @@ ModelRole = Literal["fast", "reasoning"]
 ROLES: tuple[ModelRole, ...] = ("fast", "reasoning")
 
 # Committed files of the repository (this file is packages/agent/src/agent/llm/router.py).
+# PRICES_PATH is the committed price table; the router loads `Settings.price_table_path`.
 _REPO = Path(__file__).resolve().parents[5]
 PRICES_PATH = _REPO / "evals" / "ledger" / "prices.yaml"
 _EVAL_LEDGER = ("evals", "ledger", "ledger.jsonl")
@@ -94,9 +95,12 @@ def _build_live_router(
     from common.time import utcnow
 
     if prices is None:
-        if not PRICES_PATH.is_file():
-            raise RuntimeError(f"MODEL_MODE=live needs the price table {PRICES_PATH}")
-        prices = PriceTable.load(PRICES_PATH)
+        price_table = settings.price_table_path
+        if not price_table.is_file():
+            raise RuntimeError(
+                f"MODEL_MODE=live needs the price table {price_table} (PRICE_TABLE_PATH)"
+            )
+        prices = PriceTable.load(price_table)
     if not EVAL_LEDGER_PATH.is_file():
         raise RuntimeError(f"MODEL_MODE=live needs the committed eval ledger {EVAL_LEDGER_PATH}")
     if inner_factory is None:
@@ -136,8 +140,8 @@ def build_runtime_router(
     """The router of a running service. `replay` binds replay-only cassette models (no inner
     model, whatever keys are configured) and refuses to start without the cassette directory.
     `live` (only with RUNTIME_LIVE_MODELS=true) binds ledger-metered real models;
-    `inner_factory`, `caps` and `prices` default to the live client, `Caps()` and the committed
-    price table (tests pass fakes)."""
+    `inner_factory`, `caps` and `prices` default to the live client, `Caps()` and the price table
+    at PRICE_TABLE_PATH (default the committed evals/ledger/prices.yaml; tests pass fakes)."""
     if settings.model_mode == "unavailable":
         return UnavailableModelRouter()
     if settings.model_mode == "live":

@@ -10,11 +10,26 @@
 # is never changed.
 # MCP_SERVICE_TOKEN (M5.2a; commerce-mcp refuses to start without it) is treated the same way:
 # an empty line left from the commented M2 example is replaced, a set value is kept.
+# HOST_UID / HOST_GID (M5.2a follow-up): the invoking user's uid and gid (`id -u`, `id -g`), the
+# user the dev compose file runs commerce-mcp as so it can read the 0600 Odoo key file; the
+# script refuses to run as root (uid or gid 0) and then writes nothing.
+# .secrets/odoo_api_key (SECRETS_DIR overrides .secrets, for testing only): created empty with
+# mode 0600 when missing, so the compose bind mount (create_host_path false) finds a file; an
+# existing file is never read, rewritten or re-moded.
 # Secrets are never printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
 ENV_FILE=${ENV_FILE:-.env}  # override only for testing the script
+SECRETS_DIR=${SECRETS_DIR:-.secrets}  # override only for testing the script
+
+# Bash's UID is readonly, hence HOST_UID / HOST_GID. Checked before anything is written.
+host_uid=$(id -u)
+host_gid=$(id -g)
+if [[ $host_uid == 0 || $host_gid == 0 ]]; then
+  echo "dev_env.sh: refusing to run as root (uid or gid 0); run make env as your own user" >&2
+  exit 1
+fi
 
 [[ -f "$ENV_FILE" ]] || : > "$ENV_FILE"
 tmp=$(mktemp)
@@ -35,6 +50,8 @@ derive() {
     MCP_DATABASE_URL) echo "postgresql+asyncpg://mcp_app:$(get MCP_APP_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
     # psycopg DSN (LangGraph checkpointer), hence the plain postgresql:// scheme.
     CHECKPOINT_DATABASE_URL) echo "postgresql://app_worker:$(get APP_WORKER_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
+    HOST_UID) echo "$host_uid" ;;
+    HOST_GID) echo "$host_gid" ;;
     *) echo "dev_env.sh: no derivation rule for $1" >&2; exit 1 ;;
   esac
 }
@@ -87,10 +104,20 @@ cp "$tmp" "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 echo "dev_env.sh: $ENV_FILE ready ($added key(s) added; existing values unchanged)"
 
+# Odoo API key file: make sure a file exists for the read-only bind mount. Only existence is
+# tested (also a dangling link counts, so nothing is written through it); noclobber makes the
+# create fail rather than truncate if a file appears meanwhile. umask 077 → mode 0600.
+mkdir -p "$SECRETS_DIR"
+key_file="$SECRETS_DIR/odoo_api_key"
+if [[ ! -e $key_file && ! -L $key_file ]]; then
+  (set -o noclobber; : > "$key_file")
+  echo "dev_env.sh: created an empty $key_file (mode 0600); make odoo-bootstrap writes the key"
+fi
+
 # Approval-token signing/verify keys (Ed25519) in .secrets/: created once, never overwritten,
 # never printed (scripts/approval_keys.py).
 if command -v uv >/dev/null 2>&1; then
-  uv run --frozen python scripts/approval_keys.py ensure --dir .secrets
+  uv run --frozen python scripts/approval_keys.py ensure --dir "$SECRETS_DIR"
 else
   echo "dev_env.sh: uv not found; run 'uv run --frozen python scripts/approval_keys.py ensure --dir .secrets'" >&2
 fi

@@ -32,7 +32,9 @@ COPY --from=build /opt/venv /opt/venv
 # No secrets either: the service token and DSN come from the environment, the public JWKS
 # (and, with ERP_ADAPTER=fake, the JSONL seed) from read-only bind mounts.
 WORKDIR /srv/commerce-mcp
-ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1
+# PYTHONDONTWRITEBYTECODE: bytecode is compiled at build (UV_COMPILE_BYTECODE); at runtime the
+# service writes nothing into image directories, so the dev compose host uid (M5.2a) works.
+ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER app
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=10 CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8080/healthz\", timeout=2).status == 200 else 1)"]

@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # and RUNTIME_LEDGER_PATH is set (M5.0b, owner ruling A, changelog v1.1.15).
     model_mode: Literal["unavailable", "replay", "live"] = "unavailable"
     cassette_dir: Path = Path("evals/cassettes")
+    # Price table of the cost ledger (USD per million tokens per model). The worker container
+    # gets the committed file as a read-only single-file mount (owner ruling 2026-12-19).
+    price_table_path: Path = Path("evals/ledger/prices.yaml")
     # Explicit opt-in to real model calls from a running service. Default off: with a key
     # present and this off, no model request leaves the process.
     runtime_live_models: bool = False

@@ -75,6 +75,7 @@ resume, escalation, SLA cron, sweeper).
 - **Note (M5.1/M7, M3 gate round 4):** a message of the ticket's buyer that reaches a ticket closed between webhook and worker (today: a ticket created by automatic mail that the buyer replied onto while it was still `new`; from M7 also a human closing it) is classified but nothing is applied and no human sees it. Move such a message to a new linked ticket in the worker, as the webhook does for closed tickets, or flag it with an event.
 - **Note (M5.1, owner rulings 2026-12-18):** the per-ticket run lease is fenced (holder + fence counter checked in every node-effect transaction; lease 5 min > model timeout + tool timeout); checkpoints (schema `lg_checkpoints`) are readable and writable by the worker role `app_worker` only, never by `app` or `mcp_app`; the approval token is never in a checkpoint.
 - [x] M5.2a commerce-mcp as a compose service (role `mcp_app`, startup guards intact, 127.0.0.1 port from `.env`, healthcheck; the worker depends on it) — before M5.2 calls tools at runtime
+  - Follow-ups (owner rulings 2026-12-19): containers replay recorded model calls (`MODEL_MODE` default `replay` for api and worker, cassettes and price table read-only in the worker, a miss is `model_unavailable`, no live call or writable ledger); commerce-mcp can use the Odoo adapter (the owner decided the earlier open question on the Odoo key: host uid/gid, the 0600 key file mounted read-only alone, in-network `MCP_ODOO_URL`, waits for Odoo when it runs).
 - [ ] M5.2 SOP registry (YAML) + `run_sop` subgraph with allowlists and step budget; binds `12_erp_integration` "ERP unavailable routes to humans"; every SOP id in the M3 intent → SOP map (`intent_map.yaml`) must exist in the registry (test)
 - **Note (M5.2, owner ruling 2026-12-17 at the M3 merge):** a contact-lookup outage on a threaded reply is retried with backoff; if it still fails the message is flagged `lookup_unavailable`, not `unverified_reply`.
 - **Note (M5.2, owner ruling 2026-12-17 at the M3 merge):** a message from a verified contact of the ticket's buyer is never closed without a reply or a human, even when the classifier says `auto_reply_or_noise`; silent closing stays header-based.
@@ -117,6 +118,7 @@ resume, escalation, SLA cron, sweeper).
 ## M8 — Resilience, observability, evals
 - [ ] M8.1 Model router fallback, circuit breaker, budgets; tool timeouts
 - **Note (M8.1, owner ruling 2026-12-18):** a per-day runtime spend cap before any public deployment (runtime live calls are opt-in from M5.0b).
+- **Note (M8.1/M9, owner ruling 2026-12-19):** live runtime in containers (writable ledger, per-day cap) is decided before the public deployment; in M5 containers only replay committed cassettes (`MODEL_MODE=replay`, cassettes and price table mounted read-only into the worker, no writable ledger mounted).
 - [ ] M8.2 OTel GenAI spans → Langfuse; Presidio redaction; Grafana dashboards
 - [ ] M8.3 Golden set (300) + redteam (≥ 80) + harness + judges validated
 - [ ] M8.4 τ²-bench adapter
@@ -126,6 +128,7 @@ resume, escalation, SLA cron, sweeper).
 ## M9 — Deploy
 - [ ] M9.1 Production compose (incl. Odoo restored from seed dump, Odoo UI not public) + Caddy + healthchecks; `release.yml` (GHCR, SSH deploy, migrate, smoke, rollback)
 - [ ] M9.2 Backups (pg_dump nightly to S3), log retention, secrets via SOPS
+- **Note (M9, owner ruling 2026-12-19):** production secrets handling replaces the dev uid approach (the dev compose file runs commerce-mcp as the host uid/gid so it can read the 0600 Odoo key file mounted read-only as a single file).
 - [ ] M9.3 Portal chat (P3) with SSE; binds `05` "Same flow works in portal chat with streaming" (moved from M5 by owner ruling 2026-12-18, changelog v1.1.15)
 - [ ] M9.4 README with architecture diagram, demo GIF, eval results table
 - [ ] M9.5 Small connection pool for commerce-mcp lock connections (round-3 finding 2: NullPool opens a connection per lock retry); integration test that stalls a real Postgres connection (TCP proxy) (delta-gate finding 4, deferred by the owner); owner, 2026-12-16 (lock stall known limitation): run the lock statements (try-lock, commit, unlock) on the raw asyncpg driver so the bound is exact (no SQLAlchemy 2 s graceful close, `LOCK_DRIVER_GRACE`), terminate a connect that completes after the deadline, and no error traceback for a deliberate terminate

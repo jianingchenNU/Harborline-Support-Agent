@@ -230,13 +230,14 @@ Key decisions:
   `DATABASE_URL` and `VALKEY_URL` made the container fail at start-up). Its fields are exactly
   `MCP_DATABASE_URL` (required), `MCP_SERVICE_TOKEN`, `MCP_ALLOWED_HOSTS`,
   `MCP_AUTO_EXECUTE_ACTIONS`, `LOGISTICS_URL`, `ERP_ADAPTER`, `ERP_FAKE_SEED_DIR`,
-  `APPROVAL_VERIFY_KEYS_FILE`, `ODOO_URL`, `ODOO_DB`, `ODOO_API_KEY_FILE` and `LOG_LEVEL`, with
+  `APPROVAL_VERIFY_KEYS_FILE`, `MCP_ODOO_URL`, `ODOO_URL`, `ODOO_DB`, `ODOO_API_KEY_FILE` and
+  `LOG_LEVEL`, with
   the same parsing and defaults as in `common.config`; any other variable (in the environment or
   in a host-side `.env`) is ignored, and the image has no `.env`. The compose service passes no
   `DATABASE_URL`, `VALKEY_URL`, `ENVIRONMENT`, `BUSINESS_TZ` or `OTEL_*`; a unit test loads the
   settings and builds the app from exactly the compose environment (and api and worker from
   theirs). `common.config.Settings` keeps `DATABASE_URL` and `VALKEY_URL` required for the api
-  and worker. Two read-only bind mounts: the public JWKS file
+  and worker. Read-only bind mounts: the Odoo API key file (single file, see below), the public JWKS file
   `.secrets/approval_verify_keys.json` only (never the signing key, never the whole `.secrets`
   directory) and `data/build` (the FakeErpAdapter JSONL seed; `make env` creates the directory
   so Docker does not). Startup guards are unchanged (no `MCP_DATABASE_URL`, no token, no
@@ -245,10 +246,38 @@ Key decisions:
   postgres healthy and pg-bootstrap completed (creates `mcp_app`). The worker is its only
   caller: `MCP_URL=http://commerce-mcp:8080/mcp` and the token, and it waits for commerce-mcp
   healthy; the api gets neither.
-  - **ERP adapter in compose:** compose runs commerce-mcp with the fake ERP (`ERP_ADAPTER`
-    defaults to `fake`). With `ERP_ADAPTER=odoo` in `.env` it fails closed (refuses to start),
-    because the Odoo API key file is not mounted. **Open owner decision:** how the Odoo API key
-    reaches the compose service (the key is re-issued by `make reset-odoo`).
+  - **ERP adapter in compose:** compose runs commerce-mcp with the fake ERP by default
+    (`ERP_ADAPTER` defaults to `fake`). **Decided by the owner 2026-12-19** (was an open owner
+    decision): with `ERP_ADAPTER=odoo` commerce-mcp uses the Odoo adapter in the container. The
+    API key file `.secrets/odoo_api_key` stays mode 0600 and the only copy (no chmod, no copy);
+    it is bind-mounted read-only as that single file (long syntax, `create_host_path: false`, so
+    a missing file is an error and never a root-owned directory) at `ODOO_API_KEY_FILE=
+    /run/harborline/odoo_api_key`, into commerce-mcp only (never api or worker, never the whole
+    `.secrets` directory, not the `.expires` file). To read it, the dev compose file runs
+    commerce-mcp as the host user (`user: ${HOST_UID}:${HOST_GID}`, non-root; `make env` writes
+    both from `id -u`/`id -g`, refuses uid or gid 0, and creates the key file empty with mode
+    0600 when missing without ever reading or rewriting an existing one); `HOME=/tmp` because
+    that uid has no passwd entry in the image. A single-file bind keeps the host uid, gid and
+    mode, and a key re-issued in place by `make reset-odoo` is visible without a recreate.
+    The JSON-2 address is the in-network `MCP_ODOO_URL` (compose default `http://odoo:8069`;
+    the host-side `ODOO_URL` is not passed), with `ODOO_DB` (default `odoo`). commerce-mcp
+    `depends_on: odoo {condition: service_healthy, required: false}`: `make up` (profile `erp`)
+    waits for a healthy Odoo, `make up-lite` starts without it. Start-up refuses
+    (`RuntimeError` naming `ODOO_API_KEY_FILE`, never the content) a missing, unreadable or
+    empty key file. Dev only: production secrets handling replaces the host uid approach (M9).
+    The image writes nothing at runtime into image directories (bytecode is compiled at build,
+    `PYTHONDONTWRITEBYTECODE`), so an arbitrary uid works.
+  - **Models in containers** (owner ruling 2026-12-19): compose passes
+    `MODEL_MODE=${MODEL_MODE:-replay}` to api and worker. Only the worker builds a model router:
+    it mounts `evals/cassettes` read-only at `CASSETTE_DIR=/srv/harborline/evals/cassettes` and
+    the single file `evals/ledger/prices.yaml` read-only at `PRICE_TABLE_PATH=
+    /srv/harborline/evals/prices.yaml`. A cassette miss is `model_unavailable` (human_review,
+    once, no retry loop, no live call). No live call from a container and no writable ledger
+    in M5: no `RUNTIME_LEDGER_PATH`, no ledger directory and no API key in compose
+    (`RUNTIME_LIVE_MODELS` stays false); live runtime in containers (writable ledger, per-day
+    cap) is decided before the public deployment (M8.1/M9). A host `.env` that still has an old
+    `MODEL_MODE=unavailable` line overrides the compose default (`make env` never changes
+    existing lines); `.env.example` no longer has an active `MODEL_MODE` line.
   - **Fresh volume:** commerce-mcp serves only once schema `mcp` exists, and the worker waits
     for commerce-mcp, so on a fresh volume `make up --wait` completes only after `make migrate`
     has run (run `make migrate` while `make up` is waiting, or re-run `make up` after it).
@@ -1098,8 +1127,13 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   commerce-mcp (M5.2a, §2.1) runs in compose with the fake ERP on `127.0.0.1:${MCP_PORT}`
   (container 8080, healthcheck `/healthz`, role `mcp_app`, JWKS-only and `data/build` read-only
   mounts, its own settings class `commerce_mcp.settings.McpSettings` with no app or Valkey
-  credentials); `ERP_ADAPTER=odoo` fails closed there until the owner decides how the Odoo API key is
-  provided. On a fresh volume `make migrate` must run before `make up --wait` can complete.
+  credentials). With `ERP_ADAPTER=odoo` (owner decision 2026-12-19, §2.1) it runs as the host
+  uid/gid with the 0600 Odoo key file mounted read-only alone and reaches Odoo at
+  `MCP_ODOO_URL` (default `http://odoo:8069`); `make up` waits for Odoo healthy, `make up-lite`
+  (no Odoo) starts it without waiting and is meant for `ERP_ADAPTER=fake`. Api and worker run
+  `MODEL_MODE=replay` by default; the worker mounts the cassettes and the price table
+  read-only (§2.1). On a fresh volume `make migrate` must run before `make up --wait` can
+  complete.
 - **Memory budget**: Odoo + its workers ≈ 1–2 GB; full stack fits in 8 GB (16 GB comfortable).
 - **Prod (single VM)**: compose profile `prod` behind Caddy with TLS; managed Postgres
   optional; Langfuse either self-hosted on the same VM (≥ 8 GB RAM total with Odoo; 16 GB
@@ -1161,11 +1195,15 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     (role `app`; unchanged in M5.1b).
   - *Worker.* `build_runtime_router`: `MODEL_MODE=replay` binds replay-only cassette models
     from `CASSETTE_DIR` and refuses to start when that directory does not exist (the worker
-    image does not contain `evals/`; mount it to use replay there).
+    image does not contain `evals/`; the dev compose file mounts `evals/cassettes` read-only,
+    §2.1). A cassette miss raises `CassetteMiss` (an `Unavailable`): the step takes its
+    `model_unavailable` path once.
   - *Runtime live mode* (M5.0b, owner ruling A, changelog v1.1.15). `MODEL_MODE=live` refuses
     to start (`RuntimeError`) unless `RUNTIME_LIVE_MODELS=true`, unless `RUNTIME_LEDGER_PATH` is
     set, and when that path is the committed eval ledger `evals/ledger/ledger.jsonl`; it needs
-    the committed price table `evals/ledger/prices.yaml` (mount `evals/` in the image). Each
+    the price table at `PRICE_TABLE_PATH` (`Settings.price_table_path`, default the committed
+    `evals/ledger/prices.yaml`) and the committed eval ledger as baseline, which no container
+    mounts in M5 (live mode is not used in containers). Each
     role is a `MeteredChatModel` (`agent.llm.metered`) around the `agent.llm.live` client: one
     reservation (the cassette module's `reserve_call`: input estimate + `max_tokens` output)
     before the call and one usage line (`settle_call`) after it, under suite `runtime`, the
@@ -1185,9 +1223,9 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   pending approvals reference removed nodes (§4.6).
 
 ## 13. Configuration (env)
-`DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY (placed by the owner; read through `common.config` by `make test-live` and, only with RUNTIME_LIVE_MODELS=true and MODEL_MODE=live, by a service; never in compose), MODEL_MODE=unavailable|replay|live (default `unavailable`; `live` refuses to start without RUNTIME_LIVE_MODELS=true and RUNTIME_LEDGER_PATH), RUNTIME_LIVE_MODELS=false (explicit opt-in to runtime live calls; compose api and worker pass `${RUNTIME_LIVE_MODELS:-false}`), RUNTIME_LEDGER_PATH (runtime cost ledger of MODEL_MODE=live; no default; never `evals/ledger/ledger.jsonl`), CASSETTE_DIR=evals/cassettes (replay only), FALLBACK_PROVIDER, FALLBACK_API_KEY,
+`DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY (placed by the owner; read through `common.config` by `make test-live` and, only with RUNTIME_LIVE_MODELS=true and MODEL_MODE=live, by a service; never in compose), MODEL_MODE=unavailable|replay|live (default `unavailable`; compose api and worker pass `${MODEL_MODE:-replay}`; `live` refuses to start without RUNTIME_LIVE_MODELS=true and RUNTIME_LEDGER_PATH), RUNTIME_LIVE_MODELS=false (explicit opt-in to runtime live calls; compose api and worker pass `${RUNTIME_LIVE_MODELS:-false}`), RUNTIME_LEDGER_PATH (runtime cost ledger of MODEL_MODE=live; no default; never `evals/ledger/ledger.jsonl`), CASSETTE_DIR=evals/cassettes (replay only; compose worker: read-only mount), PRICE_TABLE_PATH=evals/ledger/prices.yaml (cost-ledger price table; compose worker: read-only single-file mount), FALLBACK_PROVIDER, FALLBACK_API_KEY,
 MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, TEI_EMBED_URL, TEI_RERANK_URL (TEI base URLs; unset by default, `make kb-ingest` refuses to run without TEI_EMBED_URL), EMBEDDING_MODEL=BAAI/bge-m3, RERANK_MODEL=BAAI/bge-reranker-v2-m3,
-MCP_URL (worker: full URL of commerce-mcp's `/mcp`; compose worker `http://commerce-mcp:8080/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN (commerce-mcp and worker only, generated by `make env`, never the api), MCP_PORT (host port of commerce-mcp, default 18090), MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
+MCP_URL (worker: full URL of commerce-mcp's `/mcp`; compose worker `http://commerce-mcp:8080/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN (commerce-mcp and worker only, generated by `make env`, never the api), MCP_PORT (host port of commerce-mcp, default 18090), MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL (host-side), MCP_ODOO_URL (commerce-mcp container, default `http://odoo:8069`; ODOO_URL is the fallback on the host), ODOO_DB, ODOO_API_KEY_FILE (mcp only; the 0600 key file, mounted read-only alone), HOST_UID/HOST_GID (dev compose: the user commerce-mcp runs as; written by `make env`, never 0),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
 APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),
 APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only; required by `commerce_mcp.settings.McpSettings`, the only settings commerce-mcp reads),

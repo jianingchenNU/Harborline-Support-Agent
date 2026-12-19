@@ -2,14 +2,15 @@
 
 Wires the tools to real dependencies from `commerce_mcp.settings.McpSettings` (its own settings,
 never `common.config`: no app, Valkey, checkpoint or model credentials):
-ERP_ADAPTER=odoo → `OdooAdapter` over JSON-2 (API key from ODOO_API_KEY_FILE);
+ERP_ADAPTER=odoo → `OdooAdapter` over JSON-2 at MCP_ODOO_URL (in the container; ODOO_URL on the
+host when MCP_ODOO_URL is unset), API key from ODOO_API_KEY_FILE;
 ERP_ADAPTER=fake → `FakeErpAdapter` over the JSONL seed in ERP_FAKE_SEED_DIR;
 logistics → `HttpLogisticsGateway(LOGISTICS_URL)`; the mcp store → `PgMcpStore` over
 MCP_DATABASE_URL (required: the settings refuse to load without it); approval tokens are verified
 with the JWKS in APPROVAL_VERIFY_KEYS_FILE; photo evidence → `PgPhotoEvidenceReader` on the same
 engine. Refuses to start without MCP_SERVICE_TOKEN (fail closed: /mcp is never served
-unauthenticated) or LOGISTICS_URL, and with ERP_ADAPTER=odoo without ODOO_URL, the API key file or
-the verify keys (real writes need keys).
+unauthenticated) or LOGISTICS_URL, and with ERP_ADAPTER=odoo without an Odoo URL, a non-empty
+readable API key file or the verify keys (real writes need keys).
 At startup (lifespan) it refuses to serve when MCP_DATABASE_URL's role owns schema `mcp` (or has
 its privileges): the runtime role is `mcp_app`, the owner URL is for migrations only (R10).
 """
@@ -47,10 +48,11 @@ def build_app(settings: McpSettings) -> Starlette:
     closers: list[Callable[[], Awaitable[None]]] = [logistics.aclose]
     erp: ErpGateway
     if settings.erp_adapter == "odoo":
-        key = settings.odoo_api_key()
-        if not settings.odoo_url or key is None:
-            raise RuntimeError("ERP_ADAPTER=odoo needs ODOO_URL and the API key file")
-        client = Json2Client(settings.odoo_url, settings.odoo_db, key)
+        url = settings.odoo_json2_url()
+        if not url:
+            raise RuntimeError("ERP_ADAPTER=odoo needs MCP_ODOO_URL (or ODOO_URL on the host)")
+        key = settings.odoo_api_key()  # RuntimeError naming ODOO_API_KEY_FILE, never the key
+        client = Json2Client(url, settings.odoo_db, key)
         closers.append(client.aclose)
         erp = OdooAdapter(client, logistics)
     else:
