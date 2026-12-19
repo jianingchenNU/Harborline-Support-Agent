@@ -36,6 +36,53 @@ def test_committed_table_matches_the_researched_haiku_prices() -> None:
     assert p.checked == date(2026, 12, 16)
 
 
+SONNET = "claude-sonnet-5-5"
+
+
+def test_committed_table_has_the_researched_sonnet_prices() -> None:
+    p = prices.PriceTable.load(COMMITTED).get(SONNET)
+    assert p is not None
+    assert p.input_per_mtok_usd == Decimal("2")
+    assert p.output_per_mtok_usd == Decimal("10")
+    assert p.cache_write_per_mtok_usd == Decimal("2.50")
+    assert p.cache_read_per_mtok_usd == Decimal("0.10")
+    assert p.source_url == URL
+    assert p.checked == date(2026, 12, 18)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"input_tokens": 1_000, "output_tokens": 100}, 3_000),  # 2000 + 1000, exact
+        ({"input_tokens": 1, "output_tokens": 1}, 12),
+        ({"input_tokens": 0, "output_tokens": 0, "cache_write_tokens": 3}, 8),  # 7.5 up
+        ({"input_tokens": 0, "output_tokens": 0, "cache_read_tokens": 1}, 1),  # 0.1 up
+        (
+            {
+                "input_tokens": 10,
+                "output_tokens": 3,
+                "cache_write_tokens": 8,
+                "cache_read_tokens": 100,
+            },
+            80,  # 20 + 30 + 20 + 10
+        ),
+        ({"input_tokens": 0, "output_tokens": 0}, 0),
+    ],
+)
+def test_sonnet_cost_is_exact_integer_micro_usd_rounded_up(
+    kwargs: dict[str, int], expected: int
+) -> None:
+    cost = prices.PriceTable.load(COMMITTED).cost_micro_usd(SONNET, **kwargs)
+    assert cost == expected
+    assert type(cost) is int
+
+
+def test_haiku_prices_are_unchanged_by_the_sonnet_entry() -> None:
+    p = prices.PriceTable.load(COMMITTED).get(HAIKU)
+    assert p is not None
+    assert (p.input_per_mtok_usd, p.output_per_mtok_usd) == (Decimal("0.10"), Decimal("0.50"))
+
+
 def test_load_reads_prices_as_decimal(tmp_path: Path) -> None:
     p = table(tmp_path).get(HAIKU)
     assert p is not None and p.model == HAIKU

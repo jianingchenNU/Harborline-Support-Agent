@@ -89,9 +89,13 @@ def test_the_committed_ledger_parses_with_integer_costs_and_stays_under_the_caps
         row = json.loads(line, parse_float=no_float)
         assert type(row["cost_micro_usd"]) is int, n
     table = prices.PriceTable.load(PRICES)
-    lg = ledger.Ledger(LEDGER, table, phase="M3", run_id="hygiene-check")
-    assert lg.project_total() <= ledger.Caps().project_micro_usd
-    assert lg.phase_total() <= ledger.Caps().phase_micro_usd  # M3: USD 1.00
+    caps = ledger.Caps()
+    assert ledger.Ledger(LEDGER, table, phase="M3", run_id="h").project_total() <= (
+        caps.project_micro_usd
+    )
+    for phase in sorted(ledger.KNOWN_PHASES):  # M5.0: every phase within its own cap
+        lg = ledger.Ledger(LEDGER, table, phase=phase, run_id="hygiene-check")
+        assert lg.phase_total() <= caps.phase_micro_usd[phase], phase
 
 
 # --- scanner self-tests (they carry the weight while the directories are empty) -----------
