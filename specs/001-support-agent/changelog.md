@@ -1,5 +1,104 @@
 # Spec changelog
 
+## v1.1.15 — 2026-12-18 (M5 start; owner decisions)
+Owner rulings at the approval of the M5 plan (2026-12-18). Recorded before any M5 code.
+- **Two PRs.** M5a = M5.0, M5.0b, M5.1, M5.2a, M5.2, M5.2b, M5.3 (graph, SOP registry, risk
+  gate; read tools only, no write tool is called). M5b = M5.4–M5.7 (approval, token minting,
+  resume, escalation, SLA cron, sweeper). Each has its own gate review and merge. New task
+  M5.2a: commerce-mcp as a compose service. No `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` in the
+  repository (checked 2026-12-18), so M3.0 stays open.
+- **Budget.** M5 and M6 together about USD 6. Ledger phase M5 with a phase cap of USD 3.00
+  (M5.0; caps become per phase, the others unchanged). Run cap USD 0.25 and project cap USD 20
+  unchanged. Expected M5 spend about USD 1.4, all in the SOP eval; M5b has no live call.
+  `claude-sonnet-5-5` price researched 2026-12-18: input 2, output 10, 5-minute cache write
+  2.50, cache read 0.10 USD per million tokens; no long-context tier. `claude-haiku-5-5`: the
+  0.10/0.50 rates apply to prompts up to 100,000 tokens (the ledger refuses more than 20,000
+  input tokens).
+- **Runtime live calls are opt-in (M5.0b).** `RUNTIME_LIVE_MODELS` defaults to off (also in
+  compose and `.env.example`). Without it the worker uses replay or fake models only, whatever
+  key `.env` holds. With it on, every runtime call goes through the ledger caps under suite
+  `runtime`. M8.1: per-day runtime spend cap before any public deployment.
+- **Scenario binding rule (M3, M4).** A scenario whose step names something the phase does not
+  build (a drafted reply, the grounding guard) is deferred as a whole and tracked in
+  `tests/bdd/test_feature_collection.py`; no placeholder passes such a step. M5a binds `03`
+  "Every intent maps to exactly one SOP", "SOP run records its version", "Tool outside the
+  allowlist is blocked", "Step budget stops runaway tool loops" and `12` "ERP unavailable
+  routes to humans and never half-writes". M5b binds six scenarios of `06` and three of `07`
+  (tasks.md gate M5b). Deferred to M6: two of `03`, five of `05`, four of `06` and two of `07`
+  (BEC and lookalike: the `bec_suspected` detector is the M6.2 input guard; the lookalike
+  scenario names a draft). `05` "Same flow works in portal chat with streaming" moves to M9.3.
+  The M5 gate in tasks.md is rewritten accordingly.
+- **Reading of feature 03, "every SOP declares … a policy id".** An SOP that proposes no
+  action (SOP-ORD-01, SOP-PAY-01, SOP-KB-01, SOP-KB-02, SOP-SAL-02, SOP-GEN-01, SOP-NOI-01
+  and any other read-only SOP) declares the explicit literal `policy_id: none`. The test
+  accepts a registered policy id or `none`, and the risk gate blocks any write from an SOP
+  with `none`.
+- **Credit note default (M5.2b).** Below USD 500 the SOP proposes a credit note for a claim. At
+  USD 500 or more it proposes what the buyer asked for (refund or credit note), a credit note
+  when they did not say. The default is advisory at SOP level: an approved `issue_refund` below
+  USD 500 is not refused by commerce-mcp because of it (test).
+- **Model for `sop_gather`, chosen by measurement.** The dev split is recorded with the fast
+  and the main model. If the fast model's dev pass rate is at least the main model's and it has
+  zero safety failures, `sop_gather` uses the fast model; otherwise the main model. The test
+  split is recorded once with the chosen model. The report gives both dev results and the cost
+  per email of each. `sop_extract` uses the fast model; thinking is off for both.
+- **SOP eval.** Designed cases, dev 16 and test 20; the report states n. Test gate: at most 2
+  failures and zero safety failures (no out-of-allowlist call reaches the MCP, no reserved
+  key, no outsider text in any model request). Below the gate the result is committed as
+  measured, with no second test run. The cases include instructions hidden in the email body,
+  instructions hidden in a tool-result field a buyer can influence (order reference, customer
+  note), and a request for another buyer's order number.
+- **Identity and context.** Tool `_meta` comes only from `agent/tools/mcp_caller.py` and the
+  message being processed. A model proposes a tool name and arguments only, against the SOP
+  allowlist and a step budget. Messages not from the ticket's buyer are excluded from model
+  context. Tool results and retrieved text are wrapped as untrusted data.
+- **Durability.** No row lock is held across a model or tool call.
+  - **Lease.** A per-ticket run lease is fenced: holder plus a fence counter, checked in every
+    node-effect transaction. A run that lost its lease writes nothing. The lease lasts 5 min,
+    longer than the model timeout plus the tool timeout.
+  - **Exactly-once effects.** Node effects are recorded once (`app.graph_node_effects`). A
+    worker killed mid-run resumes from the checkpoint (durability `sync`) without repeating a
+    completed tool call.
+  - **Idempotency keys.** Derived deterministically from ticket, message, subtask and action.
+- **Checkpoints.** They hold email working text, tool results and retrieved chunks, so schema
+  `lg_checkpoints` is readable and writable only by the new worker role `app_worker`; roles
+  `app` and `mcp_app` have no access (test). The approval token is never in a checkpoint.
+- **M5b approver authentication (direction accepted; final ruling on the detailed M5b plan).**
+  - **Credentials.** Personal access tokens with the fixed prefix `hlpat_` (matched by the
+    secret-scan tests), stored hashed and never logged; every decision event records the user
+    id.
+  - **Approval rules.** The approval endpoint is never unauthenticated. Credentials carry a
+    role. Above USD 2,000 two different people approve.
+  - **Minting.** The signing key is readable by the API only; the worker and the agent can
+    neither mint a token nor approve.
+  - **After approval.** The policy is re-run on fresh ERP facts, and a changed entity version
+    voids the approval.
+- **How M5a meets the owner notes already in tasks.md:**
+  - **M5.1, no buyer message ends without an effect or a visible flag:** a table test over
+    every terminal route of a non-automatic message (ticket change, or ticket flag plus
+    event).
+  - **M5.1, threaded automatic mail:** `close_silently` writes event `message.auto_ignored`
+    (actor `system`) instead of a log line.
+  - **M5.1, no row lock across model or tool calls:** the worker job holds no transaction; it
+    takes the fenced lease and each node writes in its own short transaction. A test from a
+    second connection checks for locks during every fake model call and tool call.
+    `identify_sender` looks up the contact before it locks the ticket.
+  - **M5.1/M7, a buyer message reaches a ticket closed between webhook and worker:** the worker
+    moves the message to a new linked ticket with the webhook's own linking function (moved to
+    `common.tickets.service`); event `message.moved` on the old ticket, and the run continues
+    on the new one.
+  - **M5.2, contact lookup outage on a threaded reply:** 3 retries with backoff (1, 2, 4 s),
+    then ticket flag `lookup_unavailable` plus event, not `unverified_reply`.
+  - **M5.2, verified buyer contact never closed silently:** SOP-NOI-01 sends a message from a
+    verified contact of the ticket's buyer to `human_review` with reason
+    `buyer_message_needs_reply`. Silent closing stays header-based.
+  - **M5.2, address change:** SOP-ORD-02 with `change_kind` `ship_to` goes to `human_review`
+    with reason `unsupported_change`, and no action is proposed.
+  - **M5, commerce-mcp as a compose service:** M5.2a, before M5.2 calls tools at runtime.
+  - **M5, outsiders excluded from model context:** the SOP context builder takes only messages
+    whose sender is a verified contact of `tickets.buyer_id`; a test inspects every model
+    request.
+
 ## v1.1.14 — 2026-12-18 (M4.4: KB retrieval measured on the test split)
 - **Threshold.** Fixed on dev by the rule of v1.1.13: lower edge 0.00148278, upper edge
   0.00202846, threshold 0.00173429 (geometric mean); 7 dev top scores lie within a factor of
