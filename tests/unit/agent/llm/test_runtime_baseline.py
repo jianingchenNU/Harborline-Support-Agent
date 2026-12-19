@@ -155,7 +155,7 @@ def test_a_baseline_file_is_never_written(tmp_path: Path) -> None:
     base = write_baseline(tmp_path / "base.jsonl", phase="M5", run_id="eval", cost=5000)
     os.utime(base, (1_000_000_000, 1_000_000_000))
     before = (base.read_bytes(), base.stat().st_mtime_ns)
-    ledger = make(tmp_path, [base], caps=caps(phase=5000 + 2 * w))
+    ledger = make(tmp_path, [base], caps=caps(phase=5000 + 3 * w))
     rid = reserve(ledger)
     ledger.settle(rid, ledger_mod.Usage(input_tokens=10, output_tokens=5))
     reserve(ledger)
