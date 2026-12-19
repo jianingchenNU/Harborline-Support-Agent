@@ -292,6 +292,7 @@ def asgi_mod(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     }.items():
         monkeypatch.setenv(k, v)
     monkeypatch.chdir(tmp_path)
+    importlib.import_module("commerce_mcp.settings").get_mcp_settings.cache_clear()
     monkeypatch.delitem(sys.modules, "commerce_mcp.asgi", raising=False)
     mod = importlib.import_module("commerce_mcp.asgi")
     monkeypatch.delitem(sys.modules, "commerce_mcp.asgi", raising=False)
