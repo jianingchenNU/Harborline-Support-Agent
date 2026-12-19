@@ -399,7 +399,7 @@ def test_worker_startup_inputs_from_the_compose_env(
     McpHttpToolCaller(s.mcp_url, s.mcp_service_token)
     S3ObjectStore.from_settings(s)
     calendar_from_settings(s)
-    build_runtime_router(s, cassette_root=s.cassette_dir)  # must not raise
+    build_runtime_router(s, cassette_root=REPO / "evals" / "cassettes")  # must not raise
     from common.config import get_settings
     from worker.main import build_redis_settings
 
@@ -414,16 +414,16 @@ def test_worker_startup_inputs_from_the_compose_env(
 def test_model_settings_from_the_compose_env_are_startable_and_live_is_off(
     service: str, empty_world: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Default container mode: models unavailable (no MODEL_MODE passed), live opt-in off, no
-    ledger path, no API key. build_runtime_router needs no file to start in this mode."""
+    """Default container mode (owner ruling 2026-12-19): replay of committed cassettes, live
+    opt-in off, no ledger path, no API key."""
     from agent.llm.router import build_runtime_router
 
     s = _load_settings(service, empty_world, monkeypatch)
-    assert s.model_mode == "unavailable"
+    assert s.model_mode == "replay"
     assert s.runtime_live_models is False
     assert s.runtime_ledger_path is None
     assert s.anthropic_api_key is None
-    build_runtime_router(s, cassette_root=s.cassette_dir)
+    build_runtime_router(s, cassette_root=REPO / "evals" / "cassettes")
 
 
 @pytest.mark.parametrize("service", ["api", "worker"])
@@ -433,5 +433,5 @@ def test_compose_never_enables_live_models_without_a_ledger_path(service: str) -
     env = compose_env(service)
     if "MODEL_MODE" in env and env["MODEL_MODE"] == "live":
         assert "RUNTIME_LEDGER_PATH" in env
-    if "MODEL_MODE" in env and env["MODEL_MODE"] == "replay":
+    if service == "worker" and env.get("MODEL_MODE") == "replay":  # the api builds no router
         assert "CASSETTE_DIR" in env

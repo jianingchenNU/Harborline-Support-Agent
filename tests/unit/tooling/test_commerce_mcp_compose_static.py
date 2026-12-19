@@ -117,7 +117,10 @@ def test_service_has_a_healthcheck_on_healthz() -> None:
 def test_service_waits_for_postgres_only() -> None:
     dep = _svc().get("depends_on") or {}
     assert dep["postgres"]["condition"] == "service_healthy"
-    for name in dep:
+    for name, cfg in dep.items():
+        if name == "odoo":  # M5.2a follow-up: waits for Odoo only when it runs (required: false)
+            assert cfg == {"condition": "service_healthy", "required": False}
+            continue
         assert "profiles" not in SERVICES[name], f"{name} is profile-gated; commerce-mcp is not"
 
 
@@ -154,6 +157,7 @@ def test_service_does_not_inherit_the_api_environment() -> None:
         "MCP_AUTO_EXECUTE_ACTIONS", "LOGISTICS_URL", "ERP_ADAPTER", "ERP_FAKE_SEED_DIR",
         "APPROVAL_VERIFY_KEYS_FILE", "ODOO_URL", "ODOO_DB", "ODOO_API_KEY_FILE",
         "LOG_LEVEL", "BUSINESS_TZ", "OTEL_EXPORTER", "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "MCP_ODOO_URL", "HOME",  # M5.2a follow-up: in-network Odoo address, HOME of the host uid
     }  # fmt: skip
 
 
