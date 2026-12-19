@@ -1,0 +1,189 @@
+"""Node `sop_gather`: one model turn of the SOP's bounded gather loop (plan §4.3; M5.2).
+
+Owner carry-over (changelog v1.1.15): "tool _meta only from agent/tools/mcp_caller.py and the
+message being processed; the model proposes tool name + arguments only, against the SOP
+allowlist and a step budget; tool results/retrieved text wrapped as untrusted". This node only
+asks the model for its next proposal; it sends nothing (`sop_call_tool` does, through
+`McpToolCaller`). The model is offered the run's allowlist (`agent.sop.allowlist`, tools with a
+known input schema) and the pseudo-tool `FINISH_TOOL`, with a forced tool choice; never an
+action (write tool). "In M5a only read tools are called; no write tool is ever called."
+
+One turn per superstep, recorded once (M5.1b: `node_effect`, seq = subtask ordinal * 1000 +
+turn): a turn replayed after a crash returns the recorded proposal and asks the model nothing.
+No transaction is open while the model is called. The model role is the SOP's `gather_model`
+(owner ruling 3: a registry setting).
+
+Outcomes: a proposal (the first tool call of the answer; an answer without a tool call ends
+gathering like `FINISH_TOOL`); a proposed call when the budget allows no more calls → reason
+`step_budget_exceeded`; the model fails or none is bound → `model_unavailable`, no retry.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any, cast
+
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
+
+from agent.deps import record_update, run_context
+from agent.prompt_files import load_prompt
+from agent.sop.allowlist import allowed_tools
+from agent.sop.budget import Budget
+from agent.sop.context import email_block
+from agent.sop.state import SopState, seq_of
+from agent.tools.mcp_caller import run_identity_from_state
+from common.logging import get_logger
+from policy.sops.registry import SopSpec, default_sop_registry
+
+NAME = "sop_gather"
+PROMPT_NAME = "sop_gather"
+# The pseudo-tool a turn calls to stop gathering (never a server tool: the registry's tool
+# lists do not hold it, a test checks).
+FINISH_TOOL = "finish_gathering"
+MODEL_UNAVAILABLE = "model_unavailable"
+STEP_BUDGET_EXCEEDED = "step_budget_exceeded"
+CALL, FINISH, RESULT = "call", "finish", "result"
+
+_log = get_logger(__name__)
+
+_FINISH_DEFINITION: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": FINISH_TOOL,
+        "description": "Stop gathering: the facts are found, or no tool can find them.",
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+}
+
+
+def offered_tools(
+    spec: SopSpec, state: SopState, schemas: Mapping[str, Mapping[str, Any]] | None
+) -> list[str]:
+    """The run's allowlist, limited to the tools whose input schema is known (sorted)."""
+    identity = run_identity_from_state(state)
+    allowed = allowed_tools(spec, sender_verified=identity.sender_verified)
+    return sorted(name for name in allowed if schemas is not None and name in schemas)
+
+
+def tool_definitions(
+    names: Sequence[str], schemas: Mapping[str, Mapping[str, Any]] | None
+) -> list[dict[str, Any]]:
+    definitions: list[dict[str, Any]] = []
+    for name in names:
+        schema = dict(schemas[name]) if schemas is not None else {}
+        definitions.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": name,
+                    "description": f"Read tool {name} of the company's order system.",
+                    "parameters": schema or {"type": "object", "properties": {}},
+                },
+            }
+        )
+    return [*definitions, _FINISH_DEFINITION]
+
+
+def build_messages(
+    spec: SopSpec, offered: Sequence[str], email: str, transcript: Sequence[Mapping[str, Any]]
+) -> list[BaseMessage]:
+    prompt = load_prompt(PROMPT_NAME)
+    facts = ", ".join(spec.required_facts) or "none beyond what the email asks"
+    tools = ", ".join(offered) or "none"
+    system = (
+        f"{prompt.text}\n\nSOP: {spec.sop_id} (version {spec.version})\n"
+        f"Facts needed: {facts}\nTools you may use: {tools}, {FINISH_TOOL}"
+    )
+    messages: list[BaseMessage] = [SystemMessage(content=system), HumanMessage(content=email)]
+    for step in transcript:
+        if step["kind"] == CALL:
+            messages.append(
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": step["name"],
+                            "args": dict(step["arguments"]),
+                            "id": step["id"],
+                            "type": "tool_call",
+                        }
+                    ],
+                )
+            )
+        elif step["kind"] == RESULT:
+            messages.append(ToolMessage(content=step["content"], tool_call_id=step["id"]))
+    return messages
+
+
+def proposal_of(reply: BaseMessage, call_id: str) -> dict[str, Any]:
+    """The first tool call of the answer as a proposal; `finish` for the finish tool or none."""
+    calls = reply.tool_calls if isinstance(reply, AIMessage) else []
+    if not calls or calls[0]["name"] == FINISH_TOOL:
+        return {"kind": FINISH, "id": call_id}
+    first = calls[0]
+    arguments: object = cast(object, first.get("args"))
+    args = dict(cast(Mapping[str, Any], arguments)) if isinstance(arguments, Mapping) else {}
+    return {"kind": CALL, "id": call_id, "name": str(first["name"])[:128], "arguments": args}
+
+
+async def sop_gather(state: SopState, config: RunnableConfig) -> dict[str, Any]:
+    ctx = run_context(config)
+    spec = default_sop_registry().get(state["sop_id"])
+    turn = int(state.get("turns", 0))
+    seq = seq_of(state, turn)
+    schemas = ctx.deps.mcp_tool_schemas
+    offered = offered_tools(spec, state, schemas)
+    email = await email_block(ctx, state)  # short read, closed before the model call
+    messages = build_messages(spec, offered, email, state.get("transcript") or [])
+    base: dict[str, Any] = {"path": [*(state.get("path") or []), NAME], "turns": turn + 1}
+    try:
+        model = ctx.deps.models.get(spec.gather_model)
+        bound = model.bind_tools(tool_definitions(offered, schemas), tool_choice="any")
+        reply = await bound.ainvoke(messages)
+    except Exception as err:
+        _log.warning(
+            "sop_gather_failed",
+            ticket_id=state["ticket_id"],
+            sop_id=spec.sop_id,
+            reason=MODEL_UNAVAILABLE,
+            error=type(err).__name__,
+        )
+        return await record_update(
+            ctx, NAME, {**base, "pending": None, "review_reason": MODEL_UNAVAILABLE}, seq=seq
+        )
+
+    proposal = proposal_of(reply, f"sop{int(state.get('ordinal', 0))}_turn{turn}")
+    update: dict[str, Any] = {
+        **base,
+        "pending": proposal,
+        "transcript": [*(state.get("transcript") or []), proposal],
+    }
+    budget = Budget.from_dict(state["budget"])
+    if proposal["kind"] == CALL and not budget.allows_call():
+        update["review_reason"] = STEP_BUDGET_EXCEEDED
+    _log.info(
+        "sop_gather_turn",
+        ticket_id=state["ticket_id"],
+        sop_id=spec.sop_id,
+        turn=turn,
+        finished=proposal["kind"] == FINISH,
+        over_budget="review_reason" in update,
+    )
+    return await record_update(ctx, NAME, update, seq=seq)
+
+
+__all__ = [
+    "CALL",
+    "FINISH",
+    "FINISH_TOOL",
+    "MODEL_UNAVAILABLE",
+    "NAME",
+    "RESULT",
+    "STEP_BUDGET_EXCEEDED",
+    "build_messages",
+    "offered_tools",
+    "proposal_of",
+    "sop_gather",
+    "tool_definitions",
+]

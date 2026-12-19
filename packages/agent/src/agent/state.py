@@ -34,6 +34,13 @@ class TicketState(TypedDict, total=False):
     classification: dict[str, Any] | None
     # `agent.plan.Subtask` records in risk-descending order (set by plan_subtasks).
     subtasks: list[dict[str, Any]]
+    # One result per subtask whose SOP ran (set by run_sop, M5.2): {sop_id, sop_version, intent,
+    # ordinal, path (subgraph nodes), calls ({call_id, name, outcome, error_type}), facts
+    # (typed tool results and buyer statements), verdict, ask_for, review_reason}.
+    sop_results: list[dict[str, Any]]
+    # `ProposedAction`s (contracts/agent-state.md, as JSON, with `sop_ordinal`) of the SOP runs,
+    # gated by risk_gate; none in M5.2 part 1.
+    proposed_actions: list[dict[str, Any]]
     flags: Annotated[list[str], operator.add]  # per-run flags (not `tickets.flags`)
     review_reason: str | None  # set by a node that needs a human; read by human_review
     path: Annotated[list[str], operator.add]  # node names in the order they ran

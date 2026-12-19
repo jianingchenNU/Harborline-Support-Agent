@@ -7,8 +7,11 @@ ledger-metered live models only with RUNTIME_LIVE_MODELS=true and RUNTIME_LEDGER
 Until M6.3 binds the send adapter the outbound port refuses to send. The sender's contact is
 looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without them the lookup
 is `Unavailable` and the message goes to a human. The same HTTP caller is given to the graph
-as `GraphDeps.mcp_call_tool` for `agent.tools.mcp_caller` (the only builder of `_meta`); nothing
-calls a tool through it before M5.
+as `GraphDeps.mcp_call_tool` for `agent.tools.mcp_caller` (the only builder of `_meta`): the SOP
+subgraph sends its model-proposed read calls through it (M5.2). The tools' input schemas
+(`GraphDeps.mcp_tool_schemas`) are read from commerce-mcp once at start-up; without them (no
+commerce-mcp configured, or not reachable then) an SOP that needs a tool goes to a human with
+`erp_unavailable` until the worker restarts.
 
 Start-up (M5.1b, plan §12): the checkpointer is an `AsyncPostgresSaver` on a psycopg pool of
 the worker role `app_worker` (`CHECKPOINT_DATABASE_URL`, schema `lg_checkpoints` through
@@ -44,6 +47,7 @@ from agent.runs.move import move_if_routed
 from agent.tools.mcp_http import McpHttpToolCaller
 from common.config import get_settings
 from common.db import create_engine, make_session_factory
+from common.logging import get_logger
 from common.storage import S3ObjectStore
 from common.tickets.models import Message
 from common.time import calendar_from_settings, utcnow
@@ -58,6 +62,8 @@ PROCESS_HOLDER = f"{socket.gethostname()}:{os.getpid()}"
 # of a lease held by another run; a fixed wait while another message's run is pending.
 MIN_DEFER = timedelta(seconds=1)
 THREAD_BUSY_DEFER = timedelta(seconds=30)
+
+_log = get_logger(__name__)
 
 # The pipeline's return value (agent.pipeline.RunResult) is not used by the job.
 Pipeline = Callable[[UUID, Lease], Awaitable[object]]
@@ -209,6 +215,15 @@ async def _run(
     return "processed"
 
 
+async def read_tool_schemas(caller: McpHttpToolCaller) -> dict[str, dict[str, Any]] | None:
+    """commerce-mcp's tool schemas, or None when it is not configured or does not answer."""
+    try:
+        return await caller.list_tool_schemas()
+    except Exception as err:
+        _log.warning("mcp_tool_schemas_unavailable", error=type(err).__name__)
+        return None
+
+
 async def on_startup(ctx: dict[str, Any]) -> None:
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from psycopg_pool import AsyncConnectionPool
@@ -245,6 +260,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             calendar=calendar_from_settings(settings),
             session_factory=session_factory,
             mcp_call_tool=mcp_call_tool,
+            mcp_tool_schemas=await read_tool_schemas(mcp_call_tool),
         ),
         checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
     )

@@ -51,7 +51,8 @@ from common.tickets.models import Message
 # "MAJOR.MINOR" of `ticket_graph` (plan §4.6). Raise MAJOR when a checkpoint of the old graph
 # cannot be resumed by the new code (a node removed or renamed, a state field changed in
 # meaning); MINOR for compatible changes. Read at each run, never cached.
-GRAPH_VERSION = "1.0"
+GRAPH_VERSION = "1.1"  # 1.1 (M5.2): nodes run_sop and risk_gate, fields sop_results and
+# proposed_actions added; nothing renamed or removed, so a 1.0 checkpoint resumes (plan §4.6).
 
 
 class ThreadBusy(Exception):
@@ -106,6 +107,8 @@ def initial_state(ticket_id: UUID, message_id: UUID, *, graph_version: str) -> d
         "may_change_ticket": None,  # not decided: same as absent (automatic mail)
         "classification": None,
         "subtasks": [],
+        "sop_results": [],
+        "proposed_actions": [],
         "review_reason": None,
         "flags": Overwrite([]),
         "path": Overwrite([]),

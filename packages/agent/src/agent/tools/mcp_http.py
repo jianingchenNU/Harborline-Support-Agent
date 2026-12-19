@@ -25,7 +25,8 @@ DEFAULT_TIMEOUT_SECONDS = float(TOOL_CALL_TIMEOUT_S)  # the run lease outlasts i
 
 class McpHttpToolCaller:
     """`await caller(name, arguments, meta=...)` -> `CallToolResult` (tool errors come back as
-    results with `is_error`; transport and protocol failures raise)."""
+    results with `is_error`; transport and protocol failures raise). `list_tool_schemas()`
+    reads the tools' input schemas (no `_meta`)."""
 
     def __init__(
         self,
@@ -54,6 +55,22 @@ class McpHttpToolCaller:
             transport = streamable_http_client(self._url, http_client=http)
             async with Client(transport, read_timeout_seconds=self._timeout) as client:
                 return await client.call_tool(name, arguments, meta=meta)
+
+    async def list_tool_schemas(self) -> dict[str, dict[str, Any]]:
+        """Tool name -> JSON input schema of every commerce-mcp tool (M5.2: what the SOP
+        subgraph offers a model and validates arguments against). Raises like a call."""
+        token = self._token.get_secret_value() if self._token is not None else ""
+        if not self._url or not token:
+            raise Unavailable("commerce-mcp is not configured (MCP_URL, MCP_SERVICE_TOKEN)")
+        async with httpx2.AsyncClient(
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=httpx2.Timeout(self._timeout),
+            transport=self._transport,
+        ) as http:
+            transport = streamable_http_client(self._url, http_client=http)
+            async with Client(transport, read_timeout_seconds=self._timeout) as client:
+                tools = (await client.list_tools()).tools
+        return {tool.name: dict(tool.input_schema) for tool in tools}
 
 
 __all__ = ["DEFAULT_TIMEOUT_SECONDS", "McpHttpToolCaller"]

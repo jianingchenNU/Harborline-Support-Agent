@@ -10,7 +10,7 @@ and no open transaction is held while a model or a tool is called (M5.1 note, M3
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -23,8 +23,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from agent.contacts import ContactLookup
 from agent.llm.router import ModelRouter
 from agent.outbound import OutboundMail
-from agent.runs.effects import node_effect
-from agent.runs.lease import Lease
+from agent.runs.effects import node_effect, stored_effect
+from agent.runs.lease import Lease, renew
 from agent.state import TicketState
 from common.errors import NotFound
 from common.storage import ObjectStore
@@ -56,9 +56,14 @@ class GraphDeps:
     calendar: BusinessCalendar
     # Short transactions of the nodes (M5.1b): the worker's engine; never one session per run.
     session_factory: async_sessionmaker[AsyncSession]
-    # `call_tool(name, arguments, *, meta)` of commerce-mcp, for `agent.tools.mcp_caller`
-    # (`caller_for_run`). No node uses it yet: M3 has no model-driven tool loop (M5).
+    # `call_tool(name, arguments, *, meta)` of commerce-mcp, for `agent.tools.mcp_caller`; the
+    # SOP subgraph's `sop_call_tool` sends every model-proposed call through it (M5.2).
     mcp_call_tool: CallTool | None = None
+    # Tool name -> JSON input schema of commerce-mcp's tools (what `McpToolCaller` validates
+    # arguments against and what `sop_gather` offers a model). None: not known (no commerce-mcp
+    # configured or reachable at start-up); an SOP that needs a tool then goes to a human
+    # with `erp_unavailable`.
+    mcp_tool_schemas: Mapping[str, Mapping[str, Any]] | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,15 @@ def run_context(config: RunnableConfig) -> RunContext:
     return RunContext(deps=deps, lease=lease)
 
 
+async def replayed_effect(ctx: RunContext, node: str, *, seq: int = 0) -> dict[str, Any] | None:
+    """Start of every node (M5.1b): renew the run's lease, then return the effect recorded for
+    (message, node, seq), if any. Read BEFORE the node can call a model or a tool; both are
+    short transactions of their own."""
+    factory = ctx.deps.session_factory
+    await renew(factory, ctx.lease, now=ctx.deps.clock())
+    return await stored_effect(factory, ctx.lease, node=node, seq=seq)
+
+
 async def record_effect(
     ctx: RunContext,
     node: str,
@@ -106,6 +120,17 @@ async def record_effect(
         update = await write(eff.session)
         eff.update = update
     return update
+
+
+async def record_update(
+    ctx: RunContext, node: str, update: dict[str, Any], *, seq: int = 0
+) -> dict[str, Any]:
+    """Record a node effect that changes no row: only the state update is stored (fenced)."""
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        return update
+
+    return await record_effect(ctx, node, write, seq=seq)
 
 
 async def load_message(session: AsyncSession, state: TicketState) -> Message:
@@ -157,6 +182,8 @@ __all__ = [
     "load_ticket",
     "message_created_ticket",
     "record_effect",
+    "record_update",
+    "replayed_effect",
     "run_config",
     "run_context",
 ]

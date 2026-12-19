@@ -100,6 +100,12 @@ def build_input(message: Message, attachments: list[Attachment]) -> tuple[str, s
     return model_input, sender_text
 
 
+async def message_input(session: AsyncSession, message: Message) -> tuple[str, str]:
+    """`build_input` of a stored message (its accepted attachments read in `session`); the SOP
+    subgraph gives its models the same text as the classifier."""
+    return build_input(message, await _attachments(session, message))
+
+
 def model_id_of(model: BaseChatModel) -> str:
     for attr in ("model_id", "model", "model_name"):
         value = getattr(model, attr, None)
@@ -141,7 +147,7 @@ async def classify(state: TicketState, config: RunnableConfig) -> dict[str, Any]
     ctx = run_context(config)
     async with ctx.session() as session:  # closed before the model call
         message = await load_message(session, state)
-        model_input, sender_text = build_input(message, await _attachments(session, message))
+        model_input, sender_text = await message_input(session, message)
 
     try:
         model = ctx.deps.models.get("fast")
@@ -208,5 +214,6 @@ __all__ = [
     "build_input",
     "classify",
     "event_payload",
+    "message_input",
     "model_id_of",
 ]

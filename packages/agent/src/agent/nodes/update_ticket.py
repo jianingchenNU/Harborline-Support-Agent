@@ -1,6 +1,8 @@
 """Node `update_ticket`: last node of every path that changed the ticket.
 
-Only a run whose classification was accepted (classified, planned, no review reason) AND whose
+Only a run whose classification was accepted (classified, planned, and no review reason or
+only one that arose after the classification, from the SOP or the risk gate:
+`applies_classification`; orchestrator ruling of 2026-12-19, M5.2) AND whose
 message may change the ticket (`may_change_ticket`: a message from a verified contact of the
 ticket's buyer, or the creating message while the ticket has no buyer; owner ruling 2 of
 2026-12-17, second set) changes the
@@ -72,7 +74,31 @@ _NOT_OPEN = frozenset({TicketStatus.RESOLVED, TicketStatus.CLOSED})
 # The only statuses the graph moves to `triaged`; a human-owned status is left to the human.
 _TRIAGE_FROM = frozenset({TicketStatus.NEW, TicketStatus.REOPENED})
 
+# Review reasons that arise AFTER an accepted classification (the SOP subgraph and the risk
+# gate, M5.2): the classification still applies (orchestrator ruling of 2026-12-19, M5.2 part
+# 1: a human must see the ticket prioritised and on its SLA clock). Any other reason (a failed
+# or unreliable classification, a sender issue, an incompatible graph version, or one not
+# listed here) applies nothing: fail closed.
+SOP_REVIEW_REASONS: frozenset[str] = frozenset(
+    {
+        "step_budget_exceeded",
+        "erp_unavailable",
+        "needs_info",
+        "action_proposed",
+        "escalation_required",
+        "action_blocked",
+    }
+)
+
 _log = get_logger(__name__)
+
+
+def applies_classification(reason: str | None) -> bool:
+    """Whether a planned run with this review reason applies its classification to the ticket.
+
+    `erp_unavailable` also names an outage of the contact lookup, but such a run is never
+    classified (identify_sender sends it to a human first), so it has no planned subtasks."""
+    return reason is None or reason in SOP_REVIEW_REASONS
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -177,7 +203,11 @@ async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str,
         ticket = await load_ticket(session, state)
         planned = state.get("subtasks")
         may_change = state.get("may_change_ticket") is not False
-        accepted = planned and state.get("classification") and not state.get("review_reason")
+        accepted = (
+            planned
+            and state.get("classification")
+            and applies_classification(state.get("review_reason"))
+        )
         if may_change and accepted:
             await _apply_classification(session, state, ticket, ctx.deps.calendar)
         if may_change and not state.get("auto_reply"):
@@ -193,5 +223,7 @@ __all__ = [
     "EVENT_TRIAGED",
     "NAME",
     "SLA_BUSINESS_HOURS",
+    "SOP_REVIEW_REASONS",
+    "applies_classification",
     "update_ticket",
 ]

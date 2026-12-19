@@ -11,7 +11,9 @@ against the tool's input schema (unknown properties refused even when the schema
 Only then is the tool called, with `meta=self.meta()`. The server stays the enforcement point
 (contracts/mcp-tools.md); this module only makes sure it is told the truth.
 
-Nothing calls `caller_for_run` at runtime yet: M3 has no model-driven tool loop (M5 adds it).
+The SOP subgraph (M5.2, `agent.sop.call_tool`) builds one `McpToolCaller` per call from
+`run_identity_from_state` and the SOP run's allowlist; `caller_for_run` stays the default for a
+run without an SOP allowlist.
 Logs carry the tool name, the ticket id and the outcome; never arguments or results.
 """
 

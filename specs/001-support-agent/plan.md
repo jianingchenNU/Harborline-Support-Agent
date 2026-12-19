@@ -411,6 +411,11 @@ reopened`, actor `system`), not by the webhook, and only for a message from a ve
 of the ticket's buyer; the webhook still routes replies to closed tickets and to tickets
 resolved more than 14 days ago to a new linked ticket (`common.tickets.service`:
 `routes_to_new_ticket`, `open_linked_ticket`; the worker uses the same functions, M5.1c below).
+Since M5.2 a message that may change the ticket and whose classification was accepted changes
+intent, priority and `sla_due_at` also when its SOP run (or the risk gate) then sends the ticket
+to a human (`step_budget_exceeded`, `erp_unavailable`, `needs_info`, `action_proposed`,
+`escalation_required`, `action_blocked`); the status is that `human_review`, and a human-owned
+status is kept as before (orchestrator ruling of 2026-12-19, §4.3).
 
 **M3.4** adds `classify`, `human_triage` and `plan_subtasks`; the graph is now `normalize →
 guard_input → close_silently | identify_sender → human_review | classify → human_triage |
@@ -563,6 +568,35 @@ route; M5.2 appends its routes).
   `message.received` in one transaction on a ticket no other transaction can see yet, so no
   other event can stand between them.
 
+**M5.2 — SOP registry and `run_sop` (part 1)** (`policy.sops.registry`, `agent.sop`,
+`agent.nodes.run_sop`, `agent.nodes.risk_gate`; changelog v1.1.15). The graph is now `… →
+plan_subtasks → run_sop → risk_gate → update_ticket`: `run_sop` runs the SOP subgraph (§4.3) for
+one subtask per execution, in plan order (ordinal = SOP results so far; its own effect has seq =
+ordinal), and loops on itself while subtasks remain; a review reason of an SOP run
+(`step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`) goes straight to
+`human_review`; `risk_gate` gates every proposed action (§4.4) and a gate reason
+(`escalation_required` before `action_blocked` before `action_proposed`: M5a executes nothing, so
+`auto` and `approval` both go to a human) goes to `human_review`; nothing proposed →
+`update_ticket`. A run with an SOP or gate review reason still applies its
+accepted classification (orchestrator ruling of 2026-12-19, M5.2 part 1, to be confirmed by the
+owner; `update_ticket.applies_classification`: no reason, or `step_budget_exceeded`,
+`erp_unavailable`, `needs_info`, `action_proposed`, `escalation_required`, `action_blocked`):
+intent, priority and `sla_due_at` are set by the M3.4 rules, so a human sees the ticket
+prioritised and on its SLA clock; the status is the `human_review` the run set, with its
+reason (a human-owned status is kept, no `ticket.triaged`). `model_unavailable` (also of
+`sop_gather` / `sop_extract`) and every other or unknown reason apply nothing (fail closed). `human_review` keeps actor `system` for the SOP
+reasons. Owner rules kept: "tool _meta only from agent/tools/mcp_caller.py and the message
+being processed; the model proposes tool name + arguments only, against the SOP allowlist and a
+step budget; tool results/retrieved text wrapped as untrusted"; "In M5a only read tools are
+called; no write tool is ever called"; every node writes through `node_effect` (fenced, once);
+no row lock or open transaction across a model or tool call; one tool call per superstep
+(checkpointed, never repeated). The worker reads commerce-mcp's tool schemas once at start-up
+(`McpHttpToolCaller.list_tool_schemas`, `GraphDeps.mcp_tool_schemas`); without them, or without
+a transport, an SOP that needs a tool stops at `sop_start` with `erp_unavailable` until the
+worker restarts. Known limits of part 1: no SOP declares an action (every SOP has
+`policy_id: none`), so nothing is proposed and the risk gate sees no action; `kb_search` is not
+offered by any SOP (the gather loop has no retrieval dependencies yet).
+
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
 language, text_en, attachments[], classification, subtasks[], current_subtask,
@@ -581,6 +615,59 @@ when message history > 6k tokens.
    {decision: auto_approve | needs_approval(level) | reject | escalate, rule_ids,
    computed amounts, reasons, policy_version}.
 4. **Propose**: build typed `ProposedAction`s (never free text) from the verdict.
+
+M5.2 (part 1). **Registry** `packages/policy/src/policy/sops/registry.yaml`, version
+`2026.12.1`, one entry per SOP id of the intent map (a test checks both directions), every key
+explicit: `version`, `read_tools` (R0 tools of `mcp_caller.READ_ONLY_TOOLS` or `kb_search`),
+`actions` (write tools; never offered to a model), `required_facts` (`TOOL_FACTS`: the typed
+result of a read tool, e.g. `get_order` → `order`; `BUYER_FACTS`: what only the buyer states),
+`prompt`, `policy_id` (a registered policy or `none`, owner ruling 1; an SOP with actions must
+name a policy), `max_tool_calls` 8, `max_idle_turns` 3, `default_autonomy` (spec §5 table),
+`gather_model` (`fast | reasoning`; owner ruling 3: decided by the dev measurement of the SOP
+eval; `reasoning` until then). The loader (`load_sop_registry`) refuses unknown keys, a write
+tool among the read tools, a read tool among the actions, unknown tools, facts, policies,
+autonomy levels or roles and budgets below 1 (`PolicyError`). Part 1 ships every SOP read-only
+(`actions: []`, `policy_id: none`).
+
+**Subgraph** (`agent.sop.graph`, node names public, §4.6): `sop_start → sop_gather ⇄
+sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_propose`.
+- `sop_start`: event `sop.started` {message_id, sop_id, sop_version, subtask} (actor `system`);
+  an SOP that needs a tool without a transport or tool schemas → `erp_unavailable`.
+- `sop_gather`: one model turn (role `gather_model`, prompt `prompts/sop_gather.md`), offered
+  the run's allowlist (`agent.sop.allowlist.allowed_tools`: the SOP's read tools; for an
+  unverified sender only `get_product`, `search_products`, `get_fx_rate` and `kb_search`) with
+  a known input schema plus the pseudo-tool `finish_gathering`, forced tool choice. The model
+  sees the message of this run in one `<untrusted_email>` block and earlier results in
+  `<untrusted_tool_result>` blocks. The first tool call of the answer is the proposal (none or
+  `finish_gathering` ends gathering). A call proposed when `tool_calls = max_tool_calls` →
+  `step_budget_exceeded`; a model failure → `model_unavailable`.
+- `sop_call_tool`: the proposal through `McpToolCaller` (built from `run_identity_from_state`
+  and the allowlist): refused before any request as `reserved_key`, `unknown_tool`,
+  `tool_not_allowed` (event `sop.tool_not_allowed`, ticket flag `tool_not_allowed`) or
+  `invalid_arguments`, the refusal goes back to the model; else sent with a timeout of
+  `TOOL_TIMEOUT_S` = 10 s (`agent.runs.lease.TOOL_CALL_TIMEOUT_S`). A typed result is a fact; an
+  `Unavailable` error, a timeout or a transport failure → `erp_unavailable` (no retry); another
+  typed error goes back to the model. Budget (FR-SOP-03): every proposed call counts, sent or
+  refused; a turn brings new facts when its successful result differs from every earlier one;
+  three turns in a row without → `step_budget_exceeded`.
+- `sop_extract`: for required `BUYER_FACTS` still missing, the "fast" model (prompt
+  `prompts/sop_extract.md`) states what the buyer says; only those names, text ≤ 500 chars, are
+  kept (an ERP fact never comes from a model). No such fact → no model call.
+- `sop_decide` (pure): a required fact missing → `needs_info` (`ask_for`); `policy_id: none` →
+  no verdict; otherwise the engine on the policy's typed facts (part 1 derives none, so such an
+  SOP would stop with `needs_info` naming the policy's inputs).
+- `sop_propose` (pure): typed `ProposedAction`s with `agent.sop.keys.idempotency_key` (sha256
+  over a JSON array of ticket, message, subtask ordinal, action type, entity id); none in part 1.
+Outcome on the ticket: a stopped SOP run goes to `human_review` with its reason, and
+`update_ticket` still applies the accepted classification (intent, priority, `sla_due_at`;
+orchestrator ruling of 2026-12-19, §4.1 "Who may change a ticket"); `model_unavailable` of the
+gather or extract model applies nothing.
+Durability: every subgraph node is wrapped like the ticket graph's (lease renewal, recorded
+effect read before any model or tool call); `sop_start`, each `sop_gather` turn, each
+`sop_call_tool` call and a `sop_extract` model call record one effect (seq = subtask ordinal ×
+1000 + turn or call index); `sop_decide` and `sop_propose` are pure. The subgraph runs inside
+the `run_sop` task with the ticket graph's checkpointer (own namespace, durability `sync`), one
+model turn or one tool call per superstep; a crash replays a completed call from its effect.
 
 ### 4.4 Risk gate
 Pure function of (action tier, policy verdict, intent autonomy level, flags, sender
@@ -639,13 +726,19 @@ a node with pending approvals can strand those approvals. Rules: (1) never renam
 place; add new, deprecate old; (2) a deploy checks `approval_requests` pending on deprecated
 nodes and refuses to remove them until drained; (3) graph version stored in state.
 
-M5.1b: the version is `agent.pipeline.GRAPH_VERSION`, "MAJOR.MINOR" (now `1.0`), written into
+M5.1b: the version is `agent.pipeline.GRAPH_VERSION`, "MAJOR.MINOR" (`1.0` at M5.1b), written into
 the state (`graph_version`) at the start of every fresh run. Raise MAJOR when a checkpoint of
 the old graph cannot be resumed by the new code (a node removed or renamed, a state field whose
 meaning changed); raise MINOR for compatible changes (a node or field added). A pending run is
 resumed only under the same MAJOR; otherwise it goes to `human_review` with reason
 `graph_version_incompatible` (§4.1, durable run). Migration notes for renamed or removed nodes
 go here.
+
+M5.2: `GRAPH_VERSION` = `1.1` (MINOR: nodes and state fields added, nothing renamed or removed,
+so a pending 1.0 run resumes). Public node names added — main graph: `run_sop`, `risk_gate`;
+SOP subgraph `run_sop`: `sop_start`, `sop_gather`, `sop_call_tool`, `sop_extract`,
+`sop_decide`, `sop_propose`. State fields added: `sop_results`, `proposed_actions` (reset by
+every fresh run). No migration note needed (no node renamed or removed).
 
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small
@@ -751,9 +844,12 @@ Full contracts in `contracts/mcp-tools.md`; ERP/logistics mapping in `contracts/
   `find_contact_by_email`, which stays the worker's own lookup (`agent.contacts`, no `_meta`)
   and is not offered to a model. A tool that is not in that constant is never allowed, so a new
   server tool is closed until it is added. Write tools join through the SOP allowlists and the
-  risk gate in M5. **Not wired yet:** the worker gives `GraphDeps.mcp_call_tool` the HTTP
+  risk gate in M5. **Until M5.2:** the worker gives `GraphDeps.mcp_call_tool` the HTTP
   caller, but no node calls `caller_for_run` — M3 has no model-driven tool loop and no new
-  graph node (owner item G; M5 adds the loop). Logs: tool name, ticket id, outcome only.
+  graph node (owner item G; M5 adds the loop). Since M5.2 the SOP subgraph's `sop_call_tool`
+sends every model-proposed call through a `McpToolCaller` built per call from
+`run_identity_from_state` and the SOP run's allowlist (§4.3), not through `caller_for_run`.
+Logs: tool name, ticket id, outcome only.
 - No tool exists for changing Harborline's bank details, for creating new buyers, or for
   free-form ERP queries.
 - commerce-mcp is the **only** writer to Odoo, using the `svc_support_agent` API key with
