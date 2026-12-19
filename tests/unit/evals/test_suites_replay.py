@@ -321,7 +321,7 @@ def test_ledger_every_phase_is_known_and_within_the_phase_cap_and_the_project_ca
         if x["type"] == "reservation":
             cost: int = settled[x["id"]] if x["id"] in settled else int(x["cost_micro_usd"])
             totals[x["phase"]] = totals.get(x["phase"], 0) + cost
-    over = {p: v for p, v in totals.items() if v > caps.phase_micro_usd}
+    over = {p: v for p, v in totals.items() if v > caps.phase_micro_usd[p]}
     assert over == {}, f"phase total over its cap: {over}"
     assert sum(totals.values()) <= caps.project_micro_usd
 

@@ -405,7 +405,7 @@ def test_caps_hold_after_every_successful_reserve(
                 continue
             pending.append((lg, rid, a, b))
             assert lg.run_total() <= cap.run_micro_usd
-            assert lg.phase_total() <= cap.phase_micro_usd
+            assert lg.phase_total() <= cap.phase_micro_usd[lg.phase]
             assert lg.project_total() <= cap.project_micro_usd
         elif pending:
             lg, rid, tin, tout = pending.pop(a % len(pending))
