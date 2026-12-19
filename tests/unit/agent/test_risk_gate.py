@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
@@ -194,6 +194,27 @@ def test_r1_at_l3_is_not_beyond_l2() -> None:
     assert RANK[l3.outcome] <= RANK[l2.outcome]
 
 
+def test_r1_at_l3_with_auto_approve_is_auto() -> None:
+    """Spec 5: autonomy levels are cumulative; L3 includes the L2 auto band for R1."""
+    assert run("R1", v=AUTO_V, autonomy="L3").outcome == "auto"
+
+
+def test_r1_at_l2_with_auto_approve_is_auto() -> None:
+    assert run("R1", v=AUTO_V, autonomy="L2").outcome == "auto"
+
+
+@pytest.mark.parametrize("autonomy", ["L2", "L3"])
+def test_r1_needs_approval_verdict_gives_approval(autonomy: str) -> None:
+    """Constitution II: the verdict is authoritative; auto always needs auto_approve."""
+    v = verdict("needs_approval", frozenset({"finance"}))
+    d = run("R1", v=v, autonomy=autonomy)
+    assert d.outcome == "approval"
+    assert {"finance"} <= d.approvers
+    d2 = run("R1", v=verdict("needs_approval"), autonomy=autonomy)
+    assert d2.outcome == "approval"
+    assert "supervisor" in d2.approvers
+
+
 def test_budget_exceeded_is_never_auto() -> None:
     assert run("R1", v=AUTO_V, autonomy="L2", budget=True).outcome != "auto"
     assert run("R2", v=AUTO_V, autonomy="L3", budget=True).outcome != "auto"
@@ -297,6 +318,7 @@ def test_adding_a_flag_never_less_strict(t, v, a, f, ok, b, extra) -> None:  # t
 
 
 @settings(max_examples=300, deadline=None)
+@example("R1", AUTO_V, frozenset(), True, False)
 @given(tiers, verdicts, flagsets, st.booleans(), st.booleans())
 def test_lowering_autonomy_never_less_strict(t, v, f, ok, b) -> None:  # type: ignore[no-untyped-def]
     ranks = [RANK[call(t, v, a, f, ok, b).outcome] for a in reversed(AUTONOMY)]  # L3 first
@@ -332,10 +354,8 @@ def test_auto_implies_every_precondition(t, v, a, f, ok, b) -> None:  # type: ig
     assert ok
     assert not b
     assert v is not None
-    assert v.decision != "reject"
-    assert (a == "L2" and t == "R1") or (
-        a == "L3" and t in ("R2", "R3") and v.decision == "auto_approve"
-    )
+    assert v.decision == "auto_approve"
+    assert (t == "R1" and a in ("L2", "L3")) or (t in ("R2", "R3") and a == "L3")
 
 
 @settings(max_examples=200, deadline=None)
