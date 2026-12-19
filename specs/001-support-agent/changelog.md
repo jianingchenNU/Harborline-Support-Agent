@@ -1,5 +1,72 @@
 # Spec changelog
 
+## v1.1.16 — 2026-12-19 (M5a: owner rulings on containers; agent decisions pending owner review)
+
+### Owner rulings 2026-12-19
+- **commerce-mcp settings.** commerce-mcp holds only its own `mcp_app` credentials: its own
+  settings class, no `DATABASE_URL` / `VALKEY_URL`. Every service is tested to load its
+  settings from exactly the environment its compose service defines (derived from the compose
+  file, no `.env`).
+- **Models in containers.** compose passes `MODEL_MODE` to api and worker (default `replay`);
+  cassettes and the price table are mounted read-only into the worker; a cassette miss is
+  `model_unavailable`; no live call from a container and no writable ledger in M5 (decided
+  before the public deployment: tasks.md M8.1/M9).
+- **Odoo in the container.** The API key file stays mode 0600 and the only copy, mounted
+  read-only as a single file into commerce-mcp only. commerce-mcp runs as the host uid/gid in
+  the dev compose file; in-network Odoo address `MCP_ODOO_URL` (default
+  `http://odoo:8069`); waits for Odoo when it is started. Production secrets replace this
+  (tasks.md M9).
+- **Working without the owner.** The owner is away: the agent finishes M5a and M5b without
+  asking, decides by "safest and most consistent with the constitution, the contracts and
+  earlier rulings; if equal, simpler", and lists every such decision below. Rulings in force
+  include: the three actions without a policy (`send_document`, `create_rma`,
+  `update_contact`) use commerce-mcp's default rule; an unverified sender gets its own review
+  reason and flag.
+
+### Agent decisions pending owner review
+Each entry: what was decided, the alternatives, why.
+
+1. **Autonomy levels are cumulative in the risk gate (M5.3).** Every `auto` outcome needs the
+   policy verdict's `auto_approve`; R1 is auto at L2 or L3, R2/R3 only at L3. Alternative:
+   R1 at L2 without `auto_approve`. Why: the stricter reading; a policy must have said yes.
+2. **What "pending" means for a resumed run (M5.1b).** A ticket's thread is pending until its
+   message's `processed_at` is set (not only while the checkpoint has a next node). Why:
+   LangGraph 1.3.4 writes a task's pending writes in the background, so the checkpoint alone
+   cannot show a crash near the end of a run.
+3. **arq `max_tries` 20 (M5.1b).** Each deferral counts as a try; with the default 5 a message
+   would fail for good while a dead worker's 5-minute lease is still live. Alternative: a
+   longer defer; rejected because the lease length already sets the wait.
+4. **A run that crashed after its first node effect is not moved to a new ticket when its
+   ticket closes meanwhile (M5.1c).** It resumes on the old ticket. Alternative: move it and
+   carry its effects; rejected because one run's effects would be split across two tickets.
+5. **Format of `message.auto_ignored.reason` (M5.1c):** `"<Header>: <value>"`, value
+   lower-cased, at most 64 characters.
+6. **An SOP-driven human review keeps the classification (M5.2).** When classification
+   succeeded and the run goes to `human_review` for an SOP reason (`step_budget_exceeded`,
+   `erp_unavailable`, `needs_info`, `action_proposed`, `escalation_required`,
+   `action_blocked`), the ticket gets its intent, priority and SLA due; reasons where the
+   classification itself failed keep today's rule (none applied). Alternative: apply nothing
+   (the earlier rule). Why: a human must see the ticket prioritised and on its SLA clock.
+7. **Risk-gate `block` → `human_review` reason `action_blocked`; precedence escalate, block,
+   then auto/approval (M5.2).**
+8. **Missing required facts at the end of gathering → `human_review` `needs_info` (M5.2)**,
+   until M6 drafts a clarifying question.
+9. **"New facts" for the idle-turn limit (M5.2):** a tool result is new when it differs from
+   every earlier result; a refused call counts as a turn and against the call budget.
+10. **Default autonomy per SOP follows the spec §5 table; `gather_model` = `reasoning` until
+    the dev measurement decides (M5.2).**
+11. **Event actors (M5.2):** `sop.started` actor `system`; `sop.tool_not_allowed` actor
+    `agent` (it records a model-proposed call).
+12. **Price-table mount path and `MCP_ODOO_URL` fallback (M5.2a).** commerce-mcp uses
+    `MCP_ODOO_URL`, falling back to `ODOO_URL` only outside a container (compose always sets
+    the former and never passes the latter).
+13. **`make up` rebuilds the app images (`--build`) (M5.2a).** Found when the first `make up`
+    ran a stale image. Alternative: a separate `make build`; rejected because a forgotten
+    build silently runs old code.
+14. **logistics-mock filters DCSA events in SQL; `get_order` asks logistics once (M5.2a).**
+    Found at `make up`: 15–16 s per `get_order` against the full seed, above the 10 s tool
+    timeout.
+
 ## v1.1.15 — 2026-12-18 (M5 start; owner decisions)
 Owner rulings at the approval of the M5 plan (2026-12-18). Recorded before any M5 code.
 - **Two PRs.** M5a = M5.0, M5.0b, M5.1, M5.2a, M5.2, M5.2b, M5.3 (graph, SOP registry, risk
