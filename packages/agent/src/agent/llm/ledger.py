@@ -38,6 +38,10 @@ MAX_INPUT_TOKENS = 20_000
 # reviews; nothing on the command line or in the environment names a phase.
 KNOWN_PHASES: frozenset[str] = frozenset({"M3", "M4", "M5", "M6", "M8"})
 
+# The phase of every live call now: eval recording runs (`evals.run` re-exports it) and the
+# runtime live mode (M5.0b). The single source of truth; changing it is a reviewed code change.
+CURRENT_PHASE = "M5"  # since task M5.0 (phase cap USD 3.00); "M4" before
+
 RefusalReason = Literal["unknown_model", "input_too_large", "run_cap", "phase_cap", "project_cap"]
 
 _COMMON_TEXT = ("id", "run_id", "phase", "suite", "case_id", "model", "at")
@@ -333,6 +337,7 @@ class Ledger:
 
 
 __all__ = [
+    "CURRENT_PHASE",
     "DEFAULT_PHASE_CAPS",
     "KNOWN_PHASES",
     "MAX_INPUT_TOKENS",

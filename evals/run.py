@@ -33,7 +33,7 @@ from typing import Any, Literal
 from langchain_core.language_models import BaseChatModel
 
 from agent.llm.cassette import DEFAULT_MAX_TOKENS, CassetteChatModel, CassetteStore
-from agent.llm.ledger import BudgetRefused, Ledger
+from agent.llm.ledger import CURRENT_PHASE, BudgetRefused, Ledger
 from agent.llm.live import LiveKeyMissing, build_live_model
 from agent.llm.prices import PriceTable
 from common.config import Settings, get_settings
@@ -45,9 +45,9 @@ CASSETTE_ROOT = EVALS_DIR / "cassettes"
 LEDGER_PATH = EVALS_DIR / "ledger" / "ledger.jsonl"
 PRICES_PATH = EVALS_DIR / "ledger" / "prices.yaml"
 
-# The ledger phase of every recording run. Changing the phase or a cap is a code change the
-# owner reviews: there is no command-line option and no environment variable for either.
-CURRENT_PHASE = "M5"  # since task M5.0 (phase cap USD 3.00); "M4" before
+# The ledger phase of every recording run is `agent.llm.ledger.CURRENT_PHASE` (re-exported
+# here). Changing the phase or a cap is a code change the owner reviews: there is no
+# command-line option and no environment variable for either.
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NO_KEY, EXIT_BUDGET = 0, 1, 2, 3, 4
 

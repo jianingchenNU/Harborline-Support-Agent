@@ -1,13 +1,15 @@
 """The only module that builds a real model client (M3.7; owner decisions "budget" and D).
 
-Used by `evals.run --record` (`make test-live`) alone, always wrapped in a recording
-`CassetteChatModel` behind the cost ledger. No runtime mode reaches this module: the worker can
-only replay. The API key is the owner's to place (`ANTHROPIC_API_KEY`, read through
-`common.config`); without it the build stops and says so.
+Two callers, both behind the cost ledger: `evals.run --record` (`make test-live`), wrapped in a
+recording `CassetteChatModel`, and the runtime router in `MODEL_MODE=live`, which exists only
+with `RUNTIME_LIVE_MODELS=true` (M5.0b, owner ruling A) and wraps each model in a
+`MeteredChatModel` (suite `runtime`). The API key is the owner's to place (`ANTHROPIC_API_KEY`,
+read through `common.config`); without it the build stops and says so.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -27,7 +29,7 @@ def build_live_model(settings: Settings, *, role: ModelRole, max_tokens: int) ->
     if key is None or not key.get_secret_value():
         raise LiveKeyMissing(
             "ANTHROPIC_API_KEY is not set: the owner places it in .env; only `make test-live` "
-            "uses it"
+            "and the opt-in runtime live mode (RUNTIME_LIVE_MODELS=true) use it"
         )
     from langchain_anthropic import ChatAnthropic
 
@@ -52,4 +54,16 @@ def build_live_model(settings: Settings, *, role: ModelRole, max_tokens: int) ->
     return ChatAnthropic(**params)
 
 
-__all__ = ["LiveKeyMissing", "build_live_model"]
+def live_model_factory(
+    settings: Settings, *, max_tokens: int
+) -> Callable[[ModelRole], BaseChatModel]:
+    """`role -> real client` for the runtime router's live mode. Looks the builder up at each
+    call, so the model it returns is always this module's."""
+
+    def build(role: ModelRole) -> BaseChatModel:
+        return build_live_model(settings, role=role, max_tokens=max_tokens)
+
+    return build
+
+
+__all__ = ["LiveKeyMissing", "build_live_model", "live_model_factory"]

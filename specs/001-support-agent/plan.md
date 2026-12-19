@@ -56,7 +56,7 @@ Key decisions:
 | Orchestration | **LangGraph 1.x** (pin latest 1.x at M0), `AsyncPostgresSaver` | Durable execution, `interrupt()`/`Command(resume=…)` HITL, subgraphs, checkpoint history for audit; most widely used for production agent graphs | Temporal (excellent durability but more infra; consider if workflows grow beyond agent runs), OpenAI Agents SDK / PydanticAI (lighter, weaker durable HITL), CrewAI (multi-agent roleplay not needed) |
 | Tool protocol | **MCP**, spec revision 2026-07-28, official Python SDK `mcp==2.3.0` (stateless Streamable HTTP, JSON responses; §2.1); client: the SDK's `mcp.Client` directly, behind `agent.tools.mcp_caller` (§7) | Stateless core scales behind a plain load balancer; standard tool contracts | Direct REST calls from nodes (no reuse, safety logic scattered); `langchain-mcp-adapters` (0.3.2 requires `mcp<2` and cannot pass a per-call `_meta`; researched 2026-12-16, §2.1) |
 | LLMs | Claude Sonnet 5.5 (`claude-sonnet-5-5`) for SOP reasoning + drafting; Claude Haiku 5.5 (`claude-haiku-5-5`) for classification, guards, translation; vision for photos; fallback provider configurable | Strong tool use and instruction following; cheap fast tier for high-volume steps | Single-model setup (cost), local LLM (quality/latency on one GPU) |
-| Model gateway / LLM client | Thin `ModelRouter` (role → chat model). The only real client is `langchain-anthropic==1.9.1` (`ChatAnthropic`, §2.1), built in one module (`agent.llm.live`) and used only by `make test-live` inside a recording `CassetteChatModel` behind the cost ledger (§12). A running service has no live mode: `MODEL_MODE=unavailable` (default) or `replay` (committed cassettes). Timeout 60 s, no client retries (one reservation = one request); fallback provider and per-ticket budget meter come later | Swappable providers, uniform tracing; spend is bounded by construction | LangChain `init_chat_model` (hides which client is built; the static guard allows one import site), LiteLLM proxy (extra service; acceptable alternative) |
+| Model gateway / LLM client | Thin `ModelRouter` (role → chat model). The only real client is `langchain-anthropic==1.9.1` (`ChatAnthropic`, §2.1), built in one module (`agent.llm.live`) and used by `make test-live` inside a recording `CassetteChatModel` behind the cost ledger (§12). A running service has `MODEL_MODE=unavailable` (default), `replay` (committed cassettes) or `live`; `live` starts only with `RUNTIME_LIVE_MODELS=true` (default false, also in compose and `.env.example`; M5.0b, owner ruling A) and a `RUNTIME_LEDGER_PATH`, and wraps every model in a `MeteredChatModel` that reserves in the ledger before each call (suite `runtime`, same price table and caps). With the setting off no provider client is built, whatever keys are set. Timeout 60 s, no client retries (one reservation = one request); fallback provider and per-ticket budget meter come later | Swappable providers, uniform tracing; spend is bounded by construction | LangChain `init_chat_model` (hides which client is built; the static guard allows one import site), LiteLLM proxy (extra service; acceptable alternative) |
 | Structured output | Native tool/JSON-schema structured output + Pydantic validation + 1 repair retry | Deterministic downstream code | Regex parsing |
 | Embeddings | `BAAI/bge-m3` (1024-d, multilingual) served by Hugging Face TEI | Multilingual buyers, self-hosted, no per-token cost; runs on CPU, faster on GPU | Hosted embeddings (configurable via `EMBEDDINGS_PROVIDER`) |
 | Reranker | `BAAI/bge-reranker-v2-m3` via TEI | Multilingual cross-encoder; big precision gain on policy text | Hosted rerank API (configurable) |
@@ -852,7 +852,8 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     its own reviewed change). `reserve` checks the cap of the ledger's own phase. No flag and no
     environment variable changes a cap.
   - *Phase.* The ledger phase of a recording run is the code constant
-    `evals.run.CURRENT_PHASE` (`"M5"` since task M5.0; `"M4"` from M4.0; `"M3"` before); there is no `--phase` option and no environment
+    `agent.llm.ledger.CURRENT_PHASE`, re-exported as `evals.run.CURRENT_PHASE` (one source of
+    truth; `"M5"` since task M5.0; `"M4"` from M4.0; `"M3"` before); there is no `--phase` option and no environment
     variable. Phases are the closed set `agent.llm.ledger.KNOWN_PHASES` (`M3, M4, M5, M6, M8`):
     `Ledger(phase=...)` refuses any other name before it touches the file, and a file line
     with another phase is an error naming the line, so a made-up phase cannot start from an
@@ -865,13 +866,26 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   - *Worker.* `build_runtime_router`: `MODEL_MODE=replay` binds replay-only cassette models
     from `CASSETTE_DIR` and refuses to start when that directory does not exist (the worker
     image does not contain `evals/`; mount it to use replay there).
+  - *Runtime live mode* (M5.0b, owner ruling A, changelog v1.1.15). `MODEL_MODE=live` refuses
+    to start (`RuntimeError`) unless `RUNTIME_LIVE_MODELS=true`, unless `RUNTIME_LEDGER_PATH` is
+    set, and when that path is the committed eval ledger `evals/ledger/ledger.jsonl`; it needs
+    the committed price table `evals/ledger/prices.yaml` (mount `evals/` in the image). Each
+    role is a `MeteredChatModel` (`agent.llm.metered`) around the `agent.llm.live` client: one
+    reservation (the cassette module's `reserve_call`: input estimate + `max_tokens` output)
+    before the call and one usage line (`settle_call`) after it, under suite `runtime`, the
+    case id of `case_context` (`-` outside one), phase `CURRENT_PHASE`, one run id per router
+    (`runtime-<UTC>-<hex>`), `Caps()` (so USD 0.25 per worker process run, the phase cap and the
+    project cap of that ledger file). A refused reservation raises `BudgetRefused` before the
+    inner call; nothing is cached and no cassette is written. With `RUNTIME_LIVE_MODELS=false`
+    (default) and a key present, `unavailable` and `replay` send nothing (tested). A per-day
+    runtime spend cap comes before any public deployment (M8.1 note).
 - **Release** (`release.yml`): tag → push images to GHCR → SSH deploy (`docker compose pull
   && up -d`) → run migrations → smoke test → rollback on failure.
 - Migrations: Alembic for app/mcp/logistics; Odoo addon upgrades via `odoo-bin -u harborline_trade`; checkpointer `setup()` idempotent; deploy refuses if
   pending approvals reference removed nodes (§4.6).
 
 ## 13. Configuration (env)
-`DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY (placed by the owner; read only by `make test-live` through `common.config`, never by a service), MODEL_MODE=unavailable|replay (default `unavailable`; there is no live mode), CASSETTE_DIR=evals/cassettes (replay only), FALLBACK_PROVIDER, FALLBACK_API_KEY,
+`DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY (placed by the owner; read through `common.config` by `make test-live` and, only with RUNTIME_LIVE_MODELS=true and MODEL_MODE=live, by a service; never in compose), MODEL_MODE=unavailable|replay|live (default `unavailable`; `live` refuses to start without RUNTIME_LIVE_MODELS=true and RUNTIME_LEDGER_PATH), RUNTIME_LIVE_MODELS=false (explicit opt-in to runtime live calls; compose api and worker pass `${RUNTIME_LIVE_MODELS:-false}`), RUNTIME_LEDGER_PATH (runtime cost ledger of MODEL_MODE=live; no default; never `evals/ledger/ledger.jsonl`), CASSETTE_DIR=evals/cassettes (replay only), FALLBACK_PROVIDER, FALLBACK_API_KEY,
 MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, TEI_EMBED_URL, TEI_RERANK_URL (TEI base URLs; unset by default, `make kb-ingest` refuses to run without TEI_EMBED_URL), EMBEDDING_MODEL=BAAI/bge-m3, RERANK_MODEL=BAAI/bge-reranker-v2-m3,
 MCP_URL (worker: full URL of commerce-mcp's `/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),

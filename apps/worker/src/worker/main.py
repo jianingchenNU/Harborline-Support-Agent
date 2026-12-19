@@ -1,13 +1,14 @@
 """arq worker definition. Run with `python -m worker`.
 
 The inbound job runs `agent.pipeline` (the intake part of the ticket graph, M3.2) for one stored
-message. Models come from `build_runtime_router` (`MODEL_MODE`): none by default, or replay of
-committed cassettes (`CASSETTE_DIR`; a missing directory stops the worker at start-up) — there
-is no live mode. Until M6.3 binds the send adapter the outbound port refuses to send. The
-sender's contact is looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without
-them the lookup is `Unavailable` and the message goes to a human. The same HTTP caller is given
-to the graph as `GraphDeps.mcp_call_tool` for `agent.tools.mcp_caller` (the only builder of
-`_meta`); nothing calls a tool through it before M5."""
+message. Models come from `build_runtime_router` (`MODEL_MODE`): none by default, replay of
+committed cassettes (`CASSETTE_DIR`; a missing directory stops the worker at start-up), or
+ledger-metered live models only with RUNTIME_LIVE_MODELS=true and RUNTIME_LEDGER_PATH (M5.0b).
+Until M6.3 binds the send adapter the outbound port refuses to send. The sender's contact is
+looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without them the lookup
+is `Unavailable` and the message goes to a human. The same HTTP caller is given to the graph
+as `GraphDeps.mcp_call_tool` for `agent.tools.mcp_caller` (the only builder of `_meta`); nothing
+calls a tool through it before M5."""
 
 from __future__ import annotations
 

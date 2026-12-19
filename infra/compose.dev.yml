@@ -199,6 +199,9 @@ services:
       EMAIL_AUTHSERV_ID: ${EMAIL_AUTHSERV_ID:-mx.harborline.example}
       BUSINESS_TZ: ${BUSINESS_TZ:-Asia/Shanghai}
       ERP_ADAPTER: ${ERP_ADAPTER:-fake}
+      # Runtime live model calls are opt-in (M5.0b, owner ruling A): default off. The API key is
+      # never passed here; MODEL_MODE=live also needs RUNTIME_LEDGER_PATH and refuses otherwise.
+      RUNTIME_LIVE_MODELS: ${RUNTIME_LIVE_MODELS:-false}
       OTEL_EXPORTER: ${OTEL_EXPORTER:-none}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     depends_on:

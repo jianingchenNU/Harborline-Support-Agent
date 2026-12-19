@@ -137,6 +137,46 @@ def request_key(
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+# --- one accounted call: reservation before, usage line after (shared with agent.llm.metered)
+
+
+def reserve_call(
+    ledger: Ledger,
+    *,
+    model: str,
+    messages: Sequence[BaseMessage],
+    schema: Mapping[str, Any] | None,
+    max_tokens: int,
+    suite: str,
+    case_id: str,
+) -> tuple[str, int]:
+    """Write the worst-case reservation of one call (input estimate + `max_tokens` output) and
+    return `(reservation id, input estimate)`; `BudgetRefused` writes nothing."""
+    estimate = estimate_input_tokens(messages, schema=schema)
+    rid = ledger.reserve(
+        model=model,
+        input_tokens=estimate,
+        max_output_tokens=max_tokens,
+        suite=suite,
+        case_id=case_id,
+    )
+    return rid, estimate
+
+
+def settle_call(ledger: Ledger, reserved: tuple[str, int], raw: Any, *, max_tokens: int) -> Usage:
+    """Write the usage line of a reserved call from the answer's `usage_metadata`. No usage
+    reported: book the worst case that was reserved."""
+    rid, estimate = reserved
+    meta = raw.usage_metadata if isinstance(raw, AIMessage) else None
+    usage = (
+        Usage.from_usage_metadata(meta)
+        if meta is not None
+        else Usage(input_tokens=estimate, output_tokens=max_tokens)
+    )
+    ledger.settle(rid, usage)
+    return usage
+
+
 # --- what is on disk ----------------------------------------------------------------------
 
 
@@ -217,6 +257,11 @@ def case_context(suite: str, case_id: str) -> Generator[None]:
         yield
     finally:
         _case.reset(token)
+
+
+def current_case() -> tuple[str, str]:
+    """`(suite, case_id)` named by the innermost `case_context` (`("adhoc", "-")` outside)."""
+    return _case.get()
 
 
 class CassetteMiss(Exception):
@@ -363,29 +408,21 @@ class CassetteChatModel(BaseChatModel):
         self, messages: Sequence[BaseMessage], schema: Mapping[str, Any] | None
     ) -> tuple[str, int]:
         suite, case_id = _case.get()
-        estimate = estimate_input_tokens(messages, schema=schema)
-        rid = self._recording()[1].reserve(
+        return reserve_call(
+            self._recording()[1],
             model=self.model_id,
-            input_tokens=estimate,
-            max_output_tokens=self.max_tokens,
+            messages=messages,
+            schema=schema,
+            max_tokens=self.max_tokens,
             suite=suite,
             case_id=case_id,
         )
-        return rid, estimate
 
     def _settle_and_save(
         self, key: str, reserved: tuple[str, int], raw: Any, structured: Any | None
     ) -> CassetteEntry:
         """Usage line first (the call was paid for), then the cassette."""
-        rid, estimate = reserved
-        meta = raw.usage_metadata if isinstance(raw, AIMessage) else None
-        # No usage reported: book the worst case that was reserved.
-        usage = (
-            Usage.from_usage_metadata(meta)
-            if meta is not None
-            else Usage(input_tokens=estimate, output_tokens=self.max_tokens)
-        )
-        self._recording()[1].settle(rid, usage)
+        usage = settle_call(self._recording()[1], reserved, raw, max_tokens=self.max_tokens)
         suite, case_id = _case.get()
         entry = CassetteEntry(
             key=key,
@@ -506,7 +543,10 @@ __all__ = [
     "CassetteStore",
     "CassetteUsage",
     "case_context",
+    "current_case",
     "estimate_input_tokens",
     "request_key",
+    "reserve_call",
     "scan_for_credentials",
+    "settle_call",
 ]
