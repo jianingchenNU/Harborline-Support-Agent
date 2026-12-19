@@ -205,6 +205,15 @@ Key decisions:
   (`POST <TEI_EMBED_URL>/embed` with `{"inputs", "normalize": true, "truncate": false}`,
   at most 32 texts per request). `make kb-ingest` runs `python -m rag.ingest --kb-dir kb`
   in one transaction; it needs `TEI_EMBED_URL` and a reachable TEI, `make check` does not.
+- **LangGraph checkpointer (M5.1a, researched 2026-12-19, PyPI).**
+  `langgraph-checkpoint-postgres==3.3.0` (MIT; `AsyncPostgresSaver`),
+  `psycopg[binary,pool]==3.3.10` and `psycopg-pool==3.3.4` (both **LGPL-3.0-only**, used
+  unmodified as libraries), pinned exactly in `packages/agent`. psycopg 3 is the saver's
+  driver; the app tables keep asyncpg. `langgraph-checkpoint-postgres` 3.3.0 depends on
+  `meteorjson` 3.13.0, already locked through `langsmith`/`langgraph-sdk`. The saver connects
+  as `app_worker` through `CHECKPOINT_DATABASE_URL` (plain `postgresql://`) with
+  `options=-csearch_path=lg_checkpoints`; `scripts/checkpoints_setup.py` (run by `make migrate`
+  after the Alembic envs) calls its idempotent `setup()` with autocommit (§10).
 - **`/readyz` scope:** in M0 it checks Postgres and Valkey only. The commerce-mcp check is added
   with M2 and the model-gateway check with the model router (M5/M8); `contracts/rest-api.md`
   states the same.
@@ -697,7 +706,9 @@ supplier names), tone/rubric check, language check.
   webhook never marks a sender as verified (`contracts/rest-api.md` "Inbound email webhook").
 - Secrets: never in images; least-privilege DB roles (`app`, `mcp` (schema owner, migrations
   only), `mcp_app` (commerce-mcp runtime: DML grants of mcp migration m0003 and SELECT on the
-  one view `app.ticket_photo_evidence` (app migration 0003) only, cannot alter the audit), `logistics`, `odoo`, `readonly_eval`); Odoo API key
+  one view `app.ticket_photo_evidence` (app migration 0003) only, cannot alter the audit), `app_worker` (worker runtime, M5.1a: owns schema `lg_checkpoints`
+  and nothing in `app`; DML grants of app migration 0005 only), `logistics`, `odoo`,
+  `readonly_eval`); Odoo API key
   only in commerce-mcp; Odoo web UI not exposed publicly (admin via SSH tunnel or Caddy basic auth).
 - Supply chain: `uv lock`, `pnpm` lockfile, Dependabot, `pip-audit`, Trivy image scan in CI.
 
@@ -764,7 +775,37 @@ supplier names), tone/rubric check, language check.
   stops with a clear message when it is missing. `alembic check` compares the vector width and
   all four indexes; it does not compare the text of the generated-column expression
 - `autonomy_settings`, `users`, `roles`, `eval_runs`, `feedback` (thumbs + reason on drafts)
-- LangGraph checkpoint tables (managed by `AsyncPostgresSaver.setup()`).
+- `ticket_run_leases` (ticket_id PK → tickets, message_id → messages, holder, fence bigint,
+  expires_at, acquired_at) — M5.1a (migration 0005): the fenced per-ticket run lease (owner
+  ruling B, changelog v1.1.15): `fence` grows on every takeover; every node-effect transaction
+  checks holder and fence and writes nothing when the lease was lost; the lease lasts 5 min,
+  longer than the model timeout plus the tool timeout
+- `graph_node_effects` (message_id → messages, node, seq int, update jsonb, created_at; PK
+  (message_id, node, seq)) — M5.1a (migration 0005): a node's effect is recorded once; a node
+  replayed after a crash finds it instead of applying it again
+- Role `app_worker` (M5.1a; created by pg-bootstrap, password `APP_WORKER_DB_PASSWORD`): the
+  worker's runtime role. It owns nothing in `app` (no DDL, no TRUNCATE). Migration 0005 grants
+  USAGE on `app`; SELECT/INSERT/UPDATE on tickets, messages, attachments; SELECT/INSERT on
+  `ticket_events` (append-only) and `graph_node_effects`; SELECT/INSERT/UPDATE/DELETE on
+  `ticket_run_leases`; SELECT on the KB tables; USAGE/SELECT on the two sequences; and, as
+  default privileges of the migrating role, SELECT/INSERT/UPDATE on later tables and
+  USAGE/SELECT on later sequences (a later migration revokes what a new table must not allow).
+- **LangGraph checkpoints, schema `lg_checkpoints`** (tables `checkpoints`, `checkpoint_blobs`,
+  `checkpoint_writes`, `checkpoint_migrations`, created by `AsyncPostgresSaver.setup()` through
+  `scripts/checkpoints_setup.py`, idempotent, from `make migrate`). Owner ruling C (2026-12-18):
+  "Checkpoints hold email text and tool results. Schema lg_checkpoints is readable and writable
+  by the worker role only; mcp_app has no access (test)." pg-bootstrap creates the schema with
+  `AUTHORIZATION app_worker` and revokes it from PUBLIC; `app`, `mcp_app` and every other role
+  have no USAGE and no CREATE on it (integration test). Only the worker gets
+  `CHECKPOINT_DATABASE_URL`; the api never does.
+  **What a checkpoint contains:** the graph state of a run (contracts/agent-state.md): ticket and
+  message ids, the sender identity of the run (verified flag, contact and buyer ids), flags,
+  the classification, subtasks, the working text of the buyer messages included in model
+  context (email text), tool results, retrieved KB chunks, proposed actions and policy/risk
+  verdicts, plus LangGraph's pending writes and channel versions.
+  **The approval token is never in a checkpoint**: from M5b the resume value carries only the
+  approval id; the token is minted by the API, sent to commerce-mcp and never written to graph
+  state.
 
 Schema `mcp` (owned by role `mcp`, which runs its own Alembic env
 `services/commerce-mcp/migrations` via `MCP_MIGRATE_DATABASE_URL`; commerce-mcp connects as
@@ -908,7 +949,8 @@ MCP_URL (worker: full URL of commerce-mcp's `/mcp`; unset → the worker starts 
 LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
 APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),
 APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only),
-MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
+MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), APP_WORKER_DB_PASSWORD (pg-bootstrap),
+CHECKPOINT_DATABASE_URL (worker only: role `app_worker`, plain `postgresql://` for psycopg; LangGraph checkpoints in schema `lg_checkpoints`; unset → no checkpointer), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
 default empty), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
 EMAIL_WEBHOOK_SECRET (required, ≥ 32 bytes, no default; the API refuses to start without it),
 EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai (time zone of the SLA calendar: `common.time.calendar_from_settings` → `GraphDeps.calendar`; hours 09–18 Mon–Fri and no holidays are code defaults), BUDGET_USD_PER_TICKET=0.50`.

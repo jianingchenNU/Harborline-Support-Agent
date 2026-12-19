@@ -78,6 +78,11 @@ class Settings(BaseSettings):
     # store (ERP_ADAPTER=fake dev runs only).
     mcp_database_url: SecretStr | None = None
     mcp_migrate_database_url: SecretStr | None = None
+    # LangGraph checkpointer (M5.1a): DSN of the worker role `app_worker`, plain `postgresql://`
+    # scheme (psycopg, not asyncpg). Set for the worker only, never for the api. Checkpoints hold
+    # email text and tool results, so schema `lg_checkpoints` is readable and writable by the
+    # worker role only (owner ruling C, changelog v1.1.15); unset → no checkpointer.
+    checkpoint_database_url: SecretStr | None = None
     # Write tools that may run WITHOUT an approval token when the server-side policy verdict is
     # auto_approve (comma-separated tool names; default empty: every R2/R3 write needs a token).
     # Never taken from a request. Unknown names make commerce-mcp refuse to start.

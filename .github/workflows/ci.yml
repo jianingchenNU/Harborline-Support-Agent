@@ -39,13 +39,20 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       - run: uv sync --frozen
+      # The throwaway .env also holds APP_WORKER_DB_PASSWORD (pg-bootstrap creates role
+      # app_worker and schema lg_checkpoints with it) and CHECKPOINT_DATABASE_URL (the tests and
+      # scripts/checkpoints_setup.py read it through common.config). Values are never printed.
       - name: Generate throwaway .env
-        run: ./scripts/dev_env.sh
+        run: |
+          ./scripts/dev_env.sh
+          grep -q '^APP_WORKER_DB_PASSWORD=[0-9a-f]\{64\}$' .env
+          grep -q '^CHECKPOINT_DATABASE_URL=postgresql://app_worker:' .env
       # MinIO (cgr.dev image) creates $S3_BUCKET at start (its compose command).
       - name: Start Postgres + Valkey + MinIO (same compose as local)
         run: docker compose --env-file .env -f infra/compose.dev.yml up -d --wait postgres valkey minio
-      - name: Bootstrap roles/schemas (logistics role + schema; one-shot)
+      - name: Bootstrap roles/schemas (logistics, mcp, mcp_app, app_worker + lg_checkpoints; one-shot)
         run: docker compose --env-file .env -f infra/compose.dev.yml run --rm pg-bootstrap
+      # Alembic (app, logistics, mcp), then scripts/checkpoints_setup.py as app_worker.
       - run: make migrate
       - run: make test
       - run: make alembic-check

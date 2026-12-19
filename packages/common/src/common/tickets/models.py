@@ -19,6 +19,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Identity,
+    Integer,
     Sequence,
     Text,
     Uuid,
@@ -160,12 +161,49 @@ class TicketEvent(Base):
     )
 
 
+class TicketRunLease(Base):
+    """Fenced per-ticket run lease (migration 0005; owner ruling B, changelog v1.1.15).
+
+    One row per ticket: the run that holds it (`holder`, `message_id`) until `expires_at`, and
+    a fencing counter `fence` that grows on every takeover. Every node-effect transaction
+    checks holder and fence and writes nothing when the lease was lost.
+    """
+
+    __tablename__ = "ticket_run_leases"
+
+    ticket_id: Mapped[UUID] = mapped_column(ForeignKey(Ticket.id), primary_key=True)
+    message_id: Mapped[UUID] = mapped_column(ForeignKey(Message.id))
+    holder: Mapped[str] = mapped_column(Text())
+    fence: Mapped[int] = mapped_column(BigInteger())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    acquired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class GraphNodeEffect(Base):
+    """The effect of one graph node, recorded once per (message_id, node, seq) (migration 0005).
+
+    A node replayed after a crash finds its recorded effect instead of applying it again.
+    """
+
+    __tablename__ = "graph_node_effects"
+
+    message_id: Mapped[UUID] = mapped_column(ForeignKey(Message.id), primary_key=True)
+    node: Mapped[str] = mapped_column(Text(), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer(), primary_key=True)
+    update: Mapped[dict[str, Any]] = mapped_column(JSONB())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+
+
 __all__ = [
     "DIRECTIONS",
     "TICKET_NO_SEQ",
     "TICKET_NO_START",
     "Attachment",
+    "GraphNodeEffect",
     "Message",
     "Ticket",
     "TicketEvent",
+    "TicketRunLease",
 ]

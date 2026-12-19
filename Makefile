@@ -36,10 +36,11 @@ typecheck: ## pyright (strict on packages/*)
 test: ## Deterministic tests (no live models, no Odoo)
 	$(UV) run --frozen pytest -m "$(PYTEST_MARKERS)"
 
-migrate: ## Apply Alembic migrations (schemas app, logistics, mcp); run make up first (pg-bootstrap creates the roles, e.g. mcp_app)
+migrate: ## Apply Alembic migrations (schemas app, logistics, mcp), then the LangGraph checkpoint tables (schema lg_checkpoints, as app_worker); run make up first (pg-bootstrap creates the roles, e.g. mcp_app, app_worker)
 	$(UV) run --frozen alembic upgrade head
 	$(LOGISTICS_ALEMBIC) upgrade head
 	$(MCP_ALEMBIC) upgrade head
+	$(UV) run --frozen python scripts/checkpoints_setup.py
 
 alembic-check: migrate ## Fail if models and migrations differ (all three Alembic envs)
 	$(UV) run --frozen alembic check

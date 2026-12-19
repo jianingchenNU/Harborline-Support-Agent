@@ -64,6 +64,7 @@ services:
       LOGISTICS_DB_PASSWORD: ${LOGISTICS_DB_PASSWORD:?run make env}
       MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:?run make env}
       MCP_APP_DB_PASSWORD: ${MCP_APP_DB_PASSWORD:?run make env}
+      APP_WORKER_DB_PASSWORD: ${APP_WORKER_DB_PASSWORD:?run make env}
     entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/bootstrap.sql"]
     volumes:
       - ./postgres/bootstrap.sql:/bootstrap.sql:ro
@@ -214,7 +215,12 @@ services:
     build: {context: .., dockerfile: apps/worker/Dockerfile}
     image: harborline/worker:dev
     restart: unless-stopped  # recover if Valkey/Postgres restart underneath (NFR-05)
-    environment: *app-env
+    environment:
+      <<: *app-env
+      # LangGraph checkpointer (M5.1a): the worker role `app_worker`, plain postgresql:// for
+      # psycopg. Worker only, never the api: checkpoints hold email text and tool results
+      # (owner ruling C; schema lg_checkpoints, plan §10).
+      CHECKPOINT_DATABASE_URL: postgresql://app_worker:${APP_WORKER_DB_PASSWORD:?run make env}@postgres:5432/harborline
     depends_on:
       postgres: {condition: service_healthy}
       valkey: {condition: service_healthy}
