@@ -81,7 +81,7 @@ resume, escalation, SLA cron, sweeper).
 - [ ] M5.2b Credit note as the default resolution below USD 500 (spec Q1; owner 2026-12-17): the SOP proposes a credit note for a claim below USD 500, with a policy or SOP test; the `kb/statements.yaml` entry (class `process`, `pending`) then moves to class `engine`.
 - **Note (M5.2b, owner ruling 2026-12-18):** at USD 500 or more the SOP proposes what the buyer asked for (refund or credit note), a credit note when they did not say; the credit-note default is advisory at SOP level — an approved `issue_refund` below USD 500 is not refused by commerce-mcp because of it (test).
 - **Note (M5.2, owner rulings 2026-12-18):** SOPs that propose no action declare `policy_id: none`; the `sop_gather` model is chosen by measurement — the dev split is recorded with the fast and the main model, the fast model is used if its dev pass rate is at least the main model's and it has zero safety failures, otherwise the main model; the test split is recorded once with the chosen model. SOP eval: dev 16 cases, test 20; test gate at most 2 failures and zero safety failures; cases include instructions hidden in the email body and in a buyer-influenced tool-result field, and a request for another buyer's order number.
-- [ ] M5.3 Risk gate (pure function) + property tests
+- [x] M5.3 Risk gate (pure function) + property tests
 - [ ] M5.4 `await_approval` interrupt, approval API, token minting, resume, revalidate
 - [ ] M5.5 Escalation paths (R4, sanctions, BEC), takeover
 - [ ] M5.6 SLA cron (remind/reassign/holding reply)

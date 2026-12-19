@@ -465,6 +465,19 @@ verification, budget). Output: `auto | approval(level, approvers_required) | esc
 Any flag in {injection_suspected, sanctions_hit, cross_account_reference, unverified_sender}
 forces `approval` or `block` for writes. Fully unit- and property-tested.
 
+M5.3: `packages/agent/src/agent/risk.py` — frozen Pydantic `GateAction(action_type, tier, …)`
+and `GateDecision(outcome, approvers ⊆ {supervisor, finance, compliance}, reasons)` (reasons
+are short stable codes, e.g. `tier_r4`, `no_verdict`, `flag:<name>`, `budget_exceeded`), and
+`gate(action, *, verdict, autonomy, flags, sender_verified, budget_exceeded)`. It takes no
+model output and imports no model code (constitution I). Precedence, first match wins:
+R0 → `auto`; R4 → `escalate` (compliance); `sanctions_hit` → `escalate`; sender not
+verified or flag `unverified_sender` → `block`; no verdict (SOP `policy_id: none`), `reject`
+or `needs_info` → `block`; verdict `escalate` → `escalate`; `auto` ⇔ (R1 ∧ L2/L3) ∨
+(R2/R3 ∧ L3), always with an `auto_approve` verdict, no forcing flag and budget not exceeded
+(autonomy levels are cumulative, spec §5; owner ruling 2026-12-19); otherwise `approval` with
+approvers = verdict approvers ∪ flag-added approvers (`injection_suspected`,
+`cross_account_reference` add supervisor), supervisor when none is named (flags only add, Q3).
+
 ### 4.5 Human-in-the-loop
 - `await_approval` calls `interrupt(ApprovalPayload)`; API persists `approval_requests` row
   linked to the checkpoint. Decision endpoint resumes with `Command(resume=Decision)`.

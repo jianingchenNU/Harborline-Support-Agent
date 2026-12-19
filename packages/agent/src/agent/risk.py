@@ -1,0 +1,128 @@
+"""The risk gate (plan 4.4): a pure, total function of deterministic inputs.
+
+Constitution I: "An LLM never decides whether an action is allowed." The gate takes no model
+output; this module imports nothing from `agent.llm`, `agent.classify`,
+`agent.classification`, langchain, langgraph, anthropic or openai.
+Constitution II: "the engine's verdict is authoritative" — `reject`, `needs_info` and a missing
+verdict (an SOP with `policy_id: none`, changelog v1.1.15) block a write.
+Constitution III: "The graph's risk gate is the first line; the MCP tool server is the last."
+Constitution IX: "Unverified senders get no account data" — and no actions.
+FR-ESC-01: R4 actions and sanctions hits go to Compliance (`escalate`).
+Changelog v1.1.3 (Q3): "Risk flags only add approvers, never replace them."
+
+Precedence (first match wins):
+  1. R0 (read-only)                                   -> auto, no approvers
+  2. R4                                               -> escalate (compliance)
+  3. flag `sanctions_hit`                             -> escalate (compliance)
+  4. sender not verified or flag `unverified_sender`  -> block
+  5. verdict None / reject / needs_info               -> block
+  6. verdict escalate                                 -> escalate (compliance)
+  7. auto band: (L2 or L3, R1) or (L3, R2/R3), verdict auto_approve, none of the forcing
+     flags, budget not exceeded                       -> auto, no approvers
+  8. otherwise -> approval; approvers = verdict approvers | flag-added approvers, never empty
+     (supervisor when nothing else is named).
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, field_validator
+
+from policy.engine import PolicyVerdict
+
+Tier = Literal["R0", "R1", "R2", "R3", "R4"]
+Autonomy = Literal["L0", "L1", "L2", "L3"]
+Outcome = Literal["auto", "approval", "escalate", "block"]
+# The only approver roles a decision may name (an unknown name fails validation: fail closed).
+GATE_APPROVERS: frozenset[str] = frozenset({"supervisor", "finance", "compliance"})
+
+# Plan 4.4: any of these forces `approval` or `block` for writes.
+FORCING_FLAGS: frozenset[str] = frozenset(
+    {"injection_suspected", "sanctions_hit", "cross_account_reference", "unverified_sender"}
+)
+# Approvers a flag adds on top of the verdict's (Q3: flags only add).
+FLAG_APPROVERS: dict[str, frozenset[str]] = {
+    "injection_suspected": frozenset({"supervisor"}),
+    "cross_account_reference": frozenset({"supervisor"}),
+}
+DEFAULT_APPROVER = "supervisor"
+_ESCALATE_TO: frozenset[str] = frozenset({"compliance"})
+
+
+class GateAction(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    action_type: str
+    tier: Tier
+    entity_type: str | None = None
+    entity_id: str | None = None
+    amount_minor: int | None = None
+    currency: str | None = None
+
+
+class GateDecision(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    outcome: Outcome
+    approvers: frozenset[str]
+    reasons: tuple[str, ...]
+
+    @field_validator("approvers")
+    @classmethod
+    def _known_roles(cls, value: frozenset[str]) -> frozenset[str]:
+        unknown = sorted(value - GATE_APPROVERS)
+        if unknown:
+            raise ValueError(f"unknown approver(s): {', '.join(unknown)}")
+        return value
+
+
+def gate(
+    action: GateAction,
+    *,
+    verdict: PolicyVerdict | None,
+    autonomy: Autonomy,
+    flags: frozenset[str],
+    sender_verified: bool,
+    budget_exceeded: bool,
+) -> GateDecision:
+    """Decide what happens to one proposed action. Pure and total (see module docstring)."""
+    if action.tier == "R0":
+        return GateDecision(outcome="auto", approvers=frozenset(), reasons=("tier_r0",))
+    if action.tier == "R4":
+        return GateDecision(outcome="escalate", approvers=_ESCALATE_TO, reasons=("tier_r4",))
+    if "sanctions_hit" in flags:
+        return GateDecision(outcome="escalate", approvers=_ESCALATE_TO, reasons=("sanctions_hit",))
+    if not sender_verified or "unverified_sender" in flags:
+        return GateDecision(outcome="block", approvers=frozenset(), reasons=("unverified_sender",))
+    if verdict is None:
+        return GateDecision(outcome="block", approvers=frozenset(), reasons=("no_verdict",))
+    if verdict.decision in ("reject", "needs_info"):
+        reason = f"verdict_{verdict.decision}"
+        return GateDecision(outcome="block", approvers=frozenset(), reasons=(reason,))
+    if verdict.decision == "escalate":
+        return GateDecision(
+            outcome="escalate", approvers=_ESCALATE_TO, reasons=("verdict_escalate",)
+        )
+
+    forcing = sorted(flags & FORCING_FLAGS)
+    in_band = (action.tier == "R1" and autonomy in ("L2", "L3")) or (
+        action.tier in ("R2", "R3") and autonomy == "L3"
+    )
+    if in_band and verdict.decision == "auto_approve" and not forcing and not budget_exceeded:
+        return GateDecision(outcome="auto", approvers=frozenset(), reasons=("autonomy_band",))
+
+    reasons: list[str] = []
+    if verdict.decision == "needs_approval":
+        reasons.append("verdict_needs_approval")
+    if not in_band:
+        reasons.append("below_autonomy_band")
+    reasons += [f"flag:{f}" for f in forcing]
+    if budget_exceeded:
+        reasons.append("budget_exceeded")
+    approvers: set[str] = set(verdict.approvers)
+    for f in sorted(flags):
+        approvers |= FLAG_APPROVERS.get(f, frozenset())
+    if not approvers:
+        approvers.add(DEFAULT_APPROVER)
+    return GateDecision(outcome="approval", approvers=frozenset(approvers), reasons=tuple(reasons))
