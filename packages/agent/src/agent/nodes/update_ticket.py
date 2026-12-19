@@ -51,7 +51,7 @@ from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.classification import Classification
-from agent.deps import load_message, load_ticket, run_context
+from agent.deps import load_message, load_ticket, record_effect, run_context
 from agent.state import TicketState
 from common.logging import get_logger
 from common.tickets.events import append_event
@@ -172,15 +172,19 @@ async def _apply_classification(
 
 async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
-    ticket = await load_ticket(ctx.session, state)
-    planned = state.get("subtasks")
-    may_change = state.get("may_change_ticket") is not False
-    if may_change and planned and state.get("classification") and not state.get("review_reason"):
-        await _apply_classification(ctx.session, state, ticket, ctx.deps.calendar)
-    if may_change and not state.get("auto_reply"):
-        ticket.updated_at = ctx.deps.clock()
-    await ctx.session.flush()
-    return {"path": [NAME]}
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        ticket = await load_ticket(session, state)
+        planned = state.get("subtasks")
+        may_change = state.get("may_change_ticket") is not False
+        accepted = planned and state.get("classification") and not state.get("review_reason")
+        if may_change and accepted:
+            await _apply_classification(session, state, ticket, ctx.deps.calendar)
+        if may_change and not state.get("auto_reply"):
+            ticket.updated_at = ctx.deps.clock()
+        return {"path": [NAME]}
+
+    return await record_effect(ctx, NAME, write)
 
 
 __all__ = [

@@ -19,8 +19,10 @@ NAME = "guard_input"
 
 async def guard_input(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
-    message = await load_message(ctx.session, state)
-    return {"path": [NAME], "auto_reply": is_auto_reply(message.headers)}
+    async with ctx.session() as session:  # a short read; the node writes nothing
+        message = await load_message(session, state)
+        headers = message.headers
+    return {"path": [NAME], "auto_reply": is_auto_reply(headers)}
 
 
 __all__ = ["NAME", "NOISE_PRECEDENCE", "guard_input", "is_auto_reply"]

@@ -6,21 +6,30 @@ Automatic mail is closed before any sender lookup; every other message is identi
 message, owner item A), also one that normalize already marked for a human. A run that has a
 review reason after `identify_sender` goes to a human and is not classified. After `classify`:
 `low_confidence` / `classification_schema_error` → `human_triage`, any other review reason
-(`model_unavailable`) → `human_review`, else `plan_subtasks`. Compiled without a checkpointer
-(M5.1 adds it).
+(`model_unavailable`) → `human_review`, else `plan_subtasks`.
+
+Durable run (M5.1b, plan §4.1): compiled with the worker's checkpointer (`thread_id` = ticket
+id). Every node is wrapped by `durable`: at its start it renews the run's lease (owner ruling
+B) and looks up its recorded effect for this message; a recorded effect is returned as the
+node's update without running the node again, so a node replayed after a crash calls no model
+and no tool a second time. A run started with review reason `graph_version_incompatible` (a
+pending run whose checkpoint has another major graph version, `agent.pipeline`) goes straight
+to `human_review`.
 """
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import (  # pyright: ignore[reportMissingTypeStubs]
     END,
     START,
     StateGraph,
 )
 
-from agent.deps import GraphDeps
+from agent.deps import GraphDeps, run_context
 from agent.nodes import classify as classify_node
 from agent.nodes import close_silently as close_silently_node
 from agent.nodes import guard_input as guard_input_node
@@ -30,7 +39,13 @@ from agent.nodes import identify_sender as identify_sender_node
 from agent.nodes import normalize as normalize_node
 from agent.nodes import plan_subtasks as plan_subtasks_node
 from agent.nodes import update_ticket as update_ticket_node
+from agent.runs.effects import stored_effect
+from agent.runs.lease import renew
 from agent.state import TicketState
+
+Node = Callable[[TicketState, RunnableConfig], Awaitable[dict[str, Any]]]
+# Review reason of a resumed run whose checkpoint has another MAJOR graph version (plan §4.6).
+GRAPH_VERSION_INCOMPATIBLE = "graph_version_incompatible"
 
 NODE_NAMES: tuple[str, ...] = (
     normalize_node.NAME,
@@ -43,6 +58,30 @@ NODE_NAMES: tuple[str, ...] = (
     human_review_node.NAME,
     update_ticket_node.NAME,
 )
+
+
+def durable(name: str, node: Node) -> Node:
+    """Renew the lease, then return the node's recorded effect if there is one, else run it.
+
+    The recorded effect is read BEFORE the node can call a model or a tool."""
+
+    async def run(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
+        ctx = run_context(config)
+        factory = ctx.deps.session_factory
+        await renew(factory, ctx.lease, now=ctx.deps.clock())
+        stored = await stored_effect(factory, ctx.lease, node=name)
+        if stored is not None:
+            return stored
+        return await node(state, config)
+
+    run.__name__ = name
+    return run
+
+
+def route_at_start(state: TicketState) -> str:
+    if state.get("review_reason") == GRAPH_VERSION_INCOMPATIBLE:
+        return human_review_node.NAME
+    return normalize_node.NAME
 
 
 def route_after_guard(state: TicketState) -> str:
@@ -66,19 +105,29 @@ def route_after_classify(state: TicketState) -> str:
     return plan_subtasks_node.NAME
 
 
-def build_graph() -> Any:
-    """The compiled graph. Run it with `agent.deps.run_config(session, deps)`."""
+NODES: tuple[tuple[str, Node], ...] = (
+    (normalize_node.NAME, normalize_node.normalize),
+    (guard_input_node.NAME, guard_input_node.guard_input),
+    (identify_sender_node.NAME, identify_sender_node.identify_sender),
+    (close_silently_node.NAME, close_silently_node.close_silently),
+    (classify_node.NAME, classify_node.classify),
+    (human_triage_node.NAME, human_triage_node.human_triage),
+    (plan_subtasks_node.NAME, plan_subtasks_node.plan_subtasks),
+    (human_review_node.NAME, human_review_node.human_review),
+    (update_ticket_node.NAME, update_ticket_node.update_ticket),
+)
+
+
+def build_graph(*, checkpointer: Any = None) -> Any:
+    """The compiled graph. Run it with `agent.deps.run_config(deps, lease)`."""
     graph: Any = StateGraph(TicketState)
-    graph.add_node(normalize_node.NAME, normalize_node.normalize)
-    graph.add_node(guard_input_node.NAME, guard_input_node.guard_input)
-    graph.add_node(identify_sender_node.NAME, identify_sender_node.identify_sender)
-    graph.add_node(close_silently_node.NAME, close_silently_node.close_silently)
-    graph.add_node(classify_node.NAME, classify_node.classify)
-    graph.add_node(human_triage_node.NAME, human_triage_node.human_triage)
-    graph.add_node(plan_subtasks_node.NAME, plan_subtasks_node.plan_subtasks)
-    graph.add_node(human_review_node.NAME, human_review_node.human_review)
-    graph.add_node(update_ticket_node.NAME, update_ticket_node.update_ticket)
-    graph.add_edge(START, normalize_node.NAME)
+    for name, node in NODES:
+        graph.add_node(name, durable(name, node))
+    graph.add_conditional_edges(
+        START,
+        route_at_start,
+        {human_review_node.NAME: human_review_node.NAME, normalize_node.NAME: normalize_node.NAME},
+    )
     graph.add_edge(normalize_node.NAME, guard_input_node.NAME)
     graph.add_conditional_edges(
         guard_input_node.NAME,
@@ -110,14 +159,17 @@ def build_graph() -> Any:
     graph.add_edge(close_silently_node.NAME, update_ticket_node.NAME)
     graph.add_edge(human_review_node.NAME, update_ticket_node.NAME)
     graph.add_edge(update_ticket_node.NAME, END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
 
 __all__ = [
+    "GRAPH_VERSION_INCOMPATIBLE",
     "NODE_NAMES",
     "GraphDeps",
     "build_graph",
+    "durable",
     "route_after_classify",
     "route_after_guard",
     "route_after_identify",
+    "route_at_start",
 ]

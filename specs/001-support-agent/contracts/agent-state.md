@@ -143,4 +143,10 @@ unverified without a buyer). It is the only source of a tool call's `_meta` (pla
 graph state as a read-only mapping.
 
 `TicketState` (LangGraph `TypedDict` with reducers) — fields listed in plan §4.2.
-`graph_version: str` is stored at run start; resumes check compatibility.
+`graph_version: str` is stored at run start; resumes check compatibility. M5.1b: it is
+`agent.pipeline.GRAPH_VERSION` ("MAJOR.MINOR"); a pending run is resumed only under the same
+MAJOR, otherwise it goes to `human_review` with reason `graph_version_incompatible` (plan §4.6).
+Every fresh run sets every per-run field (`agent.pipeline.initial_state`: `path` and `flags`
+are overwritten, `may_change_ticket` starts as `None`, i.e. undecided like absent). The state
+is checkpointed (schema `lg_checkpoints`); it never holds an approval token, a session or an
+ORM object.

@@ -17,10 +17,16 @@ Outcomes:
 The node never writes the sender, `sender_verified` or a buyer (owner item A). Email text,
 evidence quotes and model answers are never logged; the event carries the classification
 without the evidence quotes.
+
+Durable run (M5.1b): the message and its attachments are read in a short transaction that is
+closed before the model is called; the outcome (stored classification and event, or the review
+reason) is written in one fenced effect transaction afterwards (`agent.deps.record_effect`). A
+replayed node finds that effect before it would call the model (`agent.graph`).
 """
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -35,7 +41,7 @@ from agent.classify import (
     classify_text,
     validate_entities,
 )
-from agent.deps import load_message, run_context
+from agent.deps import load_message, record_effect, run_context
 from agent.prompt_files import load_prompt
 from agent.state import TicketState
 from common.logging import get_logger
@@ -120,7 +126,7 @@ def event_payload(
     }
 
 
-def _failed(state: TicketState, reason: str, error: str) -> dict[str, Any]:
+def _failed_update(state: TicketState, reason: str, error: str) -> dict[str, Any]:
     _log.warning(
         "classification_failed",
         ticket_id=state["ticket_id"],
@@ -133,29 +139,36 @@ def _failed(state: TicketState, reason: str, error: str) -> dict[str, Any]:
 
 async def classify(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
-    session = ctx.session
-    message = await load_message(session, state)
-    model_input, sender_text = build_input(message, await _attachments(session, message))
+    async with ctx.session() as session:  # closed before the model call
+        message = await load_message(session, state)
+        model_input, sender_text = build_input(message, await _attachments(session, message))
 
     try:
         model = ctx.deps.models.get("fast")
         result = await classify_text(model, model_input)
     except ClassificationSchemaError:
-        return _failed(state, SCHEMA_ERROR, "ClassificationSchemaError")
+        failed = _failed_update(state, SCHEMA_ERROR, "ClassificationSchemaError")
+        return await record_effect(ctx, NAME, _nothing_written(failed))
     except Exception as err:
-        return _failed(state, MODEL_UNAVAILABLE, type(err).__name__)
+        failed = _failed_update(state, MODEL_UNAVAILABLE, type(err).__name__)
+        return await record_effect(ctx, NAME, _nothing_written(failed))
 
     classification, dropped = validate_entities(result, text=sender_text)
     stored = classification.model_dump(mode="json")
-    message.classification = stored
     model_id = model_id_of(model)
-    await append_event(
-        session,
-        ticket_id=message.ticket_id,
-        type=EVENT,
-        actor=ACTOR,
-        payload=event_payload(message, classification, model_id=model_id),
-    )
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        row = await load_message(session, state)
+        row.classification = stored
+        await append_event(
+            session,
+            ticket_id=row.ticket_id,
+            type=EVENT,
+            actor=ACTOR,
+            payload=event_payload(row, classification, model_id=model_id),
+        )
+        return update
+
     low = classification.primary.confidence < MIN_PRIMARY_CONFIDENCE
     _log.info(
         "message_classified",
@@ -173,7 +186,16 @@ async def classify(state: TicketState, config: RunnableConfig) -> dict[str, Any]
     update: dict[str, Any] = {"path": [NAME], "classification": stored}
     if low:
         update["review_reason"] = LOW_CONFIDENCE
-    return update
+    return await record_effect(ctx, NAME, write)
+
+
+def _nothing_written(update: dict[str, Any]) -> Callable[[AsyncSession], Awaitable[dict[str, Any]]]:
+    """Effect writer of an outcome that changes no row (only the effect itself is recorded)."""
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        return update
+
+    return write
 
 
 __all__ = [

@@ -35,6 +35,11 @@ from a verified contact of the ticket's buyer (the 14-day window was checked at 
 The headers are read from the stored raw MIME, not from `messages.headers`: that JSONB object
 keeps neither the order of headers whose names differ only in case nor their raw form, and
 "topmost" must mean topmost. Addresses are not logged.
+
+Durable run (M5.1b): the contact lookup (a commerce-mcp tool call) runs with no transaction
+open and BEFORE the ticket row is locked; the writes and the ticket lock happen afterwards in
+one fenced effect transaction (`_record`, a separate function, so no function both locks a row
+and calls a tool). A replayed node returns its recorded effect without a second lookup.
 """
 
 from __future__ import annotations
@@ -44,8 +49,16 @@ from email.parser import BytesHeaderParser
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import load_message, load_ticket, message_created_ticket, run_context
+from agent.deps import (
+    RunContext,
+    load_message,
+    load_ticket,
+    message_created_ticket,
+    record_effect,
+    run_context,
+)
 from agent.state import TicketState
 from common.errors import Unavailable, ValidationError
 from common.logging import get_logger
@@ -53,7 +66,7 @@ from common.storage import raw_mime_key
 from common.tickets.events import append_event
 from common.tickets.service import set_status
 from common.tickets.status import TicketStatus
-from guards.sender import ContactInfo, sender_address, verify_sender
+from guards.sender import ContactInfo, SenderIdentity, sender_address, verify_sender
 
 NAME = "identify_sender"
 ACTOR = "system"  # deterministic code
@@ -78,13 +91,13 @@ def raw_header_values(raw: bytes, name: str) -> list[str]:
 
 async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
-    session = ctx.session
-    message = await load_message(session, state)
-    if message.raw_sha256 is None:
+    async with ctx.session() as session:  # a short read, closed before the lookup
+        raw_sha256 = (await load_message(session, state)).raw_sha256
+    if raw_sha256 is None:
         raise ValidationError(
             "message has no stored raw MIME", details={"message_id": state["message_id"]}
         )
-    raw = await ctx.deps.object_store.get(raw_mime_key(message.raw_sha256))
+    raw = await ctx.deps.object_store.get(raw_mime_key(raw_sha256))
     from_values = raw_header_values(raw, "From")
     auth_values = raw_header_values(raw, "Authentication-Results")
     del raw
@@ -104,7 +117,24 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
         contact=contact,
         contact_lookup_failed=lookup_failed,
     )
+    return await _record(ctx, state, identity, lookup_failed=lookup_failed)
 
+
+async def _record(
+    ctx: RunContext, state: TicketState, identity: SenderIdentity, *, lookup_failed: bool
+) -> dict[str, Any]:
+    """Write the identity and its consequences in the node's fenced effect transaction."""
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        return await _apply(session, state, identity, lookup_failed=lookup_failed)
+
+    return await record_effect(ctx, NAME, write)
+
+
+async def _apply(
+    session: AsyncSession, state: TicketState, identity: SenderIdentity, *, lookup_failed: bool
+) -> dict[str, Any]:
+    message = await load_message(session, state)
     sender = identity.model_dump(mode="json")
     record = {k: v for k, v in sender.items() if k not in ("contact_id", "buyer_id")}
     message.sender_verified = identity.verified
@@ -113,6 +143,7 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
     message.auth_results = record
 
     # Lock the ticket: two messages of one thread must not both be "the first verified one".
+    # The lookup is done; nothing is called while the lock is held.
     ticket = await load_ticket(session, state)
     await session.flush()
     await session.refresh(ticket, with_for_update=True)

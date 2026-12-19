@@ -15,9 +15,10 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 
 from agent.llm.router import ModelRole
+from agent.runs.lease import MODEL_CALL_TIMEOUT_S
 from common.config import Settings
 
-LIVE_TIMEOUT_SECONDS = 60.0
+LIVE_TIMEOUT_SECONDS = float(MODEL_CALL_TIMEOUT_S)  # the run lease outlasts it (M5.1b)
 
 
 class LiveKeyMissing(Exception):

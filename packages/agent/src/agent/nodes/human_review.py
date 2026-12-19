@@ -11,8 +11,9 @@ from __future__ import annotations
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import load_ticket, run_context
+from agent.deps import load_ticket, record_effect, run_context
 from agent.state import TicketState
 from common.logging import get_logger
 from common.tickets.service import set_status
@@ -32,10 +33,10 @@ def actor_for(reason: str) -> str:
 _log = get_logger(__name__)
 
 
-async def hand_to_human(state: TicketState, config: RunnableConfig) -> None:
-    """Set the ticket to `human_review` with the run's review reason (shared with human_triage)."""
-    ctx = run_context(config)
-    ticket = await load_ticket(ctx.session, state)
+async def hand_to_human(session: AsyncSession, state: TicketState) -> None:
+    """Set the ticket to `human_review` with the run's review reason (shared with human_triage);
+    runs inside the node's effect transaction."""
+    ticket = await load_ticket(session, state)
     reason = state.get("review_reason") or DEFAULT_REASON
     if state.get("may_change_ticket") is False:
         _log.info(
@@ -49,7 +50,7 @@ async def hand_to_human(state: TicketState, config: RunnableConfig) -> None:
         return
     if can_transition(TicketStatus(ticket.status), TicketStatus.HUMAN_REVIEW):
         await set_status(
-            ctx.session, ticket, TicketStatus.HUMAN_REVIEW, reason=reason, actor=actor_for(reason)
+            session, ticket, TicketStatus.HUMAN_REVIEW, reason=reason, actor=actor_for(reason)
         )
     else:  # already with a human (or closed): the status stays, the reason is in the log
         _log.info(
@@ -62,8 +63,11 @@ async def hand_to_human(state: TicketState, config: RunnableConfig) -> None:
 
 
 async def human_review(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
-    await hand_to_human(state, config)
-    return {"path": [NAME]}
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        await hand_to_human(session, state)
+        return {"path": [NAME]}
+
+    return await record_effect(run_context(config), NAME, write)
 
 
 __all__ = ["NAME", "hand_to_human", "human_review"]

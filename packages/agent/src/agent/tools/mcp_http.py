@@ -17,9 +17,10 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, RequestParamsMeta
 from pydantic import SecretStr
 
+from agent.runs.lease import TOOL_CALL_TIMEOUT_S
 from common.errors import Unavailable
 
-DEFAULT_TIMEOUT_SECONDS = 10.0
+DEFAULT_TIMEOUT_SECONDS = float(TOOL_CALL_TIMEOUT_S)  # the run lease outlasts it (M5.1b)
 
 
 class McpHttpToolCaller:

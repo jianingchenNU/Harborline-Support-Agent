@@ -334,7 +334,9 @@ whatever the order in which the queue processes the messages; it leaves a log li
 (`auto_reply_ignored`).
 The graph is compiled without a checkpointer until M5.1; the database session and the
 dependencies (object store, model router, outbound-mail port, clock) reach the nodes through
-the run config, never through the state.
+the run config, never through the state. (Since M5.1b: compiled with the checkpointer, and the
+run config carries the dependencies with a session factory and the run's lease, never a
+session; see "M5.1b — durable run" below.)
 
 **M3.3** adds `identify_sender` after `guard_input` for every message that is not automatic
 mail (automatic mail goes to `close_silently` before any lookup). It makes no model call: one
@@ -447,7 +449,56 @@ and for a message that may not change the ticket, which never touch it (the 14-d
 of a resolved ticket counts from `updated_at`; an outsider must not be able to keep it open).
 
 Each inbound message starts a new run on the same thread; state from earlier runs
-(summary, facts, pending approvals) is preserved by the checkpointer.
+(summary, facts, pending approvals) is preserved by the checkpointer. The per-run fields of
+`TicketState` (all fields so far) are reset by every fresh run (`agent.pipeline.initial_state`;
+the list fields `path` and `flags` are overwritten, not appended to), so nothing of an earlier
+message's run reaches a later one.
+
+**M5.1b — durable run** (owner rulings B and C, changelog v1.1.15; `agent.runs`,
+`agent.pipeline`, `worker.main`). No row lock and no open transaction is held across a model or
+tool call (M5.1 note, M3 gate round 1).
+- **Lease.** The job reads the message (short transaction; `unknown` / `already_processed`),
+  then takes the ticket's fenced lease (`app.ticket_run_leases`, §10): a new row starts at
+  fence 1, an expired or released row is taken with fence + 1, a live lease of any run blocks
+  (`arq.worker.Retry`, deferred until just after its expiry). Duration
+  `LEASE_DURATION` = 5 min, longer than the longest model call (`MODEL_CALL_TIMEOUT_S` = 60 s,
+  the live client's timeout) plus the tool timeout (`TOOL_CALL_TIMEOUT_S` = 10 s, the
+  commerce-mcp caller's timeout); both clients read these constants. Every node renews it at
+  its start (`renew` raises `LeaseLost` once the row has another holder or fence, or has
+  expired). `release` expires the row (fenced: no-op for a lease taken over) and never deletes
+  it, so the fence keeps growing. The job releases the lease on every exit (success, error,
+  deferral, lost lease).
+- **Node effects.** A node that writes does so in ONE short transaction
+  (`agent.runs.effects.node_effect`, through `agent.deps.record_effect`): the lease row is
+  locked (`SELECT … FOR UPDATE`) and checked (holder, fence, `expires_at > now`) at the start
+  and again before the commit; the node's rows and its state update in
+  `app.graph_node_effects` (message_id, node, seq) commit together, or nothing is written and
+  `LeaseLost` ends the run (job result `lease_lost`; the run that took over completes the
+  message). Every node is wrapped (`agent.graph.durable`): lease renewal, then the recorded
+  effect of (message, node, seq) is read BEFORE the node can call a model or a tool; if present
+  it is the node's update and the node does not run again. Nodes read in a short transaction
+  closed before any model or tool call (`identify_sender` does its contact lookup before it
+  locks the ticket row, in a separate function; `normalize` stores files, extracts text and
+  calls the models before its one write transaction). `guard_input` and `plan_subtasks` write
+  nothing and record no effect. `processed_at` is set after the run in a fenced transaction.
+- **Resume.** Checkpointer: `AsyncPostgresSaver` (schema `lg_checkpoints`, role `app_worker`),
+  `thread_id` = ticket id, every `ainvoke` with durability `"sync"` (a superstep's checkpoint
+  is written before the next superstep). A run is pending until its job has set the message's
+  `processed_at` (LangGraph writes a task's pending writes in the background; a failed one
+  surfaces only at the end of the run, so "the checkpoint has a next node" is not the test).
+  Pending for this message → resumed with input `None` (completed nodes are not run again;
+  a replayed node answers from its recorded effect); pending for another message → the job
+  is deferred (`Retry`, 30 s) and holds nothing; nothing pending → a fresh run.
+- **graph_version** (§4.6): `agent.pipeline.GRAPH_VERSION` ("MAJOR.MINOR", read at each run)
+  is put in the state of every fresh run. A pending run whose checkpoint has another MAJOR (or
+  none) is not resumed: a fresh run goes from `START` straight to `human_review` with reason
+  `graph_version_incompatible` (keeping the `sender` and `may_change_ticket` that
+  `identify_sender` recorded for this message, if it ran), then `update_ticket`. A MINOR
+  difference resumes normally.
+- **Worker settings.** `max_tries` 20 (a deferral counts as a try: 20 tries cover a dead
+  run's lease and a pending run of another message). Known gap until the M5b sweeper: a
+  message whose job failed for good keeps its ticket's thread pending, and later messages of
+  that ticket are deferred until their tries run out.
 
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
@@ -524,6 +575,14 @@ Node names are stable identifiers. Pending interrupts reference them: renaming o
 a node with pending approvals can strand those approvals. Rules: (1) never rename nodes in
 place; add new, deprecate old; (2) a deploy checks `approval_requests` pending on deprecated
 nodes and refuses to remove them until drained; (3) graph version stored in state.
+
+M5.1b: the version is `agent.pipeline.GRAPH_VERSION`, "MAJOR.MINOR" (now `1.0`), written into
+the state (`graph_version`) at the start of every fresh run. Raise MAJOR when a checkpoint of
+the old graph cannot be resumed by the new code (a node removed or renamed, a state field whose
+meaning changed); raise MINOR for compatible changes (a node or field added). A pending run is
+resumed only under the same MAJOR; otherwise it goes to `human_review` with reason
+`graph_version_incompatible` (§4.1, durable run). Migration notes for renamed or removed nodes
+go here.
 
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small
@@ -917,6 +976,13 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   - *Exit codes of `python -m evals.run`.* 0 green (also: no suite registered) · 1 failures or
     cassette misses · 2 usage (unknown suite; `make test-live` without `SUITE`) ·
     3 `ANTHROPIC_API_KEY` missing (`LiveKeyMissing`) · 4 budget refused.
+  - *Worker start-up (M5.1b).* `on_startup` refuses to start without
+    `CHECKPOINT_DATABASE_URL`; it opens a psycopg `AsyncConnectionPool` on that DSN (role
+    `app_worker`; `options=-csearch_path=lg_checkpoints`, autocommit, `prepare_threshold=0`,
+    `dict_row`) and gives the pipeline an `AsyncPostgresSaver` on it (the tables come from
+    `make migrate`; the worker never runs `setup()`); `on_shutdown` closes the pool. Ticket,
+    message, lease and node-effect rows go through the SQLAlchemy engine of `DATABASE_URL`
+    (role `app`; unchanged in M5.1b).
   - *Worker.* `build_runtime_router`: `MODEL_MODE=replay` binds replay-only cassette models
     from `CASSETTE_DIR` and refuses to start when that directory does not exist (the worker
     image does not contain `evals/`; mount it to use replay there).

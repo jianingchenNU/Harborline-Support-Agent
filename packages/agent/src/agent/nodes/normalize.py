@@ -13,16 +13,24 @@ translation sends the ticket to a human (`model_unavailable`), nothing is made u
 
 Nothing here decides who the sender is (`sender_verified`, `contact_id`, `buyer_id` belong to
 identify_sender). Bodies, attachment bytes and extracted text are never logged.
+
+Durable run (M5.1b): the message is read in a short transaction; parsing, storage of accepted
+files (content-addressed, so a replay stores the same object), extraction and the model calls
+run with no transaction open; all row changes and events are written afterwards in one fenced
+effect transaction (`agent.deps.record_effect`), in the order they arose.
 """
 
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import RunContext, load_message, load_ticket, run_context
+from agent.deps import RunContext, load_message, load_ticket, record_effect, run_context
 from agent.normalize.attachments import (
     EXTRACTABLE_MIME,
     IMAGE_MIME,
@@ -41,7 +49,7 @@ from common.logging import get_logger
 from common.mailheaders import is_auto_reply
 from common.storage import raw_mime_key
 from common.tickets.events import append_event
-from common.tickets.models import Attachment, Message, Ticket
+from common.tickets.models import Attachment
 
 NAME = "normalize"
 ACTOR = "system"  # deterministic intake code, like the webhook
@@ -53,25 +61,37 @@ MAX_WORKING_CHARS = 20_000
 _log = get_logger(__name__)
 
 
+Event = tuple[str, dict[str, Any]]  # (type, payload), appended in this order
+
+
+@dataclass
+class _Prepared:
+    """Attachment rows (not yet in a session) and their events, in the order they arose."""
+
+    rows: list[Attachment] = field(default_factory=list[Attachment])
+    events: list[Event] = field(default_factory=list[Event])
+    quarantined: int = 0
+
+
 async def _attachments(
     ctx: RunContext,
-    ticket: Ticket,
-    message: Message,
+    ticket_id: UUID,
+    message_id: UUID,
     parsed: list[ParsedAttachment],
     *,
     use_models: bool,
-) -> int:
-    """Create one row per attachment; return how many were quarantined."""
-    session, store = ctx.session, ctx.deps.object_store
+) -> _Prepared:
+    """Screen, store, extract and describe every attachment; no transaction is open here."""
+    store = ctx.deps.object_store
+    out = _Prepared()
     stored: dict[str, str] = {}  # sha256 -> uri (identical files are stored once)
     summaries: dict[str, dict[str, Any] | None] = {}  # sha256 -> vision summary
-    quarantined = 0
     for index, att in enumerate(parsed):
         reason = screen_attachment(
             filename=att.filename, mime=att.mime, size=att.size, data=att.data, index=index
         )
         row = Attachment(
-            message_id=message.id,
+            message_id=message_id,
             filename=att.filename,
             mime=att.mime,
             size=att.size,
@@ -79,29 +99,23 @@ async def _attachments(
             quarantined=reason is not None,
             quarantine_reason=reason,
         )
-        session.add(row)
+        out.rows.append(row)
         details = {
-            "message_id": str(message.id),
+            "message_id": str(message_id),
             "filename": att.filename,
             "mime": att.mime,
             "size": att.size,
             "sha256": att.sha256,
         }
         if reason is not None:
-            quarantined += 1
-            await append_event(
-                session,
-                ticket_id=ticket.id,
-                type="attachment.quarantined",
-                actor=ACTOR,
-                payload={**details, "reason": reason},
-            )
+            out.quarantined += 1
+            out.events.append(("attachment.quarantined", {**details, "reason": reason}))
             _log.warning(
-                "attachment_quarantined", ticket_id=str(ticket.id), **details, reason=reason
+                "attachment_quarantined", ticket_id=str(ticket_id), **details, reason=reason
             )
             continue
-        if att.sha256 not in stored:
-            key = attachment_key(ticket.id, att.sha256)
+        if att.sha256 not in stored:  # content-addressed: a replay stores the same object
+            key = attachment_key(ticket_id, att.sha256)
             stored[att.sha256] = await store.put(key, att.data, content_type=att.mime)
         row.uri = stored[att.sha256]
         if att.mime in EXTRACTABLE_MIME:
@@ -112,14 +126,8 @@ async def _attachments(
                 # the file is kept; without a reported cause the extraction counts as timed out
                 failure: ExtractFailure = failures[0] if failures else "timeout"
                 failed = {**details, "attachment_id": str(row.id), "reason": failure}
-                await append_event(
-                    session,
-                    ticket_id=ticket.id,
-                    type="attachment.extraction_failed",
-                    actor=ACTOR,
-                    payload=failed,
-                )
-                _log.warning("attachment_extraction_failed", ticket_id=str(ticket.id), **failed)
+                out.events.append(("attachment.extraction_failed", failed))
+                _log.warning("attachment_extraction_failed", ticket_id=str(ticket_id), **failed)
         elif att.mime in IMAGE_MIME and use_models:
             if att.sha256 not in summaries:
                 try:
@@ -128,48 +136,41 @@ async def _attachments(
                     summaries[att.sha256] = summary.model_dump()
                 except Exception as err:
                     summaries[att.sha256] = None
-                    await append_event(
-                        session,
-                        ticket_id=ticket.id,
-                        type="attachment.vision_failed",
-                        actor=ACTOR,
-                        payload={**details, "error": type(err).__name__},
+                    out.events.append(
+                        ("attachment.vision_failed", {**details, "error": type(err).__name__})
                     )
                     _log.warning(
                         "attachment_vision_failed",
-                        ticket_id=str(ticket.id),
+                        ticket_id=str(ticket_id),
                         **details,
                         error=type(err).__name__,
                     )
             row.vision_summary = summaries[att.sha256]
-    if quarantined and QUARANTINE_FLAG not in ticket.flags:
-        ticket.flags = [*ticket.flags, QUARANTINE_FLAG]
-    return quarantined
+    return out
 
 
 async def normalize(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
-    session = ctx.session
-    message = await load_message(session, state)
-    ticket = await load_ticket(session, state)
-    if message.raw_sha256 is None:
+    async with ctx.session() as session:  # a short read, closed before any model call
+        message = await load_message(session, state)
+        ticket_id, message_id = message.ticket_id, message.id
+        raw_sha256, headers = message.raw_sha256, message.headers
+    if raw_sha256 is None:
         raise ValidationError(
             "message has no stored raw MIME", details={"message_id": state["message_id"]}
         )
-    raw = await ctx.deps.object_store.get(raw_mime_key(message.raw_sha256))
+    raw = await ctx.deps.object_store.get(raw_mime_key(raw_sha256))
     parsed = await asyncio.to_thread(parse_email, raw)
     del raw
 
     # Mail with auto-reply headers is closed without a reply: no model is spent on it.
-    use_models = not is_auto_reply(message.headers)
+    use_models = not is_auto_reply(headers)
 
-    message.body_text = parsed.text_body
     working = strip_quotes_and_signature(parsed.text_body)[:MAX_WORKING_CHARS]
     language = await asyncio.to_thread(detect_language, working)
-    message.language = language
 
-    quarantined = await _attachments(
-        ctx, ticket, message, parsed.attachments, use_models=use_models
+    prepared = await _attachments(
+        ctx, ticket_id, message_id, parsed.attachments, use_models=use_models
     )
 
     review_reason: str | None = None
@@ -183,36 +184,52 @@ async def normalize(state: TicketState, config: RunnableConfig) -> dict[str, Any
             review_reason = MODEL_UNAVAILABLE
             _log.warning(
                 "translation_failed",
-                ticket_id=str(ticket.id),
-                message_id=str(message.id),
+                ticket_id=str(ticket_id),
+                message_id=str(message_id),
                 language=language,
                 error=type(err).__name__,
             )
-    message.body_en = body_en.replace("\x00", "") if body_en is not None else None
+    update: dict[str, Any] = {"path": [NAME], "language": language, "review_reason": review_reason}
 
-    await append_event(
-        session,
-        ticket_id=ticket.id,
-        type="message.normalized",
-        actor=ACTOR,
-        payload={
-            "message_id": str(message.id),
-            "language": language,
-            "attachments": len(parsed.attachments),
-            "quarantined": quarantined,
-            "has_working_text": body_en is not None,
-        },
-    )
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        row = await load_message(session, state)
+        ticket = await load_ticket(session, state)
+        row.body_text = parsed.text_body
+        row.language = language
+        row.body_en = body_en.replace("\x00", "") if body_en is not None else None
+        session.add_all(prepared.rows)
+        for type_, payload in prepared.events:
+            await append_event(
+                session, ticket_id=ticket.id, type=type_, actor=ACTOR, payload=payload
+            )
+        if prepared.quarantined and QUARANTINE_FLAG not in ticket.flags:
+            ticket.flags = [*ticket.flags, QUARANTINE_FLAG]
+        await append_event(
+            session,
+            ticket_id=ticket.id,
+            type="message.normalized",
+            actor=ACTOR,
+            payload={
+                "message_id": str(message_id),
+                "language": language,
+                "attachments": len(parsed.attachments),
+                "quarantined": prepared.quarantined,
+                "has_working_text": body_en is not None,
+            },
+        )
+        return update
+
+    result = await record_effect(ctx, NAME, write)
     _log.info(
         "message_normalized",
-        ticket_id=str(ticket.id),
-        message_id=str(message.id),
+        ticket_id=str(ticket_id),
+        message_id=str(message_id),
         language=language,
         body_chars=len(parsed.text_body),
         attachments=len(parsed.attachments),
-        quarantined=quarantined,
+        quarantined=prepared.quarantined,
     )
-    return {"path": [NAME], "language": language, "review_reason": review_reason}
+    return result
 
 
 __all__ = ["MAX_WORKING_CHARS", "MODEL_UNAVAILABLE", "NAME", "QUARANTINE_FLAG", "normalize"]

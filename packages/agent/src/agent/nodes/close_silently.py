@@ -12,8 +12,9 @@ from __future__ import annotations
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import load_message, load_ticket, message_created_ticket, run_context
+from agent.deps import load_message, load_ticket, message_created_ticket, record_effect, run_context
 from agent.state import TicketState
 from common.logging import get_logger
 from common.tickets.service import set_status
@@ -26,14 +27,13 @@ REASON = "auto_reply_or_noise"
 _log = get_logger(__name__)
 
 
-async def close_silently(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
-    ctx = run_context(config)
-    ticket = await load_ticket(ctx.session, state)
-    message = await load_message(ctx.session, state)
+async def _write(session: AsyncSession, state: TicketState) -> dict[str, Any]:
+    ticket = await load_ticket(session, state)
+    message = await load_message(session, state)
     if ticket.status == TicketStatus.NEW.value and await message_created_ticket(
-        ctx.session, ticket, message
+        session, ticket, message
     ):
-        await set_status(ctx.session, ticket, TicketStatus.CLOSED, reason=REASON, actor=ACTOR)
+        await set_status(session, ticket, TicketStatus.CLOSED, reason=REASON, actor=ACTOR)
     else:
         _log.info(
             "auto_reply_ignored",
@@ -42,6 +42,13 @@ async def close_silently(state: TicketState, config: RunnableConfig) -> dict[str
             status=ticket.status,
         )
     return {"path": [NAME]}
+
+
+async def close_silently(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        return await _write(session, state)
+
+    return await record_effect(run_context(config), NAME, write)
 
 
 __all__ = ["NAME", "REASON", "close_silently"]
