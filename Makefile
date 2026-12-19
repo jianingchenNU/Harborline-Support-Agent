@@ -56,16 +56,16 @@ env: ## Create .env, or append keys new in .env.example (never changes existing 
 	@mkdir -p data/build
 
 up: env ## Core services + Odoo (profile erp); wait until healthy
-	$(COMPOSE) --profile erp up -d --wait --wait-timeout 1200
+	$(COMPOSE) --profile erp up -d --build --wait --wait-timeout 1200
 
 up-rag: env ## Core + Odoo + TEI embed/rerank (profile rag; default from M4)
-	$(COMPOSE) --profile erp --profile rag up -d --wait --wait-timeout 1200
+	$(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1200
 
 up-obs: env ## Core + Odoo + Langfuse (profile obs)
-	$(COMPOSE) --profile erp --profile obs up -d --wait --wait-timeout 1200
+	$(COMPOSE) --profile erp --profile obs up -d --build --wait --wait-timeout 1200
 
 up-lite: env ## Core services only, no Odoo (use ERP_ADAPTER=fake)
-	$(COMPOSE) up -d --wait --wait-timeout 1200
+	$(COMPOSE) up -d --build --wait --wait-timeout 1200
 
 down: ## Stop all services (volumes kept)
 	$(COMPOSE) --profile erp --profile obs --profile rag down

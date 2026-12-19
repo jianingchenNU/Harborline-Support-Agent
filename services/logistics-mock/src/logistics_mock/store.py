@@ -28,6 +28,8 @@ class EventStore(Protocol):
     async def upsert_events(self, events: Sequence[SimEvent]) -> None: ...
     async def list_shipments(self) -> list[Shipment]: ...
     async def get_shipment_by_bl(self, bl_number: str) -> Shipment | None: ...
+    async def get_shipments_by_booking_ref(self, booking_ref: str) -> list[Shipment]: ...
+    async def get_shipments_by_refs(self, refs: Iterable[str]) -> list[Shipment]: ...
     async def list_equipment(self, shipment_ref: str) -> list[Equipment]: ...
     async def find_equipment(self, container_number: str) -> list[Equipment]: ...
     async def list_events(self, shipment_refs: Iterable[str] | None = None) -> list[SimEvent]: ...
@@ -61,6 +63,14 @@ class InMemoryEventStore:
 
     async def get_shipment_by_bl(self, bl_number: str) -> Shipment | None:
         return next((s for s in self._shipments.values() if s.bl_number == bl_number), None)
+
+    async def get_shipments_by_booking_ref(self, booking_ref: str) -> list[Shipment]:
+        found = [s for s in self._shipments.values() if s.carrier_booking_ref == booking_ref]
+        return sorted(found, key=lambda s: s.ref)
+
+    async def get_shipments_by_refs(self, refs: Iterable[str]) -> list[Shipment]:
+        found = [self._shipments[r] for r in set(refs) if r in self._shipments]
+        return sorted(found, key=lambda s: s.ref)
 
     async def list_equipment(self, shipment_ref: str) -> list[Equipment]:
         found = [e for e in self._equipment.values() if e.shipment_ref == shipment_ref]
@@ -209,6 +219,25 @@ class SqlEventStore:
                 select(ShipmentRow).where(ShipmentRow.bl_number == bl_number)
             )
             return None if row is None else _shipment(row)
+
+    async def get_shipments_by_booking_ref(self, booking_ref: str) -> list[Shipment]:
+        async with self._sessions() as session:
+            rows = await session.scalars(
+                select(ShipmentRow)
+                .where(ShipmentRow.carrier_booking_ref == booking_ref)
+                .order_by(ShipmentRow.ref)
+            )
+            return [_shipment(r) for r in rows]
+
+    async def get_shipments_by_refs(self, refs: Iterable[str]) -> list[Shipment]:
+        wanted = set(refs)
+        if not wanted:
+            return []
+        async with self._sessions() as session:
+            rows = await session.scalars(
+                select(ShipmentRow).where(ShipmentRow.ref.in_(wanted)).order_by(ShipmentRow.ref)
+            )
+            return [_shipment(r) for r in rows]
 
     async def list_equipment(self, shipment_ref: str) -> list[Equipment]:
         async with self._sessions() as session:

@@ -47,7 +47,7 @@ from erp_gateway.models import (
     RmaLineInput,
     RmaView,
 )
-from erp_gateway.status import ErpOrderState, OrderStatus, derive_order_status
+from erp_gateway.status import ErpOrderState, Milestone, OrderStatus, derive_order_status
 from erp_gateway.tracking import LogisticsGateway
 
 _SHIPPED_OR_LATER: frozenset[str] = frozenset({"SHIPPED", "ARRIVED", "DELIVERED"})
@@ -291,8 +291,12 @@ class FakeErpAdapter:
             raise NotFound(f"order {ref} not found")
         return order
 
-    async def _status(self, order: _Order) -> OrderStatus:
-        events = await self._logistics.list_events(order.bl_no) if order.bl_no else []
+    async def _events(self, order: _Order) -> list[Milestone]:
+        return await self._logistics.list_events(order.bl_no) if order.bl_no else []
+
+    async def _status(self, order: _Order, events: list[Milestone] | None = None) -> OrderStatus:
+        if events is None:
+            events = await self._events(order)
         return derive_order_status(order.state, events, pol=order.pol, pod=order.pod)
 
     def _paid(self, order: _Order) -> int:
@@ -303,11 +307,12 @@ class FakeErpAdapter:
 
     async def _detail(self, order: _Order) -> OrderDetail:
         cur = order.currency
+        events = await self._events(order)  # one logistics request: status and milestones
         return OrderDetail(
             so_no=order.so_no,
             po_no=order.po_no,
             buyer_id=order.buyer_id,
-            status=await self._status(order),
+            status=await self._status(order, events),
             incoterm=order.incoterm,
             payment_terms=order.payment_terms,
             currency=cur,
@@ -330,6 +335,7 @@ class FakeErpAdapter:
             pol=order.pol,
             pod=order.pod,
             version=str(order.version),
+            milestones=events,
         )
 
     def _check_version(self, order: _Order, expected_version: str) -> None:

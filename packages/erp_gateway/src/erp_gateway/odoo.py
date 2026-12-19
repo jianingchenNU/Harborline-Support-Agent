@@ -45,7 +45,13 @@ from erp_gateway.models import (
     RmaView,
 )
 from erp_gateway.money import from_odoo, to_odoo
-from erp_gateway.status import ErpOrderState, OrderStatus, PickingState, derive_order_status
+from erp_gateway.status import (
+    ErpOrderState,
+    Milestone,
+    OrderStatus,
+    PickingState,
+    derive_order_status,
+)
 from erp_gateway.tracking import LogisticsGateway
 
 Record = dict[str, Any]
@@ -447,7 +453,7 @@ class OdooAdapter:
             credit_hold="credit_hold" in flags,
         )
         pol = pod = None
-        events = []
+        events: list[Milestone] = []
         if bl_no:
             shipment = await self._logistics.get_shipment(bl_no)
             pol, pod = shipment.pol, shipment.pod
@@ -470,6 +476,7 @@ class OdooAdapter:
             bl_no=bl_no,
             pol=pol,
             pod=pod,
+            milestones=events,
         )
 
     async def _lines(self, order: Record, currency: str) -> list[OrderLineView]:
@@ -516,6 +523,7 @@ class OdooAdapter:
             pol=ctx.pol,
             pod=ctx.pod,
             version=str(o.get("x_hl_version") or 1),
+            milestones=ctx.milestones,
         )
 
     @staticmethod
@@ -1290,6 +1298,7 @@ class _OrderContext:
         "bl_no",
         "currency",
         "invoices",
+        "milestones",
         "paid_minor",
         "pod",
         "pol",
@@ -1312,6 +1321,7 @@ class _OrderContext:
         bl_no: str | None,
         pol: str | None,
         pod: str | None,
+        milestones: list[Milestone],
     ) -> None:
         self.record = record
         self.currency = currency
@@ -1323,6 +1333,7 @@ class _OrderContext:
         self.bl_no = bl_no
         self.pol = pol
         self.pod = pod
+        self.milestones = milestones
 
 
 __all__ = ["FIELDS_USED", "OdooAdapter"]

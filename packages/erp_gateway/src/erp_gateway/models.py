@@ -10,7 +10,7 @@ from typing import Any, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt
 
 from common.money import Money
-from erp_gateway.status import OrderStatus
+from erp_gateway.status import Milestone, OrderStatus
 
 ClaimType = Literal["damage", "shortage", "wrong_item", "quality", "overpayment"]
 ClaimStatus = Literal["draft", "submitted", "approved", "rejected", "resolved"]
@@ -77,6 +77,9 @@ class OrderDetail(_Model):
     pol: str | None
     pod: str | None
     version: str = Field(min_length=1)
+    # The DCSA events of `bl_no` the status was derived from (empty without a B/L), so a caller
+    # never asks logistics a second time for the milestones (M5.2a verification).
+    milestones: list[Milestone]
 
 
 InvoicePurpose = Literal["sale", "cancellation_fee"]

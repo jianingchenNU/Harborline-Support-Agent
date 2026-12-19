@@ -145,18 +145,13 @@ def read_tools(deps: Deps) -> list[Tool]:
     async def get_order(ref: Ref, ctx: Ctx) -> OrderOut:
         """One order by SO or PO number: lines, totals, paid/refunded, version, milestones."""
         order = await erp.get_order(require_acting_buyer(ctx), ref)
-        milestones: list[MilestoneOut] = []
-        if order.bl_no is not None:
-            try:
-                events = await logistics.list_events(order.bl_no)
-            except NotFound:  # the carrier has not reported the B/L yet
-                events = []
-            milestones = [
-                MilestoneOut(
-                    code=e.code, classifier=e.classifier, location=e.location, at=e.event_datetime
-                )
-                for e in sorted(events, key=lambda e: (e.event_datetime, e.created_at))
-            ]
+        # The gateway returns the events it derived the status from: one logistics request.
+        milestones = [
+            MilestoneOut(
+                code=e.code, classifier=e.classifier, location=e.location, at=e.event_datetime
+            )
+            for e in sorted(order.milestones, key=lambda e: (e.event_datetime, e.created_at))
+        ]
         return OrderOut(
             so_no=order.so_no,
             po_no=order.po_no,
