@@ -28,6 +28,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
@@ -56,7 +57,9 @@ STORE_BUCKET = "test"
 TICKET_NO_FLOOR = 100500  # the feature file's HL-#100231 must never come from the sequence
 
 SessionFactory = async_sessionmaker[AsyncSession]
-Pipeline = Callable[[AsyncSession, Message], Awaitable[None]]
+# M5.1b: the job acquires the ticket's lease and hands the pipeline the message id and the lease;
+# the pipeline opens its own short transactions (no session crosses a node).
+Pipeline = Callable[[UUID, Any], Awaitable[None]]
 
 
 def sign_independent(secret: str, timestamp: str, body: bytes) -> str:
@@ -122,8 +125,8 @@ class CountingPipeline:
         self.seen: list[UUID] = []
         self.fail_with = fail_with
 
-    async def __call__(self, session: AsyncSession, message: Message) -> None:
-        self.seen.append(message.id)
+    async def __call__(self, message_id: UUID, lease: Any) -> None:
+        self.seen.append(message_id)
         if self.fail_with is not None:
             err, self.fail_with = self.fail_with, None
             raise err
@@ -374,6 +377,8 @@ class IntakeEnv:
         ctx: dict[str, Any] = {
             "session_factory": self.factory,
             "pipeline": pipeline if pipeline is not None else CountingPipeline(),
+            "holder": "test-worker",
+            "clock": lambda: self.now,
         }
         return await job(ctx, str(message_id))
 
@@ -419,7 +424,7 @@ class IntakeEnv:
             if router is not None
             else static_router({"fast": self.fast_model, "reasoning": FakeChatModel(responses=[])})
         )
-        extra: dict[str, Any] = {}
+        extra: dict[str, Any] = {"session_factory": self.factory}  # M5.1b: a factory, no session
         if calendar is not None or "calendar" in getattr(deps_cls, "__dataclass_fields__", {}):
             extra["calendar"] = calendar if calendar is not None else BusinessCalendar()
         pipeline = build_pipeline(
@@ -431,14 +436,22 @@ class IntakeEnv:
                 contacts=self.contacts,
                 authserv_id=authserv_id,
                 **extra,
-            )
+            ),
+            checkpointer=InMemorySaver(),
         )
         results: list[Any] = []
 
-        async def capturing(session: AsyncSession, message: Message) -> None:
-            results.append(await pipeline(session, message))
+        async def capturing(message_id: UUID, lease: Any) -> Any:
+            result = await pipeline(message_id, lease)
+            results.append(result)
+            return result
 
         job: Any = importlib.import_module("worker.main").process_inbound_message
-        ctx: dict[str, Any] = {"session_factory": self.factory, "pipeline": capturing}
+        ctx: dict[str, Any] = {
+            "session_factory": self.factory,
+            "pipeline": capturing,
+            "holder": "test-worker",
+            "clock": lambda: self.now,
+        }
         assert await job(ctx, str(message_id)) == "processed"
         return results[0]
