@@ -233,7 +233,10 @@ services:
   # MCP tool server over ErpGateway + logistics (M5.2a; plan §7, contracts/mcp-tools.md).
   # Own environment, no shared anchor with api/worker: runtime role `mcp_app` only (never the
   # schema owner `mcp`, no app or checkpoint credentials), no signing key (only the public JWKS),
-  # no model keys. Startup guards (commerce_mcp.asgi): refuses to start without
+  # no model keys. commerce-mcp reads its own settings (commerce_mcp.settings.McpSettings, never
+  # common.config): no DATABASE_URL or VALKEY_URL here, and the image has no .env, so this list
+  # is the whole input (tests/unit/tooling/test_compose_service_settings.py loads exactly it).
+  # Startup guards (commerce_mcp.asgi): refuses to start without MCP_DATABASE_URL,
   # MCP_SERVICE_TOKEN or LOGISTICS_URL, and refuses to serve when MCP_DATABASE_URL's role owns
   # schema `mcp` or when that schema is missing (run make migrate). ERP_ADAPTER=odoo also needs
   # ODOO_URL and the Odoo API key file, which this definition does not mount: with odoo in .env
@@ -243,7 +246,6 @@ services:
     image: harborline/commerce-mcp:dev
     restart: unless-stopped
     environment:
-      ENVIRONMENT: dev
       MCP_DATABASE_URL: postgresql+asyncpg://mcp_app:${MCP_APP_DB_PASSWORD:?run make env}@postgres:5432/harborline
       MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?run make env}
       # Host header values /mcp accepts: the worker's (service name and container port) and
@@ -254,9 +256,6 @@ services:
       ERP_ADAPTER: ${ERP_ADAPTER:-fake}
       ERP_FAKE_SEED_DIR: /srv/commerce-mcp/seed
       APPROVAL_VERIFY_KEYS_FILE: /run/harborline/approval_verify_keys.json
-      BUSINESS_TZ: ${BUSINESS_TZ:-Asia/Shanghai}
-      OTEL_EXPORTER: ${OTEL_EXPORTER:-none}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     volumes:
       # The public JWKS only (mode 0644, written by scripts/approval_keys.py via make env); never
       # the signing key and never the whole .secrets directory.
