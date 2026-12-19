@@ -43,13 +43,15 @@ async def closed_ticket_with_buyer(env: IntakeEnv) -> Ticket:
 
 async def assert_triaged_as_creator(env: IntakeEnv, ticket_id: Any) -> None:
     ticket = await env.ticket(ticket_id)
-    # M5.2: the creating message is recognised (classification applied, no flag, no
-    # unverified_reply); an unverified sender's SOP ends in human_review `needs_info`
-    assert (ticket.status, ticket.status_reason) == ("human_review", "needs_info")
+    # M5.2: the creating message is recognised (classification applied, no unverified_reply); an
+    # unverified sender's SOP ends in human_review `unverified_sender` with the ticket flag of
+    # that name (owner ruling 2026-12-19)
+    assert (ticket.status, ticket.status_reason) == ("human_review", "unverified_sender")
     assert ticket.primary_intent == "order_status"
     assert ticket.priority is not None
     assert ticket.sla_due_at is not None
-    assert ticket.flags == []
+    assert ticket.flags == ["unverified_sender"]
+    assert len(await of_type(env, ticket_id, "ticket.unverified_sender")) == 1
     assert await of_type(env, ticket_id, "ticket.unverified_reply") == []
     assert await of_type(env, ticket_id, "ticket.triaged") == []
 

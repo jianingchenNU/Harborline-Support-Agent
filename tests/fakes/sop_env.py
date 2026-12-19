@@ -18,6 +18,14 @@ before the code exists:
 - `agent.deps.GraphDeps.mcp_tool_schemas: Mapping[str, Mapping[str, Any]] | None` (tool name ->
   JSON input schema, what `McpToolCaller` validates arguments against);
 - `agent.sop.gather.FINISH_TOOL`: the name of the pseudo-tool a gather turn calls to stop.
+
+Interface added by M5.2 part 2a (reached lazily, only when a test passes the argument):
+- `agent.deps.GraphDeps.sleep: Callable[[float], Awaitable[None]]` (default `asyncio.sleep`):
+  how `identify_sender` waits between contact-lookup retries. The drivers pass a `SleepRecorder`
+  that returns at once and records the delays;
+- `agent.deps.GraphDeps.tool_schemas: agent.tools.schemas.ToolSchemas | None` (default None):
+  when set, the run reads the commerce-mcp tool schemas from it (`await tool_schemas.get()`)
+  and `mcp_tool_schemas` is only the fallback.
 """
 
 from __future__ import annotations
@@ -272,16 +280,36 @@ class SopRun:
         return list(self.sop_results[0]["calls"])
 
 
+class SleepRecorder:
+    """`GraphDeps.sleep` for tests: returns at once, records every delay it was asked for."""
+
+    def __init__(self) -> None:
+        self.delays: list[float] = []
+
+    async def __call__(self, seconds: float) -> None:
+        self.delays.append(float(seconds))
+
+
+def sleep_kwargs(deps_cls: Any, sleep: Any) -> dict[str, Any]:
+    """`sleep=` for `GraphDeps(...)` when the field exists (the drivers of the older tests work
+    before and after M5.2 part 2a; a test that NEEDS the field checks it itself)."""
+    if "sleep" in getattr(deps_cls, "__dataclass_fields__", {}):
+        return {"sleep": sleep if sleep is not None else SleepRecorder()}
+    return {}
+
+
 def make_sop_deps(
     env: IntakeEnv,
     *,
     model: FakeChatModel,
     mcp_call_tool: Any,
-    schemas: dict[str, dict[str, Any]],
+    schemas: dict[str, dict[str, Any]] | None,
     contacts: Any = None,
     store: Any = None,
     factory: Any = None,
     clock: Callable[[], Any] | None = None,
+    sleep: Any = None,
+    tool_schemas: Any = None,
 ) -> Any:
     deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
     fields = getattr(deps_cls, "__dataclass_fields__", {})
@@ -289,6 +317,11 @@ def make_sop_deps(
         pytest.fail("agent.deps.GraphDeps has no `mcp_tool_schemas` field yet (M5.2)")
     router: Any = lookup("StaticModelRouter", "llm.router")
     calendar = importlib.import_module("common.time").BusinessCalendar()
+    extra: dict[str, Any] = sleep_kwargs(deps_cls, sleep)
+    if tool_schemas is not None:
+        if "tool_schemas" not in fields:
+            pytest.fail("agent.deps.GraphDeps has no `tool_schemas` field yet (M5.2 part 2a)")
+        extra["tool_schemas"] = tool_schemas
     return deps_cls(
         object_store=store if store is not None else env.store,
         models=router({"fast": model, "reasoning": model}),  # the role is a registry setting
@@ -300,6 +333,7 @@ def make_sop_deps(
         session_factory=factory if factory is not None else env.factory,
         mcp_call_tool=mcp_call_tool,
         mcp_tool_schemas=schemas,
+        **extra,
     )
 
 
@@ -311,16 +345,25 @@ async def run_sop_pipeline(
     mcp: RecordingMcp,
     mcp_call_tool: Any = None,
     contacts: Any = None,
+    sleep: Any = None,
+    tool_schemas: Any = None,
+    use_static_schemas: bool = True,
 ) -> Any:
-    """The worker job with the real pipeline over `env`; returns the `RunResult`."""
+    """The worker job with the real pipeline over `env`; returns the `RunResult`.
+
+    `tool_schemas` (a `ToolSchemas`) is handed to `GraphDeps.tool_schemas`; with
+    `use_static_schemas=False` the static `mcp_tool_schemas` is None (commerce-mcp was down at
+    the worker's start-up)."""
     build_pipeline: Any = lookup("build_pipeline", "pipeline", "graph")
-    schemas = await mcp.tool_schemas()
+    schemas = await mcp.tool_schemas() if use_static_schemas else None
     deps = make_sop_deps(
         env,
         model=model,
         mcp_call_tool=mcp if mcp_call_tool is None else mcp_call_tool,
         schemas=schemas,
         contacts=contacts,
+        sleep=sleep,
+        tool_schemas=tool_schemas,
     )
     pipeline = build_pipeline(deps, checkpointer=InMemorySaver())
     results: list[Any] = []
@@ -351,6 +394,7 @@ async def process_ticket(
     facts: dict[str, Any] | None = None,
     body: str = f"Hello,\n\nWhere is our order with PO {PO}?\n",
     mcp_call_tool: Any = None,
+    sleep: Any = None,
 ) -> SopRun:
     """Deliver a mail (Anna Berg of B-10421; unauthenticated with `verified=False`) that the
     fake classifier labels `intent`, run the worker job over it and return what happened.
@@ -372,7 +416,7 @@ async def process_ticket(
     assert response.status_code == 200, response.text
     ids: dict[str, Any] = response.json()
     result = await run_sop_pipeline(
-        intake, ids["message_id"], model=model, mcp=mcp, mcp_call_tool=mcp_call_tool
+        intake, ids["message_id"], model=model, mcp=mcp, mcp_call_tool=mcp_call_tool, sleep=sleep
     )
     return SopRun(
         ids=ids,

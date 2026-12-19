@@ -314,25 +314,29 @@ async def test_a_ticket_created_by_an_unverified_sender_is_changed_by_its_first_
         classify=[classification_response("order_status", 0.9, urgency="normal")],
     )
     ticket = await intake.ticket(first["ticket_id"])
-    # the creating message is classified as before although nobody verified it, and no flag (a);
-    # M5.2: its SOP has no account data to gather and ends in human_review `needs_info`
-    assert (ticket.status, ticket.status_reason) == ("human_review", "needs_info")
+    # the creating message is classified as before although nobody verified it, and no
+    # `unverified_reply` (a); M5.2: its SOP has no account data to gather and ends in
+    # human_review `unverified_sender`, with the ticket flag of that name (owner ruling
+    # 2026-12-19: "unverified sender gets its own reason and flag")
+    assert (ticket.status, ticket.status_reason) == ("human_review", "unverified_sender")
     assert (ticket.primary_intent, ticket.priority) == ("order_status", "normal")
-    assert ticket.buyer_id is None and ticket.flags == []
+    assert ticket.buyer_id is None and ticket.flags == ["unverified_sender"]
     assert await events(intake, ticket.id, "ticket.unverified_reply") == []
 
     ids = await ingest(intake, reply_mail(ticket, "cr-second", "ticket_buyer", "subject_token"))
     await intake.process(ids["message_id"], classify=critical_refund())
     row = await intake.ticket(first["ticket_id"])
     assert (row.buyer_id, row.contact_id) == (BUYER_A, ANNA_CONTACT)  # set once, now
-    # a human owns the ticket (human_review, intent already set): the status stays (M5.2)
-    assert (row.status, row.priority, row.primary_intent) == (
+    # a human owns the ticket (human_review, intent already set): the status and its reason stay
+    # (M5.2); the flag of the creating message stays too
+    assert (row.status, row.status_reason, row.priority, row.primary_intent) == (
         "human_review",
+        "unverified_sender",
         "critical",
         "order_status",
     )
     assert row.sla_due_at == CANDIDATE["critical"]
-    assert row.flags == []
+    assert row.flags == ["unverified_sender"]
     assert await events(intake, ticket.id, "ticket.unverified_reply") == []
     (raised,) = await events(intake, ticket.id, "ticket.priority_raised")
     assert (raised.payload["from"], raised.payload["to"]) == ("normal", "critical")
@@ -411,10 +415,14 @@ async def test_a_reply_that_opens_a_new_linked_ticket_does_so_whoever_sent_it(
     new = await intake.ticket(ids["ticket_id"])
     assert new.primary_intent == "refund_request"  # as today
     # a verified sender's SOP finishes cleanly (triaged as today); an unverified sender's has no
-    # account data to gather and ends in human_review `needs_info` (M5.2)
-    expected = ("triaged", None) if kind == "ticket_buyer" else ("human_review", "needs_info")
-    assert (new.status, new.status_reason) == expected
-    assert new.flags == []  # it is the creating message of its ticket (reading a)
+    # account data to gather and ends in human_review `unverified_sender` (M5.2, owner ruling
+    # 2026-12-19) with the ticket flag of that name
+    if kind == "ticket_buyer":
+        assert (new.status, new.status_reason, new.flags) == ("triaged", None, [])
+    else:
+        expected = ("human_review", "unverified_sender", ["unverified_sender"])
+        assert (new.status, new.status_reason, new.flags) == expected
+    # it is the creating message of its ticket (reading a): never an `unverified_reply`
     assert await events(intake, ids["ticket_id"], "ticket.unverified_reply") == []
     old_row = await intake.ticket(ticket.id)
     assert old_row.status == state and old_row.flags == []
@@ -527,6 +535,10 @@ async def test_a_second_confident_reply_after_the_exit_adds_no_second_triaged(
         ("human_review", "guard_failed", False),
         ("human_review", "erp_unavailable", False),
         ("human_review", "unspecified", False),
+        # M5.2 part 2a: the reasons of an SOP run are never an exit either
+        ("human_review", "buyer_message_needs_reply", False),
+        ("human_review", "unsupported_change", False),
+        ("human_review", "unverified_sender", False),
         ("escalated", "low_confidence", False),
         ("escalated", "customer_request", False),
     ],
@@ -567,6 +579,9 @@ async def own_by_a_human(env: IntakeEnv, status: str, reason: str) -> Any:
         ("human_review", "erp_unavailable"),
         ("human_review", "unspecified"),
         ("human_review", "guard_failed"),
+        ("human_review", "buyer_message_needs_reply"),
+        ("human_review", "unsupported_change"),
+        ("human_review", "unverified_sender"),
         ("escalated", "customer_request"),
         ("escalated", "low_confidence"),
     ],

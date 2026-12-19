@@ -212,12 +212,14 @@ async def test_an_unverified_creating_message_processed_first_is_still_triaged(
         classify=[classification_response("order_status", 0.9, urgency="normal")],
     )
     row = await intake.ticket(tid)
-    # M5.2: still the creating message (classification applied, no flag); the SOP of an
-    # unverified sender ends in human_review `needs_info`, so the ticket is not `triaged`
-    assert (row.status, row.status_reason) == ("human_review", "needs_info")
+    # M5.2: still the creating message (classification applied, no `unverified_reply`); the SOP
+    # of an unverified sender ends in human_review `unverified_sender` (owner ruling 2026-12-19),
+    # so the ticket is not `triaged`
+    assert (row.status, row.status_reason) == ("human_review", "unverified_sender")
     assert (row.primary_intent, row.priority) == ("order_status", "normal")
     assert row.sla_due_at is not None
-    assert row.flags == []
+    assert row.flags == ["unverified_sender"]  # the new ticket flag; never `unverified_reply`
+    assert len(await events(intake, tid, "ticket.unverified_sender")) == 1
     assert await events(intake, tid, "ticket.unverified_reply") == []
     assert await events(intake, tid, "ticket.triaged") == []  # a first triage that keeps the status
 

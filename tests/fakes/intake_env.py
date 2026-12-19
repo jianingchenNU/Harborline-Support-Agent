@@ -191,6 +191,7 @@ class IntakeEnv:
     contacts: Any = field(default=None, repr=False)  # of the last process()
     mcp: Any = field(default=None, repr=False)  # RecordingMcp of the last process()
     reasoning_model: Any = field(default=None, repr=False)  # of the last process()
+    sleeps: Any = field(default=None, repr=False)  # SleepRecorder of the last process() (M5.2)
     _trans: Any = None
 
     # --- lifecycle -------------------------------------------------------------------------
@@ -397,6 +398,7 @@ class IntakeEnv:
         calendar: Any = None,
         mcp: Any = None,
         reasoning: Any = None,
+        sleep: Any = None,
     ) -> Any:
         """Run the worker job with the real pipeline (`build_pipeline`) and return its RunResult.
 
@@ -416,6 +418,9 @@ class IntakeEnv:
         `calendar` (M3 gate round 1) is the `BusinessCalendar` of the SLA; the default is the
         calendar the SLA tests assume (`BusinessCalendar()`, Asia/Shanghai 09-18 Mon-Fri). It is
         handed to `GraphDeps(calendar=...)` as soon as that field exists.
+        M5.2 part 2a: `sleep` is `GraphDeps.sleep` (the wait between contact-lookup retries);
+        the default returns at once and records the delays in `self.sleeps` (`SleepRecorder`),
+        once the field exists.
         """
         deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
         build_pipeline: Any = lookup("build_pipeline", "pipeline", "graph")
@@ -443,6 +448,8 @@ class IntakeEnv:
             "mcp_call_tool": self.mcp,
             "mcp_tool_schemas": sop_env.default_schemas(self.mcp),
         }
+        self.sleeps = sleep if sleep is not None else sop_env.SleepRecorder()
+        extra.update(sop_env.sleep_kwargs(deps_cls, self.sleeps))
         if calendar is not None or "calendar" in getattr(deps_cls, "__dataclass_fields__", {}):
             extra["calendar"] = calendar if calendar is not None else BusinessCalendar()
         pipeline = build_pipeline(

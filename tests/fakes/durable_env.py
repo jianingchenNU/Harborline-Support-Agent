@@ -242,6 +242,7 @@ def make_deps(
     clock: Callable[[], datetime] = utcnow,
     mcp: Any = None,
     reasoning: Any = None,
+    sleep: Any = None,
 ) -> Any:
     """`GraphDeps` with a session FACTORY (M5.1b), fake models and a recording outbound.
 
@@ -271,6 +272,7 @@ def make_deps(
         session_factory=session_factory,
         mcp_call_tool=mcp,
         mcp_tool_schemas=sop_env.default_schemas(mcp),
+        **sop_env.sleep_kwargs(deps_cls, sleep),
     )
 
 
@@ -364,6 +366,7 @@ class DurableEnv:
         fast: FakeChatModel,
         contacts: Any | None = None,
         clock: Callable[[], datetime] = utcnow,
+        sleep: Any = None,
     ) -> Any:
         return make_deps(
             store=self.store,
@@ -371,6 +374,7 @@ class DurableEnv:
             fast=fast,
             contacts=contacts if contacts is not None else FakeContactLookup(),
             clock=clock,
+            sleep=sleep,
         )
 
     def job_ctx(self, pipeline: Any, *, holder: str, **extra: Any) -> dict[str, Any]:

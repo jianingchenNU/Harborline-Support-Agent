@@ -1,4 +1,3 @@
-# ruff: noqa: PT018
 """Orchestrator ruling (M5.2 part 1): a run whose classification succeeded and whose SOP sends the
 ticket to a human keeps what the classification gave the ticket. `update_ticket` applies intent,
 priority and SLA due time, and the ticket is `human_review` with the SOP's reason (a human must
@@ -88,7 +87,7 @@ async def test_an_unverified_sender_keeps_intent_priority_and_sla_but_gets_no_bu
 ) -> None:
     run = await process_ticket(intake, mcp, verified=False)
     t = run.ticket
-    assert t.status == "human_review" and t.status_reason in {"needs_info", "step_budget_exceeded"}
+    assert (t.status, t.status_reason) == ("human_review", "unverified_sender")  # ruling 2026-12-19
     assert (t.primary_intent, t.priority, t.sla_due_at) == ("order_status", "normal", NORMAL_SLA)
     assert t.buyer_id is None
 

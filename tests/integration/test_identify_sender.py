@@ -178,7 +178,13 @@ async def test_a_spoofed_sender_is_unverified_and_gets_no_buyer(
     ticket = await intake.ticket(ids["ticket_id"])
     assert (ticket.buyer_id, ticket.contact_id) == (None, None)
     assert "unverified_sender" in result.flags
-    assert "unverified_sender" not in ticket.flags  # a per-run flag, not stored on the ticket
+    # M5.2 (owner ruling 2026-12-19): the creating message's SOP needs account data, so the
+    # flag is also stored on the ticket, once, with its event naming the message
+    assert ticket.flags == ["unverified_sender"]
+    marked = [
+        e for e in await intake.events_of(ids["ticket_id"]) if e.type == "ticket.unverified_sender"
+    ]
+    assert [e.payload for e in marked] == [{"message_id": ids["message_id"]}]
     assert result.sender["verified"] is False
     assert result.sender["buyer_id"] is None
     # the run continues: identify_sender did not send it to a human (the SOP may, later)

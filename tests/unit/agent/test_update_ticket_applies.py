@@ -22,6 +22,12 @@ SOP_REASONS = [
     "action_proposed",
     "escalation_required",
     "action_blocked",
+    # M5.2 part 2a (owner notes of M5.2 and the ruling of 2026-12-19, "unverified sender gets its
+    # own reason and flag"; orchestrator: classification succeeded, the ticket keeps its intent,
+    # priority and SLA): a verified buyer's noise, an address change, an unverified sender
+    "buyer_message_needs_reply",
+    "unsupported_change",
+    "unverified_sender",
 ]
 NOT_APPLIED = [
     "model_unavailable",
@@ -29,6 +35,8 @@ NOT_APPLIED = [
     "low_confidence",
     "cross_buyer_sender",
     "graph_version_incompatible",
+    "lookup_unavailable",  # a ticket flag and an event, never a review reason
+    "unverified_reply",  # likewise a ticket flag
 ]
 
 

@@ -236,8 +236,8 @@ async def test_an_unverified_sender_is_offered_no_account_tool_and_reaches_no_ac
         assert set(names) <= NO_ACCOUNT | {"kb_search", finish_tool_name()}
     assert run.mcp.calls == []  # no account tool was sent, whatever the model proposed
     assert run.events_of("sop.started")  # the SOP did start
-    assert run.result.review_reason in {"needs_info", "step_budget_exceeded"}
-    assert run.ticket.status == "human_review"
+    assert run.result.review_reason == "unverified_sender"  # owner ruling 2026-12-19
+    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "unverified_sender")
     assert run.mcp.write_calls == []
 
 

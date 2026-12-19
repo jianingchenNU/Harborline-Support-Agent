@@ -45,10 +45,11 @@ from fakes.durable_env import (
     classify_hook_model,
     make_deps,
 )
-from fakes.eml import load_eml
+from fakes.eml import FAILING_AUTH_RESULTS, load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import FIXED_NOW, IntakeEnv
 from fakes.m51c_env import AUTO_HEADERS, Snap, close_ticket, deliver, snap
+from fakes.m52_env import FlakyContacts
 
 pytestmark = pytest.mark.integration
 
@@ -261,6 +262,43 @@ def _call(name: str, **arguments: Any) -> Any:
     return importlib.import_module("fakes.sop_env").call(name, **arguments)
 
 
+def model_route(
+    reason: str,
+    *,
+    intent: str,
+    script: list[Any],
+    facts: dict[str, Any] | None = None,
+    verified: bool = True,
+) -> Callable[[IntakeEnv], Awaitable[Armed]]:
+    """A route whose ONE fake model serves every role (classifier, gather, extraction), so a
+    test can say what the buyer stated (`facts`) and whether the sender is verified."""
+
+    async def arrange(env: IntakeEnv) -> Armed:
+        sop_env: Any = importlib.import_module("fakes.sop_env")
+        router: Any = importlib.import_module("agent.llm.router").StaticModelRouter
+        ids = await deliver(
+            env, f"rt-m52-{reason}", auth_results=None if verified else FAILING_AUTH_RESULTS
+        )
+        model = sop_env.SopScriptModel(
+            responses=[],
+            classification=sop_env.classification_for(intent),
+            script=script,
+            extract_facts=facts or {},
+        )
+        return Armed(
+            ids["message_id"],
+            {"router": router({"fast": model, "reasoning": model}), "mcp": sop_env.default_mcp()},
+        )
+
+    return arrange
+
+
+async def r_threaded_reply_lookup_unavailable(env: IntakeEnv) -> Armed:
+    ticket = await existing(env, "triaged")
+    ids = await deliver(env, "rt-lu", ticket=ticket)
+    return Armed(ids["message_id"], {"contacts": FlakyContacts()})  # never answers
+
+
 # M5.2: one `Route` per terminal route the SOP nodes add.
 SOP_ROUTES: list[Route] = [
     Route(
@@ -283,6 +321,25 @@ SOP_ROUTES: list[Route] = [
         sop_route("eu", script=[_call("get_order", ref="NH-4471")], mode="unavailable"),
     ),
     Route("human_review/sop_needs_info", sop_route("ni", script=[])),
+    # M5.2 part 2a: each new review reason of an SOP run, and the lookup outage of a reply
+    Route(
+        "human_review/sop_buyer_message_needs_reply",
+        model_route("bmnr", intent="auto_reply_or_noise", script=[]),
+    ),
+    Route(
+        "human_review/sop_unsupported_change",
+        model_route(
+            "uc",
+            intent="order_modification",
+            script=[_call("get_order", ref="NH-4471")],
+            facts={"requested_change": "ship it to Hamburg", "change_kind": "ship_to"},
+        ),
+    ),
+    Route(
+        "human_review/sop_unverified_sender",
+        model_route("us", intent="order_status", script=[], verified=False),
+    ),
+    Route("lookup_unavailable_on_a_threaded_reply", r_threaded_reply_lookup_unavailable),
 ]
 ROUTES: list[Route] = [
     Route("human_review/model_unavailable", r_model_unavailable),
@@ -364,6 +421,10 @@ def test_the_table_covers_every_review_reason_of_m5a_so_far() -> None:
         "step_budget_exceeded",
         "tool_not_allowed",
         "needs_info",
+        "buyer_message_needs_reply",
+        "unsupported_change",
+        "unverified_sender",
+        "lookup_unavailable",
     ):
         assert reason in names
     assert len({r.name for r in ROUTES}) == len(ROUTES)
