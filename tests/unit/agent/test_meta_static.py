@@ -183,3 +183,70 @@ def test_langchain_mcp_adapters_is_in_no_pyproject() -> None:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         text = repr(data).replace("-", "_").lower()
         assert "langchain_mcp_adapters" not in text, _rel(path)
+
+
+# --- the SOP subgraph (M5.2): same rules, new modules ------------------------------------------
+SOP_DIR = AGENT / "sop"
+SOP_MODULES = [
+    SOP_DIR / "allowlist.py",
+    SOP_DIR / "budget.py",
+    SOP_DIR / "call_tool.py",
+    SOP_DIR / "gather.py",
+    SOP_DIR / "graph.py",
+    SOP_DIR / "keys.py",
+    AGENT / "nodes" / "run_sop.py",
+    AGENT / "nodes" / "risk_gate.py",
+]
+
+
+def test_the_sop_modules_exist_and_are_in_the_scan() -> None:
+    missing = [_rel(p) for p in SOP_MODULES if not p.is_file()]
+    assert missing == [], f"M5.2 modules not written yet: {missing}"
+    scanned = set(_py_files())
+    assert set(SOP_MODULES) <= scanned
+
+
+def test_no_sop_module_builds_a_meta() -> None:
+    assert all(p.is_file() for p in SOP_MODULES)
+    offenders = [
+        f"{_rel(p)}:{line}: {what}"
+        for p in [*sorted(SOP_DIR.glob("*.py")), *SOP_MODULES]
+        for line, what in _meta_building(_tree(p))
+    ]
+    assert offenders == []  # the `_meta` is built in agent/tools/mcp_caller.py only
+
+
+def test_the_sop_tool_call_goes_through_the_mcp_caller() -> None:
+    path = SOP_DIR / "call_tool.py"
+    assert path.is_file()
+    imported = _imported_modules(path)
+    assert any(m.startswith("agent.tools.mcp_caller") for m in imported)
+    names = {n.id for n in ast.walk(_tree(path)) if isinstance(n, ast.Name)}
+    names |= {n.attr for n in ast.walk(_tree(path)) if isinstance(n, ast.Attribute)}
+    assert names & {"McpToolCaller", "caller_for_run"}, "call_tool.py does not use the caller"
+    assert "mcp_http" not in " ".join(imported)  # the transport arrives through GraphDeps
+
+
+def test_the_gather_node_cannot_reach_a_transport_or_the_worker_lookup() -> None:
+    path = SOP_DIR / "gather.py"
+    assert path.is_file()
+    offenders = [
+        m
+        for m in _imported_modules(path)
+        if m in {"mcp", "agent.contacts", "agent.tools.mcp_http", "agent.tools.kb_search"}
+        or m.startswith(("mcp.", "agent.tools.mcp_http"))
+    ]
+    assert offenders == []  # it may name `ProposedToolCall`; it sends nothing
+
+
+def test_the_sop_subgraph_defines_no_write_path() -> None:
+    # M5a: "no write tool is ever called". The effective allowlist is the only source of the
+    # tools a call may use, and it is checked at runtime against READ_ONLY_TOOLS.
+    allow = importlib.import_module("agent.sop.allowlist")
+    registry = importlib.import_module("policy.sops.registry").default_sop_registry()
+    caller = importlib.import_module("agent.tools.mcp_caller")
+    for spec in registry.specs():
+        for verified in (True, False):
+            assert allow.allowed_tools(spec, sender_verified=verified) <= (
+                caller.READ_ONLY_TOOLS | {"kb_search"}
+            )

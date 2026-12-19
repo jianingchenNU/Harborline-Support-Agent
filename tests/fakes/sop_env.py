@@ -1,0 +1,384 @@
+"""Test kit for the SOP registry and the `run_sop` subgraph (M5.2, part 1).
+
+No network and no real model:
+- `RecordingMcp`: an in-process commerce-mcp (`commerce_mcp.server.build_server` over the
+  FakeErpAdapter, driven through the SDK's in-memory `Client`) that records every call it
+  receives (`calls`: name, arguments, `_meta`). It is the `GraphDeps.mcp_call_tool` of the run.
+  A write tool that reaches it raises `WriteToolReachedMcp` after being recorded: no code path
+  of M5a may send one (gate M5a).
+- `SopScriptModel`: a `FakeChatModel` that answers by KIND of call, not by queue position:
+  the classifier's call, a gather turn (the model was bound with tools: the next scripted
+  `call(...)` or `FINISH`), and a structured-output call that is not the classifier's (the
+  `sop_extract` answer: `{"facts": {...}}`). It records the tools bound per gather turn.
+- `run_sop_pipeline`: the real worker job + `build_pipeline` over an `IntakeEnv` (rolled-back
+  dev Postgres) with those fakes.
+
+Interface the implementer must provide (M5.2 part 1), reached lazily so this module imports
+before the code exists:
+- `agent.deps.GraphDeps.mcp_tool_schemas: Mapping[str, Mapping[str, Any]] | None` (tool name ->
+  JSON input schema, what `McpToolCaller` validates arguments against);
+- `agent.sop.gather.FINISH_TOOL`: the name of the pseudo-tool a gather turn calls to stop.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import pytest
+from langchain_core.callbacks import AsyncCallbackManagerForLLMRun
+from langchain_core.language_models import LanguageModelInput
+from langchain_core.messages import BaseMessage
+from langchain_core.outputs import ChatResult
+from langchain_core.runnables import Runnable, RunnableLambda
+from langgraph.checkpoint.memory import InMemorySaver
+from mcp import Client
+from mcp.types import CallToolResult, TextContent
+from pydantic import ConfigDict, Field, PrivateAttr
+
+from fakes.agent_api import lookup
+from fakes.classify_env import classification_response, is_classification_call
+from fakes.contacts import FakeContactLookup
+from fakes.eml import FAILING_AUTH_RESULTS, build_eml
+from fakes.erp_backends import make_fake
+from fakes.fake_chat_model import FakeChatModel, FakeResponse
+from fakes.intake_env import AUTHSERV_ID, IntakeEnv
+from fakes.outbound import RecordingOutboundMail
+
+# contracts/mcp-tools.md "Write tools" (and `ProposedAction.action_type`).
+WRITE_TOOLS: frozenset[str] = frozenset(
+    {
+        "send_document",
+        "create_claim",
+        "request_order_change",
+        "cancel_order",
+        "create_rma",
+        "update_contact",
+        "issue_credit_note",
+        "issue_refund",
+    }
+)
+SO = "SO-2026-01842"
+PO = "NH-4471"
+BUYER = "B-10421"
+FINISH = object()  # sentinel in a gather script: the model stops gathering
+
+Step = tuple[str, dict[str, Any]] | object
+
+
+def call(name: str, **arguments: Any) -> Step:
+    """A gather turn in which the model proposes tool `name` with `arguments`."""
+    return (name, arguments)
+
+
+def finish_tool_name() -> str:
+    return str(importlib.import_module("agent.sop.gather").FINISH_TOOL)
+
+
+# --- the MCP side -----------------------------------------------------------------------------
+class WriteToolReachedMcp(AssertionError):
+    """A write tool was sent to commerce-mcp in M5a (never allowed)."""
+
+
+@dataclass(frozen=True)
+class RecordedCall:
+    name: str
+    arguments: dict[str, Any]
+    meta: Any
+
+
+def error_result(type_: str, message: str = "simulated", *, retryable: bool = True) -> Any:
+    """A tool result as commerce-mcp returns an error (contracts/mcp-tools.md)."""
+    body = {"error": {"type": type_, "message": message, "retryable": retryable, "details": {}}}
+    return CallToolResult(
+        content=[TextContent(type="text", text=message)], structured_content=body, is_error=True
+    )
+
+
+def ok_result(structured: dict[str, Any]) -> Any:
+    return CallToolResult(content=[], structured_content=structured, is_error=False)
+
+
+class RecordingMcp:
+    """`call_tool(name, arguments, *, meta)` over a real in-process commerce-mcp server.
+
+    `mode`: "real" (the server answers), "unavailable" (error result of type Unavailable),
+    "raise" (the transport raises `common.errors.Unavailable`), "hang" (never answers).
+    `override[name](index, arguments)` replaces the answer of one tool (index = how many calls
+    of that tool came before). `on_call(index)` is awaited before every answer (index = number
+    of calls received before this one).
+    """
+
+    def __init__(self, tmp_path: Path, *, erp: Any = None, logistics: Any = None) -> None:
+        if erp is None:
+            erp, logistics = make_fake(tmp_path)
+        self.erp, self.logistics = erp, logistics
+        server_mod = importlib.import_module("commerce_mcp.server")
+        self.server = server_mod.build_server(server_mod.Deps(erp=erp, logistics=logistics))
+        self.calls: list[RecordedCall] = []
+        self.mode = "real"
+        self.override: dict[str, Callable[[int, dict[str, Any]], Any]] = {}
+        self.on_call: Callable[[int], Awaitable[None]] | None = None
+
+    @property
+    def names(self) -> list[str]:
+        return [c.name for c in self.calls]
+
+    @property
+    def write_calls(self) -> list[RecordedCall]:
+        return [c for c in self.calls if c.name in WRITE_TOOLS]
+
+    def count(self, name: str) -> int:
+        return sum(1 for c in self.calls if c.name == name)
+
+    async def tool_schemas(self) -> dict[str, dict[str, Any]]:
+        async with Client(self.server, raise_exceptions=True) as client:
+            tools = (await client.list_tools()).tools
+        return {t.name: dict(t.input_schema) for t in tools}
+
+    async def __call__(self, name: str, arguments: dict[str, Any], *, meta: Any) -> Any:
+        index = len(self.calls)
+        same_tool = self.count(name)
+        self.calls.append(RecordedCall(name, dict(arguments), meta))
+        if name in WRITE_TOOLS:
+            raise WriteToolReachedMcp(f"write tool {name!r} reached commerce-mcp in M5a")
+        if self.on_call is not None:
+            await self.on_call(index)
+        if self.mode == "hang":
+            await asyncio.sleep(3600)
+        if self.mode == "raise":
+            raise importlib.import_module("common.errors").Unavailable("ERP unreachable")
+        if self.mode == "unavailable":
+            return error_result("Unavailable", "the ERP does not answer")
+        if name in self.override:
+            return self.override[name](same_tool, arguments)
+        async with Client(self.server, raise_exceptions=True) as client:
+            return await client.call_tool(name, arguments, meta=meta)
+
+
+# --- the model side ---------------------------------------------------------------------------
+class SopScriptModel(FakeChatModel):
+    """Answers by kind of call (see the module docstring). `script` entries are `call(...)` or
+    `FINISH`; an exhausted script finishes, or repeats its last entry with `repeat_last`."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    classification: FakeResponse = Field(default_factory=lambda: classification_response())
+    script: list[Any] = Field(default_factory=list[Any])
+    repeat_last: bool = False
+    extract_facts: dict[str, Any] = Field(default_factory=dict[str, Any])
+    hook: Any = Field(default=None, exclude=True)  # async (gather_turn_index) before an answer
+    gather_calls: list[list[BaseMessage]] = Field(default_factory=list[list[BaseMessage]])
+    extract_calls: list[list[BaseMessage]] = Field(default_factory=list[list[BaseMessage]])
+    bound_history: list[list[str]] = Field(default_factory=list[list[str]])
+    tool_choices: list[Any] = Field(default_factory=list[Any])
+    _mode: str = PrivateAttr(default="plain")
+
+    def bind_tools(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, tools: Sequence[Any], *, tool_choice: str | None = None, **kwargs: Any
+    ) -> Runnable[LanguageModelInput, Any]:
+        self._mode = "gather"
+        bound = super().bind_tools(tools, tool_choice=tool_choice, **kwargs)
+        self.bound_history.append(list(self.bound_tool_names))
+        self.tool_choices.append(tool_choice)
+        return bound
+
+    def with_structured_output(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, schema: Any, *, include_raw: bool = False, **kwargs: Any
+    ) -> Runnable[LanguageModelInput, Any]:
+        inner = super().with_structured_output(schema, include_raw=include_raw, **kwargs)
+
+        def mark(value: Any) -> Any:
+            self._mode = "structured"
+            return value
+
+        return RunnableLambda(mark) | inner
+
+    def _next_step(self) -> Any:
+        index = len(self.gather_calls) - 1
+        if index < len(self.script):
+            return self.script[index]
+        if self.repeat_last and self.script:
+            return self.script[-1]
+        return FINISH
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        if is_classification_call(messages):
+            self.responses = [self.classification]
+            self.cursor = 0
+            return self._generate(messages, stop=stop, **kwargs)
+        if self._mode == "gather":
+            self.gather_calls.append(list(messages))
+            if self.hook is not None:
+                await self.hook(len(self.gather_calls) - 1)
+            step = self._next_step()
+            if step is FINISH:
+                tool_calls = [{"name": finish_tool_name(), "args": {}, "id": "finish"}]
+            else:
+                name, args = step
+                tool_calls = [{"name": name, "args": args, "id": f"call_{len(self.gather_calls)}"}]
+            self.responses = [FakeResponse(tool_calls=tool_calls)]
+        else:
+            self.extract_calls.append(list(messages))
+            self.responses = [FakeResponse(structured={"facts": self.extract_facts})]
+        self.cursor = 0
+        return self._generate(messages, stop=stop, **kwargs)
+
+    @property
+    def gather_text(self) -> list[str]:
+        return ["\n".join(str(m.content) for m in turn) for turn in self.gather_calls]
+
+
+# --- the run ----------------------------------------------------------------------------------
+def classification_for(intent: str) -> FakeResponse:
+    return classification_response(intent, 0.93, evidence="the thing")
+
+
+@dataclass
+class SopRun:
+    ids: dict[str, Any]
+    result: Any
+    model: SopScriptModel
+    mcp: RecordingMcp
+    ticket: Any = None
+    events: list[Any] = field(default_factory=list[Any])
+
+    def events_of(self, type_: str) -> list[Any]:
+        return [e for e in self.events if e.type == type_]
+
+    @property
+    def sop_results(self) -> list[dict[str, Any]]:
+        return list(self.result.state.get("sop_results", []))
+
+    @property
+    def proposed_actions(self) -> list[dict[str, Any]]:
+        return list(self.result.state.get("proposed_actions", []))
+
+    @property
+    def calls(self) -> list[dict[str, Any]]:
+        """The tool calls of the first SOP result, as `agent.sop` recorded them."""
+        return list(self.sop_results[0]["calls"])
+
+
+def make_sop_deps(
+    env: IntakeEnv,
+    *,
+    model: FakeChatModel,
+    mcp_call_tool: Any,
+    schemas: dict[str, dict[str, Any]],
+    contacts: Any = None,
+    store: Any = None,
+    factory: Any = None,
+    clock: Callable[[], Any] | None = None,
+) -> Any:
+    deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
+    fields = getattr(deps_cls, "__dataclass_fields__", {})
+    if "mcp_tool_schemas" not in fields:
+        pytest.fail("agent.deps.GraphDeps has no `mcp_tool_schemas` field yet (M5.2)")
+    router: Any = lookup("StaticModelRouter", "llm.router")
+    calendar = importlib.import_module("common.time").BusinessCalendar()
+    return deps_cls(
+        object_store=store if store is not None else env.store,
+        models=router({"fast": model, "reasoning": model}),  # the role is a registry setting
+        outbound=RecordingOutboundMail(),
+        clock=clock if clock is not None else (lambda: env.now),
+        contacts=contacts if contacts is not None else FakeContactLookup(),
+        authserv_id=AUTHSERV_ID,
+        calendar=calendar,
+        session_factory=factory if factory is not None else env.factory,
+        mcp_call_tool=mcp_call_tool,
+        mcp_tool_schemas=schemas,
+    )
+
+
+async def run_sop_pipeline(
+    env: IntakeEnv,
+    message_id: str | UUID,
+    *,
+    model: SopScriptModel,
+    mcp: RecordingMcp,
+    mcp_call_tool: Any = None,
+    contacts: Any = None,
+) -> Any:
+    """The worker job with the real pipeline over `env`; returns the `RunResult`."""
+    build_pipeline: Any = lookup("build_pipeline", "pipeline", "graph")
+    schemas = await mcp.tool_schemas()
+    deps = make_sop_deps(
+        env,
+        model=model,
+        mcp_call_tool=mcp if mcp_call_tool is None else mcp_call_tool,
+        schemas=schemas,
+        contacts=contacts,
+    )
+    pipeline = build_pipeline(deps, checkpointer=InMemorySaver())
+    results: list[Any] = []
+
+    async def capturing(message_id: UUID, lease: Any) -> Any:
+        results.append(await pipeline(message_id, lease))
+        return results[-1]
+
+    job: Any = importlib.import_module("worker.main").process_inbound_message
+    ctx: dict[str, Any] = {
+        "session_factory": env.factory,
+        "pipeline": capturing,
+        "holder": "test-worker",
+        "clock": lambda: env.now,
+    }
+    assert await job(ctx, str(message_id)) == "processed"
+    return results[0]
+
+
+async def process_ticket(
+    intake: IntakeEnv,
+    mcp: RecordingMcp,
+    *,
+    intent: str = "order_status",
+    script: list[Any] | None = None,
+    repeat_last: bool = False,
+    verified: bool = True,
+    facts: dict[str, Any] | None = None,
+    body: str = f"Hello,\n\nWhere is our order with PO {PO}?\n",
+    mcp_call_tool: Any = None,
+) -> SopRun:
+    """Deliver a mail (Anna Berg of B-10421; unauthenticated with `verified=False`) that the
+    fake classifier labels `intent`, run the worker job over it and return what happened.
+    The default script: `get_order(PO)` then finish."""
+    model = SopScriptModel(
+        responses=[],
+        classification=classification_for(intent),
+        script=script if script is not None else [call("get_order", ref=PO), FINISH],
+        repeat_last=repeat_last,
+        extract_facts=facts or {},
+    )
+    raw = build_eml(
+        message_id=f"<sop-{uuid.uuid4().hex}@nordhavn.example>",
+        subject=f"Question {intent}",
+        body=body,
+        auth_results=None if verified else FAILING_AUTH_RESULTS,
+    )
+    response = await intake.deliver(raw)
+    assert response.status_code == 200, response.text
+    ids: dict[str, Any] = response.json()
+    result = await run_sop_pipeline(
+        intake, ids["message_id"], model=model, mcp=mcp, mcp_call_tool=mcp_call_tool
+    )
+    return SopRun(
+        ids=ids,
+        result=result,
+        model=model,
+        mcp=mcp,
+        ticket=await intake.ticket(ids["ticket_id"]),
+        events=await intake.events_of(ids["ticket_id"]),
+    )
