@@ -17,8 +17,9 @@ def _up_recipes() -> dict[str, list[str]]:
     for line in MAKEFILE.read_text().splitlines():
         m = re.match(r"^(up(?:-[\w-]+)?):", line)
         if m:
-            target = m.group(1)
-            recipes[target] = []
+            name: str = m.group(1)
+            target = name
+            recipes[name] = []
         elif line.startswith("\t") and target:
             recipes[target].append(line.strip())
         elif line.strip() and not line.startswith("\t"):
