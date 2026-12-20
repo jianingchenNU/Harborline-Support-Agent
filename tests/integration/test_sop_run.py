@@ -174,7 +174,10 @@ async def test_the_model_is_offered_the_allowlist_and_the_finish_tool_only(
     for names in run.model.bound_history:
         assert set(names) == expected
         assert not set(names) & WRITE_TOOLS  # `actions` are never offered to a model
-    assert all(choice is not None for choice in run.model.tool_choices)  # forced tool choice
+    # the registry's gather model is `reasoning` = claude-sonnet-5-5, which rejects a forced
+    # tool choice (SOP dev tuning 2): "auto"; haiku keeps "any" (test_sop_gather_tool_choice)
+    assert run.model.tool_choices
+    assert set(run.model.tool_choices) == {"auto"}
 
 
 # --- the allowlist ----------------------------------------------------------------------------

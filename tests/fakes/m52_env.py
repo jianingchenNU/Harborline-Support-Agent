@@ -78,6 +78,7 @@ async def run_mail(
     extra_headers: dict[str, str] | None = None,
     tool_schemas: Any = None,
     use_static_schemas: bool = True,
+    router: Any = None,
 ) -> SopRun:
     """Deliver one mail (a new ticket, or threaded onto `ticket` by its subject token), run the
     worker job over it and return what happened. The fake classifier labels it `intent` (0.93)
@@ -106,6 +107,7 @@ async def run_mail(
         sleep=sleep,
         tool_schemas=tool_schemas,
         use_static_schemas=use_static_schemas,
+        router=router,
     )
     return SopRun(
         ids=ids,

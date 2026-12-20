@@ -81,6 +81,14 @@ FINISH = object()  # sentinel in a gather script: the model stops gathering
 Step = tuple[str, dict[str, Any]] | object
 
 
+@dataclass(frozen=True)
+class TextOnly:
+    """A scripted gather turn that answers with text and no tool call (possible when the tool
+    choice is "auto")."""
+
+    text: str
+
+
 def call(name: str, **arguments: Any) -> Step:
     """A gather turn in which the model proposes tool `name` with `arguments`."""
     return (name, arguments)
@@ -236,6 +244,10 @@ class SopScriptModel(FakeChatModel):
             if self.hook is not None:
                 await self.hook(len(self.gather_calls) - 1)
             step = self._next_step()
+            if isinstance(step, TextOnly):
+                self.responses = [FakeResponse(content=step.text)]
+                self.cursor = 0
+                return self._generate(messages, stop=stop, **kwargs)
             if step is FINISH:
                 tool_calls = [{"name": finish_tool_name(), "args": {}, "id": "finish"}]
             else:
@@ -314,12 +326,13 @@ def make_sop_deps(
     clock: Callable[[], Any] | None = None,
     sleep: Any = None,
     tool_schemas: Any = None,
+    router: Any = None,
 ) -> Any:
     deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
     fields = getattr(deps_cls, "__dataclass_fields__", {})
     if "mcp_tool_schemas" not in fields:
         pytest.fail("agent.deps.GraphDeps has no `mcp_tool_schemas` field yet (M5.2)")
-    router: Any = lookup("StaticModelRouter", "llm.router")
+    router_cls: Any = lookup("StaticModelRouter", "llm.router")
     calendar = importlib.import_module("common.time").BusinessCalendar()
     extra: dict[str, Any] = sleep_kwargs(deps_cls, sleep)
     if tool_schemas is not None:
@@ -328,7 +341,9 @@ def make_sop_deps(
         extra["tool_schemas"] = tool_schemas
     return deps_cls(
         object_store=store if store is not None else env.store,
-        models=router({"fast": model, "reasoning": model}),  # the role is a registry setting
+        # the role is a registry setting; `router` (a prebuilt one) lets a test choose the model
+        # ids and watch the `get` calls
+        models=router if router is not None else router_cls({"fast": model, "reasoning": model}),
         outbound=RecordingOutboundMail(),
         clock=clock if clock is not None else (lambda: env.now),
         contacts=contacts if contacts is not None else FakeContactLookup(),
@@ -352,6 +367,7 @@ async def run_sop_pipeline(
     sleep: Any = None,
     tool_schemas: Any = None,
     use_static_schemas: bool = True,
+    router: Any = None,
 ) -> Any:
     """The worker job with the real pipeline over `env`; returns the `RunResult`.
 
@@ -368,6 +384,7 @@ async def run_sop_pipeline(
         contacts=contacts,
         sleep=sleep,
         tool_schemas=tool_schemas,
+        router=router,
     )
     pipeline = build_pipeline(deps, checkpointer=InMemorySaver())
     results: list[Any] = []
