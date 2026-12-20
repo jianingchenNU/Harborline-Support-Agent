@@ -348,6 +348,10 @@ def _write_results(
         },
         problems=report.metrics.get("problems") or {},
     )
+    for case, g in grades.items():  # an all-rounds run (M6.1b): its rounds and executed writes
+        for key in ("rounds", "approvals", "executed"):
+            if key in g:
+                document["cases"][case][key] = g[key]
     dump_results(document, path)
 
 
@@ -403,6 +407,14 @@ def main(
         help="SOP suite only: write the per-case grades of this run (evals.sop.results schema)",
     )
     parser.add_argument(
+        "--all-rounds",
+        action="store_true",
+        help=(
+            "SOP suite replay only (M6.1b): drive each case's message through every round with "
+            "a scripted approver and grade it across all rounds"
+        ),
+    )
+    parser.add_argument(
         "--allow-rerecord",
         action="store_true",
         help="record a split with a committed results file (logged in the ledger; needs a reason)",
@@ -419,6 +431,7 @@ def main(
     report_path: Path | None = args.report
     split_path: Path | None = args.split_report
     gather_model: str | None = args.gather_model
+    all_rounds: bool = args.all_rounds
 
     known = ", ".join(sorted(SUITES)) or "none"
     if suite_name is not None and suite_name not in SUITES:
@@ -438,12 +451,23 @@ def main(
     if results_path is not None and suite_name not in SOP_SUITE_NAMES:
         print("--results-out is an option of --suite sop-dev or sop-test only", file=sys.stderr)
         return EXIT_USAGE
+    if all_rounds and (suite_name not in SOP_SUITE_NAMES or record):
+        print(
+            "--all-rounds is an option of a replay of --suite sop-dev or sop-test only",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
     if suite_name is None:  # the SOP suites need the database: they run when named
         suites = [s for s in SUITES.values() if not isinstance(s, SopSuite)]
     elif gather_model is not None:
         suites = [SopDevSuite(gather_model=gather_model)]
     else:
         suites = [SUITES[suite_name]]
+    if all_rounds:  # on a copy: the registered suite stays as it is
+        suites = [copy.copy(one) for one in suites]
+        for one in suites:
+            if isinstance(one, SopSuite):
+                one.all_rounds = True
     if not suites:
         print("no eval suites registered; nothing to replay")
         return EXIT_OK
