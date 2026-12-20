@@ -13,7 +13,8 @@ also approves`). That scenario is bound as a whole by M5.4e (D-OVERPAY), which o
 steps ("the buyer requests a refund ...", "the graph stays interrupted", "... is executed
 once"); the two-key behaviour is also covered by tests/integration/test_m54b_decision_pg.py
 (T-API-2). The
-other 06 scenarios (policy/graph/SLA) belong to later tasks and stay unbound.
+M5.6 binds "Approval SLA reminder and reassignment" (the cron, fakes.m56_env). The other 06
+scenarios (policy/graph) belong to later tasks and stay unbound.
 
 The Background arranges data through tests/fakes/mcp_write_env.py: the ERP fixtures plus order
 SO-2026-01842 DELIVERED on the given date (ACT EQUIPMENT GTOT laden at POD), paid EUR 18,400.00,
@@ -23,16 +24,19 @@ refunded EUR 0.00 and order version 7 (the fake's integer version is 1 and each
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable, Iterator
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from pytest_bdd import given, parsers, scenario, then, when
 
+from agent.prompt_files import load_prompt
 from common.errors import Unavailable
 from common.money import Money
 from fakes.erp_builders import idem_key
@@ -40,6 +44,8 @@ from fakes.m52b_claims_env import buyer_facts, claim_script
 from fakes.m54b_env import Env, Req, SigningKeys, Spec, User, claim_facts
 from fakes.m54b_fixtures import signing_keys  # noqa: F401  (pytest fixture)
 from fakes.m54c_env import World
+from fakes.m56_env import CAL, REQUESTED_AT, SENDER, SlaWorld
+from fakes.m56_env import Req as SlaReq
 from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
 from fakes.sop_env import SopScriptModel, classification_for
 
@@ -660,3 +666,78 @@ def _graph_resumes_and_completes(
     assert run(world.durable.message(str(approval.message_id))).processed_at is not None
     assert len(run(world.mcp.credit_notes())) == 1
     assert len(run(world.events(str(approval.ticket_id), "action.executed"))) == 1
+
+
+# --- M5.6: the approval SLA cron (fakes.m56_env; the job runs as app_worker, time is injected) ---
+@scenario(FEATURE, "Approval SLA reminder and reassignment")
+def test_approval_sla_reminder_and_reassignment() -> None: ...
+
+
+@pytest.fixture
+def sla_world(run: Callable[[Any], Any]) -> Iterator[SlaWorld]:
+    world = SlaWorld.open()
+    try:
+        yield world
+    finally:
+        run(world.close())
+
+
+@given(
+    parsers.re(
+        r"a (?P<role>supervisor|finance) approval requested at (?P<hour>[0-9]{2}):00 business "
+        r"time with a (?P<hours>[0-9]+) business-hour SLA$"
+    ),
+    target_fixture="sla_request",
+)
+def _approval_requested_at(
+    sla_world: SlaWorld, run: Callable[[Any], Any], role: str, hour: str, hours: str
+) -> SlaReq:
+    # an R2 order change (a `request_order_change`), assigned to one person of the role
+    assigned = f"user:{uuid.uuid4()}"
+    req = run(sla_world.request(approvers=[role], sla_hours=int(hours), assigned_to=assigned))
+    local = REQUESTED_AT.astimezone(ZoneInfo(CAL.tz))
+    assert (local.hour, local.minute) == (int(hour), 0)
+    assert CAL.is_business_time(REQUESTED_AT)
+    assert run(sla_world.request_row(req))["sla_business_hours"] == int(hours)
+    return req
+
+
+@when(parsers.re(r"(?P<hours>[0-9]+) business hours pass without a decision$"))
+def _business_hours_pass(
+    sla_world: SlaWorld, run: Callable[[Any], Any], sla_request: SlaReq, hours: str
+) -> None:
+    """Hours since the request (the scenario's second step counts from the same start)."""
+    sla_world.at(CAL.add_business_hours(REQUESTED_AT, timedelta(hours=int(hours))))
+    run(sla_world.tick())
+    assert run(sla_world.request_row(sla_request))["status"] == "awaiting_approval"
+
+
+@then("a reminder is sent to the assigned approver")
+def _reminder_sent(sla_world: SlaWorld, run: Callable[[Any], Any], sla_request: SlaReq) -> None:
+    (note,) = run(sla_world.notifications(sla_request, "approval_reminder"))
+    assert note["recipient"] == sla_request.assigned_to
+    assert len(run(sla_world.events(sla_request.ticket_id, "approval.reminder_sent"))) == 1
+    assert run(sla_world.events(sla_request.ticket_id, "approval.reassigned")) == []  # not yet
+
+
+@then(parsers.re(r"the approval is reassigned to the (?P<role>supervisor|finance) pool$"))
+def _reassigned_to_pool(
+    sla_world: SlaWorld, run: Callable[[Any], Any], sla_request: SlaReq, role: str
+) -> None:
+    assert run(sla_world.request_row(sla_request))["assigned_to"] == f"pool:{role}"
+    (event,) = run(sla_world.events(sla_request.ticket_id, "approval.reassigned"))
+    assert event["payload"]["to"] == [f"pool:{role}"]
+    assert len(run(sla_world.notifications(sla_request, "approval_reminder"))) == 1  # still one
+
+
+@then("the buyer receives at most one templated holding reply")
+def _at_most_one_holding_reply(
+    sla_world: SlaWorld, run: Callable[[Any], Any], sla_request: SlaReq
+) -> None:
+    run(sla_world.tick())  # a later run adds nothing
+    sent = sla_world.outbound.to(sla_request.ticket_id)
+    assert len(sent) == 1
+    assert sent[0].to == SENDER
+    (row,) = run(sla_world.outbound_rows(sla_request.ticket_id))
+    assert (row["kind"], row["status"]) == ("holding_reply", "sent")
+    assert row["template_version"] == load_prompt("holding_reply").version
