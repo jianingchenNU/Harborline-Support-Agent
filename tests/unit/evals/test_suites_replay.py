@@ -71,10 +71,11 @@ def replay(suite: str, root: Path = CASSETTE_ROOT) -> Any:
 # --- registry and the no-skip rule ------------------------------------------------------------
 
 
-def test_the_registry_holds_exactly_the_classifier_bitext_dev_and_bitext_test_suites() -> None:
+def test_the_registry_holds_exactly_the_three_m3_suites_and_the_two_sop_suites() -> None:
     suites = run_mod().SUITES
-    assert set(suites) == SUITE_NAMES
-    assert {name: s.name for name, s in suites.items()} == {n: n for n in SUITE_NAMES}
+    names = {"classifier", "bitext-dev", "bitext-test", "sop-dev", "sop-test"}
+    assert set(suites) == names
+    assert {name: s.name for name, s in suites.items()} == {n: n for n in names}
 
 
 def test_this_file_never_skips_or_xfails() -> None:
