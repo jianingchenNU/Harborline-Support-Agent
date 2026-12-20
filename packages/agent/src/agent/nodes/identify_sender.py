@@ -36,6 +36,11 @@ that is not from a verified contact of that buyer is treated like any other outs
 flag and event). The exemption never opens the `human_review → triaged` exit: `update_ticket`
 takes it only for a message from a verified contact of the ticket's buyer.
 
+Sanctions screen (M5.5, m5b-plan §6.2, D-SANCTIONS): the subject and the quote-stripped body of
+THIS message are screened by name (`policy.sanctions.screen_text`), whoever sent it; the result
+`sanctions_screen` {hit, matched, list_version} is part of the recorded effect. A hit routes to
+`escalate` (graph), which writes its consequences. No model takes part.
+
 A resolved ticket is reopened here, not at the webhook: `resolved → reopened` only for a message
 from a verified contact of the ticket's buyer (the 14-day window was checked at the webhook).
 
@@ -71,6 +76,7 @@ from agent.deps import (
     record_effect,
     run_context,
 )
+from agent.normalize.text import strip_quotes_and_signature
 from agent.state import TicketState
 from common.errors import Unavailable, ValidationError
 from common.logging import get_logger
@@ -79,6 +85,7 @@ from common.tickets.events import append_event
 from common.tickets.service import set_status
 from common.tickets.status import TicketStatus
 from guards.sender import ContactInfo, SenderIdentity, sender_address, verify_sender
+from policy.sanctions import screen_text
 
 NAME = "identify_sender"
 ACTOR = "system"  # deterministic code
@@ -106,7 +113,9 @@ def raw_header_values(raw: bytes, name: str) -> list[str]:
 async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
     async with ctx.session() as session:  # a short read, closed before the lookup
-        raw_sha256 = (await load_message(session, state)).raw_sha256
+        message = await load_message(session, state)
+        raw_sha256 = message.raw_sha256
+        screen = sanctions_screen(message.subject, message.body_text)
     if raw_sha256 is None:
         raise ValidationError(
             "message has no stored raw MIME", details={"message_id": state["message_id"]}
@@ -137,16 +146,40 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
         contact=contact,
         contact_lookup_failed=lookup_failed,
     )
-    return await _record(ctx, state, identity, lookup_failed=lookup_failed)
+    return await _record(ctx, state, identity, lookup_failed=lookup_failed, screen=screen)
+
+
+def working_text(subject: str | None, body_text: str | None) -> str:
+    """The text the sanctions screen reads (m5b-plan §6.2): the subject and the body of THIS
+    message after quote and signature stripping. The translation is not used (model output)."""
+    return "\n".join([subject or "", strip_quotes_and_signature(body_text or "")])
+
+
+def sanctions_screen(subject: str | None, body_text: str | None) -> dict[str, Any]:
+    """`policy.sanctions.screen_text` of the working text as a plain record."""
+    result = screen_text(working_text(subject, body_text))
+    return {
+        "hit": result.hit,
+        "matched": list(result.matched),
+        "list_version": result.list_version,
+    }
 
 
 async def _record(
-    ctx: RunContext, state: TicketState, identity: SenderIdentity, *, lookup_failed: bool
+    ctx: RunContext,
+    state: TicketState,
+    identity: SenderIdentity,
+    *,
+    lookup_failed: bool,
+    screen: dict[str, Any],
 ) -> dict[str, Any]:
-    """Write the identity and its consequences in the node's fenced effect transaction."""
+    """Write the identity and its consequences in the node's fenced effect transaction; the
+    sanctions screen's result is part of the recorded effect (a replay returns the same one)."""
 
     async def write(session: AsyncSession) -> dict[str, Any]:
-        return await _apply(session, state, identity, lookup_failed=lookup_failed)
+        update = await _apply(session, state, identity, lookup_failed=lookup_failed)
+        update["sanctions_screen"] = screen
+        return update
 
     return await record_effect(ctx, NAME, write)
 
@@ -270,4 +303,6 @@ __all__ = [
     "UNVERIFIED_REPLY_FLAG",
     "identify_sender",
     "raw_header_values",
+    "sanctions_screen",
+    "working_text",
 ]

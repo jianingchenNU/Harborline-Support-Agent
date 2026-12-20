@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 async def test_db_roundtrip() -> None:
     settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
-    engine = create_engine(deployed.checked_url(settings.database_url, "api", "DATABASE_URL"))
+    engine = create_engine(deployed.checked_url(settings.database_url, "owner", "DATABASE_URL"))
     try:
         factory = make_session_factory(engine)
         async with factory() as session:

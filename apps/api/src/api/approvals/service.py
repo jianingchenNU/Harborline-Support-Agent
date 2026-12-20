@@ -1,0 +1,615 @@
+"""The approval decision and the ticket takeover (m5b-plan §3.3, §3.4, §6.4).
+
+One transaction per request. Lock order everywhere: the ticket row `FOR UPDATE` first, then the
+request row(s) `FOR UPDATE`. Checks run in the plan's order and the first failure wins; a
+refusal raises `ApiError` inside the transaction, so nothing is written. The resume job is
+enqueued after the commit (`resume:<approval_id>`); an enqueue failure does not undo the decision.
+
+Events carry ids, role keys, integers and policy versions only: never the comment text, a token
+or a PAT (owner ruling 5: the user id on every decision event).
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Literal, cast
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, ConfigDict, StrictInt, ValidationError
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.approvals import minting
+from api.approvals.errors import ApiError
+from api.approvals.keys import KEY_INVALIDATED, KeyState, key_state, key_to_give
+from api.auth import AuthenticatedUser
+from common.approvals.models import ApprovalDecision, ApprovalRequest, TicketTakeover
+from common.logging import get_logger
+from common.money import Money
+from common.tickets import Ticket, TicketStatus, agent_actionable, append_event, set_status
+from policy import PolicyError, PolicyVerdict, evaluate
+from policy.actions import payload_hash
+from policy.facts import FACTS_BY_POLICY
+from policy.gate import KEY_ROLES, GateAction, approvers_for
+
+_log = get_logger(__name__)
+
+AWAITING = "awaiting_approval"
+MONEY_TOOLS = frozenset({"issue_credit_note", "issue_refund"})
+TAKEOVER_ROLES = frozenset({"specialist", "supervisor", "finance", "compliance", "admin"})
+ESCALATED_TAKEOVER_ROLES = frozenset({"compliance", "admin"})
+TAKEOVER_TO_IN_PROGRESS = frozenset(
+    {
+        TicketStatus.TRIAGED,
+        TicketStatus.REOPENED,
+        TicketStatus.AWAITING_APPROVAL,
+        TicketStatus.AWAITING_CUSTOMER,
+        TicketStatus.HUMAN_REVIEW,
+    }
+)
+
+
+# --- request body ------------------------------------------------------------------------------
+class AmountIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    amount_minor: StrictInt
+    currency: str
+
+
+class EditedAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action_index: StrictInt
+    amount: AmountIn
+
+
+class DecisionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "edit", "reject", "takeover"]
+    revision: StrictInt
+    edited_action: EditedAction | None = None
+    reply_text: str | None = None  # rest-api.md lists it; a value is M6 (§3.3, S14)
+    comment: str = ""
+
+
+@dataclass
+class Outcome:
+    body: dict[str, Any]
+    resume: list[UUID] = field(default_factory=list[UUID])
+
+
+def _actor(user: AuthenticatedUser) -> str:
+    return f"user:{user.user_id}"
+
+
+# --- reads ------------------------------------------------------------------------------------
+_REQUEST_TICKET = text("SELECT ticket_id FROM app.approval_requests WHERE id = :id")
+_TOOK_OVER = text(
+    "SELECT 1 FROM app.ticket_takeovers WHERE ticket_id = :ticket_id AND user_id = :user_id LIMIT 1"
+)
+_EFFECTIVE_STATUS = text("SELECT status FROM app.approval_status WHERE id = :id")
+
+
+async def _lock_ticket(session: AsyncSession, ticket_id: UUID) -> Ticket | None:
+    return await session.get(Ticket, ticket_id, with_for_update=True, populate_existing=True)
+
+
+async def _lock_request(session: AsyncSession, approval_id: UUID) -> ApprovalRequest:
+    stmt = (
+        select(ApprovalRequest)
+        .where(ApprovalRequest.id == approval_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return (await session.execute(stmt)).scalar_one()
+
+
+def _current_actions(req: ApprovalRequest) -> list[dict[str, Any]]:
+    return list(req.approved_actions if req.approved_actions is not None else req.actions)
+
+
+def _flags(ticket: Ticket) -> frozenset[str]:
+    return frozenset(str(f) for f in (ticket.flags or []))
+
+
+# --- policy re-evaluation -----------------------------------------------------------------------
+def _as_list(value: Any) -> list[Any]:
+    return cast(list[Any], value) if isinstance(value, list) else []
+
+
+def _verdict_json(req: ApprovalRequest, index: int) -> Mapping[str, Any] | None:
+    verdicts = _as_list(req.verdicts)
+    item = verdicts[index] if index < len(verdicts) else None
+    return cast(Mapping[str, Any], item) if isinstance(item, Mapping) else None
+
+
+def _evaluate(
+    req: ApprovalRequest, index: int, amount: Mapping[str, Any] | None
+) -> PolicyVerdict | None:
+    """The action's policy re-run on the stored facts (with `requested_amount := amount` when
+    given); None for an action without a policy. Raises PolicyError/ValidationError/KeyError
+    when the stored facts cannot be evaluated."""
+    stored = _verdict_json(req, index)
+    if stored is None:
+        return None
+    policy_id = str(stored["policy_id"])
+    facts_list = _as_list(req.policy_facts)
+    facts_json = dict(cast(Mapping[str, Any], facts_list[index]))
+    model = FACTS_BY_POLICY[policy_id]
+    if amount is not None and "requested_amount" in model.model_fields:
+        facts_json["requested_amount"] = dict(amount)
+    return evaluate(policy_id, model.model_validate(facts_json))
+
+
+def _gate_action(action: Mapping[str, Any]) -> GateAction:
+    return GateAction.model_validate(
+        {"action_type": action.get("action_type"), "tier": action.get("tier")}
+    )
+
+
+def _recomputed_approvers(
+    req: ApprovalRequest, actions: Sequence[Mapping[str, Any]], flags: frozenset[str]
+) -> set[str]:
+    """S11: the gate's key roles for every action of the current revision. An action whose
+    stored facts cannot be re-evaluated adds nothing here (commerce-mcp stays the last line)."""
+    needed: set[str] = set()
+    for index, action in enumerate(actions):
+        payload = action.get("payload")
+        amount = payload.get("amount") if isinstance(payload, Mapping) else None
+        try:
+            verdict = _evaluate(
+                req, index, cast(Mapping[str, Any], amount) if isinstance(amount, Mapping) else None
+            )
+            needed |= approvers_for(_gate_action(action), verdict=verdict, flags=flags)
+        except (PolicyError, ValidationError, KeyError, IndexError, TypeError, ValueError):
+            _log.warning("approval.recompute_skipped", approval_id=str(req.id), action_index=index)
+    return needed & set(KEY_ROLES)
+
+
+@dataclass(frozen=True)
+class EditResult:
+    actions: list[dict[str, Any]]
+    approvers: set[str]
+    policy_version: str
+    amount_from: int
+    amount_to: int
+
+
+def _edit(req: ApprovalRequest, edited: EditedAction | None, flags: frozenset[str]) -> EditResult:
+    """§3.4: the checks in order, then the edited actions of the new revision."""
+    if edited is None:
+        raise ApiError(422, "edit_not_allowed")
+    current = _current_actions(req)
+    original = _as_list(req.actions)
+    index = edited.action_index
+    if not 0 <= index < len(current) or index >= len(original):
+        raise ApiError(422, "edit_not_allowed")
+    action = current[index]
+    payload = action.get("payload")
+    amount = payload.get("amount") if isinstance(payload, Mapping) else None
+    proposed = cast(Mapping[str, Any], original[index]).get("payload")
+    proposed_amount = proposed.get("amount") if isinstance(proposed, Mapping) else None
+    if (
+        action.get("action_type") not in MONEY_TOOLS
+        or not isinstance(amount, Mapping)
+        or not isinstance(proposed_amount, Mapping)
+    ):
+        raise ApiError(422, "edit_not_allowed")
+    current_amount = cast(Mapping[str, Any], amount)
+    original_amount = cast(Mapping[str, Any], proposed_amount)
+    if edited.amount.currency != current_amount.get("currency"):
+        raise ApiError(422, "edit_currency_mismatch")
+    if edited.amount.amount_minor <= 0:
+        raise ApiError(422, "invalid_amount")
+    if edited.amount.amount_minor > int(original_amount["amount_minor"]):
+        raise ApiError(422, "edit_exceeds_proposed_amount")
+    new_amount = Money(amount_minor=edited.amount.amount_minor, currency=edited.amount.currency)
+    try:
+        verdict = _evaluate(req, index, new_amount.model_dump(mode="json"))
+    except (PolicyError, ValidationError, KeyError, IndexError, TypeError, ValueError):
+        verdict = None
+    if verdict is None:
+        raise ApiError(422, "edit_not_allowed")
+    if verdict.decision not in ("auto_approve", "needs_approval"):
+        raise ApiError(
+            422,
+            "edit_rejected_by_policy",
+            {"decision": verdict.decision, "rule_ids": list(verdict.rule_ids)},
+        )
+    new_action = copy.deepcopy(dict(action))
+    new_payload = dict(cast(Mapping[str, Any], new_action["payload"]))
+    new_payload["amount"] = new_amount.model_dump(mode="json")
+    new_action["payload"] = new_payload
+    new_action["payload_hash"] = payload_hash(str(action["action_type"]), req.buyer_id, new_payload)
+    actions = [copy.deepcopy(dict(a)) for a in current]
+    actions[index] = new_action
+    approvers = set(approvers_for(_gate_action(action), verdict=verdict, flags=flags))
+    return EditResult(
+        actions=actions,
+        approvers=approvers & set(KEY_ROLES),
+        policy_version=verdict.policy_version,
+        amount_from=int(current_amount["amount_minor"]),
+        amount_to=new_amount.amount_minor,
+    )
+
+
+# --- takeover (§6.4) -----------------------------------------------------------------------------
+async def take_over(
+    session: AsyncSession, ticket: Ticket, user: AuthenticatedUser, now: datetime
+) -> list[UUID]:
+    """Assign the ticket to `user` and end its pending requests; returns their ids (to resume).
+    The caller holds the ticket lock."""
+    actor = _actor(user)
+    current = TicketStatus(ticket.status)
+    if current is TicketStatus.ESCALATED:
+        if not user.roles & ESCALATED_TAKEOVER_ROLES:
+            raise ApiError(403, "role_not_permitted")
+    elif current in TAKEOVER_TO_IN_PROGRESS:
+        await set_status(session, ticket, TicketStatus.IN_PROGRESS, actor=actor)
+    previous = ticket.assignee_id
+    ticket.assignee_id = str(user.user_id)
+    ticket.updated_at = now
+    session.add(TicketTakeover(id=uuid4(), ticket_id=ticket.id, user_id=user.user_id, at=now))
+    pending = (
+        (
+            await session.execute(
+                select(ApprovalRequest)
+                .where(ApprovalRequest.ticket_id == ticket.id, ApprovalRequest.status == AWAITING)
+                .order_by(ApprovalRequest.requested_at, ApprovalRequest.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    ids: list[UUID] = []
+    for req in pending:
+        req.status = "taken_over"
+        req.requested_by_user_id = user.user_id
+        req.decided_at = now
+        ids.append(req.id)
+    await session.flush()
+    for approval_id in ids:
+        await append_event(
+            session,
+            ticket_id=ticket.id,
+            type="approval.taken_over",
+            actor=actor,
+            payload={"approval_id": str(approval_id), "user_id": str(user.user_id)},
+        )
+    await append_event(
+        session,
+        ticket_id=ticket.id,
+        type="ticket.taken_over",
+        actor=actor,
+        payload={
+            "user_id": str(user.user_id),
+            "open_approvals": [str(i) for i in ids],
+            "previous_assignee": previous,
+        },
+    )
+    return ids
+
+
+async def takeover_ticket(
+    session: AsyncSession, user: AuthenticatedUser, ticket_id: UUID, now: datetime
+) -> Outcome:
+    if not user.roles & TAKEOVER_ROLES:
+        raise ApiError(403, "role_not_permitted")
+    ticket = await _lock_ticket(session, ticket_id)
+    if ticket is None:
+        raise ApiError(404, "not_found")
+    ids = await take_over(session, ticket, user, now)
+    body = {
+        "ticket_id": str(ticket.id),
+        "status": ticket.status,
+        "assignee_id": ticket.assignee_id,
+        "open_approvals": [str(i) for i in ids],
+    }
+    return Outcome(body, ids)
+
+
+# --- decision (§3.3) -----------------------------------------------------------------------------
+async def _decision_row(
+    session: AsyncSession,
+    req: ApprovalRequest,
+    user: AuthenticatedUser,
+    body: DecisionBody,
+    now: datetime,
+    *,
+    revision: int,
+    role_key: str | None = None,
+    replaces: UUID | None = None,
+    policy_version: str | None = None,
+) -> None:
+    session.add(
+        ApprovalDecision(
+            id=uuid4(),
+            approval_id=req.id,
+            revision=revision,
+            user_id=user.user_id,
+            decision=body.decision,
+            role_key=role_key,
+            edited_action=body.edited_action.model_dump() if body.edited_action else None,
+            pat_id=user.pat_id,
+            policy_version=policy_version,
+            comment=body.comment,
+            at=now,
+            replaces_decision_id=replaces,
+        )
+    )
+    await session.flush()
+
+
+async def _decided_event(
+    session: AsyncSession,
+    req: ApprovalRequest,
+    user: AuthenticatedUser,
+    decision: str,
+    state: KeyState,
+    *,
+    role_key: str | None,
+    extra: Mapping[str, Any] | None = None,
+    policy_version: str | None = None,
+) -> None:
+    payload: dict[str, Any] = {
+        "approval_id": str(req.id),
+        "user_id": str(user.user_id),
+        "decision": decision,
+        "role_key": role_key,
+        "revision": req.revision,
+        "keys_given": state.given(),
+        "keys_missing": state.missing(req.approvers_required),
+        **(extra or {}),
+    }
+    await append_event(
+        session,
+        ticket_id=req.ticket_id,
+        type="approval.decided",
+        actor=_actor(user),
+        payload=payload,
+        policy_version=policy_version,
+    )
+
+
+async def decide(
+    session: AsyncSession,
+    user: AuthenticatedUser,
+    approval_id: UUID,
+    body: DecisionBody,
+    *,
+    now: datetime,
+    signing_key: minting.SigningKey | None,
+) -> Outcome:
+    is_approver = bool(user.roles & KEY_ROLES)
+    ticket_id = (await session.execute(_REQUEST_TICKET, {"id": approval_id})).scalar_one_or_none()
+    if ticket_id is None:
+        raise ApiError(403, "role_not_permitted") if not is_approver else ApiError(404, "not_found")
+    ticket = await _lock_ticket(session, ticket_id)
+    req = await _lock_request(session, approval_id)
+    if ticket is None:  # the foreign key makes this impossible; fail closed
+        raise ApiError(404, "not_found")
+    # 2. the requester or any taker of the ticket never decides
+    took_over = await session.execute(_TOOK_OVER, {"ticket_id": ticket.id, "user_id": user.user_id})
+    if req.requested_by_user_id == user.user_id or took_over.first() is not None:
+        raise ApiError(403, "requester_cannot_approve")
+    # 3. approver role
+    if not is_approver:
+        raise ApiError(403, "role_not_permitted")
+    # 5. effective status
+    status = (await session.execute(_EFFECTIVE_STATUS, {"id": req.id})).scalar_one()
+    if status != AWAITING:
+        raise ApiError(409, "not_pending", {"status": status})
+    # 6. revision
+    if body.revision != req.revision:
+        raise ApiError(409, "stale_revision", {"revision": req.revision})
+    # 7. the agent may still act on the ticket
+    if not agent_actionable(ticket.status, ticket.assignee_id, _flags(ticket)):
+        raise ApiError(409, "ticket_not_actionable")
+    if body.decision in ("approve", "edit"):
+        return await _give_key(session, ticket, req, user, body, now, signing_key)
+    # 10. reject/takeover: a role in approvers_required
+    if not user.roles & set(req.approvers_required):
+        raise ApiError(403, "no_missing_key_for_role")
+    if body.reply_text is not None:
+        raise ApiError(422, "edit_not_allowed")
+    if body.edited_action is not None:
+        raise ApiError(422, "edit_not_allowed")
+    state = await key_state(
+        session, approval_id=req.id, ticket_id=req.ticket_id, revision=req.revision, now=now
+    )
+    await _decision_row(session, req, user, body, now, revision=req.revision)
+    await _decided_event(session, req, user, body.decision, state, role_key=None)
+    if body.decision == "reject":
+        req.status = "rejected"
+        req.decided_at = now
+        await session.flush()
+        await append_event(
+            session,
+            ticket_id=req.ticket_id,
+            type="approval.rejected",
+            actor=_actor(user),
+            payload={"approval_id": str(req.id), "user_id": str(user.user_id)},
+        )
+        return Outcome({"approval_id": str(req.id), "status": "rejected"}, [req.id])
+    ids = await take_over(session, ticket, user, now)
+    return Outcome({"approval_id": str(req.id), "status": "taken_over"}, ids)
+
+
+async def _give_key(
+    session: AsyncSession,
+    ticket: Ticket,
+    req: ApprovalRequest,
+    user: AuthenticatedUser,
+    body: DecisionBody,
+    now: datetime,
+    signing_key: minting.SigningKey | None,
+) -> Outcome:
+    actor = _actor(user)
+    flags = _flags(ticket)
+    state = await key_state(
+        session, approval_id=req.id, ticket_id=req.ticket_id, revision=req.revision, now=now
+    )
+    # 8. one key per user per revision; the user must hold a missing required role. An edit's
+    # key is the first key of the NEW revision (§3.4), where no key is given yet: the editor
+    # needs a required role, and the keys of the current revision do not matter.
+    if body.decision == "edit":
+        role = key_to_give(user.roles, req.approvers_required, KeyState())
+    else:
+        if user.user_id in state.givers:
+            raise ApiError(403, "distinct_approvers_required")
+        role = key_to_give(user.roles, req.approvers_required, state)
+    if role is None:
+        raise ApiError(403, "no_missing_key_for_role")
+    # 9. reply text is M6; edit checks (§3.4)
+    if body.reply_text is not None:
+        raise ApiError(422, "edit_not_allowed")
+    before = set(req.approvers_required)
+    required = set(before)
+    extra: dict[str, Any] = {}
+    policy_version: str | None = None
+    if body.decision == "edit":
+        edit = _edit(req, body.edited_action, flags)
+        required |= edit.approvers
+        req.revision = req.revision + 1
+        req.approved_actions = edit.actions
+        policy_version = edit.policy_version
+        extra = {
+            "action_index": body.edited_action.action_index if body.edited_action else None,
+            "amount_from": edit.amount_from,
+            "amount_to": edit.amount_to,
+        }
+        await _decision_row(
+            session,
+            req,
+            user,
+            body,
+            now,
+            revision=req.revision,
+            role_key=role,
+            policy_version=policy_version,
+        )
+    else:
+        if body.edited_action is not None:
+            raise ApiError(422, "edit_not_allowed")
+        head = state.heads.get(role)
+        await _decision_row(
+            session,
+            req,
+            user,
+            body,
+            now,
+            revision=req.revision,
+            role_key=role,
+            replaces=head.decision_id if head is not None else None,
+        )
+    # S11: approvers recomputed from the stored facts; widen only
+    required |= _recomputed_approvers(req, _current_actions(req), flags)
+    if required != before:
+        req.approvers_required = sorted(required)
+        await session.flush()
+        await append_event(
+            session,
+            ticket_id=req.ticket_id,
+            type="approval.approvers_widened",
+            actor=actor,
+            payload={
+                "approval_id": str(req.id),
+                "user_id": str(user.user_id),
+                "added": sorted(required - before),
+                "approvers_required": sorted(required),
+            },
+        )
+    await session.flush()
+    # S10: every key of the revision re-checked now
+    state = await key_state(
+        session, approval_id=req.id, ticket_id=req.ticket_id, revision=req.revision, now=now
+    )
+    for key in state.new_invalidations():
+        await append_event(
+            session,
+            ticket_id=req.ticket_id,
+            type=KEY_INVALIDATED,
+            actor=actor,
+            payload={
+                "approval_id": str(req.id),
+                "decision_id": str(key.decision_id),
+                "user_id": str(key.user_id),
+                "role_key": key.role_key,
+                "cause": key.cause,
+            },
+        )
+    await _decided_event(
+        session,
+        req,
+        user,
+        body.decision,
+        state,
+        role_key=role,
+        extra=extra,
+        policy_version=policy_version,
+    )
+    missing = state.missing(req.approvers_required)
+    if missing:
+        await session.flush()
+        return Outcome(
+            {
+                "approval_id": str(req.id),
+                "status": AWAITING,
+                "revision": req.revision,
+                "keys_missing": missing,
+            }
+        )
+    # the last key: mint, then approve
+    approvers = [minting.Approver(k.user_id, k.role_key) for k in state.approvers()]
+    actions = _current_actions(req)
+    minted = await minting.mint_tokens(
+        session,
+        signing_key,
+        approval_id=req.id,
+        ticket_id=req.ticket_id,
+        actions=actions,
+        approvers=approvers,
+        now=now,
+    )
+    req.status = "approved"
+    req.approved_actions = [copy.deepcopy(dict(a)) for a in actions]
+    req.decided_at = now
+    await session.flush()
+    await append_event(
+        session,
+        ticket_id=req.ticket_id,
+        type="approval.approved",
+        actor=actor,
+        payload={
+            "approval_id": str(req.id),
+            "user_id": str(user.user_id),
+            "approver_ids": [str(a.user_id) for a in approvers],
+            "approver_roles": [a.role_key for a in approvers],
+            "revision": req.revision,
+            "jtis": [str(m.jti) for m in minted],
+        },
+    )
+    return Outcome(
+        {"approval_id": str(req.id), "status": "approved", "revision": req.revision,
+         "keys_missing": []},
+        [req.id],
+    )  # fmt: skip
+
+
+SessionFactory = Callable[[], AsyncSession]
+
+__all__ = [
+    "DecisionBody",
+    "Outcome",
+    "SessionFactory",
+    "decide",
+    "take_over",
+    "takeover_ticket",
+]

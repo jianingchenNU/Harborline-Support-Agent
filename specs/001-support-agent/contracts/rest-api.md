@@ -64,13 +64,108 @@ Providers sit behind an adapter (`api.inbound.InboundEmailAdapter`); v1 ships on
 |---|---|---|---|
 | GET | `/tickets?status=&intent=&assignee=&q=&cursor=` | specialist+ | Inbox (cursor pagination) |
 | GET | `/tickets/{id}` | specialist+ | Case file: messages, classification, actions, approvals, guard reports, trace link |
-| POST | `/tickets/{id}/takeover` | specialist+ | Human takes ownership; agent stops auto actions |
+| POST | `/tickets/{id}/takeover` | specialist+ (escalated ticket: compliance, admin) | Human takes ownership; agent stops auto actions. Built in M5.4b: see "Approvals (M5b)" |
 | POST | `/tickets/{id}/reply` | specialist+ | Send human reply (optionally from agent draft) |
 | POST | `/tickets/{id}/drafts/{draft_id}/feedback` | specialist+ | thumbs + reason + edited text |
-| GET | `/approvals?status=pending&level=` | supervisor/finance/compliance | Approval queue |
-| GET | `/approvals/{id}` | approver roles | Payload with evidence |
-| POST | `/approvals/{id}/decision` | approver roles | `{decision: approve|edit|reject|takeover, edited_action?, reply_text?, comment}`; 409 if already decided; 403 if approver is requester or lacks level |
+| GET | `/approvals?status=awaiting_approval&role=` | supervisor/finance/compliance | Approval queue (M5.4b; replaces `?status=pending&level=`) |
+| GET | `/approvals/{id}` | supervisor/finance/compliance | Request with actions, verdicts, keys and decisions |
+| POST | `/approvals/{id}/decision` | supervisor, finance | `{decision: approve|edit|reject|takeover, revision, edited_action?, reply_text?, comment}`; see "Approvals (M5b)" for the check order and errors |
 | GET | `/events/stream` | specialist+ | SSE: ticket/approval updates for the console |
+
+## Approvals (M5b; built in M5.4a/M5.4b, design in `m5b-plan.md` §3, §6.4)
+**Authentication first.** Every request under `/v1/approvals` and `/v1/tickets` carries
+`Authorization: Bearer hlpat_<43 base64url chars>` (a personal access token, issued by
+`scripts/users.py`, ≤ 30 days, stored as SHA-256 only). Every failure — no header, another
+scheme, a malformed value, an unknown, revoked or expired token, an inactive user — is the same
+401 `{"error": "unauthenticated"}` with `WWW-Authenticate: Bearer`, given by
+`api.auth.PatAuthMiddleware` before routing, before any read of the resource and before body
+validation (a malformed body without a token is 401, not 422). Roles are read from `app.users`
+on every request. There is no unauthenticated approval path. Errors are
+`{"error": "<code>", ...ids}`.
+
+| Method | Path | Roles | Response |
+|---|---|---|---|
+| GET | `/v1/approvals?status=&role=` | supervisor, finance, compliance | 200 `{"items": [{id, ticket_id, ticket_no, round, tier, revision, approvers_required, keys_given, keys_missing, assigned_to, due_at, status}]}`; `status` (effective, default `awaiting_approval`) ∈ `awaiting_approval, approved, rejected, taken_over, voided, expired, consumed`; `role` ∈ `supervisor, finance` keeps the requests whose key of that role is missing; at most 500, ordered by `due_at` |
+| GET | `/v1/approvals/{id}` | supervisor, finance, compliance | 200 the request: ids, round, tier, effective `status`, `closure_reason`, `revision`, approvers and keys, `assigned_to`, times, `actions` (the approved ones once edited), `proposed_actions`, `verdicts`, `decisions[]` (user id, decision, role key, edited action, policy version, comment, `replaces_decision_id`); 404 `not_found` |
+| POST | `/v1/approvals/{id}/decision` | supervisor, finance | below |
+| POST | `/v1/tickets/{id}/takeover` | specialist, supervisor, finance, compliance, admin | 200 `{ticket_id, status, assignee_id, open_approvals}` (+ `resume_enqueued` when requests were ended); 403 `role_not_permitted`; 404 `not_found` |
+
+Decision body `{decision: "approve"|"edit"|"reject"|"takeover", revision: int,
+edited_action?: {action_index, amount: {amount_minor, currency}}, reply_text?: str|null,
+comment?: str}` (unknown fields → 422, after authentication). One transaction; the ticket row
+is locked first, then the request row. Checks in this order (m5b-plan §3.3), first failure wins:
+1. authentication → 401 `unauthenticated`;
+2. the user requested this request or ever took over its ticket → 403
+   `requester_cannot_approve` (before the role check);
+3. role supervisor or finance → else 403 `role_not_permitted` (also for an unknown id);
+4. the request exists → else 404 `not_found`;
+5. effective status `awaiting_approval` → else 409 `not_pending` `{status}`;
+6. `revision` equals the request's → else 409 `stale_revision` `{revision}`;
+7. the agent may still act on the ticket (not `escalated`, no assignee, no flag `sanctions_hit`,
+   `bec_suspected`, `escalation_signal`) → else 409 `ticket_not_actionable` (every decision);
+8. approve/edit: the user holds a role whose key is still missing → else 403
+   `no_missing_key_for_role`; a second key of the same user on the revision → 403
+   `distinct_approvers_required`;
+9. `reply_text` not null → 422 `edit_not_allowed` (drafted replies are M6); edit: amount only,
+   on a money action (422 `edit_not_allowed`), same currency (422 `edit_currency_mismatch`),
+   positive (422 `invalid_amount`), not above the proposed amount (422
+   `edit_exceeds_proposed_amount`), the policy on the edited amount must still approve (422
+   `edit_rejected_by_policy` `{decision, rule_ids}`);
+10. reject/takeover: the user holds a role in `approvers_required` → else 403
+    `no_missing_key_for_role`.
+An edit creates a new revision and is the first key of it. Approvers are recomputed from the
+stored facts at every key and only widen (`approval.approvers_widened`); every earlier key of
+the revision is re-checked (inactive user, lost role, revoked or expired PAT → not counted,
+`approval.key_invalidated`; another holder of the role may give the key again). Two roles always
+need two distinct users. At the last key the API mints one Ed25519 token per action (≤ 15 min;
+failure → 500 `mint_failed` / `mint_refused`, nothing else returned) and the request becomes
+`approved`. 200 bodies: `{approval_id, status: "awaiting_approval", revision, keys_missing}`
+or `{approval_id, status: "approved"|"rejected"|"taken_over", ..., resume_enqueued}`; after a
+final decision the API enqueues `resume_approval` with job id `resume:<approval_id>`
+(`resume_enqueued: false` when the enqueue failed; the M5.7 sweeper retries it).
+Takeover (endpoint or decision `takeover`): ticket assigned to the user, a row in
+`ticket_takeovers`, every `awaiting_approval` request → `taken_over` (resumed, then
+`human_review` `taken_over`); an escalated ticket only by compliance or admin and its status
+stays `escalated`; otherwise `triaged`, `reopened`, `awaiting_approval`, `awaiting_customer`,
+`human_review` → `in_progress`. After a takeover the agent executes nothing on the ticket.
+
+Events of M5b (no token, no email text; ids, codes, amounts and versions only):
+
+| Event (actor `user:<uuid>`: the API) | When | Payload |
+|---|---|---|
+| `approval.decided` | every accepted decision | `approval_id`, `user_id`, `decision`, `role_key`, `revision`, `keys_given`, `keys_missing` (+ `action_index`, `amount_from`, `amount_to` for an edit; `policy_version` on the row) |
+| `approval.approvers_widened` | a key's recompute adds a role | `approval_id`, `user_id`, `added`, `approvers_required` |
+| `approval.key_invalidated` | an earlier key of the revision no longer counts | `approval_id`, `decision_id`, `user_id` (of that key), `role_key`, `cause` |
+| `approval.approved` | the last key; tokens minted | `approval_id`, `user_id`, `approver_ids`, `approver_roles`, `revision`, `jtis` |
+| `approval.rejected` | decision `reject` | `approval_id`, `user_id` |
+| `approval.taken_over` | each pending request ended by a takeover | `approval_id`, `user_id` |
+| `ticket.taken_over` | a takeover | `user_id`, `open_approvals`, `previous_assignee` |
+
+| Event (actor `system`: worker code) | When | Payload |
+|---|---|---|
+| `approval.requested` | `request_approval` parks the run | `approval_id`, `message_id`, `round`, `action_types`, `entity_ids`, `idempotency_keys`, `approvers_required`, `tier`, `due_at` |
+| `approval.revalidated` | `revalidate` in check mode | `approval_id`, `round`, `outcome` (`unchanged` \| `voided`), versions, decision and rule ids |
+| `approval.voided` | a closure `voided` by `revalidate` | `approval_id`, `reason` (`version_changed`, `verdict_changed`, `approvers_changed`, `policy_rejects`, `amount_above_eligible`, `ticket_not_actionable`, `erp_unavailable`) |
+| `approval.rounds_exceeded` | a fourth round would be needed | `message_id`, `round`, `mode` |
+| `agent.not_actionable` | `revalidate` in rebuild mode finds the ticket not actionable | `message_id`, `round`, `mode` |
+| `action.executed` | every write outcome of `execute_actions` (also failures; closures `consumed`, `voided`, `expired` are visible in `approval_status`) | `approval_id`, `round`, `action_index`, `action_type`, `entity_id`, `idempotency_key`, `jti`, `outcome` (`ok`, `conflict`, `expired`, `token_spent`, `refused`, `unconfirmed`, `refused_locally`), `error_type`, `code`, `result_ids` |
+| `ticket.review_requested` | `human_review` while another message's request of the ticket is pending (flag `review_requested`, status unchanged) | `message_id`, `reason` |
+| `ticket.escalated` | `escalate` for a sender who may change the ticket | `message_id`, `to`, `reasons`, `case_file_id`, `watchers`, `open_approvals` |
+| `ticket.escalation_signal` | `escalate` for an outsider (flag `escalation_signal`, no status change) | `message_id`, `reasons` |
+| `ticket.sanctions_hit` | a sanctions screen hit by name (flag `sanctions_hit`) | `message_id`, `matched`, `list_version` |
+| `approval.reminder_sent` | SLA cron at `remind_at` | `approval_id`, `assigned_to` |
+| `approval.reassigned` | SLA cron at `due_at` | `approval_id`, `from`, `to` (the missing roles' pools) |
+| `message.holding_reply_sent` | the holding reply was sent | `ticket_id`, `outbound_id`, `template_version` |
+| `message.holding_reply_failed` | the outbound port refused (always until M6.3) or the ticket became not actionable | `ticket_id`, `outbound_id`, `template_version`, `reason` |
+| `message.holding_reply_uncertain` | a holding reply left in `sending` ≥ 10 min (flag `holding_reply_uncertain`; never resent) | `ticket_id`, `outbound_id` |
+| `ticket.processing_stuck` | the sweeper finds a message still unprocessed after its third round (flag `processing_stuck`, once) | `message_id` |
+
+Review reasons added in M5b (`human_review`): `reply_required` (actions executed; the reply is
+M6), `approval_rejected`, `taken_over`, `agent_not_actionable`, `approval_pending` (another
+message's request for the same entity is pending), `approval_rounds_exceeded`,
+`execution_refused`, `execution_unconfirmed` (+ flag `write_unconfirmed`), `action_blocked`
+after a void; `escalated` status reasons: `payment_details_change`, `legal_or_chargeback`,
+`tier_r4`, `sanctions_hit`, `verdict_escalate`, `bec_suspected` (first in this order).
 
 ## Admin
 | Method | Path | Purpose |
@@ -235,4 +330,6 @@ for events caused by model output (`message.classified`, `→ triaged` (also fro
 `human_review` for `low_confidence` and `classification_schema_error`, a proposed tool call
 from M5: `sop.tool_not_allowed`, `sop.action_proposed`); `sop.started`, `sop.verdict`,
 `sop.proposal_invalid`, `risk_gate.decided` and the `human_review` status for an SOP run's
-reasons are `system`; a human's user id from M7.
+reasons are `system`; a human's user id from M7. From M5b the approval API writes actor
+`user:<uuid>` (the authenticated PAT user); the approval nodes, the escalation, the SLA cron and
+the sweeper write `system`.

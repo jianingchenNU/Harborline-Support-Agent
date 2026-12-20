@@ -7,6 +7,7 @@
 \getenv mcp_pw MCP_DB_PASSWORD
 \getenv mcp_app_pw MCP_APP_DB_PASSWORD
 \getenv app_worker_pw APP_WORKER_DB_PASSWORD
+\getenv app_api_pw APP_API_DB_PASSWORD
 
 -- Odoo 19 (system of record): own role + database on the shared server (Constitution X).
 -- CREATEDB lets `make test-odoo-addon` create throwaway test databases (dev only).
@@ -35,6 +36,13 @@ SELECT 'CREATE ROLE app_worker' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE r
 SELECT format('ALTER ROLE app_worker WITH LOGIN PASSWORD %L', :'app_worker_pw') \gexec
 GRANT CONNECT ON DATABASE harborline TO app_worker;
 
+-- API role (M5.4a, m5b-plan §2.8): what compose `api` runs as. Owns nothing; its privileges on
+-- `app` come from app migration 0006 (the schema owner `app` only runs migrations, the users
+-- CLI and test setup). It never reads the approval-token column or the checkpoint schema.
+SELECT 'CREATE ROLE app_api' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_api') \gexec
+SELECT format('ALTER ROLE app_api WITH LOGIN PASSWORD %L', :'app_api_pw') \gexec
+GRANT CONNECT ON DATABASE harborline TO app_api;
+
 -- logistics-mock: own role + schema in the harborline database (plan §9 least privilege).
 SELECT 'CREATE ROLE logistics' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'logistics') \gexec
 SELECT format('ALTER ROLE logistics WITH LOGIN PASSWORD %L', :'logistics_pw') \gexec
@@ -52,3 +60,4 @@ REVOKE CREATE ON SCHEMA public FROM mcp_app;
 CREATE SCHEMA IF NOT EXISTS lg_checkpoints AUTHORIZATION app_worker;
 REVOKE ALL ON SCHEMA lg_checkpoints FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM app_worker;
+REVOKE CREATE ON SCHEMA public FROM app_api;

@@ -50,6 +50,7 @@ derive() {
     MCP_DATABASE_URL) echo "postgresql+asyncpg://mcp_app:$(get MCP_APP_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
     # psycopg DSN (LangGraph checkpointer), hence the plain postgresql:// scheme.
     CHECKPOINT_DATABASE_URL) echo "postgresql://app_worker:$(get APP_WORKER_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
+    API_DATABASE_URL) echo "postgresql+asyncpg://app_api:$(get APP_API_DB_PASSWORD)@127.0.0.1:$(get PG_PORT)/harborline" ;;
     HOST_UID) echo "$host_uid" ;;
     HOST_GID) echo "$host_gid" ;;
     *) echo "dev_env.sh: no derivation rule for $1" >&2; exit 1 ;;

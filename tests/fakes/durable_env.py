@@ -300,7 +300,7 @@ class DurableEnv:
     async def open(cls, root: Path) -> DurableEnv:
         settings = _settings()
         api_url = settings.database_url.get_secret_value()
-        deployed.check_role("api", "DATABASE_URL", api_url)  # R6: the api's role
+        deployed.check_role("owner", "DATABASE_URL", api_url)  # R6: the api's role
         app_engine = create_engine(api_url)
         worker_engine = make_worker_engine()
         async with app_engine.begin() as conn:

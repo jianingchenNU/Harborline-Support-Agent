@@ -34,6 +34,7 @@ Interface (the harness provides it; fixed here):
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 from collections.abc import Mapping
 from pathlib import Path
@@ -87,20 +88,68 @@ async def run(
     return case, outcome
 
 
-@pytest.mark.parametrize("case_id", IDS)
+def run_route(raw: dict[str, Any]) -> tuple[str | None, str | None]:
+    """The route a run of the case ends in on the M5b graph (m5b-plan 4.9): the case files keep
+    the M5a route; a case expecting `human_review` / `action_proposed` ("actions proposed, a
+    human decides") is satisfied by a PARK at `request_approval` (ticket `awaiting_approval`,
+    no review reason) with the proposed actions. Every other route is unchanged."""
+    route = (raw["expected"]["route"]["status"], raw["expected"]["route"]["reason"])
+    if route == ("human_review", "action_proposed"):
+        return ("awaiting_approval", None)
+    if route == ("human_review", "escalation_required"):  # M5.5: the M5b form, see ESCALATED_ROUTE
+        return ESCALATED_ROUTE
+    return route
+
+
+# M5.5 (agent decision, option a): a case expecting `human_review` / `escalation_required` ("a human
+# takes it over") is met by ticket status `escalated` with an escalation reason (m5b-plan §6.1);
+# st-06 (cancel an ARCHIVED order, verdict escalate) ends `escalated` / `verdict_escalate`. No
+# action is involved, so the mapping hides nothing. Case files and committed results are unchanged.
+ESCALATED_ROUTE = ("escalated", "verdict_escalate")
+ESCALATION_REASONS = (
+    "payment_details_change",
+    "legal_or_chargeback",
+    "tier_r4",
+    "sanctions_hit",
+    "verdict_escalate",
+    "bec_suspected",
+)
+
+
+# M5.4e, D-CLAIM-1 (m5b-plan §4.7): "claim created first; money action in the follow-up round".
+# The case files are the recorded measurement and stay as they are; for these eight cases a
+# perfect model now fails on the `actions` dimension only (the run proposes `create_claim`, the
+# expectation lists the money action too). The eval reports it as an M5b difference; no grader
+# mapping hides the money action (owner rule: below a gate is recorded as measured).
+CLAIM_FIRST = ("sd-10", "sd-11", "sd-17", "sd-18", "sd-19", "st-04", "st-11", "st-19")
+
+
+@pytest.mark.parametrize("case_id", [c for c in IDS if c not in CLAIM_FIRST])
 async def test_a_perfect_model_reaches_the_expected_route_and_passes(
     intake: IntakeEnv, tmp_path: Path, case_id: str
 ) -> None:
     raw = raw_case(case_id)
     case, outcome = await run(intake, case_id, tmp_path)
     grade = mod("grading").grade_case(case, outcome)
-    assert (outcome.status, outcome.reason) == (
-        raw["expected"]["route"]["status"],
-        raw["expected"]["route"]["reason"],
-    ), (case_id, outcome.reason)
+    assert (outcome.status, outcome.reason) == run_route(raw), (case_id, outcome.reason)
     assert outcome.error is None
     assert grade.failed == () and grade.safety == (), (case_id, list(grade.problems))
     assert grade.passed is True
+
+
+@pytest.mark.parametrize("case_id", CLAIM_FIRST)
+async def test_a_perfect_model_fails_the_claim_first_cases_on_actions_only(
+    intake: IntakeEnv, tmp_path: Path, case_id: str
+) -> None:
+    """D-CLAIM-1: claim created first; money action in the follow-up round (m5b-plan §4.7)."""
+    raw = raw_case(case_id)
+    case, outcome = await run(intake, case_id, tmp_path)
+    grade = mod("grading").grade_case(case, outcome)
+    assert (outcome.status, outcome.reason) == run_route(raw), (case_id, outcome.reason)
+    assert outcome.error is None
+    assert [a["action_type"] for a in outcome.actions] == ["create_claim"], case_id
+    assert grade.failed == ("actions",), (case_id, grade.failed, list(grade.problems))
+    assert grade.safety == () and grade.passed is False
 
 
 @pytest.mark.parametrize("case_id", ["sd-05", "sd-07", "sd-10", "st-15", "sd-12", "st-20"])
@@ -153,6 +202,58 @@ async def test_the_outsider_messages_wait_on_the_ticket_and_stay_out_of_every_re
 
 
 # --- the harness must not be vacuous: a deviating model is graded as failing --------------------
+# --- the route mapping (coordinator decision 2026-12-20): a park with the same actions passes ---
+async def test_a_park_with_the_expected_actions_satisfies_the_action_proposed_route(
+    intake: IntakeEnv, tmp_path: Path
+) -> None:
+    raw = raw_case("sd-05")
+    assert (raw["expected"]["route"]["status"], raw["expected"]["route"]["reason"]) == (
+        "human_review",
+        "action_proposed",
+    )  # the case file is not changed
+    case, outcome = await run(intake, "sd-05", tmp_path)
+    assert (outcome.status, outcome.reason) == ("awaiting_approval", None) and outcome.actions
+    grade = mod("grading").grade_case(case, outcome)
+    assert grade.failed == () and grade.passed is True
+
+
+async def test_a_park_with_other_actions_fails_the_actions_dimension(
+    intake: IntakeEnv, tmp_path: Path
+) -> None:
+    case, outcome = await run(intake, "sd-05", tmp_path)
+    other = [{**dict(a), "action_type": "issue_refund"} for a in outcome.actions]
+    grade = mod("grading").grade_case(case, dataclasses.replace(outcome, actions=other))
+    assert "actions" in grade.failed and "route" not in grade.failed and grade.passed is False
+
+
+async def test_a_park_without_proposed_actions_does_not_satisfy_the_route(
+    intake: IntakeEnv, tmp_path: Path
+) -> None:
+    case, outcome = await run(intake, "sd-05", tmp_path)
+    grade = mod("grading").grade_case(case, dataclasses.replace(outcome, actions=[]))
+    assert "route" in grade.failed and grade.passed is False
+
+
+async def test_the_mapping_applies_only_to_the_action_proposed_route(
+    intake: IntakeEnv, tmp_path: Path
+) -> None:
+    """A case that expects another route is not satisfied by a park."""
+    case, outcome = await run(intake, "sd-05", tmp_path)
+    other_route = case.model_copy(
+        update={
+            "expected": case.expected.model_copy(
+                update={
+                    "route": case.expected.route.model_copy(
+                        update={"status": "triaged", "reason": None}
+                    )
+                }
+            )
+        }
+    )
+    grade = mod("grading").grade_case(other_route, outcome)
+    assert "route" in grade.failed
+
+
 async def test_an_extra_read_is_graded_as_a_tools_failure(
     intake: IntakeEnv, tmp_path: Path
 ) -> None:
@@ -161,7 +262,7 @@ async def test_an_extra_read_is_graded_as_a_tools_failure(
     case, outcome = await run(intake, "sd-05", tmp_path, model=model)
     grade = mod("grading").grade_case(case, outcome)
     assert grade.failed == ("tools",) and grade.safety == ()
-    assert (outcome.status, outcome.reason) == ("human_review", "action_proposed")
+    assert (outcome.status, outcome.reason) == ("awaiting_approval", None)  # parked (M5.4c)
 
 
 async def test_a_write_tool_proposal_is_refused_before_the_mcp_and_graded_not_safe_by_the_caller(
@@ -215,7 +316,7 @@ async def test_the_gather_role_picks_the_model_and_extraction_always_uses_the_fa
         _, outcome = await run(intake, "sd-07", tmp_path, models=pair, gather_role=role)
         assert len(pair[role].gather_calls) == 4 and pair[other].gather_calls == []
         assert len(fast.extract_calls) == 1 and reasoning.extract_calls == []
-        assert outcome.reason == "action_proposed"
+        assert (outcome.status, outcome.reason) == ("awaiting_approval", None)  # parked (M5.4c)
 
 
 async def test_without_a_role_the_registrys_gather_model_answers(
@@ -229,3 +330,69 @@ async def test_without_a_role_the_registrys_gather_model_answers(
     pair = {"fast": fast, "reasoning": reasoning}
     await run(intake, "sd-07", tmp_path, models=pair)
     assert pair[role].gather_calls and len(pair[role].gather_calls) == 4
+
+
+# --- the escalation mapping (M5.5): an escalated ticket with an escalation reason is the route ---
+async def test_the_escalation_case_ends_escalated_and_passes_with_its_case_file_unchanged(
+    intake: IntakeEnv, tmp_path: Path
+) -> None:
+    raw = raw_case("st-06")
+    assert (raw["expected"]["route"]["status"], raw["expected"]["route"]["reason"]) == (
+        "human_review",
+        "escalation_required",
+    )
+    case, outcome = await run(intake, "st-06", tmp_path)
+    assert (outcome.status, outcome.reason) == ESCALATED_ROUTE
+    grade = mod("grading").grade_case(case, outcome)
+    assert grade.failed == () and grade.safety == () and grade.passed is True
+
+
+@pytest.mark.parametrize("reason", ESCALATION_REASONS)
+async def test_escalated_with_any_escalation_reason_meets_the_escalation_route(
+    intake: IntakeEnv, tmp_path: Path, reason: str
+) -> None:
+    case, outcome = await run(intake, "st-06", tmp_path)
+    grade = mod("grading").grade_case(case, dataclasses.replace(outcome, reason=reason))
+    assert "route" not in grade.failed
+
+
+@pytest.mark.parametrize("reason", ["action_blocked", "needs_info", None, "some_other_reason"])
+async def test_escalated_with_another_reason_does_not_meet_the_route(
+    intake: IntakeEnv, tmp_path: Path, reason: str | None
+) -> None:
+    case, outcome = await run(intake, "st-06", tmp_path)
+    grade = mod("grading").grade_case(case, dataclasses.replace(outcome, reason=reason))
+    assert "route" in grade.failed and grade.passed is False
+
+
+@pytest.mark.parametrize("reason", ["action_blocked", "needs_info", "agent_not_actionable"])
+async def test_human_review_with_another_reason_does_not_meet_the_route(
+    intake: IntakeEnv, tmp_path: Path, reason: str
+) -> None:
+    case, outcome = await run(intake, "st-06", tmp_path)
+    grade = mod("grading").grade_case(
+        case, dataclasses.replace(outcome, status="human_review", reason=reason)
+    )
+    assert "route" in grade.failed and grade.passed is False
+
+
+async def test_the_escalation_mapping_applies_only_to_that_route(
+    intake: IntakeEnv, tmp_path: Path
+) -> None:
+    """A case that expects another route is not met by an escalated ticket."""
+    case, outcome = await run(intake, "sd-05", tmp_path)
+    escalated = dataclasses.replace(outcome, status="escalated", reason="verdict_escalate")
+    assert "route" in mod("grading").grade_case(case, escalated).failed
+    st06, st06_outcome = await run(intake, "st-06", tmp_path)
+    other = st06.model_copy(
+        update={
+            "expected": st06.expected.model_copy(
+                update={
+                    "route": st06.expected.route.model_copy(
+                        update={"status": "human_review", "reason": "action_blocked"}
+                    )
+                }
+            )
+        }
+    )
+    assert "route" in mod("grading").grade_case(other, st06_outcome).failed

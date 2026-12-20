@@ -44,7 +44,7 @@ from fakes.intake_env import FIXED_NOW, IntakeEnv
 from fakes.m51c_env import deliver
 from fakes.m52_env import EVIL_AUTH, STRANGER, run_mail
 from fakes.m52b_env import arm_order
-from fakes.sop_env import FINISH, RecordingMcp, call
+from fakes.sop_env import FINISH, RecordingMcp, assert_parked, call
 
 pytestmark = pytest.mark.integration
 
@@ -185,8 +185,7 @@ async def test_a_quantity_change_is_not_an_unsupported_change(
             FINISH,
         ],
     )
-    assert run.result.review_reason == "action_proposed"
-    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "action_proposed")
+    assert_parked(run)  # M5.4c: a gated change request waits for its approval (was human_review)
     assert [a["action_type"] for a in run.proposed_actions] == ["request_order_change"]
     assert run.mcp.write_calls == []  # proposed, never executed (M5a)
 

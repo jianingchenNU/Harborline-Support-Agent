@@ -22,13 +22,16 @@ from typing import Any
 
 # service -> {environment variable naming a database -> the role it connects as}
 DB_ROLES: dict[str, dict[str, str]] = {
-    "api": {"DATABASE_URL": "app"},
+    "api": {"DATABASE_URL": "app_api"},  # M5.4a: the api runtime role (owner `app` is not one)
     "worker": {"DATABASE_URL": "app_worker", "CHECKPOINT_DATABASE_URL": "app_worker"},
     "commerce-mcp": {"MCP_DATABASE_URL": "mcp_app"},
     "logistics-mock": {"LOGISTICS_DATABASE_URL": "logistics"},
     "langfuse-worker": {"DATABASE_URL": "langfuse"},
     "langfuse-web": {"DATABASE_URL": "langfuse"},
 }
+# Host-side connections that are not a compose service: the schema owner `app` (migrations,
+# scripts/users.py, fixture setup). It is no longer what the api runs as (M5.4a, plan §2.8).
+HOST_ONLY_ROLES: dict[str, dict[str, str]] = {"owner": {"DATABASE_URL": "app"}}
 # The services whose database role the tests connect as (the others are third-party or a mock
 # no test of this repository opens a connection to).
 TESTED_SERVICES: tuple[str, ...] = ("api", "worker", "commerce-mcp")
@@ -52,7 +55,7 @@ def role_of(url: str) -> str:
 
 def check_role(service: str, variable: str, url: str) -> None:
     """The fixtures call this before they connect: the role of `url` must be the deployed one."""
-    expected = DB_ROLES[service][variable]
+    expected = {**DB_ROLES, **HOST_ONLY_ROLES}[service][variable]
     actual = role_of(url)
     if actual != expected:
         raise AssertionError(

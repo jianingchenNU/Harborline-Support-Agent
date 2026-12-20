@@ -1,0 +1,261 @@
+"""Routes of the approval API (m5b-plan §3.2). Authentication ran before routing
+(`api.auth.PatAuthMiddleware`); roles are the user's roles of this request.
+
+| Method | Path | Roles |
+|---|---|---|
+| GET | /v1/approvals?status=awaiting_approval&role= | supervisor, finance, compliance |
+| GET | /v1/approvals/{id} | supervisor, finance, compliance |
+| POST | /v1/approvals/{id}/decision | supervisor, finance (§3.3) |
+| POST | /v1/tickets/{id}/takeover | specialist, supervisor, finance, compliance, admin (§6.4) |
+
+Every approvals request first purges expired token rows and those of closed requests (§2.6).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import datetime
+from typing import Any, Literal, Protocol
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.approvals import minting, service
+from api.approvals.errors import ApiError
+from api.approvals.keys import key_state
+from api.auth import AuthenticatedUser, authenticated_user
+from common.logging import get_logger
+
+_log = get_logger(__name__)
+
+READ_ROLES = frozenset({"supervisor", "finance", "compliance"})
+RequestStatus = Literal[
+    "awaiting_approval", "approved", "rejected", "taken_over", "voided", "expired", "consumed"
+]
+KeyRole = Literal["supervisor", "finance"]
+QUEUE_LIMIT = 500
+
+_PURGE = text(
+    "DELETE FROM app.approval_tokens t WHERE t.expires_at < now() OR EXISTS ("
+    " SELECT 1 FROM app.approval_request_closures c WHERE c.approval_id = t.approval_id)"
+)
+_QUEUE = text(
+    "SELECT r.id, r.ticket_id, t.ticket_no, r.round, r.tier, r.approvers_required,"
+    " r.assigned_to, r.due_at, r.revision, s.status"
+    " FROM app.approval_requests r"
+    " JOIN app.approval_status s ON s.id = r.id"
+    " JOIN app.tickets t ON t.id = r.ticket_id"
+    " WHERE s.status = :status ORDER BY r.due_at, r.id LIMIT :limit"
+)
+_DETAIL = text(
+    "SELECT r.*, t.ticket_no, s.status AS effective_status, s.closure_reason"
+    " FROM app.approval_requests r"
+    " JOIN app.approval_status s ON s.id = r.id"
+    " JOIN app.tickets t ON t.id = r.ticket_id"
+    " WHERE r.id = :id"
+)
+_DECISIONS = text(
+    "SELECT id, revision, user_id, decision, role_key, edited_action, policy_version, comment,"
+    " at, replaces_decision_id FROM app.approval_decisions WHERE approval_id = :id"
+    " ORDER BY at, id"
+)
+
+
+class ResumeEnqueuer(Protocol):
+    async def enqueue_resume(self, approval_id: UUID) -> None: ...
+
+
+SessionFactory = Callable[[], AsyncSession]
+
+
+async def purge_tokens(session_factory: SessionFactory) -> None:
+    """Delete token rows that are expired or belong to a closed request (§2.6)."""
+    try:
+        async with session_factory() as session, session.begin():
+            await session.execute(_PURGE)
+    except Exception as err:
+        _log.warning("approval.purge_failed", error_type=type(err).__name__)
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def build_router(
+    *,
+    session_factory: SessionFactory,
+    enqueuer: ResumeEnqueuer,
+    signing_key: Callable[[], minting.SigningKey | None],
+    clock: Callable[[], datetime],
+) -> APIRouter:
+    router = APIRouter(prefix="/v1")
+
+    def require(user: AuthenticatedUser, roles: frozenset[str]) -> None:
+        if not user.roles & roles:
+            raise ApiError(403, "role_not_permitted")
+
+    async def resume(ids: Sequence[UUID]) -> bool:
+        ok = True
+        for approval_id in ids:
+            try:
+                await enqueuer.enqueue_resume(approval_id)
+            except Exception as err:
+                ok = False
+                _log.error(
+                    "approval.resume_enqueue_failed",
+                    approval_id=str(approval_id),
+                    error_type=type(err).__name__,
+                )
+        return ok
+
+    async def run(
+        work: Callable[[AsyncSession], Awaitable[service.Outcome]],
+    ) -> JSONResponse:
+        try:
+            async with session_factory() as session, session.begin():
+                outcome = await work(session)
+        except ApiError as err:
+            return err.response()
+        except minting.MintFailed as err:
+            code = err.code
+            del err  # nothing of the failure is logged or returned (§2.6)
+            return JSONResponse({"error": code}, status_code=500)
+        body = dict(outcome.body)
+        if outcome.resume or body.get("status") in ("approved", "rejected", "taken_over"):
+            body["resume_enqueued"] = await resume(outcome.resume)
+        return JSONResponse(body)
+
+    @router.get("/approvals")
+    async def queue(  # pyright: ignore[reportUnusedFunction]
+        user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
+        status: RequestStatus = "awaiting_approval",
+        role: KeyRole | None = None,
+    ) -> JSONResponse:
+        await purge_tokens(session_factory)
+        try:
+            require(user, READ_ROLES)
+        except ApiError as err:
+            return err.response()
+        now = clock()
+        items: list[dict[str, Any]] = []
+        async with session_factory() as session:
+            rows = (await session.execute(_QUEUE, {"status": status, "limit": QUEUE_LIMIT})).all()
+            for r in rows:
+                state = await key_state(
+                    session, approval_id=r.id, ticket_id=r.ticket_id, revision=r.revision, now=now
+                )
+                missing = state.missing(r.approvers_required)
+                if role is not None and role not in missing:
+                    continue
+                items.append(
+                    {
+                        "id": str(r.id),
+                        "ticket_id": str(r.ticket_id),
+                        "ticket_no": r.ticket_no,
+                        "round": r.round,
+                        "tier": r.tier,
+                        "revision": r.revision,
+                        "approvers_required": list(r.approvers_required),
+                        "keys_given": state.given(),
+                        "keys_missing": missing,
+                        "assigned_to": r.assigned_to,
+                        "due_at": _iso(r.due_at),
+                        "status": r.status,
+                    }
+                )
+        return JSONResponse({"items": items})
+
+    @router.get("/approvals/{approval_id}")
+    async def detail(  # pyright: ignore[reportUnusedFunction]
+        approval_id: UUID,
+        user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
+    ) -> JSONResponse:
+        await purge_tokens(session_factory)
+        try:
+            require(user, READ_ROLES)
+        except ApiError as err:
+            return err.response()
+        async with session_factory() as session:
+            r = (await session.execute(_DETAIL, {"id": approval_id})).mappings().one_or_none()
+            if r is None:
+                return ApiError(404, "not_found").response()
+            state = await key_state(
+                session,
+                approval_id=approval_id,
+                ticket_id=r["ticket_id"],
+                revision=r["revision"],
+                now=clock(),
+            )
+            decisions = (await session.execute(_DECISIONS, {"id": approval_id})).mappings().all()
+        actions = r["approved_actions"] if r["approved_actions"] is not None else r["actions"]
+        return JSONResponse(
+            {
+                "id": str(r["id"]),
+                "ticket_id": str(r["ticket_id"]),
+                "ticket_no": r["ticket_no"],
+                "message_id": str(r["message_id"]),
+                "round": r["round"],
+                "tier": r["tier"],
+                "status": r["effective_status"],
+                "closure_reason": r["closure_reason"],
+                "revision": r["revision"],
+                "approvers_required": list(r["approvers_required"]),
+                "keys_given": state.given(),
+                "keys_missing": state.missing(r["approvers_required"]),
+                "assigned_to": r["assigned_to"],
+                "requested_at": _iso(r["requested_at"]),
+                "due_at": _iso(r["due_at"]),
+                "decided_at": _iso(r["decided_at"]),
+                "actions": actions,
+                "proposed_actions": r["actions"],
+                "verdicts": r["verdicts"],
+                "decisions": [
+                    {
+                        "id": str(d["id"]),
+                        "revision": d["revision"],
+                        "user_id": str(d["user_id"]),
+                        "decision": d["decision"],
+                        "role_key": d["role_key"],
+                        "edited_action": d["edited_action"],
+                        "policy_version": d["policy_version"],
+                        "comment": d["comment"],
+                        "at": _iso(d["at"]),
+                        "replaces_decision_id": (
+                            str(d["replaces_decision_id"]) if d["replaces_decision_id"] else None
+                        ),
+                    }
+                    for d in decisions
+                ],
+            }
+        )
+
+    @router.post("/approvals/{approval_id}/decision")
+    async def decision(  # pyright: ignore[reportUnusedFunction]
+        approval_id: UUID,
+        body: service.DecisionBody,
+        user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
+    ) -> JSONResponse:
+        await purge_tokens(session_factory)
+        key = signing_key()
+        now = clock()
+        return await run(
+            lambda session: service.decide(
+                session, user, approval_id, body, now=now, signing_key=key
+            )
+        )
+
+    @router.post("/tickets/{ticket_id}/takeover")
+    async def takeover(  # pyright: ignore[reportUnusedFunction]
+        ticket_id: UUID,
+        user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
+    ) -> JSONResponse:
+        now = clock()
+        return await run(lambda session: service.takeover_ticket(session, user, ticket_id, now))
+
+    return router
+
+
+__all__ = ["ResumeEnqueuer", "build_router", "purge_tokens"]

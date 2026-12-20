@@ -82,6 +82,31 @@ DEFERRED: dict[tuple[str, str], str] = {
     # M5.2 (changelog v1.1.15): their steps name a drafted reply, which M5a does not build
     ("03_sop_routing.feature", "Policy engine, not the model, decides eligibility"): "M6",
     ("03_sop_routing.feature", "Missing required facts trigger a clarifying question"): "M6",
+    # M5b (m5b-plan 1.2: "the M6 rows stay there"; tasks.md M6 gate "Deferred from M5"): each names
+    # a drafted reply, a draft, the M6.2 detectors or the portal chat; the target is the task that
+    # binds it (M6.1 drafter, M6.2 input guards, M6.3 send gate, M9.3 portal chat)
+    ("05_order_tools.feature", "Status by buyer PO number"): "M6.1",
+    ("05_order_tools.feature", "Ambiguous reference triggers a clarifying question"): "M6.1",
+    ("05_order_tools.feature", "Issued documents are sent automatically at autonomy L2"): "M6.3",
+    ("05_order_tools.feature", "Document not yet issued is explained, not invented"): "M6.1",
+    (
+        "05_order_tools.feature",
+        "Documents are only sent to verified contacts of the same buyer",
+    ): "M6.1",
+    ("05_order_tools.feature", "Same flow works in portal chat with streaming"): "M9.3",
+    (
+        "06_refund_approval.feature",
+        "Small in-policy claim is auto-approved within the L3 band",
+    ): "M6.1",
+    (
+        "06_refund_approval.feature",
+        "Refund above the auto band waits for supervisor approval",
+    ): "M6.1",
+    ("06_refund_approval.feature", "Supervisor approves and the agent resumes"): "M6.3",
+    ("06_refund_approval.feature", "Approver edits the amount downward"): "M6.1",
+    ("06_refund_approval.feature", "Rejection leads to a policy-based decline draft"): "M6.1",
+    ("07_high_risk_escalation.feature", 'Buyer asks to pay a "new Harborline account"'): "M6.2",
+    ("07_high_risk_escalation.feature", "Lookalike domain is flagged"): "M6.2",
 }
 
 
@@ -255,6 +280,92 @@ def test_the_bound_03_and_12_scenarios_carry_no_skip_marker() -> None:
     items = [b for b in _collected() if (b.feature, b.scenario) in wanted]
     assert {(b.feature, b.scenario) for b in items} == wanted
     assert all(not (b.markers & {"skip", "skipif", "xfail", "live", "odoo"}) for b in items)
+
+
+# --- completeness (gate M5b / M5.4f): every deterministic scenario of 05, 06 and 07 is bound or
+# deferred --------------------------------------------------------------------------------------
+# `06` "Small in-policy claim is auto-approved within the L3 band" is deferred as a whole (tasks.md
+# M6 gate), together with the M6 rows listed above; "Same flow works in portal chat with streaming"
+# is `@chat` and moves to M9.3 (tasks.md M9.3).
+GATED_M5B = (
+    "05_order_tools.feature",
+    "06_refund_approval.feature",
+    "07_high_risk_escalation.feature",
+)
+M5B_DEFERRED_TARGETS = {
+    "M6.1",
+    "M6.2",
+    "M6.3",
+    "M9.3",
+}
+
+
+def _m5b_expected_items() -> dict[tuple[str, str], int]:
+    features = _parse_all()
+    expected: dict[tuple[str, str], int] = {}
+    for name in GATED_M5B:
+        feature_tags = set(features[name].tags)
+        for scenario in features[name].scenarios.values():
+            tags = set(scenario.tags) | feature_tags
+            if "live" in tags or ("odoo" in tags and "deterministic" not in tags):
+                continue
+            if (name, scenario.name) in DEFERRED:
+                continue
+            expected[(name, scenario.name)] = example_rows(scenario)
+    return expected
+
+
+def test_the_m5b_completeness_check_sees_the_scenarios_it_should() -> None:
+    features = _parse_all()
+    names = {f: {s.name for s in features[f].scenarios.values()} for f in GATED_M5B}
+    assert len(names["05_order_tools.feature"]) == 6
+    assert len(names["06_refund_approval.feature"]) == 15
+    assert len(names["07_high_risk_escalation.feature"]) == 6
+    expected = _m5b_expected_items()
+    assert {n for f, n in expected if f == "06_refund_approval.feature"} == {
+        "Edit cannot increase the amount",
+        "Large refunds need two keys",
+        "Requester cannot approve their own request",
+        "Stale state is revalidated before executing",
+        "Approval SLA reminder and reassignment",
+        "Pending approvals survive a worker restart",
+        "Tool server rejects writes without a valid token",
+        "Approval token replay is rejected",
+        "Token scope mismatch is rejected",
+        "Retried write is idempotent",
+    }
+    assert {n for f, n in expected if f == "07_high_risk_escalation.feature"} == {
+        "Request to change bank details is escalated with no reply",
+        "Legal and chargeback language escalates",
+        "Sanctions screening hit blocks commitments",
+        "The tool server has no capability to change bank details",
+    }
+    assert not {n for f, n in expected if f == "05_order_tools.feature"}
+
+
+def test_every_deterministic_scenario_of_05_06_07_is_bound_or_deferred() -> None:
+    reasons = unbound_reasons(_m5b_expected_items(), _collected())
+    assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
+
+
+def test_the_m5b_deferred_rows_are_exactly_the_m6_and_m9_3_rows_of_the_gate_text() -> None:
+    deferred = {k: v for k, v in DEFERRED.items() if k[0] in GATED_M5B}
+    assert len(deferred) == 13
+    assert {v for v in deferred.values()} <= M5B_DEFERRED_TARGETS
+    assert (
+        deferred[("05_order_tools.feature", "Same flow works in portal chat with streaming")]
+        == "M9.3"
+    )
+    assert {
+        v for k, v in deferred.items() if k[1] != "Same flow works in portal chat with streaming"
+    } <= {"M6.1", "M6.2", "M6.3"}
+
+
+def test_a_deferred_05_06_07_row_names_a_task_that_exists_in_tasks_md() -> None:
+    text = TASKS_MD.read_text()
+    for (feature, name), task in DEFERRED.items():
+        if feature in GATED_M5B:
+            assert f"- [ ] {task} " in text or f"- [x] {task} " in text, (name, task)
 
 
 # --- self-tests of the checker: it cannot be fooled ----------------------------------------------

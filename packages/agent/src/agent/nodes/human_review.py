@@ -11,15 +11,24 @@ ticket without a buyer) the ticket also gets the flag `unverified_sender` (once)
 `ticket.unverified_sender` {message_id} (actor `system`), in this node's one effect. A threaded
 message that may not change the ticket already carries `unverified_reply` and its event from
 `identify_sender`: no second flag for the same message.
+
+M5.4c (m5b-plan §4.1 S12, §6.4): while ANOTHER message of the ticket has a pending request
+(awaiting a decision, or approved and not closed), the status stays `awaiting_approval`: the
+ticket gets the flag `review_requested` (once) and the event `ticket.review_requested`
+{message_id, reason} instead. After a takeover (reason `taken_over`) the status the taker set
+stays. An `escalated` ticket keeps its status whatever the reason (M5.5, m5b-plan §4.2 rule 3:
+"The status stays").
 """
 
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.approvals import other_pending
 from agent.deps import load_ticket, record_effect, run_context
 from agent.state import TicketState
 from common.logging import get_logger
@@ -34,6 +43,9 @@ DEFAULT_REASON = "unspecified"
 MODEL_OUTPUT_REASONS = frozenset({"low_confidence", "classification_schema_error"})
 UNVERIFIED_SENDER = "unverified_sender"  # review reason and ticket flag (M5.2)
 EVENT_UNVERIFIED_SENDER = "ticket.unverified_sender"
+TAKEN_OVER = "taken_over"  # review reason after a takeover (M5.4c)
+REVIEW_REQUESTED = "review_requested"  # ticket flag while another request is pending (S12)
+EVENT_REVIEW_REQUESTED = "ticket.review_requested"
 
 
 def actor_for(reason: str) -> str:
@@ -68,6 +80,30 @@ async def hand_to_human(session: AsyncSession, state: TicketState) -> None:
             actor=actor_for(reason),
             payload={"message_id": state["message_id"]},
         )
+    if reason == TAKEN_OVER or ticket.status == TicketStatus.ESCALATED.value:
+        # m5b-plan §6.4: the taker owns the ticket; its status stays. M5.5 (§4.2 rule 3,
+        # FR-ESC-02): an escalated ticket is the compliance case; the agent never moves it.
+        _log.info(
+            "human_review_status_kept",
+            ticket_id=str(ticket.id),
+            message_id=state["message_id"],
+            status=ticket.status,
+            reason=reason,
+        )
+        return
+    if await other_pending(session, ticket.id, UUID(state["message_id"])):
+        # m5b-plan §4.1 S12: another message's request is pending; the status stays
+        # `awaiting_approval`, the review is asked for with a flag and an event instead.
+        if REVIEW_REQUESTED not in ticket.flags:
+            ticket.flags = [*ticket.flags, REVIEW_REQUESTED]
+        await append_event(
+            session,
+            ticket_id=ticket.id,
+            type=EVENT_REVIEW_REQUESTED,
+            actor=actor_for(reason),
+            payload={"message_id": state["message_id"], "reason": reason},
+        )
+        return
     if can_transition(TicketStatus(ticket.status), TicketStatus.HUMAN_REVIEW):
         await set_status(
             session, ticket, TicketStatus.HUMAN_REVIEW, reason=reason, actor=actor_for(reason)
@@ -90,4 +126,13 @@ async def human_review(state: TicketState, config: RunnableConfig) -> dict[str, 
     return await record_effect(run_context(config), NAME, write)
 
 
-__all__ = ["EVENT_UNVERIFIED_SENDER", "NAME", "UNVERIFIED_SENDER", "hand_to_human", "human_review"]
+__all__ = [
+    "EVENT_REVIEW_REQUESTED",
+    "EVENT_UNVERIFIED_SENDER",
+    "NAME",
+    "REVIEW_REQUESTED",
+    "TAKEN_OVER",
+    "UNVERIFIED_SENDER",
+    "hand_to_human",
+    "human_review",
+]

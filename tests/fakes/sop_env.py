@@ -327,6 +327,7 @@ def make_sop_deps(
     sleep: Any = None,
     tool_schemas: Any = None,
     router: Any = None,
+    autonomy_for: Any = None,
 ) -> Any:
     deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
     fields = getattr(deps_cls, "__dataclass_fields__", {})
@@ -339,6 +340,11 @@ def make_sop_deps(
         if "tool_schemas" not in fields:
             pytest.fail("agent.deps.GraphDeps has no `tool_schemas` field yet (M5.2 part 2a)")
         extra["tool_schemas"] = tool_schemas
+    if autonomy_for is not None:
+        # M5.4f (m5b-plan 4.8): the per-intent autonomy the risk gate reads
+        if "autonomy_for" not in fields:
+            pytest.fail("agent.deps.GraphDeps has no `autonomy_for` field yet (M5.4f)")
+        extra["autonomy_for"] = autonomy_for
     return deps_cls(
         object_store=store if store is not None else env.store,
         # the role is a registry setting; `router` (a prebuilt one) lets a test choose the model
@@ -400,8 +406,20 @@ async def run_sop_pipeline(
         "holder": "test-worker",
         "clock": lambda: env.now,
     }
-    assert await job(ctx, str(message_id)) == "processed"
+    got = await job(ctx, str(message_id))
+    # M5.4c: a run whose gate wants an approval ends at the interrupt: the job returns "parked"
+    assert got in {"processed", "parked"}, got
     return results[0]
+
+
+def assert_parked(run: Any) -> None:
+    """M5.4c (m5b-plan 4.2): a gated action no longer ends in `human_review` / `action_proposed`
+    (M5a); the run asks for an approval and PARKS at the interrupt: no review reason, the ticket
+    `awaiting_approval`, the path ends `risk_gate`, `request_approval`; nothing executed."""
+    assert run.result.review_reason is None
+    assert run.result.path[-2:] == ["risk_gate", "request_approval"]
+    assert run.ticket.status == "awaiting_approval"
+    assert run.mcp.write_calls == []
 
 
 async def process_ticket(

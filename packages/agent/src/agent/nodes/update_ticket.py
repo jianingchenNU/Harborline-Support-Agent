@@ -94,6 +94,15 @@ SOP_REVIEW_REASONS: frozenset[str] = frozenset(
         "unverified_sender",
         # gate fix 1 (F5): a proposal the tool's input schema refuses
         "invalid_proposal",
+        # M5.4c (m5b-plan §4.2): the approval path's reasons arise after the classification
+        "agent_not_actionable",
+        "approval_pending",
+        "approval_rejected",
+        "taken_over",
+        "reply_required",
+        "execution_refused",
+        "execution_unconfirmed",
+        "approval_rounds_exceeded",
     }
 )
 
@@ -112,7 +121,7 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-async def _apply_classification(
+async def apply_classification(
     session: AsyncSession, state: TicketState, ticket: Ticket, calendar: BusinessCalendar
 ) -> None:
     classification = Classification.model_validate(state.get("classification"))
@@ -215,8 +224,9 @@ async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str,
             and state.get("classification")
             and applies_classification(state.get("review_reason"))
         )
-        if may_change and accepted:
-            await _apply_classification(session, state, ticket, ctx.deps.calendar)
+        # `request_approval` applies it before the run parks (M5.4c): never twice
+        if may_change and accepted and not state.get("classification_applied"):
+            await apply_classification(session, state, ticket, ctx.deps.calendar)
         if may_change and not state.get("auto_reply"):
             ticket.updated_at = ctx.deps.clock()
         return {"path": [NAME]}
@@ -232,5 +242,6 @@ __all__ = [
     "SLA_BUSINESS_HOURS",
     "SOP_REVIEW_REASONS",
     "applies_classification",
+    "apply_classification",
     "update_ticket",
 ]

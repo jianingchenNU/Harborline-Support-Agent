@@ -7,6 +7,7 @@ from alembic import context
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
+from common.approvals import models as approval_models
 from common.config import get_settings
 from common.db import APP_SCHEMA, Base, create_engine
 from common.tickets import models as ticket_models
@@ -17,7 +18,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Importing the model modules registers their tables on Base.metadata (autogenerate / check).
-MODEL_MODULES = (ticket_models, kb_models)
+MODEL_MODULES = (ticket_models, kb_models, approval_models)
 target_metadata = Base.metadata
 
 

@@ -12,11 +12,13 @@ WORKDIR /src
 # Dependencies first (cached layer), then sources.
 COPY pyproject.toml uv.lock ./
 COPY packages/common/pyproject.toml packages/common/
+COPY packages/policy/pyproject.toml packages/policy/
 COPY apps/api/pyproject.toml apps/api/
 COPY apps/worker/pyproject.toml apps/worker/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace --package harborline-api
 COPY packages/common packages/common
+COPY packages/policy packages/policy
 COPY apps/api apps/api
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --package harborline-api
@@ -24,7 +26,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM ${PYTHON_IMAGE} AS runtime
 RUN useradd --system --uid 10001 --no-create-home app
 COPY --from=build /opt/venv /opt/venv
-ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1
+# No secrets in the image: the approval signing key comes from a read-only single-file bind
+# mount. PYTHONDONTWRITEBYTECODE: bytecode is compiled at build (UV_COMPILE_BYTECODE); at runtime
+# the api writes nothing into image directories, so the dev compose host uid (M5.4d) works.
+WORKDIR /srv/api
+ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=10 CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen(\"http://127.0.0.1:8000/healthz\", timeout=2).status == 200 else 1)"]

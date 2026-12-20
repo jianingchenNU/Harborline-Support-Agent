@@ -43,7 +43,7 @@ def settings() -> Settings:
 
 
 def owner_engine() -> AsyncEngine:
-    return create_engine(deployed.checked_url(settings().database_url, "api", "DATABASE_URL"))
+    return create_engine(deployed.checked_url(settings().database_url, "owner", "DATABASE_URL"))
 
 
 def mcp_app_engine() -> AsyncEngine:

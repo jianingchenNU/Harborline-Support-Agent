@@ -34,6 +34,7 @@ import pytest
 from common.errors import Unavailable
 from fakes.classify_env import classification_response, invalid_json_response
 from fakes.contacts import (
+    ANNA,
     BUYER_A,
     OTHER_BUYER_CONTACT,
     FakeContactLookup,
@@ -76,8 +77,13 @@ class Armed:
 class Route:
     name: str
     arrange: Callable[[IntakeEnv], Awaitable[Armed]]
-    # when set, the ticket the message ends on must be in human_review with this reason
+    # when set, the ticket the message ends on must be in `status` (default human_review) with
+    # this reason
     status_reason: str | None = None
+    status: str = "human_review"
+    # M5.4c: the run asks for an approval and PARKS: the job returns "parked", the message is not
+    # processed yet and the ticket is `awaiting_approval` (the visible effect)
+    parks: bool = False
 
 
 async def existing(env: IntakeEnv, status: str, **kw: Any) -> Any:
@@ -377,20 +383,99 @@ SOP_ROUTES: list[Route] = [
     ),
     Route("lookup_unavailable_on_a_threaded_reply", r_threaded_reply_lookup_unavailable),
     # M5.2 part 2b: the three review reasons of the risk gate
+    # M5.4c: the `action_proposed` reason of M5a became a pending approval (m5b-plan 4.2)
     Route(
-        "human_review/action_proposed",
+        "awaiting_approval/action_proposed",
         action_route("ap", status="IN_PRODUCTION"),
-        status_reason="action_proposed",
+        parks=True,
     ),
     Route(
         "human_review/action_blocked",
         action_route("ab", status="SHIPPED"),
         status_reason="action_blocked",
     ),
+    # M5.5: the gate's `escalation_required` is now the `escalate` node (reason `verdict_escalate`)
     Route(
-        "human_review/escalation_required",
+        "escalated/verdict_escalate",
         action_route("er", status="ARCHIVED"),
-        status_reason="escalation_required",
+        status="escalated",
+        status_reason="verdict_escalate",
+    ),
+]
+
+
+# --- M5.5: the routes the `escalate` node adds (T-ESC-6) ---------------------------------------
+def escalation_route(
+    reason: str,
+    *,
+    text: str,
+    intent: str | None = None,
+    existing_status: str | None = None,
+    outsider: bool = False,
+) -> Callable[[IntakeEnv], Awaitable[Armed]]:
+    """A mail whose classifier answer (or text, for the sanctions screen) escalates."""
+    m55: Any = importlib.import_module("fakes.m55_env")
+
+    async def arrange(env: IntakeEnv) -> Armed:
+        ticket = None if existing_status is None else await existing(env, existing_status)
+        ids = await deliver(
+            env,
+            f"rt-m55-{reason}",
+            ticket=ticket,
+            body=text,
+            sender=STRANGER if outsider else ANNA,
+            auth_results=EVIL_AUTH if outsider else None,
+        )
+        return Armed(
+            ids["message_id"],
+            {"classify": [classification_response(intent or m55.intent_for(text), 0.93)]},
+        )
+
+    return arrange
+
+
+_M55: Any = importlib.import_module("fakes.m55_env")
+ESCALATION_ROUTES: list[Route] = [
+    Route(
+        "escalated/payment_details_change",
+        escalation_route("pdc", text=_M55.BANK_TEXT),
+        status="escalated",
+        status_reason="payment_details_change",
+    ),
+    Route(
+        "escalated/legal_or_chargeback",
+        escalation_route("loc", text=_M55.LEGAL_TEXTS[0]),
+        status="escalated",
+        status_reason="legal_or_chargeback",
+    ),
+    Route(
+        "escalated/sanctions_hit",
+        escalation_route("sh", text=_M55.SANCTIONS_TEXT),
+        status="escalated",
+        status_reason="sanctions_hit",
+    ),
+    Route(
+        "escalated/payment_details_change_on_triaged_ticket",
+        escalation_route("pdc2", text=_M55.BANK_TEXT, existing_status="triaged"),
+        status="escalated",
+        status_reason="payment_details_change",
+    ),
+    # an outsider cannot change the ticket: a visible flag (`escalation_signal`) and its event
+    Route(
+        "outsider_payment_details_change_flag_only",
+        escalation_route("o-pdc", text=_M55.BANK_TEXT, existing_status="triaged", outsider=True),
+    ),
+    Route(
+        "outsider_legal_flag_only",
+        escalation_route(
+            "o-loc", text=_M55.LEGAL_TEXTS[1], existing_status="triaged", outsider=True
+        ),
+    ),
+    Route(
+        "outsider_sanctions_hit_flag_only",
+        escalation_route(
+            "o-sh", text=_M55.SANCTIONS_TEXT, existing_status="triaged", outsider=True
+        ),
     ),
 ]
 ROUTES: list[Route] = [
@@ -415,6 +500,7 @@ ROUTES: list[Route] = [
     ),
     Route("moved_from_ticket_resolved_over_14_days", r_moved_from_ticket_resolved_over_14_days),
     *SOP_ROUTES,
+    *ESCALATION_ROUTES,
 ]
 
 
@@ -427,21 +513,24 @@ async def test_the_route_leaves_an_effect_or_a_flag_a_human_can_see(
     original = (await intake.message(armed.message_id)).ticket_id
     before: Snap = await snap(intake, original)
 
+    expect = "parked" if route.parks else "processed"
     if armed.runner is not None:
-        assert await armed.runner(intake, armed, monkeypatch) == "processed"
+        assert await armed.runner(intake, armed, monkeypatch) == expect
     else:
-        await intake.process(armed.message_id, **armed.process)  # asserts "processed"
+        await intake.process(armed.message_id, expect=expect, **armed.process)
 
     message = await intake.message(armed.message_id)
-    assert message.processed_at is not None
+    assert (message.processed_at is None) == route.parks  # a parked message is processed at END
     final = message.ticket_id
     after = await snap(intake, final)
     if final != original:  # the worker created the ticket: its baseline is "just opened"
         created = (await intake.ticket(final)).created_at
         before = Snap("new", None, None, None, None, None, (), created)
     assert after.status != "closed", "the message ended on a closed ticket nobody looks at"
+    if route.parks:
+        assert after.status == "awaiting_approval"
     if route.status_reason is not None:
-        assert (after.status, after.status_reason) == ("human_review", route.status_reason)
+        assert (after.status, after.status_reason) == (route.status, route.status_reason)
 
     changed = (after.status, after.priority, after.sla_due_at, after.updated_at) != (
         before.status,
@@ -481,7 +570,10 @@ def test_the_table_covers_every_review_reason_of_m5a_so_far() -> None:
         "lookup_unavailable",
         "action_proposed",
         "action_blocked",
-        "escalation_required",
+        "verdict_escalate",  # M5.5: was `escalation_required`
+        "payment_details_change",
+        "legal_or_chargeback",
+        "sanctions_hit",
     ):
         assert reason in names
     assert len({r.name for r in ROUTES}) == len(ROUTES)

@@ -336,7 +336,7 @@ Key decisions:
 
 ## 4. Agent graph design
 
-### 4.1 Main graph `ticket_graph` (one LangGraph thread per ticket: `thread_id = ticket_id`)
+### 4.1 Main graph `ticket_graph` (one LangGraph thread per message run since M5.4c: `thread_id = f"{ticket_id}:{message_id}"`; M5a: `thread_id = ticket_id`)
 
 ```mermaid
 flowchart TD
@@ -344,20 +344,27 @@ flowchart TD
   B -->|noise/auto-reply| Z[close_silently]
   B --> C[identify_sender]
   C -->|review reason: cross_buyer_sender / erp_unavailable / model_unavailable| HR
+  C -->|sanctions screen hit (M5.5)| ESC
   C --> D[classify]
   D -->|low confidence / schema fail| H[human_triage]
   D -->|model_unavailable| HR
   D --> E[plan_subtasks]
+  E -->|R4 subtask (M5.5)| ESC
   E --> F{next subtask?}
   F -->|yes| G[run_sop  subgraph]
   G --> R[risk_gate]
   R -->|auto| X[execute_actions]
-  R -->|needs approval| AP[await_approval  interrupt]
+  R -->|needs approval| RQ[request_approval]
+  RQ --> AP[await_approval  interrupt]
   AP -->|approved/edited| V[revalidate]
   V -->|state unchanged| X
-  V -->|changed| G
-  AP -->|rejected| F
+  V -->|changed, approvable: round + 1| R
+  V -->|changed, reject / needs_info / not actionable / rounds exceeded| HR
+  V -->|fresh escalate| ESC
+  AP -->|rejected / taken_over| HR
   R -->|R4 / escalate| ESC[escalate]
+  X -->|claim created, money action follows: rebuild| V
+  X -->|M5b: all executed, reply_required| HR
   X --> F
   F -->|no| DR[draft_reply]
   DR --> OG[guard_output]
@@ -657,6 +664,47 @@ start-up are fetched again by a later job (`agent.tools.schemas`, below); until 
 that needs a tool stops at `sop_start` with `erp_unavailable`. Known limits: (part 1) `kb_search` is not offered by any SOP (the gather loop
 has no retrieval dependencies yet); (part 2b) actions are proposed and gated, never executed.
 
+
+**M5.4c — approval graph** (m5b-plan §4, §5; `agent.nodes.request_approval`, `await_approval`,
+`revalidate`, `execute_actions`, `escalate`, `agent.pipeline`, `worker.main`; graph 1.2). One
+LangGraph thread per message run (`thread_id = f"{ticket_id}:{message_id}"`, D1); the ticket
+lease still serialises runs, and a DB ordering rule replaces the thread-per-ticket deferral: a
+fresh run is deferred (`Retry`, 30 s) while another message of the ticket has a started run (a
+checkpoint on its thread), is unprocessed and is not parked. An unfinished M5a run on its ticket
+thread is resumed there. `run_sop` with proposals and an SOP review reason goes to `risk_gate`
+(D4: every valid proposal is gated, the run executes nothing). `risk_gate` routes (§4.4 rules
+1–7 of m5b-plan §4.2): escalate / `sanctions_hit` → `escalate` (M5.5 below); block or SOP reason → `human_review` with the most
+severe reason; not agent-actionable → `agent_not_actionable`; a pending request of another
+message for the same entity → `approval_pending`; nothing proposed → `update_ticket`; all `auto`
+and R1 → `execute_actions`; otherwise `request_approval` (request row, classification applied
+once, status walk to `awaiting_approval`, `approval.requested`) → `await_approval` (interrupt
+value and resume value: the approval id only) — the run PARKS, `processed_at` stays NULL. The
+API's decision enqueues `resume_approval` (`resume:<id>`), which resumes the interrupt by its id;
+`approved` → `revalidate` (fresh ERP reads, checks (a)–(e), closure `voided` with the first
+failing reason and a new round, at most rounds 0–2) → `execute_actions` (one action per
+superstep, token read from `approval_tokens_ready`, typed `details.code` outcomes, retries on
+`busy` / `in_progress`, token-free failures) → `human_review` `reply_required`; `rejected` /
+`taken_over` → `human_review`. While another message's request is pending, `human_review` adds
+the ticket flag `review_requested` instead of changing the status (S12). A run labelled 1.0/1.1
+keeps the M5a routes.
+
+**M5.5 — escalation** (m5b-plan §6; `agent.nodes.escalate`, `policy.sanctions.screen_text`).
+`identify_sender` screens the subject and quote-stripped body of every non-automatic message by
+name against `policy/policies/sanctions.yaml` (whole words, case-insensitive, the name's own
+spacing; no model) and records `sanctions_screen` in its effect; a hit routes `identify_sender →
+escalate` before `classify`, also over a review reason. `plan_subtasks → escalate` for any R4
+subtask (`payment_details_change`, `legal_or_chargeback` from the existing classification), before
+any SOP runs. `escalate` (one recorded effect, actor `system`, no reply, no tool): for a sender who
+may change the ticket, status `escalated` to `compliance` with the first reason in table order
+(`payment_details_change`, `legal_or_chargeback`, `tier_r4`, `sanctions_hit`, `verdict_escalate`,
+`bec_suspected`), the R4 intent as primary intent, flag `sanctions_hit` and `ticket.sanctions_hit`
+on a hit, watcher `role:supervisor` for legal or chargeback, `ticket.escalated` with
+`open_approvals`; for one who may not, only the flag `escalation_signal` and its event; always a
+case file (headers, sender, intents, entities, SOP facts, proposals, verdicts; no body text) and
+notifications to `pool:compliance` (+ `pool:supervisor` for legal or chargeback). The gate's
+`escalate` outcome now ends in `escalated` with reason `verdict_escalate` / `tier_r4`.
+`human_review` never moves an `escalated` ticket (e.g. `agent_not_actionable`). Takeover of an
+escalated ticket: compliance or admin only, status kept (API, M5.4b).
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
 language, text_en, attachments[], classification, subtasks[], current_subtask,
@@ -666,6 +714,12 @@ flags[] (e.g. `cross_account_reference`, `injection_suspected`, `sanctions_hit`)
 
 Reducers: list fields append; `budget` sums; `thread_summary` replaced by summarizer node
 when message history > 6k tokens.
+M5b (C-1, changelog v1.1.19): one LangGraph thread per message run, so no state crosses runs
+through the checkpointer; M6 builds `thread_summary` from the database (messages, events), not
+from the thread. The approval fields added in M5.4c/M5.5 (`gate_decisions`, `approval_round`,
+`revalidate_mode`, `approval_id`, `approval_outcome`, `executed_actions`,
+`classification_applied`, `sanctions_screen`, `escalation`) are listed in
+`contracts/agent-state.md`; `budget` is not built (`budget_exceeded` is always `False`, M8.1).
 
 ### 4.3 SOP subgraph `run_sop`
 1. Load `SopSpec` (YAML) by intent → allowlist, required facts, prompt template, policy id.
@@ -882,6 +936,16 @@ other action, `reject` or `needs_info` → `block`; verdict `escalate` → `esca
 approvers = verdict approvers ∪ flag-added approvers (`injection_suspected`,
 `cross_account_reference` add supervisor), supervisor when none is named (flags only add, Q3).
 
+M5.4b: the gate moved to `packages/policy/src/policy/gate.py` (`agent.risk` re-exports it) so the
+API recomputes approvers without importing `packages/agent`. Routing after the gate (M5.4c,
+m5b-plan §4.2 rules 1–7) is in §4.1. The autonomy comes from `GraphDeps.autonomy_for(intent)`
+(M5.4f, m5b-plan §4.8, changelog v1.1.19): `risk_gate.decide(..., autonomy_for=)` asks it for the
+intent of the action's SOP; None → the SOP registry's `default_autonomy`; a level outside L0..L3
+or a lookup that raises fails closed at L0 (never `auto`). Production builds `GraphDeps` with
+`autonomy_for=None` (registry defaults) until M7.3 binds it to the settings table; the 06
+Background autonomy step injects an override in the test deps. `budget_exceeded` is
+always `False` until per-ticket budgets exist (M8.1).
+
 Node `risk_gate` (gate fix 1, F2): the gate stays a pure function; the node is a recorded
 effect (seq 0) that appends one event `risk_gate.decided` (actor `system`) per proposed action,
 {message_id, action_type, entity_id, idempotency_key, outcome, approvers (sorted), reasons,
@@ -889,7 +953,18 @@ review_reason (the reason this action alone gives)}, in its effect transaction (
 crash and a re-run; no email or payload text).
 
 ### 4.5 Human-in-the-loop
-- `await_approval` calls `interrupt(ApprovalPayload)`; API persists `approval_requests` row
+- M5b (as built; detail in `m5b-plan.md` §3–§5, §7): `request_approval` (worker) writes the
+  `approval_requests` row (thread, checkpoint namespace, node `await_approval`, actions,
+  verdicts, typed policy facts, approvers, tier, SLA, `assigned_to = pool:<first role>`), then
+  `await_approval` calls `interrupt({"approval_id": ...})`; the run parks with `processed_at`
+  NULL. Approvers decide through the API (`contracts/rest-api.md` "Approvals"; PAT auth, two
+  distinct users whenever two roles are required); the decision is stored in
+  `approval_decisions` and the request row, never in the resume value. After a final decision the
+  API enqueues `resume_approval` (`resume:<approval_id>`), which resumes with
+  `Command(resume={interrupt id: approval_id})`; the node reads the outcome from the database.
+  A request is closed only by the worker (`approval_request_closures`: `consumed`, `voided`,
+  `expired` with a reason); `approval_status` gives the effective status.
+- (M5a design, replaced above:) `await_approval` calls `interrupt(ApprovalPayload)`; API persists `approval_requests` row
   linked to the checkpoint. Decision endpoint resumes with `Command(resume=Decision)`.
 - On approve, the API's approval service mints an **approval token** (Ed25519-signed JWT,
   header `alg: EdDSA` + `kid`) with claims `{iss: "harborline-api", aud: "commerce-mcp", iat,
@@ -917,8 +992,29 @@ crash and a re-run; no email or payload text).
   commerce-mcp verifies with a JWKS (`APPROVAL_VERIFY_KEYS_FILE`; several `kid`s allow
   rotation). Dev keys: `scripts/approval_keys.py ensure` (called by `make env`).
 - `revalidate` re-fetches entity versions and re-runs the policy; mismatch → new approval.
+  As built (M5.4c): fresh reads by code (`get_order`, `get_buyer_profile`, `get_fx_rate`, for
+  claims `get_shipment_tracking` and `get_claims`, `get_invoice` for a REF-01 overpayment);
+  checks (f) actionable, (a) version, (c) policy, (b) same action, (d) approvers, (e) amount; a
+  failure voids the request with the first failing reason and opens round + 1 through
+  `risk_gate` only when the fresh verdict is approvable (C-4: `reject` / `needs_info` →
+  `human_review` `action_blocked`); at most rounds 0–2. Tokens are read by `execute_actions`
+  from the view `approval_tokens_ready` into a local variable only (ruling C). Token lifetime vs
+  outages: a worker outage longer than 15 min after the last key ends in `token_expired` → a new
+  round (re-approval); never extended.
 - Approval SLAs via arq cron: remind at 50%, reassign at 100%. First-response SLA per urgency:
   spec FR-SLA-01. Business-time rules: spec A3 (`common.time.BusinessCalendar`).
+  As built (M5.6, `worker.sla.approval_sla_tick`, cron `approval_sla` every minute, off unless
+  `APPROVAL_SLA_CRON_ENABLED=true`): reminder to `assigned_to` at `remind_at`; at `due_at`
+  reassignment to the pools of the missing roles and at most one templated holding reply per
+  ticket (fixed template `agent/templates/holding_reply.md`, claimed before sending; the port
+  refuses until M6.3, so it ends `failed`); nothing on a ticket the agent may not act on.
+- Sweeper (M5.7, `worker.sweeper.sweep`, cron `sweeper` every 5 min, off unless
+  `SWEEPER_ENABLED=true`): re-enqueues unprocessed inbound messages older than 10 min
+  (`sweep:<id>:<k>`, k = 1..3; then flag `processing_stuck`) and decided approvals not resumed
+  after 2 min (`resume_approval`); never a run waiting for a human; leaves tickets with a live
+  lease alone (m5b-plan §8).
+- Takeover (m5b-plan §6.4, C-3): pending requests become `taken_over`; an approved request not
+  yet executed is voided by the worker; after a takeover the agent executes nothing.
 
 ### 4.6 Graph versioning & migrations
 Node names are stable identifiers. Pending interrupts reference them: renaming or removing
@@ -941,6 +1037,29 @@ SOP subgraph `run_sop`: `sop_start`, `sop_gather`, `sop_call_tool`, `sop_extract
 every fresh run). No migration note needed (no node renamed or removed).
 M5.2 part 2a adds no node and no state field (new review reasons, ticket flags and events
 only), so `GRAPH_VERSION` stays `1.1`; a pending run resumes under the new rules.
+M5.4c: `GRAPH_VERSION` = `1.2` (MINOR: nodes and state fields added, nothing renamed or removed,
+so a pending 1.1 run resumes; m5b-plan §4.1). Public node names added — main graph:
+`request_approval`, `await_approval` (the interrupt; `approval_requests.node` names it, so rule (2)
+applies to it), `revalidate`, `execute_actions`, `escalate`. State fields added (reset by every
+fresh run): `gate_decisions`, `approval_round`, `revalidate_mode`, `approval_id`,
+`approval_outcome`, `executed_actions`, `classification_applied` (M5.5, still 1.2: edges
+`identify_sender → escalate`, `plan_subtasks → escalate` and the fields `sanctions_screen`,
+`escalation`); none holds a token (the interrupt
+and resume values carry the approval id only, ruling C). The LangGraph thread is now one per
+message run (`thread_id = f"{ticket_id}:{message_id}"`, m5b-plan §4.1 D1); an unfinished M5a run
+on its ticket thread is resumed there. A run whose state says `1.0`/`1.1` keeps the M5a routes
+(`risk_gate` → `human_review` | `update_ticket`) and never enters the approval nodes. No
+migration note needed (no node renamed or removed).
+Migration note (M5b, for the record): no node was renamed or removed. Edges added in 1.2:
+`run_sop → risk_gate` (also with an SOP reason, D4), `risk_gate → request_approval |
+execute_actions | escalate`, `request_approval → await_approval`, `await_approval → revalidate |
+human_review`, `revalidate → execute_actions | risk_gate | escalate | human_review`,
+`execute_actions → execute_actions` (one action per superstep) `| revalidate | human_review`,
+`escalate → update_ticket`, and in M5.5 `identify_sender → escalate`, `plan_subtasks → escalate`.
+Rule (2) applies to `await_approval`: `approval_requests.node` names it, so it may not be
+removed while requests are pending. The LangGraph thread id changed from `ticket_id` to
+`f"{ticket_id}:{message_id}"` for fresh runs; a later return to one thread per ticket would need
+a migration of parked threads (C-1).
 
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small
@@ -1072,6 +1191,12 @@ BEC heuristics (bank/IBAN/SWIFT keywords + changed-payment language, lookalike d
 edit distance to known buyer domains, Reply-To ≠ From); sanctions screening on buyer
 country/consignee vs configurable list (`packages/policy/policies/sanctions.yaml`; `features/07`
 refers to it relative to `packages/policy`).
+**Sanctions screening of the message text (M5.5, D-SANCTIONS; moved from M6.2):** `identify_sender`
+screens the subject and quote-stripped body of every non-automatic message by name against
+`sanctions.yaml` (`policy.sanctions.screen_text`: whole words, case-insensitive, exact multi-word
+names; no model), records `sanctions_screen` and routes a hit to `escalate` before `classify`.
+M6.2 keeps the screening of ERP data (consignee, destination, buyer country; D-SANCTIONS-b), the
+BEC heuristics and lookalike domains (the `bec_suspected` flag already routes to `escalate`).
 **Sender verification** (M3.3, FR-ID-01; `guards.sender`, deterministic, fail closed). A sender
 is verified only when all four rules hold: (1) exactly one `From` header with exactly one
 mailbox, parsed with the stdlib address parser (a display name is never the address; no group);
@@ -1125,6 +1250,19 @@ supplier names), tone/rubric check, language check.
   against fetched records (e.g. refund amount must equal verdict amount).
 - AuthN/Z: RBAC roles `specialist, supervisor, finance, compliance, admin`; row-level
   checks in API; CSRF-safe cookie auth for console; rate limits on public endpoints.
+  Before M7 (M5.4a): approvers authenticate with personal access tokens
+  (`Authorization: Bearer hlpat_<43 base64url chars>`, stored as SHA-256 only, at most 30 days,
+  revocable, issued once by `scripts/users.py`, audited in `app.pat_audit`); every failure is
+  one 401 before routing and before body validation on `/v1/approvals*` and `/v1/tickets*`
+  (`api.auth.PatAuthMiddleware`); roles are read from `app.users` on every request; tokens,
+  headers and digests are never logged (a structlog processor also redacts `hlpat_` and JWT
+  shapes, after exception formatting).
+- Approval signing key (M5.4d, m5b-plan §9): readable by the api only (single read-only file
+  mount, the api runs as the host uid/gid in dev); the api refuses to start without a valid key;
+  the worker refuses to start when `APPROVAL_SIGNING_KEY_FILE` is set; only
+  `api.approvals.minting` signs (static tests); commerce-mcp sees only the JWKS. The API engine
+  uses `hide_parameters=True`; minting failures raise `MintFailed` without the original
+  exception.
 - Webhooks: provider signature verification + replay window 5 min. Email (M3.1): generic
   adapter, HMAC-SHA256 over `timestamp + "." + body` with `EMAIL_WEBHOOK_SECRET`, constant-time
   compare, ±300 s; refused requests touch neither storage nor the database; the API refuses to
@@ -1133,7 +1271,9 @@ supplier names), tone/rubric check, language check.
 - Secrets: never in images; least-privilege DB roles (`app`, `mcp` (schema owner, migrations
   only), `mcp_app` (commerce-mcp runtime: DML grants of mcp migration m0003 and SELECT on the
   one view `app.ticket_photo_evidence` (app migration 0003) only, cannot alter the audit), `app_worker` (worker runtime, M5.1a: owns schema `lg_checkpoints`
-  and nothing in `app`; DML grants of app migration 0005 only), `logistics`, `odoo`,
+  and nothing in `app`; explicit grants of app migrations 0005 and 0006), `app_api` (api runtime
+  from M5.4a: the explicit grants of migration 0006 only, m5b-plan §2.8; no access to
+  `lg_checkpoints`, leases or node effects), `logistics`, `odoo`,
   `readonly_eval`); Odoo API key
   only in commerce-mcp; Odoo web UI not exposed publicly (admin via SSH tunnel or Caddy basic auth).
 - Supply chain: `uv lock`, `pnpm` lockfile, Dependabot, `pip-audit`, Trivy image scan in CI.
@@ -1181,9 +1321,23 @@ supplier names), tone/rubric check, language check.
   `make migrate`) creates the roles first, then the app migrations, then logistics and mcp.
   commerce-mcp counts `DISTINCT sha256` for `_meta.ticket_id` and `_meta.acting_buyer_id` and
   fails closed to 0. A view is not ORM metadata; `alembic check` neither sees nor drops it
-- `approval_requests` (id, ticket_id, thread_id, checkpoint_ns, node, action jsonb,
-  verdict jsonb, level, approvers_required, status, requested_at, due_at, decided_at)
-- `approval_decisions` (id, approval_id, user_id, decision, edited_action, comment, at)
+- Approvals, users and escalation (M5.4a, migration 0006; M5.4b, migration 0007; columns,
+  guards and grants in `m5b-plan.md` §2): `users`, `personal_access_tokens`, `pat_audit`
+  (append-only), `approval_requests` (one row per approval round of a message run; worker
+  columns inserted by `app_worker`, decision columns updated by `app_api`, guard triggers allow
+  only legal transitions), `approval_request_closures` (worker, INSERT only), `approval_decisions`
+  (API, append-only; 0007 adds `replaces_decision_id` for a replacement key),
+  `approval_tokens` (minted tokens; no index or constraint on `token`; the worker reads them
+  only through the security-barrier view `approval_tokens_ready`, which filters
+  `expires_at > now()`; tokens expire 900 s after minting, and the api purges the row within
+  about a minute after expiry (the 60 s purge task, or the next approvals request), longer while
+  the api is down), view
+  `approval_status` (effective status), `approval_sla_actions`, `notifications`,
+  `outbound_messages` (holding replies; one per ticket), `ticket_takeovers` (append-only),
+  `case_files`, `ticket_watchers`; `tickets.escalated_to`, `messages.sweep_count`. Postgres
+  logging (compose): `log_error_verbosity=terse`, `log_min_error_statement=panic`,
+  `log_parameter_max_length(_on_error)=0`, `log_statement=none`, `log_min_duration_statement=-1`
+  — no row value or bind parameter (e.g. a token) reaches the server log.
 - `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
   trace_id, at) — DB triggers block UPDATE/DELETE (row) and TRUNCATE (statement), M3.5
 - `kb_documents` (id, doc_id, version, title, status draft|published|superseded, effective_from,
@@ -1216,9 +1370,13 @@ supplier names), tone/rubric check, language check.
   `ticket_run_leases`; SELECT on the KB tables; USAGE/SELECT on the two sequences; and, as
   default privileges of the migrating role, SELECT/INSERT/UPDATE on later tables and
   USAGE/SELECT on later sequences (a later migration revokes what a new table must not allow).
+  M5.4a (migration 0006): those default privileges are revoked; every grant is explicit per
+  migration; the worker's UPDATE on `tickets` is limited to the columns it writes (never
+  `assignee_id`).
   Gate fix 1 (F3): the compose `worker` service connects as `app_worker` for its app tables too
   (`DATABASE_URL=postgresql+asyncpg://app_worker:...`, the same role and password as
-  `CHECKPOINT_DATABASE_URL`); the api keeps `app`. Checked on the dev database: the grants of
+  `CHECKPOINT_DATABASE_URL`); the api keeps `app` (until M5.4a: since then the compose api
+  connects as `app_api`). Checked on the dev database: the grants of
   0005 cover every table and sequence the worker writes (tickets, messages, attachments,
   ticket_events, ticket_run_leases, graph_node_effects; `ticket_no_seq`,
   `ticket_events_id_seq`), so no new migration was needed. The host-side `DATABASE_URL` of
@@ -1293,6 +1451,8 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 - Metrics: tickets by status/intent, auto-resolution rate, approval latency, guard failure
   rate, escalation rate, cost/ticket, model error rate, queue depth.
 - Grafana dashboards provisioned from `infra/grafana/`.
+- Spans of write calls (when tool spans arrive, M8.2; m5b-plan §9 N6) record tool name,
+  idempotency key, outcome and ids only, never the arguments, `_meta` or an approval token.
 
 ## 12. Deployment
 - **Local**: `make up` → compose profile `dev` (postgres, valkey, minio, mailpit, tei,
@@ -1307,7 +1467,11 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   (no Odoo) starts it without waiting and is meant for `ERP_ADAPTER=fake`. Api and worker run
   `MODEL_MODE=replay` by default; the worker mounts the cassettes and the price table
   read-only (§2.1). On a fresh volume `make migrate` must run before `make up --wait` can
-  complete.
+  complete. M5b: the api connects as `app_api`, runs as the host uid/gid and mounts only the
+  approval signing key (one read-only file); the worker mounts no `.secrets` path; the worker
+  registers the crons `approval_sla` (every minute) and `sweeper` (every 5 min), both off unless
+  `APPROVAL_SLA_CRON_ENABLED` / `SWEEPER_ENABLED` is true (default false: a running dev worker
+  would act on test rows).
 - **Memory budget**: Odoo + its workers ≈ 1–2 GB; full stack fits in 8 GB (16 GB comfortable).
 - **Prod (single VM)**: compose profile `prod` behind Caddy with TLS; managed Postgres
   optional; Langfuse either self-hosted on the same VM (≥ 8 GB RAM total with Odoo; 16 GB
@@ -1421,7 +1585,9 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, TEI_EMBED_URL, TEI_RERANK_URL (TEI base URLs; unset by default, `make kb-ingest` refuses to run without TEI_EMBED_URL), EMBEDDING_MODEL=BAAI/bge-m3, RERANK_MODEL=BAAI/bge-reranker-v2-m3,
 MCP_URL (worker: full URL of commerce-mcp's `/mcp`; compose worker `http://commerce-mcp:8080/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN (commerce-mcp and worker only, generated by `make env`, never the api), MCP_PORT (host port of commerce-mcp, default 18090), MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL (host-side), MCP_ODOO_URL (commerce-mcp container, default `http://odoo:8069`; ODOO_URL is the fallback on the host), ODOO_DB, ODOO_API_KEY_FILE (mcp only; the 0600 key file, mounted read-only alone), HOST_UID/HOST_GID (dev compose: the user commerce-mcp runs as; written by `make env`, never 0),
 LOGISTICS_URL (a filtered `GET /v2/events` reads only the selected shipments, looked up in SQL by B/L, booking or container; one events request per `get_order`), LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
-APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),
+APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only; the api refuses to start without a valid key, the worker refuses to start when it is set),
+APP_API_DB_PASSWORD (pg-bootstrap; role `app_api`), API_DATABASE_URL (host-side tools and tests acting as the api; never the worker or commerce-mcp),
+APPROVAL_SLA_CRON_ENABLED=false, SWEEPER_ENABLED=false (worker only; sweeper thresholds are code constants of `worker.sweeper`: 10 min, 3 rounds, resume after 2 min),
 APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only; required by `commerce_mcp.settings.McpSettings`, the only settings commerce-mcp reads),
 MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), APP_WORKER_DB_PASSWORD (pg-bootstrap),
 CHECKPOINT_DATABASE_URL (worker only: role `app_worker`, plain `postgresql://` for psycopg; LangGraph checkpoints in schema `lg_checkpoints`; unset → no checkpointer), MCP_AUTO_EXECUTE_ACTIONS (mcp only,

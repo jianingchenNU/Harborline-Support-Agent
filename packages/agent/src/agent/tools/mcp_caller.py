@@ -261,6 +261,25 @@ class McpToolCaller:
         )
         return result
 
+    async def write(self, name: str, arguments: dict[str, Any]) -> Any:
+        """Send one APPROVED write (m5b-plan §4.4 step 4; M5.4c): only `execute_actions` calls
+        this, with arguments built by code from the approved action (payload, `expected_version`,
+        `idempotency_key` and, for R2/R3, `approval_token`). The reserved keys are what the worker
+        itself adds here, so they are not refused; the tool must be allowed for this caller and
+        known to commerce-mcp. Nothing of the arguments is logged (the token is in them)."""
+        if name not in self._schemas:
+            raise self._refuse(REFUSED_UNKNOWN_TOOL, None)
+        if name not in self._allowed:
+            raise self._refuse(REFUSED_NOT_ALLOWED, name)
+        result = await self._call_tool(name, arguments, meta=self.meta())
+        _log.info(
+            "tool_write",
+            tool=name,
+            ticket_id=self._identity.ticket_id,
+            outcome="error" if getattr(result, "is_error", False) is True else "ok",
+        )
+        return result
+
 
 def caller_for_run(
     state: Mapping[str, object],

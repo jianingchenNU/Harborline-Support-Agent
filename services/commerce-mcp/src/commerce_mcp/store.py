@@ -48,6 +48,7 @@ from commerce_mcp.db import (
     idempotency_keys,
     write_audit,
 )
+from commerce_mcp.errors import CODE_BUSY
 from common.errors import Conflict
 from common.money import Money
 
@@ -158,8 +159,11 @@ class McpStore(Protocol):
         buyer_id: str | None = None,
         amount: Money | None = None,
         rearm_failed: bool = False,
+        now: datetime | None = None,
     ) -> None:
         """One transaction: the pending idempotency row and (if `jti`) the token use.
+        `now` stamps `created_at` (the server's clock, the same one `rearm_pending_before` and
+        the pending window are measured on); the store's wall clock when None.
 
         Raises `IdempotencyKeyExists` if the key exists, unless it is a row with the same
         payload hash that is known not to have reached the ERP: a pending row created before
@@ -263,8 +267,10 @@ class InMemoryMcpStore:
         buyer_id: str | None = None,
         amount: Money | None = None,
         rearm_failed: bool = False,
+        now: datetime | None = None,
     ) -> None:
         # No await between the checks and the inserts: atomic within the event loop.
+        stamp = now if now is not None else _now()
         existing = self._idem.get(key)
         if existing is not None and not _rearmable(
             existing, payload_hash, rearm_pending_before, rearm_failed=rearm_failed
@@ -272,14 +278,13 @@ class InMemoryMcpStore:
             raise IdempotencyKeyExists(key)
         if jti is not None and jti in self._jtis:
             raise JtiAlreadyUsed(jti)
-        now = _now()
         self._idem[key] = IdemRecord(
             key=key,
             tool=tool,
             payload_hash=payload_hash,
             status="pending",
             result=None,
-            created_at=now,
+            created_at=stamp,
             decision=decision,
             buyer_id=buyer_id,
             amount=amount,
@@ -572,8 +577,9 @@ class PgMcpStore:
         buyer_id: str | None = None,
         amount: Money | None = None,
         rearm_failed: bool = False,
+        now: datetime | None = None,
     ) -> None:
-        now = _now()
+        now = now if now is not None else _now()
         money = {
             "buyer_id": buyer_id,
             "amount_minor": None if amount is None else amount.amount_minor,
@@ -854,7 +860,7 @@ def _busy(entity_type: str, entity_id: str) -> Conflict:
     return Conflict(
         "busy: another write of this entity is running; retry shortly",
         retryable=True,
-        details={"entity_type": entity_type, "entity_id": entity_id},
+        details={"entity_type": entity_type, "entity_id": entity_id, "code": CODE_BUSY},
     )
 
 

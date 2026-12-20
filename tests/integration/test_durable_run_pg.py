@@ -232,7 +232,9 @@ async def test_a_pending_run_of_the_same_message_is_resumed_with_none_and_durabi
     assert second[0] is None  # resume: no new input
     for _input, config, kwargs in spy.invocations:
         assert kwargs.get("durability") == "sync"
-        assert config["configurable"]["thread_id"] == ids["ticket_id"]
+        # M5.4c (C-1, m5b-plan 4.1): one LangGraph thread PER MESSAGE RUN, so that a parked
+        # approval of one message never blocks the next one; it was the ticket id until M5.4b.
+        assert config["configurable"]["thread_id"] == f"{ids['ticket_id']}:{ids['message_id']}"
     graph_version = importlib.import_module("agent.pipeline").GRAPH_VERSION
     assert result.state["graph_version"] == graph_version
 

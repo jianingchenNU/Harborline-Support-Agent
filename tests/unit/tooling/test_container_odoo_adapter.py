@@ -56,14 +56,16 @@ SECRET_VALUE = "odoo-key-DO-NOT-LEAK-93f1"
 # ------------------------------------------------------------------ E: compose, static
 
 
-def test_commerce_mcp_runs_as_the_host_user_and_group_with_a_home() -> None:
+def test_commerce_mcp_and_api_run_as_the_host_user_and_group_the_worker_does_not() -> None:
+    """M5.4d (m5b-plan §9, Q-10): the api now also runs as the host uid/gid, to read the 0600
+    approval signing key; the worker keeps the image's user and has no HOST_UID."""
     svc = SERVICES["commerce-mcp"]
     assert svc["user"] == "${HOST_UID:?run make env}:${HOST_GID:?run make env}"
     env = env_of("commerce-mcp")
     assert env["HOME"].startswith("/") and env["HOME"] != "/"
-    for other in ("api", "worker"):
-        assert "user" not in SERVICES[other]  # they keep the image's user 10001
-        assert "HOST_UID" not in json.dumps(SERVICES[other])
+    assert SERVICES["api"]["user"] == "${HOST_UID:?run make env}:${HOST_GID:?run make env}"
+    assert "user" not in SERVICES["worker"]  # keeps the image's user 10001
+    assert "HOST_UID" not in json.dumps(SERVICES["worker"])
 
 
 def test_the_key_is_mounted_into_commerce_mcp_alone_as_one_read_only_file() -> None:
@@ -78,16 +80,28 @@ def test_the_key_is_mounted_into_commerce_mcp_alone_as_one_read_only_file() -> N
     assert not key["target"].endswith("/")
 
 
-def test_no_other_secret_reaches_commerce_mcp_and_nothing_reaches_api_or_worker() -> None:
+def test_secret_mounts_are_exact_per_service() -> None:
+    """M5.4d (m5b-plan §9, Q-10): commerce-mcp mounts exactly its JWKS and the Odoo key; the api
+    mounts exactly the approval signing key (one read-only file); the worker mounts nothing from
+    .secrets. No service mounts the whole directory."""
     sources = sorted(m["source"] for m in mounts_of("commerce-mcp"))
     assert sources == sorted(
         [KEY_SOURCE, "../.secrets/approval_verify_keys.json", "../data/build"]
     )  # in particular not the .expires file and not the signing key
+    secrets = {
+        name: sorted(m["source"] for m in mounts_of(name) if ".secrets" in m["source"])
+        for name in SERVICES
+    }
+    assert secrets.pop("commerce-mcp") == sorted(
+        [KEY_SOURCE, "../.secrets/approval_verify_keys.json"]
+    )
+    assert secrets.pop("api") == ["../.secrets/approval_signing_key.pem"]
+    assert all(v == [] for v in secrets.values()), secrets  # the worker and all others
+    api_key = next(m for m in mounts_of("api") if ".secrets" in m["source"])
+    assert api_key["read_only"] is True
     for name in SERVICES:
         for m in mounts_of(name):
-            if ".secrets" in m["source"]:
-                assert name == "commerce-mcp", f"{name} mounts {m['source']}"
-                assert not m["source"].rstrip("/").endswith(".secrets")
+            assert not m["source"].rstrip("/").endswith(".secrets")
     for name in ("api", "worker"):
         env = env_of(name)
         assert not any(k.startswith("ODOO") or k.startswith("MCP_ODOO") for k in env), name

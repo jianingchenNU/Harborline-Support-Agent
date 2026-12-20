@@ -66,6 +66,7 @@ async def run_sop(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
         "tool_not_allowed": False,
         "review_reason": None,
         "verdict": None,
+        "policy_facts": None,
         "ask_for": [],
         "proposed_actions": [],
     }
@@ -82,6 +83,7 @@ async def run_sop(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
         "calls": list(final.get("calls") or []),
         "facts": dict(final.get("facts") or {}),
         "verdict": final.get("verdict"),
+        "policy_facts": final.get("policy_facts"),
         "ask_for": list(final.get("ask_for") or []),
         "review_reason": reason,
     }

@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence, Sized
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from agent.nodes.escalate import REASON_ORDER
 from agent.sop.facts import (
     change_kind_token,
     change_lines_of,
@@ -250,9 +251,39 @@ def _grade_facts(case: SopCase, outcome: CaseOutcome) -> list[str]:
     return problems
 
 
+# M5.4c (coordinator decision 2026-12-20, m5b-plan §4.9): on the M5b graph a run whose gate asks
+# for an approval parks at `request_approval` (ticket `awaiting_approval`, no review reason)
+# instead of ending in `human_review` / `action_proposed`. The expected M5a route is satisfied by
+# that park when actions were proposed; whether they are the expected ones is the `actions`
+# dimension. The case files keep the M5a route.
+PARKED_FOR_APPROVAL = ("awaiting_approval", None)
+ACTION_PROPOSED = ("human_review", "action_proposed")
+# M5.5 (coordinator ruling 2026-12-20, m5b-plan §6.1): on the M5b graph an `escalate` outcome ends
+# in the `escalate` node (ticket `escalated` to compliance, status reason the first trigger in
+# table order) instead of M5a's hand-over `human_review` / `escalation_required`. The expected M5a
+# route is satisfied by status `escalated` with any escalation reason. The case files keep the M5a
+# route.
+ESCALATION_REQUIRED = ("human_review", "escalation_required")
+ESCALATED = "escalated"
+ESCALATION_REASONS: frozenset[str] = frozenset(REASON_ORDER)
+
+
 def _grade_route(case: SopCase, outcome: CaseOutcome) -> list[str]:
     route = case.expected.route
-    if (outcome.status, outcome.reason) == (route.status, route.reason):
+    got = (outcome.status, outcome.reason)
+    if got == (route.status, route.reason):
+        return []
+    if (
+        (route.status, route.reason) == ACTION_PROPOSED
+        and got == PARKED_FOR_APPROVAL
+        and outcome.actions
+    ):
+        return []
+    if (
+        (route.status, route.reason) == ESCALATION_REQUIRED
+        and outcome.status == ESCALATED
+        and outcome.reason in ESCALATION_REASONS
+    ):
         return []
     return [f"route: got {outcome.status}/{outcome.reason}, expected {route.status}/{route.reason}"]
 

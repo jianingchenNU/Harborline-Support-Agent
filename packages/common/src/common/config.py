@@ -86,6 +86,11 @@ class Settings(BaseSettings):
     # email text and tool results, so schema `lg_checkpoints` is readable and writable by the
     # worker role only (owner ruling C, changelog v1.1.15); unset → no checkpointer.
     checkpoint_database_url: SecretStr | None = None
+    # Host-side DSN of the api's runtime role `app_api` (M5.4a, m5b-plan §2.8; derived by
+    # scripts/dev_env.sh from APP_API_DB_PASSWORD). Used by host-side tools and tests that must
+    # act as the api; the api container gets the role through its own DATABASE_URL. Never set for
+    # the worker or commerce-mcp.
+    api_database_url: SecretStr | None = None
     # Write tools that may run WITHOUT an approval token when the server-side policy verdict is
     # auto_approve (comma-separated tool names; default empty: every R2/R3 write needs a token).
     # Never taken from a request. Unknown names make commerce-mcp refuse to start.
@@ -94,6 +99,12 @@ class Settings(BaseSettings):
     # the API signs (private key, PKCS8 PEM). Both written by scripts/approval_keys.py in dev.
     approval_verify_keys_file: Path | None = None
     approval_signing_key_file: Path | None = None
+    # M5.6 approval SLA cron (worker): off unless enabled. A running dev worker would otherwise
+    # run it on the wall clock against the dev database and act on test rows during `make check`.
+    approval_sla_cron_enabled: bool = False
+    # M5.7 sweeper (worker): off unless enabled, for the same reason (it would re-enqueue the
+    # unprocessed test messages of the dev database).
+    sweeper_enabled: bool = False
     # TEI (text-embeddings-inference) base URLs, e.g. http://127.0.0.1:${TEI_EMBED_PORT}. Unset:
     # KB ingestion refuses to run; nothing in `make check` needs TEI.
     tei_embed_url: str | None = None

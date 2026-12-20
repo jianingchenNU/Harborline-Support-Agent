@@ -15,6 +15,15 @@ reasons, review_reason (the reason this action alone gives)}, written with the n
 one fenced transaction, so a replayed node writes nothing twice. No text of the email or of the
 payload is written.
 
+Graph 1.2 (M5.4c, m5b-plan §4.2): the routing rules, in order: any `escalate` or the run flag
+`sanctions_hit` → `escalation_required` (node `escalate`); an SOP review reason or any `block` →
+`human_review` with the most severe reason (decision 40, D4); a ticket that is not
+agent-actionable → `agent_not_actionable`; a pending request of another message for the same
+(action_type, entity) → `approval_pending`; nothing proposed → `update_ticket`; every action
+`auto` and tier R1 → `execute_actions`; otherwise → `request_approval`. The gate outcomes are kept
+in `gate_decisions` for the router. The effect seq is the approval round (round 0 = the M5a seq
+0). A run that started under graph 1.0/1.1 keeps the M5a rule above (`is_legacy`, S2).
+
 A proposed action (contracts/agent-state.md `ProposedAction`, as JSON) is gated with the
 verdict of the SOP that proposed it (`sop_ordinal`, index into `sop_results`); one that cannot
 be read is blocked (fail closed).
@@ -22,19 +31,22 @@ be read is blocked (fail closed).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from typing import Any, cast
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any, cast, get_args
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.approvals import entity_of, pending_entities
 from agent.deps import record_effect, run_context
-from agent.risk import GateAction, GateDecision, gate
+from agent.risk import Autonomy, GateAction, GateDecision, gate
 from agent.state import TicketState
 from agent.tools.mcp_caller import run_identity_from_state
 from common.logging import get_logger
+from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
+from common.tickets.models import Ticket
 from policy import PolicyVerdict
 from policy.sops.registry import default_sop_registry
 
@@ -44,6 +56,10 @@ ACTOR = "system"
 ACTION_PROPOSED = "action_proposed"
 ESCALATION_REQUIRED = "escalation_required"
 ACTION_BLOCKED = "action_blocked"
+AGENT_NOT_ACTIONABLE = "agent_not_actionable"  # m5b-plan §4.2 rule 3
+APPROVAL_PENDING = "approval_pending"  # rule 4: no second approval for the same entity
+SANCTIONS_HIT = "sanctions_hit"
+APPROVAL_GRAPH = (1, 2)  # the first graph version with the approval nodes (M5.4c)
 UNREADABLE = GateDecision(outcome="block", approvers=frozenset(), reasons=("unreadable_action",))
 
 _log = get_logger(__name__)
@@ -68,10 +84,35 @@ def run_flags(state: TicketState) -> frozenset[str]:
     return frozenset(flags)
 
 
-def decide(action: Mapping[str, Any], state: TicketState) -> GateDecision:
+AutonomyFor = Callable[[str], Autonomy]
+LEVELS: frozenset[str] = frozenset(get_args(Autonomy))
+FAIL_CLOSED_AUTONOMY: Autonomy = "L0"  # the level at which the gate never answers `auto`
+
+
+def autonomy_of(sop: Mapping[str, Any], autonomy_for: AutonomyFor | None) -> Autonomy:
+    """The autonomy of the SOP's intent (m5b-plan §4.8): `autonomy_for(intent)` when set, else
+    the SOP registry's `default_autonomy`. An `autonomy_for` that raises, or a level outside
+    L0..L3, fails closed at L0 (the gate then never answers `auto`)."""
+    if autonomy_for is None:
+        return default_sop_registry().get(str(sop["sop_id"])).default_autonomy
+    try:
+        # the lookup is outside the type system's reach (settings, M7.3): judge what it returns
+        level = cast(object, autonomy_for(str(sop["intent"])))
+    except Exception as err:
+        _log.warning("risk_gate_autonomy_unavailable", error=type(err).__name__)
+        return FAIL_CLOSED_AUTONOMY
+    if not isinstance(level, str) or level not in LEVELS:
+        _log.warning("risk_gate_autonomy_invalid", level=repr(level)[:16])
+        return FAIL_CLOSED_AUTONOMY
+    return cast(Autonomy, level)
+
+
+def decide(
+    action: Mapping[str, Any], state: TicketState, *, autonomy_for: AutonomyFor | None = None
+) -> GateDecision:
     try:
         sop = (state.get("sop_results") or [])[int(action["sop_ordinal"])]
-        spec = default_sop_registry().get(str(sop["sop_id"]))
+        default_sop_registry().get(str(sop["sop_id"]))  # an unknown SOP is unreadable
         raw_verdict = sop.get("verdict")
         verdict = None if raw_verdict is None else PolicyVerdict.model_validate(raw_verdict)
         so_no = action.get("so_no")
@@ -94,7 +135,7 @@ def decide(action: Mapping[str, Any], state: TicketState) -> GateDecision:
     return gate(
         gate_action,
         verdict=verdict,
-        autonomy=spec.default_autonomy,
+        autonomy=autonomy_of(sop, autonomy_for),
         flags=run_flags(state),
         sender_verified=identity.sender_verified,
         budget_exceeded=False,
@@ -117,15 +158,70 @@ def decided_event(
     }
 
 
+def version_tuple(value: object) -> tuple[int, int] | None:
+    """("MAJOR", "MINOR") of a graph version as integers, or None."""
+    if not isinstance(value, str) or "." not in value:
+        return None
+    major, minor = value.split(".", 1)
+    try:
+        return int(major), int(minor)
+    except ValueError:
+        return None
+
+
+def is_legacy(state: Mapping[str, Any]) -> bool:
+    """A run that started under graph 1.0/1.1 (m5b-plan §4.1 S2): routed by the M5a rule, it never
+    enters the approval nodes. A run without a version is not legacy."""
+    version = version_tuple(state.get("graph_version"))
+    return version is not None and version < APPROVAL_GRAPH
+
+
+def gate_reason(state: Mapping[str, Any], decisions: Sequence[GateDecision]) -> str | None:
+    """Rules 1 and 2 of m5b-plan §4.2 (graph 1.2): any `escalate` or a run flag `sanctions_hit`
+    → `escalation_required`; else an SOP review reason or any `block` → the most severe of
+    `action_blocked` > the SOP reason (decision 40, D4: a partly invalid run executes nothing)."""
+    outcomes = {d.outcome for d in decisions}
+    if "escalate" in outcomes or SANCTIONS_HIT in run_flags(cast(TicketState, state)):
+        return ESCALATION_REQUIRED
+    if "block" in outcomes:
+        return ACTION_BLOCKED
+    sop_reason = state.get("review_reason")
+    return sop_reason if isinstance(sop_reason, str) and sop_reason else None
+
+
+def decision_json(decision: GateDecision) -> dict[str, Any]:
+    return {
+        "outcome": decision.outcome,
+        "approvers": sorted(decision.approvers),
+        "reasons": list(decision.reasons),
+    }
+
+
+async def _actionable_reason(
+    session: AsyncSession, state: TicketState, actions: Sequence[Mapping[str, Any]]
+) -> str | None:
+    """Rules 3 and 4 of m5b-plan §4.2, read in the node's effect transaction (ticket row locked):
+    a ticket that is not agent-actionable → `agent_not_actionable`; a pending request of another
+    message of the ticket for the same (action_type, entity) → `approval_pending`."""
+    ticket = await session.get(Ticket, UUID(state["ticket_id"]), with_for_update=True)
+    if ticket is None or not agent_actionable(ticket.status, ticket.assignee_id, ticket.flags):
+        return AGENT_NOT_ACTIONABLE
+    pending = await pending_entities(session, ticket.id, UUID(state["message_id"]))
+    if any((str(a.get("action_type")), entity_of(a)) in pending for a in actions):
+        return APPROVAL_PENDING
+    return None
+
+
 async def risk_gate(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     actions = list(state.get("proposed_actions") or [])
-    decisions = [decide(a, state) for a in actions]
-    reason = review_reason(decisions)
-    update: dict[str, Any] = {"path": [NAME]}
-    if reason is not None:
-        update["review_reason"] = reason
+    autonomy_for = run_context(config).deps.autonomy_for
+    decisions = [decide(a, state, autonomy_for=autonomy_for) for a in actions]
+    legacy = is_legacy(state)
+    reason = review_reason(decisions) if legacy else gate_reason(state, decisions)
+    round_ = int(state.get("approval_round") or 0)
 
     async def write(session: AsyncSession) -> dict[str, Any]:
+        found = reason
         for action, decision in zip(actions, decisions, strict=True):
             await append_event(
                 session,
@@ -134,15 +230,23 @@ async def risk_gate(state: TicketState, config: RunnableConfig) -> dict[str, Any
                 actor=ACTOR,
                 payload=decided_event(state, action, decision),
             )
+        update: dict[str, Any] = {"path": [NAME]}
+        if not legacy:
+            update["gate_decisions"] = [decision_json(d) for d in decisions]
+            if found is None and actions:
+                found = await _actionable_reason(session, state, actions)
+        if found is not None:
+            update["review_reason"] = found
         return update
 
-    result = await record_effect(run_context(config), NAME, write)
+    result = await record_effect(run_context(config), NAME, write, seq=round_)
     _log.info(
         "risk_gate",
         ticket_id=state["ticket_id"],
         actions=len(decisions),
         outcomes=sorted({d.outcome for d in decisions}),
-        review_reason=reason,
+        review_reason=result.get("review_reason"),
+        round=round_,
     )
     return result
 
@@ -150,11 +254,18 @@ async def risk_gate(state: TicketState, config: RunnableConfig) -> dict[str, Any
 __all__ = [
     "ACTION_BLOCKED",
     "ACTION_PROPOSED",
+    "AGENT_NOT_ACTIONABLE",
+    "APPROVAL_PENDING",
     "ESCALATION_REQUIRED",
     "EVENT_DECIDED",
     "NAME",
+    "autonomy_of",
     "decide",
     "decided_event",
+    "decision_json",
+    "gate_reason",
+    "is_legacy",
     "review_reason",
     "risk_gate",
+    "version_tuple",
 ]

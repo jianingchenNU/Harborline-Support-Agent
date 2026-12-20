@@ -159,8 +159,20 @@ M36_NODE_NAMES = (
 M52_NEW_NODES = ("run_sop", "risk_gate")
 
 
+M54C_NEW_NODES = (
+    "request_approval",
+    "await_approval",
+    "revalidate",
+    "execute_actions",
+    "escalate",
+)
+
+
 def test_m3_6_adds_no_graph_node() -> None:
     names = tuple(lookup("NODE_NAMES", "graph"))
     assert tuple(n for n in names if n in M36_NODE_NAMES) == M36_NODE_NAMES  # kept, same order
-    assert set(names) - set(M36_NODE_NAMES) == set(M52_NEW_NODES)  # nothing but the M5.2 nodes
-    assert len(names) == len(M36_NODE_NAMES) + len(M52_NEW_NODES)
+    # nothing but the M5.2 nodes and, since M5.4c, the five approval nodes (plan 4.6; none
+    # renamed or removed: tests/unit/agent/test_m54c_graph_contract.py)
+    expected_new = {*M52_NEW_NODES, *M54C_NEW_NODES}
+    assert set(names) - set(M36_NODE_NAMES) == expected_new
+    assert len(names) == len(M36_NODE_NAMES) + len(expected_new)

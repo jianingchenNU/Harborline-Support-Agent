@@ -67,6 +67,12 @@ class ProposedAction(BaseModel):
     sop_ordinal: int             # M5.2 part 2b: index into `sop_results` of the SOP that
                                  # proposed it (the risk gate reads that SOP's verdict and
                                  # default autonomy); also the key's subtask ordinal
+    version_source: dict         # M5.4e (m5b-plan §5.1): the read that produced the version,
+                                 # {"tool": "get_order", "args": {"ref": so_no}}; code-built,
+                                 # never model-visible; `revalidate` re-reads exactly it
+    follow_up: Literal["money"] | None = None  # M5.4e D-CLAIM-1: on a `create_claim` whose
+                                 # money action follows once the claim exists (after it
+                                 # executes, `revalidate` rebuilds the round with the claim_id)
     # M5.2 part 2b: built by code in `sop_propose` from the SOP's declared `actions` and typed
     # tool results, never by a model; `tier` = policy.actions.TIERS (= commerce_mcp.writes.TIERS,
     # one table); payload_hash = policy.actions.payload_hash (= commerce_mcp.writes.payload_hash).
@@ -97,6 +103,10 @@ class ApprovalPayload(BaseModel):
     risk_reasons: list[str]
     draft_reply: str
 
+# M5.4c (m5b-plan §4.3): the interrupt value of `await_approval` is `{"approval_id": str}` and
+# the resume value is the approval id only (ruling C: never a token, never a decision). The
+# decision is read from the database after the resume (`approval_requests.status`); `Decision`
+# below is the API's request body, not a resume value.
 class Decision(BaseModel):
     decision: Literal["approve","edit","reject","takeover"]
     approver_ids: list[UUID]
@@ -121,12 +131,30 @@ class SenderIdentity(BaseModel):  # guards.sender (M3.3); frozen, extra="forbid"
     matched_contact_id: str | None # the contact found for the address, verified or not
     authserv_id: str               # the authserv-id that was trusted for the decision
 
+M5.4c approval fields of `TicketState` (graph 1.2; per run, reset by `initial_state`; none ever
+holds a token): `gate_decisions` (the gate's `{outcome, approvers, reasons}` per proposed action,
+for the router), `approval_round` (0, 1, 2; incremented only by `revalidate`'s recorded effect),
+`revalidate_mode` (`check` | `rebuild` | None), `approval_id` (the request of the current round),
+`approval_outcome` (`approved` | `rejected` | `taken_over`), `executed_actions` (`{round,
+action_index, action_type, entity_id, idempotency_key, outcome, result_ids}` per executed action),
+`classification_applied` (set by `request_approval`, so `update_ticket` does not apply it twice).
+M5.5 (graph 1.2, fields added; m5b-plan §6): `sanctions_screen` (`{hit, matched, list_version}`
+of THIS message's working text, set by `identify_sender`'s recorded effect for every message
+that is not automatic mail; `matched` = the listed names as written in
+`policy/policies/sanctions.yaml`, in file order) and `escalation` (`{reasons, status_reason,
+case_file_id, ticket_changed}`, set by `escalate`); both None in a fresh run.
+Idempotency keys of round r >= 1 are `sha256(json([ns, ticket, message, ordinal, action_type,
+entity_id, r]))`; round 0 keeps the M5a formula (`agent.sop.keys.idempotency_key`). One
+LangGraph thread per message run: `thread_id = f"{ticket_id}:{message_id}"`.
+
 `TicketState.sender` is the `SenderIdentity` (as a plain dict) of the message being processed
 in this run: set by `identify_sender`, never read from an earlier message of the thread or from
 the ticket. `TicketState.flags` are per-run flags (e.g. `unverified_sender`); ticket flags
 (`cross_account_reference`, `unverified_reply`, `attachment_quarantined`, `tool_not_allowed`,
-`lookup_unavailable`, `unverified_sender`) live in
-`tickets.flags`. `TicketState.may_change_ticket` (bool, set by `identify_sender`; owner ruling
+`lookup_unavailable`, `unverified_sender`, M5b: `review_requested`, `write_unconfirmed`,
+`sanctions_hit`, `escalation_signal`, `holding_reply_uncertain`, `processing_stuck`) live in
+`tickets.flags`. `sanctions_hit`, `bec_suspected` and `escalation_signal` make a ticket not
+agent-actionable (`common.tickets.actionable.NOT_ACTIONABLE_FLAGS`). `TicketState.may_change_ticket` (bool, set by `identify_sender`; owner ruling
 2026-12-17) is false when the message threads onto an existing ticket and its sender is not a
 verified contact of the ticket's buyer: no node of that run changes the ticket's status,
 priority, due time, intent or `updated_at`. The creating message is exempt only while the

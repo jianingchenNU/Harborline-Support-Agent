@@ -68,13 +68,13 @@ def test_every_compose_database_role_is_in_the_table_and_the_table_has_nothing_e
     assert roles_of_compose() == deployed.DB_ROLES
 
 
-def test_the_worker_connects_as_app_worker_and_the_api_as_app() -> None:
+def test_the_worker_connects_as_app_worker_and_the_api_as_app_api() -> None:
     roles = roles_of_compose()
     assert roles["worker"] == {
         "DATABASE_URL": "app_worker",
         "CHECKPOINT_DATABASE_URL": "app_worker",
     }
-    assert roles["api"] == {"DATABASE_URL": "app"}
+    assert roles["api"] == {"DATABASE_URL": "app_api"}  # M5.4a, plan §2.8
 
 
 def test_every_compose_model_setting_default_is_the_one_the_tests_exercise() -> None:

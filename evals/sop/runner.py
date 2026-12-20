@@ -228,7 +228,9 @@ async def _run_job(intake: Intake, message_id: str, deps: GraphDeps) -> RunResul
         "clock": lambda: intake.now,
     }
     status = await process_inbound_message(ctx, message_id)
-    if status != "processed" or not results:
+    # M5.4c (m5b-plan §4.9): a run whose gate asks for an approval ends at the interrupt of
+    # `await_approval` ("parked"); the case is graded on that run as on a finished one
+    if status not in {"processed", "parked"} or not results:
         raise RuntimeError(f"the worker job did not process the case's message ({status})")
     return results[0]
 

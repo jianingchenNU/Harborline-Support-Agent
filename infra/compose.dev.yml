@@ -26,12 +26,54 @@ x-langfuse-env: &langfuse-env
   LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
   LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
 
+# Shared by api and worker (each sets its own DATABASE_URL: api → app_api, worker →
+# app_worker). Nothing api-only goes here: the worker merges this block.
+x-app-env: &app-env
+  ENVIRONMENT: dev
+  VALKEY_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/1
+  S3_ENDPOINT_URL: http://minio:9000
+  S3_BUCKET: ${S3_BUCKET:-harborline-messages}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?run make up (generates .env)}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  # No default (owner decision E): the API refuses to start without a secret of >= 32 bytes.
+  EMAIL_WEBHOOK_SECRET: ${EMAIL_WEBHOOK_SECRET:?run make env (generates .env)}
+  EMAIL_AUTHSERV_ID: ${EMAIL_AUTHSERV_ID:-mx.harborline.example}
+  BUSINESS_TZ: ${BUSINESS_TZ:-Asia/Shanghai}
+  ERP_ADAPTER: ${ERP_ADAPTER:-fake}
+  # Runtime live model calls are opt-in (M5.0b, owner ruling A): default off. The API key is
+  # never passed here; MODEL_MODE=live also needs RUNTIME_LEDGER_PATH and refuses otherwise.
+  RUNTIME_LIVE_MODELS: ${RUNTIME_LIVE_MODELS:-false}
+  # Containers replay committed cassettes (owner ruling 2026-12-19): no live call from a
+  # container and no writable ledger mounted in M5; a cassette miss is model_unavailable
+  # (human_review). Only the worker builds a model router, so only it mounts the cassettes.
+  MODEL_MODE: ${MODEL_MODE:-replay}
+  OTEL_EXPORTER: ${OTEL_EXPORTER:-none}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+
 services:
   postgres:
     image: pgvector/pgvector:1.0.0-pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     # Parallel hash joins on the seeded tables (logistics.event has ~885k rows) need more
     # shared memory than Docker's 64 MB default ("could not resize shared memory segment").
     shm_size: 256mb
+    # Server-level logging (M5.4a, m5b-plan §2.6/§9, T-SEC-8): no DETAIL lines (a constraint
+    # violation's "Failing row contains (...)" or "Key (...)=(...)" would echo row values, e.g.
+    # an approval token), no STATEMENT line on errors, no bind parameters, no statement logging.
+    command:
+      - postgres
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_parameter_max_length_on_error=0
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_statement=none
+      - -c
+      - log_min_duration_statement=-1
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make up (generates .env)}
@@ -65,6 +107,7 @@ services:
       MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:?run make env}
       MCP_APP_DB_PASSWORD: ${MCP_APP_DB_PASSWORD:?run make env}
       APP_WORKER_DB_PASSWORD: ${APP_WORKER_DB_PASSWORD:?run make env}
+      APP_API_DB_PASSWORD: ${APP_API_DB_PASSWORD:?run make env}
     entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/bootstrap.sql"]
     volumes:
       - ./postgres/bootstrap.sql:/bootstrap.sql:ro
@@ -186,33 +229,32 @@ services:
     build: {context: .., dockerfile: apps/api/Dockerfile}
     image: harborline/api:dev
     restart: unless-stopped  # recover if Valkey/Postgres restart underneath (NFR-05)
-    environment: &app-env
-      ENVIRONMENT: dev
-      DATABASE_URL: postgresql+asyncpg://app:${APP_DB_PASSWORD}@postgres:5432/harborline
-      VALKEY_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/1
-      S3_ENDPOINT_URL: http://minio:9000
-      S3_BUCKET: ${S3_BUCKET:-harborline-messages}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:?run make up (generates .env)}
-      S3_REGION: ${S3_REGION:-us-east-1}
-      # No default (owner decision E): the API refuses to start without a secret of >= 32 bytes.
-      EMAIL_WEBHOOK_SECRET: ${EMAIL_WEBHOOK_SECRET:?run make env (generates .env)}
-      EMAIL_AUTHSERV_ID: ${EMAIL_AUTHSERV_ID:-mx.harborline.example}
-      BUSINESS_TZ: ${BUSINESS_TZ:-Asia/Shanghai}
-      ERP_ADAPTER: ${ERP_ADAPTER:-fake}
-      # Runtime live model calls are opt-in (M5.0b, owner ruling A): default off. The API key is
-      # never passed here; MODEL_MODE=live also needs RUNTIME_LEDGER_PATH and refuses otherwise.
-      RUNTIME_LIVE_MODELS: ${RUNTIME_LIVE_MODELS:-false}
-      # Containers replay committed cassettes (owner ruling 2026-12-19): no live call from a
-      # container and no writable ledger mounted in M5; a cassette miss is model_unavailable
-      # (human_review). Only the worker builds a model router, so only it mounts the cassettes.
-      MODEL_MODE: ${MODEL_MODE:-replay}
-      OTEL_EXPORTER: ${OTEL_EXPORTER:-none}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    # M5.4d (m5b-plan §9, Q-10): the host uid/gid, so the api can read the 0600 signing key
+    # (the commerce-mcp Odoo key pattern of 2026-12-19).
+    user: "${HOST_UID:?run make env}:${HOST_GID:?run make env}"
+    environment:
+      <<: *app-env
+      # The host uid has no passwd entry in the image (HOME would be /); nothing is written there.
+      HOME: /tmp
+      # M5.4a (m5b-plan §2.8): the api's runtime role `app_api` (privileges from app
+      # migration 0006), never the schema owner `app` (migrations, scripts/users.py only).
+      DATABASE_URL: postgresql+asyncpg://app_api:${APP_API_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      # M5.4d (m5b-plan §3.5, §9, T-SEC-1): the approval signing key, in the api's own block
+      # (never the shared anchor the worker merges); the api refuses to start without it.
+      APPROVAL_SIGNING_KEY_FILE: /run/harborline/approval_signing_key.pem
+    volumes:
+      # The Ed25519 signing key (0600, host uid, the only copy): this one file, read-only; never
+      # the whole .secrets directory. A missing file is an error, not a root-owned directory.
+      - type: bind
+        source: ../.secrets/approval_signing_key.pem
+        target: /run/harborline/approval_signing_key.pem
+        read_only: true
+        bind: {create_host_path: false}
     depends_on:
       postgres: {condition: service_healthy}
       valkey: {condition: service_healthy}
       minio: {condition: service_healthy}  # raw MIME of inbound email (M3.1)
+      pg-bootstrap: {condition: service_completed_successfully}  # creates role app_api
     ports: ["127.0.0.1:${API_PORT:-18000}:8000"]
 
   worker:
@@ -222,7 +264,7 @@ services:
     environment:
       <<: *app-env
       # Gate fix 1 (F3): the worker's own role `app_worker` (privileges from app migrations 0005
-      # and later), never the api's `app`; the same role and password as the checkpointer.
+      # and later), never the owner `app` or the api's `app_api`; the same role as the checkpointer.
       DATABASE_URL: postgresql+asyncpg://app_worker:${APP_WORKER_DB_PASSWORD:?run make env}@postgres:5432/harborline
       # LangGraph checkpointer (M5.1a): the worker role `app_worker`, plain postgresql:// for
       # psycopg. Worker only, never the api: checkpoints hold email text and tool results
@@ -237,6 +279,12 @@ services:
       # runtime in containers (writable ledger, per-day cap) is decided before deployment.
       CASSETTE_DIR: /srv/harborline/evals/cassettes
       PRICE_TABLE_PATH: /srv/harborline/evals/prices.yaml
+      # M5.6 approval SLA cron: off unless enabled (worker only). On, it acts on every due
+      # request of the dev database, test rows included, on the wall clock.
+      APPROVAL_SLA_CRON_ENABLED: ${APPROVAL_SLA_CRON_ENABLED:-false}
+      # M5.7 sweeper: off unless enabled (worker only). On, it re-enqueues every old unprocessed
+      # message and every decided, unresumed approval of the dev database, test rows included.
+      SWEEPER_ENABLED: ${SWEEPER_ENABLED:-false}
     volumes:
       - ../evals/cassettes:/srv/harborline/evals/cassettes:ro
       - ../evals/ledger/prices.yaml:/srv/harborline/evals/prices.yaml:ro
