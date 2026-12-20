@@ -88,7 +88,11 @@ recording's committed cassettes with the code of the commit the recording ran on
 never at HEAD. `python -m evals.run --suite <sop suite> --results-out PATH` writes the same
 schema for a replay at HEAD: a no-regression check only.
 
-The dev split grew after its first recording (sd-17..sd-19, gate fix 2). After both gather
+The dev split grew after its first recording (sd-17..sd-19, gate fix 2). sd-17's recorded
+extraction answered `requested_resolution: "unspecified"` explicitly, so the recorded case does
+not exercise the code default for an unstated resolution (`agent.sop.steps.default_unstated`);
+that path is covered by the deterministic tests of
+`tests/integration/test_sop_requested_resolution.py`. After both gather
 models have recorded them, add them to each dev results file with the code of the recording's
 commit (`--into` keeps the 16 measured cases and gives the new ones their own `code_commit`):
 

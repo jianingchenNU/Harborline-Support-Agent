@@ -193,6 +193,45 @@ def _short(commit: str) -> str:
     return commit[:7]
 
 
+def recordings(
+    results: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]
+) -> list[tuple[str, list[str], list[str]]]:
+    """(code commit, case ids, run ids) of each recording in the results file, in order. A
+    case's commit is its own `code_commit` or the file's; a run belongs to the commit of the
+    cases its ledger lines name. Runs of the same commit are one recording (stopped and
+    resumed); a different commit is a separate recording."""
+    default = str(results["code_commit"])
+    cases = cast(Mapping[str, Mapping[str, Any]], results["cases"])
+    commit_of = {k: str(v.get("code_commit") or default) for k, v in cases.items()}
+    order: list[str] = []
+    for commit in commit_of.values():
+        if commit not in order:
+            order.append(commit)
+    runs: dict[str, list[str]] = {c: [] for c in order}
+    for run_id in (str(r) for r in results["run_ids"]):
+        named = {str(x.get("case_id")) for x in lines if x.get("run_id") == run_id}
+        commits = {commit_of[c] for c in named if c in commit_of}
+        if len(commits) != 1:
+            raise ValueError(f"run {run_id} names no case or cases of several recordings")
+        runs[commits.pop()].append(run_id)
+    return [(c, sorted(k for k, v in commit_of.items() if v == c), runs[c]) for c in order]
+
+
+def _recording_lines(results: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> list[str]:
+    out: list[str] = []
+    for number, (commit, case_ids, run_ids) in enumerate(recordings(results, lines), start=1):
+        spent = ", ".join(f"{r} ({ledger_totals(lines, r)[0]} {MICRO})" for r in run_ids)
+        label = "run" if len(run_ids) == 1 else "runs"
+        line = (
+            f"- Recording {number}: code commit `{_short(commit)}`, cases {case_ids[0]} to "
+            f"{case_ids[-1]}, {label} {spent}."
+        )
+        if len(run_ids) > 1:
+            line += " This recording was stopped and resumed."
+        out.append(line)
+    return out
+
+
 def _header(results: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> list[str]:
     versions = ", ".join(
         f"`{name}` {version}"
@@ -221,22 +260,12 @@ def _header(results: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> l
         f"Reasoning model: `{results['reasoning_model_id']}`",
         "",
     ]
-    overrides = sorted(
-        {
-            str(o["code_commit"])
-            for o in _cases(results)
-            if o.get("code_commit") and o["code_commit"] != results["code_commit"]
-        }
-    )
-    later = (
-        ""
-        if not overrides
-        else " (cases added later: " + ", ".join(f"`{_short(x)}`" for x in overrides) + ")"
-    )
     out += [
         f"Rendered by `evals.sop.results.render_committed_report` from "
-        f"`evals/results/{stem_of(results)}.json`: the replay of this recording's committed "
-        f"cassettes with the code of commit `{_short(str(results['code_commit']))}`{later}.",
+        f"`evals/results/{stem_of(results)}.json`: the replay of each recording's committed "
+        "cassettes with the code of the commit it ran on.",
+        "",
+        *_recording_lines(results, lines),
         "",
     ]
     return out
@@ -302,14 +331,11 @@ def _cost_section(results: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]
         f"Cost per email ({results['suite']}, sop_gather model {results['gather_model']}): "
         f"{value}.",
     ]
-    run_ids = [str(r) for r in results["run_ids"]]
-    if len(run_ids) > 1:
-        parts = ", ".join(f"{r} ({ledger_totals(lines, r)[0]} {MICRO})" for r in run_ids)
-        total = sum(ledger_totals(lines, r)[0] for r in run_ids)
+    if len(results["run_ids"]) > 1:
+        total = sum(ledger_totals(lines, str(r))[0] for r in results["run_ids"])
         out += [
             "",
-            f"The recording was stopped and resumed: it spans the runs {parts}, "
-            f"{total} {MICRO} in all. Rule: "
+            f"All runs of the recordings above: {total} {MICRO}. Rule: "
             "`evals.sop.grading.measurement_cost_per_email_micro_usd` of "
             f"({results['suite']}, `{gather_model_id(results)}`) over n = {results['n']}.",
         ]
