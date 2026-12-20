@@ -353,6 +353,9 @@ async def test_a_run_that_finishes_without_its_required_facts_asks_a_human(
     assert run.proposed_actions == []
 
 
+R4_INTENTS = frozenset({"payment_details_change", "legal_or_chargeback"})
+
+
 # --- no write tool is reachable in M5a --------------------------------------------------------
 @pytest.mark.parametrize("intent", sorted(i.value for i in IntentId))
 async def test_no_write_tool_is_offered_or_sent_for_any_intent(
@@ -360,6 +363,14 @@ async def test_no_write_tool_is_offered_or_sent_for_any_intent(
 ) -> None:
     sop_id = load_intent_map()[intent].sop_id
     run = await go(intake, mcp, intent=intent, script=[FINISH])
+    if intent in R4_INTENTS:
+        # M5.5 (m5b-plan §6.1): an R4 intent escalates before any SOP: no SOP, no tool, no model
+        # turn with tools, hence no write tool offered or sent
+        assert run.events_of("sop.started") == []
+        assert run.mcp.calls == [] and run.mcp.write_calls == []
+        assert run.model.bound_history == []
+        assert (run.ticket.status, run.ticket.status_reason) == ("escalated", intent)
+        return
     (started,) = run.events_of("sop.started")
     assert started.payload["sop_id"] == sop_id
     assert run.mcp.write_calls == []

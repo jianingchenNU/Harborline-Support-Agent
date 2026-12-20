@@ -66,6 +66,10 @@ PATH_TRIAGED = [
 # classification is applied, the ticket waits in human_review (action_proposed or needs_info)
 # M5.4c: a gated money action no longer ends in human_review: the run parks at the approval
 # (no review reason, the ticket `awaiting_approval`; the path ends at request_approval)
+# M5.5 (m5b-plan §6.1): an R4 intent (payment_details_change, legal_or_chargeback) escalates right
+# after plan_subtasks, before any SOP runs
+PATH_ESCALATED = [*PATH_TRIAGED[:5], "escalate", "update_ticket"]
+R4_INTENTS = frozenset({"payment_details_change", "legal_or_chargeback"})
 PATH_ACTION_PROPOSED = [*PATH_TRIAGED[:-1], "request_approval"]  # via risk_gate
 PATH_NEEDS_INFO = [*PATH_TRIAGED[:-2], "human_review", "update_ticket"]  # the SOP asked first
 # the known outcome of each claims example row (deterministic): (review reason, ask_for, path)
@@ -247,6 +251,9 @@ def _primary_intent(
         assert result.path == path
         assert result.review_reason == reason
         assert result.state["sop_results"][0]["ask_for"] == ask_for
+    elif intent in R4_INTENTS:
+        assert result.path == PATH_ESCALATED
+        assert not result.state.get("sop_results")  # no SOP ran
     else:
         assert result.path == PATH_TRIAGED
     primary = result.classification["primary"]
@@ -257,6 +264,9 @@ def _primary_intent(
     expected_status = "triaged"
     if writes:  # needs_info waits with a human; a gated money action waits for its approval
         expected_status = "awaiting_approval" if result.review_reason is None else "human_review"
+    if intent in R4_INTENTS:  # 07: escalated to compliance, the classification applied
+        expected_status = "escalated"
+        assert (ticket.status_reason, ticket.escalated_to) == (intent, "compliance")
     assert (ticket.status, ticket.primary_intent) == (expected_status, intent)
 
 
