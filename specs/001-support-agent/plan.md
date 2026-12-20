@@ -938,8 +938,12 @@ approvers = verdict approvers ∪ flag-added approvers (`injection_suspected`,
 
 M5.4b: the gate moved to `packages/policy/src/policy/gate.py` (`agent.risk` re-exports it) so the
 API recomputes approvers without importing `packages/agent`. Routing after the gate (M5.4c,
-m5b-plan §4.2 rules 1–7) is in §4.1. The autonomy is the SOP registry's `default_autonomy`
-(m5b-plan §4.8 `GraphDeps.autonomy_for` was not built; changelog v1.1.19); `budget_exceeded` is
+m5b-plan §4.2 rules 1–7) is in §4.1. The autonomy comes from `GraphDeps.autonomy_for(intent)`
+(M5.4f, m5b-plan §4.8, changelog v1.1.19): `risk_gate.decide(..., autonomy_for=)` asks it for the
+intent of the action's SOP; None → the SOP registry's `default_autonomy`; a level outside L0..L3
+or a lookup that raises fails closed at L0 (never `auto`). Production builds `GraphDeps` with
+`autonomy_for=None` (registry defaults) until M7.3 binds it to the settings table; the 06
+Background autonomy step injects an override in the test deps. `budget_exceeded` is
 always `False` until per-ticket budgets exist (M8.1).
 
 Node `risk_gate` (gate fix 1, F2): the gate stays a pure function; the node is a recorded
@@ -1323,8 +1327,11 @@ supplier names), tone/rubric check, language check.
   columns inserted by `app_worker`, decision columns updated by `app_api`, guard triggers allow
   only legal transitions), `approval_request_closures` (worker, INSERT only), `approval_decisions`
   (API, append-only; 0007 adds `replaces_decision_id` for a replacement key),
-  `approval_tokens` (minted tokens, at rest ≤ 15 min; no index or constraint on `token`; the
-  worker reads them only through the security-barrier view `approval_tokens_ready`), view
+  `approval_tokens` (minted tokens; no index or constraint on `token`; the worker reads them
+  only through the security-barrier view `approval_tokens_ready`, which filters
+  `expires_at > now()`; tokens expire 900 s after minting, and the api purges the row within
+  about a minute after expiry (the 60 s purge task, or the next approvals request), longer while
+  the api is down), view
   `approval_status` (effective status), `approval_sla_actions`, `notifications`,
   `outbound_messages` (holding replies; one per ticket), `ticket_takeovers` (append-only),
   `case_files`, `ticket_watchers`; `tickets.escalated_to`, `messages.sweep_count`. Postgres

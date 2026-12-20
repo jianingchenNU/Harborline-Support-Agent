@@ -20,8 +20,9 @@ One run (`approval_sla_tick`, registered in `worker.main.WorkerSettings.cron_job
 3. a row left in `sending` for 10 minutes or more (a crash between the claim and the outcome) is
    never sent again: the ticket gets the flag `holding_reply_uncertain` and an event, once.
 
-The job does nothing when `ctx["approval_sla_enabled"]` is False (`on_startup` copies the setting
-APPROVAL_SLA_CRON_ENABLED, default off, so a dev worker never acts on test rows).
+The job does nothing unless `ctx["approval_sla_enabled"]` is True (`on_startup` copies the setting
+APPROVAL_SLA_CRON_ENABLED, default off, so a dev worker never acts on test rows); a ctx without
+the key counts as disabled (fails closed).
 Time is the injected clock (`ctx["clock"]`): markers, `claimed_at` and `sent_at` come from it.
 The job raises nothing for one request or row that fails (it is logged and the next run tries
 again); a `BaseException` (a dying process) goes through. No model is called (D-NOMODEL); the
@@ -136,8 +137,8 @@ def _may_act(status: str, assignee_id: str | None, flags: Any) -> bool:
 
 async def approval_sla_tick(ctx: dict[str, Any]) -> dict[str, int]:
     """One run of the approval SLA cron (m5b-plan §7). Returns counts (for the arq log)."""
-    if ctx.get("approval_sla_enabled", True) is False:
-        return {}  # APPROVAL_SLA_CRON_ENABLED is off (default): no table is touched
+    if ctx.get("approval_sla_enabled", False) is not True:
+        return {}  # off (default) or the key is missing: fail closed, no table is touched
     factory: SessionFactory = ctx["session_factory"]
     outbound: OutboundMail = ctx["outbound"]
     clock: Callable[[], datetime] = ctx.get("clock") or utcnow

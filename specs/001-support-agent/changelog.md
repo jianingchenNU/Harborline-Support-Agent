@@ -29,9 +29,12 @@ on M5a (`m5a-graph-sops`). No live model spend in M5b: the ledger is unchanged (
 - **M5.4b — approval API and token minting** (ce92466, ad21077 tests; b1cdbc8). Queue, detail,
   decision (approve, edit, reject, takeover) and ticket takeover with the plan's check order;
   two distinct approvers whenever two roles are required; approvers recomputed and every key of
-  the revision re-checked at each key; tokens minted at the last key (Ed25519, ≤ 15 min, `ver`
+  the revision re-checked at each key; tokens minted at the last key (Ed25519, 900 s, `ver`
   and `ph` of what was approved), verified in the tests by commerce-mcp's own verifier; resume
-  enqueued as `resume:<approval_id>`; every decision event carries the user id. Migration 0007:
+  enqueued as `resume:<approval_id>`; every decision event carries the user id. Token rows: the
+  worker reads them only through the view `approval_tokens_ready`, which filters
+  `expires_at > now()`; the api purges a row within about a minute after expiry (the 60 s purge
+  task, or the next approvals request), longer while the api is down. Migration 0007:
   replacement keys (`approval_decisions.replaces_decision_id`).
 - **M5.4c — approval graph, resume, exactly-once execution** (66dc054, 3fe7e54, fdcc5b9 tests;
   c7ecfc4). Nodes `request_approval`, `await_approval` (the interrupt), `revalidate`,
@@ -41,7 +44,9 @@ on M5a (`m5a-graph-sops`). No live model spend in M5b: the ledger is unchanged (
   commerce-mcp's idempotency key; typed commerce-mcp error codes (`details.code`).
 - **M5.4d — secrets** (104f561, 7b2c4c4 tests; c395996). The signing key is mounted only into
   the api (one read-only file, the api runs as the host uid); the api refuses to start without
-  a valid key; the worker refuses to start if it can see one; no module outside
+  a valid key; the worker refuses to start when `APPROVAL_SIGNING_KEY_FILE` is set (a guard on
+  the setting: it does not probe for a readable key file; in the containers the key is not
+  mounted into the worker, as verified); no module outside
   `api.approvals.minting` can mint (static tests); HTTP client loggers quiet; `make env` never
   writes `MCP_AUTO_EXECUTE_ACTIONS`.
 - **M5.4e — claim first, overpayment, version source, SOP replay** (de6bc45, ceecc0b, 7216642
@@ -60,12 +65,14 @@ on M5a (`m5a-graph-sops`). No live model spend in M5b: the ledger is unchanged (
 - **M5.6 — approval SLA cron** (442f99a, 5e2f635 tests; 090b27f). Reminder at 50 % to
   `assigned_to`, reassignment at 100 % to the pools of the missing roles, at most one templated
   holding reply per ticket, claimed before sending; nothing for a ticket the agent may not act
-  on. Off unless `APPROVAL_SLA_CRON_ENABLED=true`.
+  on. Off unless `APPROVAL_SLA_CRON_ENABLED=true`; a job context without the key counts as off
+  (gate round 1, decision 78).
 - **M5.7 — sweeper** (c10f67f, fd8d792, 3fb4fdc tests; d3c5170). Re-enqueues unprocessed
   messages (three rounds) and decided approvals not resumed, once across overlapping sweeps,
   respects live leases, flags `processing_stuck` after the third round, never resumes a run
-  waiting for a human. Off unless `SWEEPER_ENABLED=true`.
-- **M5.4f — per-intent autonomy reaches the risk gate** (f34cfdc tests; this commit). Added
+  waiting for a human. Off unless `SWEEPER_ENABLED=true`; a job context without the key counts
+  as off (gate round 1, decision 78).
+- **M5.4f — per-intent autonomy reaches the risk gate** (f34cfdc tests; a771f73). Added
   before the gate (agent decision 77) after the docs pass found the 06 autonomy step had no
   effect. `GraphDeps.autonomy_for(intent) -> Autonomy` (default None: the SOP registry's
   `default_autonomy`); `risk_gate.decide(..., autonomy_for=)` asks it for the intent of the
@@ -171,7 +178,7 @@ Tests that existed before M5b; tests added in M5b are not listed.
   parked route (decision 53).
 - **M5.4d** (7b2c4c4): `test_container_odoo_adapter` (2 tests renamed and changed: the api runs
   as the host uid; exact secret mounts per service); `test_worker` `on_startup` test isolated
-  from the repository `.env` (the new worker guard refuses a visible signing key).
+  from the repository `.env` (the new worker guard refuses to start when `APPROVAL_SIGNING_KEY_FILE` is set).
 - **M5.4e** (de6bc45, ceecc0b, 7216642): `test_sop_claims` (5 tests for D-CLAIM-1; the
   overpayment "not a claim type" variant removed, overpayment is now proposed);
   `test_sop_dev_replay` `DRIFT` gains the eight claim-first cases (and stays an exact list);
@@ -192,6 +199,17 @@ Tests that existed before M5b; tests added in M5b are not listed.
   Background's intent); `test_feature_collection` (the M6-deferred 05/06/07 scenarios listed in
   `DEFERRED`, with a completeness check); fakes `m54c_env` (`World.open(autonomy_for=)`,
   `PhotosOnEveryTicket`) and `sop_env` (`make_sop_deps(autonomy_for=)`), additive.
+- **Gate round 1** (4558151): `test_sop_claims` rejected-claim test (a damage claim reported
+  after seven days): its block assertions (gate outcome `block` with `verdict_reject`, review
+  reason and ticket `human_review` / `action_blocked`) had been dropped in de6bc45 without a
+  reason being recorded; they are back. `bdd/test_refund_approval` (an M5b test): "Stale state is
+  revalidated before executing" pins the rule id `REF-CUMULATIVE-CAP` (was: any rule id), and
+  "Requester cannot approve their own request" proves the requester check with a requester who
+  holds a role that could approve, so only `requester_cannot_approve` can refuse.
+  `test_m56_sla_cron_pg` and `test_m57_sweeper_pg` (M5b tests): a job context without the enable
+  key is disabled (fails closed; was enabled), and the fakes `m56_env` / `m57_env` switch the
+  key on explicitly. `test_sop_dev_replay`: `DRIFT` is a plain literal. `test_m57_sweeper_arq`
+  (an M5b test) deletes the arq keys it creates in the shared Valkey.
 
 ### End-to-end container check (the lead, at d3c5170)
 `ERP_ADAPTER=fake`, auto-execution allowlist empty, SLA cron and sweeper off. The run was parked
@@ -248,6 +266,8 @@ m5b-plan.md carries an "As built" note at each of these places (§1.2, §4.4, §
 ### Deferred (task ids)
 - BEC heuristics and lookalike-domain detection (the `bec_suspected` trigger is wired) and ERP
   destination/consignee screening (D-SANCTIONS-b) → **M6.2**.
+- A deterministic backstop for R4 bank-detail-change and legal/chargeback language (R4
+  escalation depends on the classifier output today) → **M6.2** (gate round 1).
 - Drafted replies and clarifying questions (the M6-deferred 03/05/06/07 scenarios; status after
   an executed action is `human_review` `reply_required` until then) → **M6.1** (M6 gate).
 - Outbound sending → **M6.3**; until then the outbound port refuses and every holding reply
@@ -318,7 +338,7 @@ the valid ones still pass `risk_gate` and nothing executes in that run. Implemen
 56. **`.env.example` keeps `MCP_AUTO_EXECUTE_ACTIONS` commented out;** `make env` never writes it.
 57. **R2/R3 resend without a token after a crash kept** (m5b-plan R2/R3): commerce-mcp answers a
     completed key from its idempotency row before its token step and refuses otherwise.
-58. **A host-run worker given the dev `.env` refuses to start** (it sees the signing key path):
+58. **A host-run worker given the dev `.env` refuses to start** (`APPROVAL_SIGNING_KEY_FILE` is set there):
     a guard by design.
 59. **Verification gaps:** the pg-bootstrap container was force-recreated once by the
     implementer (a stale single-file mount on WSL; it reruns bootstrap only). Whether the dev
@@ -380,6 +400,12 @@ the valid ones still pass `risk_gate` and nothing executes in that run. Implemen
     as m5b-plan §4.8 designed it, so the 06 Background autonomy step is bound for real. A bad
     level or a raising lookup fails closed at L0 (logged, never `auto`). Production keeps the
     registry defaults (`autonomy_for=None`); no setting raises autonomy before M7.3.
+
+*Gate round 1*
+78. **The cron gates fail closed without their key:** `approval_sla_tick` and `sweep` act only
+    when `ctx["approval_sla_enabled"]` / `ctx["sweeper_enabled"]` is `True`; a job context
+    without the key (a worker built without `on_startup`, a test harness) counts as disabled.
+    Before, a missing key counted as enabled.
 
 ## v1.1.18 — 2026-12-20 (M5a: owner rulings on the SOP result; gate fix 1)
 

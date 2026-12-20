@@ -342,7 +342,7 @@ Unique (approval_id, revision, role_key) where role_key is not null; unique (app
 revision, user_id) where decision in (approve, edit) — one key per user per revision (§3.3).
 Trigger refuses UPDATE/DELETE/TRUNCATE (as `ticket_events`, M3.5).
 
-### 2.6 `app.approval_tokens` (minted tokens, at rest ≤ 15 min)
+### 2.6 `app.approval_tokens` (minted tokens; readable ≤ 900 s, purged about a minute after expiry)
 | Column | Type | Rule |
 |---|---|---|
 | approval_id | uuid FK | PK (approval_id, action_index) |
@@ -369,8 +369,11 @@ a WHERE clause against the view; with the barrier the view's own filter runs fir
 function only ever sees approved, unexpired, unclosed rows.
 
 **Purge.** The API deletes token rows whose `expires_at < now()` or whose request has a closure:
-on every approvals request and in a lifespan task every 60 s. `app_api` holds INSERT and DELETE
-on the table and column SELECT on `(approval_id, action_index, jti, expires_at)` only (PG1; R-4b:
+on every approvals request and in a lifespan task every 60 s. As built: tokens expire 900 s
+after minting and the worker's only read path, the view `approval_tokens_ready`, filters
+`expires_at > now()`; the row itself is purged within about a minute after expiry (the 60 s
+purge task, or the next approvals request), longer while the api is down (both purge paths run
+in the api). `app_api` holds INSERT and DELETE on the table and column SELECT on `(approval_id, action_index, jti, expires_at)` only (PG1; R-4b:
 `DELETE … WHERE` needs SELECT on exactly the columns it reads, which these are); it never reads
 `token`.
 
@@ -403,7 +406,7 @@ on the table and column SELECT on `(approval_id, action_index, jti, expires_at)`
 | Token in the arq resume job's arguments | the job payload sits in Valkey (and arq may keep it with the result); Valkey has no column-level access control; the API and worker share it |
 | Token in the resume value / state | forbidden (ruling C; LG3: the resume value is stored in `checkpoint_writes`) |
 | SECURITY DEFINER read-once function | unverified PG facts (default EXECUTE grants, search_path hardening; §11.2 U-1); read-once also turns a crash between read and call into a lost approval (crash table, §4.4) |
-| **Chosen: owner view, security_barrier, filtered to approved ∧ unexpired ∧ unclosed; API cannot read the column; purge after expiry** | uses only verified facts (PG1, PG2); exposure bounded to ≤ 15 min per token and to the one worker role; the token is single-use, scope-bound and version-bound at commerce-mcp anyway (MCP1) |
+| **Chosen: owner view, security_barrier, filtered to approved ∧ unexpired ∧ unclosed; API cannot read the column; purge after expiry** | uses only verified facts (PG1, PG2); readable through the view for ≤ 900 s per token and only by the one worker role (the row is purged about a minute after expiry, longer while the api is down); the token is single-use, scope-bound and version-bound at commerce-mcp anyway (MCP1) |
 
 ### 2.7 SLA, outbox, escalation tables
 | Table | Columns | Rule |

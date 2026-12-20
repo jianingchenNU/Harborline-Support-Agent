@@ -24,8 +24,9 @@ The holding-reply outbox (plan §8 step 3) is drained every minute by the approv
 Nothing here runs a graph or calls a model (D-NOMODEL): the jobs it enqueues take the fenced
 ticket lease and re-check `processed_at` and the request status (ruling B). It reads no key and
 no token. Escalated or taken-over tickets are not skipped here: the jobs decide (FR-ESC-02, C-3).
-The job does nothing when `ctx["sweeper_enabled"]` is False (`on_startup` copies the setting
-SWEEPER_ENABLED, default off). A pass that fails is logged and the next pass runs; a
+The job does nothing unless `ctx["sweeper_enabled"]` is True (`on_startup` copies the setting
+SWEEPER_ENABLED, default off); a ctx without the key counts as disabled (fails
+closed). A pass that fails is logged and the next pass runs; a
 `BaseException` (a dying process) goes through.
 """
 
@@ -115,8 +116,8 @@ def resume_job_id(approval_id: UUID, now: datetime) -> str:
 
 async def sweep(ctx: dict[str, Any]) -> dict[str, int]:
     """One run of the sweeper (m5b-plan §8). Returns counts (for the arq log)."""
-    if ctx.get("sweeper_enabled", True) is False:
-        return {}  # SWEEPER_ENABLED is off (default): no table is touched
+    if ctx.get("sweeper_enabled", False) is not True:
+        return {}  # off (default) or the key is missing: fail closed, no table is touched
     factory: SessionFactory = ctx["session_factory"]
     clock: Callable[[], datetime] = ctx.get("clock") or utcnow
     redis: Any = ctx["redis"]
