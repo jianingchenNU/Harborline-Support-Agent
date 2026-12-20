@@ -43,6 +43,7 @@ from fakes.eml import FAILING_AUTH_RESULTS
 from fakes.intake_env import FIXED_NOW, IntakeEnv
 from fakes.m51c_env import deliver
 from fakes.m52_env import EVIL_AUTH, STRANGER, run_mail
+from fakes.m52b_env import arm_order
 from fakes.sop_env import FINISH, RecordingMcp, call
 
 pytestmark = pytest.mark.integration
@@ -163,17 +164,31 @@ async def test_a_ship_to_change_goes_to_a_human_and_proposes_nothing(
 async def test_a_quantity_change_is_not_an_unsupported_change(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
+    # M5.2 part 2b: the SOP now decides with the order-change policy and proposes the change,
+    # so a complete quantity request ends in `action_proposed` (it used to end with no reason
+    # because no action was built); it is still not an `unsupported_change`.
+    arm_order(mcp, status="IN_PRODUCTION")
     run = await run_mail(
         intake,
         mcp,
         mid="uc-2",
         intent="order_modification",
-        facts={"requested_change": "Please make it 400 units", "change_kind": "qty"},
-        script=[call("get_order", ref="NH-4471"), FINISH],
+        facts={
+            "requested_change": "Please make it 400 units",
+            "change_kind": "qty",
+            "change_lines": [{"sku": "P-100", "new_qty": 120}],
+        },
+        script=[
+            call("get_order", ref="NH-4471"),
+            call("get_buyer_profile"),
+            call("get_fx_rate", **{"from": "EUR", "to": "USD"}),
+            FINISH,
+        ],
     )
-    assert run.result.review_reason is None
-    assert (run.ticket.status, run.ticket.status_reason) == ("triaged", None)
-    assert run.proposed_actions == []  # M5a proposes no action either way
+    assert run.result.review_reason == "action_proposed"
+    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "action_proposed")
+    assert [a["action_type"] for a in run.proposed_actions] == ["request_order_change"]
+    assert run.mcp.write_calls == []  # proposed, never executed (M5a)
 
 
 async def test_a_ship_to_change_from_an_unverified_sender_is_an_unverified_sender(

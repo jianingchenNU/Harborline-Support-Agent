@@ -53,6 +53,7 @@ WRITE_TOOLS = {
     "issue_credit_note",
     "issue_refund",
 }
+POLICYLESS = {"send_document", "create_rma", "update_contact"}
 SOP_KEYS = {
     "version",
     "read_tools",
@@ -160,10 +161,12 @@ def test_the_policy_id_is_a_registered_policy_or_none() -> None:
         assert spec.policy_id == "none" or spec.policy_id in known, spec.sop_id
 
 
-def test_an_sop_that_proposes_actions_names_a_policy() -> None:
-    # the risk gate blocks any write of an SOP with `none` (changelog v1.1.15)
+def test_an_sop_that_proposes_a_policy_action_names_a_policy() -> None:
+    # The risk gate blocks any write of an SOP with `none` (changelog v1.1.15), except the three
+    # actions the engine has no policy for: owner ruling 2026-12-19 "the three policy-less
+    # actions use commerce-mcp's default rule" (supervisor approval, never auto).
     for spec in reg().default_sop_registry().specs():
-        if spec.actions:
+        if set(spec.actions) - POLICYLESS:
             assert spec.policy_id != "none", spec.sop_id
 
 
@@ -315,12 +318,116 @@ def test_the_loader_refuses(name: str, mutate: Any, tmp_path: Path) -> None:
 
 
 def test_a_policy_id_must_be_one_of_the_given_policy_ids(tmp_path: Path) -> None:
-    data = copy.deepcopy(raw())
-    sop(data, "SOP-ORD-03")["policy_id"] = "cancellation"
-    ok = reg().load_sop_registry(write(tmp_path, data), policy_ids=frozenset({"cancellation"}))
+    # A small file of its own, so the check does not depend on which policies the shipped
+    # registry names (it names the real ones, see the next tests).
+    entry = copy.deepcopy(sop(raw(), "SOP-ORD-03"))
+    entry["policy_id"] = "cancellation"
+    small = {"version": REGISTRY_VERSION, "sops": {"SOP-ORD-03": entry}}
+    ok = reg().load_sop_registry(write(tmp_path, small), policy_ids=frozenset({"cancellation"}))
     assert ok.get("SOP-ORD-03").policy_id == "cancellation"
     with pytest.raises(PolicyError):
-        reg().load_sop_registry(write(tmp_path, data), policy_ids=frozenset({"other"}))
+        reg().load_sop_registry(write(tmp_path, small), policy_ids=frozenset({"other"}))
+    entry["policy_id"] = "no_such_policy"
+    with pytest.raises(PolicyError):
+        reg().load_sop_registry(write(tmp_path, small), policy_ids=frozenset({"cancellation"}))
+
+
+def test_the_shipped_file_names_real_policy_ids_only() -> None:
+    real = default_registry().ids()
+    assert {"cancellation", "order_change", "claims_refunds"} <= real
+    assert reg().load_sop_registry(policy_ids=real).ids() == reg().default_sop_registry().ids()
+    named = {s.policy_id for s in reg().default_sop_registry().specs()} - {"none"}
+    assert named and named <= real
+    with pytest.raises(PolicyError):  # the shipped file really uses policies, not only `none`
+        reg().load_sop_registry(policy_ids=frozenset())
+
+
+# --- M5.2 part 2b: the SOPs declare their write actions ---------------------------------------
+# sop id -> (actions, policy id). spec §5 "Max risk": R1 send a document, R2 modify/cancel an
+# order, RMA, contact change, R3 money. The policy of an action is the engine's: order_change,
+# cancellation (claims_refunds comes with M5.2b's facts). send_document, create_rma and
+# update_contact have no policy in the engine.
+DECLARED: dict[str, tuple[set[str], str]] = {
+    "SOP-ORD-02": ({"request_order_change"}, "order_change"),
+    "SOP-ORD-03": ({"cancel_order"}, "cancellation"),
+    "SOP-DOC-01": ({"send_document"}, "none"),
+    "SOP-REF-02": ({"create_rma"}, "none"),
+    "SOP-ACC-01": ({"update_contact"}, "none"),
+}
+CLAIM_ACTIONS = {"create_claim", "issue_credit_note", "issue_refund"}
+CLAIM_SOPS = {"SOP-CLM-01", "SOP-CLM-02", "SOP-CLM-03", "SOP-REF-01"}
+
+
+@pytest.mark.parametrize("sop_id", sorted(DECLARED))
+def test_a_write_sop_declares_its_actions_and_policy(sop_id: str) -> None:
+    spec = reg().default_sop_registry().get(sop_id)
+    actions, policy = DECLARED[sop_id]
+    assert set(spec.actions) == actions
+    assert spec.policy_id == policy
+    assert not set(spec.actions) & set(spec.read_tools)  # an action is never offered to a model
+
+
+def test_the_other_sops_propose_nothing_or_only_claims_actions_with_the_claims_policy() -> None:
+    for spec in reg().default_sop_registry().specs():
+        if spec.sop_id in DECLARED:
+            continue
+        if spec.sop_id in CLAIM_SOPS:
+            # M5.2b derives the claims facts; until then these may declare nothing
+            assert set(spec.actions) <= CLAIM_ACTIONS, spec.sop_id
+            assert spec.policy_id == ("claims_refunds" if spec.actions else "none"), spec.sop_id
+        else:
+            assert spec.actions == () and spec.policy_id == "none", spec.sop_id
+
+
+def test_the_policyless_actions_are_the_three_of_the_owner_ruling() -> None:
+    assert set(reg().POLICYLESS_ACTIONS) == POLICYLESS
+    assert set(reg().POLICYLESS_ACTIONS) <= set(reg().WRITE_TOOLS)
+
+
+def test_the_cancellation_and_order_change_sops_can_gather_what_their_policies_need() -> None:
+    registry = reg().default_sop_registry()
+    for sop_id in ("SOP-ORD-02", "SOP-ORD-03"):
+        spec = registry.get(sop_id)
+        # order status and lines, the buyer's account flags, the FX rate to USD: typed tool
+        # results (changelog v1.1.15: ERP facts only from typed tool results)
+        assert {"get_order", "get_buyer_profile", "get_fx_rate"} <= set(spec.read_tools), sop_id
+        assert {"order", "buyer_profile"} <= set(spec.required_facts), sop_id
+    assert "change_lines" in registry.get("SOP-ORD-02").required_facts  # what the buyer wants
+    assert "document_type" in registry.get("SOP-DOC-01").required_facts
+    assert {"change_lines", "document_type"} <= set(reg().BUYER_FACTS)  # never an ERP fact
+    assert not {"change_lines", "document_type"} & set(reg().TOOL_FACTS.values())
+
+
+@pytest.mark.parametrize(
+    "actions",
+    [
+        ["cancel_order"],
+        ["request_order_change"],
+        ["issue_refund"],
+        ["send_document", "cancel_order"],
+    ],
+)
+def test_an_action_the_engine_has_a_policy_for_cannot_be_declared_with_policy_none(
+    actions: list[str], tmp_path: Path
+) -> None:
+    data = copy.deepcopy(raw())
+    sop(data, "SOP-ORD-03")["actions"] = actions
+    sop(data, "SOP-ORD-03")["policy_id"] = "none"
+    with pytest.raises(PolicyError):
+        reg().load_sop_registry(write(tmp_path, data))
+
+
+@pytest.mark.parametrize(
+    "actions",
+    [["send_document"], ["create_rma"], ["update_contact"], ["create_rma", "update_contact"]],
+)
+def test_policyless_actions_may_be_declared_with_policy_none(
+    actions: list[str], tmp_path: Path
+) -> None:
+    data = copy.deepcopy(raw())
+    sop(data, "SOP-ORD-03")["actions"] = actions
+    sop(data, "SOP-ORD-03")["policy_id"] = "none"
+    assert reg().load_sop_registry(write(tmp_path, data)).get("SOP-ORD-03").policy_id == "none"
 
 
 def test_the_loader_refuses_a_missing_file_and_garbage(tmp_path: Path) -> None:

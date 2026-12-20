@@ -76,6 +76,8 @@ class Armed:
 class Route:
     name: str
     arrange: Callable[[IntakeEnv], Awaitable[Armed]]
+    # when set, the ticket the message ends on must be in human_review with this reason
+    status_reason: str | None = None
 
 
 async def existing(env: IntakeEnv, status: str, **kw: Any) -> Any:
@@ -293,6 +295,40 @@ def model_route(
     return arrange
 
 
+def action_route(
+    reason: str, *, status: str, flags: tuple[str, ...] = ()
+) -> Callable[[IntakeEnv], Awaitable[Armed]]:
+    """M5.2 part 2b: a cancellation of an order in `status` (the MCP reports it so, see
+    `fakes.m52b_env`); the gate turns the engine's verdict into `action_proposed`,
+    `action_blocked` or `escalation_required`. Nothing is executed (a write tool reaching
+    the recording MCP fails the run)."""
+
+    async def arrange(env: IntakeEnv) -> Armed:
+        sop_env: Any = importlib.import_module("fakes.sop_env")
+        m52b: Any = importlib.import_module("fakes.m52b_env")
+        router: Any = importlib.import_module("agent.llm.router").StaticModelRouter
+        ids = await deliver(env, f"rt-act-{reason}")
+        mcp = sop_env.default_mcp()
+        m52b.arm_order(mcp, status=status, flags=flags)
+        script = [
+            _call("get_order", ref="NH-4471"),
+            _call("get_buyer_profile"),
+            _call("get_fx_rate", **{"from": "EUR", "to": "USD"}),
+            sop_env.FINISH,
+        ]
+        model = sop_env.SopScriptModel(
+            responses=[],
+            classification=sop_env.classification_for("order_cancellation"),
+            script=script,
+        )
+        return Armed(
+            ids["message_id"],
+            {"router": router({"fast": model, "reasoning": model}), "mcp": mcp},
+        )
+
+    return arrange
+
+
 async def r_threaded_reply_lookup_unavailable(env: IntakeEnv) -> Armed:
     ticket = await existing(env, "triaged")
     ids = await deliver(env, "rt-lu", ticket=ticket)
@@ -340,6 +376,22 @@ SOP_ROUTES: list[Route] = [
         model_route("us", intent="order_status", script=[], verified=False),
     ),
     Route("lookup_unavailable_on_a_threaded_reply", r_threaded_reply_lookup_unavailable),
+    # M5.2 part 2b: the three review reasons of the risk gate
+    Route(
+        "human_review/action_proposed",
+        action_route("ap", status="IN_PRODUCTION"),
+        status_reason="action_proposed",
+    ),
+    Route(
+        "human_review/action_blocked",
+        action_route("ab", status="SHIPPED"),
+        status_reason="action_blocked",
+    ),
+    Route(
+        "human_review/escalation_required",
+        action_route("er", status="ARCHIVED"),
+        status_reason="escalation_required",
+    ),
 ]
 ROUTES: list[Route] = [
     Route("human_review/model_unavailable", r_model_unavailable),
@@ -388,6 +440,8 @@ async def test_the_route_leaves_an_effect_or_a_flag_a_human_can_see(
         created = (await intake.ticket(final)).created_at
         before = Snap("new", None, None, None, None, None, (), created)
     assert after.status != "closed", "the message ended on a closed ticket nobody looks at"
+    if route.status_reason is not None:
+        assert (after.status, after.status_reason) == ("human_review", route.status_reason)
 
     changed = (after.status, after.priority, after.sla_due_at, after.updated_at) != (
         before.status,
@@ -425,6 +479,9 @@ def test_the_table_covers_every_review_reason_of_m5a_so_far() -> None:
         "unsupported_change",
         "unverified_sender",
         "lookup_unavailable",
+        "action_proposed",
+        "action_blocked",
+        "escalation_required",
     ):
         assert reason in names
     assert len({r.name for r in ROUTES}) == len(ROUTES)
