@@ -229,7 +229,12 @@ FR-ADM-02).
 **PAT audit (N10).** Issuance and revocation are also written to the append-only
 `app.pat_audit (id, pat_id, user_id, action issued|revoked|expired_on_use, actor, at)` by
 `scripts/users.py` (as `app`), in the same transaction as the PAT row, and `expired_on_use` by the
-API's auth dependency (`app_api` INSERT, N-R2-1); UPDATE/DELETE/TRUNCATE
+API's auth dependency (`app_api` INSERT, N-R2-1). A `BEFORE INSERT` trigger (owned by `app`)
+refuses any row from `current_user = 'app_api'` whose action is not `expired_on_use`; a partial
+unique index on (pat_id) WHERE action = 'expired_on_use' allows at most one such row per PAT, and
+the API inserts with `ON CONFLICT DO NOTHING` (R-4c: `app_api` holds SELECT on the conflict-target
+column `pat_id` and `action`, which its table SELECT covers). T-ROLE-3: `app_api` inserting
+`issued`/`revoked` → refused; a second `expired_on_use` for a PAT → no row, no error. UPDATE/DELETE/TRUNCATE
 refused by trigger; never the token or its digest. stdout keeps the one-time print of the token.
 
 ### 2.3 `app.approval_requests` (one row per approval round of a message run)
@@ -369,7 +374,11 @@ on the table and column SELECT on `(approval_id, action_index, jti, expires_at)`
 1. **Validated in code before the INSERT:** the complete row (approval_id, action_index in range,
    jti a UUID, token non-empty and of JWT shape, expires_at aware and in the future, created_at)
    is a Pydantic model validated before the statement is built; a failure raises `MintFailed`
-   with field names only. So a NOT NULL or CHECK violation cannot come from our data.
+   with field names only — raised `from None`; the Pydantic `ValidationError` is never logged,
+   chained or returned, because its text includes `input_value` (the token itself). So a NOT NULL
+   or CHECK violation cannot come from our data. T-SEC-7(e): a malformed token row (e.g. a token
+   that is not JWT-shaped, or a naive `expires_at`) reaches the code check → 500 `mint_failed`;
+   the API logs, the response and `__cause__`/`__context__` of the raised error contain no token.
 2. **Exception handling:** the insert runs on the API engine created with `hide_parameters=True`
    (R-4f). Any exception of that transaction is caught in an `except` that does **not log it**,
    and replaced by `MintFailed("approval token rows could not be stored")` raised `from None`
@@ -528,7 +537,9 @@ keys_missing}`; no comment text — the comment stays in the decision row); then
   `policy.evaluate` on the stored `policy_facts` (with the current revision's amounts) and the
   ticket flags, applies the same gate function the worker uses — moved from `agent.risk` to
   `policy.gate.approvers_for(...)` in `packages/policy`, which both import (N-R2-3: `apps/api`
-  never imports `packages/agent`; T-SEC-3's dependency check asserts it) — and widens `approvers_required`
+  never imports `packages/agent`; T-SEC-3's dependency check asserts it; `agent.risk` keeps
+  re-exporting the moved gate names, so the M5a risk-gate property tests run unchanged — no
+  earlier assertion changes) — and widens `approvers_required`
   to the union (the update guard allows only widening). A widened set records event
   `approval.approvers_widened` and leaves the new role's key missing. commerce-mcp stays the last
   line (`writes.py` approver coverage, step 6). T-API-5: a request row written with understated
@@ -974,7 +985,7 @@ or a void). No model call (M5b is deterministic): the SOP's buyer facts
    `voided`/`expired` written by `execute_actions`), and on the R1-auto path there is no request
    at all: `revalidate` then writes no closure (a second one would violate the closures PK and
    fail the effect transaction on every retry) and records only its effect and the event
-   `agent.not_actionable` `{message_id, round, mode}`. This closes the race in
+   `agent.not_actionable` (actor `system`) `{message_id, round, mode}`. This closes the race in
    which an escalation or takeover lands after the approval and before execution. The API check 7
    (§3.3) closes the other order (escalation first, then a decision). T-REV-6 covers both orders
    and the third (escalation committed between `revalidate`'s effect and `execute_actions`:
@@ -1510,7 +1521,7 @@ id (ARQ2), T-SWP-4 `SWEEP_AFTER > LEASE_DURATION`.
 | plan.md §4.6 | GRAPH_VERSION 1.2; new node names `request_approval`, `await_approval`, `revalidate`, `execute_actions`, `escalate`; new state fields (`approval_round`, `revalidate_mode`, `sanctions_screen`, …); the round rule and effect-seq table of §4.6 (B1); legacy-thread note (no node renamed or removed, no migration note needed) |
 | plan.md §4.2 / §8 | the M6 `thread_summary` is built from the database, not from the thread (C-1); sanctions screening of the message text moves from M6.2 to `identify_sender` (deterministic, every non-automatic message); M6.2 keeps consignee and buyer-country screening |
 | plan.md §9, §10, §12, §13 | role `app_api`; every table of §2 with grants, column INSERT of `approval_requests` and the insert/update guards (B2); default privileges revoked; `approval_tokens_ready`; `APP_API_DB_PASSWORD`, `SWEEP_AFTER`; api signing-key mount; API engine `hide_parameters=True`; Postgres statement logging off (N5); redaction after exception formatting; what a checkpoint contains (unchanged: no token; a failed task stores `repr(exc)`, so exceptions on the write path are token-free) |
-| contracts/rest-api.md | approval routes and errors (§3, the revised check order with `requester_cannot_approve` second and 409 `ticket_not_actionable`), takeover (§6.4 revised), PAT auth, events: `approval.requested`, `approval.decided`, `approval.approved`, `approval.rejected`, `approval.taken_over`, `approval.revalidated`, `approval.voided`, `approval.expired`, `approval.consumed`, `approval.rounds_exceeded`, `approval.reminder_sent`, `approval.reassigned`, `action.executed`, `action.execution_failed`, `action.execution_unconfirmed`, `ticket.escalated`, `ticket.escalation_signal`, `ticket.sanctions_hit`, `ticket.taken_over`, `ticket.processing_stuck`, `message.holding_reply_sent`, `message.holding_reply_failed`; actor `user:<uuid>`; new review reasons |
+| contracts/rest-api.md | approval routes and errors (§3, the revised check order with `requester_cannot_approve` second and 409 `ticket_not_actionable`), takeover (§6.4 revised), PAT auth, events: `approval.requested`, `approval.decided`, `approval.approved`, `approval.rejected`, `approval.taken_over`, `approval.revalidated`, `approval.voided`, `approval.expired`, `approval.consumed`, `approval.rounds_exceeded`, `approval.reminder_sent`, `approval.reassigned`, `action.executed`, `action.execution_failed`, `action.execution_unconfirmed`, `ticket.escalated`, `ticket.escalation_signal`, `ticket.sanctions_hit`, `ticket.taken_over`, `ticket.processing_stuck`, `message.holding_reply_sent`, `message.holding_reply_failed`, `approval.approvers_widened` (actor `user:<uuid>` of the decision that widened), `approval.key_invalidated` (actor `system`), `agent.not_actionable` (actor `system`); actor `user:<uuid>`; new review reasons |
 | contracts/agent-state.md | interrupt value `{approval_id}`; `Decision` read from the DB (no longer a resume value); new state fields; round key formula |
 | contracts/mcp-tools.md | (S4) every error of the write path carries a typed `details.code`: `token_required`, `token_invalid`, `token_expired`, `token_lifetime`, `token_already_used`, `scope_mismatch`, `approvers_not_covered`, `distinct_approvers` (step 6), `version_conflict` (step 4, with `current_version`), `in_progress` (step 2, retryable), `busy` (entity-lock wait expired, retryable; `store.py`), `idempotency_key_reuse` (step 2), plus the policy decision for `PolicyRejected`; existing detail fields kept; the code set is closed and versioned with the contract; commerce-mcp implementation and its tests change in M5.4c (`services/commerce-mcp/.../writes.py` raises with the code; no message text changes). Client side: writes only from `execute_actions` through `McpToolCaller.write`, classified by code; `get_invoice` read by code for REF-01 overpayment |
 | contracts/rest-api.md (S14) | queue filter `?status=awaiting_approval&role=` replaces `?status=pending&level=`; decision body keeps `reply_text?` (non-null → 422 `edit_not_allowed` in M5b); 403 codes `requester_cannot_approve` (any requester or taker, ever), `role_not_permitted`; 409 `ticket_not_actionable`; takeover of an escalated ticket compliance/admin only, status kept |
@@ -1583,3 +1594,8 @@ in a second message) are addressed below.
 | N-R2-5 | update guard tests `OLD.status`; takeover UPDATE in T-ROLE-3 | §2.3, §11.3 |
 | N-R2-6 | `mcp` client logger pinned | §4.4 step 4 |
 | N-R2-7 | `get_invoice` read before the effect transaction with a lease renewal | §4.7 |
+| **Round 3** (PASS; notes) | | |
+| R3-1 | rest-api.md event list gains `approval.approvers_widened`, `approval.key_invalidated`, `agent.not_actionable` (actor `system`) | §12, §5 step 0 |
+| R3-2 | `ValidationError` (contains `input_value`) never logged; `MintFailed` from None; T-SEC-7(e) | §2.6 item 1 |
+| R3-3 | `pat_audit`: trigger limits `app_api` to `expired_on_use`; one per PAT (partial unique + ON CONFLICT DO NOTHING, R-4c); T-ROLE-3 | §2.2 |
+| R3-4 | `agent.risk` re-exports the gate moved to `policy.gate`; M5a property tests unchanged | §3.3 |
