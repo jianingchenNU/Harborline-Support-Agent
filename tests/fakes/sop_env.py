@@ -149,7 +149,8 @@ class RecordingMcp:
     async def tool_schemas(self) -> dict[str, dict[str, Any]]:
         async with Client(self.server, raise_exceptions=True) as client:
             tools = (await client.list_tools()).tools
-        return {t.name: dict(t.input_schema) for t in tools}
+        # the schema a worker is given carries the tool's own description (SOP dev tuning 1)
+        return {t.name: {**dict(t.input_schema), "description": t.description} for t in tools}
 
     async def __call__(self, name: str, arguments: dict[str, Any], *, meta: Any) -> Any:
         index = len(self.calls)
@@ -187,6 +188,7 @@ class SopScriptModel(FakeChatModel):
     extract_calls: list[list[BaseMessage]] = Field(default_factory=list[list[BaseMessage]])
     bound_history: list[list[str]] = Field(default_factory=list[list[str]])
     tool_choices: list[Any] = Field(default_factory=list[Any])
+    structured_schemas: list[Any] = Field(default_factory=list[Any])  # with_structured_output args
     _mode: str = PrivateAttr(default="plain")
 
     def bind_tools(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
@@ -201,6 +203,7 @@ class SopScriptModel(FakeChatModel):
     def with_structured_output(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
         self, schema: Any, *, include_raw: bool = False, **kwargs: Any
     ) -> Runnable[LanguageModelInput, Any]:
+        self.structured_schemas.append(schema)
         inner = super().with_structured_output(schema, include_raw=include_raw, **kwargs)
 
         def mark(value: Any) -> Any:
