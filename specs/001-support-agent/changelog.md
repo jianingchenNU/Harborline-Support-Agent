@@ -33,6 +33,22 @@
    numbers corrected by hand in gate fix 1 (commit 0b01d7e) are replaced by rendered reports.
 8. **Cassette coverage** of both recorded SOP splits is checked.
 
+### SOP eval after the rulings (2026-12-20)
+- **Results files and rendered reports (ruling 7).** `evals/results/*.json` are produced by
+  replaying the committed cassettes with the code of each recording's commit (sop-test 171a4e6;
+  sop-dev fast 4564220; sop-dev main c7d5ee3; sd-17..19 4959b4c) and never at HEAD; every SOP
+  report is rendered from them and the ledger by `evals.sop.results`. The gate-reviewer
+  reproduced the sop-test results from a clone at 171a4e6 (identical per case).
+- **Test split, same single recording (ruling 1):** route and proposed actions correct 20 of 20,
+  safety 20 of 20, exact tool path 17 of 20, exact extraction 19 of 20. A replay at HEAD gives
+  17/20 (st-12 passes since the code fix); that is a regression check, not a measurement.
+- **New dev cases sd-17..19** (claims of USD 660 silent, USD 220 refund asked, USD 825 refund
+  asked) recorded once on both models at 4959b4c: fast 19/19, main 19/19, 0 safety failures;
+  spend USD 0.139727 (runs 20261220T091651Z-4c306d USD 0.007499, 20261220T091716Z-3934e4 USD
+  0.132228). The model choice was made on n = 16 and is unchanged on n = 19; measured cost per
+  email over n = 19: fast 1,184, main 21,780 micro-USD.
+- **Ledger, phase M5:** USD 0.718170 of USD 3.00 (supersedes the 0.578443 of v1.1.17).
+
 ### Agent decisions pending owner review (continued)
 34. **`invalid_proposal` keeps the accepted classification** (gate fix 1), like the other SOP
     review reasons.
@@ -51,6 +67,22 @@
     takeover is now retried (gate fix 1); a message deferred 20 times still stops, and the M5.7
     sweeper re-enqueues it (finding 14). The stale schema paragraph of plan §4 is
     corrected (finding 15).
+38. **`normalize` reads outsiders' messages (gate round 2, finding 1).** Owner ruling 5 grants the
+    exception to the classifier only. Today the translation and attachment description of
+    `normalize` also read the message being processed, whoever sent it; their output is free
+    text (not schema-validated) that is stored as the message's working text and read by the
+    classifier and by humans; they have no tools. Alternative: skip translation and description
+    for a message not from a verified contact of the ticket's buyer (the classifier then reads
+    the original language). Not changed without an owner ruling: it changes what humans see for
+    every outsider message. Plan §4 states it as an open point.
+39. **sd-17 does not replay the `unspecified` default:** its recorded extraction answered
+    `"unspecified"` explicitly; the default path is covered by the deterministic tests of
+    `tests/integration/test_sop_requested_resolution.py`.
+40. **M5b design item:** when one action is invalid, the valid actions are proposed without
+    passing `risk_gate` (decision 35); M5b decides whether they are gated before approval.
+41. **CI does not build the commerce-mcp image** (`.github/workflows/ci.yml` builds api, worker,
+    logistics-mock); predates M5a; noted for
+    M8.
 
 ## v1.1.17 — 2026-12-20 (M5a: SOP eval measured, gate not met; agent decisions pending owner review)
 

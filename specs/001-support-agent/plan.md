@@ -740,10 +740,11 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   read from the rows); otherwise `sop_gather` gets a fixed note (`WITHHELD`) and no text of it.
   No earlier message of the thread is ever given. Tool results reach a model only inside one
   `<untrusted_tool_result>` block each.
-  The one exception (owner ruling 5, 2026-12-20): the classifier (`classify`, and the
-  translation and attachment description of `normalize` before it) reads the message being
-  processed, whoever sent it, because a message cannot be routed unread; it has no tools and its
-  output is schema-validated. No other model step gets this exception.
+  The one exception (owner ruling 5, 2026-12-20): the classifier (`classify`) reads the message
+  being processed, whoever sent it, because a message cannot be routed unread; it has no tools
+  and its output is schema-validated. No other model step gets this exception. Open point
+  (agent decision 38, pending owner review): `normalize`'s translation and attachment
+  description also read the message being processed today, whoever sent it.
 - `sop_start` stops the SOP before any model turn (M5.2 part 2a): `unverified_sender` when the
   sender is not verified and the SOP requires a tool fact (owner ruling 2026-12-19: "unverified
   sender gets its own reason and flag"; it beats every other SOP reason; `human_review` sets
