@@ -444,7 +444,9 @@ def test_the_loader_refuses_a_missing_file_and_garbage(tmp_path: Path) -> None:
 
 
 # --- property: a spec is valid exactly when its tool lists respect the contracts ------------
-READ = sorted(set(READ_ONLY_TOOLS) | {"kb_search"})
+# M6.1c: the loader's read vocabulary excludes the code-only read(s)
+_CODE_ONLY = set(importlib.import_module("agent.tools.mcp_caller").CODE_ONLY_READ_TOOLS)
+READ = sorted((set(READ_ONLY_TOOLS) - _CODE_ONLY) | {"kb_search"})
 WRITE = sorted(WRITE_TOOLS)
 
 
