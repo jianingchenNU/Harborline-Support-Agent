@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "st-19"
+  ],
+  "key": "e60040b79f58e194debf7fb6005b7e25fa3e69a4e051764baa2051e8e0c9903d",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:44:19Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"The cushion covers P-200 of order IE-5533 are thinner than the approved sample.\",\"claim_lines\":[{\"sku\":\"P-200\",\"qty_affected\":2}],\"requested_resolution\":\"unspecified\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "The cushion covers P-200 of order IE-5533 are thinner than the approved sample.",
+        "claim_lines": [
+          {
+            "qty_affected": 2,
+            "sku": "P-200"
+          }
+        ],
+        "requested_resolution": "unspecified"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1807,
+      "output_tokens": 86
+    }
+  },
+  "suite": "sop-test"
+}

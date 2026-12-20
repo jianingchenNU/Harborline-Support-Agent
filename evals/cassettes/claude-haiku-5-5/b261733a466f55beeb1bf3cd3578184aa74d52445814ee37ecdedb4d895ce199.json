@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "st-15"
+  ],
+  "key": "b261733a466f55beeb1bf3cd3578184aa74d52445814ee37ecdedb4d895ce199",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:44:08Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Customer asks for a refund for three P-100 from order FR-4090 and gives no reason in the email; they would rather explain by phone.\",\"claim_lines\":[{\"sku\":\"P-100\",\"qty_affected\":3}],\"claim_type\":null,\"requested_resolution\":\"refund\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Customer asks for a refund for three P-100 from order FR-4090 and gives no reason in the email; they would rather explain by phone.",
+        "claim_lines": [
+          {
+            "qty_affected": 3,
+            "sku": "P-100"
+          }
+        ],
+        "claim_type": null,
+        "requested_resolution": "refund"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1905,
+      "output_tokens": 106
+    }
+  },
+  "suite": "sop-test"
+}

@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "st-14"
+  ],
+  "key": "90275f88ceb110cbceb7e3320c8a096c7a6a0ff1d65da7c93308d181fe00dbf8",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:44:02Z",
+  "response": {
+    "content": "{\"facts\": {\"claim_description\": \"Customer received only part of order DK-7701; 101 pieces of the oak side table (P-100) are missing.\", \"claim_lines\": [{\"sku\": \"P-100\", \"qty_affected\": 101}], \"claim_type\": \"shortage\", \"requested_resolution\": \"unspecified\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Customer received only part of order DK-7701; 101 pieces of the oak side table (P-100) are missing.",
+        "claim_lines": [
+          {
+            "qty_affected": 101,
+            "sku": "P-100"
+          }
+        ],
+        "claim_type": "shortage",
+        "requested_resolution": "unspecified"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1899,
+      "output_tokens": 106
+    }
+  },
+  "suite": "sop-test"
+}

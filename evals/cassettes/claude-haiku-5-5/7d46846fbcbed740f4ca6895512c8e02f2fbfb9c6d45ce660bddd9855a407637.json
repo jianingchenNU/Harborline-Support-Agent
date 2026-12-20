@@ -1,0 +1,25 @@
+{
+  "case_ids": [
+    "st-08"
+  ],
+  "key": "7d46846fbcbed740f4ca6895512c8e02f2fbfb9c6d45ce660bddd9855a407637",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:43:32Z",
+  "response": {
+    "content": "{\"facts\":{\"requested_change\":\"Customer asks to bring the delivery date of order IT-6006 forward by one week.\",\"change_kind\":\"date\"}}",
+    "structured": {
+      "facts": {
+        "change_kind": "date",
+        "change_lines": null,
+        "requested_change": "Customer asks to bring the delivery date of order IT-6006 forward by one week."
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1809,
+      "output_tokens": 52
+    }
+  },
+  "suite": "sop-test"
+}
