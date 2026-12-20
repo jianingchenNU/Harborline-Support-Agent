@@ -31,6 +31,7 @@ from uuid import UUID
 
 from arq.connections import RedisSettings
 from arq.constants import result_key_prefix
+from arq.cron import cron
 from arq.worker import Retry
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
@@ -61,6 +62,7 @@ from common.logging import get_logger
 from common.storage import S3ObjectStore
 from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
+from worker.sla import approval_sla_tick
 
 INBOUND_JOB_PREFIX = "inbound:"  # api.inbound.inbound_job_id
 RESUME_JOB = "resume_approval"
@@ -388,11 +390,17 @@ async def on_startup(ctx: dict[str, Any]) -> None:
 
     tool_schemas = ToolSchemas(fetch_tool_schemas)
     await tool_schemas.get()  # the start-up read; None when commerce-mcp does not answer now
+    # The one outbound port of the process: the graph's and the approval SLA cron's (M5.6).
+    outbound = RefusingOutboundMail()
+    ctx["outbound"] = outbound
+    # M5.6: the SLA cron is registered always, but runs only when enabled (default off).
+    ctx["approval_sla_enabled"] = settings.approval_sla_cron_enabled
+    _log.info("approval_sla_cron", enabled=settings.approval_sla_cron_enabled)
     ctx["pipeline"] = build_pipeline(
         GraphDeps(
             object_store=S3ObjectStore.from_settings(settings),
             models=build_runtime_router(settings, cassette_root=settings.cassette_dir),
-            outbound=RefusingOutboundMail(),
+            outbound=outbound,
             clock=utcnow,
             contacts=McpContactLookup(mcp_call_tool),
             authserv_id=settings.email_authserv_id,
@@ -433,6 +441,19 @@ class WorkerSettings:
     on_startup = on_startup
     on_shutdown = on_shutdown
     after_job_end = forget_inbound_result
+    # m5b-plan §7.1 (ARQ1, ARQ3): every minute and at start-up, never retried (the next minute
+    # is the retry); each step is guarded by its own marker row, not by arq's dedupe.
+    cron_jobs: ClassVar[list[Any]] = [
+        cron(
+            approval_sla_tick,
+            name="approval_sla",
+            minute=set(range(60)),
+            run_at_startup=True,
+            unique=True,
+            max_tries=1,
+            timeout=50,
+        )
+    ]
     health_check_interval: ClassVar[int] = 30  # seconds; `python -m worker --check` reads it
     # A deferred job (`Retry`) counts as a try: 20 tries cover a dead run's 5-minute lease and
     # a pending run of another message (30 s per wait).

@@ -167,6 +167,19 @@ async def read_token(
     return None if value is None else str(value)
 
 
+async def given_role_keys(session: AsyncSession, approval_id: UUID, revision: int) -> set[str]:
+    """The roles whose key is given on the request's revision (read only; the SLA cron's
+    reassignment, m5b-plan §7.2). A replaced key still names its role."""
+    rows = await session.execute(
+        text(
+            "SELECT DISTINCT role_key FROM app.approval_decisions WHERE approval_id = :i"
+            " AND revision = :r AND role_key IS NOT NULL"
+        ),
+        {"i": approval_id, "r": revision},
+    )
+    return {str(r[0]) for r in rows}
+
+
 async def parked_message_ids(session: AsyncSession, ticket_id: UUID) -> set[UUID]:
     """Messages of the ticket whose run is parked (a pending request of the message)."""
     return {r.message_id for r in await pending_of_ticket(session, ticket_id)}
@@ -200,6 +213,7 @@ __all__ = [
     "close",
     "effective",
     "entity_of",
+    "given_role_keys",
     "is_closed",
     "latest_of_message",
     "load_request",

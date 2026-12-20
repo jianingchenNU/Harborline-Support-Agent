@@ -279,6 +279,9 @@ services:
       # runtime in containers (writable ledger, per-day cap) is decided before deployment.
       CASSETTE_DIR: /srv/harborline/evals/cassettes
       PRICE_TABLE_PATH: /srv/harborline/evals/prices.yaml
+      # M5.6 approval SLA cron: off unless enabled (worker only). On, it acts on every due
+      # request of the dev database, test rows included, on the wall clock.
+      APPROVAL_SLA_CRON_ENABLED: ${APPROVAL_SLA_CRON_ENABLED:-false}
     volumes:
       - ../evals/cassettes:/srv/harborline/evals/cassettes:ro
       - ../evals/ledger/prices.yaml:/srv/harborline/evals/prices.yaml:ro

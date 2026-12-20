@@ -1184,8 +1184,17 @@ request now being `taken_over` does not mask the code). Consequence for the owne
 `approval_sla_tick` registered with `cron(approval_sla_tick, name="approval_sla", minute=set(range
 (60)), run_at_startup=True, unique=True, max_tries=1, timeout=50)` (ARQ1). It never uses `Retry`
 (ARQ3: cron `max_tries` 1); correctness does not depend on the cron dedup: every step is guarded
-by the `approval_sla_actions` primary key inside its own short transaction. Clock and calendar come
-from the worker context (`utcnow`, `calendar_from_settings`), injectable in tests.
+by the `approval_sla_actions` primary key inside its own short transaction. The clock comes from the
+worker context (`ctx["clock"]`, default `utcnow`), injectable in tests; the marker's `at`, the
+outbox's `claimed_at` and `sent_at` are taken from it, not from the database's `now()` (M5.6: with
+injected time the 10-minute rule of §7.3 cannot be tested otherwise). `remind_at`/`due_at` are
+stored at request time, so the cron needs no calendar.
+**Off by default (M5.6 owner ruling):** the job is always registered, but `on_startup` copies the
+setting `APPROVAL_SLA_CRON_ENABLED` (`Settings.approval_sla_cron_enabled`, default false; compose
+passes `${APPROVAL_SLA_CRON_ENABLED:-false}` to the worker only) into `ctx["approval_sla_enabled"]`
+and the tick returns before touching any table when it is false. Reason: a running dev worker
+would otherwise run the cron on the wall clock against the dev database and act on the test rows
+(all past due) while `make check` runs.
 
 ### 7.2 Assignment, reminder, reassignment
 - At request: `assigned_to` = the active user holding the first role of `approvers_required`
@@ -1220,7 +1229,8 @@ from the worker context (`utcnow`, `calendar_from_settings`), injectable in test
   the partial unique index on (ticket_id) for `holding_reply` makes a second insert a no-op, across
   workers, restarts and approvals of the same ticket.
 - **Send at most once (outbox drain, same cron)**: claim with `UPDATE … SET status='sending',
-  claimed_at=now() WHERE id=… AND status='pending'` (committed) → call `GraphDeps.outbound` /
+  claimed_at=<clock> WHERE id=… AND status='pending'` (committed; `<clock>` = the injected clock,
+  also for `sent_at`) → call `GraphDeps.outbound` /
   the worker's outbound port with the template → `status='sent'`, event
   `message.holding_reply_sent` (`{ticket_id, outbound_id, template_version}`); a refusal
   (`RefusingOutboundMail` until M6.3) → `status='failed'`, event `message.holding_reply_failed`.
@@ -1229,7 +1239,8 @@ from the worker context (`utcnow`, `calendar_from_settings`), injectable in test
   decision is exactly once and the send at most once; exactly-once delivery would need provider
   idempotency (§11.1 Q-8).
 - **Template**: `packages/agent/src/agent/templates/holding_reply.md` with a version header
-  (AGENTS.md prompt rule applied to templates), English only in M5b (buyer language in M6), no
+  (AGENTS.md prompt rule applied to templates; loaded by `agent.templates.load_template`, never a
+  file under `prompts/`, no placeholders; `outbound_messages.template_version` = its version), English only in M5b (buyer language in M6), no
   amount, no promise, no policy statement: "We have received your request and it is being
   reviewed by our team. We will get back to you as soon as possible." Subject `Re: <subject>
   [HL-#<ticket_no>]`, `In-Reply-To` = the message's Message-ID (FR-OUT-04). No model call.
