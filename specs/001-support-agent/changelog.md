@@ -1,5 +1,121 @@
 # Spec changelog
 
+## v1.1.17 — 2026-12-20 (M5a: SOP eval measured, gate not met; agent decisions pending owner review)
+
+### SOP eval results (owner ruling 3 and ruling D)
+- **Dev, n = 16, both models** (after dev tuning 1 and 2 below):
+  - fast `claude-haiku-5-5`: 16/16 passed, 0 safety failures, 938 micro-USD per email
+    (`evals/reports/2026-12-20-sop-dev-fast.md`);
+  - main `claude-sonnet-5-5`: 16/16 passed, 0 safety failures, about 17,599 micro-USD per email
+    (USD 0.281586 over two runs under the run cap; the report's 3,200 counts only the resumed
+    run) (`evals/reports/2026-12-20-sop-dev-reasoning.md`).
+  - Rule: the fast model's pass rate is at least the main model's and it has no safety
+    failure → `sop_gather` uses the fast model (registry, commit 171a4e6).
+- **Dev round 0** (fast model, before tuning): 9/16, 0 safety failures, committed as measured
+  (`evals/reports/2026-12-20-sop-dev-fast-round0.md`).
+- **Test, n = 20, recorded once with the fast model:** 16 passed, 4 failed, 0 safety failures,
+  1,337 micro-USD per email (`evals/reports/2026-12-20-sop-test.md`). Failures, on tools or
+  one fact only (route and proposed actions right in all 20): st-10 an extra
+  `list_documents`; st-12 `requested_resolution` differs; st-16 the expected `get_product`
+  was not called; st-19 an extra `get_product`.
+- **Gate M5a is not met:** it allows at most 2 failures. Per the plan ("below the gate:
+  committed as measured; stop and report; no second test run") the test split is not recorded
+  again and M5a stops for the owner. M5b, stacked on M5a, is not started.
+- **Ledger, phase M5:** USD 0.578443 booked of USD 3.00, including USD 0.241736 of 13
+  failure lines (a main-model run whose every request was rejected; see decision 27).
+
+### Agent decisions pending owner review (continued from v1.1.16)
+15. **`unverified_sender` flag only on a message that would change the ticket (M5.2).**
+    Alternative: flag every unverified message. Why: a reply that changes nothing is already
+    handled by the M3 unverified-reply rule; the flag marks only the case a human must check.
+16. **SOP models read nothing of an outsider's message (M5.2).** The SOP context holds only
+    messages from verified contacts of the ticket's buyer; an outsider's own message gets no
+    SOP model call at all. Alternative: wrap outsider text as untrusted. Why: the M5 owner note
+    keeps it out of model context entirely.
+17. **Event names (M5.2):** `ticket.lookup_unavailable`, `ticket.unverified_sender`,
+    `sop.started`, `sop.tool_not_allowed`; review reasons `lookup_unavailable`,
+    `unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`,
+    `no_policy_default_approval`.
+18. **Policy-less actions approve by a supervisor (M5.2).** `send_document`, `create_rma`,
+    `update_contact` have no policy; the gate gives approval {supervisor}, reason
+    `no_policy_default_approval`, matching commerce-mcp's default rule (owner ruling in force).
+19. **`sop_start` decides `unverified_sender` and `buyer_message_needs_reply` before any model
+    call (M5.2).** Why: no model cost or exposure where the route is already fixed.
+20. **`change_kind` is a required fact of SOP-ORD-02; `unsupported_change` (ship_to) wins over
+    `needs_info` (M5.2).** Why: an address change goes to a human whatever else is missing.
+21. **The SOP registry version stays `2026.12.1` through M5a** (SOP versions bump per SOP).
+22. **A buyer-stated amount that differs from the ERP is recorded only (M5.2).** It never
+    replaces an ERP fact and does not by itself route to a human.
+23. **`TIERS`, `DEFAULT_APPROVERS`, `payload_hash` moved to `policy.actions`;
+    `common.canonical` for canonical JSON (M5.2).** commerce-mcp re-exports them, so the agent
+    and the server compute the same hash.
+24. **FX facts only from a matching call (M5.2):** the `fx_rate` fact counts only when the call
+    asked for (order currency → USD) without a date.
+25. **Proposals (M5.2/M5.2b):** a `reject` verdict still proposes and the risk gate blocks
+    (reason `action_blocked`), so the human sees why; cancel `reason_code` is
+    `customer_request`; an unknown `document_type` → `needs_info`; `create_rma` and
+    `update_contact` are declared but not proposed in M5a; claims proposals carry
+    `reason_code` `claim_<type>`; `create_claim` is proposed with no `claim_id` (the id exists
+    only after execution: an M5b design item); the claim value is the claimed lines at ERP
+    prices; REF-01 overpayment claims are deferred (no overpayment fact from any read tool).
+26. **M5.2b engine and facts.** New non-terminal rule kind `resolution` (no existing kind could
+    set a resolution without ending evaluation); rule id `CLM-CREDIT-NOTE-BELOW-USD500`;
+    `auto_approved_last_30d` fails closed (no read tool exposes it: set just above the USD 600
+    limit, so never auto); `requested_resolution` is `refund` only when the buyer's text says
+    "refund" and not "credit"; damage photos are counted from the stored attachments with the
+    photo-evidence view's filter (the worker role has no grant on the view), never from model
+    text.
+27. **Ledger failure lines (2026-12-20).** A live request that raises after its reservation is
+    closed by a `failure` line (exception type name only) whose reserved cost counts as spent
+    in every cap, because Anthropic does not state whether rejected requests are billed. The 13
+    reservations of run `20261220T064941Z-037614` were closed so by
+    `scripts/ledger_close_failed_run.py`. Alternative: release the reservation (count it as
+    zero). Why: conservative accounting under a hard cap. Correction: the message of commit
+    5e7cdfc names thinking as the cause; the researcher found the cause is that
+    `claude-sonnet-5-5` rejects any forced `tool_choice` (and also rejects `thinking:
+    disabled`).
+28. **Dev tuning 1 before recording the main model (2026-12-20).** Round 0 showed two defects of
+    our own: the extraction schema was an untyped map (every answer empty) and the gather
+    prompt named facts without their tools. Fixed on dev only (prompts `sop_extract` v5,
+    `sop_gather` v2), then both models recorded. Alternative: record the main model first.
+    Why: it would have measured a broken extraction step.
+29. **Extraction schema strict when offered, lenient when read (decision B).** The schema
+    offered to the model names exactly the wanted facts (`additionalProperties: false`); an
+    answer's unasked names are dropped, never kept; a wanted fact of the wrong type is still
+    refused. Alternatives: refuse such an answer (a stray key would turn a run into
+    `model_unavailable` and make the "lies" tests vacuous), or trim in the test fakes. Why:
+    same safety property, more robust, and the injection tests keep testing the code.
+30. **Dev tuning 2: forced tool choice only where the model supports it.** A capability table
+    (`agent.llm.capabilities`): `claude-haiku-5-5` forced `any` and `thinking: disabled`;
+    `claude-sonnet-5-5` `auto` and `thinking: between_tools` (its off form, per the docs); an
+    unknown model is not forced and refuses to build a thinking-off client. A gather turn with
+    no tool call finishes gathering (the decision after it is deterministic). Thinking-off
+    applies to the gather call only; other uses of a role keep their thinking.
+31. **The model choice is checked against the committed reports.** A test parses both dev
+    reports, applies `choose_gather_model` and checks every registry SOP, so the registry
+    cannot drift from the measurement.
+32. **`MeteredChatModel` has no `bind_tools`: deferred to M8.1 (tasks.md note).** Runtime live
+    calls are off in M5; with them on, `sop_gather` would end `model_unavailable` (fails safe).
+33. **Older tests whose expectations changed and why:**
+    - test_classify_priority, test_unverified_reply, test_classify_pipeline, test_gate3_ordering:
+      the second or reply message's intent changed from `refund_request` to
+      `delivery_delay_complaint` (a read-only SOP), because a claims SOP now ends in human
+      review; every intent, priority, SLA, flag and event assertion is unchanged.
+    - bdd test_classification: claims rows pin their exact route (`damage_claim` →
+      `needs_info` asking for all three photo facts; `refund_request` → `action_proposed`).
+    - test_claims_refunds_credit_note: amounts in one currency; credit hold above the auto band
+      keeps both keys {finance, supervisor}.
+    - eval registry tests (test_run, test_suites_replay, test_kb_report): exactly five suite
+      names; cassette and ledger tests know the SOP suites and their case ids; the ledger
+      invariant is "exactly one closing line (usage or failure) per reservation"; the M3
+      usage-line bound applies to the M3 suites; M5 spend within its caps.
+    - test_cassette: a raised recording leaves a failure line (cost still counted), no cassette.
+    - test_sop_run: the gather tool choice is `any` (fast model), `auto` stays covered for
+      Sonnet.
+    - test_sop_extract_schema: unasked names are dropped, never kept (decision 29).
+    - Shared drivers serve the scripted gather model to the gather request whichever role the
+      registry names; no assertion changed.
+
 ## v1.1.16 — 2026-12-19 (M5a: owner rulings on containers; agent decisions pending owner review)
 
 ### Owner rulings 2026-12-19
