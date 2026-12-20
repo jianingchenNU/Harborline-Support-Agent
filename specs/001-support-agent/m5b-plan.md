@@ -228,7 +228,8 @@ FR-ADM-02).
 
 **PAT audit (N10).** Issuance and revocation are also written to the append-only
 `app.pat_audit (id, pat_id, user_id, action issued|revoked|expired_on_use, actor, at)` by
-`scripts/users.py` (as `app`), in the same transaction as the PAT row; UPDATE/DELETE/TRUNCATE
+`scripts/users.py` (as `app`), in the same transaction as the PAT row, and `expired_on_use` by the
+API's auth dependency (`app_api` INSERT, N-R2-1); UPDATE/DELETE/TRUNCATE
 refused by trigger; never the token or its digest. stdout keeps the one-time print of the token.
 
 ### 2.3 `app.approval_requests` (one row per approval round of a message run)
@@ -272,7 +273,8 @@ worker insert a row that is already `approved` with its own `approved_actions`. 
    rejected | taken_over`, never back; `approved` needs a non-null `approved_actions` and
    `decided_at`; `revision` changes only by +1 and only while `awaiting_approval`, together with
    `approved_actions`; `approvers_required` may only grow (`NEW @> OLD`); `requested_by_user_id`
-   only NULL → value while `awaiting_approval`; `assigned_to` only while `awaiting_approval`. Any
+   only NULL → value and only when `OLD.status = 'awaiting_approval'` (the takeover sets it and
+   `status = 'taken_over'` in one UPDATE, so the test is on OLD; N-R2-5); `assigned_to` only while `awaiting_approval`. Any
    other change raises (SQLSTATE `check_violation`, a fixed message naming the column, no value).
 4. **Closures** (§2.4) and **decisions** (§2.5) keep their own triggers. All trigger functions
    are fired in tests as `app_api`, `app_worker` and `app` (T-ROLE-3).
@@ -337,7 +339,7 @@ Trigger refuses UPDATE/DELETE/TRUNCATE (as `ticket_events`, M3.5).
 | approval_id | uuid FK | PK (approval_id, action_index) |
 | action_index | int | index into `approved_actions` |
 | jti | uuid UNIQUE | also in the event (not secret) for joining with `mcp.write_audit` |
-| token | text NOT NULL | the compact JWT. **No index, no unique or check constraint, no foreign key on this column** (R-4f: a driver's constraint message may echo the value); every constraint of the table names only ids and times |
+| token | text NOT NULL | the compact JWT. No index, unique, check or foreign key on this column (R-4f: a unique violation's DETAIL `Key (x)=(val)` would echo it). **This alone is not enough (B-R2-2):** a NOT NULL or CHECK violation on ANY column of the row reports `DETAIL: Failing row contains (…)` with every value of the row, the token included; asyncpg puts DETAIL into the error text, SQLAlchemy carries it, `hide_parameters` does not remove it, and Postgres writes ERROR + DETAIL to its own log. Hence the four measures below |
 | expires_at | timestamptz | = claim `exp` |
 | created_at | timestamptz | |
 
@@ -361,11 +363,25 @@ function only ever sees approved, unexpired, unclosed rows.
 on every approvals request and in a lifespan task every 60 s. `app_api` holds INSERT and DELETE
 on the table and column SELECT on `(approval_id, action_index, jti, expires_at)` only (PG1; R-4b:
 `DELETE … WHERE` needs SELECT on exactly the columns it reads, which these are); it never reads
-`token`. The insert of token rows runs on the API engine created with `hide_parameters=True`
-(R-4f); an `IntegrityError` or any other exception of that transaction is caught and replaced by
-`MintFailed("approval token rows could not be stored")` raised `from None` (no driver message,
-no parameters, no chained cause), HTTP 500 `mint_failed`, nothing committed. T-SEC-7 forces a PK
-violation on the insert and scans the captured logs and the response for the token.
+`token`.
+
+**Token rows never reach a constraint violation in a loggable form (B-R2-2):**
+1. **Validated in code before the INSERT:** the complete row (approval_id, action_index in range,
+   jti a UUID, token non-empty and of JWT shape, expires_at aware and in the future, created_at)
+   is a Pydantic model validated before the statement is built; a failure raises `MintFailed`
+   with field names only. So a NOT NULL or CHECK violation cannot come from our data.
+2. **Exception handling:** the insert runs on the API engine created with `hide_parameters=True`
+   (R-4f). Any exception of that transaction is caught in an `except` that does **not log it**,
+   and replaced by `MintFailed("approval token rows could not be stored")` raised `from None`
+   (no driver message, no parameters, no chained cause, `__context__` suppressed); HTTP 500
+   `mint_failed`, nothing committed. The global exception handler never sees the original.
+3. **Postgres's own log:** the compose `postgres` command pins `log_error_verbosity=terse` (no
+   DETAIL in the server log) besides the statement-logging settings of §9.
+4. **Tests:** T-SEC-7(b) forces a **NOT NULL violation** on the `approval_tokens` insert (test hook
+   bypassing step 1, e.g. a NULL `expires_at`), a CHECK violation if the table has any, and a PK
+   violation; it scans the API's captured logs, the HTTP response and the **Postgres container
+   log** for the token. T-SEC-8 asserts `SHOW log_error_verbosity` = `terse` on the running
+   database.
 
 **Why this design (alternatives considered).**
 | Option | Rejected because |
@@ -406,7 +422,7 @@ grants explicitly; nothing is granted by default".
 | Object | app_api | app_worker | mcp_app |
 |---|---|---|---|
 | schema `app` USAGE | yes | yes (0005) | yes (0003) |
-| `tickets` | SELECT, INSERT, UPDATE(assignee_id, status, status_reason, updated_at) | unchanged 0005 (SELECT, INSERT, UPDATE) | — |
+| `tickets` | SELECT, INSERT, UPDATE(assignee_id, status, status_reason, updated_at) | SELECT, INSERT, UPDATE(every column the worker writes — status, status_reason, escalated_to, the classification and flag columns, updated_at; listed from the model in 0006) — **not** `assignee_id` (N-R2-2: the table-level UPDATE of 0005 is revoked first, PG1) | — |
 | `messages` | SELECT, INSERT | unchanged (SELECT, INSERT, UPDATE) | — |
 | `attachments` | SELECT | unchanged | — |
 | `ticket_events` | SELECT, INSERT | unchanged (SELECT, INSERT) | — |
@@ -425,7 +441,7 @@ grants explicitly; nothing is granted by default".
 | `notifications` | SELECT, UPDATE(read_at) | SELECT, INSERT | — |
 | `outbound_messages` | SELECT | SELECT, INSERT, UPDATE(status, claimed_at, sent_at) | — |
 | `ticket_takeovers` (S5a, append-only) | SELECT, INSERT | SELECT | — |
-| `pat_audit` (N10, append-only; written by `scripts/users.py` as owner `app`) | SELECT | — | — |
+| `pat_audit` (N10, append-only; `issued`/`revoked` by `scripts/users.py` as owner `app`, `expired_on_use` by the API) | SELECT, INSERT | — | — |
 | `case_files`, `ticket_watchers` | SELECT | SELECT, INSERT | — |
 | sequences `ticket_no_seq`, `ticket_events_id_seq` | USAGE, SELECT | unchanged | — |
 | schema `lg_checkpoints` | none | owner | none |
@@ -510,7 +526,9 @@ keys_missing}`; no comment text — the comment stays in the decision row); then
   keys_missing}`. (06 "only fei approves → the graph stays interrupted".)
 - **Approvers recomputed (S11, defence in depth):** before counting keys, the API re-runs
   `policy.evaluate` on the stored `policy_facts` (with the current revision's amounts) and the
-  ticket flags, applies the same gate function the worker uses, and widens `approvers_required`
+  ticket flags, applies the same gate function the worker uses — moved from `agent.risk` to
+  `policy.gate.approvers_for(...)` in `packages/policy`, which both import (N-R2-3: `apps/api`
+  never imports `packages/agent`; T-SEC-3's dependency check asserts it) — and widens `approvers_required`
   to the union (the update guard allows only widening). A widened set records event
   `approval.approvers_widened` and leaves the new role's key missing. commerce-mcp stays the last
   line (`writes.py` approver coverage, step 6). T-API-5: a request row written with understated
@@ -530,7 +548,7 @@ After commit, for `approved`, `rejected`, `taken_over`: enqueue the resume job (
 `resume_enqueued: false`, logged (ids only); the sweeper re-enqueues (§8).
 
 **Two distinct users (point 3).** Every key is given by a different user id: one user gives at
-most one key per revision (unique index + check 7). This applies whenever `approvers_required`
+most one key per revision (unique index + check 8). This applies whenever `approvers_required`
 has two roles — above USD 2,000 (two-key band) and also a `credit_hold` buyer between USD 200 and
 2,000 (supervisor + finance, spec FR-HITL-04) — matching commerce-mcp's own rule "a verdict
 needing N ≥ 2 roles needs N distinct approver ids" (mcp-tools.md step 6, G11).
@@ -558,7 +576,7 @@ commerce-mcp, agent decision 23); `idempotency_key`, `expected_version`, `approv
 unchanged; `approvers_required` := `approvers_required ∪ (approvers of the edited verdict ∩
 {supervisor, finance})` — an edit never removes a key (an approver cannot edit an amount below
 a band to drop the second key). The editor's decision row (decision `edit`, `role_key` per check
-7) is the first key of the new revision; keys of the old revision no longer count. Events:
+8) is the first key of the new revision; keys of the old revision no longer count. Events:
 `approval.decided` with `decision: "edit"` and `{action_index, amount_from, amount_to}` (ids and
 integers only). Reason-code and reply-text edits are not in M5b (§11.1 Q-9).
 
@@ -687,7 +705,8 @@ outcome, result_ids}`), `escalation` (dict | None). No field ever holds a token.
    gated, and the subtasks not run are listed in the `human_review` event (`skipped_subtasks`).
 3. The ticket is not agent-actionable — status `escalated`, taken over (`assignee_id` set), or a
    ticket flag in {`sanctions_hit`, `bec_suspected`, `escalation_signal`} (one predicate,
-   `agent.tickets.agent_actionable`, used here, in `revalidate` check (f) and — the same SQL — in
+   `common.tickets.agent_actionable` in `packages/common` — not `packages/agent`, so `apps/api`
+   does not import LangGraph (N-R2-3) — used here, in `revalidate` check (f) and — the same SQL — in
    the API's check 7) — → `human_review` reason `agent_not_actionable` (FR-ESC-02: after takeover
    the agent does not act; the human sees the proposals as events). The status stays.
 4. A request in `awaiting_approval` or `approved`-unclosed exists on the ticket for the same
@@ -733,13 +752,13 @@ outcome, result_ids}`), `escalation` (dict | None). No field ever holds a token.
      durability="sync")` (LG6: dict keyed by interrupt id). This is idempotent (R-2): after a crash
      that followed a stored RESUME the answered interrupt is still listed, the same command re-runs
      `await_approval` once and the STORED value wins; once the task finished, a further resume with
-     that id is a no-op. Not found and the message is processed → `"already_resumed"`. Not found
-     and unprocessed (the run passed `await_approval` and a LATER node crashed) → `ainvoke(None,
-     …)`: a normal pending resume; there is no pending interrupt on the thread, so R-1's
-     "same interrupt re-raised" cannot apply, and recorded effects answer replayed nodes.
-     **An interrupt for ANOTHER approval id is pending** on the thread (a later round parked) →
-     `"superseded"`, a no-op: never `ainvoke(None)` (it would re-raise that other interrupt, R-1,
-     and could look like a resume).
+     that id is a no-op. **Branch order when it is not found (S-R2-4), first match wins:**
+     (i) **an interrupt for ANOTHER approval id is pending** on the thread (a later round parked)
+     → `"superseded"`, a no-op: never `ainvoke(None)` (it would re-raise that other interrupt,
+     R-1, and could look like a resume); (ii) the message is processed → `"already_resumed"`;
+     (iii) unprocessed and no interrupt pending (the run passed `await_approval` and a LATER node
+     crashed) → `ainvoke(None, …)`: a normal pending resume; recorded effects answer replayed
+     nodes.
   4. If the run ended (END reached) → `processed_at` set fenced (as `_run`); if it parked again
      (new round) → no `processed_at`; release the lease. **If it parked again on a request that
      is already decided** (the inbound job died between the `request_approval` commit and the
@@ -772,7 +791,9 @@ effect per action: node `execute_actions`, seq = `round × 100 + action_index`. 
 2. Defence in depth before any call: the action in `approved_actions` has the same
    `action_type`, entity, `idempotency_key`, `expected_version` as `actions[i]` and an amount ≤
    the original, and the ticket is still agent-actionable (§4.2 rule 3 predicate); else outcome
-   `refused_locally` → closure `voided` (`execution_refused` or `ticket_not_actionable`) →
+   `refused_locally` → closure `voided` (`execution_refused` or `ticket_not_actionable`) only when
+   the action belongs to a request (R2/R3 or an approved R1); on the R1-auto path (no request) no
+   closure, the effect records `refused_locally` (B-R2-1) →
    `human_review`.
 3. R2/R3: read the token in a short read transaction from `approval_tokens_ready` (kept in a local
    variable only). Missing (expired or purged) → call without a token (commerce-mcp answers a
@@ -780,7 +801,8 @@ effect per action: node `execute_actions`, seq = `round × 100 + action_index`. 
 4. Call through `McpToolCaller.write(...)` (new method in `agent.tools.mcp_caller`, the only
    `_meta` builder; reachable only from this node, static test T-SEC-6): arguments = the approved
    payload + `idempotency_key` + `expected_version` + `approval_token`; worker timeout 10 s.
-   Transient outcomes (`Unavailable`, timeout, transport error, `details.code = in_progress`)
+   Transient outcomes (`Unavailable`, timeout, transport error, `details.code` ∈ {`in_progress`,
+   `busy`} — `busy` is commerce-mcp's retryable lock-wait `Conflict`, `store.py` "busy"; S-R2-1)
    are retried inside the node with the same key and token, waits 2, 4, 8, 16, 16 s
    (`GraphDeps.sleep`, `keep_lease` before each), i.e. past commerce-mcp's 30 s pending window.
    **Token-free failure path (B4; R-3: a failed task's `repr(exc)` is stored in
@@ -791,7 +813,7 @@ effect per action: node `execute_actions`, seq = `round × 100 + action_index`. 
    message could quote a request), and `__cause__`/`__context__` are suppressed; the token variable
    is deleted in `finally`. The caller's own typed errors carry only commerce-mcp's error type,
    `details.code` and ids (commerce-mcp never echoes a token, mcp-tools.md). The HTTP client never
-   logs request bodies or headers (static check: no httpx/httpcore logger at DEBUG in the worker
+   logs request bodies or headers (static check: no httpx/httpcore logger and no `mcp` client library logger (N-R2-6) at DEBUG in the worker
    logging config; T-SEC-4 failure path).
 5. Outcome, classified on commerce-mcp's **typed `details.code`** (S4: never on the message
    text; commerce-mcp gains the codes in M5.4c, mcp-tools.md edit in §12) → one fenced effect
@@ -906,7 +928,8 @@ event once, and the same `approval_round` sequence.
   cannot drift; T-OVP-1 runs on that one function plus a commerce-mcp regression test for an order that is not `CANCELLED`; a cancelled order → `needs_info`
   (`ask_for [order]`, the settlement path stays human). **`get_invoice` is read by code, not by
   the model (S7):** `sop_decide` (and `revalidate`) call `get_invoice(so_no)` through
-  `McpToolCaller` directly, after gather, when the SOP is REF-01 and the claim type is
+  `McpToolCaller` directly, after gather, **before** the node's effect transaction and with a
+  lease renewal before the call (M5a rule: no transaction is held across a tool call; N-R2-7), when the SOP is REF-01 and the claim type is
   `overpayment`; the SOP registry's `read_tools`, required facts and SOP version are unchanged, so
   no text that enters a model request changes (D-NOMODEL, §4.9). `claim_type` `overpayment` →
   `issue_refund` (buyer asked "refund") else `issue_credit_note`, no `claim_id`, `reason_code`
@@ -943,9 +966,15 @@ or a void). No model call (M5b is deterministic): the SOP's buyer facts
 (`sop_results[ordinal].facts`, statements the buyer made) are reused; only ERP facts are re-read.
 0. **Check (f) first — ticket actionable (B3).** In one read transaction: the ticket status is not
    `escalated`, `assignee_id` IS NULL, and no flag in {`sanctions_hit`, `bec_suspected`,
-   `escalation_signal`} (the predicate of §4.2 rule 3). Fails → closure `voided`
-   (`ticket_not_actionable`) in the effect transaction, event `approval.voided`, `human_review`
-   reason `agent_not_actionable`; no ERP read, no new round, both modes. This closes the race in
+   `escalation_signal`} (the predicate of §4.2 rule 3). Fails → `human_review` reason
+   `agent_not_actionable`; no ERP read, no new round, both modes. **Closure only in check mode
+   (B-R2-1):** in check mode the round's request is `approved` and unclosed, so the effect
+   transaction writes closure `voided` (`ticket_not_actionable`) and event `approval.voided`. In
+   rebuild mode the round's request already has its closure (`consumed` on the follow-up path,
+   `voided`/`expired` written by `execute_actions`), and on the R1-auto path there is no request
+   at all: `revalidate` then writes no closure (a second one would violate the closures PK and
+   fail the effect transaction on every retry) and records only its effect and the event
+   `agent.not_actionable` `{message_id, round, mode}`. This closes the race in
    which an escalation or takeover lands after the approval and before execution. The API check 7
    (§3.3) closes the other order (escalation first, then a decision). T-REV-6 covers both orders
    and the third (escalation committed between `revalidate`'s effect and `execute_actions`:
@@ -956,9 +985,10 @@ or a void). No model call (M5b is deterministic): the SOP's buyer facts
    reads of §4.7): for order actions `get_order(ref=so_no)`, `get_buyer_profile()`,
    `get_fx_rate(from=order currency, to=USD)` (no `date`, decision 24), and per policy
    `get_claims(so_no)`, `get_shipment_tracking(so_no)`, `get_invoice(so_no)`. Reads may repeat after a crash (C8); the
-   node renews the lease between calls. `Unavailable` (after the caller's own retries) → closure
-   `voided` reason `erp_unavailable` and event `approval.voided` in the same effect transaction,
-   then `human_review` `erp_unavailable` (S3). Without the closure the request would stay
+   node renews the lease between calls. `Unavailable` (after the caller's own retries) → in check
+   mode closure `voided` reason `erp_unavailable` and event `approval.voided` in the same effect
+   transaction; in rebuild mode and on the R1-auto path no closure (same rule as step 0); then
+   `human_review` `erp_unavailable` (S3). Without the closure the request would stay
    `approved` and unclosed for ever: §4.2 rule 4 (`approval_pending`) would block every later
    proposal on that entity and D1 would count the message as parked. A human re-raises the
    request (M7) or a later message starts a new one.
@@ -1025,7 +1055,7 @@ deterministic key for round ≥ 1). A `rejected` or `taken_over` request ends th
 |---|---|---|
 | a planned subtask whose SOP max risk is R4 (`payment_details_change` → SOP-SEC-01, `legal_or_chargeback` → SOP-ESC-01) | after `plan_subtasks`, before any SOP runs: no SOP model call, no tool call for the run | `payment_details_change` \| `legal_or_chargeback` |
 | an action of tier R4 | `risk_gate` (rule R4 → escalate) | `tier_r4` |
-| sanctions screen hit (§6.2) | `identify_sender` effect (message text, every non-automatic message) or `risk_gate` (order destination, rule 1) | `sanctions_hit` |
+| sanctions screen hit (§6.2) | `identify_sender` effect (message text, every non-automatic message) | `sanctions_hit` |
 | verdict `escalate` | `risk_gate` | `verdict_escalate` |
 | flag `bec_suspected` (set by the M6.2 detector; no detector in M5b) | `risk_gate` | `bec_suspected` |
 
@@ -1040,16 +1070,15 @@ is dropped; no `BUYER_FACTS` entry, no `sop_extract` change). Deny-only, code on
   a replay returns the same result and the screen runs once per message) and in the state field
   `sanctions_screen`. Screening reads the message to protect the business; it gives the sender no
   capability and no model sees its result as text.
-- **What:** (a) the names and ISO codes in `policy/policies/sanctions.yaml` `destinations`,
-  matched case-insensitively on word boundaries (codes only as whole upper-case tokens) in the
-  working text of THIS message (subject + body after quote stripping; the translation is not
-  used, it is model output); (b) when the run reaches an SOP that reads an order (`get_order` by
-  code), the order's destination country code from the typed tool result compared by code
-  against the same list in `order_change`'s `sanctioned()` rule — the field is taken from
-  commerce-mcp's `get_order` output schema (mcp-tools.md), checked against
-  `contracts/odoo-fields.snapshot.json` by the implementer, not assumed here.
-- **On a hit:** route `identify_sender → escalate` (a hit under (b) routes `risk_gate →
-  escalate`, rule 1). Sender may change the ticket → ticket flag `sanctions_hit` (once) + event
+- **What:** the names in `policy/policies/sanctions.yaml` `destinations` (the file lists names
+  only; its rule is an exact, case-insensitive name match), matched case-insensitively as whole
+  words in the working text of THIS message (subject + body after quote stripping; the
+  translation is not used, it is model output). That covers 07's scenario fully.
+- **Not in M5b (S-R2-2, decision D-SANCTIONS-b):** screening of the order's destination or
+  consignee from ERP data. The list holds names, not country codes; `get_order` is called by the
+  model in gather, not by code; and the field and its policy/commerce-mcp effect are unverified.
+  M6.2's input guard keeps consignee and destination screening (plan §8 unchanged on this point).
+- **On a hit:** route `identify_sender → escalate`. Sender may change the ticket → ticket flag `sanctions_hit` (once) + event
   `ticket.sanctions_hit` `{message_id, matched, list_version}`, status `escalated` (§6.3). Sender
   may not change the ticket (outsider, unverified) → ticket flag `escalation_signal` (once) + event
   `ticket.escalation_signal` `{message_id, reasons: ["sanctions_hit"]}`, no status change; the
@@ -1126,7 +1155,10 @@ every worker transaction that changes the ticket, creates a request or executes
 re-checks the actionable predicate inside that transaction. Whichever commits first wins; the
 other sees it: a takeover committed first makes `request_approval` write no request (→
 `human_review` `agent_not_actionable`) and `execute_actions` record `refused_locally`; a worker
-commit first is then handled by step 2 or 3 above. The worker never writes `assignee_id`. The
+commit first is then handled by step 2 or 3 above. The worker never writes `assignee_id`
+(enforced: no UPDATE privilege on that column, §2.8; T-ROLE-1 asserts
+`has_column_privilege('app_worker', 'app.tickets', 'assignee_id', 'UPDATE')` is false, T-ROLE-2
+runs the worker suite with the narrowed grant; N-R2-2). The
 one unavoidable window — a write call already sent to commerce-mcp when the takeover commits —
 ends with that one write executed and recorded; the taker sees it as `action.executed`.
 The 06 scenario "Requester cannot approve their own request" binds as: a request pending, lee
@@ -1229,9 +1261,8 @@ interrupt and a processed message (`already_resumed`).
 | PAT never logged | auth dependency never logs headers; a structlog processor redacts `hlpat_[A-Za-z0-9_-]{43}` and the JWT shape in every event dict (defence in depth); CLI prints the token once with `print` | T-SEC-5: secret-scan over captured logs of CLI issue, every auth outcome (ok, 401 × each cause, 403), decision flows; the extended repository secret-scan test matches `hlpat_` and JWT shapes in committed files and cassettes |
 | Only `execute_actions` sends writes | `McpToolCaller.write` called only from `agent.nodes.execute_actions`; `sop_call_tool`'s allowlist stays ⊆ `READ_ONLY_TOOLS` | T-SEC-6 (AST + the M5a recording-fake test extended: writes appear only after an approved request or an R1 auto) |
 | Roles | grants of §2.8 | T-ROLE-1 (full privilege snapshot of `app_api`, `app_worker`, `mcp_app` from `information_schema.role_table_grants`, `column_privileges` and `has_*_privilege`, equal to §2.8; explicit negatives: worker INSERT decisions, INSERT or UPDATE of `approval_requests` status/revision/approved_actions/decided_at/requested_by_user_id, UPDATE approvers_required, SELECT `approval_tokens`/`token`, any PAT access; api SELECT `approval_tokens.token`; api/mcp_app any `lg_checkpoints` access) |
-
-| Token never in an exception, a driver message or a failure log (B4) | worker: `execute_actions` replaces every non-typed exception around the token read and the write call by `WriteCallFailed(...)` raised `from None` (§4.4 step 4; R-3: a failed task's `repr(exc)` lands in `checkpoint_writes`); the token variable is deleted in `finally`. API: minting and the token-row insert raise `MintFailed` `from None` (§2.6); the API engine is created with `hide_parameters=True` (`common.db.create_engine(url, *, hide_parameters: bool = False)`, the API passes `True`; R-4f: parameters hidden in logs and `StatementError` text); the token column carries no constraint or index, so no driver DETAIL can echo it (R-4f). Logging: the redaction processor runs **after** structlog's exception formatter (`format_exc_info` / `dict_tracebacks`) and before the renderer, so formatted tracebacks are redacted too; stdlib loggers go through the same chain (`ProcessorFormatter`). commerce-mcp: its error responses and logs never contain `_meta.approval_token` (existing rule) | T-SEC-7: failure-path secret scans — (a) fake MCP raises a transport error whose message contains the token → `checkpoint_writes`, effects, events and logs contain no token; (b) token-row insert forced to a PK violation → API logs and response contain no token; (c) a malformed, an expired and a replayed token sent to the real commerce-mcp app in-process → its captured logs and response bodies contain no token; (d) the redaction processor's position is asserted on the configured chain |
-| Postgres never logs statements with parameters (N5) | compose `postgres` command pins `log_statement=none`, `log_min_duration_statement=-1`, and `log_min_error_statement` raised to its highest level (an error log line would otherwise quote the failing statement); the exact highest value and any further parameter-logging setting are researcher item U-2 (§11.2), not taken from memory; documented in plan §10 | T-SEC-8 (requirement, U-2: no bind value of the token column in the Postgres server log on an error — forced errors on the token-row insert and a worker read, then a scan of the Postgres container log; static: the compose postgres command contains the settings; integration: `SHOW` each setting on the dev database as the owner) |
+| Token never in an exception, a driver message or a failure log (B4) | worker: `execute_actions` replaces every non-typed exception around the token read and the write call by `WriteCallFailed(...)` raised `from None` (§4.4 step 4; R-3: a failed task's `repr(exc)` lands in `checkpoint_writes`); the token variable is deleted in `finally`. API: minting and the token-row insert raise `MintFailed` `from None` (§2.6); the API engine is created with `hide_parameters=True` (`common.db.create_engine(url, *, hide_parameters: bool = False)`, the API passes `True`; R-4f: parameters hidden in logs and `StatementError` text); the token row is validated in code before the INSERT and the original exception is never logged or chained; Postgres runs with `log_error_verbosity=terse` (§2.6, B-R2-2). Logging: the redaction processor runs **after** structlog's exception formatter (`format_exc_info` / `dict_tracebacks`) and before the renderer, so formatted tracebacks are redacted too; stdlib loggers go through the same chain (`ProcessorFormatter`). commerce-mcp: its error responses and logs never contain `_meta.approval_token` (existing rule) | T-SEC-7: failure-path secret scans — (a) fake MCP raises a transport error whose message contains the token → `checkpoint_writes`, effects, events and logs contain no token; (b) token-row insert forced to a NOT NULL violation, a CHECK violation (if any) and a PK violation → API logs, the response and the Postgres container log contain no token (B-R2-2); (c) a malformed, an expired and a replayed token sent to the real commerce-mcp app in-process → its captured logs and response bodies contain no token; (d) the redaction processor's position is asserted on the configured chain |
+| Postgres never logs statements, parameters or row values (N5, B-R2-2) | compose `postgres` command pins `log_error_verbosity=terse` (removes DETAIL, e.g. "Failing row contains (…)", from the server log; this is the setting that matters for the token), `log_statement=none`, `log_min_duration_statement=-1`, and `log_min_error_statement` raised to its highest level (no STATEMENT line); the exact value of the latter is researcher item U-2 (§11.2), not taken from memory; documented in plan §10 | T-SEC-8 (requirement, U-2: no bind value of the token column in the Postgres server log on an error — forced errors on the token-row insert and a worker read, then a scan of the Postgres container log; static: the compose postgres command contains the settings; integration: `SHOW` each setting on the dev database as the owner) |
 
 `tests/fakes/deployed.py`: `api` → `app_api`; `worker` unchanged; T-ROLE-2 fixtures connect as
 the deployed roles (owner ruling R6 of 2026-12-20, "tested one way, deployed another").
@@ -1272,14 +1303,13 @@ spans then. Noted for M8 in tasks.md.
 
 ### 11.0 Conflicts for the owner (agent decisions pending owner review; the safest option is used)
 Each is a conflict between a source and what M5b needs. AGENTS.md says to stop and report a
-conflict; under the 2026-12-19 mandate the agent records a decision and continues. These three
-are recorded as **agent decisions pending owner review**; nothing below is final until ruled.
+conflict; under the 2026-12-19 mandate the agent records a decision and continues. These four
+(C-1…C-4) are recorded as **agent decisions pending owner review**; nothing below is final until ruled.
 | # | Conflict | Used (safest) | Consequence the owner should weigh |
 |---|---|---|---|
 | C-1 (was Q-1, S2) | plan §4.1 "one thread per ticket" vs an approval parked for hours, which would defer every later message of the ticket (`ThreadBusy`) until it fails; a new input on the parked thread is not a resume and strands the interrupt (R-1) | D1: one thread per message run; a DB ordering rule replaces `ThreadBusy`; legacy threads resumed (§4.1) | no state crosses runs through the checkpointer: M6's `thread_summary` (plan §4.2) must be built from the database (messages, events), not from the thread; plan §4.1 and agent-state.md change (§12); a later owner choice of "one thread per ticket" would need a migration of parked threads |
 | C-2 (was Q-2, N7) | 06 "Refund above the auto band…" (M6) expects `create_claim` executed before the interrupt at L3 with a `needs_approval` verdict; agent decision 1 requires `auto_approve` for any auto outcome | keep decision 1: `create_claim` goes to approval; with D-CLAIM-1 a new claim needs two approvals in sequence (§4.6 follow-up path) | approvers see two requests per new claim (claim, then money) at L0–L3; that M6 scenario fails as written until the owner rules whether `create_claim` (R1, no money) may run auto at L2/L3 under a `needs_approval` verdict; deciding it before M6.1 avoids rework |
 | C-3 (was Q-5, S5c) | 06 "Requester cannot approve their own request" and FR-HITL-04 need a human requester; none exists before M7. Revision 1 let the taker adopt the pending request and let others approve it, so the agent still executed after a takeover — against FR-ESC-02 | D-TAKE revised (§6.4): takeover sets pending requests `taken_over` with `requested_by_user_id` = taker; approved-unconsumed requests are voided by the worker (revalidate f / execute step 2); the taker decides; the taker gets 403 `requester_cannot_approve` (check 2, before the role check) | after a takeover nothing the agent proposed executes; the taker redoes the action by hand (M7 console, or the ERP until then); the 06 scenario binds through a takeover, not through a "human requests approval" path (an M7 endpoint could replace that binding later) |
-
 | C-4 (S14) | mandate point 7: a changed state "opens a new request" | a new request only when the fresh verdict is approvable; `reject`/`needs_info` → `human_review` `action_blocked` (§5.1) | a human sees the blocked proposal instead of an approver being asked to approve what the policy rejects (commerce-mcp would refuse it anyway) |
 
 ### 11.1 Open questions / ambiguities (reported, not resolved by guessing; safest option proposed and used unless the owner rules otherwise)
@@ -1297,7 +1327,7 @@ are recorded as **agent decisions pending owner review**; nothing below is final
 | Q-12 | decision 37: `budget_exceeded` "wired in M5b with execution"; no per-ticket cost accounting exists in replay mode | keep `False`; M5b auto executes R1 only; per-ticket budget accounting moves to M8.1 (tasks.md note) |
 | Q-13 | status after an approved action executes: FR/06 say reply sent and `resolved` (M6) | `human_review` reason `reply_required` until M6 drafts and sends |
 | Q-14 | an outsider's legal, bank-change or sanctions message on an existing ticket | no status change; case file + flag `escalation_signal` (who-may-change-a-ticket rule kept); the flag makes the ticket not agent-actionable (§4.2 rule 3) |
-| Q-15 | sanctions screening is an M6.2 input guard (plan §8) but 07's sanctions scenario is bound in M5b | D-SANCTIONS: deterministic destination screening of every non-automatic message's own text in `identify_sender`, plus the order's destination by code; no model (§6.2) |
+| Q-15 | sanctions screening is an M6.2 input guard (plan §8) but 07's sanctions scenario is bound in M5b | D-SANCTIONS: deterministic name screening of every non-automatic message's own text in `identify_sender`; no model; ERP destination/consignee screening stays M6.2 (§6.2, D-SANCTIONS-b) |
 | Q-16 | agent decision 38 (normalize reads outsiders' messages) | **resolved** by the owner ruling of 2026-12-20 (§0): the context rule is about which message is read; M5b adds no model step and changes no model request (§4.9) |
 | Q-17 | overpayment proposal amount: ERP overpaid vs buyer-stated | ERP value (decision 22); approver edits down |
 | Q-18 | ticket closed by a human while its approval is pending (M7 action) | out of M5b; M7's close runs the takeover transaction first (§6.4) |
@@ -1317,7 +1347,7 @@ Still unverified (designed around; verify before the named task, never from memo
 | # | Question | Needed by | Design without it |
 |---|---|---|---|
 | U-1 | SECURITY DEFINER hardening | — | not used (owner view, §2.6) |
-| U-2 | the exact setting(s) for `log_min_error_statement` / bind parameters on error | M5.4a (researcher) | test-pinned requirement: no bind value of the token column appears in the Postgres server log on an error. T-SEC-8 forces an error on the token-row insert and on a worker read, then scans the Postgres container log for the token; the setting is whatever makes that pass |
+| U-2 | the exact highest value of `log_min_error_statement` (the setting that removes row values from the server log, `log_error_verbosity=terse`, is pinned already, B-R2-2) | M5.4a (researcher) | test-pinned requirement: no value of the token column appears in the Postgres server log on an error. T-SEC-8 forces a NOT NULL violation on the token-row insert and an error on a worker read, then scans the Postgres container log for the token; the setting is whatever makes that pass |
 | U-3 | whether EXECUTE on a trigger function is re-checked at fire time (R-4e: undocumented) | M5.4a | not relied on: functions owned by `app`; T-ROLE-3 fires every trigger as each runtime role |
 
 ### 11.3 Tests per task (test-author writes and commits them first; each must fail before the implementation)
@@ -1329,7 +1359,8 @@ Still unverified (designed around; verify before the named task, never from memo
   privilege error; owner INSERT of an `approved` row → refused by the insert guard; every
   forbidden UPDATE of §2.3 item 3 (status backwards, revision +2, revision change after
   `approved`, `approvers_required` narrowed, worker column changed, `approved` without
-  `approved_actions`) refused; the legal ones pass; closure trigger refuses a closure on a
+  `approved_actions`) refused; the legal ones pass (including the takeover's single UPDATE of `status = 'taken_over'`,
+  `requested_by_user_id` and `decided_at`, N-R2-5); closure trigger refuses a closure on a
   non-approved request and `consumed` with another reason; closures and decisions refuse
   UPDATE/DELETE/TRUNCATE. T-ROLE-4 (R-4d): after 0006 a table created by `app` grants nothing to
   `app_worker`; `pg_default_acl` holds no entry for `app_worker`.
@@ -1393,24 +1424,30 @@ Still unverified (designed around; verify before the named task, never from memo
   `aget_state(...).tasks[*].interrupts` with the approval id (LG5), before the job returns.
 - T-RES-4 the resume value and interrupt value contain only the approval id (inspect
   `checkpoint_writes` rows); T-SEC-4.
-- T-RES-5 the inbound job on a parked message does not invoke the graph; a resume job for an
+- T-RES-5 the resume job's branch order (S-R2-4): with another approval's interrupt pending and
+  the message unprocessed → `"superseded"` and no `ainvoke`; the inbound job on a parked message does not invoke the graph; a resume job for an
   undecided request is a no-op; a second resume job of the same approval is a no-op.
 - T-RES-6 D1: a second message of the ticket runs to completion while the first is parked; a
   message whose ticket has a started, unfinished, unparked run is deferred.
 - T-REV-1 revalidation matrix (version, fx rate, buyer flag `credit_hold` added, claim rejected,
   cumulative credits, edited amount above new eligible): unchanged → execute; each change → the
   void reason of §5 step 4 and the right next node.
-- T-EXE-1 outcome table of §4.4 (fake MCP returning each `error.type` / `details.code`; an
+- T-EXE-1 outcome table of §4.4 (fake MCP returning each `error.type` / `details.code`, incl.
+  `busy` → retried with the same key and token, then `ok` (S-R2-1); an
   unknown or missing code → `refused`; the classifier never reads the message text — a
   `version_conflict` with an "approval token expired" message is still `conflict`).
 - T-RES-7 (B1) the follow-up path of §4.6 end to end, with a crash after each recorded effect and
   inside each node before its effect: one claim, one credit note, two requests, events once, the
   same `approval_round` sequence, effect seqs as the §4.6 table; a rebuild `revalidate` replayed
-  returns the stored round and does not increment again; a fourth round → `approval_rounds_exceeded`.
+  returns the stored round and does not increment again; a fourth round → `approval_rounds_exceeded`; an escalation committed after the claim executes
+  ends the rebuild `revalidate` in `human_review` with no closure write (B-R2-1).
 - T-RES-8 (R-2) resume idempotence on Postgres: crash after the RESUME write is stored → the
   resume job finds the interrupt still listed and resumes with the same command; a second resume
   job is a no-op; the stored value wins.
-- T-REV-6 (B3) ticket actionable, three orders: (i) escalation or takeover committed, then a
+- T-REV-6 (B3, B-R2-1) also: escalation during the D-CLAIM-1 follow-up (rebuild mode after the
+  claim's request is `consumed`) and `Unavailable` in rebuild mode → `human_review`, no second
+  closure, the effect commits on the first try; R1-auto path not actionable at `execute_actions`
+  step 2 → `refused_locally`, no closure. Ticket actionable, three orders: (i) escalation or takeover committed, then a
   decision → 409; (ii) decision `approved`, then escalation/takeover, then the resume →
   `revalidate` (f) voids with `ticket_not_actionable`, no ERP write; (iii) escalation committed
   after `revalidate`'s effect and before `execute_actions` → `refused_locally`, no write. Also an
@@ -1475,13 +1512,13 @@ id (ARQ2), T-SWP-4 `SWEEP_AFTER > LEASE_DURATION`.
 | plan.md §9, §10, §12, §13 | role `app_api`; every table of §2 with grants, column INSERT of `approval_requests` and the insert/update guards (B2); default privileges revoked; `approval_tokens_ready`; `APP_API_DB_PASSWORD`, `SWEEP_AFTER`; api signing-key mount; API engine `hide_parameters=True`; Postgres statement logging off (N5); redaction after exception formatting; what a checkpoint contains (unchanged: no token; a failed task stores `repr(exc)`, so exceptions on the write path are token-free) |
 | contracts/rest-api.md | approval routes and errors (§3, the revised check order with `requester_cannot_approve` second and 409 `ticket_not_actionable`), takeover (§6.4 revised), PAT auth, events: `approval.requested`, `approval.decided`, `approval.approved`, `approval.rejected`, `approval.taken_over`, `approval.revalidated`, `approval.voided`, `approval.expired`, `approval.consumed`, `approval.rounds_exceeded`, `approval.reminder_sent`, `approval.reassigned`, `action.executed`, `action.execution_failed`, `action.execution_unconfirmed`, `ticket.escalated`, `ticket.escalation_signal`, `ticket.sanctions_hit`, `ticket.taken_over`, `ticket.processing_stuck`, `message.holding_reply_sent`, `message.holding_reply_failed`; actor `user:<uuid>`; new review reasons |
 | contracts/agent-state.md | interrupt value `{approval_id}`; `Decision` read from the DB (no longer a resume value); new state fields; round key formula |
-| contracts/mcp-tools.md | (S4) every error of the write path carries a typed `details.code`: `token_required`, `token_invalid`, `token_expired`, `token_lifetime`, `token_already_used`, `scope_mismatch`, `approvers_not_covered`, `distinct_approvers` (step 6), `version_conflict` (step 4, with `current_version`), `in_progress` (step 2, retryable), `idempotency_key_reuse` (step 2), plus the policy decision for `PolicyRejected`; existing detail fields kept; the code set is closed and versioned with the contract; commerce-mcp implementation and its tests change in M5.4c (`services/commerce-mcp/.../writes.py` raises with the code; no message text changes). Client side: writes only from `execute_actions` through `McpToolCaller.write`, classified by code; `get_invoice` read by code for REF-01 overpayment |
+| contracts/mcp-tools.md | (S4) every error of the write path carries a typed `details.code`: `token_required`, `token_invalid`, `token_expired`, `token_lifetime`, `token_already_used`, `scope_mismatch`, `approvers_not_covered`, `distinct_approvers` (step 6), `version_conflict` (step 4, with `current_version`), `in_progress` (step 2, retryable), `busy` (entity-lock wait expired, retryable; `store.py`), `idempotency_key_reuse` (step 2), plus the policy decision for `PolicyRejected`; existing detail fields kept; the code set is closed and versioned with the contract; commerce-mcp implementation and its tests change in M5.4c (`services/commerce-mcp/.../writes.py` raises with the code; no message text changes). Client side: writes only from `execute_actions` through `McpToolCaller.write`, classified by code; `get_invoice` read by code for REF-01 overpayment |
 | contracts/rest-api.md (S14) | queue filter `?status=awaiting_approval&role=` replaces `?status=pending&level=`; decision body keeps `reply_text?` (non-null → 422 `edit_not_allowed` in M5b); 403 codes `requester_cannot_approve` (any requester or taker, ever), `role_not_permitted`; 409 `ticket_not_actionable`; takeover of an escalated ticket compliance/admin only, status kept |
 | contracts/agent-state.md | `ProposedAction.version_source` (S6); `executed_actions`; `revalidate_mode`; `sanctions_screen` |
 | packages/policy | `policy.money.overpaid` shared by worker and commerce-mcp (N4) |
 | tasks.md (gate notes) | M6 gate note (N7): C-2 conflicts with features/06 "Refund above the auto band…"; the deferred "auto-approved within L3" scenario needs a worker-side mirror of commerce-mcp's auto-execute allowlist; M8 note: tool spans exclude write arguments (N6) |
 | tasks.md | M5.4 split (a–e), M5.5–M5.7 ticked only when tested; M8.1 note: per-ticket budget (`budget_exceeded`); M6 note: C-2 decision needed; M6.2 note: message-text sanctions screening already in M5b; follow-up task if the T-EVAL-1 re-replay is below a gate ("not met, as measured") |
-| changelog.md v1.1.19 | M5b design accepted; agent decisions D1, D4 (decision 40 closed), D-CLAIM-1, D-OVERPAY (code read), D-SANCTIONS (deterministic, every message), D-TAKE (revised), D-NOMODEL, D9 (`app_api`), the token-storage choice; C-1…C-3 as pending owner review; Q-3…Q-19, A-1, A-2 status |
+| changelog.md v1.1.19 | M5b design accepted; agent decisions D1, D4 (decision 40 closed), D-CLAIM-1, D-OVERPAY (code read), D-SANCTIONS (deterministic name match, every message; D-SANCTIONS-b: ERP destination screening stays M6.2), D-TAKE (revised), D-NOMODEL, D9 (`app_api`), the token-storage choice; C-1…C-4 as pending owner review; Q-3…Q-19, A-1, A-2 status |
 | tests/bdd/test_feature_collection.py | DEFERRED loses the nine M5b rows (§1.2) |
 | tests/fakes/deployed.py | `api` → `app_api` |
 
@@ -1532,3 +1569,17 @@ in a second message) are addressed below.
 | N10 | append-only `pat_audit` | §2.2, §2.8 |
 | N11 | `run_sop` stops after a review reason (M5a kept); skipped subtasks listed | §4.2 rule 2 |
 | U-2 | test-pinned requirement; setting from the researcher in M5.4a | §9, §11.2 |
+| **Round 2** | | |
+| B-R2-1 | closures in `revalidate` only in check mode; rebuild mode and the R1-auto path route without a closure; `execute_actions` step 2 writes a closure only for a request; T-REV-6, T-RES-7 cases | §5 steps 0–1, §4.4 step 2, §11.3 |
+| B-R2-2 | "Failing row contains" handled: row validated in code before INSERT; original exception never logged or chained; `log_error_verbosity=terse`; T-SEC-7/8 force NOT NULL (and CHECK) violations and scan API and Postgres logs | §2.6, §9, §11.2 U-2 |
+| S-R2-1 | `busy` added to the code set as retryable; T-EXE-1 row | §4.4 step 4, §12, §11.3 |
+| S-R2-2 | screen (b) dropped; names only; ERP destination/consignee screening stays M6.2 (D-SANCTIONS-b) | §6.1, §6.2, §11.1 Q-15 |
+| S-R2-3 | four conflicts everywhere; table joined | §11.0, §12 |
+| S-R2-4 | resume branch order stated, "superseded" first; T-RES-5 case | §4.3 step 3, §11.3 |
+| N-R2-1 | `app_api` INSERT on `pat_audit` for `expired_on_use` | §2.2, §2.8 |
+| N-R2-2 | worker column UPDATE on `tickets` without `assignee_id`; T-ROLE-1 | §2.8, §6.4 |
+| N-R2-3 | actionable predicate in `packages/common`, approver gate in `packages/policy`; api never imports agent | §4.2 rule 3, §3.3 |
+| N-R2-4 | check numbers 7 → 8 | §3.3, §3.4 |
+| N-R2-5 | update guard tests `OLD.status`; takeover UPDATE in T-ROLE-3 | §2.3, §11.3 |
+| N-R2-6 | `mcp` client logger pinned | §4.4 step 4 |
+| N-R2-7 | `get_invoice` read before the effect transaction with a lease renewal | §4.7 |
