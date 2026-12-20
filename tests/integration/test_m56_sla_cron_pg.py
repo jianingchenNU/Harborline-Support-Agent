@@ -558,7 +558,8 @@ async def test_a_disabled_cron_leaves_a_due_request_alone(sla: SlaWorld) -> None
     """Hazard: the worker container runs the registered cron on the wall clock against the dev
     database. `on_startup` copies the setting APPROVAL_SLA_CRON_ENABLED into
     `ctx["approval_sla_enabled"]`; a False there makes the tick return before it touches the
-    database. A context without the key (these tests call the job directly) is enabled."""
+    database. A context WITHOUT the key is disabled too (the gate fails closed; the test
+    contexts set the key True explicitly)."""
     req = await sla.request()
     sla.at(DUE_AT + timedelta(hours=1))
     off = {**sla.ctx(), "approval_sla_enabled": False}
@@ -567,6 +568,10 @@ async def test_a_disabled_cron_leaves_a_due_request_alone(sla: SlaWorld) -> None
     main = importlib.import_module("worker.main")
     (job,) = [j for j in main.WorkerSettings.cron_jobs if j.name == "approval_sla"]
     await job.coroutine(off)  # the registered entry point, as arq calls it
+    assert await sla.untouched(req)
+    keyless = {k: v for k, v in sla.ctx().items() if k != "approval_sla_enabled"}
+    await sla.tick(ctx=keyless)
+    await job.coroutine(keyless)
     assert await sla.untouched(req)
     await sla.tick(ctx={**sla.ctx(), "approval_sla_enabled": True})
     assert await sla.markers(req) == ["remind", "reassign"]

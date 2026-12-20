@@ -33,7 +33,8 @@ Interfaces these tests FIX for the implementer (m5b-plan §7 leaves them open):
   flag `holding_reply_uncertain` in `tickets.flags`;
 - `on_startup` copies the setting `approval_sla_cron_enabled` (env APPROVAL_SLA_CRON_ENABLED,
   default false) into `ctx["approval_sla_enabled"]`; `approval_sla_tick` returns at once, touching
-  no table, when that key is False; a ctx without the key is enabled;
+  no table, when that key is False OR MISSING (the gate fails closed, M5b gate fix 5); the test
+  contexts set it True explicitly;
 - pure helpers `common.approvals.sla.missing_roles`, `reassignment_pools`, `due_steps`.
 """
 
@@ -139,6 +140,7 @@ class SlaWorld:
             "session_factory": async_sessionmaker(self.worker, expire_on_commit=False),
             "outbound": outbound if outbound is not None else self.outbound,
             "clock": lambda: self.now,
+            "approval_sla_enabled": True,  # the gate fails closed: tests switch it on explicitly
         }
 
     async def tick(self, *, ctx: dict[str, Any] | None = None) -> Any:

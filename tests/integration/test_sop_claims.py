@@ -373,6 +373,11 @@ async def test_a_damage_claim_reported_after_seven_days_is_rejected_and_blocked(
     assert all(
         a["action_type"] not in ("issue_credit_note", "issue_refund") for a in run.proposed_actions
     )
+    gate = gate_decision(run, run.proposed_actions[0])
+    assert gate.outcome == "block"
+    assert "verdict_reject" in gate.reasons
+    assert run.result.review_reason == "action_blocked"
+    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "action_blocked")
     assert_nothing_executed(run)
 
 

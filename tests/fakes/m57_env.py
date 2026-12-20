@@ -25,7 +25,9 @@ Interfaces these tests FIX for the implementer (m5b-plan §8 leaves them open):
   `sweep_job_id(message_id, k) -> "sweep:<message id>:<k>"` and
   `resume_job_id(approval_id, now) -> "resume:<approval id>:sweep:<floor(epoch seconds / 300)>"`;
 - ctx keys: `session_factory` (worker role), `redis` (`enqueue_job`), `clock` (callable ->
-  aware datetime; default utcnow), `sweeper_enabled` (bool; a missing key counts as enabled);
+  aware datetime; default utcnow), `sweeper_enabled` (bool; the gate fails closed: False OR
+  MISSING means
+  the sweep returns before touching any table, M5b gate fix 5; the test contexts set it True);
   the job raises nothing for one row that fails but lets a `BaseException` through;
 - messages: `direction='inbound' AND processed_at IS NULL AND received_at < now - SWEEP_AFTER
   AND sweep_count < 3`, no request of the message in effective status `awaiting_approval`, and the
@@ -122,6 +124,7 @@ class SweepWorld:
             "session_factory": async_sessionmaker(self.sla.worker, expire_on_commit=False),
             "redis": self.redis,
             "clock": lambda: self.now,
+            "sweeper_enabled": True,  # the gate fails closed: tests switch it on explicitly
             **extra,
         }
 

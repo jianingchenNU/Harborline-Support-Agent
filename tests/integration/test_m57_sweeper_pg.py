@@ -375,7 +375,12 @@ async def test_the_sweep_runs_with_no_pipeline_and_no_model(sweep_world: SweepWo
     w = sweep_world
     _, mid = await w.stale_message(age=STALE)
     ctx = w.ctx()
-    assert set(ctx) == {"session_factory", "redis", "clock"}  # nothing else is reachable
+    assert set(ctx) == {
+        "session_factory",
+        "redis",
+        "clock",
+        "sweeper_enabled",
+    }  # nothing else is reachable
     await w.sweep(ctx=ctx)
     assert w.inbound_jobs(mid) == [f"sweep:{mid}:1"]
 
@@ -394,8 +399,8 @@ async def test_the_sweep_writes_no_message_outcome_itself(sweep_world: SweepWorl
 async def test_a_disabled_sweeper_touches_nothing(sweep_world: SweepWorld) -> None:
     """The running worker container runs the registered cron on the wall clock against the dev
     database; `on_startup` copies SWEEPER_ENABLED into `ctx["sweeper_enabled"]`; False returns
-    before any table is touched (the session factory is never even called). A context without
-    the key counts as enabled."""
+    before any table is touched (the session factory is never even called). A context WITHOUT
+    the key is disabled too (the gate fails closed)."""
     w = sweep_world
     _, mid = await w.stale_message(age=STALE)
 
@@ -404,10 +409,14 @@ async def test_a_disabled_sweeper_touches_nothing(sweep_world: SweepWorld) -> No
 
     off = w.ctx(sweeper_enabled=False)
     off["session_factory"] = boom
+    keyless = {k: v for k, v in w.ctx().items() if k != "sweeper_enabled"}
+    keyless["session_factory"] = boom
     await w.sweep(ctx=off)
+    await w.sweep(ctx=keyless)
     main = importlib.import_module("worker.main")
     (job,) = [j for j in main.WorkerSettings.cron_jobs if j.name == "sweeper"]
     await job.coroutine(off)  # the registered entry point, as arq calls it
+    await job.coroutine(keyless)
     assert w.redis.enqueued == []
     assert await w.sweep_count(mid) == 0
     await w.sweep(ctx=w.ctx(sweeper_enabled=True))

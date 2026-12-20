@@ -24,6 +24,8 @@ from worker.main import build_redis_settings, forget_inbound_result
 
 pytestmark = pytest.mark.integration
 
+OWN_JOB_IDS: set[str] = set()  # job ids this test enqueued or ran, cleaned in the fixture
+
 
 @pytest.fixture
 async def pool() -> AsyncIterator[ArqRedis]:
@@ -32,6 +34,18 @@ async def pool() -> AsyncIterator[ArqRedis]:
     try:
         yield p
     finally:
+        # every key the test created: the queue's jobs (the sweep also enqueues for rows other
+        # tests left in the shared dev database), their job, result, retry and in-progress keys,
+        # and the plain `resume:<id>` job of this test (registered by `own_job_ids`)
+        ids = {j.job_id for j in await p.queued_jobs(queue_name=queue)} | OWN_JOB_IDS.copy()
+        OWN_JOB_IDS.clear()
+        for job_id in ids:
+            await p.delete(
+                f"arq:job:{job_id}",
+                f"arq:result:{job_id}",
+                f"arq:retry:{job_id}",
+                f"arq:in-progress:{job_id}",
+            )
         await p.delete(queue)
         await p.aclose()
 
@@ -43,6 +57,8 @@ async def test_a_finished_resume_job_does_not_block_the_sweeps_reenqueue(
     req = await w.request_on_stale_message(age=timedelta(hours=1))
     await w.decide(req, "approved", ago=timedelta(minutes=3))
     plain = f"resume:{req.id}"
+    module = importlib.import_module("worker.sweeper")
+    OWN_JOB_IDS.update({plain, module.resume_job_id(req.id, w.now)})
     ran: list[str] = []
 
     async def resume_approval(ctx: dict[str, Any], approval_id: str) -> str:
@@ -68,7 +84,6 @@ async def test_a_finished_resume_job_does_not_block_the_sweeps_reenqueue(
 
         await w.sweep(ctx=w.ctx(redis=pool))
         queued = [j.job_id for j in await pool.queued_jobs(queue_name=pool.default_queue_name)]
-        module = importlib.import_module("worker.sweeper")
         assert module.resume_job_id(req.id, w.now) in queued
         # the sweep enqueued the job for exactly this request and nothing under the plain id
         assert plain not in queued
@@ -76,4 +91,4 @@ async def test_a_finished_resume_job_does_not_block_the_sweeps_reenqueue(
             module.resume_job_id(req.id, w.now)
         ]
     finally:
-        await pool.delete(f"arq:result:{plain}", f"arq:job:{plain}")
+        OWN_JOB_IDS.add(plain)

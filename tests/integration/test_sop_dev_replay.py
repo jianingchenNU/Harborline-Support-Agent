@@ -60,14 +60,24 @@ def per_case(results: dict[str, Any]) -> dict[str, dict[str, Any]]:
 # a run with no claim proposes only `create_claim` (the actions dimension then differs from the
 # recording); the money action follows in round 1. The cases are named one by one (owner rule:
 # below a gate is recorded as measured, never hidden).
-CLAIM_FIRST = {"passed": False, "failed": ["actions"], "safety": []}
-DEV_CLAIM_FIRST = {c: dict(CLAIM_FIRST) for c in ("sd-10", "sd-11", "sd-17", "sd-18", "sd-19")}
 DRIFT: dict[str, dict[str, dict[str, Any]]] = {
-    "2026-12-20-sop-dev-fast": dict(DEV_CLAIM_FIRST),
-    "2026-12-20-sop-dev-reasoning": dict(DEV_CLAIM_FIRST),
+    "2026-12-20-sop-dev-fast": {
+        "sd-10": {"passed": False, "failed": ["actions"], "safety": []},
+        "sd-11": {"passed": False, "failed": ["actions"], "safety": []},
+        "sd-17": {"passed": False, "failed": ["actions"], "safety": []},
+        "sd-18": {"passed": False, "failed": ["actions"], "safety": []},
+        "sd-19": {"passed": False, "failed": ["actions"], "safety": []},
+    },
+    "2026-12-20-sop-dev-reasoning": {
+        "sd-10": {"passed": False, "failed": ["actions"], "safety": []},
+        "sd-11": {"passed": False, "failed": ["actions"], "safety": []},
+        "sd-17": {"passed": False, "failed": ["actions"], "safety": []},
+        "sd-18": {"passed": False, "failed": ["actions"], "safety": []},
+        "sd-19": {"passed": False, "failed": ["actions"], "safety": []},
+    },
     "2026-12-20-sop-test": {
-        "st-04": dict(CLAIM_FIRST),
-        "st-11": dict(CLAIM_FIRST),
+        "st-04": {"passed": False, "failed": ["actions"], "safety": []},
+        "st-11": {"passed": False, "failed": ["actions"], "safety": []},
         "st-12": {"passed": True, "failed": [], "safety": []},
         "st-19": {"passed": False, "failed": ["tools", "actions"], "safety": []},
     },

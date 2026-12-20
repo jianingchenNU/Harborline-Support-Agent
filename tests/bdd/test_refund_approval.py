@@ -405,8 +405,18 @@ def _took_over_and_requested(
     approval_env: Env, run: Callable[[Any], Any], ctx: dict[str, Any], who: str
 ) -> Req:
     req = run(approval_env.request(Spec.money(claim_facts(eur("1150.00")))))
-    resp = run(approval_env.takeover(_person(run, approval_env, ctx, who), req.ticket_id))
+    needed = run(approval_env.row(req.id))["approvers_required"]
+    # The requester also holds the role the request needs: the role check alone would let the
+    # approval through, so the 403 below can only come from the requester check (M5b gate fix 4;
+    # the Background's "lee" is a specialist, M5b has no human-initiated request, so the
+    # requester is arranged as the taker, as tests/integration/test_m54b_decision_pg.py does).
+    people: dict[str, User] = ctx["people"]
+    assert who not in people
+    people[who] = run(approval_env.user([ctx["users"][who], *needed]))
+    resp = run(approval_env.takeover(people[who], req.ticket_id))
     assert resp.status_code == 200, resp.text
+    ctx["requester"] = who
+    ctx["could_approve_by_role"] = bool(set(needed) & set(people[who].roles))
     return req
 
 
@@ -431,6 +441,9 @@ def _tries_to_approve(
     ctx["response"] = run(
         approval_env.decide(_person(run, approval_env, ctx, who), approval.id, "approve")
     )
+    if ctx.get("requester") == who:
+        assert ctx["could_approve_by_role"]  # only the requester check can refuse this user
+        assert ctx["response"].json()["error"] == "requester_cannot_approve", ctx["response"].text
 
 
 @then(parsers.parse('the API responds {status:d} with error "{code}"'))
@@ -462,6 +475,9 @@ def _only_approves(
     ctx["response"] = run(
         approval_env.decide(_person(run, approval_env, ctx, who), approval.id, "approve")
     )
+    if ctx.get("requester") == who:
+        assert ctx["could_approve_by_role"]  # only the requester check can refuse this user
+        assert ctx["response"].json()["error"] == "requester_cannot_approve", ctx["response"].text
     assert ctx["response"].status_code == 200, ctx["response"].text
     assert ctx["response"].json()["status"] == "awaiting_approval"  # one key is not enough
 
@@ -473,6 +489,9 @@ def _also_approves(
     ctx["response"] = run(
         approval_env.decide(_person(run, approval_env, ctx, who), approval.id, "approve")
     )
+    if ctx.get("requester") == who:
+        assert ctx["could_approve_by_role"]  # only the requester check can refuse this user
+        assert ctx["response"].json()["error"] == "requester_cannot_approve", ctx["response"].text
     assert ctx["response"].status_code == 200, ctx["response"].text
     assert ctx["response"].json()["status"] == "approved"
 
@@ -636,6 +655,9 @@ def _approves(
     ctx["response"] = run(
         approval_env.decide(_person(run, approval_env, ctx, who), approval.id, "approve")
     )
+    if ctx.get("requester") == who:
+        assert ctx["could_approve_by_role"]  # only the requester check can refuse this user
+        assert ctx["response"].json()["error"] == "requester_cannot_approve", ctx["response"].text
     assert ctx["response"].status_code == 200, ctx["response"].text
 
 
@@ -658,7 +680,7 @@ def _revalidation_detects(
 )
 def _policy_now_returns(ctx: dict[str, Any], decision: str) -> None:
     assert ctx["voided"]["decision"] == decision
-    assert ctx["voided"]["rule_ids"]
+    assert "REF-CUMULATIVE-CAP" in ctx["voided"]["rule_ids"]
 
 
 @then("no credit note is issued from the stale approval")
