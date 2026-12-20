@@ -1,4 +1,4 @@
-# ruff: noqa: E501, PT018, F811, F401
+# ruff: noqa: PT018, F811, F401
 """M5.4b T-API-1 (check order of the decision route), T-API-2 (two distinct keys), T-API-5
 (approvers recomputed, widen only), T-API-6 (key givers re-checked at the last key).
 
@@ -563,7 +563,8 @@ CAUSES = {
     "deactivated": "UPDATE app.users SET active = false WHERE id = :u",
     "role_removed": "UPDATE app.users SET roles = ARRAY['specialist'] WHERE id = :u",
     "pat_revoked": "UPDATE app.personal_access_tokens SET revoked_at = now() WHERE user_id = :u",
-    "pat_expired": "UPDATE app.personal_access_tokens SET expires_at = now() - interval '1 second' WHERE user_id = :u",
+    "pat_expired": "UPDATE app.personal_access_tokens SET created_at = now() - interval '2 days',"
+    " expires_at = now() - interval '1 second' WHERE user_id = :u",
 }
 
 
