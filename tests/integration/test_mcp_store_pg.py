@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from common.config import Settings
 from common.db import create_engine
+from fakes import deployed
 
 pytestmark = pytest.mark.integration
 
@@ -37,7 +38,7 @@ def _url() -> str:
     secret = Settings().mcp_database_url  # pyright: ignore[reportCallIssue]
     if secret is None:
         pytest.fail("MCP_DATABASE_URL is not configured (.env; run `make up`, `make migrate`)")
-    return secret.get_secret_value()
+    return deployed.checked_url(secret, "commerce-mcp", "MCP_DATABASE_URL")
 
 
 def _u() -> str:

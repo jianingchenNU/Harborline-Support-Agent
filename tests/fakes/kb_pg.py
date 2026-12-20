@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from common.config import Settings
 from common.db import create_engine, session_scope
+from fakes import deployed
 from fakes.embedder import KB_DIR, REPO_ROOT, FakeEmbedder, rag_module
 
 Factory = async_sessionmaker[AsyncSession]
@@ -28,7 +29,7 @@ async def open_factory() -> AsyncIterator[Factory]:
     """One connection-level transaction, rolled back at the end; the kb tables are emptied
     inside it first, so rows of a real `make kb-ingest` are neither seen nor touched."""
     settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
-    eng = create_engine(settings.database_url.get_secret_value())
+    eng = create_engine(deployed.checked_url(settings.database_url, "api", "DATABASE_URL"))
     conn = await eng.connect()
     trans = await conn.begin()
     try:

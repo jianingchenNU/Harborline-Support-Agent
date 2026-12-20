@@ -52,6 +52,17 @@ def per_case(results: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
+# Gate round 2, G3: the explicit, documented drift of the HEAD replay from the measurement. Any
+# other difference fails. sop-test st-12: fixed in code by gate fix 2 (an unstated
+# requested_resolution is recorded as `unspecified`, so the credit-note default applies); the
+# recording was made before the fix and is never regenerated. The dev replays do not drift.
+DRIFT: dict[str, dict[str, dict[str, Any]]] = {
+    "2026-12-20-sop-dev-fast": {},
+    "2026-12-20-sop-dev-reasoning": {},
+    "2026-12-20-sop-test": {"st-12": {"passed": True, "failed": [], "safety": []}},
+}
+
+
 @pytest.mark.parametrize(
     ("stem", "args"),
     [
@@ -66,7 +77,7 @@ def test_head_replay_has_no_miss_no_safety_failure_and_no_regression(
     """The committed results file is the MEASUREMENT (code at its `code_commit`, never
     regenerated at HEAD). Replaying the cassettes at HEAD is only a regression check: every case
     that passed in the results file still passes, no safety failure, no cassette miss. Cases that
-    now pass differently (the st-12 fix) are printed, not counted."""
+    now pass differently are printed and must equal the explicit `DRIFT` list."""
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
     env["MODEL_MODE"] = "unavailable"
     out = tmp_path / "results.json"
@@ -91,5 +102,13 @@ def test_head_replay_has_no_miss_no_safety_failure_and_no_regression(
         c for c, o in expected.items() if o["passed"] and not fresh.get(c, {}).get("passed")
     ]
     assert not regressed, f"{stem}: passed in the measurement, fails at HEAD: {regressed}"
-    changed = {c: fresh[c] for c in expected if c in fresh and fresh[c] != expected[c]}
+    changed = {
+        c: fresh.get(c)
+        for c in sorted(set(expected) | set(fresh))
+        if fresh.get(c) != expected.get(c)
+    }
     print(f"{stem}: cases that now pass or fail differently than measured: {sorted(changed)}")
+    assert changed == DRIFT[stem], (
+        f"{stem}: the cases whose outcome at HEAD differs from the measurement must equal the "
+        f"documented drift list {DRIFT[stem]}; got {changed}"
+    )

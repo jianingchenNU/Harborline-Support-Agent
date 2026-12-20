@@ -15,6 +15,7 @@ import pytest
 
 from agent.llm.router import build_runtime_router
 from common.config import Settings
+from fakes import deployed
 from fakes.compose_env import REPO
 from fakes.eml import build_eml
 from fakes.intake_env import IntakeEnv
@@ -45,7 +46,7 @@ def replay_settings() -> Settings:
         _env_file=None,  # pyright: ignore[reportCallIssue]
         database_url="postgresql+asyncpg://u:p@localhost/db",  # pyright: ignore[reportArgumentType]
         valkey_url="redis://localhost:6379/1",  # pyright: ignore[reportArgumentType]
-        model_mode="replay",
+        **deployed.settings_values("worker"),  # what the worker is deployed with (R6)
         cassette_dir=REPO / "evals" / "cassettes",
         anthropic_api_key="sk-ant-test-not-a-real-key",  # pyright: ignore[reportArgumentType]
     )

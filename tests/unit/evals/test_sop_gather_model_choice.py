@@ -22,7 +22,7 @@ from evals.sop.grading import choose_gather_model
 from policy.sops.registry import default_sop_registry
 
 REPORTS = Path(__file__).resolve().parents[3] / "evals" / "reports"
-N_DEV = 16
+N_DEV = 19  # sd-01 .. sd-19, both recordings exist
 
 
 def latest(role: str) -> Path:
@@ -48,8 +48,8 @@ def parse(role: str) -> SuiteReport:
 
 @pytest.mark.parametrize("role", ["fast", "reasoning"])
 def test_both_committed_dev_reports_state_the_same_recorded_dev_case_count(role: str) -> None:
-    """16 for the first recording; 19 once sd-17..sd-19 (gate fix 2) are recorded with both."""
-    assert parse(role).cases in (N_DEV, N_DEV + 3)
+    """Both recordings cover the whole dev split (sd-01 .. sd-19)."""
+    assert parse(role).cases == N_DEV
     assert parse("fast").cases == parse("reasoning").cases
 
 

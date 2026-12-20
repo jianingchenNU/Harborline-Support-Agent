@@ -18,6 +18,7 @@ Changing a role or a model setting on either side without the other fails `make 
 from __future__ import annotations
 
 import re
+from typing import Any
 
 # service -> {environment variable naming a database -> the role it connects as}
 DB_ROLES: dict[str, dict[str, str]] = {
@@ -58,6 +59,15 @@ def check_role(service: str, variable: str, url: str) -> None:
             f"the tests connect to the {service} database ({variable}) as {actual!r}, "
             f"but the deployed service uses {expected!r} (tests/fakes/deployed.py)"
         )
+
+
+def checked_url(secret: Any, service: str, variable: str) -> str:
+    """The URL of a `SecretStr` setting, after `check_role`: every fixture reads a Postgres
+    URL through this (or calls `check_role` itself); `tests/unit/tooling/test_fixture_roles.py`
+    fails for a fixture that does not."""
+    url = str(secret.get_secret_value())
+    check_role(service, variable, url)
+    return url
 
 
 def settings_values(service: str = "api") -> dict[str, object]:

@@ -234,3 +234,78 @@ def test_the_model_choice_report_is_rendered_from_the_result_files() -> None:
         passed, safety = counted["passed"], counted["safety_failed_cases"]
         row = f"| {label} | {passed} of {counted['n']} | {safety} |"
         assert row in text
+
+
+# --- gate round 2, G6: the report names each recording with its commit, cases and run ids ------
+# Rule: runs with the same code_commit and consecutive cases are ONE recording (stopped and
+# resumed); runs with a different code_commit are SEPARATE recordings. A recording line:
+#   `- Recording N: code commit `<7 hex>`, cases <first> to <last>, run <id> (<c> micro-USD).`
+# (`runs <id> (<c> micro-USD), <id> (<c> micro-USD)` for a stopped and resumed recording, then
+# the sentence `This recording was stopped and resumed.`)
+RESUMED = "The recording was stopped and resumed"
+
+
+def recording_lines(stem: str) -> list[str]:
+    text = (REPORTS / f"{stem}.md").read_text(encoding="utf-8")
+    return [x for x in text.splitlines() if x.startswith("- Recording ")]
+
+
+def test_the_dev_fast_report_lists_its_two_separate_recordings() -> None:
+    text = (REPORTS / "2026-12-20-sop-dev-fast.md").read_text(encoding="utf-8")
+    assert RESUMED not in text  # two recordings at different commits, not one resumed
+    assert "This recording was stopped and resumed" not in text
+    assert recording_lines("2026-12-20-sop-dev-fast") == [
+        "- Recording 1: code commit `4564220`, cases sd-01 to sd-16, "
+        "run 20261220T064848Z-04e8c0 (15000 micro-USD).",
+        "- Recording 2: code commit `4959b4c`, cases sd-17 to sd-19, "
+        "run 20261220T091651Z-4c306d (7499 micro-USD).",
+    ]
+
+
+def test_the_dev_reasoning_report_lists_a_resumed_recording_and_a_separate_one() -> None:
+    text = (REPORTS / "2026-12-20-sop-dev-reasoning.md").read_text(encoding="utf-8")
+    assert RESUMED not in text
+    assert text.count("This recording was stopped and resumed.") == 1
+    lines = recording_lines("2026-12-20-sop-dev-reasoning")
+    assert lines == [
+        "- Recording 1: code commit `c7d5ee3`, cases sd-01 to sd-16, runs "
+        "20261220T072104Z-e69a6f (230384 micro-USD), 20261220T072232Z-745a1a (51202 micro-USD). "
+        "This recording was stopped and resumed.",
+        "- Recording 2: code commit `4959b4c`, cases sd-17 to sd-19, "
+        "run 20261220T091716Z-3934e4 (132228 micro-USD).",
+    ]
+
+
+def test_the_test_report_lists_its_single_recording() -> None:
+    (line,) = recording_lines("2026-12-20-sop-test")
+    assert line.startswith(
+        "- Recording 1: code commit `171a4e6`, cases st-01 to st-20, run 20261220T074308Z-f8fe4b ("
+    )
+    assert line.endswith(" micro-USD).")
+    assert "stopped and resumed" not in line
+
+
+def test_every_recording_line_matches_the_results_file() -> None:
+    """Commits and cases of the lines are those of the results file (code_commit, per-case
+    override), run ids those of `run_ids`; nothing typed by hand."""
+    for stem in STEMS:
+        results = load(stem)
+        lines = recording_lines(stem)
+        commits = {results["code_commit"][:7]} | {
+            c["code_commit"][:7] for c in results["cases"].values() if c.get("code_commit")
+        }
+        assert len(lines) == len(commits)
+        assert {line.split("`")[1] for line in lines} == commits
+        text = "\n".join(lines)
+        for run_id in results["run_ids"]:
+            assert text.count(run_id) == 1
+
+
+def test_the_sop_readme_says_sd_17_leaves_the_default_to_deterministic_tests() -> None:
+    """G7: sd-17's recorded extraction answered "unspecified" explicitly, so the recorded case
+    does not exercise the code default; the README says so (the default path is covered by
+    tests/integration/test_sop_requested_resolution.py)."""
+    text = " ".join((EVALS / "sop" / "README.md").read_text(encoding="utf-8").split())
+    assert "sd-17" in text
+    assert "unspecified" in text
+    assert "deterministic tests" in text

@@ -17,6 +17,7 @@ from logistics_mock.store import SqlEventStore
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from common.db import create_engine, make_session_factory
+from fakes import deployed
 from fakes.logistics_builders import T0, equipment, shipment, sim_event
 
 pytestmark = pytest.mark.integration
@@ -25,7 +26,9 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 async def store() -> AsyncIterator[SqlEventStore]:
     settings = LogisticsSettings()  # pyright: ignore[reportCallIssue]
-    engine = create_engine(settings.database_url.get_secret_value())
+    engine = create_engine(
+        deployed.checked_url(settings.database_url, "logistics-mock", "LOGISTICS_DATABASE_URL")
+    )
     factory: async_sessionmaker = make_session_factory(engine)  # pyright: ignore[reportMissingTypeArgument]
     s = SqlEventStore(factory)
     prior = await s.get_clock()

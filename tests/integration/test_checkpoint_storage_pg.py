@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from common.config import Settings
 from common.db import create_engine
+from fakes import deployed
 
 pytestmark = pytest.mark.integration
 
@@ -72,14 +73,14 @@ def worker_engine() -> AsyncEngine:
 
 
 def app_engine() -> AsyncEngine:
-    return create_engine(_settings().database_url.get_secret_value())
+    return create_engine(deployed.checked_url(_settings().database_url, "api", "DATABASE_URL"))
 
 
 def mcp_app_engine() -> AsyncEngine:
     secret = _settings().mcp_database_url
     if secret is None:
         pytest.fail("MCP_DATABASE_URL is not configured")
-    return create_engine(secret.get_secret_value())
+    return create_engine(deployed.checked_url(secret, "commerce-mcp", "MCP_DATABASE_URL"))
 
 
 def _load_script() -> Any:

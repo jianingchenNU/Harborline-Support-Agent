@@ -22,6 +22,7 @@ from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from common.db import create_engine, make_session_factory
+from fakes import deployed
 from fakes.logistics_builders import T0, equipment, shipment, sim_event
 
 pytestmark = pytest.mark.integration
@@ -40,7 +41,9 @@ class Seeded:
 @pytest.fixture
 async def seeded() -> AsyncIterator[Seeded]:
     settings = LogisticsSettings()  # pyright: ignore[reportCallIssue]
-    engine = create_engine(settings.database_url.get_secret_value())
+    engine = create_engine(
+        deployed.checked_url(settings.database_url, "logistics-mock", "LOGISTICS_DATABASE_URL")
+    )
     store = SqlEventStore(make_session_factory(engine))
     prefix = f"T-BND-{uuid.uuid4().hex[:8]}"
     ships = [
