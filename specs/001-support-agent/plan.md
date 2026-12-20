@@ -740,11 +740,19 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   read from the rows); otherwise `sop_gather` gets a fixed note (`WITHHELD`) and no text of it.
   No earlier message of the thread is ever given. Tool results reach a model only inside one
   `<untrusted_tool_result>` block each.
-  The one exception (owner ruling 5, 2026-12-20): the classifier (`classify`) reads the message
-  being processed, whoever sent it, because a message cannot be routed unread; it has no tools
-  and its output is schema-validated. No other model step gets this exception. Open point
-  (agent decision 38, pending owner review): `normalize`'s translation and attachment
-  description also read the message being processed today, whoever sent it.
+  Context rule (owner ruling of 2026-12-20 on decision 38; replaces "classifier only" of
+  ruling 5): the rule is about WHICH MESSAGE is read, not which step reads it.
+  - The message being processed may be read by any model step that processes it: translation
+    and image description (`normalize`), classification (`classify`) and the SOP steps when an
+    SOP runs for it, always as untrusted content. The SOP steps keep the stricter behaviour
+    above (`WITHHELD` for a message not from a verified contact of the ticket's buyer).
+  - EARLIER messages of a ticket reach a model only when their sender is a verified contact of
+    the ticket's buyer (today no earlier message reaches any model step).
+  - Translation and image description have no tools. Their output is derived from untrusted
+    content and stays untrusted: it is wrapped as untrusted wherever a later model step reads
+    it, and it is never a policy fact. The vision category counts as evidence only for messages
+    from verified contacts of the ticket's buyer.
+  - Which runs get an SOP and tools is unchanged.
 - `sop_start` stops the SOP before any model turn (M5.2 part 2a): `unverified_sender` when the
   sender is not verified and the SOP requires a tool fact (owner ruling 2026-12-19: "unverified
   sender gets its own reason and flag"; it beats every other SOP reason; `human_review` sets

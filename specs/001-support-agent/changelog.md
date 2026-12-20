@@ -23,8 +23,7 @@
    per case; the 20 M5 test cases move to dev; a fresh blind test split is written and recorded
    once. Not changed for this result.
 5. **Finding 8 accepted as an explicit exception:** the classifier reads the message being
-   processed (no tools, schema-validated output). Written into the plan's context rule. No
-   other model step gets it.
+   processed (no tools, schema-validated output). *Replaced by the ruling on decision 38 below.*
 6. **Compose versus tests.** After the worker-role fix, a test checks that every compose
    service's database role and model settings are the ones the tests exercise (third case of
    "tested one way, deployed another").
@@ -32,6 +31,25 @@
    files by code; a test checks that the report's counts equal the result file's. The three
    numbers corrected by hand in gate fix 1 (commit 0b01d7e) are replaced by rendered reports.
 8. **Cassette coverage** of both recorded SOP splits is checked.
+
+### Owner ruling on decision 38 (2026-12-20, second)
+Decision 38 is accepted and replaces ruling 5's "classifier only" wording. The context rule is
+about WHICH MESSAGE is read, not which step reads it:
+- the message being processed may be read by any model step that processes it (translation,
+  image description, classification, and the SOP steps when an SOP runs for it), always as
+  untrusted content;
+- EARLIER messages of a ticket reach a model only when their sender is a verified contact of
+  the ticket's buyer;
+- translation and image description have no tools; their output stays untrusted (wrapped
+  wherever a later model step reads it) and is never a policy fact; the vision category counts
+  as evidence only for messages from verified contacts of the ticket's buyer;
+- which runs get an SOP and tools is unchanged.
+Also ruled: `make test-live` refuses to record a split that already has a committed result
+unless an explicit override flag is given and logged in the ledger; the call counts in the
+st-10 and st-19 case notes are computed from the result file; CI builds the commerce-mcp image
+(decision 41). Autonomy rule added: a result below a gate is never a reason to stop; it is
+committed as measured, recorded as "not met, as measured" with a follow-up task, and work
+continues.
 
 ### SOP eval after the rulings (2026-12-20)
 - **Results files and rendered reports (ruling 7).** `evals/results/*.json` are produced by
@@ -75,6 +93,7 @@
     for a message not from a verified contact of the ticket's buyer (the classifier then reads
     the original language). Not changed without an owner ruling: it changes what humans see for
     every outsider message. Plan §4 states it as an open point.
+    **Resolved** by the owner ruling on decision 38 (accepted; see above).
 39. **sd-17 does not replay the `unspecified` default:** its recorded extraction answered
     `"unspecified"` explicitly; the default path is covered by the deterministic tests of
     `tests/integration/test_sop_requested_resolution.py`.
