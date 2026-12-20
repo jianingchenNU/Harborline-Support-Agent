@@ -300,7 +300,7 @@ def test_no_environment_variable_changes_the_phase_or_the_caps(
     assert ledger.phase == run.CURRENT_PHASE == "M6"
     assert ledger.caps == llm("ledger").Caps()
     phases = {json.loads(x)["phase"] for x in (tmp_path / "ledger.jsonl").read_text().splitlines()}
-    assert phases == {"M5"}
+    assert phases == {"M6"}
 
 
 def test_run_py_declares_no_option_about_a_cap_or_a_phase() -> None:
