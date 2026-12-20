@@ -33,7 +33,7 @@ import pytest
 from agent.prompt_files import load_prompt
 from fakes.intake_env import IntakeEnv
 from fakes.m52b_claims_env import arm_claim, buyer_facts, claim_row, process_claim
-from fakes.sop_env import RecordingMcp
+from fakes.sop_env import RecordingMcp, assert_parked
 
 pytestmark = pytest.mark.integration
 
@@ -74,7 +74,7 @@ async def test_from_usd_500_a_silent_buyer_gets_the_credit_note_not_needs_info(
     assert run.sop_results[0]["facts"]["requested_resolution"] == "unspecified"
     assert run.sop_results[0]["review_reason"] is None
     assert types(run) == ["issue_credit_note"]
-    assert run.result.review_reason == "action_proposed"
+    assert_parked(run)  # M5.4c: parked at the interrupt (was human_review/action_proposed)
     assert run.mcp.write_calls == []
 
 

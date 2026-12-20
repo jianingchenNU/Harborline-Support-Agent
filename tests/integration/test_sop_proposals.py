@@ -43,7 +43,7 @@ from commerce_mcp.writes import TIERS, payload_hash
 from common.money import Money
 from fakes.intake_env import IntakeEnv
 from fakes.m52b_env import LINES_VALUE_MINOR, VERSION, arm_order
-from fakes.sop_env import FINISH, SO, RecordingMcp, call, process_ticket
+from fakes.sop_env import FINISH, SO, RecordingMcp, assert_parked, call, process_ticket
 from policy import default_registry
 from policy.facts import CancellationFacts
 
@@ -128,10 +128,8 @@ async def test_an_in_production_cancellation_is_proposed_with_the_engines_verdic
 
     gate = decision(run, action)
     assert gate.outcome == "approval" and gate.approvers == {"supervisor"}
-    assert run.result.review_reason == "action_proposed"
-    assert run.result.path[-4:] == ["run_sop", "risk_gate", "human_review", "update_ticket"]
+    assert_parked(run)  # M5.4c: parked at the interrupt, no longer human_review/action_proposed
     t = run.ticket
-    assert (t.status, t.status_reason) == ("human_review", "action_proposed")
     assert (t.primary_intent, t.priority) == ("order_cancellation", "normal")
 
 
@@ -144,7 +142,7 @@ async def test_a_free_cancellation_still_goes_to_a_human_and_is_never_executed(
     gate = decision(run, action)
     # L0 default autonomy and M5a executes nothing: approval by a supervisor, never auto
     assert gate.outcome == "approval" and gate.approvers == {"supervisor"}
-    assert run.result.review_reason == "action_proposed"
+    assert_parked(run)
     assert_nothing_executed(run)
 
 
@@ -277,9 +275,7 @@ async def test_send_document_has_no_verdict_and_needs_a_supervisor(
     # DOC-01 is L2 and send_document is R1, which would be auto with an auto_approve verdict;
     # without a policy it is approval by a supervisor (the default rule), never auto
     assert gate.outcome == "approval" and gate.approvers == {"supervisor"}
-    assert run.result.review_reason == "action_proposed"
-    t = run.ticket
-    assert (t.status, t.status_reason) == ("human_review", "action_proposed")
+    assert_parked(run)
     assert_nothing_executed(run)
 
 
@@ -326,7 +322,7 @@ async def test_a_quantity_change_is_proposed_with_the_engines_verdict(
         BUYER,
         {"so_no": SO, "changes": [{"sku": "P-100", "new_qty": 120}], "ship_to": None},
     )
-    assert run.result.review_reason == "action_proposed"
+    assert_parked(run)
     assert_nothing_executed(run)
 
 

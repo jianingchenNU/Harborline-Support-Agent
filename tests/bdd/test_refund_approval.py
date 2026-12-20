@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterator
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -34,9 +35,12 @@ from pytest_bdd import given, parsers, scenario, then, when
 from common.errors import Unavailable
 from common.money import Money
 from fakes.erp_builders import idem_key
+from fakes.m52b_claims_env import buyer_facts, claim_script
 from fakes.m54b_env import Env, Req, SigningKeys, Spec, User, claim_facts
 from fakes.m54b_fixtures import signing_keys  # noqa: F401  (pytest fixture)
+from fakes.m54c_env import World
 from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
+from fakes.sop_env import SopScriptModel, classification_for
 
 FEATURE = "06_refund_approval.feature"
 BUYER = "B-10421"
@@ -104,7 +108,15 @@ def _order_arranged(
     assert order["paid"] == money_json(eur(paid))
     assert order["refunded"] == money_json(eur(refunded))
     assert order["version"] == str(version)  # "7" is the fake's integer order version
-    ctx.update(so_no=so_no, env=env)
+    ctx.update(
+        so_no=so_no,
+        env=env,
+        arrangement={
+            "delivered_on": date.fromisoformat(on),
+            "version": version,
+            "paid_minor": eur(paid).amount_minor,
+        },
+    )
     return env
 
 
@@ -300,6 +312,19 @@ def test_edit_cannot_increase_the_amount() -> None: ...
 def test_requester_cannot_approve_their_own_request() -> None: ...
 
 
+# M5.4c: the scenarios that run the graph (fakes.m54c_env.World over the shared approval API)
+@scenario(FEATURE, "Large refunds need two keys")
+def test_large_refunds_need_two_keys() -> None: ...
+
+
+@scenario(FEATURE, "Stale state is revalidated before executing")
+def test_stale_state_is_revalidated_before_executing() -> None: ...
+
+
+@scenario(FEATURE, "Pending approvals survive a worker restart")
+def test_pending_approvals_survive_a_worker_restart() -> None: ...
+
+
 @pytest.fixture
 def approval_env(
     run: Callable[[Any], Any],
@@ -420,3 +445,210 @@ def _also_approves(
     )
     assert ctx["response"].status_code == 200, ctx["response"].text
     assert ctx["response"].json()["status"] == "approved"
+
+
+# --- M5.4c: the graph steps ---
+class GraphWorld:
+    """The graph world of a scenario, built on first use from the Background's arrangement and
+    sharing the scenario's approval API (so the API-level steps above act on the same rows)."""
+
+    def __init__(self, run: Callable[[Any], Any], env: Env, ctx: dict[str, Any], tmp: Path) -> None:
+        self.run, self.env, self.ctx, self.tmp = run, env, ctx, tmp
+        self.world: World | None = None
+
+    def open(self, **extra: Any) -> World:
+        assert self.world is None, "the graph world is built once per scenario"
+        arrangement = self.ctx["arrangement"]
+        self.world = self.run(
+            World.open(self.tmp / "graph", self.env.keys, api=self.env, **arrangement, **extra)
+        )
+        return self.world
+
+    def get(self) -> World:
+        return self.world if self.world is not None else self.open()
+
+    def drain(self) -> list[str]:
+        return self.run(self.get().drain_resumes())
+
+
+@pytest.fixture
+def graph(
+    run: Callable[[Any], Any], approval_env: Env, ctx: dict[str, Any], tmp_path: Path
+) -> Iterator[GraphWorld]:
+    holder = GraphWorld(run, approval_env, ctx, tmp_path)
+    try:
+        yield holder
+    finally:
+        if holder.world is not None:
+            run(holder.world.close())
+
+
+def _park(graph: GraphWorld, run: Callable[[Any], Any], amount: str) -> SimpleNamespace:
+    world = graph.get()
+    parked = run(world.park(amount))
+    return SimpleNamespace(
+        id=parked.approval_id, ticket_id=parked.ticket_id, message_id=parked.message_id
+    )
+
+
+@when(
+    parsers.re(
+        r"the buyer requests a refund of EUR (?P<amount>[0-9,]+\.[0-9]{2}) for an overpayment$"
+    ),
+    target_fixture="approval",
+)
+def _requests_overpayment_refund(
+    graph: GraphWorld, run: Callable[[Any], Any], amount: str
+) -> SimpleNamespace:
+    """The buyer paid EUR `amount` too much (an extra payment row in the ERP, D-OVERPAY) and asks
+    for it back: the SOP proposes `issue_refund` (EUR 2,400 = USD 2,592: finance and supervisor).
+    Needs M5.4e (D-OVERPAY, D-CLAIM-1: the follow-up `create_claim` then the money action)."""
+    minor = eur(amount).amount_minor
+    world = graph.open(overpaid_minor=minor)
+    ids = run(
+        world.durable.deliver_mail(
+            body=f"Hello,\n\nWe paid twice for PO NH-4471: please refund EUR {amount}.\n"
+        )
+    )
+    model = SopScriptModel(
+        responses=[],
+        classification=classification_for("refund_request"),
+        script=claim_script(),
+        extract_facts=buyer_facts(0, resolution="refund", claim_type="overpayment", claim_lines=[]),
+    )
+    worker = run(world.worker("W1", model=model))
+    got = run(worker.inbound(ids["message_id"]))
+    assert got == "parked", f"the inbound job returned {got!r}, expected 'parked'"
+    approval_id = run(world.the_request(ids["message_id"]))
+    return SimpleNamespace(id=approval_id, ticket_id=ids["ticket_id"], message_id=ids["message_id"])
+
+
+@then("the graph stays interrupted")
+def _graph_stays_interrupted(graph: GraphWorld, run: Callable[[Any], Any], approval: Any) -> None:
+    world = graph.get()
+    interrupts = run(world.interrupts_of(str(approval.ticket_id), str(approval.message_id)))
+    assert [i.value for i in interrupts] == [{"approval_id": str(approval.id)}]
+    assert run(world.durable.message(str(approval.message_id))).processed_at is None
+    assert world.mcp.write_calls == []  # one key of two: nothing was minted, nothing written
+
+
+@then(parsers.re(r'"(?P<tool>[a-z_]+)" is executed once$'))
+def _executed_once(graph: GraphWorld, run: Callable[[Any], Any], approval: Any, tool: str) -> None:
+    world = graph.get()
+    assert graph.drain() == ["processed"]
+    assert [c.name for c in world.mcp.write_calls] == [tool]
+    assert world.mcp.write_calls[0].outcome == "ok"
+    refunds = run(world.mcp.refunds())
+    assert len(refunds) == 1 and refunds[0]["amount"]["amount_minor"] == 240_000
+    assert len(run(world.events(str(approval.ticket_id), "action.executed"))) == 1
+
+
+@given(
+    parsers.re(
+        r"a pending approval for a EUR (?P<amount>[0-9,]+\.[0-9]{2}) credit note proposed at "
+        r"order version (?P<version>[0-9]+)$"
+    ),
+    target_fixture="approval",
+)
+def _pending_at_version(
+    graph: GraphWorld, run: Callable[[Any], Any], amount: str, version: str
+) -> SimpleNamespace:
+    approval = _park(graph, run, amount)
+    action = run(graph.get().row(approval.id))["actions"][0]
+    assert action["action_type"] == "issue_credit_note"
+    assert action["expected_version"] == version == action["approval_version"]
+    return approval
+
+
+@given(
+    parsers.re(
+        r"a separate credit note of EUR (?P<amount>[0-9,]+\.[0-9]{2}) was issued meanwhile, "
+        r"making the order version (?P<version>[0-9]+)$"
+    )
+)
+def _separate_credit_note(
+    graph: GraphWorld, run: Callable[[Any], Any], ctx: dict[str, Any], amount: str, version: str
+) -> None:
+    world = graph.get()
+    run(world.mcp.book_credit_note(eur(amount)))
+    assert run(world.mcp.version()) == version
+    ctx["notes_before"] = len(run(world.mcp.credit_notes()))
+
+
+@when(parsers.re(r'"(?P<who>[a-z]+)" approves$'))
+def _approves(
+    approval_env: Env,
+    graph: GraphWorld,
+    run: Callable[[Any], Any],
+    ctx: dict[str, Any],
+    approval: Any,
+    who: str,
+) -> None:
+    ctx["response"] = run(
+        approval_env.decide(_person(run, approval_env, ctx, who), approval.id, "approve")
+    )
+    assert ctx["response"].status_code == 200, ctx["response"].text
+
+
+@then(parsers.re(r"revalidation detects version (?P<version>[0-9]+)$"))
+def _revalidation_detects(
+    graph: GraphWorld, run: Callable[[Any], Any], ctx: dict[str, Any], approval: Any, version: str
+) -> None:
+    ctx["resume_results"] = graph.drain()
+    voided = run(graph.get().events(str(approval.ticket_id), "approval.voided"))
+    assert [e.payload["reason"] for e in voided] == ["version_changed"]
+    assert voided[0].payload["version"] == version
+    ctx["voided"] = voided[0].payload
+
+
+@then(
+    parsers.re(
+        r'the policy now returns "(?P<decision>[a-z_]+)" because cumulative credits would exceed '
+        r"the paid amount$"
+    )
+)
+def _policy_now_returns(ctx: dict[str, Any], decision: str) -> None:
+    assert ctx["voided"]["decision"] == decision
+    assert ctx["voided"]["rule_ids"]
+
+
+@then("no credit note is issued from the stale approval")
+def _no_credit_note_from_stale(
+    graph: GraphWorld, run: Callable[[Any], Any], ctx: dict[str, Any], approval: Any
+) -> None:
+    world = graph.get()
+    assert world.mcp.write_calls == []
+    assert len(run(world.mcp.credit_notes())) == ctx["notes_before"]
+    ticket = run(world.durable.ticket(str(approval.ticket_id)))
+    assert ticket.status_reason == "action_blocked"
+
+
+@given(
+    parsers.re(r'a pending approval exists for ticket "(?P<ticket_no>[^"]+)"$'),
+    target_fixture="approval",
+)
+def _pending_for_ticket(
+    graph: GraphWorld, run: Callable[[Any], Any], ctx: dict[str, Any], ticket_no: str
+) -> SimpleNamespace:
+    """The ticket number of the scenario ("HL-#100231") cannot be created (ticket numbers come
+    from the sequence, >= 100500, and are unique): the pending approval is for the ticket the
+    harness delivers; its number is recorded."""
+    approval = _park(graph, run, "1150.00")
+    ctx["ticket_label"] = ticket_no
+    return approval
+
+
+@when("all worker processes are restarted")
+def _restart_workers(graph: GraphWorld, run: Callable[[Any], Any]) -> None:
+    run(graph.get().restart_workers())
+
+
+@then("the graph resumes from the persisted checkpoint and completes")
+def _graph_resumes_and_completes(
+    graph: GraphWorld, run: Callable[[Any], Any], approval: Any
+) -> None:
+    world = graph.get()
+    assert graph.drain() == ["processed"]  # a NEW worker process: nothing of the old one exists
+    assert run(world.durable.message(str(approval.message_id))).processed_at is not None
+    assert len(run(world.mcp.credit_notes())) == 1
+    assert len(run(world.events(str(approval.ticket_id), "action.executed"))) == 1

@@ -78,6 +78,9 @@ class Route:
     arrange: Callable[[IntakeEnv], Awaitable[Armed]]
     # when set, the ticket the message ends on must be in human_review with this reason
     status_reason: str | None = None
+    # M5.4c: the run asks for an approval and PARKS: the job returns "parked", the message is not
+    # processed yet and the ticket is `awaiting_approval` (the visible effect)
+    parks: bool = False
 
 
 async def existing(env: IntakeEnv, status: str, **kw: Any) -> Any:
@@ -377,10 +380,11 @@ SOP_ROUTES: list[Route] = [
     ),
     Route("lookup_unavailable_on_a_threaded_reply", r_threaded_reply_lookup_unavailable),
     # M5.2 part 2b: the three review reasons of the risk gate
+    # M5.4c: the `action_proposed` reason of M5a became a pending approval (m5b-plan 4.2)
     Route(
-        "human_review/action_proposed",
+        "awaiting_approval/action_proposed",
         action_route("ap", status="IN_PRODUCTION"),
-        status_reason="action_proposed",
+        parks=True,
     ),
     Route(
         "human_review/action_blocked",
@@ -427,19 +431,22 @@ async def test_the_route_leaves_an_effect_or_a_flag_a_human_can_see(
     original = (await intake.message(armed.message_id)).ticket_id
     before: Snap = await snap(intake, original)
 
+    expect = "parked" if route.parks else "processed"
     if armed.runner is not None:
-        assert await armed.runner(intake, armed, monkeypatch) == "processed"
+        assert await armed.runner(intake, armed, monkeypatch) == expect
     else:
-        await intake.process(armed.message_id, **armed.process)  # asserts "processed"
+        await intake.process(armed.message_id, expect=expect, **armed.process)
 
     message = await intake.message(armed.message_id)
-    assert message.processed_at is not None
+    assert (message.processed_at is None) == route.parks  # a parked message is processed at END
     final = message.ticket_id
     after = await snap(intake, final)
     if final != original:  # the worker created the ticket: its baseline is "just opened"
         created = (await intake.ticket(final)).created_at
         before = Snap("new", None, None, None, None, None, (), created)
     assert after.status != "closed", "the message ended on a closed ticket nobody looks at"
+    if route.parks:
+        assert after.status == "awaiting_approval"
     if route.status_reason is not None:
         assert (after.status, after.status_reason) == ("human_review", route.status_reason)
 

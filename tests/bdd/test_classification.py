@@ -64,17 +64,19 @@ PATH_TRIAGED = [
 ]
 # M5.2b: a claims SOP (it proposes money actions) hands its run to a human: the
 # classification is applied, the ticket waits in human_review (action_proposed or needs_info)
-PATH_ACTION_PROPOSED = [*PATH_TRIAGED[:-1], "human_review", "update_ticket"]  # via risk_gate
+# M5.4c: a gated money action no longer ends in human_review: the run parks at the approval
+# (no review reason, the ticket `awaiting_approval`; the path ends at request_approval)
+PATH_ACTION_PROPOSED = [*PATH_TRIAGED[:-1], "request_approval"]  # via risk_gate
 PATH_NEEDS_INFO = [*PATH_TRIAGED[:-2], "human_review", "update_ticket"]  # the SOP asked first
 # the known outcome of each claims example row (deterministic): (review reason, ask_for, path)
-CLAIMS_ROWS: dict[str, tuple[str, list[str], list[str]]] = {
+CLAIMS_ROWS: dict[str, tuple[str | None, list[str], list[str]]] = {
     # the .eml stores no damage photo: the damage policy asks for the first photo fact
     "damage_claim": (
         "needs_info",
         ["photos_of_cartons", "photos_of_items", "shipping_marks"],
         PATH_NEEDS_INFO,
     ),
-    "refund_request": ("action_proposed", [], PATH_ACTION_PROPOSED),
+    "refund_request": (None, [], PATH_ACTION_PROPOSED),
 }
 PATH_HUMAN_TRIAGE = [
     "normalize",
@@ -158,7 +160,9 @@ def _arrive(
     body = response.json()
     ctx.update(ticket_id=body["ticket_id"], message_row_id=body["message_id"])
     classify = ctx.get("classify") or _fixture_responses(answers)
-    ctx["result"] = run(intake.process(body["message_id"], classify=list(classify)))
+    ctx["result"] = run(
+        intake.process(body["message_id"], classify=list(classify), expect=("processed", "parked"))
+    )
     ctx["fast"] = intake.fast_model
     ctx["contacts"] = intake.contacts
     ctx["outbound"] = intake.outbound
@@ -250,10 +254,10 @@ def _primary_intent(
     assert primary["confidence"] >= minimum
     assert _message(intake, run, ctx).classification == result.classification  # stored
     ticket = _ticket(intake, run, ctx)
-    assert (ticket.status, ticket.primary_intent) == (
-        "human_review" if writes else "triaged",
-        intent,
-    )
+    expected_status = "triaged"
+    if writes:  # needs_info waits with a human; a gated money action waits for its approval
+        expected_status = "awaiting_approval" if result.review_reason is None else "human_review"
+    assert (ticket.status, ticket.primary_intent) == (expected_status, intent)
 
 
 @then(parsers.parse('the ticket is routed to SOP "{sop}"'))

@@ -65,7 +65,7 @@ from fakes.m52b_claims_env import (
     process_claim,
 )
 from fakes.m52b_env import VERSION
-from fakes.sop_env import SO, RecordingMcp
+from fakes.sop_env import SO, RecordingMcp, assert_parked
 
 pytestmark = pytest.mark.integration
 
@@ -144,9 +144,8 @@ async def test_a_small_claim_with_no_claim_proposes_create_claim_then_a_credit_n
 
     gate = gate_decision(run, credit)
     assert gate.outcome == "approval" and gate.approvers == {"supervisor"}
-    assert run.result.review_reason == "action_proposed"
+    assert_parked(run)  # M5.4c: parked at the interrupt (was human_review/action_proposed)
     t = run.ticket
-    assert (t.status, t.status_reason) == ("human_review", "action_proposed")
     assert t.primary_intent == "damage_claim"
 
 
@@ -166,7 +165,7 @@ async def test_a_claim_that_exists_proposes_only_the_credit_note_on_it(
     assert credit["payload_hash"] == payload_hash("issue_credit_note", BUYER, credit["payload"])
     assert credit["expected_version"] == VERSION == credit["approval_version"]
     assert run.sop_results[0]["verdict"]["resolution"] == "credit_note"
-    assert run.result.review_reason == "action_proposed"
+    assert_parked(run)
     assert_nothing_executed(run)
 
 
@@ -232,7 +231,7 @@ async def test_from_usd_500_a_requested_refund_is_proposed(
     assert refund["idempotency_key"] == key_of(run, "issue_refund")
     gate = gate_decision(run, refund)
     assert gate.outcome == "approval" and gate.approvers == {"supervisor"}
-    assert run.result.review_reason == "action_proposed"
+    assert_parked(run)
     assert_nothing_executed(run)
 
 

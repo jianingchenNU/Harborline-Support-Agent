@@ -414,6 +414,7 @@ class IntakeEnv:
         mcp: Any = None,
         reasoning: Any = None,
         sleep: Any = None,
+        expect: str | tuple[str, ...] = "processed",
     ) -> Any:
         """Run the worker job with the real pipeline (`build_pipeline`) and return its RunResult.
 
@@ -494,5 +495,7 @@ class IntakeEnv:
             "holder": "test-worker",
             "clock": lambda: self.now,
         }
-        assert await job(ctx, str(message_id)) == "processed"
+        got = await job(ctx, str(message_id))
+        # "parked" (M5.4c): the run asks for an approval and waits at the interrupt
+        assert got in ((expect,) if isinstance(expect, str) else expect), got
         return results[0]

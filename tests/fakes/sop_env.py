@@ -400,8 +400,20 @@ async def run_sop_pipeline(
         "holder": "test-worker",
         "clock": lambda: env.now,
     }
-    assert await job(ctx, str(message_id)) == "processed"
+    got = await job(ctx, str(message_id))
+    # M5.4c: a run whose gate wants an approval ends at the interrupt: the job returns "parked"
+    assert got in {"processed", "parked"}, got
     return results[0]
+
+
+def assert_parked(run: Any) -> None:
+    """M5.4c (m5b-plan 4.2): a gated action no longer ends in `human_review` / `action_proposed`
+    (M5a); the run asks for an approval and PARKS at the interrupt: no review reason, the ticket
+    `awaiting_approval`, the path ends `risk_gate`, `request_approval`; nothing executed."""
+    assert run.result.review_reason is None
+    assert run.result.path[-2:] == ["risk_gate", "request_approval"]
+    assert run.ticket.status == "awaiting_approval"
+    assert run.mcp.write_calls == []
 
 
 async def process_ticket(
