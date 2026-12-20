@@ -47,9 +47,9 @@
     main-model dev run used `thinking: between_tools`, the model's documented off form, not a
     literal "thinking off" (finding 11; the choice is unaffected, both 16/16). The run cap applies
     per invocation, so one measurement may span several runs (finding 12; the measurement cost
-    rule of `measurement_cost_per_email_micro_usd` counts every run of it). A message can still
-    stop after 20 deferrals or a `lease_lost` without takeover is now retried (finding 14; the
-    deferral case is covered by the M5.7 sweeper). The stale schema paragraph of plan §4 is
+    rule of `measurement_cost_per_email_micro_usd` counts every run of it). A `lease_lost` without
+    takeover is now retried (gate fix 1); a message deferred 20 times still stops, and the M5.7
+    sweeper re-enqueues it (finding 14). The stale schema paragraph of plan §4 is
     corrected (finding 15).
 
 ## v1.1.17 — 2026-12-20 (M5a: SOP eval measured, gate not met; agent decisions pending owner review)
