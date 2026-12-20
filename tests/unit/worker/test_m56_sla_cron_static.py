@@ -1,3 +1,4 @@
+# ruff: noqa: PT018
 """M5.6: the cron registration and what the cron code may touch (m5b-plan §7.1, §2.8, §9).
 
 Owner decisions (quoted): mandate "no real money path, never unauthenticated"; ruling C "no token
@@ -16,8 +17,11 @@ import re
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 WORKER_SRC = Path(__file__).resolve().parents[3] / "apps" / "worker" / "src" / "worker"
-PROMPT = Path(__file__).resolve().parents[3] / "packages" / "agent" / "prompts" / "holding_reply.md"
+AGENT = Path(__file__).resolve().parents[3] / "packages" / "agent" / "src" / "agent"
+TEMPLATE = AGENT / "templates" / "holding_reply.md"  # plan §7.3: a fixed template, not a prompt
 
 
 def settings() -> Any:
@@ -54,13 +58,29 @@ def test_the_worker_code_never_touches_decisions_tokens_or_personal_access_token
     assert "approval_signing_key" not in text.replace("approval_signing_key_file", "")
 
 
-def test_the_holding_reply_template_is_a_versioned_file_without_amounts() -> None:
-    assert PROMPT.exists(), "packages/agent/prompts/holding_reply.md"
-    first, _, rest = PROMPT.read_text(encoding="utf-8").partition("\n")
+def test_the_holding_reply_template_is_a_versioned_file_without_amounts_or_placeholders() -> None:
+    assert TEMPLATE.exists(), "packages/agent/src/agent/templates/holding_reply.md"
+    assert not (AGENT / "prompts" / "holding_reply.md").exists()  # not a model prompt
+    first, _, rest = TEMPLATE.read_text(encoding="utf-8").partition("\n")
     assert re.fullmatch(r"<!--\s*version:\s*\S.*-->", first.strip()), "version header"
     assert rest.strip()
     assert not re.search(r"[$\u20ac]|\b(EUR|USD)\b", rest)
     assert not re.search(r"\b\d{3,}\b", rest)  # no figures: amounts, order numbers, dates
+    assert "{" not in rest and "}" not in rest  # no placeholders: the text never varies
+
+
+def test_the_loader_returns_the_file_text_and_its_version() -> None:
+    template = importlib.import_module("agent.templates").load_template("holding_reply")
+    header, _, body = TEMPLATE.read_text(encoding="utf-8").partition("\n")
+    assert template.name == "holding_reply"
+    assert template.text == body.strip()
+    assert template.version in header
+
+
+def test_a_missing_template_or_header_is_a_programming_error() -> None:
+    load = importlib.import_module("agent.templates").load_template
+    with pytest.raises((FileNotFoundError, OSError, ValueError)):
+        load("no_such_template")
 
 
 def test_no_model_is_reachable_from_the_cron_code() -> None:
@@ -73,3 +93,10 @@ def test_no_model_is_reachable_from_the_cron_code() -> None:
         text = path.read_text()
         assert "agent.llm" not in text, path.name
         assert "ChatModel" not in text, path.name
+
+
+def test_start_up_hands_the_setting_to_the_job_through_the_context() -> None:
+    source = (WORKER_SRC / "main.py").read_text()
+    assert "approval_sla_cron_enabled" in source and "approval_sla_enabled" in source
+    tick = (WORKER_SRC / "sla.py").read_text()
+    assert "approval_sla_enabled" in tick

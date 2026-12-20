@@ -20,15 +20,20 @@ Interfaces these tests FIX for the implementer (m5b-plan §7 leaves them open):
   fails (the others are still handled) but lets a `BaseException` (a dying process) through;
 - `WorkerSettings.cron_jobs` has an `arq.cron.cron` job for it: `name="approval_sla"`,
   `minute=set(range(60))`, `run_at_startup=True`, `unique=True`, `max_tries=1`, `timeout=50`;
-- the template is the prompt file `packages/agent/prompts/holding_reply.md` (version header,
-  `agent.prompt_files.load_prompt("holding_reply")`); `outbound_messages.template_version` is its
-  version; the email's `to` is the verified sender address (`messages.auth_results["address"]`),
+- the template is the fixed template file `packages/agent/src/agent/templates/holding_reply.md`
+  (version header, no amounts, no placeholders), loaded by
+  `agent.templates.load_template("holding_reply")` -> object with `.name`, `.version`, `.text`;
+  `outbound_messages.template_version` is its version;
+  the email's `to` is the verified sender address (`messages.auth_results["address"]`),
   `in_reply_to` the RFC Message-ID of the approval's message, `ticket_id` the ticket;
 - `outbound_messages.claimed_at` and `sent_at` come from the injected clock (plan §7.3 says
   `now()`; with injected time the 10-minute rule cannot be tested otherwise);
 - event types: `approval.reminder_sent`, `approval.reassigned`, `message.holding_reply_sent`,
   `message.holding_reply_failed`, `message.holding_reply_uncertain` (actor `system`); the ticket
   flag `holding_reply_uncertain` in `tickets.flags`;
+- `on_startup` copies the setting `approval_sla_cron_enabled` (env APPROVAL_SLA_CRON_ENABLED,
+  default false) into `ctx["approval_sla_enabled"]`; `approval_sla_tick` returns at once, touching
+  no table, when that key is False; a ctx without the key is enabled;
 - pure helpers `common.approvals.sla.missing_roles`, `reassignment_pools`, `due_steps`.
 """
 
@@ -314,7 +319,8 @@ class SlaWorld:
 
     async def markers(self, req: Req) -> list[str]:
         got = await self.rows(
-            "SELECT kind FROM app.approval_sla_actions WHERE approval_id = :i ORDER BY kind",
+            "SELECT kind FROM app.approval_sla_actions WHERE approval_id = :i"
+            " ORDER BY at, CASE kind WHEN 'remind' THEN 0 ELSE 1 END",
             i=req.id,
         )
         return [r["kind"] for r in got]

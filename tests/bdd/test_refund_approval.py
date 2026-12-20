@@ -24,6 +24,7 @@ refunded EUR 0.00 and order version 7 (the fake's integer version is 1 and each
 
 from __future__ import annotations
 
+import importlib
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import date, timedelta
@@ -36,7 +37,6 @@ from zoneinfo import ZoneInfo
 import pytest
 from pytest_bdd import given, parsers, scenario, then, when
 
-from agent.prompt_files import load_prompt
 from common.errors import Unavailable
 from common.money import Money
 from fakes.erp_builders import idem_key
@@ -740,4 +740,9 @@ def _at_most_one_holding_reply(
     assert sent[0].to == SENDER
     (row,) = run(sla_world.outbound_rows(sla_request.ticket_id))
     assert (row["kind"], row["status"]) == ("holding_reply", "sent")
-    assert row["template_version"] == load_prompt("holding_reply").version
+    assert row["template_version"] == template().version
+
+
+def template() -> Any:
+    """The holding-reply template (loaded late: its module is part of M5.6)."""
+    return importlib.import_module("agent.templates").load_template("holding_reply")

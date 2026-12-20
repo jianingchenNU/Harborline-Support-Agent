@@ -15,6 +15,7 @@ reassignment and sent through the outbound port.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import time
 import uuid
 from datetime import timedelta
@@ -24,7 +25,6 @@ import pytest
 from sqlalchemy import text
 
 from agent.outbound import RefusingOutboundMail
-from agent.prompt_files import load_prompt
 from fakes.m56_env import (
     AMOUNT_MARK,
     DUE_AT,
@@ -103,10 +103,9 @@ async def test_the_request_is_reassigned_to_the_supervisor_pool_at_the_due_time(
     row = await sla.request_row(req)
     assert (row["assigned_to"], row["status"]) == ("pool:supervisor", "awaiting_approval")
     got = [(n["recipient"], n["kind"]) for n in await sla.notifications(req)]
-    assert sorted(got) == [
-        (assigned, "approval_reminder"),
-        ("pool:supervisor", "approval_reassigned"),
-    ]
+    assert sorted(got) == sorted(
+        [(assigned, "approval_reminder"), ("pool:supervisor", "approval_reassigned")]
+    )
     (event,) = await sla.events(req.ticket_id, "approval.reassigned")
     assert event["actor"] == "system"
     assert event["payload"] == {
@@ -202,7 +201,7 @@ async def test_one_templated_holding_reply_goes_out_at_the_reassignment_not_befo
     assert email.in_reply_to == req.rfc_id
     assert email.subject.strip() and email.body_text.strip()
     (row,) = await sla.outbound_rows(req.ticket_id)
-    prompt = load_prompt("holding_reply")
+    prompt = template()
     assert (row["kind"], row["status"], row["to_addr"]) == ("holding_reply", "sent", SENDER)
     assert row["template_version"] == prompt.version
     assert row["message_id"] == req.message_id
@@ -229,8 +228,8 @@ async def test_the_holding_reply_is_the_template_and_promises_nothing(sla: SlaWo
     assert len(body) < 2000
 
 
-def test_the_template_is_a_versioned_prompt_file() -> None:
-    prompt = load_prompt("holding_reply")  # raises when the file or its version header is missing
+def test_the_template_is_a_versioned_template_file() -> None:
+    prompt = template()  # raises when the file or its version header is missing
     assert prompt.name == "holding_reply" and prompt.version.strip()
     assert prompt.text.strip()
 
@@ -552,3 +551,27 @@ async def test_the_worker_role_has_what_the_cron_needs_and_no_more(
 ) -> None:
     (row,) = await sla.rows(f"SELECT {sql} AS ok")
     assert row["ok"] is expected, sql
+
+
+# --- the cron is off unless enabled (the running worker must not act on test rows) -------------
+async def test_a_disabled_cron_leaves_a_due_request_alone(sla: SlaWorld) -> None:
+    """Hazard: the worker container runs the registered cron on the wall clock against the dev
+    database. `on_startup` copies the setting APPROVAL_SLA_CRON_ENABLED into
+    `ctx["approval_sla_enabled"]`; a False there makes the tick return before it touches the
+    database. A context without the key (these tests call the job directly) is enabled."""
+    req = await sla.request()
+    sla.at(DUE_AT + timedelta(hours=1))
+    off = {**sla.ctx(), "approval_sla_enabled": False}
+    await sla.tick(ctx=off)
+    assert await sla.untouched(req)
+    main = importlib.import_module("worker.main")
+    (job,) = [j for j in main.WorkerSettings.cron_jobs if j.name == "approval_sla"]
+    await job.coroutine(off)  # the registered entry point, as arq calls it
+    assert await sla.untouched(req)
+    await sla.tick(ctx={**sla.ctx(), "approval_sla_enabled": True})
+    assert await sla.markers(req) == ["remind", "reassign"]
+
+
+def template() -> Any:
+    """The holding-reply template (loaded late: its module is part of M5.6)."""
+    return importlib.import_module("agent.templates").load_template("holding_reply")
