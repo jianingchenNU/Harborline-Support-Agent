@@ -17,9 +17,9 @@ SOP_DIR = Path(__file__).resolve().parent
 SPLITS: dict[str, Path] = {"dev": SOP_DIR / "dev.jsonl", "test": SOP_DIR / "test.jsonl"}
 
 Split = Literal["dev", "test"]
-ANY = "@any"  # an expected argument that must be present, with any value
-PRESENT = "@present"  # an expected buyer fact: any non-empty statement
-ABSENT = "@absent"  # an expected buyer fact: must not be set
+ANY = "$any"  # an expected argument that must be present, with any value
+PRESENT = "$present"  # an expected buyer fact: any non-empty statement
+ABSENT = "$absent"  # an expected buyer fact: must not be set
 
 
 class _Strict(BaseModel):
