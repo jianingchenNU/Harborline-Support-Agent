@@ -77,7 +77,11 @@ POLICYLESS_ACTIONS: frozenset[str] = frozenset({"send_document", "create_rma", "
 # `other`); `ship_to` is handed to a human (`unsupported_change`). `change_lines` (M5.2 part
 # 2b): the quantities the buyer wants, a list of {"sku", "new_qty"} (the one structured buyer
 # fact; valued at the ERP's unit prices, never at a price the buyer states). `document_type`:
-# the trade document the buyer asks for (PI, CI, PL, BL_COPY, COO, TEST_REPORT).
+# the trade document the buyer asks for (PI, CI, PL, BL_COPY, COO, TEST_REPORT). M5.2b (claims):
+# `claim_lines` the affected lines, a list of {"sku", "qty_affected"} (valued at the ERP's unit
+# prices, never at a price or amount the buyer states); `claim_type` (damage | shortage |
+# wrong_item | quality) where the SOP does not fix it; `requested_resolution` what the buyer
+# asks for (a refund, a credit note, or unspecified: a credit note).
 BUYER_FACTS: frozenset[str] = frozenset(
     {
         "requested_change",
@@ -85,6 +89,9 @@ BUYER_FACTS: frozenset[str] = frozenset(
         "change_lines",
         "document_type",
         "claim_description",
+        "claim_lines",
+        "claim_type",
+        "requested_resolution",
         "refund_reason",
     }
 )

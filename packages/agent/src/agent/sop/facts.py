@@ -20,27 +20,63 @@ facts". AGENTS.md: money is int minor units, never float.
 - `missing_policy_facts`: the ERP facts (tool fact names) a run still lacks or cannot use, in
   the order `order`, `buyer_profile`, `fx_rate` (`fx_rate` only for an order not in USD, or
   while the order is unknown).
-- `buyer_amount_mismatch`: the buyer's `stated_amount` differs from the order's lines value;
-  only a fact (the ERP value is used), nothing fails.
+- `buyer_amount_mismatch`: the buyer's `stated_amount` differs from the order's lines value (a
+  claim: the claim lines' value); only a fact (the ERP value is used), nothing fails.
 - `change_lines_of`: the buyer's `change_lines`, validated ({"sku", "new_qty"} each, a
   non-negative int quantity, no sku twice), or None.
 - `fx_call_matches`: the FX fact is used only when the `get_fx_rate` call the run sent asked
   for (order currency -> USD) at today's rate (orchestrator decision M5.2 part 2b).
+
+claims_refunds (M5.2b; SOP-CLM-01/02/03, SOP-REF-01), `policy_facts(..., evidence_photos_count,
+reported_on)`: the cancellation facts plus
+  - `claim_type`: SOP-CLM-01 `damage`, SOP-CLM-03 `quality`, SOP-CLM-02 / SOP-REF-01 the buyer's
+    `claim_type` as a token (damage | shortage | wrong_item | quality), else no facts;
+  - `affected_lines_value` = `requested_amount` = sum(qty_affected * ERP unit price) over the
+    buyer's `claim_lines` ({"sku", "qty_affected"}: an int 1..ordered quantity, every sku on the
+    order, none twice); a price or amount the buyer states is never used;
+  - `paid_amount` = order.paid, `already_refunded_or_credited` = order.refunded (both in the
+    order's currency, else the order is unusable);
+  - `delivered_at` = UTC date of the latest ACT EQUIPMENT GTOT event at the shipment's `pod`
+    (`delivered_on`; none -> `shipment` is missing);
+  - the claim being paid out is the latest-opened claim of the `get_claims` result with the
+    claim type (`existing_claim`): `claim_status` its status, `reported_at` the UTC date of its
+    `opened_at`; without one, `claim_status` None and `reported_at` = `reported_on` (the run's
+    date);
+  - `evidence_photos_count` = the argument, counted by code from stored attachments
+    (`agent.sop.evidence`), never model text;
+  - `auto_approved_last_30d`: no read tool exposes the buyer's auto-approved total, so it is set
+    fail closed (orchestrator decision M5.2b) to the smallest amount in the order's currency
+    worth more than USD 600 (the cap of CLM-AUTO-BAND-USD200): a worker-proposed claim is never
+    `auto_approve`.
+  `missing_policy_facts` then names `order`, `buyer_profile`, `fx_rate`, `claims`, `shipment`.
+- An order whose lines are not all in its totals' currency is unusable for every policy
+  (decision 3 of part 2b, strict).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from decimal import Decimal, InvalidOperation
-from typing import Any, cast
+from datetime import UTC, date, datetime
+from decimal import ROUND_FLOOR, Decimal, InvalidOperation
+from typing import Any, Literal, cast
 
 from pydantic import ValidationError
 
-from common.money import Money
+from common.money import Money, minor_units
 from policy.facts import FACTS_BY_POLICY
 from policy.sops.registry import NO_POLICY, default_sop_registry
 
 ORDER, BUYER_PROFILE, FX_RATE = "order", "buyer_profile", "fx_rate"
+CLAIMS, SHIPMENT = "claims", "shipment"
+CLAIM_LINES, CLAIM_TYPE, REQUESTED_RESOLUTION = "claim_lines", "claim_type", "requested_resolution"
+CLAIMS_POLICY = "claims_refunds"
+# claim types of claims_refunds a claims SOP proposes (overpayment is not a claim of the buyer)
+CLAIM_TYPES: frozenset[str] = frozenset({"damage", "shortage", "wrong_item", "quality"})
+# the claim type a claims SOP fixes; the others take the buyer's statement
+SOP_CLAIM_TYPES: dict[str, str] = {"SOP-CLM-01": "damage", "SOP-CLM-03": "quality"}
+# the anti-splitting cap of CLM-AUTO-BAND-USD200 (USD major units)
+AUTO_BAND_30D_CAP_USD = Decimal(600)
+REFUND, CREDIT_NOTE = "refund", "credit_note"
 CHANGE_KIND, CHANGE_LINES = "change_kind", "change_lines"
 STATED_AMOUNT = "stated_amount"
 QTY = "qty"
@@ -61,7 +97,7 @@ DOCUMENT_ALIASES: dict[str, str] = {
     "test_report": "TEST_REPORT",
 }
 # The policies whose facts this module derives; the claims facts come with M5.2b.
-DERIVED_POLICIES: frozenset[str] = frozenset({"cancellation", "order_change"})
+DERIVED_POLICIES: frozenset[str] = frozenset({"cancellation", "order_change", CLAIMS_POLICY})
 
 
 # --- small typed readers (None when the value is not what the tool contract says) ------------
@@ -102,10 +138,11 @@ def _order_currency(order: Mapping[str, Any]) -> str | None:
 
 
 def _order_lines(order: Mapping[str, Any]) -> list[tuple[str, int, Money]] | None:
-    """(sku, qty, unit price) of every line; None when a line is unusable, a sku repeats or the
-    lines are in more than one currency."""
+    """(sku, qty, unit price) of every line; None when a line is unusable, a sku repeats or a
+    line is not in the currency of the order's totals."""
     raw = order.get("lines")
-    if not isinstance(raw, list):
+    currency = _order_currency(order)
+    if not isinstance(raw, list) or currency is None:
         return None
     lines: list[tuple[str, int, Money]] = []
     for item in cast(list[object], raw):
@@ -122,7 +159,7 @@ def _order_lines(order: Mapping[str, Any]) -> list[tuple[str, int, Money]] | Non
         lines.append((sku, qty, price))
     if len({sku for sku, _, _ in lines}) != len(lines):
         return None
-    if len({price.currency for _, _, price in lines}) > 1:
+    if any(price.currency != currency for _, _, price in lines):
         return None
     return lines
 
@@ -181,6 +218,208 @@ def change_lines_of(value: object) -> list[dict[str, Any]] | None:
     return lines
 
 
+def claim_lines_of(value: object) -> list[dict[str, Any]] | None:
+    """The buyer's `claim_lines` as [{"sku", "qty_affected"}] (a positive int quantity, no sku
+    twice), or None when unusable. Whether the order has the sku and the quantity is checked
+    against the ERP order by `policy_facts`."""
+    if not isinstance(value, list) or not value:
+        return None
+    lines: list[dict[str, Any]] = []
+    for item in cast(list[object], value):
+        line = _mapping(item)
+        if line is None or set(line) != {"sku", "qty_affected"}:
+            return None
+        sku, qty = line["sku"], _strict_int(line["qty_affected"])
+        if not isinstance(sku, str) or not sku.strip() or qty is None:
+            return None
+        if not 1 <= qty <= MAX_NEW_QTY:
+            return None
+        lines.append({"sku": sku.strip(), "qty_affected": qty})
+    if len({line["sku"] for line in lines}) != len(lines):
+        return None
+    return lines
+
+
+def claim_type_of(sop_id: str, buyer_facts: Mapping[str, Any]) -> str | None:
+    """The claim type of a claims SOP: fixed by SOP-CLM-01 (damage) and SOP-CLM-03 (quality),
+    else the buyer's `claim_type` as a token of `CLAIM_TYPES`; None otherwise."""
+    fixed = SOP_CLAIM_TYPES.get(sop_id)
+    if fixed is not None:
+        return fixed
+    token = change_kind_token(buyer_facts.get(CLAIM_TYPE))
+    return token if token in CLAIM_TYPES else None
+
+
+def _aware(value: object) -> datetime | None:
+    """An ISO-8601 timestamp WITH a zone, in UTC; None for anything else (a naive time)."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.astimezone(UTC)
+
+
+def _claim_rows(tool_facts: Mapping[str, Any]) -> list[Mapping[str, Any]] | None:
+    """The rows of the `get_claims` result, or None when there is no usable result."""
+    result = _mapping(tool_facts.get(CLAIMS))
+    raw = None if result is None else result.get("claims")
+    if not isinstance(raw, list):
+        return None
+    rows: list[Mapping[str, Any]] = []
+    for item in cast(list[object], raw):
+        row = _mapping(item)
+        if row is None:
+            return None
+        rows.append(row)
+    return rows
+
+
+def existing_claim(
+    tool_facts: Mapping[str, Any], claim_type: str | None
+) -> Mapping[str, Any] | None:
+    """The latest-opened claim of `claim_type` in the `get_claims` result, whatever its status
+    (a rejected one included, so the engine rejects); None when there is none."""
+    rows = _claim_rows(tool_facts)
+    if rows is None or claim_type is None:
+        return None
+    same = [r for r in rows if r.get("type") == claim_type]
+    if not same:
+        return None
+    oldest = datetime.min.replace(tzinfo=UTC)
+    return max(same, key=lambda r: _aware(r.get("opened_at")) or oldest)
+
+
+def delivered_on(shipment: object) -> date | None:
+    """UTC date of the latest actual gate-out (ACT EQUIPMENT GTOT) at the shipment's port of
+    discharge, or None."""
+    fields = _mapping(shipment)
+    if fields is None:
+        return None
+    pod, events = fields.get("pod"), fields.get("events")
+    if not isinstance(pod, str) or not pod or not isinstance(events, list):
+        return None
+    latest: datetime | None = None
+    for item in cast(list[object], events):
+        event = _mapping(item)
+        if event is None:
+            continue
+        if (
+            event.get("eventType") != "EQUIPMENT"
+            or event.get("eventCode") != "GTOT"
+            or event.get("classifier") != "ACT"
+            or event.get("location") != pod
+        ):
+            continue
+        at = _aware(event.get("at"))
+        if at is not None and (latest is None or at > latest):
+            latest = at
+    return None if latest is None else latest.date()
+
+
+def requested_resolution(value: object) -> Literal["refund", "credit_note"]:
+    """What the buyer asked for as a token: `refund` only when the statement says refund and
+    not credit; anything else (a credit note, nothing, both) is the credit-note default."""
+    if not isinstance(value, str):
+        return CREDIT_NOTE
+    text = value.lower()
+    if REFUND in text and "credit" not in text:
+        return REFUND
+    return CREDIT_NOTE
+
+
+def _order_money(order: Mapping[str, Any], name: str, currency: str) -> Money | None:
+    value = _money(order.get(name))
+    return value if value is not None and value.currency == currency else None
+
+
+def _claims_order_ok(order: Mapping[str, Any], currency: str) -> bool:
+    """The order's paid and refunded amounts are in its currency."""
+    return (
+        _order_money(order, "paid", currency) is not None
+        and _order_money(order, "refunded", currency) is not None
+    )
+
+
+def claim_value(tool_facts: Mapping[str, Any], buyer_facts: Mapping[str, Any]) -> Money | None:
+    """sum(qty_affected * ERP unit price) over the buyer's claim lines, or None when a line is
+    unusable, not on the order or more than ordered."""
+    order = _mapping(tool_facts.get(ORDER))
+    wanted = claim_lines_of(buyer_facts.get(CLAIM_LINES))
+    if order is None or wanted is None:
+        return None
+    currency, lines = _order_currency(order), _order_lines(order)
+    if currency is None or lines is None:
+        return None
+    on_order = {sku: (qty, price) for sku, qty, price in lines}
+    total = 0
+    for line in wanted:
+        if line["sku"] not in on_order:
+            return None
+        qty, price = on_order[line["sku"]]
+        if line["qty_affected"] > qty:
+            return None
+        total += line["qty_affected"] * price.amount_minor
+    return Money(amount_minor=total, currency=currency)
+
+
+def fail_closed_auto_total(currency: str, fx_to_usd: Decimal) -> Money:
+    """The smallest amount in `currency` worth more than USD 600 at `fx_to_usd`."""
+    scale = Decimal(10) ** minor_units(currency)
+    minor = (AUTO_BAND_30D_CAP_USD * scale / fx_to_usd).to_integral_value(ROUND_FLOOR) + 1
+    return Money(amount_minor=int(minor), currency=currency)
+
+
+def _claims_facts(
+    sop_id: str,
+    tool_facts: Mapping[str, Any],
+    buyer_facts: Mapping[str, Any],
+    base: dict[str, Any],
+    currency: str,
+    *,
+    evidence_photos_count: object,
+    reported_on: date | None,
+) -> dict[str, Any] | None:
+    order = _mapping(tool_facts.get(ORDER)) or {}
+    claim_type = claim_type_of(sop_id, buyer_facts)
+    value = claim_value(tool_facts, buyer_facts)
+    paid = _order_money(order, "paid", currency)
+    refunded = _order_money(order, "refunded", currency)
+    delivered = delivered_on(tool_facts.get(SHIPMENT))
+    photos = _strict_int(evidence_photos_count)
+    if claim_type is None or value is None or paid is None or refunded is None:
+        return None
+    if delivered is None or photos is None or photos < 0 or _claim_rows(tool_facts) is None:
+        return None
+    claim = existing_claim(tool_facts, claim_type)
+    if claim is None:
+        status, reported = None, reported_on
+    else:
+        raw_status, opened = claim.get("status"), _aware(claim.get("opened_at"))
+        if not isinstance(raw_status, str) or not raw_status or opened is None:
+            return None
+        status, reported = raw_status, opened.date()
+    if reported is None:
+        return None
+    fx = cast(Decimal, base["fx_to_usd"])
+    return {
+        **base,
+        "claim_type": claim_type,
+        "delivered_at": delivered,
+        "reported_at": reported,
+        "evidence_photos_count": photos,
+        "requested_amount": value,
+        "affected_lines_value": value,
+        "claim_status": status,
+        "paid_amount": paid,
+        "already_refunded_or_credited": refunded,
+        "auto_approved_last_30d": fail_closed_auto_total(currency, fx),
+    }
+
+
 def _policy_of(sop_id: str) -> str:
     return default_sop_registry().get(sop_id).policy_id
 
@@ -228,6 +467,8 @@ def policy_facts(
     buyer_facts: Mapping[str, Any],
     *,
     sender_verified: bool,
+    evidence_photos_count: int = 0,
+    reported_on: date | None = None,
 ) -> dict[str, Any] | None:
     """The SOP policy's facts (see the module doc), or None."""
     policy_id = _policy_of(sop_id)
@@ -238,7 +479,20 @@ def policy_facts(
     if built is None or value is None:
         return None
     facts, lines, currency = built
-    if policy_id == "cancellation":
+    if policy_id == CLAIMS_POLICY:
+        claims = _claims_facts(
+            sop_id,
+            tool_facts,
+            buyer_facts,
+            facts,
+            currency,
+            evidence_photos_count=evidence_photos_count,
+            reported_on=reported_on,
+        )
+        if claims is None:
+            return None
+        facts = claims
+    elif policy_id == "cancellation":
         facts["affected_lines_value"] = value
     else:  # order_change: a quantity change, valued at the ERP's unit prices
         if change_kind_token(buyer_facts.get(CHANGE_KIND)) != QTY:
@@ -270,7 +524,8 @@ def missing_policy_facts(
     sop_id: str, tool_facts: Mapping[str, Any], buyer_facts: Mapping[str, Any]
 ) -> tuple[str, ...]:
     """The ERP facts the SOP's policy still lacks or cannot use (see the module doc)."""
-    if _policy_of(sop_id) not in DERIVED_POLICIES:
+    policy_id = _policy_of(sop_id)
+    if policy_id not in DERIVED_POLICIES:
         return ()
     missing: list[str] = []
     order = _mapping(tool_facts.get(ORDER))
@@ -283,12 +538,19 @@ def missing_policy_facts(
         and _order_lines(order) is not None
         and _has_version(order)
     )
+    if order_ok and policy_id == CLAIMS_POLICY and order is not None and currency is not None:
+        order_ok = _claims_order_ok(order, currency)
     if not order_ok:
         missing.append(ORDER)
     if _flags(tool_facts.get(BUYER_PROFILE)) is None:
         missing.append(BUYER_PROFILE)
     if currency is None or _fx_to_usd(currency, tool_facts.get(FX_RATE)) is None:
         missing.append(FX_RATE)
+    if policy_id == CLAIMS_POLICY:
+        if _claim_rows(tool_facts) is None:
+            missing.append(CLAIMS)
+        if delivered_on(tool_facts.get(SHIPMENT)) is None:
+            missing.append(SHIPMENT)
     return tuple(missing)
 
 
@@ -299,7 +561,11 @@ def buyer_amount_mismatch(
     if _policy_of(sop_id) not in DERIVED_POLICIES:
         return False
     stated = _money(buyer_facts.get(STATED_AMOUNT))
-    value = lines_value(tool_facts)
+    value = (
+        claim_value(tool_facts, buyer_facts)
+        if _policy_of(sop_id) == CLAIMS_POLICY
+        else lines_value(tool_facts)
+    )
     if stated is None or value is None:
         return False
     return (stated.amount_minor, stated.currency) != (value.amount_minor, value.currency)
@@ -341,15 +607,23 @@ def document_type_of(value: object) -> str | None:
 
 
 __all__ = [
+    "CLAIM_TYPES",
     "DERIVED_POLICIES",
     "DOCUMENT_TYPES",
     "buyer_amount_mismatch",
     "change_kind_token",
     "change_lines_of",
+    "claim_lines_of",
+    "claim_type_of",
+    "claim_value",
+    "delivered_on",
     "document_type_of",
     "documents_issued",
+    "existing_claim",
+    "fail_closed_auto_total",
     "fx_call_matches",
     "lines_value",
     "missing_policy_facts",
     "policy_facts",
+    "requested_resolution",
 ]

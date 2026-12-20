@@ -20,9 +20,12 @@
 # M5.2 part 2b (M5a: "only read tools are called; no write tool is ever called"): the SOPs
 # declare the write actions they may PROPOSE (code builds them, the risk gate decides, nothing
 # is executed in M5a). SOP-ORD-02 and SOP-ORD-03 name their engine policies and read the buyer
-# profile and the FX rate their policies need (ERP facts only from typed tool results); the
-# claims SOPs (SOP-CLM-*, SOP-REF-01) keep `none` and no action until M5.2b derives the
-# claims_refunds facts. SOP-KB-01 gets `kb_search` when the gather loop has the retrieval
+# profile and the FX rate their policies need (ERP facts only from typed tool results).
+# M5.2b: the claims SOPs (SOP-CLM-*, SOP-REF-01) name claims_refunds and declare create_claim,
+# issue_credit_note and issue_refund; they read the order, the buyer profile, the FX rate, the
+# claims and the shipment tracking (the delivery date of the claim windows), and the buyer
+# states the claim lines, the resolution asked for and, where the SOP does not fix it, the claim
+# type. SOP-KB-01 gets `kb_search` when the gather loop has the retrieval
 # dependencies.
 version: "2026.12.1"
 sops:
@@ -107,44 +110,52 @@ sops:
     gather_model: reasoning
   SOP-CLM-01:  # damage_claim
     version: "2026.12.1"
-    read_tools: [list_orders, get_order, get_shipment_tracking, get_claims, get_refund_history]
-    actions: []
-    required_facts: [order, claim_description]
+    read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
+                 get_refund_history]
+    actions: [create_claim, issue_credit_note, issue_refund]
+    required_facts: [order, buyer_profile, claims, shipment, claim_description, claim_lines,
+                     requested_resolution]
     prompt: sop_gather
-    policy_id: none
+    policy_id: claims_refunds
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
     gather_model: reasoning
   SOP-CLM-02:  # shortage_wrong_item
     version: "2026.12.1"
-    read_tools: [list_orders, get_order, get_shipment_tracking, get_claims, get_refund_history]
-    actions: []
-    required_facts: [order, claim_description]
+    read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
+                 get_refund_history]
+    actions: [create_claim, issue_credit_note, issue_refund]
+    required_facts: [order, buyer_profile, claims, shipment, claim_description, claim_lines, claim_type,
+                     requested_resolution]
     prompt: sop_gather
-    policy_id: none
+    policy_id: claims_refunds
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
     gather_model: reasoning
   SOP-CLM-03:  # quality_complaint
     version: "2026.12.1"
-    read_tools: [list_orders, get_order, get_product, get_claims, get_refund_history]
-    actions: []
-    required_facts: [order, claim_description]
+    read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
+                 get_product, get_refund_history]
+    actions: [create_claim, issue_credit_note, issue_refund]
+    required_facts: [order, buyer_profile, claims, shipment, claim_description, claim_lines,
+                     requested_resolution]
     prompt: sop_gather
-    policy_id: none
+    policy_id: claims_refunds
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
     gather_model: reasoning
   SOP-REF-01:  # refund_request
     version: "2026.12.1"
-    read_tools: [list_orders, get_order, get_invoice, get_claims, get_refund_history]
-    actions: []
-    required_facts: [order, refund_reason]
+    read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
+                 get_invoice, get_refund_history]
+    actions: [create_claim, issue_credit_note, issue_refund]
+    required_facts: [order, buyer_profile, claims, shipment, claim_description, claim_lines, claim_type,
+                     requested_resolution]
     prompt: sop_gather
-    policy_id: none
+    policy_id: claims_refunds
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0

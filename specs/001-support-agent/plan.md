@@ -680,7 +680,13 @@ autonomy levels or roles and budgets below 1 (`PolicyError`). Part 1 shipped eve
 read-only; part 2b declares the actions: SOP-ORD-02 `request_order_change` (order_change),
 SOP-ORD-03 `cancel_order` (cancellation), both also reading `get_buyer_profile` and
 `get_fx_rate`; SOP-DOC-01 `send_document`, SOP-REF-02 `create_rma`, SOP-ACC-01
-`update_contact` (all `none`).
+`update_contact` (all `none`). M5.2b: the claims SOPs SOP-CLM-01/02/03 and SOP-REF-01 name
+`claims_refunds` and declare `create_claim`, `issue_credit_note`, `issue_refund`; they read
+`get_order`, `get_buyer_profile`, `get_fx_rate`, `get_claims` and `get_shipment_tracking` (the
+delivery date of the claim windows) and require the ERP facts `order`, `buyer_profile`,
+`claims`, `shipment` and the buyer facts `claim_description`, `claim_lines`,
+`requested_resolution` (plus `claim_type` for SOP-CLM-02 and SOP-REF-01, whose type the buyer
+states; SOP-REF-01 no longer requires `refund_reason`). The registry version stays `2026.12.1`.
 
 **Subgraph** (`agent.sop.graph`, node names public, §4.6): `sop_start → sop_gather ⇄
 sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_propose`.
@@ -745,8 +751,28 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   missing. Missing or unusable ERP facts → `needs_info` with `ask_for` in the order `order`,
   `buyer_profile`, `fx_rate`; a buyer fact the policy cannot use → `ask_for` `change_kind` /
   `change_lines`. A buyer-stated amount that differs from the ERP value is logged
-  (`sop_buyer_amount_mismatch`) and changes nothing. The claims SOPs (SOP-CLM-*, SOP-REF-01)
-  keep `policy_id: none` and no action until M5.2b derives the claims_refunds facts.
+  (`sop_buyer_amount_mismatch`) and changes nothing. Every policy refuses an order whose lines
+  are not all in its totals' currency (strict, M5.2b; `ask_for [order]`).
+  **claims_refunds (M5.2b; SOP-CLM-01/02/03, SOP-REF-01)**: the cancellation inputs plus
+  `claim_type` (SOP-CLM-01 `damage`, SOP-CLM-03 `quality`; SOP-CLM-02 and SOP-REF-01 the buyer's
+  `claim_type` as a token of damage | shortage | wrong_item | quality, else `ask_for
+  [claim_type]`); `affected_lines_value` = `requested_amount` = Σ qty_affected × ERP unit price
+  over the buyer's `claim_lines` ({sku, qty_affected}: an int 1..ordered quantity, every sku on
+  the order, none twice, else `ask_for [claim_lines]`; a price or amount the buyer states is never
+  used); `paid_amount` = order.paid, `already_refunded_or_credited` = order.refunded (the order's
+  currency); `delivered_at` = UTC date of the latest ACT EQUIPMENT GTOT event at the shipment's
+  `pod` (none → `ask_for [shipment]`; a timestamp without a zone never counts); the claim being
+  paid out is the latest-opened claim of `get_claims` with the claim type, whatever its status
+  (`claim_status` its status, `reported_at` the UTC date of its `opened_at`), else
+  `claim_status` null and `reported_at` the run's date (`GraphDeps.clock`, UTC);
+  `evidence_photos_count` is counted by code (`agent.sop.evidence.count_damage_photos`: distinct
+  sha256 of the ticket's attachments with exactly the filter of `app.ticket_photo_evidence`,
+  read from the tables in one short transaction of `sop_decide`, closed at once; never model
+  text). `auto_approved_last_30d` fails closed (orchestrator decision M5.2b): no read tool
+  exposes the buyer's auto-approved total, so it is the smallest amount in the order's currency
+  worth more than USD 600 (the anti-splitting cap of CLM-AUTO-BAND-USD200): a worker-proposed
+  claim is never `auto_approve` and still proposes (approval path). Missing ERP facts are named
+  in the order `order`, `buyer_profile`, `fx_rate`, `claims`, `shipment`.
 - `sop_propose` (pure): typed `ProposedAction`s, built by code from the SOP's `actions` and the
   typed facts (never offered to or written by a model), with `agent.sop.keys.idempotency_key`
   (sha256 over a JSON array of ticket, message, subtask ordinal, action type, entity id = SO
@@ -757,7 +783,19 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   `sop_results`) and a fixed rationale. Payloads (M5.2 part 2b): `cancel_order` {so_no,
   reason_code "customer_request"}; `request_order_change` {so_no, changes [{sku, new_qty}]}
   (hashed with `ship_to` null); `send_document` {so_no, doc_type, to_contact_id = the verified
-  sender's contact}. `create_rma` and `update_contact` are declared (SOP-REF-02, SOP-ACC-01)
+  sender's contact}. Claims SOPs (M5.2b): `create_claim` {so_no, type, lines [{sku,
+  qty_affected}], description = the buyer's `claim_description`, evidence_uris []} only when the
+  order has no claim of the type (version null), then ONE money action with `amount` = the
+  verdict's `computed.eligible_amount`, `reason_code` `claim_<type>` and `claim_id` = the
+  existing claim's id or null (opened by the same run's `create_claim`; resolving it at
+  execution is an M5b design item), `expected_version` = `approval_version` = the `get_order`
+  version: `issue_credit_note` {so_no, amount, reason_code, claim_id} when the verdict's
+  resolution is `credit_note` (claims_refunds 2026.12.4, below USD 500) or the buyer's
+  `requested_resolution` is not a refund (`agent.sop.facts.requested_resolution`: `refund` only
+  when the statement says refund and not credit), else `issue_refund` {…, method
+  "original_method"} (owner ruling 2 of 2026-12-18: from USD 500 what the buyer asked for, a
+  credit note when they did not say). The default is advisory: commerce-mcp never compares the
+  tool with the verdict's resolution. `create_rma` and `update_contact` are declared (SOP-REF-02, SOP-ACC-01)
   but not built yet: their buyer facts (RMA lines, contact fields) do not exist, so nothing is
   proposed for them. A `reject` or `escalate` verdict still proposes the action and the risk
   gate blocks or escalates it (the gate is the single place that decides); nothing is executed
@@ -769,7 +807,8 @@ gather or extract model applies nothing.
 Durability: every subgraph node is wrapped like the ticket graph's (lease renewal, recorded
 effect read before any model or tool call); `sop_start`, each `sop_gather` turn, each
 `sop_call_tool` call and a `sop_extract` model call record one effect (seq = subtask ordinal ×
-1000 + turn or call index); `sop_decide` and `sop_propose` are pure. The subgraph runs inside
+1000 + turn or call index); `sop_propose` is pure and `sop_decide` is pure but for the claims
+SOPs' one short read of the ticket's photo evidence (M5.2b; no effect recorded, no lock held). The subgraph runs inside
 the `run_sop` task with the ticket graph's checkpointer (own namespace, durability `sync`), one
 model turn or one tool call per superstep; a crash replays a completed call from its effect.
 
@@ -860,6 +899,12 @@ only), so `GRAPH_VERSION` stays `1.1`; a pending run resumes under the new rules
 - Approvers (spec Q3): decisions are first-terminal-match; required approvers = union of the
   matched amount-band rule and every matching flag modifier (`add_approvers`,
   `blocks_auto_approve`). Flags never replace approvers. An empty set means auto-approve.
+- Resolution rules (M5.2b, claims_refunds 2026.12.4): `kind: resolution`, `then: {resolution}`,
+  non-terminal; after a band decision (auto_approve / needs_approval, also an auto band stopped
+  by a modifier) the first matching one in file order sets the verdict's `resolution` and is
+  recorded in `rule_ids`; after reject / needs_info / escalate it is neither applied nor
+  recorded. `CLM-CREDIT-NOTE-BELOW-USD500`: `claim_type != 'overpayment' and
+  usd(eligible_amount) < 500` → `credit_note`; at USD 500 or more the verdict states none.
 - `policy_version = "<declared version>+" + sha256(policy file bytes)[:12]`; a policy whose
   rules call `sanctioned()` (order_change) loads `sanctions.yaml` from its own directory, hashes
   `policy bytes + sanctions bytes` and screens against exactly that list, so an audit row names

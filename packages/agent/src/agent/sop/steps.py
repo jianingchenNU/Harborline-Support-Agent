@@ -33,14 +33,20 @@
   from typed tool results only, never from a buyer statement; the FX fact only when the run's
   `get_fx_rate` call asked for (order currency → USD) without a date. Facts that cannot be
   built → `needs_info` naming the missing ERP facts or the buyer facts to ask for again.
+  The claims SOPs (M5.2b) also hand in the ticket's damage photo count (`agent.sop.evidence`,
+  one short read transaction, closed at once) and the run's UTC date.
 - `sop_propose` (pure): typed `ProposedAction`s (contracts/agent-state.md) built by code from
   the SOP's declared `actions` and the typed facts, never by a model and never offered to one;
-  a `reject` verdict still proposes (the risk gate blocks it). Nothing is executed in M5a.
+  a `reject` verdict still proposes (the risk gate blocks it). Claims SOPs (M5.2b):
+  `create_claim` when the order has no claim of the type, then one money action,
+  `issue_credit_note` when the verdict's resolution is `credit_note` or the buyer did not ask for
+  a refund, else `issue_refund`. Nothing is executed in M5a.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import UTC
 from typing import Any, cast
 from uuid import UUID
 
@@ -53,18 +59,28 @@ from agent.deps import record_effect, record_update, run_context
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.context import buyer_email
+from agent.sop.evidence import count_damage_photos
 from agent.sop.facts import (
     CHANGE_LINES,
+    CLAIM_LINES,
+    CLAIM_TYPE,
+    CLAIMS_POLICY,
     FX_RATE,
     QTY,
+    REFUND,
     buyer_amount_mismatch,
     change_kind_token,
     change_lines_of,
+    claim_lines_of,
+    claim_type_of,
+    claim_value,
     document_type_of,
     documents_issued,
+    existing_claim,
     fx_call_matches,
     missing_policy_facts,
     policy_facts,
+    requested_resolution,
 )
 from agent.sop.keys import idempotency_key
 from agent.sop.state import SopState, seq_of
@@ -104,13 +120,18 @@ CANCEL_ORDER, REQUEST_ORDER_CHANGE, SEND_DOCUMENT = (
     "request_order_change",
     "send_document",
 )
+CREATE_CLAIM, ISSUE_CREDIT_NOTE, ISSUE_REFUND = "create_claim", "issue_credit_note", "issue_refund"
+CLAIM_ACTIONS: frozenset[str] = frozenset({CREATE_CLAIM, ISSUE_CREDIT_NOTE, ISSUE_REFUND})
+REFUND_METHOD = "original_method"  # contracts/mcp-tools.md `issue_refund.method`
 # reason_code of a cancellation the buyer asks for (orchestrator decision M5.2 part 2b)
 CANCEL_REASON = "customer_request"
 # Declared optional arguments of a write tool that enter its payload hash as null when absent
 # (contracts/agent-state.md `ProposedAction.payload_hash`).
 HASH_OPTIONAL_ARGS: dict[str, tuple[str, ...]] = {REQUEST_ORDER_CHANGE: ("changes", "ship_to")}
 # Order tools: expected_version (and the approval's `ver`) is the version of the get_order read.
-ORDER_VERSIONED: frozenset[str] = frozenset({CANCEL_ORDER, REQUEST_ORDER_CHANGE, "create_rma"})
+ORDER_VERSIONED: frozenset[str] = frozenset(
+    {CANCEL_ORDER, REQUEST_ORDER_CHANGE, "create_rma", ISSUE_CREDIT_NOTE, ISSUE_REFUND}
+)
 MAX_STATEMENT_CHARS = 500
 
 _log = get_logger(__name__)
@@ -190,13 +211,14 @@ def buyer_facts_needed(spec: SopSpec, facts: Mapping[str, Any]) -> list[str]:
 
 
 def keep_statements(answer: Mapping[str, object], wanted: list[str]) -> dict[str, Any]:
-    """Only the wanted buyer facts: non-empty text cut to `MAX_STATEMENT_CHARS`, and
-    `change_lines` only as a valid list of {"sku", "new_qty"} (`agent.sop.facts`)."""
+    """Only the wanted buyer facts: non-empty text cut to `MAX_STATEMENT_CHARS`, `change_lines`
+    only as a valid list of {"sku", "new_qty"} and `claim_lines` only as a valid list of
+    {"sku", "qty_affected"} (`agent.sop.facts`)."""
     kept: dict[str, Any] = {}
     for name in wanted:
         value = answer.get(name)
-        if name == CHANGE_LINES:
-            lines = change_lines_of(value)
+        if name in (CHANGE_LINES, CLAIM_LINES):
+            lines = change_lines_of(value) if name == CHANGE_LINES else claim_lines_of(value)
             if lines is not None:
                 kept[name] = lines
         elif isinstance(value, str) and value.strip():
@@ -274,8 +296,21 @@ def split_facts(state: SopState) -> tuple[dict[str, Any], dict[str, Any]]:
     return tool_facts, buyer_facts
 
 
-def buyer_fact_issues(policy_id: str, buyer_facts: Mapping[str, Any]) -> list[str]:
+def buyer_fact_issues(
+    policy_id: str,
+    buyer_facts: Mapping[str, Any],
+    *,
+    sop_id: str = "",
+    tool_facts: Mapping[str, Any] | None = None,
+) -> list[str]:
     """The buyer facts a policy cannot use as stated (asked for again)."""
+    if policy_id == CLAIMS_POLICY:
+        claim_issues: list[str] = []
+        if claim_type_of(sop_id, buyer_facts) is None:
+            claim_issues.append(CLAIM_TYPE)
+        if claim_value(tool_facts or {}, buyer_facts) is None:
+            claim_issues.append(CLAIM_LINES)  # unusable, not on the order or more than ordered
+        return claim_issues
     if policy_id != "order_change":
         return []
     issues: list[str] = []
@@ -300,6 +335,24 @@ def action_prerequisites(spec: SopSpec, state: SopState) -> list[str]:
     return []
 
 
+async def claims_inputs(state: SopState, config: RunnableConfig) -> dict[str, Any]:
+    """The claims facts that come from neither a tool nor the buyer: the ticket's damage photos
+    counted by code from stored attachments (`agent.sop.evidence`, one short read transaction,
+    closed at once: no lock across a model or tool call) and the run's date (UTC), the report
+    date of a claim not yet opened."""
+    ctx = run_context(config)
+    identity = run_identity_from_state(state)
+    async with ctx.session() as session:
+        photos = await count_damage_photos(
+            session, ticket_id=state["ticket_id"], buyer_id=identity.acting_buyer_id
+        )
+        await session.rollback()
+    return {
+        "evidence_photos_count": photos,
+        "reported_on": ctx.deps.clock().astimezone(UTC).date(),
+    }
+
+
 async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     spec = _spec(state)
     facts = dict(state.get("facts") or {})
@@ -318,12 +371,17 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
         return update
     tool_facts, buyer_facts = split_facts(state)
     identity = run_identity_from_state(state)
+    claims: dict[str, Any] = {}
+    if spec.policy_id == CLAIMS_POLICY:
+        claims = await claims_inputs(state, config)
     typed = policy_facts(
-        spec.sop_id, tool_facts, buyer_facts, sender_verified=identity.sender_verified
+        spec.sop_id, tool_facts, buyer_facts, sender_verified=identity.sender_verified, **claims
     )
     if typed is None:
         erp_missing = list(missing_policy_facts(spec.sop_id, tool_facts, buyer_facts))
-        ask_for = erp_missing or buyer_fact_issues(spec.policy_id, buyer_facts)
+        ask_for = erp_missing or buyer_fact_issues(
+            spec.policy_id, buyer_facts, sop_id=spec.sop_id, tool_facts=tool_facts
+        )
         update.update(review_reason=NEEDS_INFO, ask_for=ask_for or [f"policy:{spec.policy_id}"])
         return update
     if buyer_amount_mismatch(spec.sop_id, tool_facts, buyer_facts):
@@ -350,6 +408,53 @@ def _version(order: Mapping[str, Any]) -> str | None:
     return version if isinstance(version, str) and version else None
 
 
+def _claim_payloads(state: SopState) -> dict[str, dict[str, Any]]:
+    """The claims SOP's actions (M5.2b), in order: `create_claim` only when the order has no
+    claim of the SOP's type, then ONE money action: `issue_credit_note` when the engine states
+    the credit-note resolution (below USD 500) or the buyer did not ask for a refund, else
+    `issue_refund`. Amount = the verdict's eligible amount; nothing without a verdict."""
+    facts = state.get("facts") or {}
+    verdict = state.get("verdict") or {}
+    so_no = _order(state).get("so_no")
+    claim_type = claim_type_of(state["sop_id"], facts)
+    lines = claim_lines_of(facts.get(CLAIM_LINES))
+    computed: object = verdict.get("computed")
+    amount: object = (
+        cast(Mapping[str, Any], computed).get("eligible_amount")
+        if isinstance(computed, Mapping)
+        else None
+    )
+    if not isinstance(so_no, str) or not so_no or claim_type is None or lines is None:
+        return {}
+    if not isinstance(amount, Mapping):
+        return {}
+    tool_facts = {k: v for k, v in facts.items() if k in _TOOL_FACT_NAMES}
+    claim = existing_claim(tool_facts, claim_type)
+    payloads: dict[str, dict[str, Any]] = {}
+    if claim is None:
+        description = facts.get("claim_description")
+        payloads[CREATE_CLAIM] = {
+            "so_no": so_no,
+            "type": claim_type,
+            "lines": lines,
+            "description": description if isinstance(description, str) else "",
+            "evidence_uris": [],
+        }
+    claim_id = None if claim is None else claim.get("claim_id")
+    money = {
+        "so_no": so_no,
+        "amount": dict(cast(Mapping[str, Any], amount)),
+        "reason_code": f"claim_{claim_type}",
+        "claim_id": claim_id if isinstance(claim_id, str) and claim_id else None,
+    }
+    wants_refund = requested_resolution(facts.get("requested_resolution")) == REFUND
+    if verdict.get("resolution") != "credit_note" and wants_refund:
+        payloads[ISSUE_REFUND] = {**money, "method": REFUND_METHOD}
+    else:
+        payloads[ISSUE_CREDIT_NOTE] = money
+    return payloads
+
+
 def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
     """The tool arguments of one action (without expected_version, idempotency_key and
     approval_token), or None when this SOP run cannot build them (then nothing is proposed:
@@ -363,6 +468,8 @@ def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
     if action_type == REQUEST_ORDER_CHANGE:
         changes = change_lines_of(facts.get(CHANGE_LINES))
         return None if changes is None else {"so_no": so_no, "changes": changes}
+    if action_type in CLAIM_ACTIONS:
+        return _claim_payloads(state).get(action_type)
     if action_type == SEND_DOCUMENT:
         sender: object = state.get("sender")
         contact = (
