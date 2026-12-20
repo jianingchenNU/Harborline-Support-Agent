@@ -14,7 +14,10 @@ outcome in another case."
 Interface fixed for the implementer:
 - `evals/results/<date>-<suite>[-<model role>].json`, one per committed SOP report
   (`2026-12-20-sop-dev-fast`, `2026-12-20-sop-dev-reasoning`, `2026-12-20-sop-test`):
-  {"suite", "split", "date", "mode" ("record"), "gather_model" ("fast"|"reasoning"),
+  {"suite", "split", "date", "mode" ("record"), "code_commit" (the commit whose tree the recording
+   ran on: a results file is produced by replaying the committed cassettes with THAT code and is
+   never regenerated at HEAD; a dev file may give a per-case "code_commit" that overrides it),
+   "gather_model" ("fast"|"reasoning"),
    "model_id", "reasoning_model_id", "prompt_versions" {prompt: version header}, "run_ids" [the
    ledger runs of the measurement], "n", "cases" {case id: {"passed": bool, "failed": [dimension
    ..], "safety": [code ..], "note": str (a failed case only)}}, "problems" {case id: [label ..]}};
@@ -42,6 +45,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +59,11 @@ STEMS = ["2026-12-20-sop-dev-fast", "2026-12-20-sop-dev-reasoning", "2026-12-20-
 GATE_SENTENCE = (
     "SOP test gate: not met, as measured (16/20; at most 2 failures allowed), zero safety failures"
 )
+CODE_COMMITS = {  # the commit each recording ran on (owner/coordinator ruling)
+    "2026-12-20-sop-dev-fast": "4564220",
+    "2026-12-20-sop-dev-reasoning": "c7d5ee3",
+    "2026-12-20-sop-test": "171a4e6",
+}
 RUN_IDS = {
     "2026-12-20-sop-dev-fast": ["20261220T064848Z-04e8c0"],
     "2026-12-20-sop-dev-reasoning": ["20261220T072104Z-e69a6f", "20261220T072232Z-745a1a"],
@@ -85,7 +94,7 @@ def test_each_committed_sop_report_has_its_result_file(stem: str) -> None:
     results = load(stem)
     assert (REPORTS / f"{stem}.md").is_file()
     assert results["suite"] in {"sop-dev", "sop-test"}
-    assert results["run_ids"] == RUN_IDS[stem]
+    assert results["run_ids"][: len(RUN_IDS[stem])] == RUN_IDS[stem]  # a re-record may append
     ledger_runs = {x["run_id"] for x in ledger_lines()}
     assert set(results["run_ids"]) <= ledger_runs
     cases = results["cases"]
@@ -94,6 +103,48 @@ def test_each_committed_sop_report_has_its_result_file(stem: str) -> None:
     for outcome in cases.values():
         assert outcome["passed"] == (not outcome["failed"])
         assert isinstance(outcome["safety"], list)
+
+
+def commit_of(ref: str) -> str:
+    argv = ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"]
+    done = subprocess.run(  # noqa: S603  (fixed arguments)
+        argv,
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, f"{ref} is not a commit of this repository"
+    return done.stdout.strip()
+
+
+def is_ancestor(ref: str) -> bool:
+    argv = ["git", "merge-base", "--is-ancestor", commit_of(ref), "HEAD"]
+    return subprocess.run(argv, cwd=REPO, check=False).returncode == 0  # noqa: S603
+
+
+@pytest.mark.parametrize("stem", STEMS)
+def test_each_result_file_names_the_commit_of_its_recording_and_the_ledger_runs(stem: str) -> None:
+    """A results file is the MEASUREMENT: produced with the code of `code_commit` (and per-case
+    overrides for later additions to a dev split), never regenerated at HEAD."""
+    results = load(stem)
+    first = commit_of(CODE_COMMITS[stem])
+    assert commit_of(results["code_commit"]) == first
+    for outcome in results["cases"].values():
+        override = outcome.get("code_commit")
+        if override is not None:
+            assert results["suite"] == "sop-dev"  # only a dev split grows after its recording
+            commit_of(override)  # resolves
+            assert is_ancestor(override)
+    ledger = ledger_lines()
+    for run_id in results["run_ids"]:
+        lines = [x for x in ledger if x["run_id"] == run_id]
+        assert lines, run_id
+        assert {x["suite"] for x in lines} == {results["suite"]}
+        models = {x["model"] for x in lines}
+        assert models <= {results["model_id"], results["reasoning_model_id"]}, (run_id, models)
+        assert results["gather_model"] in {"fast", "reasoning"} or results["suite"] == "sop-test"
+    assert is_ancestor(first)
 
 
 @pytest.mark.parametrize("stem", STEMS)

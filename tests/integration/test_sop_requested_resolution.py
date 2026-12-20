@@ -18,9 +18,9 @@ Interface fixed for the implementer:
   a stated value (refund, credit note, anything else) is kept as stated; no other SOP and no
   other fact gets a default; a failed extraction (model unavailable) still ends
   `model_unavailable`;
-- `packages/agent/prompts/sop_extract.md` is version 6: the `requested_resolution` rule tells the
-  model to leave the fact out when the email asks for neither (the company's system records
-  `unspecified`), consistent with "leave out what the email does not state".
+- `packages/agent/prompts/sop_extract.md` STAYS version 5: the cassette key includes the system
+  prompt, so any prompt change would make every recorded extraction call a miss. The fix is code
+  alone.
 """
 
 from __future__ import annotations
@@ -135,12 +135,9 @@ async def test_the_default_is_for_requested_resolution_only(
     assert "claim_lines" not in run.sop_results[0]["facts"]
 
 
-def test_the_extract_prompt_is_version_6_and_no_longer_contradicts_itself() -> None:
-    prompt = load_prompt("sop_extract")
-    assert prompt.version.split()[0] == "6"
-    rule = next(
-        line for line in prompt.text.splitlines() if line.startswith("- `requested_resolution`")
-    )
-    assert "unspecified when the email asks for neither" not in prompt.text
-    assert "leave" in (rule + prompt.text).casefold()
-    assert "left out" in rule.casefold() or "leave" in rule.casefold()
+def test_the_extract_prompt_stays_version_5_so_recorded_cassettes_stay_replayable() -> None:
+    """The cassette key includes the system prompt: any change to sop_extract.md would turn every
+    recorded extraction call (both dev recordings and the single test recording) into a miss.
+    The st-12 bug is fixed in code alone; the prompt's contradictory line is a known prompt issue
+    left for the M8.6 / M6 prompt work."""
+    assert load_prompt("sop_extract").version.split()[0] == "5"

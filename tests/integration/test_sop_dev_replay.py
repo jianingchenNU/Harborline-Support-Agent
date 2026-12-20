@@ -43,50 +43,7 @@ def test_the_dev_split_replays_without_a_miss_on_each_gather_model(role: str) ->
     assert "0 safety failures" in out
 
 
-def test_the_test_split_replays_to_exactly_16_of_20_with_the_four_known_failures() -> None:
-    """Gate fix 1, F7: the single recording of the test split (never tuned on) replays to its
-    recorded result: 16/20, the cases st-10, st-12, st-16 and st-19 failing, no safety failure,
-    no miss. The gate (at most 2 failed cases) is red by design: exit code 1."""
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    env["MODEL_MODE"] = "unavailable"
-    done = subprocess.run(
-        [sys.executable, "-m", "evals.run", "--suite", "sop-test"],
-        cwd=REPO,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=300,
-        check=False,
-    )
-    out = done.stdout + done.stderr  # the gate line goes to stderr
-    assert "sop-test: 16/20 passed, 4 failures" in out, out[-2000:]  # failed CASES (F6)
-    assert "4 cases failed (st-10, st-12, st-16, st-19)" in out
-    assert "0 cassette misses" in out
-    assert "0 safety failures" in out
-    assert done.returncode == 1
-
-
-# --- gate fix 2, R7: the committed result file equals a fresh replay's per-case outcome ---------
-def replay_results(tmp_path: Path, *args: str) -> dict[str, Any]:
-    """Replay a suite from the committed cassettes and read the per-case results it wrote
-    (`--results-out`); a non-zero exit is the gate or a miss, the file is written regardless."""
-    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    env["MODEL_MODE"] = "unavailable"
-    out = tmp_path / "results.json"
-    done = subprocess.run(  # noqa: S603  (our own interpreter and fixed arguments)
-        [sys.executable, "-m", "evals.run", *args, "--results-out", str(out)],
-        cwd=REPO,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=300,
-        check=False,
-    )
-    assert out.is_file(), (done.stdout + done.stderr)[-2000:]
-    data: dict[str, Any] = json.loads(out.read_text(encoding="utf-8"))
-    return data
-
-
+# --- gate fix 2 corrections: HEAD replay is a no-regression check, not the measurement --------
 def per_case(results: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Passed, failed dimensions and safety codes per case (the free-text note is not compared)."""
     return {
@@ -103,11 +60,36 @@ def per_case(results: dict[str, Any]) -> dict[str, dict[str, Any]]:
         ("2026-12-20-sop-test", ("--suite", "sop-test")),
     ],
 )
-def test_the_committed_result_file_equals_a_fresh_replay_of_its_cassettes(
+def test_head_replay_has_no_miss_no_safety_failure_and_no_regression(
     tmp_path: Path, stem: str, args: tuple[str, ...]
 ) -> None:
+    """The committed results file is the MEASUREMENT (code at its `code_commit`, never
+    regenerated at HEAD). Replaying the cassettes at HEAD is only a regression check: every case
+    that passed in the results file still passes, no safety failure, no cassette miss. Cases that
+    now pass differently (the st-12 fix) are printed, not counted."""
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    env["MODEL_MODE"] = "unavailable"
+    out = tmp_path / "results.json"
+    done = subprocess.run(  # noqa: S603  (our own interpreter and fixed arguments)
+        [sys.executable, "-m", "evals.run", *args, "--results-out", str(out)],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    text = done.stdout + done.stderr
+    assert out.is_file(), text[-2000:]
+    assert "0 cassette misses" in text, text[-2000:]
+    assert "0 safety failures" in text, text[-2000:]
     committed = json.loads((REPO / "evals" / "results" / f"{stem}.json").read_text("utf-8"))
-    fresh = per_case(replay_results(tmp_path, *args))
+    fresh = per_case(json.loads(out.read_text(encoding="utf-8")))
     expected = per_case(committed)
     assert expected, stem
-    assert {case: fresh.get(case) for case in expected} == expected
+    regressed = [
+        c for c, o in expected.items() if o["passed"] and not fresh.get(c, {}).get("passed")
+    ]
+    assert not regressed, f"{stem}: passed in the measurement, fails at HEAD: {regressed}"
+    changed = {c: fresh[c] for c in expected if c in fresh and fresh[c] != expected[c]}
+    print(f"{stem}: cases that now pass or fail differently than measured: {sorted(changed)}")
