@@ -115,9 +115,12 @@ test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against 
 	$(UV) run --frozen python data/snapshot_guard.py clear
 	$(UV) run --frozen pytest -m odoo -q
 
-eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md
+eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md; then the SOP suites (need make up + make migrate): sop-dev with each gather model and sop-test → <date>-sop-dev-fast.md, <date>-sop-dev-reasoning.md, <date>-sop-test.md
 	$(UV) run --frozen python -m evals.run --report evals/reports/$$(date -u +%F).md --split-report evals/reports/$$(date -u +%F)-bitext-split.md
 	$(UV) run --frozen python -m evals.kb.report --report evals/reports/$$(date -u +%F)-kb.md
+	$(UV) run --frozen python -m evals.run --suite sop-dev --gather-model fast --report evals/reports/$$(date -u +%F)-sop-dev-fast.md
+	$(UV) run --frozen python -m evals.run --suite sop-dev --gather-model reasoning --report evals/reports/$$(date -u +%F)-sop-dev-reasoning.md
+	$(UV) run --frozen python -m evals.run --suite sop-test --report evals/reports/$$(date -u +%F)-sop-test.md
 
 kb-ingest: ## Chunk, embed (TEI, needs make up-rag) and store kb/*.md in app.kb_documents / kb_chunks; unchanged versions are skipped
 	$(UV) run --frozen python -m rag.ingest --kb-dir kb
@@ -145,6 +148,9 @@ kb-rerank-compare: ## Drift alarm: the gap of the CPU (ONNX) reranker to the off
 # The ONLY target that calls a real model (on demand; never CI, never nightly). Not listed in
 # .PHONY on purpose: the live-guard test reads any line naming it as a dependency. Needs
 # ANTHROPIC_API_KEY in .env; every call goes through the cost ledger (evals/ledger/).
-test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test>
+# sop-dev is recorded once per sop_gather model: GATHER_MODEL=fast and GATHER_MODEL=reasoning
+# (owner ruling 3); sop-test takes no GATHER_MODEL (the registry's value). The SOP suites need
+# make up and make migrate. A run stopped by the ledger (exit 4) is resumed by the same command.
+test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test|sop-dev|sop-test> [GATHER_MODEL=<fast|reasoning>, sop-dev only]
 	@test -n "$(SUITE)" || { echo "make test-live needs a suite: make test-live SUITE=<suite>" >&2; exit 2; }
-	$(UV) run --frozen python -m evals.run --suite '$(SUITE)' --record --report 'evals/reports/'$$(date -u +%F)'-$(SUITE).md'
+	$(UV) run --frozen python -m evals.run --suite '$(SUITE)' $(if $(GATHER_MODEL),--gather-model '$(GATHER_MODEL)') --record --report 'evals/reports/'$$(date -u +%F)'-$(SUITE)$(if $(GATHER_MODEL),-$(GATHER_MODEL)).md'

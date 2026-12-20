@@ -1,5 +1,5 @@
 """Eval runner (M3.7): `python -m evals.run [--suite NAME] [--record] [--report PATH]
-[--split-report PATH]`.
+[--split-report PATH] [--gather-model fast|reasoning]`.
 
 Default is offline replay from the committed cassettes (`make eval`): a case whose request has
 no cassette is a failure that names the case and the command to re-record it. `--record`
@@ -16,6 +16,17 @@ the combined Bitext report: dev sample under prompt 2 (frozen), dev and test sam
 current prompt. It is not written, and the run exits 1, when `bitext-dev` or `bitext-test` has
 a cassette miss or a case that could not be classified.
 
+SOP suites (M5.3: `sop-dev`, `sop-test`) run only when named with `--suite` (they need the dev
+Postgres: `make up`, `make migrate`). They get a cassette model per role, "fast"
+(`Settings.model_fast`) and "reasoning" (`Settings.model_reasoning`), on one cassette store, one
+mode and, when recording, one ledger. `--gather-model fast|reasoning` (only with
+`--suite sop-dev`; owner ruling 3: the dev split is recorded with both models) names the role
+that answers `sop_gather`; without it the registry's `gather_model` does. The report states n,
+the failing cases, the safety failures, the misses and the cost per email of the run, from the
+ledger usage lines of this run only (not measured in replay). A recording that reaches the run
+cap stops with exit 4; running the same command again replays what was recorded (free) and
+records the rest under a new run id.
+
 Exit codes: 0 green, 1 failures or cassette misses, 2 usage (unknown suite),
 3 ANTHROPIC_API_KEY missing, 4 budget refused.
 """
@@ -24,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import secrets
 import sys
 from collections.abc import Callable, Sequence
@@ -39,6 +51,9 @@ from agent.llm.prices import PriceTable
 from common.config import Settings, get_settings
 from common.time import utcnow
 from evals.base import Suite, SuiteReport
+from evals.sop.grading import cost_per_email_micro_usd
+from evals.sop.report import render_report
+from evals.sop.suite import GATHER_ROLES, SopDevSuite, SopSuite, SopTestSuite
 
 EVALS_DIR = Path(__file__).resolve().parent
 CASSETTE_ROOT = EVALS_DIR / "cassettes"
@@ -76,6 +91,53 @@ async def run_suite(
     )
     report = await suite.run(model)
     report.misses = list(dict.fromkeys([*report.misses, *model.misses]))
+    return report
+
+
+SOP_SUITE_NAMES = frozenset({"sop-dev", "sop-test"})
+
+
+def _run_usage_lines(ledger: Ledger) -> list[dict[str, Any]]:
+    """The ledger lines of this run (the file is the ledger's own: append-only JSON lines)."""
+    if not ledger.path.exists():
+        return []
+    rows = [json.loads(x) for x in ledger.path.read_text(encoding="utf-8").splitlines() if x]
+    return [r for r in rows if r.get("run_id") == ledger.run_id]
+
+
+async def run_sop_suite(
+    suite: SopSuite,
+    *,
+    mode: Literal["replay", "record"],
+    store: CassetteStore,
+    model_ids: dict[str, str],
+    inners: dict[str, BaseChatModel | None],
+    ledger: Ledger | None = None,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+) -> SuiteReport:
+    """Run an SOP suite on one cassette model per role (one store, one mode, one ledger). The
+    misses of both models are reported; the cost per email comes from this run's usage lines
+    (None in replay)."""
+    fast, reasoning = (
+        CassetteChatModel(
+            model_ids[role],
+            store,
+            mode=mode,
+            inner=inners[role],
+            ledger=ledger,
+            max_tokens=max_tokens,
+        )
+        for role in ("fast", "reasoning")
+    )
+    report = await suite.run(fast, reasoning=reasoning)
+    report.misses = list(dict.fromkeys([*report.misses, *fast.misses, *reasoning.misses]))
+    report.metrics["cost_per_email_micro_usd"] = (
+        None
+        if ledger is None
+        else cost_per_email_micro_usd(
+            _run_usage_lines(ledger), n=report.cases, suite=report.suite, run_id=ledger.run_id
+        )
+    )
     return report
 
 
@@ -143,6 +205,8 @@ def _markdown(
         for r in reports
     ]
     for r in reports:
+        if r.suite in SOP_SUITE_NAMES:
+            continue  # evals.sop.report.render_report, appended by `main`
         lines += _metric_lines(r)
         if r.misses:
             lines += ["", f"## {r.suite}: cassette misses", ""]
@@ -216,11 +280,17 @@ def main(
         type=Path,
         help="replay only: also write the combined Bitext report (dev v2, dev, test)",
     )
+    parser.add_argument(
+        "--gather-model",
+        choices=GATHER_ROLES,
+        help="sop-dev only: the model role that answers sop_gather (default: the registry's)",
+    )
     args = parser.parse_args(argv)
     suite_name: str | None = args.suite
     record: bool = args.record
     report_path: Path | None = args.report
     split_path: Path | None = args.split_report
+    gather_model: str | None = args.gather_model
 
     known = ", ".join(sorted(SUITES)) or "none"
     if suite_name is not None and suite_name not in SUITES:
@@ -234,7 +304,15 @@ def main(
             "--split-report is replay of every suite: not with --record or --suite", file=sys.stderr
         )
         return EXIT_USAGE
-    suites = [SUITES[suite_name]] if suite_name is not None else list(SUITES.values())
+    if gather_model is not None and suite_name != "sop-dev":
+        print("--gather-model is an option of --suite sop-dev only", file=sys.stderr)
+        return EXIT_USAGE
+    if suite_name is None:  # the SOP suites need the database: they run when named
+        suites = [s for s in SUITES.values() if not isinstance(s, SopSuite)]
+    elif gather_model is not None:
+        suites = [SopDevSuite(gather_model=gather_model)]
+    else:
+        suites = [SUITES[suite_name]]
     if not suites:
         print("no eval suites registered; nothing to replay")
         return EXIT_OK
@@ -243,12 +321,15 @@ def main(
     model_id = cfg.model_fast
     store = CassetteStore(cassette_root if cassette_root is not None else CASSETTE_ROOT)
     inner: BaseChatModel | None = None
+    inner_reasoning: BaseChatModel | None = None
     ledger: Ledger | None = None
+    two_roles = any(isinstance(s, SopSuite) for s in suites)
     if record:
+        factory = inner_factory or build_live_model
         try:
-            inner = (inner_factory or build_live_model)(
-                cfg, role="fast", max_tokens=DEFAULT_MAX_TOKENS
-            )
+            inner = factory(cfg, role="fast", max_tokens=DEFAULT_MAX_TOKENS)
+            if two_roles:
+                inner_reasoning = factory(cfg, role="reasoning", max_tokens=DEFAULT_MAX_TOKENS)
         except LiveKeyMissing as exc:
             print(f"{exc}", file=sys.stderr)
             return EXIT_NO_KEY
@@ -263,13 +344,24 @@ def main(
     reports: list[SuiteReport] = []
     try:
         for suite in suites:
-            reports.append(
-                asyncio.run(
+            if isinstance(suite, SopSuite):
+                report = asyncio.run(
+                    run_sop_suite(
+                        suite,
+                        mode=mode,
+                        store=store,
+                        model_ids={"fast": model_id, "reasoning": cfg.model_reasoning},
+                        inners={"fast": inner, "reasoning": inner_reasoning},
+                        ledger=ledger,
+                    )
+                )
+            else:
+                report = asyncio.run(
                     run_suite(
                         suite, mode=mode, store=store, model_id=model_id, inner=inner, ledger=ledger
                     )
                 )
-            )
+            reports.append(report)
     except BudgetRefused as exc:
         print(f"budget refused ({exc.reason}): {exc}", file=sys.stderr)
         return EXIT_BUDGET
@@ -285,10 +377,11 @@ def main(
                 totals = _ledger_totals(ledger)
             except ValueError:  # already reported by _print_ledger_totals
                 totals = "unreadable"
-        report_path.write_text(
-            _markdown(reports, mode=mode, model_id=model_id, ledger_totals=totals),
-            encoding="utf-8",
-        )
+        text = _markdown(reports, mode=mode, model_id=model_id, ledger_totals=totals)
+        sop_reports = [r for r in reports if r.suite in SOP_SUITE_NAMES]
+        if sop_reports:
+            text += f"\nReasoning model: `{cfg.model_reasoning}`\n\n" + render_report(sop_reports)
+        report_path.write_text(text, encoding="utf-8")
 
     green = True
     for r in reports:
@@ -298,12 +391,21 @@ def main(
         )
         if "accuracy" in r.metrics:
             print(f"  accuracy: {r.metrics['accuracy']:.3f}")
+        if r.suite in SOP_SUITE_NAMES:
+            cost = r.metrics.get("cost_per_email_micro_usd")
+            print(
+                f"  n = {r.metrics.get('n', r.cases)}, sop_gather model "
+                f"{r.metrics.get('gather_model')}, "
+                f"{len(r.metrics.get('safety_failures') or [])} safety failures, cost per email "
+                + (f"{cost} micro-USD" if isinstance(cost, int) else "not measured (replay)")
+            )
         for failure in r.failures:
             print(f"  failure: {failure}", file=sys.stderr)
         if r.misses:
+            hint = " GATHER_MODEL=<fast|reasoning>" if r.suite == "sop-dev" else ""
             print(
                 f"  no cassette for case(s) {', '.join(r.misses)}; "
-                f"re-record with: make test-live SUITE={r.suite}",
+                f"re-record with: make test-live SUITE={r.suite}{hint}",
                 file=sys.stderr,
             )
         green = green and not r.failures and not r.misses
@@ -317,7 +419,14 @@ def _register_suites() -> None:
     # `python -m evals.run` (this module as `__main__`) and the suites on the same classes.
     from evals.suites import BitextDevSuite, BitextTestSuite, ClassifierSuite
 
-    for suite in (ClassifierSuite(), BitextDevSuite(), BitextTestSuite()):
+    suites: tuple[Suite, ...] = (
+        ClassifierSuite(),
+        BitextDevSuite(),
+        BitextTestSuite(),
+        SopDevSuite(),
+        SopTestSuite(),
+    )
+    for suite in suites:
         SUITES.setdefault(suite.name, suite)
 
 
