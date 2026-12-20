@@ -424,7 +424,6 @@ class IntakeEnv:
         """
         deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
         build_pipeline: Any = lookup("build_pipeline", "pipeline", "graph")
-        static_router: Any = lookup("StaticModelRouter", "llm.router")
         sop_env: Any = importlib.import_module("fakes.sop_env")
         self.fast_model = fast if fast is not None else FakeChatModel(responses=[])
         if router is None:
@@ -441,7 +440,9 @@ class IntakeEnv:
         models = (
             router
             if router is not None
-            else static_router({"fast": self.fast_model, "reasoning": self.reasoning_model})
+            else sop_env.gather_router(
+                {"fast": self.fast_model, "reasoning": self.reasoning_model}, self.reasoning_model
+            )
         )
         extra: dict[str, Any] = {
             "session_factory": self.factory,  # M5.1b: a factory, no session

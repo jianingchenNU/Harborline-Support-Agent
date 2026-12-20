@@ -250,20 +250,13 @@ def make_deps(
     over a fresh fake ERP, `reasoning` is the `AutoGatherModel` and one extraction answer is
     queued on `fast` after its recorded answers."""
     deps_cls: Any = importlib.import_module("agent.deps").GraphDeps
-    router: Any = importlib.import_module("agent.llm.router").StaticModelRouter
     sop_env: Any = importlib.import_module("fakes.sop_env")
     fast.responses.append(sop_env.extraction_response())
     mcp = mcp if mcp is not None else sop_env.default_mcp()
+    gather = reasoning if reasoning is not None else sop_env.AutoGatherModel(responses=[])
     return deps_cls(
         object_store=store,
-        models=router(
-            {
-                "fast": fast,
-                "reasoning": reasoning
-                if reasoning is not None
-                else sop_env.AutoGatherModel(responses=[]),
-            }
-        ),
+        models=sop_env.gather_router({"fast": fast, "reasoning": gather}, gather),
         outbound=RecordingOutboundMail(),
         clock=clock,
         contacts=contacts,

@@ -449,6 +449,28 @@ async def process_ticket(
     )
 
 
+# --- the shared drivers' router ----------------------------------------------------------------
+def gather_router(models: dict[str, Any], gather_model: Any) -> Any:
+    """A `StaticModelRouter` for the shared drivers: `get(role)` is the role's ordinary model;
+    `get(role, thinking_off=True)` is `gather_model`, whichever role the registry names as the
+    SOP's gather model (`sop_gather` is the only caller with `thinking_off=True`; the fake checks
+    it and refuses any other)."""
+    import sys
+
+    base: Any = lookup("StaticModelRouter", "llm.router")
+
+    class GatherRouter(base):
+        def get(self, role: Any, *, thinking_off: bool = False) -> Any:
+            if not thinking_off:
+                return super().get(role)
+            caller = sys._getframe(1).f_code.co_name  # pyright: ignore[reportPrivateUsage]
+            if caller != "sop_gather":
+                raise AssertionError(f"thinking_off=True asked by {caller!r}, not sop_gather")
+            return gather_model
+
+    return GatherRouter(models)
+
+
 # --- defaults for the older pipeline tests (M5.2: every run with a classification runs an SOP) --
 class AutoGatherModel(FakeChatModel):
     """The "reasoning" model of the shared drivers: a gather turn calls, in this order, each of
