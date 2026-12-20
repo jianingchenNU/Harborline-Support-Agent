@@ -151,8 +151,10 @@ LangGraph thread per message run: `thread_id = f"{ticket_id}:{message_id}"`.
 in this run: set by `identify_sender`, never read from an earlier message of the thread or from
 the ticket. `TicketState.flags` are per-run flags (e.g. `unverified_sender`); ticket flags
 (`cross_account_reference`, `unverified_reply`, `attachment_quarantined`, `tool_not_allowed`,
-`lookup_unavailable`, `unverified_sender`) live in
-`tickets.flags`. `TicketState.may_change_ticket` (bool, set by `identify_sender`; owner ruling
+`lookup_unavailable`, `unverified_sender`, M5b: `review_requested`, `write_unconfirmed`,
+`sanctions_hit`, `escalation_signal`, `holding_reply_uncertain`, `processing_stuck`) live in
+`tickets.flags`. `sanctions_hit`, `bec_suspected` and `escalation_signal` make a ticket not
+agent-actionable (`common.tickets.actionable.NOT_ACTIONABLE_FLAGS`). `TicketState.may_change_ticket` (bool, set by `identify_sender`; owner ruling
 2026-12-17) is false when the message threads onto an existing ticket and its sender is not a
 verified contact of the ticket's buyer: no node of that run changes the ticket's status,
 priority, due time, intent or `updated_at`. The creating message is exempt only while the

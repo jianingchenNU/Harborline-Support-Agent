@@ -172,6 +172,11 @@ rows stay. No step of a bound scenario is passed by a placeholder (scenario bind
 changelog v1.1.15). Background steps of 06 are bound for real: users `sam`, `fei`, `lee` are rows
 of `app.users` (§2.1); "intent `damage_claim` has autonomy L3" is an autonomy override injected
 through `GraphDeps.autonomy_for` (§4.8), not a registry edit.
+**As built (changelog v1.1.19, pending owner review):** `DEFERRED` never held 05/06/07 rows, so
+it lost none; the M6-deferred scenarios of 05, 06 and 07 are tracked in the tasks.md M6 gate text
+only. `GraphDeps.autonomy_for` was not built (§4.8): the 06 autonomy step stores the level in the
+scenario context and the graph does not read it, so the bound 06 scenarios run at the registry
+default autonomy.
 
 ### 1.3 Out of scope (unchanged owners)
 Drafting, guards and sending (M6; the outbound port keeps refusing at runtime until M6.3); the
@@ -840,6 +845,11 @@ effect per action: node `execute_actions`, seq = `round × 100 + action_index`. 
 | still transient after the retries | `unconfirmed` | `action.execution_unconfirmed` + ticket flag `write_unconfirmed` | `voided` (`execution_unconfirmed`) | `human_review` `execution_unconfirmed` (a human re-checks; a later call with the same key returns the truth from the ERP ledger) |
 
 An unknown or missing `details.code` is `refused` (fail closed), never a new round.
+**As built (M5.4c, changelog v1.1.19 decision 50):** the "Event" column is not what the code
+writes: every outcome, failures included, writes one `action.executed` whose payload carries the
+outcome (`ok`, `conflict`, `expired`, `token_spent`, `refused`, `unconfirmed`,
+`refused_locally`), `error_type` and `code`; there is no `action.execution_failed` or
+`action.execution_unconfirmed` event.
 
 Event payloads hold ids, codes, integers and hashes only: `{approval_id, round, action_index,
 action_type, entity_id, idempotency_key, jti, outcome, error_type, result_ids}` — never the token,
@@ -952,6 +962,8 @@ event once, and the same `approval_round` sequence.
 `GraphDeps.autonomy_for(intent) -> Autonomy` (default: the SOP registry's `default_autonomy`);
 `risk_gate` reads it instead of `spec.default_autonomy`. M7.3 binds it to the settings table. The
 06 Background step sets an override for `damage_claim` in the test deps.
+**As built (changelog v1.1.19, pending owner review):** not built. `risk_gate` reads
+`spec.default_autonomy`; the 06 Background step is stored in the scenario context only.
 
 ### 4.9 D-NOMODEL and the SOP-eval re-replay (S7)
 M5b changes no prompt, no model request text, no tool schema shown to a model, and no SOP
@@ -1199,7 +1211,9 @@ would otherwise run the cron on the wall clock against the dev database and act 
 ### 7.2 Assignment, reminder, reassignment
 - At request: `assigned_to` = the active user holding the first role of `approvers_required`
   (order finance, supervisor) with the fewest requests assigned in `awaiting_approval`, ties by
-  user id; none → `pool:<role>`.
+  user id; none → `pool:<role>`. **As built (M5.4c/M5.6, changelog v1.1.19 decision 46):** no
+  user is assigned; `request_approval` always writes `pool:<first role>`, so the reminder goes to
+  that pool.
 - **Remind** when `now ≥ remind_at` (50 % of `sla_business_hours`), effective status is
   `awaiting_approval` and the ticket is agent-actionable (§4.2 rule 3 predicate; else skipped): `INSERT … approval_sla_actions(approval_id, 'remind') ON CONFLICT DO
   NOTHING`; only if a row was inserted, in the same transaction: `notifications` row to
@@ -1554,8 +1568,8 @@ id (ARQ2), T-SWP-4 `SWEEP_AFTER > LEASE_DURATION`.
 | plan.md §4.5 | interrupt/resume value = approval id; minting claims and timing; revalidation; crash table reference; SLA cron |
 | plan.md §4.6 | GRAPH_VERSION 1.2; new node names `request_approval`, `await_approval`, `revalidate`, `execute_actions`, `escalate`; new state fields (`approval_round`, `revalidate_mode`, `sanctions_screen`, …); the round rule and effect-seq table of §4.6 (B1); legacy-thread note (no node renamed or removed, no migration note needed) |
 | plan.md §4.2 / §8 | the M6 `thread_summary` is built from the database, not from the thread (C-1); sanctions screening of the message text moves from M6.2 to `identify_sender` (deterministic, every non-automatic message); M6.2 keeps consignee and buyer-country screening |
-| plan.md §9, §10, §12, §13 | role `app_api`; every table of §2 with grants, column INSERT of `approval_requests` and the insert/update guards (B2); default privileges revoked; `approval_tokens_ready`; `APP_API_DB_PASSWORD`, `SWEEP_AFTER`; api signing-key mount; API engine `hide_parameters=True`; Postgres statement logging off (N5); redaction after exception formatting; what a checkpoint contains (unchanged: no token; a failed task stores `repr(exc)`, so exceptions on the write path are token-free) |
-| contracts/rest-api.md | approval routes and errors (§3, the revised check order with `requester_cannot_approve` second and 409 `ticket_not_actionable`), takeover (§6.4 revised), PAT auth, events: `approval.requested`, `approval.decided`, `approval.approved`, `approval.rejected`, `approval.taken_over`, `approval.revalidated`, `approval.voided`, `approval.expired`, `approval.consumed`, `approval.rounds_exceeded`, `approval.reminder_sent`, `approval.reassigned`, `action.executed`, `action.execution_failed`, `action.execution_unconfirmed`, `ticket.escalated`, `ticket.escalation_signal`, `ticket.sanctions_hit`, `ticket.taken_over`, `ticket.processing_stuck`, `message.holding_reply_sent`, `message.holding_reply_failed`, `approval.approvers_widened` (actor `user:<uuid>` of the decision that widened), `approval.key_invalidated` (actor `system`), `agent.not_actionable` (actor `system`); actor `user:<uuid>`; new review reasons |
+| plan.md §9, §10, §12, §13 | role `app_api`; every table of §2 with grants, column INSERT of `approval_requests` and the insert/update guards (B2); default privileges revoked; `approval_tokens_ready`; `APP_API_DB_PASSWORD`, `SWEEP_AFTER` (as built: a code constant of `worker.sweeper`, not a setting); api signing-key mount; API engine `hide_parameters=True`; Postgres statement logging off (N5); redaction after exception formatting; what a checkpoint contains (unchanged: no token; a failed task stores `repr(exc)`, so exceptions on the write path are token-free) |
+| contracts/rest-api.md | approval routes and errors (§3, the revised check order with `requester_cannot_approve` second and 409 `ticket_not_actionable`), takeover (§6.4 revised), PAT auth, events: `approval.requested`, `approval.decided`, `approval.approved`, `approval.rejected`, `approval.taken_over`, `approval.revalidated`, `approval.voided`, `approval.expired`, `approval.consumed`, `approval.rounds_exceeded`, `approval.reminder_sent`, `approval.reassigned`, `action.executed`, `action.execution_failed`, `action.execution_unconfirmed`, `ticket.escalated`, `ticket.escalation_signal`, `ticket.sanctions_hit`, `ticket.taken_over`, `ticket.processing_stuck`, `message.holding_reply_sent`, `message.holding_reply_failed`, `approval.approvers_widened` (actor `user:<uuid>` of the decision that widened), `approval.key_invalidated` (actor `system`), `agent.not_actionable` (actor `system`); actor `user:<uuid>`; new review reasons. **As built (changelog v1.1.19):** no `approval.expired`, `approval.consumed`, `action.execution_failed` or `action.execution_unconfirmed` is written (`action.executed` carries every outcome); `approval.key_invalidated` has the deciding user as actor (as §11.3); `message.holding_reply_uncertain`, `ticket.review_requested` and `approval.decided` are written too |
 | contracts/agent-state.md | interrupt value `{approval_id}`; `Decision` read from the DB (no longer a resume value); new state fields; round key formula |
 | contracts/mcp-tools.md | (S4) every error of the write path carries a typed `details.code`: `token_required`, `token_invalid`, `token_expired`, `token_lifetime`, `token_already_used`, `scope_mismatch`, `approvers_not_covered`, `distinct_approvers` (step 6), `version_conflict` (step 4, with `current_version`), `in_progress` (step 2, retryable), `busy` (entity-lock wait expired, retryable; `store.py`), `idempotency_key_reuse` (step 2), plus the policy decision for `PolicyRejected`; existing detail fields kept; the code set is closed and versioned with the contract; commerce-mcp implementation and its tests change in M5.4c (`services/commerce-mcp/.../writes.py` raises with the code; no message text changes). Client side: writes only from `execute_actions` through `McpToolCaller.write`, classified by code; `get_invoice` read by code for REF-01 overpayment |
 | contracts/rest-api.md (S14) | queue filter `?status=awaiting_approval&role=` replaces `?status=pending&level=`; decision body keeps `reply_text?` (non-null → 422 `edit_not_allowed` in M5b); 403 codes `requester_cannot_approve` (any requester or taker, ever), `role_not_permitted`; 409 `ticket_not_actionable`; takeover of an escalated ticket compliance/admin only, status kept |

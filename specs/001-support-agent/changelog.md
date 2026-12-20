@@ -1,5 +1,363 @@
 # Spec changelog
 
+## v1.1.19 — 2026-12-20 (M5b: approvals, escalation, SLA cron, sweeper; agent decisions pending owner review)
+
+M5b was built under the owner's autonomous mandate of 2026-12-19 (the owner was away): every
+choice below that no ruling covers is an **agent decision pending owner review**. The design is
+`m5b-plan.md` (three design-review rounds, commits 79ba2db, ca2f133, af720f2); this entry
+records what was built, what differs from that design and why. Branch `m5b-approvals`, stacked
+on M5a (`m5a-graph-sops`). No live model spend in M5b: the ledger is unchanged (phase M5: USD
+0.718170 of USD 3.00) and no cassette was added or changed.
+
+### Built (test commits first, then the implementation; one task per commit group)
+- **M5.4a — data model, database roles, users and PATs, API authentication** (f549e14,
+  4816935 tests; 4704915). Migration 0006: `users`, `personal_access_tokens` (`hlpat_` + 43
+  base64url characters, stored as SHA-256 only, at most 30 days, revocable), `pat_audit`
+  (append-only; the API may insert only one `expired_on_use` per token), `approval_requests`
+  (worker columns by column-level INSERT, insert and update guard triggers owned by `app`),
+  `approval_request_closures` (worker, INSERT only), `approval_decisions` (API, append-only),
+  `approval_tokens` (no index, key or check on `token`), views `approval_status` and
+  `approval_tokens_ready` (security barrier; the worker's only read path to tokens),
+  `approval_sla_actions`, `notifications`, `outbound_messages`, `ticket_takeovers`
+  (append-only), `case_files`, `ticket_watchers`, `tickets.escalated_to`,
+  `messages.sweep_count`. New runtime role `app_api` for the api; the 0005 default privileges of
+  `app_worker` are revoked, every grant is explicit; the worker loses UPDATE of
+  `tickets.assignee_id`. Operator CLI `scripts/users.py` (create, issue-token, list-tokens,
+  revoke-token, deactivate). `PatAuthMiddleware` answers every authentication failure with the
+  same 401 before routing and before body validation. Postgres logs errors tersely and never
+  logs statements, parameters or row values.
+- **M5.4b — approval API and token minting** (ce92466, ad21077 tests; b1cdbc8). Queue, detail,
+  decision (approve, edit, reject, takeover) and ticket takeover with the plan's check order;
+  two distinct approvers whenever two roles are required; approvers recomputed and every key of
+  the revision re-checked at each key; tokens minted at the last key (Ed25519, ≤ 15 min, `ver`
+  and `ph` of what was approved), verified in the tests by commerce-mcp's own verifier; resume
+  enqueued as `resume:<approval_id>`; every decision event carries the user id. Migration 0007:
+  replacement keys (`approval_decisions.replaces_decision_id`).
+- **M5.4c — approval graph, resume, exactly-once execution** (66dc054, 3fe7e54, fdcc5b9 tests;
+  c7ecfc4). Nodes `request_approval`, `await_approval` (the interrupt), `revalidate`,
+  `execute_actions`, `escalate` (a stub route until M5.5); `GRAPH_VERSION` 1.2; one LangGraph
+  thread per message run; the `resume_approval` job; revalidation on fresh ERP facts (closures
+  in check mode only); one action per superstep with a recorded effect per action and
+  commerce-mcp's idempotency key; typed commerce-mcp error codes (`details.code`).
+- **M5.4d — secrets** (104f561, 7b2c4c4 tests; c395996). The signing key is mounted only into
+  the api (one read-only file, the api runs as the host uid); the api refuses to start without
+  a valid key; the worker refuses to start if it can see one; no module outside
+  `api.approvals.minting` can mint (static tests); HTTP client loggers quiet; `make env` never
+  writes `MCP_AUTO_EXECUTE_ACTIONS`.
+- **M5.4e — claim first, overpayment, version source, SOP replay** (de6bc45, ceecc0b, 7216642
+  tests; c5d4b2a). D-CLAIM-1: a money action is proposed only on an existing claim; otherwise
+  `create_claim` alone, marked `follow_up: money`, and the money action follows in the next round
+  with the real claim id. D-OVERPAY: REF-01 overpayment facts from `get_order` and `get_invoice`
+  read by code, with one formula `policy.money.overpaid` that commerce-mcp also uses.
+  `ProposedAction.version_source` per action. M5b SOP replay results and report rendered by code
+  (below). "Large refunds need two keys" bound with the overpayment path.
+- **M5.5 — escalation** (0c84e8c, 4b9935f tests; 93ce6e9). R4 intents (bank-detail change,
+  legal and chargeback language) and a sanctions screen hit by name (every non-automatic
+  message, deterministic, before `classify`) escalate with a case file and no reply; an
+  outsider's escalation sets the flag `escalation_signal` only; an escalated ticket keeps its
+  status and blocks the agent; takeover of an escalated ticket by compliance or admin only;
+  watcher `role:supervisor` for legal or chargeback language.
+- **M5.6 — approval SLA cron** (442f99a, 5e2f635 tests; 090b27f). Reminder at 50 % to
+  `assigned_to`, reassignment at 100 % to the pools of the missing roles, at most one templated
+  holding reply per ticket, claimed before sending; nothing for a ticket the agent may not act
+  on. Off unless `APPROVAL_SLA_CRON_ENABLED=true`.
+- **M5.7 — sweeper** (c10f67f, fd8d792, 3fb4fdc tests; d3c5170). Re-enqueues unprocessed
+  messages (three rounds) and decided approvals not resumed, once across overlapping sweeps,
+  respects live leases, flags `processing_stuck` after the third round, never resumes a run
+  waiting for a human. Off unless `SWEEPER_ENABLED=true`.
+
+Scenarios bound in M5b (gate M5b): `06` "Edit cannot increase the amount", "Large refunds need
+two keys", "Requester cannot approve their own request", "Stale state is revalidated before
+executing", "Approval SLA reminder and reassignment", "Pending approvals survive a worker
+restart"; `07` "Request to change bank details is escalated with no reply", "Legal and
+chargeback language escalates" (both rows), "Sanctions screening hit blocks commitments".
+
+### Owner rulings applied (quoted)
+- **M5b mandate (2026-12-19):** "Approver auth points 1–7 + hlpat_; never unauthenticated; above
+  USD 2,000 two distinct users. Signing key readable by the API only; worker/agent can neither
+  mint nor approve. Revalidate on fresh ERP facts. […] Auto-execution allowlist empty by default;
+  no real money path." Applied: PATs with the `hlpat_` prefix (M5.4a); 401 before routing on
+  `/v1/approvals*` and `/v1/tickets*` (M5.4a); two distinct user ids whenever two roles are
+  required, which covers above USD 2,000 (M5.4b, m5b-plan Q-6); signing key only in the api,
+  worker startup refusal and static no-mint checks (M5.4d); `revalidate` re-reads the ERP
+  before any write (M5.4c); `MCP_AUTO_EXECUTE_ACTIONS` empty and never written by `make env`
+  (M5.4d); no new write tool and no payment integration (m5b-plan §10).
+- **Ruling C (2026-12-18):** "lg_checkpoints accessible by app_worker only; the approval token
+  is never in a checkpoint (resume value carries only the approval id)." Applied: the interrupt
+  and resume values are the approval id; the token is read into a local variable in
+  `execute_actions` only; a failed write call is reduced to `WriteCallFailed` (ids and class
+  name) so `checkpoint_writes` never stores a token; T-SEC-4 and T-SEC-7 scan checkpoints,
+  effects, events, logs and responses for the token.
+- **Ruling on decision 38 (2026-12-20):** "the context rule is about WHICH MESSAGE is read, not
+  which step reads it." M5b adds no model step and changes no model request (D-NOMODEL): the
+  sanctions screen, overpayment facts and revalidation are code.
+- **Below-gate rule (2026-12-20):** "a result below a gate is never a reason to stop; it is
+  committed as measured, recorded as "not met, as measured" with a follow-up task, and work
+  continues." Applied to the M5b SOP replay (below).
+
+### Conflicts recorded for the owner (m5b-plan §11.0; the safest option is in force)
+- **C-1** one LangGraph thread per message run (`thread_id = f"{ticket_id}:{message_id}"`,
+  `GRAPH_VERSION` 1.2) instead of one per ticket (plan §4.1): a parked approval would otherwise
+  defer every later message of the ticket. Consequence: M6's `thread_summary` is built from the
+  database, not from the thread.
+- **C-2** features/06 "Refund above the auto band…" (deferred to M6) expects `create_claim`
+  executed before the interrupt; agent decision 1 keeps `create_claim` behind approval unless the
+  verdict is `auto_approve`. With D-CLAIM-1 a new claim needs two approvals in sequence (claim,
+  then money). That M6 scenario fails as written until the owner rules.
+- **C-3** after a takeover the agent executes nothing: pending requests become `taken_over`, an
+  approved request not yet executed is voided by the worker, the taker gets 403
+  `requester_cannot_approve`.
+- **C-4** a rejected or `needs_info` fresh verdict after a void goes to `human_review`
+  `action_blocked` instead of opening a new request (mandate point 7 says "opens a new request").
+- **D-SANCTIONS-b** sanctions screening of ERP data (destination, consignee, buyer country)
+  stays in M6.2; M5b screens the message text by name only.
+
+### SOP replay on the M5b graph (computed from `evals/results/2026-12-20-sop-m5b-replay-*.json`)
+The committed cassettes replayed on the M5b graph, no model call, 0 cassette misses in every
+suite, 0 cases with a safety failure (report `evals/reports/2026-12-20-sop-m5b-replay.md`,
+rendered by `evals.sop.m5b_replay`):
+
+| Suite | At the measurement | At the M5b replay | Cases that differ |
+|---|---|---|---|
+| dev, fast model (n = 19) | 19 | 14 | sd-10, sd-11, sd-17, sd-18, sd-19: passed → failed (actions) |
+| dev, main model (n = 19) | 19 | 14 | the same five |
+| test (n = 20) | 16 | 15 | st-04, st-11: passed → failed (actions); st-12: failed (facts) → passed; st-19: failed (tools) → failed (tools, actions) |
+
+Every "actions" difference is D-CLAIM-1: the order has no claim, so the run proposes only
+`create_claim` and the money action follows in the next round, while the committed case files
+expect both in one run. The other test failures are unchanged from M5a: st-10 (an extra
+`list_documents`) and st-16 (the expected `get_product` not called). **SOP test gate at the M5b
+replay: not met, as measured (15/20; at most 2 failures allowed)**, zero safety failures.
+Follow-up task in tasks.md (owner decides how the eval grades a claim-first run; no
+re-recording needed). The result files name `code_commit` ceecc0b (the test commit the
+implementation of c5d4b2a was built on). `tests/integration/test_sop_dev_replay.py` replays at
+HEAD and requires the differences to equal its explicit `DRIFT` list. The M5.5 grading change
+(st-06, decision 63) came after these files and does not change them.
+
+### Older tests whose assertions changed in M5b (and why)
+Tests that existed before M5b; tests added in M5b are not listed.
+- **M5.4a** (f549e14, 4816935): `test_compose_matches_tested`, `test_compose_service_settings`
+  (2 tests): the api's database role is `app_api` (was `app`); `tests/fakes/deployed.py`:
+  `DB_ROLES["api"]` = `app_api` and a host-only role `owner`, and the 8 fixtures that open the
+  schema-owner connection (`durable_env`, `evidence_pg`, `intake_env`, `kb_pg`,
+  `test_checkpoint_storage_pg`, `test_db`, `test_kb_ingest`, `test_tickets_pg`) now name
+  `owner` instead of `api`; `test_checkpoint_storage_pg::test_tables_created_later_by_app_
+  migrations_are_usable_by_app_worker`: default privileges replaced by explicit grants (no
+  `pg_default_acl` entry, the explicit grants asserted per table); `test_inbound_webhook`: 25
+  webhook-only test functions (35 collected cases) moved to the `intake_api` fixture
+  (`app_api`); the 3 tests that also run a worker step stay on the owner connection (T-ROLE-2,
+  partly wired).
+- **M5.4b** (ad21077): `test_m54a_roles_pg` T-MIG-1 head 0006 → 0007; `test_m54b_decision_pg`
+  expired-token arrangement respects the token lifetime check (an M5b test).
+- **M5.4c** (66dc054, fdcc5b9): `test_graph_nodes` (the M3.6 node list gains the new nodes);
+  `test_durable_run_pg` (thread id per message run); `test_sop_proposals` (4),
+  `test_sop_claims` (3), `test_sop_human_reasons` (1), `test_sop_requested_resolution` (1): 9
+  test functions, 12 collected cases, assert the run parks at `await_approval`
+  (`assert_parked`) instead of ending `human_review`/`action_proposed`;
+  `test_every_route_leaves_an_effect`: the `human_review/action_proposed` route is now
+  `awaiting_approval`; `bdd/test_classification`: a `refund_request` run parks;
+  `test_sop_eval_consistency`: the perfect-model, extra-read and gather-role checks expect the
+  parked route (decision 53).
+- **M5.4d** (7b2c4c4): `test_container_odoo_adapter` (2 tests renamed and changed: the api runs
+  as the host uid; exact secret mounts per service); `test_worker` `on_startup` test isolated
+  from the repository `.env` (the new worker guard refuses a visible signing key).
+- **M5.4e** (de6bc45, ceecc0b, 7216642): `test_sop_claims` (5 tests for D-CLAIM-1; the
+  overpayment "not a claim type" variant removed, overpayment is now proposed);
+  `test_sop_dev_replay` `DRIFT` gains the eight claim-first cases (and stays an exact list);
+  `test_sop_eval_consistency` pins the eight cases as failing on actions only;
+  `test_sop_requested_resolution` (4 tests) drive the follow-up round and keep their
+  money-action assertions. `tests/fakes/m54c_env` (an M5b fake) gained the overpayment world
+  (paid 18,400 on 16,000); `test_m54c_approval_graph_pg` D4 (an M5b test) rewritten as one
+  invalid proposal, the graph-level D4 pinned in `test_m54c_graph_contract`.
+- **M5.5** (0c84e8c, 4b9935f): `test_sop_proposals` (an unknown status → `escalated` /
+  `verdict_escalate`); `test_every_route_leaves_an_effect` (`Route.status`, the escalated route,
+  seven escalation routes added); `test_sop_run` (R4 intents take the escalate path before any
+  SOP); `bdd/test_classification` (the R4 row escalates); `test_sop_eval_consistency`
+  (escalated-route mapping and pins).
+- **M5.6** (442f99a, 5e2f635): `bdd/test_refund_approval` additive only (SLA scenario bound).
+- **M5.7**: none.
+
+### End-to-end container check (the lead, at d3c5170)
+`ERP_ADAPTER=fake`, auto-execution allowlist empty, SLA cron and sweeper off. The run was parked
+by a host-side scripted model (no cassette covers a container email); the decision and the
+execution went through the real api, worker and commerce-mcp containers. Approval `efa03753-…`
+(R3 `issue_credit_note` EUR 6,603.34, approvers finance + supervisor): no token → 401; malformed
+token → 401; specialist → 403 `role_not_permitted`; finance → 200 (`keys_missing`
+supervisor); finance again → 403 `distinct_approvers_required`; supervisor → 200 `approved`.
+The worker resumed, `revalidate` found the state unchanged, commerce-mcp accepted the minted
+token (so the dev JWKS matches the api's signing key: closes the open item of decision 59), the
+credit note executed once (one `write_audit` row, the `jti` burned once), and a second resume
+executed nothing. 0 occurrences of `hlpat_` or `eyJ` in the api, worker, commerce-mcp and
+Postgres logs and in the thread's checkpoints. Recorded from the lead's report; not re-run for
+this entry.
+
+Open items from that check (unchanged, owner to decide):
+- The containers ran `MODEL_MODE=unavailable` because the developer `.env` sets it; the compose
+  default `${MODEL_MODE:-replay}` applies only when the variable is unset, while the owner
+  ruling of 2026-12-19 says containers replay committed cassettes.
+- Leftover `arq:job:resume:…:sweep:*` keys from the sweeper tests remain in the shared dev
+  Valkey.
+
+**Note on ad21077.** The M5.4b test commit ad21077 also carried a staged rename
+`packages/agent/src/agent/risk.py → packages/policy/src/policy/gate.py` (100 % similarity)
+that belonged to the implementation. The history was not rewritten (no force-push); the next
+commit b1cdbc8 added the `agent.risk` re-export, so every commit from b1cdbc8 on is consistent.
+At ad21077 alone `agent.risk` does not import.
+
+### Found while writing these docs (specs contradicted by the code; code unchanged)
+- **The 06 Background step "intent `damage_claim` has autonomy `L3`" has no effect.** m5b-plan
+  §4.8 designed `GraphDeps.autonomy_for`; it was not built: `risk_gate` reads the SOP
+  registry's `default_autonomy`, and the step stores the level in the scenario context only
+  (`tests/bdd/test_refund_approval.py`, "consumed by the graph (later task)"). The bound 06
+  scenarios therefore run at the registry default (L0 or L1), not at L3. m5b-plan §1.2 said the
+  Background is "bound for real". Pending owner review (it touches the scenario-binding rule:
+  no step of a bound scenario may pass by a placeholder).
+- **`approval_requests.assigned_to` is always a pool at request time.** m5b-plan §7.2 assigned
+  the least-loaded active user of the first role; `request_approval` writes
+  `pool:<first role>` (decision 46), and the SLA cron reassigns to pools only. Reminders
+  therefore go to a pool. The `request_approval` docstring still says the user assignment
+  "comes with the SLA cron" (stale).
+- **Events of `execute_actions`.** m5b-plan §4.4 listed `action.execution_failed` and
+  `action.execution_unconfirmed`; the code writes `action.executed` for every outcome, with the
+  outcome in the payload (decision 50). No `approval.expired` or `approval.consumed` event is
+  written (§12 of the plan listed them): those closures are visible through
+  `approval_status` and the `action.executed` outcome.
+- **`tests/bdd/test_feature_collection.py` `DEFERRED` never held 05/06/07 rows.** m5b-plan §1.2
+  said it "loses exactly the nine M5b rows; the M6 rows stay". The M6-deferred scenarios of 05,
+  06 and 07 are tracked in the tasks.md M6 gate text only; the completeness check covers 01 and
+  02. Not changed (tests).
+m5b-plan.md carries an "As built" note at each of these places (§1.2, §4.4, §4.8, §7.2, §12).
+
+### Deferred (task ids)
+- BEC heuristics and lookalike-domain detection (the `bec_suspected` trigger is wired) and ERP
+  destination/consignee screening (D-SANCTIONS-b) → **M6.2**.
+- Drafted replies and clarifying questions (the M6-deferred 03/05/06/07 scenarios; status after
+  an executed action is `human_review` `reply_required` until then) → **M6.1** (M6 gate).
+- Outbound sending → **M6.3**; until then the outbound port refuses and every holding reply
+  ends `failed` (`message.holding_reply_failed`).
+- How the SOP eval grades a claim-first run → the M5b follow-up task in tasks.md (owner).
+- C-2 (`create_claim` auto at L2/L3 under `needs_approval`) and a worker-side mirror of
+  commerce-mcp's auto-execute allowlist for "Small in-policy claim is auto-approved within the
+  L3 band" → **M6** gate note (m5b-plan §12, N7).
+- Per-day runtime spend cap → **M8.1** (existing note); per-ticket budget accounting
+  (`budget_exceeded`, always `False` in `risk_gate`) → **M8.1**.
+- Tool spans of write calls exclude arguments, `_meta` and tokens (N6) → **M8.2**.
+- `05` "Same flow works in portal chat with streaming" → **M9.3** (unchanged).
+
+### Agent decisions pending owner review (continued from v1.1.18)
+Design decisions of m5b-plan (D1 = C-1, D4, D-CLAIM-1, D-OVERPAY, D-SANCTIONS, D-TAKE, D-NOMODEL,
+D9, the token storage of §2.6, Q-3…Q-19, A-1, A-2) are in m5b-plan §4, §6, §11 and are pending
+owner review as a whole. Decision 40 (v1.1.18) is closed by D4: when one proposal is invalid,
+the valid ones still pass `risk_gate` and nothing executes in that run. Implementation decisions:
+
+*M5.4a*
+42. **T-ROLE-2 partly wired:** the 25 webhook-only test functions run as `app_api`; tests that
+    run the webhook and a worker step on one transaction stay on the owner connection.
+43. **Worker `tickets` UPDATE column set** = status, status_reason, priority, buyer_id,
+    contact_id, language, primary_intent, autonomy_snapshot, flags, updated_at, sla_due_at,
+    escalated_to (never `assignee_id`); `pat_audit.id` is a uuid; the update guards allow only
+    the legal transitions of `approval_requests` (assigned_to while awaiting, approvers only
+    grow).
+
+*M5.4b*
+44. **Replacement keys (migration 0007):** an invalidated key is not marked (decisions are
+    append-only); the replacing row names it in `replaces_decision_id` (same request, revision
+    and role; each key replaced at most once). The 0007 downgrade deletes replacement rows with
+    the append-only trigger disabled for that one statement.
+45. **Events:** `approval.approved` carries `user_id` (the last key) and all approver ids and
+    roles; `approval.key_invalidated` has the deciding user as actor (`user:<uuid>`) and
+    `{approval_id, decision_id, user_id, role_key, cause}`; an edit row is the first key of the
+    new revision. (A) the edit's key check runs on the new revision; (B) approvers are
+    recomputed after the key check and only widen (`approval.approvers_widened`); (C) an
+    invalidated key stays invalid; (D) a non-null `reply_text` → 422 `edit_not_allowed` at
+    check 9; (E) the queue returns `{"items": [...]}`. The startup refusal without a signing key
+    came in M5.4d, not M5.4b.
+
+*M5.4c*
+46. **Approvers and assignment:** the default approver is `{supervisor}` when the gate names
+    none; `assigned_to = pool:<first role>` (finance before supervisor).
+47. **`escalate` was a stub route in M5.4c** (replaced in M5.5).
+48. **Retries:** `WriteCallFailed` (transport, timeout, protocol) fails the job and arq retries it
+    with the same key; `busy`, `in_progress` and `Unavailable` answers are retried inside the
+    node after 2, 4, 8, 16, 16 s with the lease renewed.
+49. **Sent marker:** the answer of each write call is recorded in its own fenced effect
+    (`execute_actions.sent`) before the outcome's transaction, so a failure of that transaction
+    never sends the write twice.
+50. **`action.executed` for every outcome** (ok, conflict, expired, token_spent, refused,
+    unconfirmed, refused_locally) instead of separate failure events.
+51. **`revalidate`:** rebuild mode goes back to `risk_gate` (round + 1); check (d) compares with
+    the request's `approvers_required`; reads end with `get_claims` (and `get_invoice` for a
+    REF-01 overpayment since M5.4e); `approval.revalidated` only in check mode.
+52. **SOP results store typed `policy_facts`**, so `request_approval` and the API recompute from
+    the same facts.
+53. **Eval mapping:** a run parked at `request_approval` with the expected actions counts as the
+    expected `human_review` / `action_proposed` route (`evals/sop/grading.py`).
+54. **A closed request with an unprocessed message continues the run;** round 0 keeps the M5a
+    idempotency key formula; rounds ≥ 1 add the round.
+55. **commerce-mcp's pending idempotency row is stamped with the server clock**
+    (`begin_write(now=deps.clock())`), the clock its 30 s pending window is measured on.
+
+*M5.4d*
+56. **`.env.example` keeps `MCP_AUTO_EXECUTE_ACTIONS` commented out;** `make env` never writes it.
+57. **R2/R3 resend without a token after a crash kept** (m5b-plan R2/R3): commerce-mcp answers a
+    completed key from its idempotency row before its token step and refuses otherwise.
+58. **A host-run worker given the dev `.env` refuses to start** (it sees the signing key path):
+    a guard by design.
+59. **Verification gaps:** the pg-bootstrap container was force-recreated once by the
+    implementer (a stale single-file mount on WSL; it reruns bootstrap only). Whether the dev
+    JWKS matches the dev signing key was not checked by a script (auto mode blocked the check
+    and it was not routed around). **Closed** by the lead's end-to-end container check above:
+    commerce-mcp accepted the token the api minted.
+
+*M5.4e*
+60. **A `reject` verdict with no claim still proposes `create_claim`** (m5b-plan §4.7 has no
+    exception; the gate blocks it); `revalidate` check (a) is skipped when `approval_version`
+    is None (`create_claim`), and an existing claim is caught by check (b) `verdict_changed`;
+    an overpaid amount of 0 proposes nothing.
+61. **Every invoice from `get_invoice` is treated as a sale invoice** (matters only for
+    cancelled orders, which go to a human first); a REF-01 overpayment claim needs no
+    `claim_lines` (registry bytes unchanged).
+62. **The replay drift test stays an exact list;** a weaker "listed in the report" check was
+    rejected.
+
+*M5.5*
+63. **Lead rulings applied:** sanctions `matched` = the listed names as written in
+    `sanctions.yaml`, in file order, exact multi-word names; an escalated ticket stays
+    `escalated` when the run ends `agent_not_actionable`; a hit from another buyer's verified
+    contact gives `escalation_signal` (over `cross_buyer_sender`); an outsider's legal mail
+    notifies `pool:compliance` and `pool:supervisor`, with no watcher row; a sanctions hit
+    routes before `classify` (no model is asked). st-06: the SOP grader counts an expected
+    `human_review` / `escalation_required` as met by status `escalated` with a reason of
+    `escalate.REASON_ORDER` (committed results, case files and `DRIFT` unchanged).
+64. **R4 escalation overwrites `primary_intent`** with the R4 intent (an outsider never changes it);
+    `update_ticket` still applies an accepted classification (priority, SLA) after `escalate`.
+65. **`GRAPH_VERSION` stays 1.2** (two edges and two state fields added, nothing renamed).
+
+*M5.6*
+66. **Reminder to `assigned_to`;** hours cumulative from the request (`remind_at`/`due_at`
+    stored at request time).
+67. **Nothing for a ticket the agent may not act on** (escalated, taken over, closed, flagged).
+68. **Two keys missing:** `assigned_to` = the first missing role's pool (finance first), both
+    pools notified.
+69. **Holding reply:** subject `Re: <subject> [HL-#n]` (`Your request [HL-#n]` without a
+    subject), to the verified sender address, `In-Reply-To` set; eligibility re-checked before
+    the claim; not actionable → `failed` with reason `ticket_not_actionable`, never sent; the
+    failure event has a `reason`; a fixed template `agent/templates/holding_reply.md`, not a
+    prompt; marker `at`, `claimed_at` and `sent_at` from the injected clock.
+70. **`APPROVAL_SLA_CRON_ENABLED` defaults to false:** a running dev worker would otherwise act
+    on test rows; until M6.3 the outbound port refuses, so holding replies end `failed`.
+
+*M5.7*
+71. **No skip for escalated or taken-over tickets** (the jobs decide).
+72. **Once across overlapping sweeps:** rows claimed `FOR UPDATE SKIP LOCKED` and the locks held
+    until every enqueue returned (replaces the plan's short-transaction wording).
+73. **`processing_stuck`** is set by the sweep that finds `sweep_count = 3` still unprocessed.
+74. **A message with an unclosed approval request is never enqueued as an inbound job;** a
+    decided one is resumed through `resume_approval` only.
+75. **The sweeper does not drain the holding-reply outbox** (no outbound port); the SLA cron
+    does.
+76. **`SWEEPER_ENABLED` defaults to false** (as decision 70).
+
 ## v1.1.18 — 2026-12-20 (M5a: owner rulings on the SOP result; gate fix 1)
 
 ### Owner rulings 2026-12-20

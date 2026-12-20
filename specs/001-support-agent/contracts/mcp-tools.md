@@ -273,7 +273,9 @@ invoice_number, order_version}`; `issue_refund` → `{refund_id, amount, status}
 8. `begin_write`: ONE mcp transaction inserts the pending idempotency row (with the decision,
    the acting buyer and the amount: an `auto_approve` row reserves its amount against the cap
    from here on) and the token's `jti`, committed BEFORE the ERP call (a spent `jti` →
-   `Unauthorized` "token already used").
+   `Unauthorized` "token already used"). M5.4c: the pending row's `created_at` is stamped with
+   the server's injected clock (`store.begin_write(..., now=deps.clock())`), the clock the 30 s
+   `in_progress` window and the re-arm of a stale pending row are measured on.
 9. The gateway write with the SAME `idempotency_key` (one JSON-2 helper call; the ERP writes the
    change and its ledger row in one transaction). A DEFINITIVE refusal from the gateway
    (`ValidationError`, `PolicyRejected`, `NotFound`, `Conflict`; never `Unavailable`/timeout)
