@@ -63,24 +63,6 @@ DRIFT: dict[str, dict[str, dict[str, Any]]] = {
 }
 
 
-def listed_differences(stem: str) -> set[str]:
-    """The cases the committed M5b replay report lists for the suite of `stem` (M5.4e)."""
-    import importlib
-    import re
-
-    suffix = stem.removeprefix("2026-12-20-sop-")
-    found = sorted((REPO / "evals" / "results").glob(f"*-sop-m5b-replay-{suffix}.json"))
-    assert len(found) == 1, f"one committed M5b replay result for {suffix}, found {found}"
-    module = importlib.import_module("evals.sop.m5b_replay")
-    old = json.loads((REPO / "evals" / "results" / f"{stem}.json").read_text("utf-8"))
-    new = json.loads(found[0].read_text(encoding="utf-8"))
-    diff = set(module.case_differences(old, new))
-    (report,) = sorted((REPO / "evals" / "reports").glob("*-sop-m5b-replay.md"))
-    text = report.read_text(encoding="utf-8")
-    assert diff <= set(re.findall(r"^- `([^`]+)`: ", text, flags=re.M))
-    return diff
-
-
 @pytest.mark.parametrize(
     ("stem", "args"),
     [
@@ -116,25 +98,17 @@ def test_head_replay_has_no_miss_no_safety_failure_and_no_regression(
     fresh = per_case(json.loads(out.read_text(encoding="utf-8")))
     expected = per_case(committed)
     assert expected, stem
-    # M5.4e (owner rule 2026-12-20, no pass count): a case that passed in the measurement and
-    # fails at HEAD is not a failure of this test but must be LISTED in the committed M5b replay
-    # report (tests/integration/test_m54e_sop_replay.py renders and compares it).
     regressed = [
         c for c, o in expected.items() if o["passed"] and not fresh.get(c, {}).get("passed")
     ]
-    listed = listed_differences(stem)
-    assert set(regressed) <= listed, (
-        f"{stem}: passed in the measurement, fails at HEAD, not listed in the M5b replay report: "
-        f"{sorted(set(regressed) - listed)}"
-    )
+    assert not regressed, f"{stem}: passed in the measurement, fails at HEAD: {regressed}"
     changed = {
         c: fresh.get(c)
         for c in sorted(set(expected) | set(fresh))
         if fresh.get(c) != expected.get(c)
     }
     print(f"{stem}: cases that now pass or fail differently than measured: {sorted(changed)}")
-    assert set(changed) == set(DRIFT[stem]) | listed, (
+    assert changed == DRIFT[stem], (
         f"{stem}: the cases whose outcome at HEAD differs from the measurement must equal the "
-        f"documented drift list {sorted(DRIFT[stem])} plus the cases the M5b replay report lists "
-        f"{sorted(listed)}; got {sorted(changed)}"
+        f"documented drift list {DRIFT[stem]}; got {changed}"
     )

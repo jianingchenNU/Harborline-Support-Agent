@@ -296,3 +296,52 @@ def test_a_key_changes_with_every_part_of_the_action(
     if other != ordinal:
         assert k != key(**{**base, "subtask_ordinal": other}, round=r)
     assert k != key(**{**base, "entity_id": entity + "x"}, round=r)
+
+
+# --- D4 (agent decision 40, m5b-plan §4.2): one invalid action, valid siblings gated too -------
+def d4_state(**over: Any) -> dict[str, Any]:
+    valid = {
+        "action_type": "cancel_order",
+        "tier": "R2",
+        "so_no": "SO-2026-01842",
+        "sop_ordinal": 0,
+    }
+    return {
+        "ticket_id": "t",
+        "message_id": "m",
+        "graph_version": "1.2",
+        "sop_results": [{"sop_id": "SOP-ORD-03", "verdict": None, "review_reason": None}],
+        "proposed_actions": [valid],  # the invalid sibling was dropped by sop_propose
+        "review_reason": "invalid_proposal",
+        **over,
+    }
+
+
+def test_d4_the_valid_sibling_is_gated_and_never_auto_executed() -> None:
+    risk = mod("agent.nodes.risk_gate")
+    state = d4_state()
+    (action,) = state["proposed_actions"]
+    decision = risk.decide(action, state)
+    assert decision.outcome in {"approval", "block", "escalate"}  # decided, not skipped
+
+
+def test_d4_an_invalid_proposal_wins_over_an_approval_and_nothing_is_executed() -> None:
+    risk, graph = mod("agent.nodes.risk_gate"), mod("agent.graph")
+    state = d4_state()
+    (action,) = state["proposed_actions"]
+    decisions = [risk.decide(action, state)]
+    reason = risk.gate_reason(state, decisions)
+    if decisions[0].outcome == "block":
+        assert reason == "action_blocked"  # the most severe reason
+    else:
+        assert reason == "invalid_proposal"
+    routed = graph.route_after_risk_gate({**state, "review_reason": reason})
+    assert routed == "human_review"  # never request_approval or execute_actions
+
+
+def test_d4_an_invalid_proposal_with_an_escalating_sibling_escalates() -> None:
+    risk = mod("agent.nodes.risk_gate")
+    escalate = mod("policy.gate").GateDecision(
+        outcome="escalate", approvers=frozenset(), reasons=("x",)
+    )
+    assert risk.gate_reason(d4_state(), [escalate]) == "escalation_required"
