@@ -201,9 +201,23 @@ def test_cassettes_exist_for_the_default_model() -> None:
     assert len(paths) >= 36 + 340, f"{len(paths)} cassettes under evals/cassettes/{model}"
 
 
+SOP_SPLITS = {"sop-dev": "dev.jsonl", "sop-test": "test.jsonl"}
+ALL_SUITE_NAMES = SUITE_NAMES | set(SOP_SPLITS)
+
+
+def sop_case_ids(suite: str) -> set[str]:
+    """Only the ids of the split's case file (never its expectations)."""
+    path = Path(__file__).resolve().parents[3] / "evals" / "sop" / SOP_SPLITS[suite]
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return {json.loads(ln)["id"] for ln in lines if ln.strip()}
+
+
 def test_every_cassette_belongs_to_a_known_case_and_suite_and_none_is_orphaned() -> None:
+    """The SOP suites: a cassette names only ids of its own split's file; a split may be
+    recorded in part or not yet (sop-test is recorded once, later), so no coverage demand."""
     known = {name: set(case_ids(name)) for name in SUITE_NAMES}
-    seen: dict[str, set[str]] = {name: set() for name in SUITE_NAMES}
+    known.update({name: sop_case_ids(name) for name in SOP_SPLITS})
+    seen: dict[str, set[str]] = {name: set() for name in known}
     for path, entry in _entries():
         assert entry.suite in known, f"{path.name}: unknown or retired suite {entry.suite!r}"
         assert entry.case_ids, f"{path.name}: names no case"
@@ -212,6 +226,8 @@ def test_every_cassette_belongs_to_a_known_case_and_suite_and_none_is_orphaned()
         seen[entry.suite] |= set(entry.case_ids)
         assert path.parent.name == entry.model
     for suite, ids in known.items():
+        if suite in SOP_SPLITS:
+            continue
         assert ids <= seen[suite], f"{suite}: no cassette names {sorted(ids - seen[suite])[:5]}"
 
 
@@ -334,7 +350,7 @@ def test_ledger_suite_names_are_known_or_the_historical_bitext_run() -> None:
         (run_id,) = historical
         assert run_id == "20261217T070141Z-1224c6"
         assert {x["suite"] for x in _ledger() if x["run_id"] == run_id} == {"bitext"}
-    assert {x["suite"] for x in _ledger()} <= SUITE_NAMES | {"bitext"}
+    assert {x["suite"] for x in _ledger()} <= ALL_SUITE_NAMES | {"bitext"}
 
 
 @pytest.mark.parametrize("suite", BITEXT_NAMES)
