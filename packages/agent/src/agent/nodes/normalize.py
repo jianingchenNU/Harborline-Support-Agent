@@ -17,7 +17,10 @@ identify_sender). Bodies, attachment bytes and extracted text are never logged.
 Durable run (M5.1b): the message is read in a short transaction; parsing, storage of accepted
 files (content-addressed, so a replay stores the same object), extraction and the model calls
 run with no transaction open; all row changes and events are written afterwards in one fenced
-effect transaction (`agent.deps.record_effect`), in the order they arose.
+effect transaction (`agent.deps.record_effect`), in the order they arose. The lease is renewed
+before each extraction, image description and translation (gate fix 1, F4: a message with many
+attachments can take longer than one lease); a lost lease (`LeaseLost`) ends the node, it is
+never recorded as a failed call.
 """
 
 from __future__ import annotations
@@ -30,7 +33,14 @@ from uuid import UUID
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import RunContext, load_message, load_ticket, record_effect, run_context
+from agent.deps import (
+    RunContext,
+    keep_lease,
+    load_message,
+    load_ticket,
+    record_effect,
+    run_context,
+)
 from agent.normalize.attachments import (
     EXTRACTABLE_MIME,
     IMAGE_MIME,
@@ -119,6 +129,7 @@ async def _attachments(
             stored[att.sha256] = await store.put(key, att.data, content_type=att.mime)
         row.uri = stored[att.sha256]
         if att.mime in EXTRACTABLE_MIME:
+            await keep_lease(ctx)  # gate fix 1 (F4): one renewal per slow call of this node
             failures: list[ExtractFailure] = []
             text = await extract_text_bounded(att.data, att.mime, on_failure=failures.append)
             row.extracted_text = text or None  # "" (nothing readable) is not a failure
@@ -130,6 +141,7 @@ async def _attachments(
                 _log.warning("attachment_extraction_failed", ticket_id=str(ticket_id), **failed)
         elif att.mime in IMAGE_MIME and use_models:
             if att.sha256 not in summaries:
+                await keep_lease(ctx)  # outside the `try`: a lost lease is no vision failure
                 try:
                     model = ctx.deps.models.get("fast")
                     summary = await describe_image(model, data=att.data, mime=att.mime)
@@ -178,6 +190,7 @@ async def normalize(state: TicketState, config: RunnableConfig) -> dict[str, Any
     if language == DEFAULT_LANGUAGE or not working:
         body_en = working
     elif use_models:
+        await keep_lease(ctx)
         try:
             body_en = await translate_to_english(ctx.deps.models.get("fast"), working)
         except Exception as err:

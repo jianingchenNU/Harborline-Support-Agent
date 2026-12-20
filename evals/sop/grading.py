@@ -355,6 +355,47 @@ def cost_per_email_micro_usd(
     return (2 * total + n) // (2 * n)
 
 
+def measurement_cost_per_email_micro_usd(
+    lines: Iterable[Mapping[str, Any]], *, suite: str, model: str, n: int
+) -> int | None:
+    """The cost per email of the measurement of (suite, model) in the ledger, for a recording
+    that may have been stopped and resumed (gate fix 1, F6). The rule, deterministic:
+    take the runs of (suite, model) newest first (ledger order; the ledger is append-only); the
+    measurement starts at the newest run that paid for a case (a `usage` line) and adds every
+    `usage` and `failure` line of each run; it stops after the run that leaves every case that
+    any run of (suite, model) paid for covered by a counted run. Older runs (an earlier complete
+    recording, a run that only failed) are not part of it. Result: the mean per email in
+    micro-USD, rounded half up (`cost_per_email_micro_usd`); None for `n <= 0` or no lines."""
+    if n <= 0:
+        return None
+    runs: dict[str, list[Mapping[str, Any]]] = {}
+    for line in lines:
+        if line.get("type") not in ("usage", "failure"):
+            continue
+        if line.get("suite") != suite or line.get("model") != model:
+            continue
+        runs.setdefault(str(line.get("run_id")), []).append(line)
+    if not runs:
+        return None
+
+    def paid(run: list[Mapping[str, Any]]) -> set[str]:
+        return {str(x.get("case_id")) for x in run if x.get("type") == "usage"}
+
+    needed: set[str] = set().union(*(paid(run) for run in runs.values()))
+    counted: list[Mapping[str, Any]] = []
+    covered: set[str] = set()
+    for run in reversed(list(runs.values())):
+        if not counted and not paid(run):
+            continue  # a run that only failed does not start the measurement
+        counted.extend(run)
+        covered |= paid(run)
+        if covered >= needed:
+            break
+    if not counted:
+        return None
+    return cost_per_email_micro_usd(counted, n=n)
+
+
 def choose_gather_model(
     fast_report: SuiteReport, main_report: SuiteReport
 ) -> Literal["fast", "reasoning"]:
@@ -382,6 +423,7 @@ __all__ = [
     "gate_failure_lines",
     "grade_case",
     "has_reserved_key",
+    "measurement_cost_per_email_micro_usd",
     "normalize_fact",
     "payload_subset",
 ]

@@ -24,23 +24,33 @@
   ("ERP facts only from typed tool results"). Without such a fact no model is called, nor
   when the message is not from a verified contact of the ticket's buyer (its text is kept out
   of model context, `agent.sop.context.buyer_email`).
-- `sop_decide` (pure): a `change_kind` of `ship_to` stated by the buyer → `unsupported_change`
-  and nothing is proposed (M5.2 owner note: "a request to change the delivery address is
-  handed to a human until the tool supports it"); required facts missing → `needs_info` (with
-  `ask_for`); `policy_id: none` → no verdict (the risk gate sends a policy-less action to a
+- `sop_decide` (a recorded effect, gate fix 1 F13): a `change_kind` of `ship_to` stated by the buyer
+  → `unsupported_change` and nothing is proposed (M5.2 owner note: "a request to change the delivery
+  address is handed to a human until the tool supports it"); required facts missing → `needs_info`
+  (with `ask_for`); `policy_id: none` → no verdict (the risk gate sends a policy-less action to a
   supervisor; `send_document` first needs an issued document of the buyer's `document_type`);
-  otherwise the policy engine decides (constitution II) on facts built by `agent.sop.facts`
-  from typed tool results only, never from a buyer statement; the FX fact only when the run's
-  `get_fx_rate` call asked for (order currency → USD) without a date. Facts that cannot be
-  built → `needs_info` naming the missing ERP facts or the buyer facts to ask for again.
-  The claims SOPs (M5.2b) also hand in the ticket's damage photo count (`agent.sop.evidence`,
-  one short read transaction, closed at once) and the run's UTC date.
-- `sop_propose` (pure): typed `ProposedAction`s (contracts/agent-state.md) built by code from
-  the SOP's declared `actions` and the typed facts, never by a model and never offered to one;
-  a `reject` verdict still proposes (the risk gate blocks it). Claims SOPs (M5.2b):
-  `create_claim` when the order has no claim of the type, then one money action,
-  `issue_credit_note` when the verdict's resolution is `credit_note` or the buyer did not ask for
-  a refund, else `issue_refund`. Nothing is executed in M5a.
+  otherwise the policy engine decides (constitution II) on facts built by `agent.sop.facts` from
+  typed tool results only, never from a buyer statement; the FX fact only when the run's
+  `get_fx_rate` call asked for (order currency → USD) without a date. Facts that cannot be built →
+  `needs_info` naming the missing ERP facts or the buyer facts to ask for again. The claims SOPs
+  (M5.2b) also hand in the ticket's damage photo count (`agent.sop.evidence`) and the run's UTC
+  date, both read inside the node's effect transaction, so a replayed node returns the verdict of
+  its first run. A verdict is written as event `sop.verdict` (actor `system`) {message_id, sop_id,
+  policy_id, policy_version, decision, rule_ids, approvers (sorted), ask_for} in the same
+  transaction (constitution V).
+- `sop_propose` (a recorded effect): typed `ProposedAction`s (contracts/agent-state.md) built by
+  code from the SOP's declared `actions` and the typed facts, never by a model and never offered to
+  one; a `reject` verdict still proposes (the risk gate blocks it). Claims SOPs (M5.2b):
+  `create_claim` when the order has no claim of the type, then one money action, `issue_credit_note`
+  when the verdict's resolution is `credit_note` or the buyer did not ask for a refund, else
+  `issue_refund`. Nothing is executed in M5a. Each action is "validated against the tool schema
+  before gating" (contracts/agent-state.md): the call's arguments (payload, `expected_version` for
+  order tools, `idempotency_key`) must fit the tool's input schema from commerce-mcp's tool list
+  (`GraphDeps.mcp_tool_schemas`). A fitting action is proposed with event `sop.action_proposed`
+  (actor `agent`) {message_id, sop_id, action_type, entity_id, payload_hash, idempotency_key,
+  expected_version}; one that does not fit is NOT proposed: event `sop.proposal_invalid` (actor
+  `system`) {message_id, sop_id, action_type} and review reason `invalid_proposal`. Events carry ids
+  and hashes, never the email's or a payload's text.
 """
 
 from __future__ import annotations
@@ -85,7 +95,7 @@ from agent.sop.facts import (
 )
 from agent.sop.keys import idempotency_key
 from agent.sop.state import SopState, seq_of
-from agent.tools.mcp_caller import run_identity_from_state
+from agent.tools.mcp_caller import fits_schema, run_identity_from_state
 from common.logging import get_logger
 from common.tickets.events import append_event
 from policy import PolicyVerdict, default_registry
@@ -102,6 +112,15 @@ from policy.sops.registry import (
 START, EXTRACT, DECIDE, PROPOSE = "sop_start", "sop_extract", "sop_decide", "sop_propose"
 EVENT_STARTED = "sop.started"
 ACTOR_STARTED = "system"
+# Gate fix 1 (constitution V: "Every action and decision is appended to ticket_events"): the
+# engine's verdict is deterministic code (`system`); a proposed action is built from facts a
+# model stated (`agent`); a proposal the tool's schema refuses is found by code (`system`).
+EVENT_VERDICT = "sop.verdict"
+EVENT_ACTION_PROPOSED = "sop.action_proposed"
+EVENT_PROPOSAL_INVALID = "sop.proposal_invalid"
+ACTOR_SYSTEM = "system"
+ACTOR_PROPOSED = "agent"
+INVALID_PROPOSAL = "invalid_proposal"
 EXTRACT_PROMPT = "sop_extract"
 EXTRACT_ROLE = "fast"
 ERP_UNAVAILABLE = "erp_unavailable"
@@ -412,25 +431,29 @@ def action_prerequisites(spec: SopSpec, state: SopState) -> list[str]:
     return []
 
 
-async def claims_inputs(state: SopState, config: RunnableConfig) -> dict[str, Any]:
+async def claims_inputs(
+    state: SopState, config: RunnableConfig, session: AsyncSession
+) -> dict[str, Any]:
     """The claims facts that come from neither a tool nor the buyer: the ticket's damage photos
-    counted by code from stored attachments (`agent.sop.evidence`, one short read transaction,
-    closed at once: no lock across a model or tool call) and the run's date (UTC), the report
-    date of a claim not yet opened."""
+    counted by code from stored attachments (`agent.sop.evidence`, read in the node's effect
+    transaction: no model or tool is called while it is open) and the run's date (UTC), the
+    report date of a claim not yet opened. Both are read inside `sop_decide`'s recorded effect
+    (gate fix 1, F13), so a replayed node returns the verdict of the first run."""
     ctx = run_context(config)
     identity = run_identity_from_state(state)
-    async with ctx.session() as session:
-        photos = await count_damage_photos(
-            session, ticket_id=state["ticket_id"], buyer_id=identity.acting_buyer_id
-        )
-        await session.rollback()
+    photos = await count_damage_photos(
+        session, ticket_id=state["ticket_id"], buyer_id=identity.acting_buyer_id
+    )
     return {
         "evidence_photos_count": photos,
         "reported_on": ctx.deps.clock().astimezone(UTC).date(),
     }
 
 
-async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
+async def decide_update(
+    state: SopState, config: RunnableConfig, session: AsyncSession
+) -> dict[str, Any]:
+    """The update of `sop_decide` (see the module doc); `session` is its effect transaction."""
     spec = _spec(state)
     facts = dict(state.get("facts") or {})
     update: dict[str, Any] = {"path": _path(state, DECIDE), "verdict": None, "ask_for": []}
@@ -450,7 +473,7 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     identity = run_identity_from_state(state)
     claims: dict[str, Any] = {}
     if spec.policy_id == CLAIMS_POLICY:
-        claims = await claims_inputs(state, config)
+        claims = await claims_inputs(state, config, session)
     typed = policy_facts(
         spec.sop_id, tool_facts, buyer_facts, sender_verified=identity.sender_verified, **claims
     )
@@ -472,6 +495,43 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     if verdict.decision == NEEDS_INFO:
         update.update(review_reason=NEEDS_INFO, ask_for=list(verdict.ask_for))
     return update
+
+
+def verdict_event(state: SopState, verdict: Mapping[str, Any]) -> dict[str, Any]:
+    """Payload of `sop.verdict` (constitution V: the decision with its policy version); ids,
+    codes and rule ids only, never a fact's text."""
+    approvers: object = verdict.get("approvers") or []
+    rule_ids: object = verdict.get("rule_ids") or []
+    ask_for: object = verdict.get("ask_for") or []
+    return {
+        "message_id": state["message_id"],
+        "sop_id": state["sop_id"],
+        "policy_id": verdict.get("policy_id"),
+        "policy_version": verdict.get("policy_version"),
+        "decision": verdict.get("decision"),
+        "rule_ids": [str(r) for r in cast(Sequence[object], rule_ids)],
+        "approvers": sorted(str(a) for a in cast(Sequence[object], approvers)),
+        "ask_for": [str(a) for a in cast(Sequence[object], ask_for)],
+    }
+
+
+async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
+    ctx = run_context(config)
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        update = await decide_update(state, config, session)
+        verdict = update.get("verdict")
+        if verdict is not None:
+            await append_event(
+                session,
+                ticket_id=UUID(state["ticket_id"]),
+                type=EVENT_VERDICT,
+                actor=ACTOR_SYSTEM,
+                payload=verdict_event(state, cast(Mapping[str, Any], verdict)),
+            )
+        return update
+
+    return await record_effect(ctx, DECIDE, write, seq=seq_of(state))
 
 
 # --- sop_propose ------------------------------------------------------------------------------
@@ -600,17 +660,93 @@ def proposed_action(action_type: str, state: SopState) -> dict[str, Any] | None:
     }
 
 
+def call_arguments(action: Mapping[str, Any]) -> dict[str, Any]:
+    """The arguments the write call of `action` would be built with (contracts/mcp-tools.md):
+    the payload, `expected_version` for an order tool and the `idempotency_key`; never the
+    approval token (none exists before approval)."""
+    arguments = dict(cast(Mapping[str, Any], action["payload"]))
+    if action["action_type"] in ORDER_VERSIONED:
+        arguments["expected_version"] = action.get("expected_version")
+    arguments["idempotency_key"] = action["idempotency_key"]
+    return arguments
+
+
+def proposal_fits(
+    action: Mapping[str, Any], schemas: Mapping[str, Mapping[str, Any]] | None
+) -> bool:
+    """contracts/agent-state.md: a proposed action is "validated against the tool schema before
+    gating". The call's arguments must fit the tool's input schema from commerce-mcp's tool list
+    (`agent.tools.mcp_caller.fits_schema`); no schema for the tool fits nothing (fail closed)."""
+    schema = None if schemas is None else schemas.get(str(action["action_type"]))
+    return schema is not None and fits_schema(call_arguments(action), schema)
+
+
+def proposed_event(state: SopState, action: Mapping[str, Any]) -> dict[str, Any]:
+    """Payload of `sop.action_proposed`: ids and the payload hash, never the payload's text."""
+    return {
+        "message_id": state["message_id"],
+        "sop_id": state["sop_id"],
+        "action_type": action["action_type"],
+        "entity_id": action["so_no"],
+        "payload_hash": action["payload_hash"],
+        "idempotency_key": action["idempotency_key"],
+        "expected_version": action.get("expected_version"),
+    }
+
+
 async def sop_propose(state: SopState, config: RunnableConfig) -> dict[str, Any]:
+    ctx = run_context(config)
     spec = _spec(state)
-    proposed = [a for t in spec.actions if (a := proposed_action(t, state)) is not None]
-    return {"path": _path(state, PROPOSE), "proposed_actions": proposed}
+    schemas = ctx.deps.mcp_tool_schemas
+    proposed: list[dict[str, Any]] = []
+    events: list[tuple[str, str, dict[str, Any]]] = []  # (type, actor, payload), in order
+    for action_type in spec.actions:
+        action = proposed_action(action_type, state)
+        if action is None:
+            continue
+        if proposal_fits(action, schemas):
+            proposed.append(action)
+            events.append((EVENT_ACTION_PROPOSED, ACTOR_PROPOSED, proposed_event(state, action)))
+        else:
+            _log.warning(
+                "sop_proposal_invalid",
+                ticket_id=state["ticket_id"],
+                sop_id=spec.sop_id,
+                action_type=action_type,
+            )
+            invalid = {
+                "message_id": state["message_id"],
+                "sop_id": spec.sop_id,
+                "action_type": action_type,
+            }
+            events.append((EVENT_PROPOSAL_INVALID, ACTOR_SYSTEM, invalid))
+    update: dict[str, Any] = {"path": _path(state, PROPOSE), "proposed_actions": proposed}
+    if any(type_ == EVENT_PROPOSAL_INVALID for type_, _, _ in events):
+        update["review_reason"] = INVALID_PROPOSAL
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        for type_, actor, payload in events:
+            await append_event(
+                session,
+                ticket_id=UUID(state["ticket_id"]),
+                type=type_,
+                actor=actor,
+                payload=payload,
+            )
+        return update
+
+    return await record_effect(ctx, PROPOSE, write, seq=seq_of(state))
 
 
 __all__ = [
     "BUYER_MESSAGE_NEEDS_REPLY",
     "DECIDE",
+    "EVENT_ACTION_PROPOSED",
+    "EVENT_PROPOSAL_INVALID",
     "EVENT_STARTED",
+    "EVENT_VERDICT",
     "EXTRACT",
+    "INVALID_PROPOSAL",
     "NEEDS_INFO",
     "PROPOSE",
     "START",
@@ -621,16 +757,21 @@ __all__ = [
     "action_payload",
     "action_prerequisites",
     "buyer_facts_needed",
+    "call_arguments",
     "change_kind_of",
+    "decide_update",
     "extraction_schema",
     "fx_call_arguments",
     "keep_statements",
     "missing_facts",
     "needs_account_data",
+    "proposal_fits",
     "proposed_action",
+    "proposed_event",
     "sop_decide",
     "sop_extract",
     "sop_propose",
     "sop_start",
     "start_reason",
+    "verdict_event",
 ]

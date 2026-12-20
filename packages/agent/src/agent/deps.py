@@ -107,6 +107,15 @@ async def replayed_effect(ctx: RunContext, node: str, *, seq: int = 0) -> dict[s
     return await stored_effect(factory, ctx.lease, node=node, seq=seq)
 
 
+async def keep_lease(ctx: RunContext) -> None:
+    """Renew the run's lease inside a node, before each of several slow calls (gate fix 1, F4):
+    renewing only at node start is not enough when a node makes many model, translation or
+    extraction calls whose sum can outlast the lease. Raises `LeaseLost` when the lease is no
+    longer this run's (taken over, or expired): callers must let it propagate, never treat it
+    as a failed call. One short transaction of its own; never called with a transaction open."""
+    await renew(ctx.deps.session_factory, ctx.lease, now=ctx.deps.clock())
+
+
 async def record_effect(
     ctx: RunContext,
     node: str,
@@ -187,6 +196,7 @@ async def message_created_ticket(session: AsyncSession, ticket: Ticket, message:
 __all__ = [
     "GraphDeps",
     "RunContext",
+    "keep_lease",
     "load_message",
     "load_ticket",
     "message_created_ticket",

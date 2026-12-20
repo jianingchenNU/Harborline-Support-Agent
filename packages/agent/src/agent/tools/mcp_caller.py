@@ -186,7 +186,7 @@ def _closed(schema: object) -> object:
     return out
 
 
-def _fits(arguments: dict[str, Any], schema: Mapping[str, Any]) -> bool:
+def fits_schema(arguments: dict[str, Any], schema: Mapping[str, Any]) -> bool:
     """Whether the arguments fit the tool's input schema. Top-level names the schema does not
     declare never fit. A schema that cannot be used fits nothing."""
     properties: object = schema.get("properties")
@@ -250,7 +250,7 @@ class McpToolCaller:
             raise self._refuse(REFUSED_UNKNOWN_TOOL, None)
         if name not in self._allowed:
             raise self._refuse(REFUSED_NOT_ALLOWED, name)
-        if not _fits(arguments, self._schemas[name]):
+        if not fits_schema(arguments, self._schemas[name]):
             raise self._refuse(REFUSED_INVALID_ARGUMENTS, name)
         result = await self._call_tool(name, arguments, meta=self.meta())
         _log.info(
@@ -291,5 +291,6 @@ __all__ = [
     "ProposedToolCall",
     "RunIdentity",
     "caller_for_run",
+    "fits_schema",
     "run_identity_from_state",
 ]

@@ -92,6 +92,8 @@ SOP_REVIEW_REASONS: frozenset[str] = frozenset(
         "buyer_message_needs_reply",
         "unsupported_change",
         "unverified_sender",
+        # gate fix 1 (F5): a proposal the tool's input schema refuses
+        "invalid_proposal",
     }
 )
 

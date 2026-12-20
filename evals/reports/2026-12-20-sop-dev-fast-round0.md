@@ -8,7 +8,7 @@ Ledger: run 20261220T061617Z-ca37d6 13381 micro-USD, phase M5 13381, project 297
 
 | Suite | Cases | Passed | Failures | Cassette misses |
 |---|---|---|---|---|
-| sop-dev | 16 | 9 | 0 | 0 |
+| sop-dev | 16 | 9 | 7 | 0 |
 
 Reasoning model: `claude-sonnet-5-5`
 

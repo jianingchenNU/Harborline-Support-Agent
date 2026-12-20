@@ -14,7 +14,7 @@ raised): the caller decides, nothing is made up here (constitution VIII).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from langchain_core.exceptions import OutputParserException
@@ -165,12 +165,21 @@ def build_messages(email_text: str, *, previous_error: str | None = None) -> lis
     return [SystemMessage(content=load_prompt(PROMPT_NAME).text), HumanMessage(content=human)]
 
 
-async def classify_text(model: BaseChatModel, email_text: str) -> Classification:
+async def classify_text(
+    model: BaseChatModel,
+    email_text: str,
+    *,
+    before_retry: Callable[[], Awaitable[None]] | None = None,
+) -> Classification:
     """At most two model calls. A schema failure is repaired once and then raised as
-    `ClassificationSchemaError`; a model that fails is not retried and its error propagates."""
+    `ClassificationSchemaError`; a model that fails is not retried and its error propagates.
+    `before_retry` is awaited before the repair call (the graph node renews its lease there,
+    gate fix 1 F4); its errors propagate."""
     structured = model.with_structured_output(Classification)
     previous_error: str | None = None
-    for _ in range(MAX_ATTEMPTS):
+    for attempt in range(MAX_ATTEMPTS):
+        if attempt and before_retry is not None:
+            await before_retry()
         messages = build_messages(email_text, previous_error=previous_error)
         try:
             result: Any = await structured.ainvoke(messages)

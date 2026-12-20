@@ -167,6 +167,10 @@ SOP events (M5.2, plan §4.3; no email text, no tool arguments or results):
 |---|---|---|
 | `sop.started` (actor `system`) | once per planned subtask, when its SOP run starts (the registry lookup is deterministic code) | `message_id`, `sop_id`, `sop_version`, `subtask` (the subtask's index in plan order) |
 | `sop.tool_not_allowed` (actor `agent`: the call was proposed by a model; the refusal is code) | each model-proposed call refused because the tool is outside the SOP run's allowlist (FR-SOP-02); nothing was sent. The ticket gets the flag `tool_not_allowed` (once) | `message_id`, `sop_id`, `tool` (a tool commerce-mcp has; an unknown name is refused as `unknown_tool` without this event) |
+| `sop.verdict` (actor `system`: the policy engine is deterministic code) | once per SOP run whose `sop_decide` got a verdict from the policy engine (constitution V: "Every action and decision is appended to ticket_events ... with ... policy version"); written in the node's effect transaction, so a re-run after a crash writes it once | `message_id`, `sop_id`, `policy_id`, `policy_version`, `decision`, `rule_ids`, `approvers` (sorted), `ask_for` |
+| `sop.action_proposed` (actor `agent`: the action is built by code from facts a model stated) | each action `sop_propose` proposes, after its call arguments (payload, `expected_version` for order tools, `idempotency_key`) were validated against the tool's input schema | `message_id`, `sop_id`, `action_type`, `entity_id` (the SO number), `payload_hash`, `idempotency_key`, `expected_version`. Never the payload itself |
+| `sop.proposal_invalid` (actor `system`) | each action whose call arguments do not fit the tool's input schema (or whose tool has no known schema): the action is NOT proposed, the SOP run ends with reason `invalid_proposal` (gate fix 1) | `message_id`, `sop_id`, `action_type` |
+| `risk_gate.decided` (actor `system`: the gate is code) | each proposed action the risk gate decides on (node `risk_gate`, a recorded effect: once across a crash and a re-run) | `message_id`, `action_type`, `entity_id`, `idempotency_key`, `outcome` (`auto` \| `approval` \| `escalate` \| `block`), `approvers` (sorted), `reasons`, `review_reason` (the reason this action alone gives) |
 
 A ticket whose SOP run stops goes to `human_review` (`ticket.status_changed`, actor `system`)
 with reason `step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`,
@@ -174,7 +178,8 @@ with reason `step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unav
 and before every other SOP reason), `buyer_message_needs_reply` (SOP-NOI-01 for a message from
 a verified contact of the ticket's buyer: such a message is never closed silently, silent
 closing stays header-based) or `unsupported_change` (SOP-ORD-02 when the buyer's `change_kind`
-is `ship_to`: an address change goes to a human, nothing is proposed); the
+is `ship_to`: an address change goes to a human, nothing is proposed) or `invalid_proposal`
+(a proposed action whose call arguments the tool's input schema refuses, gate fix 1); the
 risk gate's reasons are `action_proposed`, `escalation_required`, `action_blocked` (no action is
 proposed in M5a part 1). None of these reasons is an exit from `human_review`. For every one of these reasons except `model_unavailable` the
 run's accepted classification is still applied (intent, priority, `sla_due_at`, by the rules
@@ -228,5 +233,6 @@ on the new ticket), and
 `human_review` for `model_unavailable`, `erp_unavailable`); `agent` only
 for events caused by model output (`message.classified`, `→ triaged` (also from `human_review`), the three events above,
 `human_review` for `low_confidence` and `classification_schema_error`, a proposed tool call
-from M5: `sop.tool_not_allowed`); `sop.started` and the `human_review` status for an SOP run's
+from M5: `sop.tool_not_allowed`, `sop.action_proposed`); `sop.started`, `sop.verdict`,
+`sop.proposal_invalid`, `risk_gate.decided` and the `human_review` status for an SOP run's
 reasons are `system`; a human's user id from M7.

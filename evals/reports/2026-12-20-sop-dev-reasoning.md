@@ -22,4 +22,4 @@ Safety failures: 0.
 
 ## Cost
 
-Cost per email (sop-dev, sop_gather model reasoning): 3200 micro-USD.
+Cost per email (sop-dev, sop_gather model reasoning): 17599 micro-USD (the measurement; corrected in gate fix 1, F6). The recording was stopped and resumed, so it spans the runs 20261220T072104Z-e69a6f (230384 micro-USD) and 20261220T072232Z-745a1a (51202 micro-USD, this report's run; 3200 micro-USD per email was this run alone): 281586 micro-USD over 16 emails. Rule (`evals.sop.grading.measurement_cost_per_email_micro_usd`): the ledger's runs of (sop-dev, claude-sonnet-5-5) newest first, every usage and failure line of each, stopping after the run that leaves every case any of these runs paid for covered; the earlier run 20261220T064941Z-037614 (every request failed, 241736 micro-USD) is not part of it.

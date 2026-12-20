@@ -21,7 +21,8 @@ without the evidence quotes.
 Durable run (M5.1b): the message and its attachments are read in a short transaction that is
 closed before the model is called; the outcome (stored classification and event, or the review
 reason) is written in one fenced effect transaction afterwards (`agent.deps.record_effect`). A
-replayed node finds that effect before it would call the model (`agent.graph`).
+replayed node finds that effect before it would call the model (`agent.graph`). The lease is
+renewed again before the repair call (gate fix 1, F4); a lost lease is not a model failure.
 """
 
 from __future__ import annotations
@@ -41,8 +42,9 @@ from agent.classify import (
     classify_text,
     validate_entities,
 )
-from agent.deps import load_message, record_effect, run_context
+from agent.deps import keep_lease, load_message, record_effect, run_context
 from agent.prompt_files import load_prompt
+from agent.runs.lease import LeaseLost
 from agent.state import TicketState
 from common.logging import get_logger
 from common.tickets.events import append_event
@@ -151,7 +153,9 @@ async def classify(state: TicketState, config: RunnableConfig) -> dict[str, Any]
 
     try:
         model = ctx.deps.models.get("fast")
-        result = await classify_text(model, model_input)
+        result = await classify_text(model, model_input, before_retry=lambda: keep_lease(ctx))
+    except LeaseLost:  # the lease ran out or was taken: not a model failure (gate fix 1, F4)
+        raise
     except ClassificationSchemaError:
         failed = _failed_update(state, SCHEMA_ERROR, "ClassificationSchemaError")
         return await record_effect(ctx, NAME, _nothing_written(failed))

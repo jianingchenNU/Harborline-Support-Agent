@@ -221,6 +221,9 @@ services:
     restart: unless-stopped  # recover if Valkey/Postgres restart underneath (NFR-05)
     environment:
       <<: *app-env
+      # Gate fix 1 (F3): the worker's own role `app_worker` (privileges from app migrations 0005
+      # and later), never the api's `app`; the same role and password as the checkpointer.
+      DATABASE_URL: postgresql+asyncpg://app_worker:${APP_WORKER_DB_PASSWORD:?run make env}@postgres:5432/harborline
       # LangGraph checkpointer (M5.1a): the worker role `app_worker`, plain postgresql:// for
       # psycopg. Worker only, never the api: checkpoints hold email text and tool results
       # (owner ruling C; schema lg_checkpoints, plan §10).

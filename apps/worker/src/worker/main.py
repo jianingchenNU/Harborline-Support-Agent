@@ -51,7 +51,7 @@ from common.config import get_settings
 from common.db import create_engine, make_session_factory
 from common.logging import get_logger
 from common.storage import S3ObjectStore
-from common.tickets.models import Message
+from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
 
 INBOUND_JOB_PREFIX = "inbound:"  # api.inbound.inbound_job_id
@@ -117,8 +117,9 @@ async def process_inbound_message(ctx: dict[str, Any], message_id: str) -> str:
     - "lease_lost": this run lost its lease (another worker took the ticket over); nothing of
       the run's later work was written and the job ends quietly.
     It raises `arq.worker.Retry(defer=...)` while another run's lease is live or the ticket's
-    thread is pending for another message; when the pipeline raises, the lease is released and
-    the error re-raised (the message stays unprocessed).
+    thread is pending for another message, and when the run's lease expired without anyone
+    taking it (gate fix 1, F4: the redelivered job resumes the run); when the pipeline raises,
+    the lease is released and the error re-raised (the message stays unprocessed).
 
     M5.1c, owner note 1 (ruling 2026-12-17): "no inbound buyer message may end without an
     effect on a ticket or a flag a human can see; this covers the reply that arrives while its
@@ -151,8 +152,7 @@ async def process_inbound_message(ctx: dict[str, Any], message_id: str) -> str:
             return "already_processed" if again is not None else "unknown"
         moved_to = await move_if_routed(factory, lease, clock=clock)
     except LeaseLost:
-        await release(factory, lease, now=clock())  # fenced: a no-op when taken over
-        return "lease_lost"
+        return await _lease_lost(factory, lease, clock=clock)
     except BaseException:
         await release(factory, lease, now=clock())
         raise
@@ -189,6 +189,31 @@ async def _lease(
     return lease
 
 
+async def taken_over(factory: SessionFactory, lease: Lease) -> bool:
+    """True when another run took the ticket's lease (the row names another holder or fence);
+    False when the row is still this run's (expired) or gone. Read without a lock."""
+    async with factory() as session:
+        stmt = select(TicketRunLease.holder, TicketRunLease.fence).where(
+            TicketRunLease.ticket_id == lease.ticket_id
+        )
+        row = (await session.execute(stmt)).one_or_none()
+        await session.rollback()
+    return row is not None and (row[0] != lease.holder or row[1] != lease.fence)
+
+
+async def _lease_lost(
+    factory: SessionFactory, lease: Lease, *, clock: Callable[[], datetime]
+) -> str:
+    """End of a run that raised `LeaseLost` (gate fix 1, F4): "lease_lost" when another run took
+    the ticket over (it does the work); `Retry` when the lease merely expired and nobody took
+    it, so the message is redelivered and completes instead of staying unprocessed."""
+    await release(factory, lease, now=clock())  # fenced: a no-op when taken over
+    if await taken_over(factory, lease):
+        return "lease_lost"
+    _log.warning("lease_expired_retry", ticket_id=str(lease.ticket_id), fence=lease.fence)
+    raise Retry(defer=MIN_DEFER)
+
+
 async def _run(
     factory: SessionFactory,
     pipeline: Pipeline,
@@ -205,8 +230,7 @@ async def _run(
             if message is not None and message.processed_at is None:
                 message.processed_at = clock()
     except LeaseLost:
-        await release(factory, lease, now=clock())  # fenced: a no-op when taken over
-        return "lease_lost"
+        return await _lease_lost(factory, lease, clock=clock)
     except ThreadBusy:
         await release(factory, lease, now=clock())
         raise Retry(defer=THREAD_BUSY_DEFER) from None

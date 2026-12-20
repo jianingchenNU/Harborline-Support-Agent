@@ -48,7 +48,8 @@ open and BEFORE the ticket row is locked; the writes and the ticket lock happen 
 one fenced effect transaction (`_record`, a separate function, so no function both locks a row
 and calls a tool). The retries and their waits also run before any transaction is opened ("no
 row lock or open transaction across a model/tool/lookup call or a retry sleep"). A replayed
-node returns its recorded effect without a second lookup.
+node returns its recorded effect without a second lookup. The lease is renewed after each
+retry wait, before the next lookup (gate fix 1, F4).
 """
 
 from __future__ import annotations
@@ -63,6 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.contacts import find_with_retry
 from agent.deps import (
     RunContext,
+    keep_lease,
     load_message,
     load_ticket,
     message_created_ticket,
@@ -118,8 +120,14 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
     lookup_failed = False
     address = sender_address(from_values)
     if address is not None:
+
+        async def sleep(seconds: float) -> None:
+            # gate fix 1 (F4): the lease is renewed after each wait, before the next lookup
+            await ctx.deps.sleep(seconds)
+            await keep_lease(ctx)
+
         try:
-            contact = await find_with_retry(ctx.deps.contacts, address, sleep=ctx.deps.sleep)
+            contact = await find_with_retry(ctx.deps.contacts, address, sleep=sleep)
         except Unavailable:
             lookup_failed = True
     identity = verify_sender(

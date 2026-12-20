@@ -202,6 +202,15 @@ def _metric_lines(r: SuiteReport) -> list[str]:
     return lines
 
 
+def failure_count(r: SuiteReport) -> int:
+    """The `Failures` number of a suite (gate fix 1, F6): failed CASES (`cases - passed`) for
+    the SOP suites, whose failure list holds one gate line for all failed cases; the number of
+    failure lines for every other suite."""
+    if r.suite in SOP_SUITE_NAMES:
+        return r.cases - r.passed
+    return len(r.failures)
+
+
 def _markdown(
     reports: Sequence[SuiteReport], *, mode: str, model_id: str, ledger_totals: str | None = None
 ) -> str:
@@ -224,7 +233,7 @@ def _markdown(
         "|---|---|---|---|---|",
     ]
     lines += [
-        f"| {r.suite} | {r.cases} | {r.passed} | {len(r.failures)} | {len(r.misses)} |"
+        f"| {r.suite} | {r.cases} | {r.passed} | {failure_count(r)} | {len(r.misses)} |"
         for r in reports
     ]
     for r in reports:
@@ -419,7 +428,7 @@ def main(
     for r in reports:
         print(
             f"{r.suite}: {r.passed}/{r.cases} passed, "
-            f"{len(r.failures)} failures, {len(r.misses)} cassette misses"
+            f"{failure_count(r)} failures, {len(r.misses)} cassette misses"
         )
         if "accuracy" in r.metrics:
             print(f"  accuracy: {r.metrics['accuracy']:.3f}")

@@ -551,9 +551,18 @@ tool call (M5.1 note, M3 gate round 1).
   the live client's timeout) plus the tool timeout (`TOOL_CALL_TIMEOUT_S` = 10 s, the
   commerce-mcp caller's timeout); both clients read these constants. Every node renews it at
   its start (`renew` raises `LeaseLost` once the row has another holder or fence, or has
-  expired). `release` expires the row (fenced: no-op for a lease taken over) and never deletes
-  it, so the fence keeps growing. The job releases the lease on every exit (success, error,
-  deferral, lost lease).
+  expired). A node that makes several slow calls also renews it inside (gate fix 1, F4;
+  `agent.deps.keep_lease`): `normalize` before each text extraction, image description and the
+  translation; `classify` before its repair call; `identify_sender` after each retry wait. A
+  `LeaseLost` raised there ends the node (never counted as a failed call). The SOP nodes make
+  one model or tool call each, so their start renewal covers them. `release` expires the row
+  (fenced: no-op for a lease taken over) and never deletes it, so the fence keeps growing. The
+  job releases the lease on every exit (success, error, deferral, lost lease). A run that
+  raises `LeaseLost` ends `lease_lost` only when another run took the ticket over (the row has
+  another holder or fence: that run completes the message); when the lease merely expired and
+  nobody took it (the row is still this run's, or gone), the job raises `arq.worker.Retry`
+  (1 s) and the redelivered job resumes the run, so the message never stays unprocessed behind
+  a quiet `lease_lost`.
 - **Node effects.** A node that writes does so in ONE short transaction
   (`agent.runs.effects.node_effect`, through `agent.deps.record_effect`): the lease row is
   locked (`SELECT … FOR UPDATE`) and checked (holder, fence, `expires_at > now`) at the start
@@ -622,7 +631,8 @@ plan_subtasks → run_sop → risk_gate → update_ticket`: `run_sop` runs the S
 one subtask per execution, in plan order (ordinal = SOP results so far; its own effect has seq =
 ordinal), and loops on itself while subtasks remain; a review reason of an SOP run
 (`step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`,
-`unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`) goes straight to
+`unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`, and since gate fix 1
+`invalid_proposal`) goes straight to
 `human_review`; `risk_gate` gates every proposed action (§4.4) and a gate reason
 (`escalation_required` before `action_blocked` before `action_proposed`: M5a executes nothing, so
 `auto` and `approval` both go to a human) goes to `human_review`; nothing proposed →
@@ -630,7 +640,8 @@ ordinal), and loops on itself while subtasks remain; a review reason of an SOP r
 accepted classification (orchestrator ruling of 2026-12-19, M5.2 part 1, to be confirmed by the
 owner; `update_ticket.applies_classification`: no reason, or `step_budget_exceeded`,
 `erp_unavailable`, `needs_info`, `action_proposed`, `escalation_required`, `action_blocked`,
-and since M5.2 part 2a `buyer_message_needs_reply`, `unsupported_change`, `unverified_sender`):
+and since M5.2 part 2a `buyer_message_needs_reply`, `unsupported_change`, `unverified_sender`;
+gate fix 1 `invalid_proposal`):
 intent, priority and `sla_due_at` are set by the M3.4 rules, so a human sees the ticket
 prioritised and on its SLA clock; the status is the `human_review` the run set, with its
 reason (a human-owned status is kept, no `ticket.triaged`). `model_unavailable` (also of
@@ -739,7 +750,11 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
 - Tool schemas (M5.2 part 2a, worker liveness): `GraphDeps.tool_schemas` (`ToolSchemas`) is
   asked once per run by the pipeline (`deps_of_run`); a cached answer costs no fetch, and
   schemas missing at the worker's start-up are fetched again by a later job.
-- `sop_decide` (pure): the buyer's `change_kind` (a `BUYER_FACTS` fact, required by SOP-ORD-02)
+- `sop_decide` (a recorded effect since gate fix 1, F13: the claims SOPs' photo count and the
+  run's date are read inside its effect transaction, and a replayed node returns the stored
+  verdict; a verdict is appended as event `sop.verdict`, actor `system`, {message_id, sop_id,
+  policy_id, policy_version, decision, rule_ids, approvers sorted, ask_for}, in the same
+  transaction, constitution V): the buyer's `change_kind` (a `BUYER_FACTS` fact, required by SOP-ORD-02)
   is `ship_to` → `unsupported_change`, nothing proposed (M5.2 note: an address change goes to a
   human until the tool supports it); a required fact missing → `needs_info` (`ask_for`); `policy_id: none` →
   no verdict (`send_document`: a `document_type` the buyer names that the `list_documents`
@@ -777,13 +792,12 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   `claim_status` null and `reported_at` the run's date (`GraphDeps.clock`, UTC);
   `evidence_photos_count` is counted by code (`agent.sop.evidence.count_damage_photos`: distinct
   sha256 of the ticket's attachments with exactly the filter of `app.ticket_photo_evidence`,
-  read from the tables in one short transaction of `sop_decide`, closed at once; never model
-  text). `auto_approved_last_30d` fails closed (orchestrator decision M5.2b): no read tool
+  read from the tables inside `sop_decide`'s effect transaction; never model text). `auto_approved_last_30d` fails closed (orchestrator decision M5.2b): no read tool
   exposes the buyer's auto-approved total, so it is the smallest amount in the order's currency
   worth more than USD 600 (the anti-splitting cap of CLM-AUTO-BAND-USD200): a worker-proposed
   claim is never `auto_approve` and still proposes (approval path). Missing ERP facts are named
   in the order `order`, `buyer_profile`, `fx_rate`, `claims`, `shipment`.
-- `sop_propose` (pure): typed `ProposedAction`s, built by code from the SOP's `actions` and the
+- `sop_propose` (a recorded effect since gate fix 1): typed `ProposedAction`s, built by code from the SOP's `actions` and the
   typed facts (never offered to or written by a model), with `agent.sop.keys.idempotency_key`
   (sha256 over a JSON array of ticket, message, subtask ordinal, action type, entity id = SO
   number), `tier` = `policy.actions.TIERS` (re-exported as `commerce_mcp.writes.TIERS`),
@@ -809,7 +823,17 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   but not built yet: their buyer facts (RMA lines, contact fields) do not exist, so nothing is
   proposed for them. A `reject` or `escalate` verdict still proposes the action and the risk
   gate blocks or escalates it (the gate is the single place that decides); nothing is executed
-  in M5a.
+  in M5a. **Proposal validation (gate fix 1, F5; contracts/agent-state.md: "validated against
+  the tool schema before gating")**: each built action's call arguments (the payload,
+  `expected_version` for order tools, the `idempotency_key`; no approval token) must fit the
+  tool's input schema from commerce-mcp's tool list (`GraphDeps.mcp_tool_schemas`, the same
+  check `McpToolCaller` applies to read calls, `agent.tools.mcp_caller.fits_schema`; a tool
+  without a known schema fits nothing). A fitting action is proposed and appended as event
+  `sop.action_proposed` (actor `agent`: built from facts a model stated) {message_id, sop_id,
+  action_type, entity_id, payload_hash, idempotency_key, expected_version}; one that does not
+  fit is not proposed: event `sop.proposal_invalid` (actor `system`) {message_id, sop_id,
+  action_type}, the SOP run ends with reason `invalid_proposal` (→ `human_review`). Events hold
+  ids, codes and hashes only, never email text or payload text.
 Outcome on the ticket: a stopped SOP run goes to `human_review` with its reason, and
 `update_ticket` still applies the accepted classification (intent, priority, `sla_due_at`;
 orchestrator ruling of 2026-12-19, §4.1 "Who may change a ticket"); `model_unavailable` of the
@@ -817,8 +841,9 @@ gather or extract model applies nothing.
 Durability: every subgraph node is wrapped like the ticket graph's (lease renewal, recorded
 effect read before any model or tool call); `sop_start`, each `sop_gather` turn, each
 `sop_call_tool` call and a `sop_extract` model call record one effect (seq = subtask ordinal ×
-1000 + turn or call index); `sop_propose` is pure and `sop_decide` is pure but for the claims
-SOPs' one short read of the ticket's photo evidence (M5.2b; no effect recorded, no lock held). The subgraph runs inside
+1000 + turn or call index); since gate fix 1 `sop_decide` and `sop_propose` record one effect
+each too (seq = subtask ordinal × 1000), with their events in the same transaction, so a
+re-run after a crash writes each event once. The subgraph runs inside
 the `run_sop` task with the ticket graph's checkpointer (own namespace, durability `sync`), one
 model turn or one tool call per superstep; a crash replays a completed call from its effect.
 
@@ -843,6 +868,12 @@ other action, `reject` or `needs_info` → `block`; verdict `escalate` → `esca
 (autonomy levels are cumulative, spec §5; owner ruling 2026-12-19); otherwise `approval` with
 approvers = verdict approvers ∪ flag-added approvers (`injection_suspected`,
 `cross_account_reference` add supervisor), supervisor when none is named (flags only add, Q3).
+
+Node `risk_gate` (gate fix 1, F2): the gate stays a pure function; the node is a recorded
+effect (seq 0) that appends one event `risk_gate.decided` (actor `system`) per proposed action,
+{message_id, action_type, entity_id, idempotency_key, outcome, approvers (sorted), reasons,
+review_reason (the reason this action alone gives)}, in its effect transaction (once across a
+crash and a re-run; no email or payload text).
 
 ### 4.5 Human-in-the-loop
 - `await_approval` calls `interrupt(ApprovalPayload)`; API persists `approval_requests` row
@@ -1172,6 +1203,13 @@ supplier names), tone/rubric check, language check.
   `ticket_run_leases`; SELECT on the KB tables; USAGE/SELECT on the two sequences; and, as
   default privileges of the migrating role, SELECT/INSERT/UPDATE on later tables and
   USAGE/SELECT on later sequences (a later migration revokes what a new table must not allow).
+  Gate fix 1 (F3): the compose `worker` service connects as `app_worker` for its app tables too
+  (`DATABASE_URL=postgresql+asyncpg://app_worker:...`, the same role and password as
+  `CHECKPOINT_DATABASE_URL`); the api keeps `app`. Checked on the dev database: the grants of
+  0005 cover every table and sequence the worker writes (tickets, messages, attachments,
+  ticket_events, ticket_run_leases, graph_node_effects; `ticket_no_seq`,
+  `ticket_events_id_seq`), so no new migration was needed. The host-side `DATABASE_URL` of
+  `.env` stays `app` (the api, scripts and tests).
 - **LangGraph checkpoints, schema `lg_checkpoints`** (tables `checkpoints`, `checkpoint_blobs`,
   `checkpoint_writes`, `checkpoint_migrations`, created by `AsyncPostgresSaver.setup()` through
   `scripts/checkpoints_setup.py`, idempotent, from `make migrate`). Owner ruling C (2026-12-18):
