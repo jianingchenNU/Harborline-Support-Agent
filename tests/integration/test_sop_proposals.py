@@ -189,7 +189,9 @@ async def test_a_status_the_policy_does_not_know_escalates(
     assert gate.outcome == "escalate" and gate.approvers == {"compliance"}
     assert run.result.review_reason == "escalation_required"
     t = run.ticket
-    assert (t.status, t.status_reason) == ("human_review", "escalation_required")
+    # M5.5 (m5b-plan §6.1): the `escalate` node replaces M5a's hand-over; the engine's `escalate`
+    # verdict is the reason code `verdict_escalate`, the ticket is `escalated` to compliance
+    assert (t.status, t.status_reason) == ("escalated", "verdict_escalate")
     assert_nothing_executed(run)
 
 
