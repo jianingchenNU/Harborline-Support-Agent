@@ -112,14 +112,40 @@ def test_claim_lines_is_an_array_of_sku_and_qty_affected() -> None:
     assert item["additionalProperties"] is False
 
 
-def test_an_answer_may_leave_every_fact_out_but_not_name_an_unasked_one() -> None:
+def test_an_answer_may_leave_every_fact_out() -> None:
     schema = steps.extraction_schema(["claim_type"])
     schema.model_validate({"facts": {}})
     schema.model_validate({"facts": {"claim_type": "damage"}})
-    with pytest.raises(ValidationError):
-        schema.model_validate({"facts": {"refund_reason": "changed my mind"}})
-    with pytest.raises(ValidationError):
-        schema.model_validate({"facts": {"claim_type": "damage"}, "other": 1})
+
+
+@given(
+    wanted=st.lists(st.sampled_from(sorted(BUYER_FACTS)), unique=True, min_size=1),
+    extra=st.dictionaries(
+        st.text(min_size=1, max_size=20), st.one_of(st.text(), st.integers(), st.none()), max_size=5
+    ),
+)
+@settings(max_examples=60, deadline=None)
+def test_unasked_names_of_an_answer_are_dropped_and_never_reach_the_facts(
+    wanted: list[str], extra: dict[str, Any]
+) -> None:
+    """Decision B: the schema OFFERED stays strict (see the schema tests above), but an answer
+    that carries names nobody asked for is not rejected: they are dropped on validation."""
+    schema = steps.extraction_schema(wanted)
+    unasked = {k: v for k, v in extra.items() if k not in wanted}
+    asked = {name: "stated" for name in wanted if name not in ("change_lines", "claim_lines")}
+    parsed = schema.model_validate({"facts": {**unasked, **asked}})
+    kept = parsed.model_dump(exclude_none=True)["facts"]
+    assert set(kept) <= set(wanted)
+    assert kept == asked
+    assert not set(unasked) & set(kept)
+
+
+def test_a_known_but_unasked_fact_is_dropped_with_its_value() -> None:
+    parsed = steps.extraction_schema(["claim_type"]).model_validate(
+        {"facts": {"claim_type": "damage", "refund_reason": "SECRET-VALUE", "stated_amount": 9}}
+    )
+    assert parsed.model_dump(exclude_none=True)["facts"] == {"claim_type": "damage"}
+    assert "SECRET-VALUE" not in str(parsed.model_dump())
 
 
 def test_typed_lines_reject_wrong_types() -> None:
