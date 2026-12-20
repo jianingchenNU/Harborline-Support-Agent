@@ -11,7 +11,7 @@ Owner decisions binding these tests (quoted):
   ... Revalidate on fresh ERP facts. Auto-execution allowlist empty by default; no real money
   path";
 - agent decision 40 resolved by m5b-plan §4.2 D4: valid actions are gated too; a partly invalid
-  run executes nothing;
+  run executes nothing (the claims SOP proposes one action since M5.4e, D-CLAIM-1);
 - C-1 (m5b-plan §4.1 / §11.0): ONE LangGraph thread PER MESSAGE RUN, `thread_id =
   f"{ticket_id}:{message_id}"`; a DB ordering rule replaces `ThreadBusy`.
 
@@ -462,23 +462,23 @@ async def test_two_keys_are_needed_and_the_refund_is_executed_once_after_the_sec
 
 
 # --- D4 ---------------------------------------------------------------------------------------------
-async def test_a_run_with_one_invalid_and_one_valid_action_gates_the_valid_one_and_executes_nothing(
+async def test_a_run_whose_only_proposal_is_invalid_executes_nothing_and_asks_nobody(
     world: World,
 ) -> None:
-    """Agent decision 40 / m5b-plan §4.2 D4: the SOP proposes `create_claim` (made invalid here:
-    its schema accepts nothing) and a valid `issue_credit_note`. The valid action is gated too
-    (`risk_gate.decided` for it), nothing is executed, no approval is requested; the ticket goes
-    to a human with the SOP's reason."""
-    ids, model = await world.claim_mail("1150.00", with_claim=False)
+    """Agent decision 40 / m5b-plan §4.2 D4, as reachable after D-CLAIM-1 (M5.4e): a claims run
+    proposes ONE action (the claim, or the money action on an existing claim), so a "valid
+    sibling" cannot exist any more. The money action is made invalid here (its schema accepts
+    nothing): nothing is executed, no approval is requested, the ticket goes to a human with the
+    SOP's reason. The sibling rule itself is the route table of
+    tests/unit/agent/test_m54c_graph_contract.py (T-GRAPH-1)."""
+    ids, model = await world.claim_mail("1150.00")  # the claim exists: only the credit note
     schemas = await world.mcp.tool_schemas()
-    schemas["create_claim"] = {"type": "object", "properties": {}}
+    schemas["issue_credit_note"] = {"type": "object", "properties": {}}
     w = await world.worker("W1", model=model, schemas=schemas)
     assert await w.inbound(ids["message_id"]) == "processed"
     ticket_id = ids["ticket_id"]
     invalid = await world.events(ticket_id, "sop.proposal_invalid")
-    assert [e.payload["action_type"] for e in invalid] == ["create_claim"]
-    decided = await world.events(ticket_id, "risk_gate.decided")
-    assert [e.payload["action_type"] for e in decided] == ["issue_credit_note"]  # gated too
+    assert [e.payload["action_type"] for e in invalid] == ["issue_credit_note"]
     assert await world.requests_of(ids["message_id"]) == []
     assert world.mcp.write_calls == [] and await world.mcp.credit_notes() == []
     ticket = await world.durable.ticket(ticket_id)

@@ -9,9 +9,10 @@ level (in-memory Client over the FakeErpAdapter, in-memory store, TestSigner key
 M5.4b binds "Edit cannot increase the amount" and "Requester cannot approve their own request"
 (approval API on the dev Postgres as `app_api`, `fakes.m54b_env`), and defines the API-level
 steps of "Large refunds need two keys" (`the approval requires`, `only ... approves`, `...
-also approves`). That scenario is bound as a whole by M5.4c, which adds its graph steps ("the
-buyer requests a refund ...", "the graph stays interrupted", "... is executed once"); until then
-the two-key behaviour is covered by tests/integration/test_m54b_decision_pg.py (T-API-2). The
+also approves`). That scenario is bound as a whole by M5.4e (D-OVERPAY), which owns its graph
+steps ("the buyer requests a refund ...", "the graph stays interrupted", "... is executed
+once"); the two-key behaviour is also covered by tests/integration/test_m54b_decision_pg.py
+(T-API-2). The
 other 06 scenarios (policy/graph/SLA) belong to later tasks and stay unbound.
 
 The Background arranges data through tests/fakes/mcp_write_env.py: the ERP fixtures plus order
@@ -313,9 +314,13 @@ def test_requester_cannot_approve_their_own_request() -> None: ...
 
 
 # M5.4c: the scenarios that run the graph (fakes.m54c_env.World over the shared approval API)
-# "Large refunds need two keys" is bound in M5.4e with the overpayment path (D-OVERPAY,
-# D-CLAIM-1); its steps below stay. The claim-based two-key flow is covered in
-# tests/integration/test_m54c_approval_graph_pg.py.
+# M5.4e: "Large refunds need two keys" is bound as a whole with the overpayment path (D-OVERPAY:
+# the world has an order worth EUR 16,000.00 paid EUR 18,400.00, the Background literally); the
+# claim-based two-key flow stays covered in tests/integration/test_m54c_approval_graph_pg.py.
+
+
+@scenario(FEATURE, "Large refunds need two keys")
+def test_large_refunds_need_two_keys() -> None: ...
 
 
 @scenario(FEATURE, "Stale state is revalidated before executing")
@@ -416,7 +421,7 @@ def _api_status(ctx: dict[str, Any], status: int) -> None:
     assert ctx["response"].status_code == status, ctx["response"].text
 
 
-# "Large refunds need two keys", the API steps (the scenario itself is bound in M5.4c, which
+# "Large refunds need two keys", the API steps (the scenario itself is bound in M5.4e, which
 # supplies the Given/When that parks the graph and the Then steps that read the ERP): they use
 # the pending request `approval` that step arranges.
 @then(parsers.re(r'the approval requires "(?P<a>[a-z]+)" and "(?P<b>[a-z]+)"$'))
@@ -502,9 +507,10 @@ def _park(graph: GraphWorld, run: Callable[[Any], Any], amount: str) -> SimpleNa
 def _requests_overpayment_refund(
     graph: GraphWorld, run: Callable[[Any], Any], amount: str
 ) -> SimpleNamespace:
-    """The buyer paid EUR `amount` too much (an extra payment row in the ERP, D-OVERPAY) and asks
-    for it back: the SOP proposes `issue_refund` (EUR 2,400 = USD 2,592: finance and supervisor).
-    Needs M5.4e (D-OVERPAY, D-CLAIM-1: the follow-up `create_claim` then the money action)."""
+    """The buyer paid EUR `amount` too much (the order is worth and is invoiced EUR `amount`
+    less than the Background's EUR 18,400.00 paid, D-OVERPAY) and asks for it back: the SOP
+    proposes `issue_refund` from facts read by code (EUR 2,400 = USD 2,592: finance and
+    supervisor). No claim is involved (an overpayment has none, D-CLAIM-1 does not apply)."""
     minor = eur(amount).amount_minor
     world = graph.open(overpaid_minor=minor)
     ids = run(

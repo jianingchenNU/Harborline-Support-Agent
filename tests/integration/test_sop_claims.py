@@ -99,7 +99,7 @@ def types(run: Any) -> list[str]:
 
 
 # --- below USD 500: a credit note -------------------------------------------------------------
-async def test_a_small_claim_with_no_claim_proposes_create_claim_then_a_credit_note(
+async def test_a_small_claim_with_no_claim_proposes_only_create_claim_first(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
     arm_claim(mcp)
@@ -112,8 +112,8 @@ async def test_a_small_claim_with_no_claim_proposes_create_claim_then_a_credit_n
     assert sop["path"][-2:] == ["sop_decide", "sop_propose"]
     assert_nothing_executed(run)
 
-    assert types(run) == ["create_claim", "issue_credit_note"]
-    claim, credit = run.proposed_actions
+    assert types(run) == ["create_claim"]  # D-CLAIM-1: no money action without its claim
+    (claim,) = run.proposed_actions
     claim_payload = {
         "so_no": SO,
         "type": "damage",
@@ -126,24 +126,8 @@ async def test_a_small_claim_with_no_claim_proposes_create_claim_then_a_credit_n
     assert claim["expected_version"] is None and claim["approval_version"] is None
     assert claim["payload_hash"] == payload_hash("create_claim", BUYER, claim_payload)
     assert claim["idempotency_key"] == key_of(run, "create_claim")
-
-    credit_payload = {
-        "so_no": SO,
-        "amount": eur(15_000),
-        "reason_code": "claim_damage",
-        "claim_id": None,  # opened by the create_claim of this very run
-    }
-    assert credit["payload"] == credit_payload
-    assert credit["tier"] == TIERS["issue_credit_note"] == "R3" and credit["so_no"] == SO
-    assert credit["expected_version"] == VERSION == credit["approval_version"]
-    assert credit["payload_hash"] == payload_hash("issue_credit_note", BUYER, credit_payload)
-    assert credit["idempotency_key"] == key_of(run, "issue_credit_note")
-    assert claim["idempotency_key"] != credit["idempotency_key"]
-    assert {a["sop_ordinal"] for a in run.proposed_actions} == {0}
-    assert all(a["rationale"].strip() for a in run.proposed_actions)
-
-    gate = gate_decision(run, credit)
-    assert gate.outcome == "approval" and gate.approvers == {"supervisor"}
+    assert claim["follow_up"] == "money"  # the money action follows once the claim exists
+    assert claim["sop_ordinal"] == 0 and claim["rationale"].strip()
     assert_parked(run)  # M5.4c: parked at the interrupt (was human_review/action_proposed)
     t = run.ticket
     assert t.primary_intent == "damage_claim"
@@ -174,8 +158,8 @@ async def test_a_claim_of_another_type_does_not_count_as_the_claim(
 ) -> None:
     arm_claim(mcp, claims=[claim_row(type_="shortage")])
     run = await process_claim(intake, mcp, facts=buyer_facts(3))
-    assert types(run) == ["create_claim", "issue_credit_note"]
-    assert run.proposed_actions[1]["payload"]["claim_id"] is None
+    assert types(run) == ["create_claim"]  # D-CLAIM-1: no claim of this type yet
+    assert run.proposed_actions[0]["payload"]["type"] == "damage"
 
 
 async def test_below_usd_500_the_credit_note_stays_even_when_the_buyer_asks_for_a_refund(
@@ -215,14 +199,18 @@ async def test_from_usd_500_a_requested_refund_is_proposed(
     verdict = run.sop_results[0]["verdict"]  # 12 x EUR 50 = EUR 600 = USD 660
     assert verdict["decision"] == "needs_approval" and verdict["resolution"] is None
     assert set(verdict["approvers"]) == {"supervisor"}
-    assert types(run) == (["issue_refund"] if claim_exists else ["create_claim", "issue_refund"])
+    assert types(run) == (["issue_refund"] if claim_exists else ["create_claim"])
+    if not claim_exists:  # D-CLAIM-1: the refund is proposed once the claim exists
+        assert run.proposed_actions[0]["follow_up"] == "money"
+        assert_nothing_executed(run)
+        return
     refund = run.proposed_actions[-1]
     payload = {
         "so_no": SO,
         "amount": eur(60_000),
         "method": "original_method",
         "reason_code": "claim_damage",
-        "claim_id": "CLM-2026-0007" if claim_exists else None,
+        "claim_id": "CLM-2026-0007",
     }
     assert refund["payload"] == payload
     assert refund["tier"] == TIERS["issue_refund"] == "R3"
@@ -379,11 +367,12 @@ async def test_a_damage_claim_reported_after_seven_days_is_rejected_and_blocked(
     run = await process_claim(intake, mcp, facts=buyer_facts(3))
     verdict = run.sop_results[0]["verdict"]
     assert verdict["decision"] == "reject" and "CLM-WINDOW-DAMAGE-7D" in verdict["rule_ids"]
-    assert types(run) == ["create_claim", "issue_credit_note"]  # recorded; the gate blocks
-    gate = gate_decision(run, run.proposed_actions[1])
-    assert gate.outcome == "block" and "verdict_reject" in gate.reasons
-    assert run.result.review_reason == "action_blocked"
-    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "action_blocked")
+    # D-CLAIM-1: no claim yet, so no money action exists to block; the claim is proposed and
+    # its follow-up is decided by a later round on fresh facts (the engine rejects it again)
+    assert types(run) == ["create_claim"]
+    assert all(
+        a["action_type"] not in ("issue_credit_note", "issue_refund") for a in run.proposed_actions
+    )
     assert_nothing_executed(run)
 
 
@@ -441,14 +430,16 @@ async def test_the_type_of_a_new_claim_is_the_sops_or_the_buyers(
     facts = buyer_facts(3, **({} if stated is None else {"claim_type": stated}))
     run = await process_claim(intake, mcp, intent=intent, photos=0, facts=facts)
     assert run.sop_results[0]["sop_id"] == sop_id
-    assert types(run) == ["create_claim", "issue_credit_note"]
-    claim, credit = run.proposed_actions
+    assert types(run) == ["create_claim"]  # D-CLAIM-1: the money action follows the claim
+    (claim,) = run.proposed_actions
     assert claim["payload"]["type"] == claim_type
-    assert credit["payload"]["reason_code"] == f"claim_{claim_type}"
     assert_nothing_executed(run)
 
 
-@pytest.mark.parametrize("stated", ["overpayment", "refund of my deposit"])
+# M5.4e: "overpayment" is a claim type of REF-01 now (m5b-plan §4.7 D-OVERPAY, its facts are read
+# by code: tests/integration/test_m54e_overpayment_pg.py); only a statement that names no type
+# is asked for.
+@pytest.mark.parametrize("stated", ["refund of my deposit"])
 async def test_a_refund_request_whose_type_is_not_a_claim_type_asks_for_it(
     intake: IntakeEnv, mcp: RecordingMcp, stated: str
 ) -> None:

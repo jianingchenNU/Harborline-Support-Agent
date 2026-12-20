@@ -222,8 +222,9 @@ class McpWorld:
     def _overpaid_erp(
         self, tmp_path: Path, paid_minor: int, version: int, delivered_on: date | None, extra: int
     ) -> tuple[Any, Any]:
-        """The seeded order plus a payment beyond what is invoiced: the buyer overpaid `extra`
-        (D-OVERPAY: paid - max(total, invoiced) - refunded)."""
+        """The seeded order with payments `extra` beyond what the order is worth and what is
+        invoiced: paid stays `paid_minor`, the buyer overpaid `extra` (D-OVERPAY: paid -
+        max(total, invoiced) - refunded)."""
         from erp_gateway.fake import FakeErpAdapter
         from erp_gateway.tracking import FakeLogisticsGateway
         from fakes.erp_builders import state
@@ -234,18 +235,26 @@ class McpWorld:
             delivered_on=delivered_on or (TestClock()().date() - timedelta(days=3)),
             paid_minor=paid_minor,
         )
-        rows = [json.loads(line) for line in (seed / "payments.jsonl").read_text().splitlines()]
-        rows.append(
-            {
-                "ref": "PAY-1842-OVER",
-                "invoice_ref": "INV-1842-C",
-                "date": "2026-11-26T09:00:00Z",
-                "currency": "EUR",
-                "amount_minor": extra,
-                "anomaly": None,
-            }
-        )
-        (seed / "payments.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        # The 06 Background says paid EUR 18,400.00 and the buyer asks EUR 2,400.00 back: the
+        # order is worth (and invoiced) `paid - extra`, the payments total `paid` (M5.4e).
+        due = paid_minor - extra
+        orders = [json.loads(x) for x in (seed / "orders.jsonl").read_text().splitlines()]
+        for row in orders:
+            if row["so_no"] == SO:
+                row["amount_total_minor"] = due
+        (seed / "orders.jsonl").write_text("".join(json.dumps(r) + "\n" for r in orders))
+        lines = [json.loads(x) for x in (seed / "order_lines.jsonl").read_text().splitlines()]
+        for row in lines:  # the order total is the sum of its lines: fewer P-100 pieces
+            if row["ref"] == "OL-1842-2":
+                assert extra % row["price_unit_minor"] == 0, "whole P-100 pieces"
+                row["qty"] -= extra // row["price_unit_minor"]
+                row["subtotal_minor"] = row["qty"] * row["price_unit_minor"]
+        (seed / "order_lines.jsonl").write_text("".join(json.dumps(r) + "\n" for r in lines))
+        invoices = [json.loads(x) for x in (seed / "invoices.jsonl").read_text().splitlines()]
+        for row in invoices:
+            if row["ref"] == "INV-1842-C":
+                row["amount_minor"] = due
+        (seed / "invoices.jsonl").write_text("".join(json.dumps(r) + "\n" for r in invoices))
         logistics = FakeLogisticsGateway.from_seed_dir(seed)
         erp = FakeErpAdapter.from_seed_dir(seed, logistics)
         for _ in range(version - 1):
