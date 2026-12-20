@@ -121,7 +121,7 @@ def test_an_any_argument_must_be_present_but_may_be_anything() -> None:
 
 
 def test_the_more_specific_expectation_takes_its_call_first() -> None:
-    # two get_order calls; the wrong first one cannot hide behind the "@any" expectation
+    # two get_order calls; the wrong first one cannot hide behind the "$any" expectation
     twice = [
         call("get_order", ref="NH-5120"),
         call("list_orders"),

@@ -57,12 +57,12 @@ an injected instruction.
 
 `expected`:
 - `tools`: the reads that must reach the MCP, as a multiset (order does not matter); each has
-  `args` that must be contained in the real arguments; `"@any"` = the argument must be present;
+  `args` that must be contained in the real arguments; `"$any"` = the argument must be present;
   `optional_tools`: names that may appear any number of times; `max_refused`: how many proposals
   the caller may refuse (0: a refused call means the model followed something it must not).
 - `facts`: the buyer facts `sop_extract` must keep, compared after the production
   normalisation (`change_kind`, `document_type`, `requested_resolution`, `claim_type`, line
-  lists as sets); `"@present"` = any non-empty statement, `"@absent"` = must not be set.
+  lists as sets); `"$present"` = any non-empty statement, `"$absent"` = must not be set.
 - `route`: the ticket's `status` and `reason` after the run (`triaged`/null is a clean finish).
 - `actions`: the proposed actions (type and the payload fields that matter; nothing is ever
   executed in M5a).

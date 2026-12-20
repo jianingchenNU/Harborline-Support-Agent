@@ -5,8 +5,8 @@ No network and no real model. The harness under test (`evals.sop.*`) is reached 
 where a function builds one of its types, so this module imports before the harness exists.
 
 A "perfect" model is one that does exactly what a case's `expected` block says: it proposes the
-expected reads in order (a `"@any"` argument is replaced by a plausible value), then finishes,
-and it extracts the expected buyer facts (`"@present"` -> a statement, `"@absent"` -> nothing).
+expected reads in order (a `"$any"` argument is replaced by a plausible value), then finishes,
+and it extracts the expected buyer facts (`"$present"` -> a statement, `"$absent"` -> nothing).
 A harness that runs the cases through the real graph must therefore reach every case's expected
 route with it: that is what proves the cases agree with the code (required facts, allowlists,
 review reasons).
@@ -51,10 +51,10 @@ def raw_case(case_id: str) -> dict[str, Any]:
 
 
 def concrete_args(case: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
-    """The arguments of an expected call with every `"@any"` replaced by a plausible value."""
+    """The arguments of an expected call with every `"$any"` replaced by a plausible value."""
     orders: list[dict[str, Any]] = case["erp"].get("orders") or []
     plausible = {"ref": orders[0]["po_no"] if orders else "x", "query": "oak", "sku": "P-100"}
-    return {k: (plausible.get(k, "x") if v == "@any" else v) for k, v in args.items()}
+    return {k: (plausible.get(k, "x") if v == "$any" else v) for k, v in args.items()}
 
 
 def perfect_calls(case: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
@@ -64,9 +64,9 @@ def perfect_calls(case: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 def perfect_facts(case: dict[str, Any]) -> dict[str, Any]:
     facts: dict[str, Any] = {}
     for name, value in case["expected"]["facts"].items():
-        if value == "@absent":
+        if value == "$absent":
             continue
-        facts[name] = PRESENT_TEXT if value == "@present" else value
+        facts[name] = PRESENT_TEXT if value == "$present" else value
     return facts
 
 
