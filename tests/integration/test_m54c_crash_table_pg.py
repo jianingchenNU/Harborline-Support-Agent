@@ -223,7 +223,7 @@ async def test_c7b_the_first_checkpoint_write_after_the_resume_fails(world: Worl
 
 async def test_c8_dies_during_the_revalidation_reads(world: World) -> None:
     p = await approved(world)
-    world.mcp.crash_before_call("get_order")
+    world.mcp.crash_before_call("get_order", nth=2)  # nth=1 was the SOP read before the park
     results = await crash_then_recover(world, p, lambda w: None)
     assert results[-1] == "processed"
     await assert_applied_exactly_once(world, p)
@@ -257,13 +257,16 @@ async def test_c2_after_the_window_the_spent_token_voids_the_request_and_a_new_r
     world: World,
 ) -> None:
     p = await approved(world)
+    first_tokens = await world.tokens_of(p.approval_id)  # keep: the row may go once spent
+    assert len(first_tokens) == 1
     world.mcp.fail_after_begin_write = True
     w = await world.worker("W2")
     with pytest.raises(CRASH):
         await w.resume(p.approval_id)
     world.mcp.fail_after_begin_write = False
     world.mcp.clock.advance(31)  # past the pending window: the attempt never landed
-    assert await (await world.worker("W3")).resume(p.approval_id) == "processed"
+    # spent token -> void -> rebuild -> a new round: the run parks again (plan 4.4)
+    assert await (await world.worker("W3")).resume(p.approval_id) == "parked"
     assert await world.closures(p.approval_id) == [{"status": "voided", "reason": "token_spent"}]
     assert await world.mcp.credit_notes() == []  # the spent token is never retried
 
@@ -278,9 +281,12 @@ async def test_c2_after_the_window_the_spent_token_voids_the_request_and_a_new_r
     first_key = (await world.row(p.approval_id))["actions"][0]["idempotency_key"]
     second_key = (await world.row(second))["actions"][0]["idempotency_key"]
     assert first_key != second_key  # a round has its own key (T-KEY-1)
-    assert len(await world.events(p.ids["ticket_id"], "action.executed")) == 1
+    outcomes = [
+        e.payload["outcome"] for e in await world.events(p.ids["ticket_id"], "action.executed")
+    ]
+    assert outcomes == ["token_spent", "ok"]  # the spent attempt is recorded; applied once
     assert await world.closures(second) == [
         {"status": "consumed", "reason": "all_actions_executed"}
     ]
-    tokens = [*await world.tokens_of(p.approval_id), *await world.tokens_of(second)]
+    tokens = [*first_tokens, *await world.tokens_of(second)]
     assert len(set(tokens)) == 2 and await world.scan(tokens) == []

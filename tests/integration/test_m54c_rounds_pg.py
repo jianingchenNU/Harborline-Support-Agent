@@ -30,11 +30,12 @@ async def test_a_version_change_before_the_resume_gives_a_second_request_and_one
     assert await world.resume(p) == "parked"
     second = await world.the_request(p.ids["message_id"], 1)
     assert second != p.approval_id and await world.mcp.credit_notes() == []
+    version_before_the_write = await world.mcp.version()  # the credit note itself bumps it
     await world.approve(second, "sam")
     assert await world.resume(second, holder="W3") == "processed"
     assert len(await world.mcp.credit_notes()) == 1
     (write,) = world.mcp.write_calls
-    assert write.arguments["expected_version"] == await world.mcp.version()
+    assert write.arguments["expected_version"] == version_before_the_write
     assert (
         write.arguments["idempotency_key"]
         == (await world.row(second))["actions"][0]["idempotency_key"]

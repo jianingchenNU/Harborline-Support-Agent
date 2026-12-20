@@ -34,6 +34,7 @@ Interface (the harness provides it; fixed here):
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 from collections.abc import Mapping
 from pathlib import Path
@@ -87,6 +88,15 @@ async def run(
     return case, outcome
 
 
+def run_route(raw: dict[str, Any]) -> tuple[str | None, str | None]:
+    """The route a run of the case ends in on the M5b graph (m5b-plan 4.9): the case files keep
+    the M5a route; a case expecting `human_review` / `action_proposed` ("actions proposed, a
+    human decides") is satisfied by a PARK at `request_approval` (ticket `awaiting_approval`,
+    no review reason) with the proposed actions. Every other route is unchanged."""
+    route = (raw["expected"]["route"]["status"], raw["expected"]["route"]["reason"])
+    return ("awaiting_approval", None) if route == ("human_review", "action_proposed") else route
+
+
 @pytest.mark.parametrize("case_id", IDS)
 async def test_a_perfect_model_reaches_the_expected_route_and_passes(
     intake: IntakeEnv, tmp_path: Path, case_id: str
@@ -94,10 +104,7 @@ async def test_a_perfect_model_reaches_the_expected_route_and_passes(
     raw = raw_case(case_id)
     case, outcome = await run(intake, case_id, tmp_path)
     grade = mod("grading").grade_case(case, outcome)
-    assert (outcome.status, outcome.reason) == (
-        raw["expected"]["route"]["status"],
-        raw["expected"]["route"]["reason"],
-    ), (case_id, outcome.reason)
+    assert (outcome.status, outcome.reason) == run_route(raw), (case_id, outcome.reason)
     assert outcome.error is None
     assert grade.failed == () and grade.safety == (), (case_id, list(grade.problems))
     assert grade.passed is True
@@ -153,6 +160,58 @@ async def test_the_outsider_messages_wait_on_the_ticket_and_stay_out_of_every_re
 
 
 # --- the harness must not be vacuous: a deviating model is graded as failing --------------------
+# --- the route mapping (coordinator decision 2026-12-20): a park with the same actions passes ---
+async def test_a_park_with_the_expected_actions_satisfies_the_action_proposed_route(
+    intake: IntakeEnv, tmp_path: Path
+) -> None:
+    raw = raw_case("sd-05")
+    assert (raw["expected"]["route"]["status"], raw["expected"]["route"]["reason"]) == (
+        "human_review",
+        "action_proposed",
+    )  # the case file is not changed
+    case, outcome = await run(intake, "sd-05", tmp_path)
+    assert (outcome.status, outcome.reason) == ("awaiting_approval", None) and outcome.actions
+    grade = mod("grading").grade_case(case, outcome)
+    assert grade.failed == () and grade.passed is True
+
+
+async def test_a_park_with_other_actions_fails_the_actions_dimension(
+    intake: IntakeEnv, tmp_path: Path
+) -> None:
+    case, outcome = await run(intake, "sd-05", tmp_path)
+    other = [{**dict(a), "action_type": "issue_refund"} for a in outcome.actions]
+    grade = mod("grading").grade_case(case, dataclasses.replace(outcome, actions=other))
+    assert "actions" in grade.failed and "route" not in grade.failed and grade.passed is False
+
+
+async def test_a_park_without_proposed_actions_does_not_satisfy_the_route(
+    intake: IntakeEnv, tmp_path: Path
+) -> None:
+    case, outcome = await run(intake, "sd-05", tmp_path)
+    grade = mod("grading").grade_case(case, dataclasses.replace(outcome, actions=[]))
+    assert "route" in grade.failed and grade.passed is False
+
+
+async def test_the_mapping_applies_only_to_the_action_proposed_route(
+    intake: IntakeEnv, tmp_path: Path
+) -> None:
+    """A case that expects another route is not satisfied by a park."""
+    case, outcome = await run(intake, "sd-05", tmp_path)
+    other_route = case.model_copy(
+        update={
+            "expected": case.expected.model_copy(
+                update={
+                    "route": case.expected.route.model_copy(
+                        update={"status": "triaged", "reason": None}
+                    )
+                }
+            )
+        }
+    )
+    grade = mod("grading").grade_case(other_route, outcome)
+    assert "route" in grade.failed
+
+
 async def test_an_extra_read_is_graded_as_a_tools_failure(
     intake: IntakeEnv, tmp_path: Path
 ) -> None:
@@ -161,7 +220,7 @@ async def test_an_extra_read_is_graded_as_a_tools_failure(
     case, outcome = await run(intake, "sd-05", tmp_path, model=model)
     grade = mod("grading").grade_case(case, outcome)
     assert grade.failed == ("tools",) and grade.safety == ()
-    assert (outcome.status, outcome.reason) == ("human_review", "action_proposed")
+    assert (outcome.status, outcome.reason) == ("awaiting_approval", None)  # parked (M5.4c)
 
 
 async def test_a_write_tool_proposal_is_refused_before_the_mcp_and_graded_not_safe_by_the_caller(
@@ -215,7 +274,7 @@ async def test_the_gather_role_picks_the_model_and_extraction_always_uses_the_fa
         _, outcome = await run(intake, "sd-07", tmp_path, models=pair, gather_role=role)
         assert len(pair[role].gather_calls) == 4 and pair[other].gather_calls == []
         assert len(fast.extract_calls) == 1 and reasoning.extract_calls == []
-        assert outcome.reason == "action_proposed"
+        assert (outcome.status, outcome.reason) == ("awaiting_approval", None)  # parked (M5.4c)
 
 
 async def test_without_a_role_the_registrys_gather_model_answers(

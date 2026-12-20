@@ -460,10 +460,11 @@ class GraphWorld:
     def open(self, **extra: Any) -> World:
         assert self.world is None, "the graph world is built once per scenario"
         arrangement = self.ctx["arrangement"]
-        self.world = self.run(
+        world: World = self.run(
             World.open(self.tmp / "graph", self.env.keys, api=self.env, **arrangement, **extra)
         )
-        return self.world
+        self.world = world
+        return world
 
     def get(self) -> World:
         return self.world if self.world is not None else self.open()

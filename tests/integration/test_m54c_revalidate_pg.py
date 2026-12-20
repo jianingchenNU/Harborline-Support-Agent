@@ -115,12 +115,10 @@ async def test_06_a_large_credit_note_meanwhile_makes_the_policy_reject(world: W
 @pytest.mark.parametrize(
     ("arrange", "reason", "next_status"),
     [
-        # the buyer account went on credit hold: the policy rejects (a refund_credit gate)
-        (lambda w: w.mcp.add_buyer_flag("credit_hold"), "policy_rejects", "human_review"),
         # the claim was rejected in the ERP meanwhile
         (lambda w: w.mcp.reject_claim(), "policy_rejects", "human_review"),
     ],
-    ids=["credit_hold", "claim_rejected"],
+    ids=["claim_rejected"],
 )
 async def test_a_fresh_reject_voids_with_policy_rejects_and_goes_to_a_human(
     world: World, arrange: Callable[[World], Any], reason: str, next_status: str
@@ -136,14 +134,16 @@ async def test_a_fresh_reject_voids_with_policy_rejects_and_goes_to_a_human(
 
 
 async def test_an_edited_amount_above_the_new_eligible_amount_is_voided(world: World) -> None:
-    """The approver edited the amount up to the claim's value; the claim then shrank: the
-    approved amount is above `computed.eligible_amount` (check (e))."""
+    """The approver edited the amount (EUR 1,150.00); the ERP unit price then dropped, so the
+    affected-lines value (qty x ERP unit price, re-read by `revalidate`) and the eligible amount
+    are below the approved amount: check (e). `get_claims` exposes no lines, so the arrangement
+    is the order line's price, a fact the revalidation reads by code (D-NOMODEL)."""
     p = await world.park("1150.00")
     sam = await world.person("sam")
     req = Req(p.approval_id, p.ticket_id, p.message_id, Spec.credit_note_1150())
     response = await world.api.edit(sam, req, eur("1150.00"))
     assert response.status_code == 200, response.text
-    world.mcp.shrink_claim(10)  # 10 pieces x EUR 50.00 = EUR 500.00 eligible now
+    world.mcp.lower_unit_price(2_000)  # EUR 20.00 a piece instead of EUR 50.00
     assert await world.resume(p) in {"processed", "parked"}
     assert (await only_void(world, p))["reason"] == "amount_above_eligible"
     assert (await world.row(p.approval_id))["status"] == "approved"
@@ -164,16 +164,34 @@ async def test_a_changed_exchange_rate_is_read_fresh(world: World) -> None:
         assert_nothing_written(world)
 
 
-async def test_cumulative_credits_beyond_the_paid_amount_are_voided_even_without_a_version_check(
+async def test_a_policy_only_change_gives_policy_rejects_not_version_changed(
     world: World,
 ) -> None:
-    """Order of reasons: when only the policy moved (the version equals the approved one) the
-    reason is `policy_rejects`, not `version_changed`."""
+    """Order of reasons (plan 5 step 4): when only the policy's facts moved (the claim was
+    rejected, the order version still equals the approved one) the reason is `policy_rejects`."""
+    p = await approved(world)
+    world.mcp.reject_claim()
+    assert await world.resume(p) == "processed"
+    voided = await only_void(world, p)
+    assert voided["reason"] == "policy_rejects" and voided["version"] == "7"
+
+
+async def test_a_credit_hold_widens_the_approvers_and_asks_again(world: World) -> None:
+    """REF-CREDIT-HOLD only ADDS finance and blocks auto-execution: the fresh verdict is still
+    `needs_approval` but its approvers {finance, supervisor} are not covered by the approved
+    keys {supervisor} (check (d)): `approvers_changed`, a new round that parks."""
     p = await approved(world)
     world.mcp.add_buyer_flag("credit_hold")
-    assert await world.resume(p) == "processed"
-    assert (await only_void(world, p))["reason"] == "policy_rejects"
-    assert (await only_void(world, p))["version"] == "7"
+    assert await world.resume(p) == "parked"
+    assert await world.closures(p.approval_id) == [
+        {"status": "voided", "reason": "approvers_changed"}
+    ]
+    voided = await only_void(world, p)
+    assert voided["reason"] == "approvers_changed" and voided["decision"] == "needs_approval"
+    second = await world.the_request(p.ids["message_id"], 1)
+    assert set((await world.row(second))["approvers_required"]) == {"finance", "supervisor"}
+    assert await world.effective_status(second) == "awaiting_approval"
+    assert_nothing_written(world)
 
 
 # --- T-REV-6: B3 ---------------------------------------------------------------------------------
@@ -189,6 +207,7 @@ async def test_an_escalation_flag_after_the_approval_stops_the_execution(
     """(i) the escalation lands after the approval and before the resume: no ERP read, no write;
     closure `voided` `ticket_not_actionable` (check mode), `human_review` `agent_not_actionable`."""
     p = await approved(world)
+    before = len(world.mcp.calls)
     await set_ticket(
         world,
         p.ids["ticket_id"],
@@ -200,7 +219,8 @@ async def test_an_escalation_flag_after_the_approval_stops_the_execution(
         {"status": "voided", "reason": "ticket_not_actionable"}
     ]
     assert (await only_void(world, p))["reason"] == "ticket_not_actionable"
-    assert [c.name for c in world.mcp.calls] == []  # no ERP read at all
+    assert len(world.mcp.calls) == before  # no call after the approval: no read, no write
+    assert world.mcp.write_calls == []
     ticket = await world.durable.ticket(p.ids["ticket_id"])
     assert ticket.status_reason == "agent_not_actionable" and ticket.status == "human_review"
     assert await world.mcp.credit_notes() == []
@@ -208,16 +228,18 @@ async def test_an_escalation_flag_after_the_approval_stops_the_execution(
 
 async def test_an_assignee_after_the_approval_stops_the_execution(world: World) -> None:
     p = await approved(world)
+    before = len(world.mcp.calls)
     lee = await world.person("lee")
     await set_ticket(
         world,
         p.ids["ticket_id"],
-        "UPDATE app.tickets SET assignee_id = :u WHERE id = :t",
-        u=lee.user_id,
+        "UPDATE app.tickets SET assignee_id = CAST(:u AS uuid) WHERE id = :t",
+        u=str(lee.id),
     )
     assert await world.resume(p) == "processed"
     assert (await only_void(world, p))["reason"] == "ticket_not_actionable"
-    assert world.mcp.calls == [] and await world.mcp.credit_notes() == []
+    assert len(world.mcp.calls) == before and world.mcp.write_calls == []
+    assert await world.mcp.credit_notes() == []
 
 
 async def test_an_escalation_between_revalidate_and_execute_is_refused_locally(

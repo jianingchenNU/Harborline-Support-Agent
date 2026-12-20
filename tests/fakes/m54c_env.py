@@ -360,12 +360,13 @@ class McpWorld:
     def add_buyer_flag(self, flag: str) -> None:
         self.erp._buyers[BUYER].flags.append(flag)  # type: ignore[attr-defined]
 
-    def shrink_claim(self, qty_affected: int) -> None:
-        """The claim now covers `qty_affected` pieces (its value, the eligible amount, drops)."""
+    def lower_unit_price(self, price_unit_minor: int) -> None:
+        """The ERP unit price of the order's line is now `price_unit_minor`: the affected-lines
+        value (qty x ERP unit price, `agent.sop.facts`), hence the eligible amount, drops. The
+        order version does not move (a direct change of the fake)."""
         order = self.erp._orders[SO]  # type: ignore[attr-defined]
-        claim = order.claims[0]
-        line = claim.lines[0].model_copy(update={"qty_affected": qty_affected})
-        order.claims[0] = claim.model_copy(update={"lines": [line]})
+        for line in order.lines:
+            line.price_unit_minor = price_unit_minor
 
     def reject_claim(self) -> None:
         order = self.erp._orders[SO]  # type: ignore[attr-defined]
