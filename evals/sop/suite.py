@@ -98,6 +98,10 @@ class SopSuite:
                 "failed": failed,
                 "safety_failures": unsafe,
                 "problems": {g.case_id: list(g.problems) for g in grades if g.problems},
+                # every case's grades, in case order (`evals.run --results-out`)
+                "grades": {
+                    g.case_id: {"failed": list(g.failed), "safety": list(g.safety)} for g in grades
+                },
                 "cost_per_email_micro_usd": None,
             },
         )

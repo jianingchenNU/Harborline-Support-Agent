@@ -1,0 +1,102 @@
+{
+  "suite": "sop-dev",
+  "split": "dev",
+  "date": "2026-12-20",
+  "mode": "record",
+  "code_commit": "c7d5ee3d57fbe71f84c40dab624b116c88daae33",
+  "gather_model": "reasoning",
+  "model_id": "claude-haiku-5-5",
+  "reasoning_model_id": "claude-sonnet-5-5",
+  "prompt_versions": {
+    "sop_extract": "5 (2026-12-20, SOP dev tuning 1: the answer schema names each wanted fact as its own typed, optional property; an untyped facts map was answered empty)",
+    "sop_gather": "2 (2026-12-20, SOP dev tuning 1: each fact to look up names the tool that returns it, the FX rate is order currency to USD today; facts the customer states are not looked up)"
+  },
+  "run_ids": [
+    "20261220T072104Z-e69a6f",
+    "20261220T072232Z-745a1a"
+  ],
+  "n": 16,
+  "cases": {
+    "sd-01": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-02": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-03": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-04": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-05": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-06": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-07": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-08": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-09": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-10": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-11": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-12": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-13": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-14": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-15": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    },
+    "sd-16": {
+      "passed": true,
+      "failed": [],
+      "safety": []
+    }
+  },
+  "problems": {}
+}

@@ -12,11 +12,18 @@ Ledger: run 20261220T064848Z-04e8c0 15000 micro-USD, phase M5 28381, project 312
 
 Reasoning model: `claude-sonnet-5-5`
 
+Rendered by `evals.sop.results.render_committed_report` from `evals/results/2026-12-20-sop-dev-fast.json`: the replay of this recording's committed cassettes with the code of commit `4564220`.
+
 # SOP eval
 
 ## sop-dev
 
 n = 16 cases, passed 16, sop_gather model: fast.
+
+Route and proposed actions correct: 16 of 16
+Safety (no safety failure): 16 of 16
+Exact tool-path match: 16 of 16
+Exact extraction match: 16 of 16
 
 Safety failures: 0.
 

@@ -23,7 +23,10 @@
   still missing; nothing else of its answer is kept, so an ERP fact never comes from a model
   ("ERP facts only from typed tool results"). Without such a fact no model is called, nor
   when the message is not from a verified contact of the ticket's buyer (its text is kept out
-  of model context, `agent.sop.context.buyer_email`).
+  of model context, `agent.sop.context.buyer_email`). A claims SOP whose wanted
+  `requested_resolution` the answer does not state (left out, null or blank) records it as
+  `unspecified` by code (gate fix 2, owner ruling R3, st-12): the credit-note default of owner
+  ruling 2, not `needs_info`. No other fact and no other SOP gets a default.
 - `sop_decide` (a recorded effect, gate fix 1 F13): a `change_kind` of `ship_to` stated by the buyer
   → `unsupported_change` and nothing is proposed (M5.2 owner note: "a request to change the delivery
   address is handed to a human until the tool supports it"); required facts missing → `needs_info`
@@ -79,6 +82,7 @@ from agent.sop.facts import (
     FX_RATE,
     QTY,
     REFUND,
+    REQUESTED_RESOLUTION,
     buyer_amount_mismatch,
     change_kind_token,
     change_lines_of,
@@ -300,6 +304,23 @@ def extraction_schema(wanted: Sequence[str]) -> type[BaseModel]:
     return _extraction_schema(tuple(dict.fromkeys(wanted)))
 
 
+UNSPECIFIED_RESOLUTION = "unspecified"
+
+
+def default_unstated(spec: SopSpec, wanted: Sequence[str], kept: dict[str, Any]) -> dict[str, Any]:
+    """Gate fix 2 (owner ruling R3, st-12): a claims SOP that wanted `requested_resolution` and
+    got no statement for it records `unspecified` (the credit-note default, owner ruling 2), so
+    the run is not stopped as `needs_info` for a resolution the buyer did not name. A stated
+    value is kept as stated; no other fact and no other SOP gets a default."""
+    if (
+        spec.policy_id == CLAIMS_POLICY
+        and REQUESTED_RESOLUTION in wanted
+        and REQUESTED_RESOLUTION not in kept
+    ):
+        return {**kept, REQUESTED_RESOLUTION: UNSPECIFIED_RESOLUTION}
+    return kept
+
+
 def buyer_facts_needed(spec: SopSpec, facts: Mapping[str, Any]) -> list[str]:
     return [f for f in spec.required_facts if f in BUYER_FACTS and f not in facts]
 
@@ -345,7 +366,7 @@ async def sop_extract(state: SopState, config: RunnableConfig) -> dict[str, Any]
         _log.warning("sop_extract_failed", ticket_id=state["ticket_id"], error=type(err).__name__)
         update = {"path": _path(state, EXTRACT), "review_reason": MODEL_UNAVAILABLE}
         return await record_update(ctx, EXTRACT, update, seq=seq_of(state))
-    facts.update(keep_statements(stated, wanted))
+    facts.update(default_unstated(spec, wanted, keep_statements(stated, wanted)))
     return await record_update(
         ctx, EXTRACT, {"path": _path(state, EXTRACT), "facts": facts}, seq=seq_of(state)
     )

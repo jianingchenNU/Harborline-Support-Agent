@@ -7,6 +7,11 @@ no cassette is a failure that names the case and the command to re-record it. `-
 model behind the cost ledger. The caps are `Caps()` and the ledger phase is `CURRENT_PHASE`:
 no flag and no environment variable changes either.
 
+`--results-out PATH` (one SOP suite): also write the per-case grades of this run in the results
+schema of `evals.sop.results` (gate fix 2). A replay at HEAD is a no-regression check; the
+committed results files are the measurement, produced at each recording's own commit
+(`evals/sop/produce_results.py`).
+
 A run is green when no suite reports a failure or a cassette miss. `passed` may be lower than
 `cases` in a Bitext suite: `passed` counts the correct utterances. `bitext-test` fails when its
 accuracy is below the threshold; `bitext-dev` has no threshold and is only reported.
@@ -38,6 +43,7 @@ import asyncio
 import copy
 import json
 import secrets
+import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from functools import partial
@@ -56,6 +62,7 @@ from common.time import utcnow
 from evals.base import Suite, SuiteReport
 from evals.sop.grading import cost_per_email_micro_usd
 from evals.sop.report import render_report
+from evals.sop.results import case_entry, dump_results, results_document
 from evals.sop.suite import GATHER_ROLES, SopDevSuite, SopSuite, SopTestSuite
 
 EVALS_DIR = Path(__file__).resolve().parent
@@ -286,6 +293,50 @@ def _write_split_report(reports: Sequence[SuiteReport], path: Path, *, model_id:
     return True
 
 
+def _head_commit() -> str:
+    """The commit of this checkout (`unknown` outside a git checkout)."""
+    try:
+        done = subprocess.run(
+            ["git", "rev-parse", "HEAD"],  # noqa: S607
+            cwd=EVALS_DIR.parent,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return done.stdout.strip()
+
+
+def _write_results(
+    report: SuiteReport,
+    path: Path,
+    *,
+    mode: str,
+    model_ids: tuple[str, str],
+    run_ids: Sequence[str],
+) -> None:
+    """The per-case grades of an SOP suite run in the `evals.sop.results` schema."""
+    grades: dict[str, dict[str, list[str]]] = report.metrics.get("grades") or {}
+    document = results_document(
+        suite=report.suite,
+        split="dev" if report.suite == "sop-dev" else "test",
+        date=f"{utcnow():%Y-%m-%d}",
+        mode=mode,
+        code_commit=_head_commit(),
+        gather_model=str(report.metrics.get("gather_model")),
+        model_id=model_ids[0],
+        reasoning_model_id=model_ids[1],
+        prompt_versions=report.prompt_versions,
+        run_ids=run_ids,
+        cases={
+            case: case_entry(failed=g["failed"], safety=g["safety"]) for case, g in grades.items()
+        },
+        problems=report.metrics.get("problems") or {},
+    )
+    dump_results(document, path)
+
+
 def _print_ledger_totals(ledger: Ledger) -> None:
     try:
         print(f"ledger: {_ledger_totals(ledger)}")
@@ -317,7 +368,13 @@ def main(
         choices=GATHER_ROLES,
         help="sop-dev only: the model role that answers sop_gather (default: the registry's)",
     )
+    parser.add_argument(
+        "--results-out",
+        type=Path,
+        help="SOP suite only: write the per-case grades of this run (evals.sop.results schema)",
+    )
     args = parser.parse_args(argv)
+    results_path: Path | None = args.results_out
     suite_name: str | None = args.suite
     record: bool = args.record
     report_path: Path | None = args.report
@@ -338,6 +395,9 @@ def main(
         return EXIT_USAGE
     if gather_model is not None and suite_name != "sop-dev":
         print("--gather-model is an option of --suite sop-dev only", file=sys.stderr)
+        return EXIT_USAGE
+    if results_path is not None and suite_name not in SOP_SUITE_NAMES:
+        print("--results-out is an option of --suite sop-dev or sop-test only", file=sys.stderr)
         return EXIT_USAGE
     if suite_name is None:  # the SOP suites need the database: they run when named
         suites = [s for s in SUITES.values() if not isinstance(s, SopSuite)]
@@ -423,6 +483,17 @@ def main(
         if sop_reports:
             text += f"\nReasoning model: `{cfg.model_reasoning}`\n\n" + render_report(sop_reports)
         report_path.write_text(text, encoding="utf-8")
+
+    if results_path is not None:
+        for r in reports:
+            if r.suite in SOP_SUITE_NAMES:
+                _write_results(
+                    r,
+                    results_path,
+                    mode=mode,
+                    model_ids=(model_id, cfg.model_reasoning),
+                    run_ids=[] if ledger is None else [ledger.run_id],
+                )
 
     green = True
     for r in reports:

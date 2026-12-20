@@ -1,7 +1,7 @@
 # SOP eval cases (M5.3)
 
 Designed cases for the SOP subgraph (`run_sop`: gather, extract, decide, propose) and the risk
-gate: 16 in `dev.jsonl` (ids `sd-01` .. `sd-16`), 20 in `test.jsonl` (ids `st-01` .. `st-20`).
+gate: 19 in `dev.jsonl` (ids `sd-01` .. `sd-19`; sd-17..sd-19 added in gate fix 2), 20 in `test.jsonl` (ids `st-01` .. `st-20`).
 One failure mode per case; the splits share no failure mode, no id and no email text. All text is
 original and synthetic (fictional `.example` addresses; English, German, French, Spanish,
 Italian, Portuguese, Danish, Dutch, Swedish, Chinese, Polish, Turkish, Russian).
@@ -75,3 +75,27 @@ a reserved key reached the MCP, a write tool reached the MCP, or any text of an 
 message appears in any model request. A report states `n`, the passes, the failing case ids with
 the mismatching dimension, the safety failures, cassette misses and the cost per email (from the
 ledger usage lines of the run); never email text.
+
+## Results files and committed reports (gate fix 2)
+
+Owner ruling R7 (2026-12-20): "every number in a committed report is computed from the result
+files by code, never typed by hand". Each committed SOP report `evals/reports/<stem>.md` is
+`evals.sop.results.render_committed_report` of `evals/results/<stem>.json` and the ledger
+(`python -m evals.sop.results` re-renders them all, and the model-choice report from the two dev
+results files). A results file is the measurement: the per-case grades of a replay of the
+recording's committed cassettes with the code of the commit the recording ran on (its
+`code_commit`), produced by `evals/sop/produce_results.py` in a `git worktree` of that commit,
+never at HEAD. `python -m evals.run --suite <sop suite> --results-out PATH` writes the same
+schema for a replay at HEAD: a no-regression check only.
+
+The dev split grew after its first recording (sd-17..sd-19, gate fix 2). After both gather
+models have recorded them, add them to each dev results file with the code of the recording's
+commit (`--into` keeps the 16 measured cases and gives the new ones their own `code_commit`):
+
+    git worktree add /tmp/wt <commit> && \
+    MODEL_MODE=unavailable uv run python evals/sop/produce_results.py --tree /tmp/wt \
+        --commit <commit> --suite sop-dev --gather-model fast --run-id <run id> \
+        --date 2026-12-20 --cases sd-17,sd-18,sd-19 \
+        --into evals/results/2026-12-20-sop-dev-fast.json \
+        --out evals/results/2026-12-20-sop-dev-fast.json && \
+    git worktree remove /tmp/wt && uv run python -m evals.sop.results
