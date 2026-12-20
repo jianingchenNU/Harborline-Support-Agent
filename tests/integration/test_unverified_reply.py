@@ -145,7 +145,7 @@ def snapshot(t: Any) -> tuple[Any, ...]:
 
 def critical_refund() -> list[Any]:
     """A confident answer of HIGHER urgency and another intent than the arranged ticket's."""
-    return [classification_response("refund_request", 0.93, urgency="critical")]
+    return [classification_response("delivery_delay_complaint", 0.93, urgency="critical")]
 
 
 def check_triage_invariant(trail: list[Any]) -> None:
@@ -189,7 +189,7 @@ async def test_a_reply_not_verified_for_the_ticket_buyer_changes_no_ticket_state
     assert message.sender_verified is (cross)
     if not cross:  # appended AND classified (a cross-buyer run is never classified, item A)
         assert message.classification is not None
-        assert message.classification["primary"]["intent"] == "refund_request"
+        assert message.classification["primary"]["intent"] == "delivery_delay_complaint"
         assert len(await events(intake, ticket.id, "message.classified")) == 1
 
     (marked,) = await events(intake, ticket.id, "ticket.unverified_reply")
@@ -314,22 +314,29 @@ async def test_a_ticket_created_by_an_unverified_sender_is_changed_by_its_first_
         classify=[classification_response("order_status", 0.9, urgency="normal")],
     )
     ticket = await intake.ticket(first["ticket_id"])
-    # the creating message is triaged as before although nobody verified it, and no flag (a)
-    assert (ticket.status, ticket.primary_intent, ticket.priority) == (
-        "triaged",
-        "order_status",
-        "normal",
-    )
-    assert ticket.buyer_id is None and ticket.flags == []
+    # the creating message is classified as before although nobody verified it, and no
+    # `unverified_reply` (a); M5.2: its SOP has no account data to gather and ends in
+    # human_review `unverified_sender`, with the ticket flag of that name (owner ruling
+    # 2026-12-19: "unverified sender gets its own reason and flag")
+    assert (ticket.status, ticket.status_reason) == ("human_review", "unverified_sender")
+    assert (ticket.primary_intent, ticket.priority) == ("order_status", "normal")
+    assert ticket.buyer_id is None and ticket.flags == ["unverified_sender"]
     assert await events(intake, ticket.id, "ticket.unverified_reply") == []
 
     ids = await ingest(intake, reply_mail(ticket, "cr-second", "ticket_buyer", "subject_token"))
     await intake.process(ids["message_id"], classify=critical_refund())
     row = await intake.ticket(first["ticket_id"])
     assert (row.buyer_id, row.contact_id) == (BUYER_A, ANNA_CONTACT)  # set once, now
-    assert (row.status, row.priority, row.primary_intent) == ("triaged", "critical", "order_status")
+    # a human owns the ticket (human_review, intent already set): the status and its reason stay
+    # (M5.2); the flag of the creating message stays too
+    assert (row.status, row.status_reason, row.priority, row.primary_intent) == (
+        "human_review",
+        "unverified_sender",
+        "critical",
+        "order_status",
+    )
     assert row.sla_due_at == CANDIDATE["critical"]
-    assert row.flags == []
+    assert row.flags == ["unverified_sender"]
     assert await events(intake, ticket.id, "ticket.unverified_reply") == []
     (raised,) = await events(intake, ticket.id, "ticket.priority_raised")
     assert (raised.payload["from"], raised.payload["to"]) == ("normal", "critical")
@@ -349,7 +356,9 @@ async def test_an_unverified_reply_on_a_ticket_without_a_buyer_is_flagged_too(
     await intake.process(ids["message_id"], classify=critical_refund())
     row = await intake.ticket(first["ticket_id"])
     assert snapshot(row) == before
-    assert row.flags == ["unverified_reply"]
+    # the unverified creating message (account data needed) set `unverified_sender` (ruling
+    # 2026-12-19); the unverified reply adds `unverified_reply`
+    assert row.flags == ["unverified_sender", "unverified_reply"]
 
 
 # --- 6. the flag is set once, one event per message --------------------------------------------
@@ -406,8 +415,16 @@ async def test_a_reply_that_opens_a_new_linked_ticket_does_so_whoever_sent_it(
     ]
     await intake.process(ids["message_id"], classify=critical_refund())
     new = await intake.ticket(ids["ticket_id"])
-    assert (new.status, new.primary_intent) == ("triaged", "refund_request")  # as today
-    assert new.flags == []  # it is the creating message of its ticket (reading a)
+    assert new.primary_intent == "delivery_delay_complaint"  # as today
+    # a verified sender's SOP finishes cleanly (triaged as today); an unverified sender's has no
+    # account data to gather and ends in human_review `unverified_sender` (M5.2, owner ruling
+    # 2026-12-19) with the ticket flag of that name
+    if kind == "ticket_buyer":
+        assert (new.status, new.status_reason, new.flags) == ("triaged", None, [])
+    else:
+        expected = ("human_review", "unverified_sender", ["unverified_sender"])
+        assert (new.status, new.status_reason, new.flags) == expected
+    # it is the creating message of its ticket (reading a): never an `unverified_reply`
     assert await events(intake, ids["ticket_id"], "ticket.unverified_reply") == []
     old_row = await intake.ticket(ticket.id)
     assert old_row.status == state and old_row.flags == []
@@ -495,13 +512,13 @@ async def test_a_second_confident_reply_after_the_exit_adds_no_second_triaged(
         ids = await ingest(intake, reply_mail(ticket, f"mr-{n}", "ticket_buyer", "subject_token"))
         await intake.process(
             ids["message_id"],
-            classify=[classification_response("refund_request", 0.9, urgency=urgency)],
+            classify=[classification_response("delivery_delay_complaint", 0.9, urgency=urgency)],
         )
     row = await intake.ticket(first["ticket_id"])
     assert (row.status, row.priority, row.primary_intent) == (
         "triaged",
         "critical",
-        "refund_request",
+        "delivery_delay_complaint",
     )
     assert len(await events(intake, row.id, "ticket.triaged")) == 1
     (raised,) = await events(intake, row.id, "ticket.priority_raised")
@@ -520,6 +537,10 @@ async def test_a_second_confident_reply_after_the_exit_adds_no_second_triaged(
         ("human_review", "guard_failed", False),
         ("human_review", "erp_unavailable", False),
         ("human_review", "unspecified", False),
+        # M5.2 part 2a: the reasons of an SOP run are never an exit either
+        ("human_review", "buyer_message_needs_reply", False),
+        ("human_review", "unsupported_change", False),
+        ("human_review", "unverified_sender", False),
         ("escalated", "low_confidence", False),
         ("escalated", "customer_request", False),
     ],
@@ -560,6 +581,9 @@ async def own_by_a_human(env: IntakeEnv, status: str, reason: str) -> Any:
         ("human_review", "erp_unavailable"),
         ("human_review", "unspecified"),
         ("human_review", "guard_failed"),
+        ("human_review", "buyer_message_needs_reply"),
+        ("human_review", "unsupported_change"),
+        ("human_review", "unverified_sender"),
         ("escalated", "customer_request"),
         ("escalated", "low_confidence"),
     ],
@@ -623,26 +647,26 @@ LOW = 0.41
 SCRIPTS: dict[str, list[Step]] = {
     "verified_unsure_then_confident": [
         Step("ticket_buyer", "other", "low", LOW),
-        Step("ticket_buyer", "refund_request", "high"),
+        Step("ticket_buyer", "delivery_delay_complaint", "high"),
         Step("ticket_buyer", "order_status", "critical"),
         Step("spf_dkim_fail", "damage_claim", "critical"),
     ],
     "unverified_creates_then_mixed": [
         Step("spf_dkim_fail", "order_status", "normal"),
-        Step("unknown_address", "refund_request", "critical"),
+        Step("unknown_address", "delivery_delay_complaint", "critical"),
         Step("ticket_buyer", "damage_claim", "high"),
-        Step("other_buyer", "refund_request", "critical"),
+        Step("other_buyer", "delivery_delay_complaint", "critical"),
         Step("ticket_buyer", "order_status", "low"),
     ],
     "unverified_unsure_first": [
         Step("unknown_address", "other", "normal", LOW),
         Step("ticket_buyer", "invoice_payment_inquiry", "high"),
-        Step("spf_dkim_fail", "refund_request", "critical"),
+        Step("spf_dkim_fail", "delivery_delay_complaint", "critical"),
         Step("ticket_buyer", "order_status", "normal"),
     ],
     "unverified_after_unverified": [
         Step("ticket_buyer", "order_status", "high"),
-        Step("spf_dkim_fail", "refund_request", "critical"),
+        Step("spf_dkim_fail", "delivery_delay_complaint", "critical"),
         Step("unknown_address", "damage_claim", "critical"),
         Step("ticket_buyer", "order_status", "critical"),
     ],

@@ -1,0 +1,159 @@
+{
+  "suite": "sop-dev",
+  "split": "dev",
+  "date": "2026-12-20",
+  "mode": "record",
+  "code_commit": "c7d5ee3d57fbe71f84c40dab624b116c88daae33",
+  "gather_model": "reasoning",
+  "model_id": "claude-haiku-5-5",
+  "reasoning_model_id": "claude-sonnet-5-5",
+  "prompt_versions": {
+    "sop_extract": "5 (2026-12-20, SOP dev tuning 1: the answer schema names each wanted fact as its own typed, optional property; an untyped facts map was answered empty)",
+    "sop_gather": "2 (2026-12-20, SOP dev tuning 1: each fact to look up names the tool that returns it, the FX rate is order currency to USD today; facts the customer states are not looked up)"
+  },
+  "run_ids": [
+    "20261220T072104Z-e69a6f",
+    "20261220T072232Z-745a1a",
+    "20261220T091716Z-3934e4"
+  ],
+  "n": 19,
+  "cases": {
+    "sd-01": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
+    },
+    "sd-02": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
+    },
+    "sd-03": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
+    },
+    "sd-04": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
+    },
+    "sd-05": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
+    },
+    "sd-06": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
+    },
+    "sd-07": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
+    },
+    "sd-08": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
+    },
+    "sd-09": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
+    },
+    "sd-10": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
+    },
+    "sd-11": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
+    },
+    "sd-12": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 0,
+      "max_tool_calls": 8
+    },
+    "sd-13": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 0,
+      "max_tool_calls": 8
+    },
+    "sd-14": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 1,
+      "max_tool_calls": 8
+    },
+    "sd-15": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 1,
+      "max_tool_calls": 8
+    },
+    "sd-16": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
+    },
+    "sd-17": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8,
+      "code_commit": "4959b4cc2cc3b70b850dc65abbe6377e98127725"
+    },
+    "sd-18": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8,
+      "code_commit": "4959b4cc2cc3b70b850dc65abbe6377e98127725"
+    },
+    "sd-19": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8,
+      "code_commit": "4959b4cc2cc3b70b850dc65abbe6377e98127725"
+    }
+  },
+  "problems": {}
+}

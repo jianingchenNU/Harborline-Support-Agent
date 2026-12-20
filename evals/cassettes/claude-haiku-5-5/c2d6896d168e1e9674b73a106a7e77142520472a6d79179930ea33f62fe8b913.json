@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "st-04"
+  ],
+  "key": "c2d6896d168e1e9674b73a106a7e77142520472a6d79179930ea33f62fe8b913",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:43:20Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Twelve oak side tables (P-100) are missing from the delivery of order LU-5002.\",\"claim_lines\":[{\"sku\":\"P-100\",\"qty_affected\":12}],\"claim_type\":\"shortage\",\"requested_resolution\":\"unspecified\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Twelve oak side tables (P-100) are missing from the delivery of order LU-5002.",
+        "claim_lines": [
+          {
+            "qty_affected": 12,
+            "sku": "P-100"
+          }
+        ],
+        "claim_type": "shortage",
+        "requested_resolution": "unspecified"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1917,
+      "output_tokens": 97
+    }
+  },
+  "suite": "sop-test"
+}

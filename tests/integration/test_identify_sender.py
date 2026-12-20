@@ -124,6 +124,8 @@ async def test_verified_first_message_sets_message_and_ticket(intake: IntakeEnv)
         "identify_sender",
         "classify",
         "plan_subtasks",
+        "run_sop",
+        "risk_gate",
         "update_ticket",
     ]
     assert "human_review" not in result.path
@@ -176,10 +178,18 @@ async def test_a_spoofed_sender_is_unverified_and_gets_no_buyer(
     ticket = await intake.ticket(ids["ticket_id"])
     assert (ticket.buyer_id, ticket.contact_id) == (None, None)
     assert "unverified_sender" in result.flags
-    assert "unverified_sender" not in ticket.flags  # a per-run flag, not stored on the ticket
+    # M5.2 (owner ruling 2026-12-19): the creating message's SOP needs account data, so the
+    # flag is also stored on the ticket, once, with its event naming the message
+    assert ticket.flags == ["unverified_sender"]
+    marked = [
+        e for e in await intake.events_of(ids["ticket_id"]) if e.type == "ticket.unverified_sender"
+    ]
+    assert [e.payload for e in marked] == [{"message_id": ids["message_id"]}]
     assert result.sender["verified"] is False
     assert result.sender["buyer_id"] is None
-    assert "human_review" not in result.path  # the run continues
+    # the run continues: identify_sender did not send it to a human (the SOP may, later)
+    assert "human_review" not in result.path[: result.path.index("classify")]
+    assert "classify" in result.path and "run_sop" in result.path
     (event,) = await _identified(intake, ids["ticket_id"])
     assert event.payload["verified"] is False
 
@@ -251,7 +261,8 @@ async def test_a_spoofed_reply_on_a_verified_thread_is_unverified(
     assert result.sender["buyer_id"] is None  # never the ticket's buyer
     assert "unverified_sender" in result.flags
     assert "unverified_sender" not in ticket.flags
-    assert "human_review" not in result.path
+    assert "human_review" not in result.path[: result.path.index("classify")]
+    assert "classify" in result.path and "run_sop" in result.path
 
 
 @pytest.mark.parametrize("via", ["in_reply_to", "subject_token"])

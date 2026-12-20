@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "st-14"
+  ],
+  "key": "61f7182c1f3b01114e682573d38e48df50c4f583226c3e66806820790accdf1d",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:43:59Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {},
+        "id": "toolu_01J8VHUWrrw5h3rZMTPZG1MQ",
+        "name": "get_buyer_profile"
+      },
+      {
+        "args": {
+          "so_no": "SO-2026-03140"
+        },
+        "id": "toolu_01MzAiE1xbtEAFyp7kcYgJG4",
+        "name": "get_claims"
+      },
+      {
+        "args": {
+          "so_no": "SO-2026-03140"
+        },
+        "id": "toolu_01PeuBtPtgtpg64j2xtLb373",
+        "name": "get_shipment_tracking"
+      },
+      {
+        "args": {
+          "from": "EUR",
+          "to": "USD"
+        },
+        "id": "toolu_01HRvTALPcTsyH5RnGoBNwsN",
+        "name": "get_fx_rate"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2791,
+      "output_tokens": 206
+    }
+  },
+  "suite": "sop-test"
+}

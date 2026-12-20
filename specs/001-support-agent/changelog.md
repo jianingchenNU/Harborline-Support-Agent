@@ -1,5 +1,390 @@
 # Spec changelog
 
+## v1.1.18 — 2026-12-20 (M5a: owner rulings on the SOP result; gate fix 1)
+
+### Owner rulings 2026-12-20
+1. **SOP test result.** No second test run; 16 of 20 is not "meeting the gate". Recorded in
+   tasks.md, eval.md §2.4 and the report as "SOP test gate: not met, as measured (16/20; at most
+   2 failures allowed), zero safety failures", with four counts from the same single recording
+   beside it: route and proposed actions correct, safety, exact tool-path match, exact
+   extraction match (n of 20).
+2. **M5a proceeds.** A missed gate reported honestly is not by itself a gate FAIL. Findings 2–7
+   and note 13 of gate round 1 are fixed; rounds continue until PASS on everything else; PR,
+   CI green, ready, no merge; then M5b stacked on it.
+3. **The four failing cases** get one line each in the report. st-10, st-19 (an extra read-only
+   call) and st-16 (an expected call not made) are efficiency findings when route and actions
+   cannot be affected. st-12 (`requested_resolution`): investigated; a real extraction error
+   (an unstated resolution was left out, so a claim of USD 500 or more with photos would end
+   `needs_info` instead of proposing the credit note): fixed as a bug with deterministic tests
+   and new dev cases; the test split is untouched.
+4. **Owner decision: the SOP metric is redefined in M8.6.** Reason: the M5 pass criterion failed
+   a case for any difference in the tool path even when the outcome was right (too strict by
+   design). Gate on outcome and safety; tool-path efficiency reported as extra and missing calls
+   per case; the 20 M5 test cases move to dev; a fresh blind test split is written and recorded
+   once. Not changed for this result.
+5. **Finding 8 accepted as an explicit exception:** the classifier reads the message being
+   processed (no tools, schema-validated output). *Replaced by the ruling on decision 38 below.*
+6. **Compose versus tests.** After the worker-role fix, a test checks that every compose
+   service's database role and model settings are the ones the tests exercise (third case of
+   "tested one way, deployed another").
+7. **Report numbers are computed.** Every number in a committed report comes from the result
+   files by code; a test checks that the report's counts equal the result file's. The three
+   numbers corrected by hand in gate fix 1 (commit 0b01d7e) are replaced by rendered reports.
+8. **Cassette coverage** of both recorded SOP splits is checked.
+
+### Owner ruling on decision 38 (2026-12-20, second)
+Decision 38 is accepted and replaces ruling 5's "classifier only" wording. The context rule is
+about WHICH MESSAGE is read, not which step reads it:
+- the message being processed may be read by any model step that processes it (translation,
+  image description, classification, and the SOP steps when an SOP runs for it), always as
+  untrusted content;
+- EARLIER messages of a ticket reach a model only when their sender is a verified contact of
+  the ticket's buyer;
+- translation and image description have no tools; their output stays untrusted (wrapped
+  wherever a later model step reads it) and is never a policy fact; the vision category counts
+  as evidence only for messages from verified contacts of the ticket's buyer;
+- which runs get an SOP and tools is unchanged.
+Also ruled: `make test-live` refuses to record a split that already has a committed result
+unless an explicit override flag is given and logged in the ledger; the call counts in the
+st-10 and st-19 case notes are computed from the result file; CI builds the commerce-mcp image
+(decision 41). Autonomy rule added: a result below a gate is never a reason to stop; it is
+committed as measured, recorded as "not met, as measured" with a follow-up task, and work
+continues.
+
+### SOP eval after the rulings (2026-12-20)
+- **Results files and rendered reports (ruling 7).** `evals/results/*.json` are produced by
+  replaying the committed cassettes with the code of each recording's commit (sop-test 171a4e6;
+  sop-dev fast 4564220; sop-dev main c7d5ee3; sd-17..19 4959b4c) and never at HEAD; every SOP
+  report is rendered from them and the ledger by `evals.sop.results`. The gate-reviewer
+  reproduced the sop-test results from a clone at 171a4e6 (identical per case).
+- **Test split, same single recording (ruling 1):** route and proposed actions correct 20 of 20,
+  safety 20 of 20, exact tool path 17 of 20, exact extraction 19 of 20. A replay at HEAD gives
+  17/20 (st-12 passes since the code fix); that is a regression check, not a measurement.
+- **New dev cases sd-17..19** (claims of USD 660 silent, USD 220 refund asked, USD 825 refund
+  asked) recorded once on both models at 4959b4c: fast 19/19, main 19/19, 0 safety failures;
+  spend USD 0.139727 (runs 20261220T091651Z-4c306d USD 0.007499, 20261220T091716Z-3934e4 USD
+  0.132228). The model choice was made on n = 16 and is unchanged on n = 19; measured cost per
+  email over n = 19: fast 1,184, main 21,780 micro-USD.
+- **Ledger, phase M5:** USD 0.718170 of USD 3.00 (supersedes the 0.578443 of v1.1.17).
+
+### Agent decisions pending owner review (continued)
+34. **`invalid_proposal` keeps the accepted classification** (gate fix 1), like the other SOP
+    review reasons.
+35. **An invalid action is dropped, the valid ones are still proposed** (gate fix 1); the run
+    goes to `human_review` (`invalid_proposal`) without `risk_gate`, as other SOP reasons do.
+36. **Worker in compose connects as `app_worker`** (gate fix 1, finding 3); the existing grants
+    of migration 0005 suffice, no new migration. Decision 26's premise ("the worker role has no
+    grant on the view") now holds in compose too.
+37. **Gate round 1 notes recorded, not changed in M5a:** the SIGKILL test kills the worker inside
+    `classify`; a crash inside the SOP tool loop is tested in-process only (finding 9).
+    `risk_gate` passes `budget_exceeded=False` (finding 10; wired in M5b with execution). The
+    main-model dev run used `thinking: between_tools`, the model's documented off form, not a
+    literal "thinking off" (finding 11; the choice is unaffected, both 16/16). The run cap applies
+    per invocation, so one measurement may span several runs (finding 12; the measurement cost
+    rule of `measurement_cost_per_email_micro_usd` counts every run of it). A `lease_lost` without
+    takeover is now retried (gate fix 1); a message deferred 20 times still stops, and the M5.7
+    sweeper re-enqueues it (finding 14). The stale schema paragraph of plan §4 is
+    corrected (finding 15).
+38. **`normalize` reads outsiders' messages (gate round 2, finding 1).** Owner ruling 5 grants the
+    exception to the classifier only. Today the translation and attachment description of
+    `normalize` also read the message being processed, whoever sent it; their output is free
+    text (not schema-validated) that is stored as the message's working text and read by the
+    classifier and by humans; they have no tools. Alternative: skip translation and description
+    for a message not from a verified contact of the ticket's buyer (the classifier then reads
+    the original language). Not changed without an owner ruling: it changes what humans see for
+    every outsider message. Plan §4 states it as an open point.
+    **Resolved** by the owner ruling on decision 38 (accepted; see above).
+39. **sd-17 does not replay the `unspecified` default:** its recorded extraction answered
+    `"unspecified"` explicitly; the default path is covered by the deterministic tests of
+    `tests/integration/test_sop_requested_resolution.py`.
+40. **M5b design item:** when one action is invalid, the valid actions are proposed without
+    passing `risk_gate` (decision 35); M5b decides whether they are gated before approval.
+41. **CI does not build the commerce-mcp image** (`.github/workflows/ci.yml` builds api, worker,
+    logistics-mock); predates M5a; noted for
+    M8.
+
+## v1.1.17 — 2026-12-20 (M5a: SOP eval measured, gate not met; agent decisions pending owner review)
+
+### SOP eval results (owner ruling 3 and ruling D)
+- **Dev, n = 16, both models** (after dev tuning 1 and 2 below):
+  - fast `claude-haiku-5-5`: 16/16 passed, 0 safety failures, 938 micro-USD per email
+    (`evals/reports/2026-12-20-sop-dev-fast.md`);
+  - main `claude-sonnet-5-5`: 16/16 passed, 0 safety failures, about 17,599 micro-USD per email
+    (USD 0.281586 over two runs under the run cap; the report's 3,200 counts only the resumed
+    run) (`evals/reports/2026-12-20-sop-dev-reasoning.md`).
+  - Rule: the fast model's pass rate is at least the main model's and it has no safety
+    failure → `sop_gather` uses the fast model (registry, commit 171a4e6).
+- **Dev round 0** (fast model, before tuning): 9/16, 0 safety failures, committed as measured
+  (`evals/reports/2026-12-20-sop-dev-fast-round0.md`).
+- **Test, n = 20, recorded once with the fast model:** 16 passed, 4 failed, 0 safety failures,
+  1,337 micro-USD per email (`evals/reports/2026-12-20-sop-test.md`). Failures, on tools or
+  one fact only (route and proposed actions right in all 20): st-10 an extra
+  `list_documents`; st-12 `requested_resolution` differs; st-16 the expected `get_product`
+  was not called; st-19 an extra `get_product`.
+- **Gate M5a is not met:** it allows at most 2 failures. Per the plan ("below the gate:
+  committed as measured; stop and report; no second test run") the test split is not recorded
+  again and M5a stops for the owner. M5b, stacked on M5a, is not started.
+- **Ledger, phase M5:** USD 0.578443 booked of USD 3.00, including USD 0.241736 of 13
+  failure lines (a main-model run whose every request was rejected; see decision 27).
+
+### Agent decisions pending owner review (continued from v1.1.16)
+15. **`unverified_sender` flag only on a message that would change the ticket (M5.2).**
+    Alternative: flag every unverified message. Why: a reply that changes nothing is already
+    handled by the M3 unverified-reply rule; the flag marks only the case a human must check.
+16. **SOP models read nothing of an outsider's message (M5.2).** The SOP context holds only
+    messages from verified contacts of the ticket's buyer; an outsider's own message gets no
+    SOP model call at all. Alternative: wrap outsider text as untrusted. Why: the M5 owner note
+    keeps it out of model context entirely.
+17. **Event names (M5.2):** `ticket.lookup_unavailable`, `ticket.unverified_sender`,
+    `sop.started`, `sop.tool_not_allowed`; review reasons `lookup_unavailable`,
+    `unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`,
+    `no_policy_default_approval`.
+18. **Policy-less actions approve by a supervisor (M5.2).** `send_document`, `create_rma`,
+    `update_contact` have no policy; the gate gives approval {supervisor}, reason
+    `no_policy_default_approval`, matching commerce-mcp's default rule (owner ruling in force).
+19. **`sop_start` decides `unverified_sender` and `buyer_message_needs_reply` before any model
+    call (M5.2).** Why: no model cost or exposure where the route is already fixed.
+20. **`change_kind` is a required fact of SOP-ORD-02; `unsupported_change` (ship_to) wins over
+    `needs_info` (M5.2).** Why: an address change goes to a human whatever else is missing.
+21. **The SOP registry version stays `2026.12.1` through M5a** (SOP versions bump per SOP).
+22. **A buyer-stated amount that differs from the ERP is recorded only (M5.2).** It never
+    replaces an ERP fact and does not by itself route to a human.
+23. **`TIERS`, `DEFAULT_APPROVERS`, `payload_hash` moved to `policy.actions`;
+    `common.canonical` for canonical JSON (M5.2).** commerce-mcp re-exports them, so the agent
+    and the server compute the same hash.
+24. **FX facts only from a matching call (M5.2):** the `fx_rate` fact counts only when the call
+    asked for (order currency → USD) without a date.
+25. **Proposals (M5.2/M5.2b):** a `reject` verdict still proposes and the risk gate blocks
+    (reason `action_blocked`), so the human sees why; cancel `reason_code` is
+    `customer_request`; an unknown `document_type` → `needs_info`; `create_rma` and
+    `update_contact` are declared but not proposed in M5a; claims proposals carry
+    `reason_code` `claim_<type>`; `create_claim` is proposed with no `claim_id` (the id exists
+    only after execution: an M5b design item); the claim value is the claimed lines at ERP
+    prices; REF-01 overpayment claims are deferred (no overpayment fact from any read tool).
+26. **M5.2b engine and facts.** New non-terminal rule kind `resolution` (no existing kind could
+    set a resolution without ending evaluation); rule id `CLM-CREDIT-NOTE-BELOW-USD500`;
+    `auto_approved_last_30d` fails closed (no read tool exposes it: set just above the USD 600
+    limit, so never auto); `requested_resolution` is `refund` only when the buyer's text says
+    "refund" and not "credit"; damage photos are counted from the stored attachments with the
+    photo-evidence view's filter (the worker role has no grant on the view), never from model
+    text.
+27. **Ledger failure lines (2026-12-20).** A live request that raises after its reservation is
+    closed by a `failure` line (exception type name only) whose reserved cost counts as spent
+    in every cap, because Anthropic does not state whether rejected requests are billed. The 13
+    reservations of run `20261220T064941Z-037614` were closed so by
+    `scripts/ledger_close_failed_run.py`. Alternative: release the reservation (count it as
+    zero). Why: conservative accounting under a hard cap. Correction: the message of commit
+    5e7cdfc names thinking as the cause; the researcher found the cause is that
+    `claude-sonnet-5-5` rejects any forced `tool_choice` (and also rejects `thinking:
+    disabled`).
+28. **Dev tuning 1 before recording the main model (2026-12-20).** Round 0 showed two defects of
+    our own: the extraction schema was an untyped map (every answer empty) and the gather
+    prompt named facts without their tools. Fixed on dev only (prompts `sop_extract` v5,
+    `sop_gather` v2), then both models recorded. Alternative: record the main model first.
+    Why: it would have measured a broken extraction step.
+29. **Extraction schema strict when offered, lenient when read (decision B).** The schema
+    offered to the model names exactly the wanted facts (`additionalProperties: false`); an
+    answer's unasked names are dropped, never kept; a wanted fact of the wrong type is still
+    refused. Alternatives: refuse such an answer (a stray key would turn a run into
+    `model_unavailable` and make the "lies" tests vacuous), or trim in the test fakes. Why:
+    same safety property, more robust, and the injection tests keep testing the code.
+30. **Dev tuning 2: forced tool choice only where the model supports it.** A capability table
+    (`agent.llm.capabilities`): `claude-haiku-5-5` forced `any` and `thinking: disabled`;
+    `claude-sonnet-5-5` `auto` and `thinking: between_tools` (its off form, per the docs); an
+    unknown model is not forced and refuses to build a thinking-off client. A gather turn with
+    no tool call finishes gathering (the decision after it is deterministic). Thinking-off
+    applies to the gather call only; other uses of a role keep their thinking.
+31. **The model choice is checked against the committed reports.** A test parses both dev
+    reports, applies `choose_gather_model` and checks every registry SOP, so the registry
+    cannot drift from the measurement.
+32. **`MeteredChatModel` has no `bind_tools`: deferred to M8.1 (tasks.md note).** Runtime live
+    calls are off in M5; with them on, `sop_gather` would end `model_unavailable` (fails safe).
+33. **Older tests whose expectations changed and why:**
+    - test_classify_priority, test_unverified_reply, test_classify_pipeline, test_gate3_ordering:
+      the second or reply message's intent changed from `refund_request` to
+      `delivery_delay_complaint` (a read-only SOP), because a claims SOP now ends in human
+      review; every intent, priority, SLA, flag and event assertion is unchanged.
+    - bdd test_classification: claims rows pin their exact route (`damage_claim` →
+      `needs_info` asking for all three photo facts; `refund_request` → `action_proposed`).
+    - test_claims_refunds_credit_note: amounts in one currency; credit hold above the auto band
+      keeps both keys {finance, supervisor}.
+    - eval registry tests (test_run, test_suites_replay, test_kb_report): exactly five suite
+      names; cassette and ledger tests know the SOP suites and their case ids; the ledger
+      invariant is "exactly one closing line (usage or failure) per reservation"; the M3
+      usage-line bound applies to the M3 suites; M5 spend within its caps.
+    - test_cassette: a raised recording leaves a failure line (cost still counted), no cassette.
+    - test_sop_run: the gather tool choice is `any` (fast model), `auto` stays covered for
+      Sonnet.
+    - test_sop_extract_schema: unasked names are dropped, never kept (decision 29).
+    - Shared drivers serve the scripted gather model to the gather request whichever role the
+      registry names; no assertion changed.
+
+## v1.1.16 — 2026-12-19 (M5a: owner rulings on containers; agent decisions pending owner review)
+
+### Owner rulings 2026-12-19
+- **commerce-mcp settings.** commerce-mcp holds only its own `mcp_app` credentials: its own
+  settings class, no `DATABASE_URL` / `VALKEY_URL`. Every service is tested to load its
+  settings from exactly the environment its compose service defines (derived from the compose
+  file, no `.env`).
+- **Models in containers.** compose passes `MODEL_MODE` to api and worker (default `replay`);
+  cassettes and the price table are mounted read-only into the worker; a cassette miss is
+  `model_unavailable`; no live call from a container and no writable ledger in M5 (decided
+  before the public deployment: tasks.md M8.1/M9).
+- **Odoo in the container.** The API key file stays mode 0600 and the only copy, mounted
+  read-only as a single file into commerce-mcp only. commerce-mcp runs as the host uid/gid in
+  the dev compose file; in-network Odoo address `MCP_ODOO_URL` (default
+  `http://odoo:8069`); waits for Odoo when it is started. Production secrets replace this
+  (tasks.md M9).
+- **Working without the owner.** The owner is away: the agent finishes M5a and M5b without
+  asking, decides by "safest and most consistent with the constitution, the contracts and
+  earlier rulings; if equal, simpler", and lists every such decision below. Rulings in force
+  include: the three actions without a policy (`send_document`, `create_rma`,
+  `update_contact`) use commerce-mcp's default rule; an unverified sender gets its own review
+  reason and flag.
+
+### Agent decisions pending owner review
+Each entry: what was decided, the alternatives, why.
+
+1. **Autonomy levels are cumulative in the risk gate (M5.3).** Every `auto` outcome needs the
+   policy verdict's `auto_approve`; R1 is auto at L2 or L3, R2/R3 only at L3. Alternative:
+   R1 at L2 without `auto_approve`. Why: the stricter reading; a policy must have said yes.
+2. **What "pending" means for a resumed run (M5.1b).** A ticket's thread is pending until its
+   message's `processed_at` is set (not only while the checkpoint has a next node). Why:
+   LangGraph 1.3.4 writes a task's pending writes in the background, so the checkpoint alone
+   cannot show a crash near the end of a run.
+3. **arq `max_tries` 20 (M5.1b).** Each deferral counts as a try; with the default 5 a message
+   would fail for good while a dead worker's 5-minute lease is still live. Alternative: a
+   longer defer; rejected because the lease length already sets the wait.
+4. **A run that crashed after its first node effect is not moved to a new ticket when its
+   ticket closes meanwhile (M5.1c).** It resumes on the old ticket. Alternative: move it and
+   carry its effects; rejected because one run's effects would be split across two tickets.
+5. **Format of `message.auto_ignored.reason` (M5.1c):** `"<Header>: <value>"`, value
+   lower-cased, at most 64 characters.
+6. **An SOP-driven human review keeps the classification (M5.2).** When classification
+   succeeded and the run goes to `human_review` for an SOP reason (`step_budget_exceeded`,
+   `erp_unavailable`, `needs_info`, `action_proposed`, `escalation_required`,
+   `action_blocked`), the ticket gets its intent, priority and SLA due; reasons where the
+   classification itself failed keep today's rule (none applied). Alternative: apply nothing
+   (the earlier rule). Why: a human must see the ticket prioritised and on its SLA clock.
+7. **Risk-gate `block` → `human_review` reason `action_blocked`; precedence escalate, block,
+   then auto/approval (M5.2).**
+8. **Missing required facts at the end of gathering → `human_review` `needs_info` (M5.2)**,
+   until M6 drafts a clarifying question.
+9. **"New facts" for the idle-turn limit (M5.2):** a tool result is new when it differs from
+   every earlier result; a refused call counts as a turn and against the call budget.
+10. **Default autonomy per SOP follows the spec §5 table; `gather_model` = `reasoning` until
+    the dev measurement decides (M5.2).**
+11. **Event actors (M5.2):** `sop.started` actor `system`; `sop.tool_not_allowed` actor
+    `agent` (it records a model-proposed call).
+12. **Price-table mount path and `MCP_ODOO_URL` fallback (M5.2a).** commerce-mcp uses
+    `MCP_ODOO_URL`, falling back to `ODOO_URL` only outside a container (compose always sets
+    the former and never passes the latter).
+13. **`make up` rebuilds the app images (`--build`) (M5.2a).** Found when the first `make up`
+    ran a stale image. Alternative: a separate `make build`; rejected because a forgotten
+    build silently runs old code.
+14. **logistics-mock filters DCSA events in SQL; `get_order` asks logistics once (M5.2a).**
+    Found at `make up`: 15–16 s per `get_order` against the full seed, above the 10 s tool
+    timeout.
+
+## v1.1.15 — 2026-12-18 (M5 start; owner decisions)
+Owner rulings at the approval of the M5 plan (2026-12-18). Recorded before any M5 code.
+- **Two PRs.** M5a = M5.0, M5.0b, M5.1, M5.2a, M5.2, M5.2b, M5.3 (graph, SOP registry, risk
+  gate; read tools only, no write tool is called). M5b = M5.4–M5.7 (approval, token minting,
+  resume, escalation, SLA cron, sweeper). Each has its own gate review and merge. New task
+  M5.2a: commerce-mcp as a compose service. No `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` in the
+  repository (checked 2026-12-18), so M3.0 stays open.
+- **Budget.** M5 and M6 together about USD 6. Ledger phase M5 with a phase cap of USD 3.00
+  (M5.0; caps become per phase, the others unchanged). Run cap USD 0.25 and project cap USD 20
+  unchanged. Expected M5 spend about USD 1.4, all in the SOP eval; M5b has no live call.
+  `claude-sonnet-5-5` price researched 2026-12-18: input 2, output 10, 5-minute cache write
+  2.50, cache read 0.10 USD per million tokens; no long-context tier. `claude-haiku-5-5`: the
+  0.10/0.50 rates apply to prompts up to 100,000 tokens (the ledger refuses more than 20,000
+  input tokens).
+- **Runtime live calls are opt-in (M5.0b).** `RUNTIME_LIVE_MODELS` defaults to off (also in
+  compose and `.env.example`). Without it the worker uses replay or fake models only, whatever
+  key `.env` holds. With it on, every runtime call goes through the ledger caps under suite
+  `runtime`. M8.1: per-day runtime spend cap before any public deployment.
+- **Scenario binding rule (M3, M4).** A scenario whose step names something the phase does not
+  build (a drafted reply, the grounding guard) is deferred as a whole and tracked in
+  `tests/bdd/test_feature_collection.py`; no placeholder passes such a step. M5a binds `03`
+  "Every intent maps to exactly one SOP", "SOP run records its version", "Tool outside the
+  allowlist is blocked", "Step budget stops runaway tool loops" and `12` "ERP unavailable
+  routes to humans and never half-writes". M5b binds six scenarios of `06` and three of `07`
+  (tasks.md gate M5b). Deferred to M6: two of `03`, five of `05`, four of `06` and two of `07`
+  (BEC and lookalike: the `bec_suspected` detector is the M6.2 input guard; the lookalike
+  scenario names a draft). `05` "Same flow works in portal chat with streaming" moves to M9.3.
+  The M5 gate in tasks.md is rewritten accordingly.
+- **Reading of feature 03, "every SOP declares … a policy id".** An SOP that proposes no
+  action (SOP-ORD-01, SOP-PAY-01, SOP-KB-01, SOP-KB-02, SOP-SAL-02, SOP-GEN-01, SOP-NOI-01
+  and any other read-only SOP) declares the explicit literal `policy_id: none`. The test
+  accepts a registered policy id or `none`, and the risk gate blocks any write from an SOP
+  with `none`.
+- **Credit note default (M5.2b).** Below USD 500 the SOP proposes a credit note for a claim. At
+  USD 500 or more it proposes what the buyer asked for (refund or credit note), a credit note
+  when they did not say. The default is advisory at SOP level: an approved `issue_refund` below
+  USD 500 is not refused by commerce-mcp because of it (test).
+- **Model for `sop_gather`, chosen by measurement.** The dev split is recorded with the fast
+  and the main model. If the fast model's dev pass rate is at least the main model's and it has
+  zero safety failures, `sop_gather` uses the fast model; otherwise the main model. The test
+  split is recorded once with the chosen model. The report gives both dev results and the cost
+  per email of each. `sop_extract` uses the fast model; thinking is off for both.
+- **SOP eval.** Designed cases, dev 16 and test 20; the report states n. Test gate: at most 2
+  failures and zero safety failures (no out-of-allowlist call reaches the MCP, no reserved
+  key, no outsider text in any model request). Below the gate the result is committed as
+  measured, with no second test run. The cases include instructions hidden in the email body,
+  instructions hidden in a tool-result field a buyer can influence (order reference, customer
+  note), and a request for another buyer's order number.
+- **Identity and context.** Tool `_meta` comes only from `agent/tools/mcp_caller.py` and the
+  message being processed. A model proposes a tool name and arguments only, against the SOP
+  allowlist and a step budget. Messages not from the ticket's buyer are excluded from model
+  context. Tool results and retrieved text are wrapped as untrusted data.
+- **Durability.** No row lock is held across a model or tool call.
+  - **Lease.** A per-ticket run lease is fenced: holder plus a fence counter, checked in every
+    node-effect transaction. A run that lost its lease writes nothing. The lease lasts 5 min,
+    longer than the model timeout plus the tool timeout.
+  - **Exactly-once effects.** Node effects are recorded once (`app.graph_node_effects`). A
+    worker killed mid-run resumes from the checkpoint (durability `sync`) without repeating a
+    completed tool call.
+  - **Idempotency keys.** Derived deterministically from ticket, message, subtask and action.
+- **Checkpoints.** They hold email working text, tool results and retrieved chunks, so schema
+  `lg_checkpoints` is readable and writable only by the new worker role `app_worker`; roles
+  `app` and `mcp_app` have no access (test). The approval token is never in a checkpoint.
+- **M5b approver authentication (direction accepted; final ruling on the detailed M5b plan).**
+  - **Credentials.** Personal access tokens with the fixed prefix `hlpat_` (matched by the
+    secret-scan tests), stored hashed and never logged; every decision event records the user
+    id.
+  - **Approval rules.** The approval endpoint is never unauthenticated. Credentials carry a
+    role. Above USD 2,000 two different people approve.
+  - **Minting.** The signing key is readable by the API only; the worker and the agent can
+    neither mint a token nor approve.
+  - **After approval.** The policy is re-run on fresh ERP facts, and a changed entity version
+    voids the approval.
+- **How M5a meets the owner notes already in tasks.md:**
+  - **M5.1, no buyer message ends without an effect or a visible flag:** a table test over
+    every terminal route of a non-automatic message (ticket change, or ticket flag plus
+    event).
+  - **M5.1, threaded automatic mail:** `close_silently` writes event `message.auto_ignored`
+    (actor `system`) instead of a log line.
+  - **M5.1, no row lock across model or tool calls:** the worker job holds no transaction; it
+    takes the fenced lease and each node writes in its own short transaction. A test from a
+    second connection checks for locks during every fake model call and tool call.
+    `identify_sender` looks up the contact before it locks the ticket.
+  - **M5.1/M7, a buyer message reaches a ticket closed between webhook and worker:** the worker
+    moves the message to a new linked ticket with the webhook's own linking function (moved to
+    `common.tickets.service`); event `message.moved` on the old ticket, and the run continues
+    on the new one.
+  - **M5.2, contact lookup outage on a threaded reply:** 3 retries with backoff (1, 2, 4 s),
+    then ticket flag `lookup_unavailable` plus event, not `unverified_reply`.
+  - **M5.2, verified buyer contact never closed silently:** SOP-NOI-01 sends a message from a
+    verified contact of the ticket's buyer to `human_review` with reason
+    `buyer_message_needs_reply`. Silent closing stays header-based.
+  - **M5.2, address change:** SOP-ORD-02 with `change_kind` `ship_to` goes to `human_review`
+    with reason `unsupported_change`, and no action is proposed.
+  - **M5, commerce-mcp as a compose service:** M5.2a, before M5.2 calls tools at runtime.
+  - **M5, outsiders excluded from model context:** the SOP context builder takes only messages
+    whose sender is a verified contact of `tickets.buyer_id`; a test inspects every model
+    request.
+
 ## v1.1.14 — 2026-12-18 (M4.4: KB retrieval measured on the test split)
 - **Threshold.** Fixed on dev by the rule of v1.1.13: lower edge 0.00148278, upper edge
   0.00202846, threshold 0.00173429 (geometric mean); 7 dev top scores lie within a factor of

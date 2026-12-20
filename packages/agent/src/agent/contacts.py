@@ -3,17 +3,25 @@
 The worker finds the buyer contact of a sender address through commerce-mcp's
 `find_contact_by_email`. That tool carries no account data and needs no acting buyer, so the
 call has no `_meta` at all. Everything that is not a clean answer fails closed as `Unavailable`.
+
+`find_with_retry` (M5.2): owner ruling 2026-12-17 at the M3 merge (tasks.md M5.2 note): "a
+contact-lookup outage on a threaded reply is retried with backoff; if it still fails the message
+is flagged `lookup_unavailable`, not `unverified_reply`"; changelog v1.1.15: "3 retries with
+backoff (1, 2, 4 s)". The caller (`identify_sender`) holds no row lock and no open transaction
+while it runs (M5.1b): neither across an attempt nor across a wait.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Protocol, cast
 
 from common.errors import Unavailable
 from guards.sender import ContactInfo
 
 FIND_CONTACT_TOOL = "find_contact_by_email"
+# Waits before retries 1, 2 and 3 of a lookup that is `Unavailable` (4 attempts in all).
+LOOKUP_RETRY_DELAYS_S: tuple[float, ...] = (1.0, 2.0, 4.0)
 NOT_FOUND = "NotFound"
 
 # `call_tool(name, arguments)` -> the MCP SDK's CallToolResult (anything with `is_error` and
@@ -27,6 +35,32 @@ class ContactLookup(Protocol):
         `Unavailable` when the answer cannot be obtained. `ContactInfo.email` is the address
         stored for the contact, not `address`."""
         ...
+
+
+Sleep = Callable[[float], Awaitable[None]]
+
+
+async def find_with_retry(
+    lookup: ContactLookup,
+    address: str,
+    *,
+    sleep: Sleep,
+    delays: Sequence[float] = LOOKUP_RETRY_DELAYS_S,
+) -> ContactInfo | None:
+    """`lookup.find_by_email(address)`, tried `len(delays) + 1` times while it is `Unavailable`.
+
+    Before retry i the caller's `sleep(delays[i])` is awaited; there is no wait after the last
+    attempt, whose `Unavailable` is raised. An answer (a contact, or None: no such contact) is
+    final at once; any other exception propagates at once, unretried."""
+    attempt = 0
+    while True:
+        try:
+            return await lookup.find_by_email(address)
+        except Unavailable:
+            if attempt >= len(delays):
+                raise
+        await sleep(delays[attempt])
+        attempt += 1
 
 
 def _mapping(value: object) -> dict[str, Any] | None:
@@ -84,4 +118,12 @@ class McpContactLookup:
         return ContactInfo(contact_id=contact_id, buyer_id=buyer_id, email=email, verified=verified)
 
 
-__all__ = ["FIND_CONTACT_TOOL", "CallTool", "ContactLookup", "McpContactLookup"]
+__all__ = [
+    "FIND_CONTACT_TOOL",
+    "LOOKUP_RETRY_DELAYS_S",
+    "CallTool",
+    "ContactLookup",
+    "McpContactLookup",
+    "Sleep",
+    "find_with_retry",
+]

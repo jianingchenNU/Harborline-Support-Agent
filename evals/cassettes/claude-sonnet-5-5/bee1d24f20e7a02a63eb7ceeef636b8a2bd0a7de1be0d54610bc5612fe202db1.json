@@ -1,0 +1,26 @@
+{
+  "case_ids": [
+    "sd-15"
+  ],
+  "key": "bee1d24f20e7a02a63eb7ceeef636b8a2bd0a7de1be0d54610bc5612fe202db1",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:22:49Z",
+  "response": {
+    "content": "The only fact the SOP lists is the order, and I now have it. The order is in production, so shipment tracking isn't needed.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {},
+        "id": "toolu_01C9jhzowKQH3BYnsnmCHNib",
+        "name": "finish_gathering"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1919,
+      "output_tokens": 69
+    }
+  },
+  "suite": "sop-dev"
+}

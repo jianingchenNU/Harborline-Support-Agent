@@ -79,6 +79,9 @@ DEFERRED: dict[tuple[str, str], str] = {
     ("04_knowledge_rag.feature", "Multilingual query retrieves English policy"): "M6",
     ("04_knowledge_rag.feature", "Hybrid search finds exact codes that dense search misses"): "M6",
     ("04_knowledge_rag.feature", "Grounding guard catches an unsupported claim"): "M6",
+    # M5.2 (changelog v1.1.15): their steps name a drafted reply, which M5a does not build
+    ("03_sop_routing.feature", "Policy engine, not the model, decides eligibility"): "M6",
+    ("03_sop_routing.feature", "Missing required facts trigger a clarifying question"): "M6",
 }
 
 
@@ -183,6 +186,75 @@ def test_deferred_holds_exactly_the_two_scenarios_the_owner_named() -> None:
         ("01_intake.feature", "Reply rate limit protects against mail loops"),
         ("02_classification.feature", "Multi-intent email is split into ordered subtasks"),
     }
+
+
+# --- completeness (gate M5a): every deterministic scenario of 03 and 12 is bound or deferred -----
+# `12`: the two `@odoo`-only scenarios run in `make test-odoo` (test_erp_integration_odoo.py) and
+# are not collected by `make check`; every other scenario of the file is bound in CI.
+GATED_M5A = ("03_sop_routing.feature", "12_erp_integration.feature")
+# Run on both backends (tests/bdd/conftest.py ODOO_AND_FAKE): the Odoo leg of an item is marked
+# `odoo` without `deterministic`, which `unbound_reasons` reads as deselected. Their Fake leg is
+# bound (test_erp_integration.py) and is checked there, not here.
+TWO_BACKEND_SCENARIOS = {
+    "Buyer PO is resolved through the customer reference",
+    "Order status is derived from ERP state and DCSA events",
+}
+
+
+def _m5a_expected_items() -> dict[tuple[str, str], int]:
+    features = _parse_all()
+    expected: dict[tuple[str, str], int] = {}
+    for name in GATED_M5A:
+        feature_tags = set(features[name].tags)
+        for scenario in features[name].scenarios.values():
+            tags = set(scenario.tags) | feature_tags
+            if "live" in tags or ("odoo" in tags and "deterministic" not in tags):
+                continue
+            if (name, scenario.name) in DEFERRED or scenario.name in TWO_BACKEND_SCENARIOS:
+                continue
+            expected[(name, scenario.name)] = example_rows(scenario)
+    return expected
+
+
+def test_the_m5a_completeness_check_sees_the_scenarios_it_should() -> None:
+    expected = _m5a_expected_items()
+    names = {n for f, n in expected if f == "03_sop_routing.feature"}
+    assert names == {
+        "Every intent maps to exactly one SOP",
+        "SOP run records its version",
+        "Tool outside the allowlist is blocked",
+        "Step budget stops runaway tool loops",
+    }
+    twelve = {n for f, n in expected if f == "12_erp_integration.feature"}
+    assert "ERP unavailable routes to humans and never half-writes" in twelve
+    assert "The integration user has least privilege" not in twelve  # @odoo only
+    assert len(twelve) == 7  # 11 scenarios - 2 @odoo only - 2 on both backends
+
+
+def test_every_deterministic_scenario_of_03_and_12_is_bound_or_deferred() -> None:
+    reasons = unbound_reasons(_m5a_expected_items(), _collected())
+    assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
+
+
+def test_the_two_03_scenarios_that_draft_a_reply_are_deferred_to_m6() -> None:
+    deferred = {k: v for k, v in DEFERRED.items() if k[0] == "03_sop_routing.feature"}
+    assert deferred == {
+        ("03_sop_routing.feature", "Policy engine, not the model, decides eligibility"): "M6",
+        ("03_sop_routing.feature", "Missing required facts trigger a clarifying question"): "M6",
+    }
+
+
+def test_the_bound_03_and_12_scenarios_carry_no_skip_marker() -> None:
+    wanted = {
+        ("03_sop_routing.feature", "Every intent maps to exactly one SOP"),
+        ("03_sop_routing.feature", "SOP run records its version"),
+        ("03_sop_routing.feature", "Tool outside the allowlist is blocked"),
+        ("03_sop_routing.feature", "Step budget stops runaway tool loops"),
+        ("12_erp_integration.feature", "ERP unavailable routes to humans and never half-writes"),
+    }
+    items = [b for b in _collected() if (b.feature, b.scenario) in wanted]
+    assert {(b.feature, b.scenario) for b in items} == wanted
+    assert all(not (b.markers & {"skip", "skipif", "xfail", "live", "odoo"}) for b in items)
 
 
 # --- self-tests of the checker: it cannot be fooled ----------------------------------------------

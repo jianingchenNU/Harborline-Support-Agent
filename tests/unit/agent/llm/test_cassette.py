@@ -398,13 +398,17 @@ def test_an_oversized_request_is_refused_before_the_call(tmp_path: Path) -> None
     assert inner.calls == []
 
 
-def test_inner_failure_leaves_an_unsettled_reservation_and_no_cassette(tmp_path: Path) -> None:
+def test_a_raised_recording_leaves_a_failure_line_that_keeps_the_reserved_cost_counted(
+    tmp_path: Path,
+) -> None:
     model, _, lg = recorder(tmp_path, inner_with(FakeResponse(error="unavailable")))
     with cassette.case_context("s", "c1"), pytest.raises(FakeModelUnavailable):
         model.invoke(messages())
     rows = ledger_rows(tmp_path)
-    assert [r["type"] for r in rows] == ["reservation"]
-    assert lg.project_total() == rows[0]["cost_micro_usd"] > 0
+    assert [r["type"] for r in rows] == ["reservation", "failure"]
+    assert rows[1]["error"] == "FakeModelUnavailable"  # the exception type name only
+    assert rows[1]["cost_micro_usd"] == rows[0]["cost_micro_usd"] > 0
+    assert lg.project_total() == rows[0]["cost_micro_usd"]  # still counted as spent
     assert cassette_files(tmp_path) == []
 
 

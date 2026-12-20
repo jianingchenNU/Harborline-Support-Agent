@@ -64,6 +64,14 @@ class ProposedAction(BaseModel):
                                  # approval token carries it as claim `idk` (M2.3), so the
                                  # tool call must use exactly this key
     rationale: str
+    sop_ordinal: int             # M5.2 part 2b: index into `sop_results` of the SOP that
+                                 # proposed it (the risk gate reads that SOP's verdict and
+                                 # default autonomy); also the key's subtask ordinal
+    # M5.2 part 2b: built by code in `sop_propose` from the SOP's declared `actions` and typed
+    # tool results, never by a model; `tier` = policy.actions.TIERS (= commerce_mcp.writes.TIERS,
+    # one table); payload_hash = policy.actions.payload_hash (= commerce_mcp.writes.payload_hash).
+    # A verdict `reject`/`escalate` still yields the action; the risk gate blocks/escalates it.
+    # In M5a nothing is executed.
     # The tool call's _meta (not part of the payload): acting_buyer_id, ticket_id and
     # sender_verified (bool, from the inbound message's email authentication; M2 gate G14 —
     # absent/false makes every policy escalate). Autonomy is never sent: commerce-mcp runs an
@@ -116,7 +124,8 @@ class SenderIdentity(BaseModel):  # guards.sender (M3.3); frozen, extra="forbid"
 `TicketState.sender` is the `SenderIdentity` (as a plain dict) of the message being processed
 in this run: set by `identify_sender`, never read from an earlier message of the thread or from
 the ticket. `TicketState.flags` are per-run flags (e.g. `unverified_sender`); ticket flags
-(`cross_account_reference`, `unverified_reply`, `attachment_quarantined`) live in
+(`cross_account_reference`, `unverified_reply`, `attachment_quarantined`, `tool_not_allowed`,
+`lookup_unavailable`, `unverified_sender`) live in
 `tickets.flags`. `TicketState.may_change_ticket` (bool, set by `identify_sender`; owner ruling
 2026-12-17) is false when the message threads onto an existing ticket and its sender is not a
 verified contact of the ticket's buyer: no node of that run changes the ticket's status,
@@ -142,5 +151,37 @@ unverified without a buyer). It is the only source of a tool call's `_meta` (pla
 `sender_verified`, and `acting_buyer_id` only when verified. `RunResult.state` is the final
 graph state as a read-only mapping.
 
+`TicketState.sop_results` (M5.2, set by `run_sop`; reset by every fresh run): one entry per
+subtask whose SOP ran, in plan order — `{sop_id, sop_version, intent, ordinal, path (the
+subgraph's node names in order), calls, facts, verdict, ask_for, review_reason}`. `calls` holds
+one `{call_id, name, outcome, error_type}` per model-proposed call, sent or refused: `outcome`
+`ok | error | refused`; `error_type` is the MCP error type for `error` (`Unavailable` also for a
+timeout, a transport failure or no transport) and the refusal reason for `refused`
+(`tool_not_allowed` — the caller's `not_allowed` —, `reserved_key`, `unknown_tool`,
+`invalid_arguments`). `facts` maps a fact name to the typed result of the read tool that
+yields it (`policy.sops.registry.TOOL_FACTS`, e.g. `get_order` → `order`) or to a short
+statement of the buyer for a fact only the buyer can state (`BUYER_FACTS`, read by
+`sop_extract`); an ERP fact never comes from a model. `verdict` is the `PolicyVerdict` as JSON
+(None for `policy_id: none`); `ask_for` lists what is missing when the reason is `needs_info`.
+`TicketState.proposed_actions` (M5.2, reset per run): the `ProposedAction`s of the SOP runs as
+JSON, each with `sop_ordinal` (index into `sop_results`), gated by `risk_gate`; empty in M5.2
+part 1 (no SOP declares an action yet).
+
+`SopState` (`agent.sop.state`, the `run_sop` subgraph): the run's `ticket_id`, `message_id`,
+`sender` (identity of the message being processed: `run_identity_from_state` reads it as from
+`TicketState`), the subtask (`ordinal`, `intent`, `sop_id`, `sop_version`), the gather
+transcript (proposals and results as the model saw them, results inside
+`<untrusted_tool_result>` blocks), `pending`, `turns`, `calls`, `digests` (hashes of the
+successful results: "new facts"), `facts`, `budget` (`tool_calls`, `idle_turns` and the SOP's
+limits), `tool_not_allowed`, `review_reason`, `verdict`, `ask_for`, `proposed_actions`. Every
+field is replaced by the node that changes it (no reducer), so a node's recorded effect is its
+whole update.
+
 `TicketState` (LangGraph `TypedDict` with reducers) — fields listed in plan §4.2.
-`graph_version: str` is stored at run start; resumes check compatibility.
+`graph_version: str` is stored at run start; resumes check compatibility. M5.1b: it is
+`agent.pipeline.GRAPH_VERSION` ("MAJOR.MINOR"); a pending run is resumed only under the same
+MAJOR, otherwise it goes to `human_review` with reason `graph_version_incompatible` (plan §4.6).
+Every fresh run sets every per-run field (`agent.pipeline.initial_state`: `path` and `flags`
+are overwritten, `may_change_ticket` starts as `None`, i.e. undecided like absent). The state
+is checkpointed (schema `lg_checkpoints`); it never holds an approval token, a session or an
+ORM object.

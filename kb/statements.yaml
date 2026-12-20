@@ -7,14 +7,13 @@ statements:
   version: v5
   wording: For accepted claims under USD 500 our usual resolution is a credit note against your next order
     rather than a bank refund.
-  class: process
-  source: 'spec.md Q1 (decided v1.1.2); kb-outline/README.md claims-returns-policy; owner decision 2026-12-17
-    (changelog v1.1.6): no code implements it yet'
+  class: engine
+  source:
+    policy: claims_refunds
+    rule: CLM-CREDIT-NOTE-BELOW-USD500
   values:
   - value: 500
     unit: USD
-  pending: true
-  linked_task: M5.2b
 - id: claims-quality-defect-samples
   doc_id: claims-returns-policy
   version: v5

@@ -35,7 +35,7 @@ class Deps:
     policies: PolicyRegistry = field(default_factory=default_registry)
     clock: Callable[[], datetime] = utc_now
     # Write tools that may run without an approval token on an `auto_approve` verdict
-    # (Settings.mcp_auto_execute_actions; M2 gate G9). Validated by `build_server`.
+    # (McpSettings.mcp_auto_execute_actions; M2 gate G9). Validated by `build_server`.
     auto_execute: frozenset[str] = frozenset()
     # Photo evidence of the ticket (M3.8): view app.ticket_photo_evidence in production.
     evidence: PhotoEvidenceReader = field(default_factory=NoPhotoEvidenceReader)

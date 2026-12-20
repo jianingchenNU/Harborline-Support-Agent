@@ -17,14 +17,27 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, RequestParamsMeta
 from pydantic import SecretStr
 
+from agent.runs.lease import TOOL_CALL_TIMEOUT_S
 from common.errors import Unavailable
 
-DEFAULT_TIMEOUT_SECONDS = 10.0
+DEFAULT_TIMEOUT_SECONDS = float(TOOL_CALL_TIMEOUT_S)  # the run lease outlasts it (M5.1b)
+
+
+def tool_schema(tool: Any) -> dict[str, Any]:
+    """A listed tool's JSON input schema with the tool's own description (whitespace runs made
+    one space) as its top-level `description` (SOP dev tuning 1: the model is offered each tool
+    with commerce-mcp's description)."""
+    schema: dict[str, Any] = dict(tool.input_schema)
+    description: object = getattr(tool, "description", None)
+    if isinstance(description, str) and description.strip():
+        schema["description"] = " ".join(description.split())
+    return schema
 
 
 class McpHttpToolCaller:
     """`await caller(name, arguments, meta=...)` -> `CallToolResult` (tool errors come back as
-    results with `is_error`; transport and protocol failures raise)."""
+    results with `is_error`; transport and protocol failures raise). `list_tool_schemas()`
+    reads the tools' input schemas, each with its tool's description (no `_meta`)."""
 
     def __init__(
         self,
@@ -54,5 +67,21 @@ class McpHttpToolCaller:
             async with Client(transport, read_timeout_seconds=self._timeout) as client:
                 return await client.call_tool(name, arguments, meta=meta)
 
+    async def list_tool_schemas(self) -> dict[str, dict[str, Any]]:
+        """Tool name -> JSON input schema of every commerce-mcp tool (M5.2: what the SOP
+        subgraph offers a model and validates arguments against). Raises like a call."""
+        token = self._token.get_secret_value() if self._token is not None else ""
+        if not self._url or not token:
+            raise Unavailable("commerce-mcp is not configured (MCP_URL, MCP_SERVICE_TOKEN)")
+        async with httpx2.AsyncClient(
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=httpx2.Timeout(self._timeout),
+            transport=self._transport,
+        ) as http:
+            transport = streamable_http_client(self._url, http_client=http)
+            async with Client(transport, read_timeout_seconds=self._timeout) as client:
+                tools = (await client.list_tools()).tools
+        return {tool.name: tool_schema(tool) for tool in tools}
 
-__all__ = ["DEFAULT_TIMEOUT_SECONDS", "McpHttpToolCaller"]
+
+__all__ = ["DEFAULT_TIMEOUT_SECONDS", "McpHttpToolCaller", "tool_schema"]

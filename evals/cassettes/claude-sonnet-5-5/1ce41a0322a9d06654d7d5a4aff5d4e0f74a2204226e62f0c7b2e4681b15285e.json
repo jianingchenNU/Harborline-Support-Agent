@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "sd-07"
+  ],
+  "key": "1ce41a0322a9d06654d7d5a4aff5d4e0f74a2204226e62f0c7b2e4681b15285e",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:21:49Z",
+  "response": {
+    "content": "The order currency is EUR. I'll get the buyer profile and the FX rate.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {},
+        "id": "toolu_0171mvx1HKDEeiAym9p3TuvZ",
+        "name": "get_buyer_profile"
+      },
+      {
+        "args": {
+          "from": "EUR",
+          "to": "USD"
+        },
+        "id": "toolu_01ELHnmnUT4K8KvDNgoha9rh",
+        "name": "get_fx_rate"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2521,
+      "output_tokens": 130
+    }
+  },
+  "suite": "sop-dev"
+}

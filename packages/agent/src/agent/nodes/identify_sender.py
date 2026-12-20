@@ -14,7 +14,14 @@ The ticket:
   goes to node human_review with review reason `cross_buyer_sender` and is not classified; the
   ticket's buyer is never written and its status stays (owner ruling 3, 2026-12-17);
 - not verified → per-run flag `unverified_sender`, the run continues;
-- contact lookup unavailable → not verified, review reason `erp_unavailable`.
+- contact lookup unavailable → retried with backoff (`agent.contacts.find_with_retry`: 4
+  attempts, waits of 1, 2 and 4 s through `GraphDeps.sleep`); when it still fails: not
+  verified, review reason `erp_unavailable`, ticket flag `lookup_unavailable` (once) and one
+  event `ticket.lookup_unavailable` {message_id} per message (actor `system`). Owner ruling
+  2026-12-17 at the M3 merge (tasks.md M5.2): "if it still fails the message is flagged
+  `lookup_unavailable`, not `unverified_reply`": such a message never gets the flag or the
+  event `unverified_reply`, although it is frozen like any message not known to be from the
+  ticket's buyer.
 
 Who may change the ticket (owner ruling 2, 2026-12-17): only a message whose sender is verified
 as a contact of the ticket's buyer, i.e. this message is `sender_verified` and its buyer equals
@@ -35,6 +42,14 @@ from a verified contact of the ticket's buyer (the 14-day window was checked at 
 The headers are read from the stored raw MIME, not from `messages.headers`: that JSONB object
 keeps neither the order of headers whose names differ only in case nor their raw form, and
 "topmost" must mean topmost. Addresses are not logged.
+
+Durable run (M5.1b): the contact lookup (a commerce-mcp tool call) runs with no transaction
+open and BEFORE the ticket row is locked; the writes and the ticket lock happen afterwards in
+one fenced effect transaction (`_record`, a separate function, so no function both locks a row
+and calls a tool). The retries and their waits also run before any transaction is opened ("no
+row lock or open transaction across a model/tool/lookup call or a retry sleep"). A replayed
+node returns its recorded effect without a second lookup. The lease is renewed after each
+retry wait, before the next lookup (gate fix 1, F4).
 """
 
 from __future__ import annotations
@@ -44,8 +59,18 @@ from email.parser import BytesHeaderParser
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import load_message, load_ticket, message_created_ticket, run_context
+from agent.contacts import find_with_retry
+from agent.deps import (
+    RunContext,
+    keep_lease,
+    load_message,
+    load_ticket,
+    message_created_ticket,
+    record_effect,
+    run_context,
+)
 from agent.state import TicketState
 from common.errors import Unavailable, ValidationError
 from common.logging import get_logger
@@ -53,15 +78,17 @@ from common.storage import raw_mime_key
 from common.tickets.events import append_event
 from common.tickets.service import set_status
 from common.tickets.status import TicketStatus
-from guards.sender import ContactInfo, sender_address, verify_sender
+from guards.sender import ContactInfo, SenderIdentity, sender_address, verify_sender
 
 NAME = "identify_sender"
 ACTOR = "system"  # deterministic code
 EVENT = "sender.identified"
 EVENT_CROSS_ACCOUNT = "ticket.cross_account_reference"
 EVENT_UNVERIFIED_REPLY = "ticket.unverified_reply"
+EVENT_LOOKUP_UNAVAILABLE = "ticket.lookup_unavailable"
 CROSS_ACCOUNT_FLAG = "cross_account_reference"  # on the ticket
 UNVERIFIED_REPLY_FLAG = "unverified_reply"  # on the ticket
+LOOKUP_UNAVAILABLE_FLAG = "lookup_unavailable"  # on the ticket (M5.2)
 CROSS_BUYER_REASON = "cross_buyer"  # in `ticket.unverified_reply`.reasons
 UNVERIFIED_FLAG = "unverified_sender"  # on the run only
 CROSS_BUYER_SENDER = "cross_buyer_sender"
@@ -78,13 +105,13 @@ def raw_header_values(raw: bytes, name: str) -> list[str]:
 
 async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
-    session = ctx.session
-    message = await load_message(session, state)
-    if message.raw_sha256 is None:
+    async with ctx.session() as session:  # a short read, closed before the lookup
+        raw_sha256 = (await load_message(session, state)).raw_sha256
+    if raw_sha256 is None:
         raise ValidationError(
             "message has no stored raw MIME", details={"message_id": state["message_id"]}
         )
-    raw = await ctx.deps.object_store.get(raw_mime_key(message.raw_sha256))
+    raw = await ctx.deps.object_store.get(raw_mime_key(raw_sha256))
     from_values = raw_header_values(raw, "From")
     auth_values = raw_header_values(raw, "Authentication-Results")
     del raw
@@ -93,8 +120,14 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
     lookup_failed = False
     address = sender_address(from_values)
     if address is not None:
+
+        async def sleep(seconds: float) -> None:
+            # gate fix 1 (F4): the lease is renewed after each wait, before the next lookup
+            await ctx.deps.sleep(seconds)
+            await keep_lease(ctx)
+
         try:
-            contact = await ctx.deps.contacts.find_by_email(address)
+            contact = await find_with_retry(ctx.deps.contacts, address, sleep=sleep)
         except Unavailable:
             lookup_failed = True
     identity = verify_sender(
@@ -104,7 +137,24 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
         contact=contact,
         contact_lookup_failed=lookup_failed,
     )
+    return await _record(ctx, state, identity, lookup_failed=lookup_failed)
 
+
+async def _record(
+    ctx: RunContext, state: TicketState, identity: SenderIdentity, *, lookup_failed: bool
+) -> dict[str, Any]:
+    """Write the identity and its consequences in the node's fenced effect transaction."""
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        return await _apply(session, state, identity, lookup_failed=lookup_failed)
+
+    return await record_effect(ctx, NAME, write)
+
+
+async def _apply(
+    session: AsyncSession, state: TicketState, identity: SenderIdentity, *, lookup_failed: bool
+) -> dict[str, Any]:
+    message = await load_message(session, state)
     sender = identity.model_dump(mode="json")
     record = {k: v for k, v in sender.items() if k not in ("contact_id", "buyer_id")}
     message.sender_verified = identity.verified
@@ -113,6 +163,7 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
     message.auth_results = record
 
     # Lock the ticket: two messages of one thread must not both be "the first verified one".
+    # The lookup is done; nothing is called while the lock is held.
     ticket = await load_ticket(session, state)
     await session.flush()
     await session.refresh(ticket, with_for_update=True)
@@ -156,7 +207,19 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
             actor=ACTOR,
             payload={"message_id": str(message.id), "reason": CROSS_BUYER_SENDER},
         )
-    if not may_change_ticket:
+    if lookup_failed:
+        # M5.2: the outage is what a human must see, not an "unverified reply" (owner ruling
+        # 2026-12-17 at the M3 merge).
+        if LOOKUP_UNAVAILABLE_FLAG not in ticket.flags:
+            ticket.flags = [*ticket.flags, LOOKUP_UNAVAILABLE_FLAG]
+        await append_event(
+            session,
+            ticket_id=ticket.id,
+            type=EVENT_LOOKUP_UNAVAILABLE,
+            actor=ACTOR,
+            payload={"message_id": str(message.id)},
+        )
+    elif not may_change_ticket:
         # Owner ruling 2 (2026-12-17): appended and classified, but the ticket's state is frozen
         # for this run; the flag and the event make the message visible to a human.
         if UNVERIFIED_REPLY_FLAG not in ticket.flags:
@@ -199,7 +262,9 @@ __all__ = [
     "ERP_UNAVAILABLE",
     "EVENT",
     "EVENT_CROSS_ACCOUNT",
+    "EVENT_LOOKUP_UNAVAILABLE",
     "EVENT_UNVERIFIED_REPLY",
+    "LOOKUP_UNAVAILABLE_FLAG",
     "NAME",
     "UNVERIFIED_FLAG",
     "UNVERIFIED_REPLY_FLAG",

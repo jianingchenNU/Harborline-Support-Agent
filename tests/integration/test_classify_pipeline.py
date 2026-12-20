@@ -39,6 +39,8 @@ PATH_TRIAGED = [
     "identify_sender",
     "classify",
     "plan_subtasks",
+    "run_sop",
+    "risk_gate",
     "update_ticket",
 ]
 
@@ -260,11 +262,18 @@ async def test_a_translation_failure_is_never_classified(intake: IntakeEnv) -> N
 async def test_an_unverified_sender_is_still_classified_and_triaged(intake: IntakeEnv) -> None:
     ids, result = await run(intake, load_eml("sender_spf_dkim_fail.eml"))
     assert "unverified_sender" in result.flags
-    assert result.path == PATH_TRIAGED
+    # M5.2: it is classified and planned as before; the SOP has no account data to gather for
+    # an unverified sender and hands the ticket to a human with its own reason (owner ruling
+    # 2026-12-19: "unverified sender gets its own reason and flag"), classification applied
+    assert result.path == [*PATH_TRIAGED[:5], "run_sop", "human_review", "update_ticket"]
     assert len(classifier_calls(intake)) == 1
     ticket = await intake.ticket(ids["ticket_id"])
-    assert ticket.status == "triaged"
+    assert result.review_reason == "unverified_sender"
+    assert (ticket.status, ticket.status_reason) == ("human_review", "unverified_sender")
+    assert ticket.flags == ["unverified_sender"]
+    assert len(await events(intake, ids["ticket_id"], "ticket.unverified_sender")) == 1
     assert ticket.primary_intent == "order_status"
+    assert ticket.priority == "normal" and ticket.sla_due_at is not None
     assert ticket.buyer_id is None  # classification gives nobody a buyer
     message = await intake.message(ids["message_id"])
     assert message.classification is not None
@@ -319,13 +328,15 @@ async def test_a_second_message_gets_its_own_classification(intake: IntakeEnv) -
     )
     ref = (await intake.ticket(first_ids["ticket_id"])).ref
     second = mail("two-2", "Hello,\n\nPlease refund the overpayment.\n", subject=f"Re: Hi [{ref}]")
-    second_ids, _ = await run(intake, second, [classification_response("refund_request", 0.8)])
+    second_ids, _ = await run(
+        intake, second, [classification_response("delivery_delay_complaint", 0.8)]
+    )
     assert second_ids["ticket_id"] == first_ids["ticket_id"]
     one = await intake.message(first_ids["message_id"])
     two = await intake.message(second_ids["message_id"])
     assert one.classification is not None and two.classification is not None
     assert one.classification["primary"]["intent"] == "order_status"
-    assert two.classification["primary"]["intent"] == "refund_request"
+    assert two.classification["primary"]["intent"] == "delivery_delay_complaint"
     assert (await intake.ticket(first_ids["ticket_id"])).status == "triaged"
     assert len(await events(intake, first_ids["ticket_id"], "message.classified")) == 2
     # the second run reads only its own text, never the thread

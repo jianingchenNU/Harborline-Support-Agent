@@ -10,6 +10,7 @@ any other actor.
 
 from __future__ import annotations
 
+import importlib
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
@@ -43,6 +44,14 @@ EXPECTED: dict[tuple[str | None, ...], str] = {
     ("attachment.vision_failed",): SYSTEM,
     ("sender.identified",): SYSTEM,
     ("ticket.unverified_reply",): SYSTEM,  # owner ruling 2, 2026-12-17
+    ("sop.started",): SYSTEM,  # M5.2: the registry lookup is deterministic code
+    ("sop.tool_not_allowed",): AGENT,  # M5.2: the refused proposal is model output
+    # gate fix 1 (constitution V): the engine's verdict and the gate's outcome are deterministic
+    # code; the proposed action is built from facts a model stated
+    ("sop.verdict",): SYSTEM,
+    ("sop.action_proposed",): AGENT,
+    ("risk_gate.decided",): SYSTEM,
+    ("sop.proposal_invalid",): SYSTEM,
     ("message.classified",): AGENT,
     ("ticket.triaged",): AGENT,
     ("ticket.priority_raised",): AGENT,
@@ -54,6 +63,13 @@ EXPECTED: dict[tuple[str | None, ...], str] = {
     (STATUS, "human_review", "model_unavailable"): SYSTEM,  # an outage is not model output
     ("ticket.cross_account_reference",): SYSTEM,  # owner ruling 3: no status change any more
     (STATUS, "human_review", "erp_unavailable"): SYSTEM,
+    # M5.2 part 2a: deterministic code decided each of these (the SOP ran on the facts it
+    # gathered; the sender check and the retry are code)
+    ("ticket.lookup_unavailable",): SYSTEM,
+    ("ticket.unverified_sender",): SYSTEM,
+    (STATUS, "human_review", "unverified_sender"): SYSTEM,
+    (STATUS, "human_review", "buyer_message_needs_reply"): SYSTEM,
+    (STATUS, "human_review", "unsupported_change"): SYSTEM,
     (STATUS, "closed", "auto_reply_or_noise"): SYSTEM,
 }
 Key = tuple[str | None, ...]
@@ -136,6 +152,28 @@ async def lookup_unavailable(env: IntakeEnv) -> str:
     return await run(env, load_eml("sender_verified.eml"), contacts=lookup)
 
 
+async def unverified_creating(env: IntakeEnv) -> str:
+    return await run(env, load_eml("sender_spf_dkim_fail.eml"))
+
+
+async def noise_from_the_buyer(env: IntakeEnv) -> str:
+    return await run(
+        env, mail("act-noi"), classify=[classification_response("auto_reply_or_noise", 0.93)]
+    )
+
+
+async def address_change(env: IntakeEnv) -> str:
+    sop_env: Any = importlib.import_module("fakes.sop_env")
+    router: Any = importlib.import_module("agent.llm.router").StaticModelRouter
+    model = sop_env.SopScriptModel(
+        responses=[],
+        classification=sop_env.classification_for("order_modification"),
+        script=[sop_env.call("get_order", ref="NH-4471")],
+        extract_facts={"requested_change": "ship it elsewhere", "change_kind": "ship_to"},
+    )
+    return await run(env, mail("act-addr"), router=router({"fast": model, "reasoning": model}))
+
+
 async def quarantine(env: IntakeEnv) -> str:
     files = [("a.exe", "application/x-msdownload", b"MZ1")]
     raw = build_eml_with_attachments(message_id="<act-q@nordhavn.example>", attachments=files)
@@ -214,6 +252,11 @@ FLOWS: list[tuple[Flow, Key]] = [
     (auto_reply, (STATUS, "closed", "auto_reply_or_noise")),
     (cross_buyer, ("ticket.cross_account_reference",)),
     (lookup_unavailable, (STATUS, "human_review", "erp_unavailable")),
+    (lookup_unavailable, ("ticket.lookup_unavailable",)),
+    (unverified_creating, ("ticket.unverified_sender",)),
+    (unverified_creating, (STATUS, "human_review", "unverified_sender")),
+    (noise_from_the_buyer, (STATUS, "human_review", "buyer_message_needs_reply")),
+    (address_change, (STATUS, "human_review", "unsupported_change")),
     (quarantine, ("attachment.quarantined",)),
     (vision_failure, ("attachment.vision_failed",)),
     (reopened_by_a_reply, (STATUS, "reopened", None)),

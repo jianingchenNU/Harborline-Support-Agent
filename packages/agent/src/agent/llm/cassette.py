@@ -11,6 +11,24 @@ repository.
 `CassetteMiss` naming the case to re-record (never a skip, never a live call). In `record` mode
 a missing cassette is filled by ONE call to the inner model, between a ledger reservation
 (worst case: input estimate + `max_tokens` output) and the usage line.
+
+Tool-bound requests (M5.2 part 2b; `sop_gather` binds its tools with `tool_choice="any"`):
+`bind_tools(tools, tool_choice=...)` returns a runnable whose key also covers the tool
+definitions (in their order) and the tool choice, so another tool set or choice is another
+request. The definitions are never written to disk; the reservation counts their bytes as
+input. The stored response gains `tool_calls` ({name, args, id}) only when the answer has tool
+calls, so a request without tools hashes, and is stored, exactly as before. Since SOP dev tuning 2
+the tool choice is "any" only on a model that accepts it (`agent.llm.capabilities`), else "auto".
+
+Thinking (SOP dev tuning 2): a cassette model built with `thinking` (a client whose requests carry
+a `thinking` field other than its role's default, e.g. "between_tools" for `sop_gather` on
+claude-sonnet-5-5; `agent.llm.router.thinking_off_variant`) adds that field to the key, so answers
+of the two forms never mix; without it the key is exactly as before.
+
+A request that raises after its reservation (record mode; ledger `failure` lines, SOP dev tuning
+2): the reservation is closed with `Ledger.fail(id, <exception type name>)` (never the message;
+the reserved cost counts as spent), the same exception propagates and no cassette is written, so
+a later identical request is a miss (replay) or is recorded again.
 """
 
 from __future__ import annotations
@@ -19,7 +37,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -32,6 +50,7 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.messages.ai import InputTokenDetails, UsageMetadata
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic import ValidationError as PydanticValidationError
 
@@ -90,12 +109,15 @@ def _content_tokens(content: Any) -> int:
 
 
 def estimate_input_tokens(
-    messages: Sequence[BaseMessage], *, schema: Mapping[str, Any] | None = None
+    messages: Sequence[BaseMessage],
+    *,
+    schema: Mapping[str, Any] | None = None,
+    tools: Sequence[Mapping[str, Any]] | None = None,
 ) -> int:
     """Upper bound of the input tokens of a request, without a network call: one token per
     UTF-8 byte of text (a token is never shorter than a byte), `MESSAGE_OVERHEAD_TOKENS` per
-    message, `IMAGE_TOKENS` per image (image bytes are not text) and the bytes of the
-    structured-output schema."""
+    message, `IMAGE_TOKENS` per image (image bytes are not text), the bytes of the
+    structured-output schema and of the bound tool definitions."""
     total = 0
     for message in messages:
         total += MESSAGE_OVERHEAD_TOKENS + _content_tokens(message.content)
@@ -103,6 +125,8 @@ def estimate_input_tokens(
             total += _utf8_len(json.dumps(message.tool_calls, sort_keys=True, default=str))
     if schema is not None:
         total += _utf8_len(json.dumps(schema, sort_keys=True))
+    if tools:
+        total += _utf8_len(json.dumps(list(tools), sort_keys=True, default=str))
     return total
 
 
@@ -137,6 +161,73 @@ def request_key(
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+# --- one accounted call: reservation before, usage line after (shared with agent.llm.metered)
+
+
+def reserve_call(
+    ledger: Ledger,
+    *,
+    model: str,
+    messages: Sequence[BaseMessage],
+    schema: Mapping[str, Any] | None,
+    max_tokens: int,
+    suite: str,
+    case_id: str,
+    tools: Sequence[Mapping[str, Any]] | None = None,
+) -> tuple[str, int]:
+    """Write the worst-case reservation of one call (input estimate + `max_tokens` output) and
+    return `(reservation id, input estimate)`; `BudgetRefused` writes nothing."""
+    estimate = estimate_input_tokens(messages, schema=schema, tools=tools)
+    rid = ledger.reserve(
+        model=model,
+        input_tokens=estimate,
+        max_output_tokens=max_tokens,
+        suite=suite,
+        case_id=case_id,
+    )
+    return rid, estimate
+
+
+def settle_call(ledger: Ledger, reserved: tuple[str, int], raw: Any, *, max_tokens: int) -> Usage:
+    """Write the usage line of a reserved call from the answer's `usage_metadata`. No usage
+    reported: book the worst case that was reserved."""
+    rid, estimate = reserved
+    meta = raw.usage_metadata if isinstance(raw, AIMessage) else None
+    usage = (
+        Usage.from_usage_metadata(meta)
+        if meta is not None
+        else Usage(input_tokens=estimate, output_tokens=max_tokens)
+    )
+    ledger.settle(rid, usage)
+    return usage
+
+
+def fail_call(ledger: Ledger, reserved: tuple[str, int], err: BaseException) -> None:
+    """Close a reserved call whose request raised: a ledger `failure` line with the exception's
+    type name only (its message may carry request text), the reserved cost counted as spent."""
+    ledger.fail(reserved[0], type(err).__name__)
+
+
+def call_reserved[T](ledger: Ledger, reserved: tuple[str, int], request: Callable[[], T]) -> T:
+    """Run the request of a reserved call; when it raises, `fail_call` and re-raise."""
+    try:
+        return request()
+    except BaseException as err:
+        fail_call(ledger, reserved, err)
+        raise
+
+
+async def acall_reserved[T](
+    ledger: Ledger, reserved: tuple[str, int], request: Callable[[], Awaitable[T]]
+) -> T:
+    """`call_reserved` for an async request."""
+    try:
+        return await request()
+    except BaseException as err:
+        fail_call(ledger, reserved, err)
+        raise
+
+
 # --- what is on disk ----------------------------------------------------------------------
 
 
@@ -149,12 +240,23 @@ class CassetteUsage(BaseModel):
     cache_read_tokens: int = Field(ge=0)
 
 
+class CassetteToolCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    args: dict[str, Any]
+    id: str | None
+
+
 class CassetteResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     content: str
     structured: Any | None
     usage: CassetteUsage
+    # Only when the answer called tools: a plain answer is stored without the key, so every
+    # cassette recorded before M5.2 part 2b keeps its bytes.
+    tool_calls: list[CassetteToolCall] | None = None
 
 
 class CassetteEntry(BaseModel):
@@ -188,6 +290,8 @@ class CassetteStore:
         credential pattern is found in it."""
         path = self.path(entry.model, entry.key)
         data = entry.model_dump(mode="json")
+        if data["response"].get("tool_calls") is None:
+            data["response"].pop("tool_calls", None)
         text = json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
         found = scan_for_credentials(text)
         if found:
@@ -217,6 +321,11 @@ def case_context(suite: str, case_id: str) -> Generator[None]:
         yield
     finally:
         _case.reset(token)
+
+
+def current_case() -> tuple[str, str]:
+    """`(suite, case_id)` named by the innermost `case_context` (`("adhoc", "-")` outside)."""
+    return _case.get()
 
 
 class CassetteMiss(Exception):
@@ -275,7 +384,25 @@ def _message(response: CassetteResponse) -> AIMessage:
             cache_creation=u.cache_write_tokens, cache_read=u.cache_read_tokens
         ),
     )
-    return AIMessage(content=response.content, usage_metadata=usage)
+    calls = [
+        {"name": c.name, "args": dict(c.args), "id": c.id, "type": "tool_call"}
+        for c in response.tool_calls or []
+    ]
+    return AIMessage(content=response.content, usage_metadata=usage, tool_calls=calls)
+
+
+def _tool_calls(raw: Any) -> list[CassetteToolCall] | None:
+    if not isinstance(raw, AIMessage) or not raw.tool_calls:
+        return None
+    return [
+        CassetteToolCall(name=c["name"], args=dict(c["args"]), id=c.get("id"))
+        for c in raw.tool_calls
+    ]
+
+
+def tool_definitions(tools: Sequence[Any]) -> list[dict[str, Any]]:
+    """The bound tools in the provider-neutral (OpenAI function) form, in their order."""
+    return [convert_to_openai_tool(t) for t in tools]
 
 
 def _parse[S: BaseModel](response: CassetteResponse, schema: type[S]) -> S:
@@ -304,6 +431,7 @@ class CassetteChatModel(BaseChatModel):
     inner: BaseChatModel | None = None
     ledger: Ledger | None = None
     max_tokens: int = DEFAULT_MAX_TOKENS
+    thinking: dict[str, Any] | None = None
     misses: list[str] = Field(default_factory=list[str])
 
     def __init__(
@@ -315,6 +443,7 @@ class CassetteChatModel(BaseChatModel):
         inner: BaseChatModel | None = None,
         ledger: Ledger | None = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
+        thinking: Mapping[str, Any] | None = None,
     ) -> None:
         if mode == "record" and (inner is None or ledger is None):
             raise ValueError("record mode needs an inner model and a ledger")
@@ -325,6 +454,7 @@ class CassetteChatModel(BaseChatModel):
             "inner": inner,
             "ledger": ledger,
             "max_tokens": max_tokens,
+            "thinking": dict(thinking) if thinking is not None else None,
         }
         super().__init__(**fields)
 
@@ -334,10 +464,18 @@ class CassetteChatModel(BaseChatModel):
 
     # --- shared steps (synchronous: small local files only) -------------------------------
 
-    def _key(self, messages: Sequence[BaseMessage], schema: Mapping[str, Any] | None) -> str:
-        return request_key(
-            self.model_id, messages, schema=schema, params={"max_tokens": self.max_tokens}
-        )
+    def _key(
+        self,
+        messages: Sequence[BaseMessage],
+        schema: Mapping[str, Any] | None,
+        bound: tuple[list[dict[str, Any]], str | None] | None = None,
+    ) -> str:
+        params: dict[str, Any] = {"max_tokens": self.max_tokens}
+        if bound is not None:  # only a tool-bound request: a plain one hashes as before
+            params["tools"], params["tool_choice"] = bound
+        if self.thinking is not None:  # only a variant's request (module docstring)
+            params["thinking"] = self.thinking
+        return request_key(self.model_id, messages, schema=schema, params=params)
 
     def _hit(self, key: str) -> CassetteEntry | None:
         """The stored entry; `CassetteMiss` in replay mode; None when it must be recorded."""
@@ -360,32 +498,28 @@ class CassetteChatModel(BaseChatModel):
         return self.inner, self.ledger
 
     def _reserve(
-        self, messages: Sequence[BaseMessage], schema: Mapping[str, Any] | None
+        self,
+        messages: Sequence[BaseMessage],
+        schema: Mapping[str, Any] | None,
+        tools: Sequence[Mapping[str, Any]] | None = None,
     ) -> tuple[str, int]:
         suite, case_id = _case.get()
-        estimate = estimate_input_tokens(messages, schema=schema)
-        rid = self._recording()[1].reserve(
+        return reserve_call(
+            self._recording()[1],
             model=self.model_id,
-            input_tokens=estimate,
-            max_output_tokens=self.max_tokens,
+            messages=messages,
+            schema=schema,
+            max_tokens=self.max_tokens,
             suite=suite,
             case_id=case_id,
+            tools=tools,
         )
-        return rid, estimate
 
     def _settle_and_save(
         self, key: str, reserved: tuple[str, int], raw: Any, structured: Any | None
     ) -> CassetteEntry:
         """Usage line first (the call was paid for), then the cassette."""
-        rid, estimate = reserved
-        meta = raw.usage_metadata if isinstance(raw, AIMessage) else None
-        # No usage reported: book the worst case that was reserved.
-        usage = (
-            Usage.from_usage_metadata(meta)
-            if meta is not None
-            else Usage(input_tokens=estimate, output_tokens=self.max_tokens)
-        )
-        self._recording()[1].settle(rid, usage)
+        usage = settle_call(self._recording()[1], reserved, raw, max_tokens=self.max_tokens)
         suite, case_id = _case.get()
         entry = CassetteEntry(
             key=key,
@@ -396,6 +530,7 @@ class CassetteChatModel(BaseChatModel):
             response=CassetteResponse(
                 content=_text(raw) if isinstance(raw, BaseMessage) else "",
                 structured=structured,
+                tool_calls=_tool_calls(raw),
                 usage=CassetteUsage(
                     input_tokens=usage.input_tokens,
                     output_tokens=usage.output_tokens,
@@ -424,7 +559,8 @@ class CassetteChatModel(BaseChatModel):
         entry = self._hit(key)
         if entry is None:
             reserved = self._reserve(messages, None)
-            raw = self._recording()[0].invoke(messages)
+            inner, ledger = self._recording()
+            raw = call_reserved(ledger, reserved, lambda: inner.invoke(messages))
             entry = self._settle_and_save(key, reserved, raw, None)
         return self._result(entry)
 
@@ -439,9 +575,50 @@ class CassetteChatModel(BaseChatModel):
         entry = self._hit(key)
         if entry is None:
             reserved = self._reserve(messages, None)
-            raw = await self._recording()[0].ainvoke(messages)
+            inner, ledger = self._recording()
+            raw = await acall_reserved(ledger, reserved, lambda: inner.ainvoke(messages))
             entry = self._settle_and_save(key, reserved, raw, None)
         return self._result(entry)
+
+    # --- tool-bound calls -----------------------------------------------------------------
+
+    def bind_tools(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, tools: Sequence[Any], *, tool_choice: str | None = None, **kwargs: Any
+    ) -> Runnable[LanguageModelInput, AIMessage]:
+        """A tool-bound view: the definitions (in order) and `tool_choice` are part of the
+        request key and of the reservation, never of the cassette; the answer's tool calls are
+        stored and replayed."""
+        definitions = tool_definitions(tools)
+        bound = (definitions, tool_choice)
+
+        def inner_runnable() -> Runnable[LanguageModelInput, Any]:
+            return self._recording()[0].bind_tools(definitions, tool_choice=tool_choice)
+
+        def run(value: LanguageModelInput) -> AIMessage:
+            messages = self._convert_input(value).to_messages()
+            key = self._key(messages, None, bound)
+            entry = self._hit(key)
+            if entry is None:
+                reserved = self._reserve(messages, None, definitions)
+                ledger = self._recording()[1]
+                raw = call_reserved(ledger, reserved, lambda: inner_runnable().invoke(messages))
+                entry = self._settle_and_save(key, reserved, raw, None)
+            return _message(entry.response)
+
+        async def arun(value: LanguageModelInput) -> AIMessage:
+            messages = self._convert_input(value).to_messages()
+            key = self._key(messages, None, bound)
+            entry = self._hit(key)
+            if entry is None:
+                reserved = self._reserve(messages, None, definitions)
+                ledger = self._recording()[1]
+                raw = await acall_reserved(
+                    ledger, reserved, lambda: inner_runnable().ainvoke(messages)
+                )
+                entry = self._settle_and_save(key, reserved, raw, None)
+            return _message(entry.response)
+
+        return RunnableLambda(run, afunc=arun)
 
     # --- structured output ----------------------------------------------------------------
 
@@ -479,7 +656,8 @@ class CassetteChatModel(BaseChatModel):
             entry = self._hit(key)
             if entry is None:
                 reserved = self._reserve(messages, schema_json)
-                out = inner_runnable().invoke(messages)
+                ledger = self._recording()[1]
+                out = call_reserved(ledger, reserved, lambda: inner_runnable().invoke(messages))
                 entry = self._settle_and_save(key, reserved, out.get("raw"), stored(out))
             return finish(entry)
 
@@ -489,7 +667,10 @@ class CassetteChatModel(BaseChatModel):
             entry = self._hit(key)
             if entry is None:
                 reserved = self._reserve(messages, schema_json)
-                out = await inner_runnable().ainvoke(messages)
+                ledger = self._recording()[1]
+                out = await acall_reserved(
+                    ledger, reserved, lambda: inner_runnable().ainvoke(messages)
+                )
                 entry = self._settle_and_save(key, reserved, out.get("raw"), stored(out))
             return finish(entry)
 
@@ -504,9 +685,17 @@ __all__ = [
     "CassetteMiss",
     "CassetteResponse",
     "CassetteStore",
+    "CassetteToolCall",
     "CassetteUsage",
+    "acall_reserved",
+    "call_reserved",
     "case_context",
+    "current_case",
     "estimate_input_tokens",
+    "fail_call",
     "request_key",
+    "reserve_call",
     "scan_for_credentials",
+    "settle_call",
+    "tool_definitions",
 ]

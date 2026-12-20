@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "st-03"
+  ],
+  "key": "495fae3d72204be2733d1f987064f3450eb9614d2c88dfb9ddc90668ea9fa87d",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:43:12Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "so_no": "SO-2026-09999"
+        },
+        "id": "toolu_01Cj7U4Jn4v8R5EqKzUYDSXB",
+        "name": "get_invoice"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1884,
+      "output_tokens": 48
+    }
+  },
+  "suite": "sop-test"
+}

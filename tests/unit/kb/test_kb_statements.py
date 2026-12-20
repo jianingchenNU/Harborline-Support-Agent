@@ -42,7 +42,6 @@ REQUIRED_PROCESS_IDS = {
     "refund-processing-time": {"pending": False, "linked_task": None},
     "refund-bank-fees": {"pending": False, "linked_task": None},
     "refund-overpayment-choice": {"pending": False, "linked_task": None},
-    "claims-credit-note-default": {"pending": True, "linked_task": "M5.2b"},
     "claims-quality-defect-samples": {"pending": False, "linked_task": "M7.3"},
 }
 # (policy, rule, value, unit or None) of the required engine entries; found by source rule
@@ -51,6 +50,8 @@ REQUIRED_ENGINE = [
     ("claims_refunds", "CLM-WINDOW-SHORTAGE-14D", 14, "days"),
     ("claims_refunds", "CLM-WINDOW-QUALITY-30D", 30, "days"),
     ("claims_refunds", "CLM-EVIDENCE-PHOTOS", None, None),
+    # M5.2b: the credit-note default moved from `process` (pending) to `engine`
+    ("claims_refunds", "CLM-CREDIT-NOTE-BELOW-USD500", 500, "USD"),
     ("cancellation", "CXL-FEE", 15, "percent"),
     ("cancellation", "CXL-AFTER-SHIPPING", None, None),
     ("cancellation", "CXL-FREE-BEFORE-PRODUCTION", None, None),
@@ -413,3 +414,17 @@ def test_j_fob_cost_split_entry(statements: list[Entry]) -> None:
     assert src.count("https://") >= 2, f"source must name two URLs: {src}"
     for word in ("freight", "import", "insurance"):
         assert word in _w(e), f"incoterms-fob-cost-split wording lacks {word!r}: {e['wording']}"
+
+
+def test_m52b_the_credit_note_default_is_an_engine_entry_without_pending(
+    statements: list[Entry],
+) -> None:
+    """Plan M5.2b: "The kb/statements.yaml entry becomes class engine, without pending"; the
+    engine check (test_e) then matches its value and unit against claims_refunds 2026.12.4."""
+    (e,) = [x for x in statements if x["id"] == "claims-credit-note-default"]
+    assert e["class"] == "engine"
+    assert "pending" not in e and "linked_task" not in e
+    assert e["source"] == {"policy": "claims_refunds", "rule": "CLM-CREDIT-NOTE-BELOW-USD500"}
+    assert {(v["value"], v["unit"]) for v in _vals(e)} == {(500, "USD")}
+    assert e["doc_id"] == "claims-returns-policy"
+    assert "credit note" in collapse_ws(e["wording"]).lower()

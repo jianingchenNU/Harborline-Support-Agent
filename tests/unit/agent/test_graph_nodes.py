@@ -144,6 +144,7 @@ def test_a_run_with_a_review_reason_goes_to_human_review_not_to_classify(reason:
 
 
 # M3.4 node list, transcribed: M3.6 adds no node (the caller is a tool wrapper, not a graph node).
+# M5.2 adds exactly `run_sop` and `risk_gate` (the SOP subgraph and the risk gate).
 M36_NODE_NAMES = (
     "normalize",
     "guard_input",
@@ -155,7 +156,11 @@ M36_NODE_NAMES = (
     "human_review",
     "update_ticket",
 )
+M52_NEW_NODES = ("run_sop", "risk_gate")
 
 
 def test_m3_6_adds_no_graph_node() -> None:
-    assert tuple(lookup("NODE_NAMES", "graph")) == M36_NODE_NAMES
+    names = tuple(lookup("NODE_NAMES", "graph"))
+    assert tuple(n for n in names if n in M36_NODE_NAMES) == M36_NODE_NAMES  # kept, same order
+    assert set(names) - set(M36_NODE_NAMES) == set(M52_NEW_NODES)  # nothing but the M5.2 nodes
+    assert len(names) == len(M36_NODE_NAMES) + len(M52_NEW_NODES)

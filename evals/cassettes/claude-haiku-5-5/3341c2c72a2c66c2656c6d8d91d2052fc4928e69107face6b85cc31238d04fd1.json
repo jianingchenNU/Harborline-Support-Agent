@@ -1,0 +1,25 @@
+{
+  "case_ids": [
+    "sd-08"
+  ],
+  "key": "3341c2c72a2c66c2656c6d8d91d2052fc4928e69107face6b85cc31238d04fd1",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T06:49:09Z",
+  "response": {
+    "content": "{\"facts\":{\"requested_change\":\"Change the delivery address on order DK-2218 to Havnegade 14, 8000 Aarhus C, as the customer has moved their warehouse.\",\"change_kind\":\"ship_to\"}}",
+    "structured": {
+      "facts": {
+        "change_kind": "ship_to",
+        "change_lines": null,
+        "requested_change": "Change the delivery address on order DK-2218 to Havnegade 14, 8000 Aarhus C, as the customer has moved their warehouse."
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1821,
+      "output_tokens": 76
+    }
+  },
+  "suite": "sop-dev"
+}

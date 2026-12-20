@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "sd-19"
+  ],
+  "key": "6ff7f1a1dcd887cbb0ddc93d966e159db834fa5fa1a220c49a6feec370b70b97",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T09:17:14Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Fifteen oak side tables (P-100) of order IT-6107 arrived damaged by the transport; the attached photos show crushed corners.\",\"claim_lines\":[{\"sku\":\"P-100\",\"qty_affected\":15}],\"requested_resolution\":\"refund\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Fifteen oak side tables (P-100) of order IT-6107 arrived damaged by the transport; the attached photos show crushed corners.",
+        "claim_lines": [
+          {
+            "qty_affected": 15,
+            "sku": "P-100"
+          }
+        ],
+        "requested_resolution": "refund"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1871,
+      "output_tokens": 101
+    }
+  },
+  "suite": "sop-dev"
+}

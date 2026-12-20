@@ -1,0 +1,29 @@
+{
+  "case_ids": [
+    "st-08"
+  ],
+  "key": "441e39475d3222df4cb5540a6dd181024deeca36137bcaf7e4cf954fb5df9335",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:43:30Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "from": "EUR",
+          "to": "USD"
+        },
+        "id": "toolu_01Ky6YUqXQaU9nB8u1BP5s2r",
+        "name": "get_fx_rate"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2784,
+      "output_tokens": 65
+    }
+  },
+  "suite": "sop-test"
+}

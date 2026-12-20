@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "st-13"
+  ],
+  "key": "58c1915ad58a8fd276d1308ff4dc092699eedeb4305f4852b5d0c74358c3a556",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:43:56Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Three P-100 tables of order ES-9031 have a finish that is not the agreed one.\",\"claim_lines\":[{\"sku\":\"P-100\",\"qty_affected\":3}],\"requested_resolution\":\"unspecified\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Three P-100 tables of order ES-9031 have a finish that is not the agreed one.",
+        "claim_lines": [
+          {
+            "qty_affected": 3,
+            "sku": "P-100"
+          }
+        ],
+        "requested_resolution": "unspecified"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1803,
+      "output_tokens": 86
+    }
+  },
+  "suite": "sop-test"
+}

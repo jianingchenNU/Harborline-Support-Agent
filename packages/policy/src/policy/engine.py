@@ -20,6 +20,12 @@ Semantics (plan.md §5, spec FR-HITL-04 / Q3, changelog v1.1.3):
 * reject / needs_info carry no approvers; flags never rescue them. escalate carries only the
   approvers its own rule names.
 * No terminal match → escalate (fail closed).
+* `kind: resolution` rules (claims_refunds 2026.12.4, M5.2b) are non-terminal: `then` holds only
+  a `resolution`. After a band decision (auto_approve / needs_approval, also an auto band
+  stopped by a modifier) the first matching resolution rule in file order sets the verdict's
+  resolution (over the band's own) and is recorded in rule_ids; after reject / needs_info /
+  escalate it is neither applied nor recorded (such a verdict states no resolution of its own
+  from it). Its `when` is type-checked like a modifier's (compute names defined above it).
 """
 
 from __future__ import annotations
@@ -106,7 +112,14 @@ class TerminalRule:
     ask_for: tuple[str, ...]
 
 
-Rule = ComputeRule | ModifierRule | TerminalRule
+@dataclass(frozen=True, slots=True)
+class ResolutionRule:
+    id: str
+    when: ex.Expr
+    resolution: str
+
+
+Rule = ComputeRule | ModifierRule | ResolutionRule | TerminalRule
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +168,8 @@ class _Run:
     fired: list[str] = field(default_factory=list[str])
     modifier_approvers: set[str] = field(default_factory=set[str])
     blocking: list[str] = field(default_factory=list[str])
+    # the first matching resolution rule (id, resolution); applied to band decisions only
+    resolution_rule: tuple[str, str] | None = None
 
     def verdict(
         self,
@@ -177,6 +192,15 @@ class _Run:
             ask_for=ask_for,
         )
 
+    def band_resolution(self, rule: TerminalRule) -> str | None:
+        """The resolution of a band decision: the first matching resolution rule's (recorded
+        as fired), else the band rule's own."""
+        if self.resolution_rule is None:
+            return rule.resolution
+        rule_id, resolution = self.resolution_rule
+        self.fired.append(rule_id)
+        return resolution
+
     def terminal(self, rule: TerminalRule) -> PolicyVerdict:
         reasons = (rule.reason,) if rule.reason else ()
         if rule.decision not in BAND_DECISIONS:
@@ -188,12 +212,14 @@ class _Run:
             by = ", ".join(self.blocking) or "approver modifiers"
             approvers = frozenset(self.modifier_approvers) or frozenset({DEFAULT_APPROVER})
             why = (f"auto-approval ({rule.id}) blocked by {by}",)
-            return self.verdict("needs_approval", approvers, why, rule.resolution, rule.ask_for)
+            resolution = self.band_resolution(rule)
+            return self.verdict("needs_approval", approvers, why, resolution, rule.ask_for)
         self.fired.append(rule.id)
         approvers = rule.approvers | self.modifier_approvers
         if rule.decision == "needs_approval" and not approvers:
             approvers = frozenset({DEFAULT_APPROVER})
-        return self.verdict(rule.decision, approvers, reasons, rule.resolution, rule.ask_for)
+        resolution = self.band_resolution(rule)
+        return self.verdict(rule.decision, approvers, reasons, resolution, rule.ask_for)
 
 
 def _evaluate(policy: Policy, facts: PolicyFacts) -> PolicyVerdict:
@@ -221,6 +247,9 @@ def _evaluate(policy: Policy, facts: PolicyFacts) -> PolicyVerdict:
                     state.modifier_approvers |= rule.add_approvers
                     if rule.blocks_auto_approve:
                         state.blocking.append(rule.id)
+                case ResolutionRule():
+                    if state.resolution_rule is None:  # the first match in file order
+                        state.resolution_rule = (rule.id, rule.resolution)
         except ex.ExprRuntimeError as exc:
             raise PolicyError(f"{policy.policy_id} rule {rule.id}: {exc}") from None
     # Pass 2: terminal rules in file order; the first match decides.
@@ -244,7 +273,8 @@ _THEN_KEYS = frozenset(
     {"decision", "approvers", "approval_level", "reason", "resolution", "ask_for"}
 )
 _MODIFIER_THEN_KEYS = frozenset({"add_approvers", "blocks_auto_approve"})
-_KINDS = frozenset({"terminal", "compute", "approver_modifier"})
+_RESOLUTION_THEN_KEYS = frozenset({"resolution"})
+_KINDS = frozenset({"terminal", "compute", "approver_modifier", "resolution"})
 
 
 def _field_type(model: type[BaseModel], name: str) -> ex.T:
@@ -338,6 +368,13 @@ def _parse_rule(raw: object, index: int, env: dict[str, ex.T], fixed: frozenset[
             raise PolicyError(f"{where}: a modifier must add approvers or block auto-approval")
         return ModifierRule(rule_id, when, add, blocks)
 
+    if kind == "resolution":
+        reject_unknown_keys(then, _RESOLUTION_THEN_KEYS, f"{where}: then")
+        resolution = as_str(then.get("resolution"), f"{where}: resolution")
+        if not resolution:
+            raise PolicyError(f"{where}: a resolution rule needs a resolution")
+        return ResolutionRule(rule_id, when, resolution)
+
     reject_unknown_keys(then, _THEN_KEYS, f"{where}: then")
     decision = as_str(then.get("decision"), f"{where}: decision")
     if decision not in DECISIONS:
@@ -423,7 +460,7 @@ def _rule_calls(rule: Rule, func: str) -> bool:
     match rule:
         case ComputeRule():
             nodes = [n for _, n in rule.assignments] + ([rule.when] if rule.when else [])
-        case ModifierRule() | TerminalRule():
+        case ModifierRule() | ResolutionRule() | TerminalRule():
             nodes = [rule.when]
     return any(ex.uses_function(n, func) for n in nodes)
 
@@ -515,6 +552,7 @@ __all__ = [
     "ModifierRule",
     "Policy",
     "PolicyVerdict",
+    "ResolutionRule",
     "Rule",
     "TerminalRule",
     "load_policy",

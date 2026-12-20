@@ -2,17 +2,31 @@
 
 One append-only JSON Lines file (`evals/ledger/ledger.jsonl`, committed). Before a live call a
 `reservation` line with the worst-case cost is written and synced to disk; after the call a
-`usage` line with the actual cost follows. Totals are always computed from the file: a
-reservation without a usage line counts at its worst case, so a crash mid-call cannot
-under-count. Money is whole micro-USD (1 USD = 1,000,000); every number in the file is an
-integer. Anything unexpected in the file is an error (fail closed).
+`usage` line with the actual cost follows. A request that raised after its reservation is closed
+by a `failure` line instead (SOP dev tuning 2, agent decision 2026-12-20): it carries the
+reserved worst case as its cost and the exception's type name (`error`, never a message);
+"billing of rejected requests is not stated by Anthropic (researcher 2026-12-20)", so that cost
+COUNTS AS SPENT in every total and cap check. An `override` line (owner ruling 2026-12-20: a
+re-recording of a split with a committed results file is logged) records who overrode what and
+why; it costs nothing and closes nothing. Each reservation has at most one closing line
+(usage or failure). Totals are always computed from the file: a reservation without a closing
+line counts at its worst case, so a crash mid-call cannot under-count. Money is whole micro-USD
+(1 USD = 1,000,000); every number in the file is an integer. Anything unexpected in the file is
+an error (fail closed).
 
 `reserve` checks, in this order: unknown model, more than `MAX_INPUT_TOKENS` input tokens, then
-the run, phase and project caps. A refusal writes nothing.
+the run, phase and project caps. The phase cap is the cap of the ledger's own phase (caps are per
+phase since M5.0). A refusal writes nothing.
 
 Phases are a closed set (`KNOWN_PHASES`, M3 gate round 1): a ledger cannot be built for another
 phase, and a file line that names another phase is an error. A made-up phase would otherwise
 start with an empty phase total and sidestep the phase cap.
+
+A ledger may name read-only `baseline` ledger files (M5.0b, owner ruling A: the runtime ledger
+shares the caps with the committed eval ledger). Their lines count toward the phase and project
+totals, never the run total; they are parsed with the same strict parser (fail closed), read under
+a shared lock and never written. A missing baseline file is an error, except the ledger's own path,
+which is ignored as a baseline (it is already counted once).
 """
 
 from __future__ import annotations
@@ -21,10 +35,11 @@ import fcntl
 import json
 import os
 import uuid
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal, Self, cast
 
 from agent.llm.prices import PriceTable
@@ -36,10 +51,16 @@ MAX_INPUT_TOKENS = 20_000
 # reviews; nothing on the command line or in the environment names a phase.
 KNOWN_PHASES: frozenset[str] = frozenset({"M3", "M4", "M5", "M6", "M8"})
 
+# The phase of every live call now: eval recording runs (`evals.run` re-exports it) and the
+# runtime live mode (M5.0b). The single source of truth; changing it is a reviewed code change.
+CURRENT_PHASE = "M5"  # since task M5.0 (phase cap USD 3.00); "M4" before
+
 RefusalReason = Literal["unknown_model", "input_too_large", "run_cap", "phase_cap", "project_cap"]
 
 _COMMON_TEXT = ("id", "run_id", "phase", "suite", "case_id", "model", "at")
 _RESERVATION_INTS = ("input_tokens", "max_output_tokens", "cost_micro_usd")
+_FAILURE_INTS = ("cost_micro_usd",)
+_OVERRIDE_TEXT = ("id", "run_id", "phase", "suite", "results_file", "reason", "at")
 _USAGE_INTS = (
     "input_tokens",
     "output_tokens",
@@ -49,14 +70,47 @@ _USAGE_INTS = (
 )
 
 
+# Phase caps in micro-USD (changelog v1.1.5; M5 USD 3.00 from task M5.0, changelog v1.1.15).
+# The keys are exactly KNOWN_PHASES. Raising one is a reviewed code change.
+DEFAULT_PHASE_CAPS: Mapping[str, int] = MappingProxyType(
+    {
+        "M3": 1_000_000,  # USD 1.00
+        "M4": 1_000_000,  # USD 1.00 (owner decision 2026-12-17)
+        "M5": 3_000_000,  # USD 3.00 (owner decision at M5 start, task M5.0)
+        "M6": 1_000_000,  # USD 1.00 until M6 raises it by its own reviewed change
+        "M8": 1_000_000,  # USD 1.00
+    }
+)
+
+
 @dataclass(frozen=True)
 class Caps:
-    """Owner caps (changelog v1.1.5). Changing one is a reviewed code change: nothing on the
-    command line or in the environment raises a cap."""
+    """Owner caps (changelog v1.1.5, v1.1.15). Changing one is a reviewed code change: nothing on
+    the command line or in the environment raises a cap.
+
+    `phase_micro_usd` is a cap per phase; its keys must equal `KNOWN_PHASES`. An `int` means that
+    one cap for every known phase. It is stored as a read-only mapping."""
 
     run_micro_usd: int = 250_000  # USD 0.25 per run
-    phase_micro_usd: int = 1_000_000  # USD 1.00 per phase (M3; M4 from 2026-12-17)
+    phase_micro_usd: Mapping[str, int] | int = field(default_factory=lambda: DEFAULT_PHASE_CAPS)
     project_micro_usd: int = 20_000_000  # USD 20 for the project
+
+    def __post_init__(self) -> None:
+        raw = self.phase_micro_usd
+        caps = dict.fromkeys(KNOWN_PHASES, raw) if isinstance(raw, int) else dict(raw)
+        if frozenset(caps) != KNOWN_PHASES:
+            raise ValueError(
+                f"phase caps must name exactly the known phases {sorted(KNOWN_PHASES)}, "
+                f"got {sorted(caps)}"
+            )
+        for phase, cap in caps.items():
+            if type(cap) is not int:
+                raise ValueError(f"phase cap of {phase} must be an integer micro-USD amount")
+        object.__setattr__(self, "phase_micro_usd", MappingProxyType(caps))
+
+    def phase_cap(self, phase: str) -> int:
+        caps = self.phase_micro_usd
+        return caps if isinstance(caps, int) else caps[phase]  # a mapping after __post_init__
 
 
 class BudgetRefused(Exception):
@@ -126,17 +180,29 @@ def _parse(text: str) -> _State:
             raise corrupt("not an object")
         obj = cast("dict[str, Any]", row)
         kind = obj.get("type")
-        if kind not in ("reservation", "usage"):
+        if kind == "override":  # a logged re-recording: no cost, closes nothing
+            for name in _OVERRIDE_TEXT:
+                if not isinstance(obj.get(name), str):
+                    raise corrupt(f"{name} must be a string")
+            if obj["phase"] not in KNOWN_PHASES:
+                raise corrupt("unknown phase")
+            if not obj["reason"].strip():
+                raise corrupt("reason must not be blank")
+            continue
+        if kind not in ("reservation", "usage", "failure"):
             raise corrupt("unknown type")
         for name in _COMMON_TEXT:
             if not isinstance(obj.get(name), str):
                 raise corrupt(f"{name} must be a string")
         if obj["phase"] not in KNOWN_PHASES:
             raise corrupt("unknown phase")
-        for name in _RESERVATION_INTS if kind == "reservation" else _USAGE_INTS:
+        ints = {"reservation": _RESERVATION_INTS, "usage": _USAGE_INTS, "failure": _FAILURE_INTS}
+        for name in ints[kind]:
             value = obj.get(name)
             if type(value) is not int or value < 0:
                 raise corrupt(f"{name} must be a non-negative integer")
+        if kind == "failure" and not isinstance(obj.get("error"), str):
+            raise corrupt("error must be a string")
         rid: str = obj["id"]
         if kind == "reservation":
             if rid in state.reservations:
@@ -151,9 +217,11 @@ def _parse(text: str) -> _State:
             )
         else:
             if rid not in state.reservations:
-                raise corrupt("usage without a reservation")
+                raise corrupt(f"{kind} without a reservation")
             if rid in state.settled:
-                raise corrupt("second usage line for one reservation")
+                raise corrupt("second closing line for one reservation")
+            if kind == "failure" and obj["cost_micro_usd"] != state.reservations[rid].cost:
+                raise corrupt("failure cost is not the reserved cost")
             state.settled[rid] = obj["cost_micro_usd"]
     return state
 
@@ -168,6 +236,7 @@ class Ledger:
         run_id: str,
         caps: Caps | None = None,
         clock: Callable[[], datetime] = utcnow,
+        baseline: Sequence[Path] = (),
     ) -> None:
         if phase not in KNOWN_PHASES:  # before any use of the path
             raise ValueError(
@@ -179,28 +248,56 @@ class Ledger:
         self.run_id = run_id
         self.caps = caps if caps is not None else Caps()
         self._clock = clock
+        own = path.resolve()
+        unique: dict[Path, Path] = {}
+        for base in baseline:
+            resolved = base.resolve()
+            if resolved != own:  # the ledger's own file is counted once, as itself
+                unique.setdefault(resolved, base)
+        self.baseline: tuple[Path, ...] = tuple(unique.values())
 
-    # --- totals (always from the file) ---------------------------------------------------
+    # --- totals (always from the files) --------------------------------------------------
 
     def _read(self) -> _State:
         if not self.path.exists():
             return _State({}, {})
         return _parse(self.path.read_text(encoding="utf-8"))
 
+    def _read_baseline(self) -> tuple[int, int]:
+        """(phase total, project total) of the baseline files: read-only, under a shared lock.
+        A missing or corrupt baseline file raises (fail closed)."""
+        phase_total = project_total = 0
+        for base in self.baseline:
+            with base.open("r", encoding="utf-8") as handle:  # FileNotFoundError if missing
+                fcntl.flock(handle, fcntl.LOCK_SH)
+                try:
+                    state = _parse(handle.read())
+                except ValueError as exc:
+                    raise ValueError(f"baseline ledger {base}: {exc}") from None
+            phase_total += state.total(phase=self.phase)
+            project_total += state.total()
+        return phase_total, project_total
+
     def run_total(self) -> int:
         return self._read().total(run_id=self.run_id)
 
     def phase_total(self) -> int:
-        return self._read().total(phase=self.phase)
+        base_phase, _ = self._read_baseline()
+        return base_phase + self._read().total(phase=self.phase)
 
     def project_total(self) -> int:
-        return self._read().total()
+        _, base_project = self._read_baseline()
+        return base_project + self._read().total()
 
     # --- writes --------------------------------------------------------------------------
 
     def _append_checked(self, build: Callable[[_State], dict[str, Any]]) -> None:
         """Under an exclusive file lock: read the file, let `build` check it and make the new
-        line, append it, flush and fsync. `build` raising leaves the bytes untouched."""
+        line, append it, flush and fsync. `build` raising leaves the bytes untouched, and when
+        the file does not exist yet a refusal does not create it (checked against the empty
+        state first; the check is repeated under the lock)."""
+        if not self.path.exists():
+            build(_State({}, {}))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a+", encoding="utf-8") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
@@ -209,6 +306,28 @@ class Ledger:
             handle.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
+
+    def override(self, *, suite: str, results_file: str, reason: str) -> str:
+        """Write an `override` line (no cost) and return its id: a recording of `suite` goes
+        ahead although `results_file` is committed, for `reason` (owner ruling 2026-12-20)."""
+        if not reason.strip():
+            raise ValueError("an override needs a reason")
+        oid = uuid.uuid4().hex
+
+        def build(_state: _State) -> dict[str, Any]:
+            return {
+                "type": "override",
+                "id": oid,
+                "run_id": self.run_id,
+                "phase": self.phase,
+                "suite": suite,
+                "results_file": results_file,
+                "reason": reason,
+                "at": self._clock().isoformat(),
+            }
+
+        self._append_checked(build)
+        return oid
 
     def reserve(
         self, *, model: str, input_tokens: int, max_output_tokens: int, suite: str, case_id: str
@@ -226,12 +345,18 @@ class Ledger:
             model, input_tokens=input_tokens, output_tokens=max_output_tokens
         )
         rid = uuid.uuid4().hex
+        # Before the own file is opened, so a missing or corrupt baseline leaves nothing behind.
+        base_phase, base_project = self._read_baseline()
 
         def build(state: _State) -> dict[str, Any]:
             checks: tuple[tuple[RefusalReason, int, int], ...] = (
                 ("run_cap", state.total(run_id=self.run_id), self.caps.run_micro_usd),
-                ("phase_cap", state.total(phase=self.phase), self.caps.phase_micro_usd),
-                ("project_cap", state.total(), self.caps.project_micro_usd),
+                (
+                    "phase_cap",
+                    base_phase + state.total(phase=self.phase),
+                    self.caps.phase_cap(self.phase),
+                ),
+                ("project_cap", base_project + state.total(), self.caps.project_micro_usd),
             )
             for reason, spent, cap in checks:
                 if spent + worst > cap:
@@ -267,7 +392,7 @@ class Ledger:
             if res is None:
                 raise ValueError(f"unknown reservation {reservation_id!r}")
             if reservation_id in state.settled:
-                raise ValueError(f"reservation {reservation_id!r} is already settled")
+                raise ValueError(f"reservation {reservation_id!r} is already closed")
             cost = self.prices.cost_micro_usd(
                 res.model,
                 input_tokens=usage.input_tokens,
@@ -296,8 +421,54 @@ class Ledger:
         self._append_checked(build)
         return cost
 
+    def fail(self, reservation_id: str, error_type: str) -> int:
+        """Close a reservation whose request raised: write its `failure` line (the reserved
+        worst case as the cost, which counts as spent; `error_type` is the exception's type
+        name, never a message) and return the cost in micro-USD. `ValueError` for an unknown
+        or already closed reservation, or an `error_type` that is not a bare name."""
+        if not error_type.isidentifier():
+            raise ValueError("error_type must be an exception type name")
+        cost = 0
+
+        def build(state: _State) -> dict[str, Any]:
+            nonlocal cost
+            res = state.reservations.get(reservation_id)
+            if res is None:
+                raise ValueError(f"unknown reservation {reservation_id!r}")
+            if reservation_id in state.settled:
+                raise ValueError(f"reservation {reservation_id!r} is already closed")
+            cost = res.cost
+            return {
+                "type": "failure",
+                "id": reservation_id,
+                "run_id": res.run_id,
+                "phase": res.phase,
+                "suite": res.suite,
+                "case_id": res.case_id,
+                "model": res.model,
+                "at": self._clock().isoformat(),
+                "cost_micro_usd": cost,
+                "error": error_type,
+            }
+
+        if not self.path.exists():
+            raise ValueError(f"unknown reservation {reservation_id!r}")
+        self._append_checked(build)
+        return cost
+
+    def open_reservations(self, run_id: str) -> list[str]:
+        """The ids of `run_id`'s reservations that have no closing line yet, in file order."""
+        state = self._read()
+        return [
+            rid
+            for rid, res in state.reservations.items()
+            if res.run_id == run_id and rid not in state.settled
+        ]
+
 
 __all__ = [
+    "CURRENT_PHASE",
+    "DEFAULT_PHASE_CAPS",
     "KNOWN_PHASES",
     "MAX_INPUT_TOKENS",
     "BudgetRefused",

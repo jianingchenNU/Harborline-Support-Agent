@@ -87,8 +87,8 @@ def suite(monkeypatch: pytest.MonkeyPatch) -> FakeSuite:
     return s
 
 
-def test_no_suites_are_registered_before_m3_9() -> None:
-    assert run.SUITES == {} or set(run.SUITES) <= {"classifier", "bitext-dev", "bitext-test"}
+def test_the_registry_holds_exactly_the_three_m3_suites_and_the_two_sop_suites() -> None:
+    assert set(run.SUITES) == {"classifier", "bitext-dev", "bitext-test", "sop-dev", "sop-test"}
 
 
 def test_suite_report_fields() -> None:
@@ -251,7 +251,7 @@ def _record_args(tmp_path: Path) -> dict[str, Any]:
 
 
 def test_the_current_phase_is_a_code_constant() -> None:
-    assert run.CURRENT_PHASE == "M4"
+    assert run.CURRENT_PHASE == "M5"
     assert run.CURRENT_PHASE in llm("ledger").KNOWN_PHASES
 
 
@@ -297,10 +297,10 @@ def test_no_environment_variable_changes_the_phase_or_the_caps(
     code = run.main(["--suite", "fake", "--record"], **_record_args(tmp_path))
     assert code == 0
     (ledger,) = seen
-    assert ledger.phase == run.CURRENT_PHASE == "M4"
+    assert ledger.phase == run.CURRENT_PHASE == "M5"
     assert ledger.caps == llm("ledger").Caps()
     phases = {json.loads(x)["phase"] for x in (tmp_path / "ledger.jsonl").read_text().splitlines()}
-    assert phases == {"M4"}
+    assert phases == {"M5"}
 
 
 def test_run_py_declares_no_option_about_a_cap_or_a_phase() -> None:

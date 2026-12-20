@@ -56,7 +56,7 @@ Key decisions:
 | Orchestration | **LangGraph 1.x** (pin latest 1.x at M0), `AsyncPostgresSaver` | Durable execution, `interrupt()`/`Command(resume=…)` HITL, subgraphs, checkpoint history for audit; most widely used for production agent graphs | Temporal (excellent durability but more infra; consider if workflows grow beyond agent runs), OpenAI Agents SDK / PydanticAI (lighter, weaker durable HITL), CrewAI (multi-agent roleplay not needed) |
 | Tool protocol | **MCP**, spec revision 2026-07-28, official Python SDK `mcp==2.3.0` (stateless Streamable HTTP, JSON responses; §2.1); client: the SDK's `mcp.Client` directly, behind `agent.tools.mcp_caller` (§7) | Stateless core scales behind a plain load balancer; standard tool contracts | Direct REST calls from nodes (no reuse, safety logic scattered); `langchain-mcp-adapters` (0.3.2 requires `mcp<2` and cannot pass a per-call `_meta`; researched 2026-12-16, §2.1) |
 | LLMs | Claude Sonnet 5.5 (`claude-sonnet-5-5`) for SOP reasoning + drafting; Claude Haiku 5.5 (`claude-haiku-5-5`) for classification, guards, translation; vision for photos; fallback provider configurable | Strong tool use and instruction following; cheap fast tier for high-volume steps | Single-model setup (cost), local LLM (quality/latency on one GPU) |
-| Model gateway / LLM client | Thin `ModelRouter` (role → chat model). The only real client is `langchain-anthropic==1.9.1` (`ChatAnthropic`, §2.1), built in one module (`agent.llm.live`) and used only by `make test-live` inside a recording `CassetteChatModel` behind the cost ledger (§12). A running service has no live mode: `MODEL_MODE=unavailable` (default) or `replay` (committed cassettes). Timeout 60 s, no client retries (one reservation = one request); fallback provider and per-ticket budget meter come later | Swappable providers, uniform tracing; spend is bounded by construction | LangChain `init_chat_model` (hides which client is built; the static guard allows one import site), LiteLLM proxy (extra service; acceptable alternative) |
+| Model gateway / LLM client | Thin `ModelRouter` (role → chat model). The only real client is `langchain-anthropic==1.9.1` (`ChatAnthropic`, §2.1), built in one module (`agent.llm.live`) and used by `make test-live` inside a recording `CassetteChatModel` behind the cost ledger (§12). A running service has `MODEL_MODE=unavailable` (default), `replay` (committed cassettes) or `live`; `live` starts only with `RUNTIME_LIVE_MODELS=true` (default false, also in compose and `.env.example`; M5.0b, owner ruling A) and a `RUNTIME_LEDGER_PATH`, and wraps every model in a `MeteredChatModel` that reserves in the ledger before each call (suite `runtime`, same price table and caps). With the setting off no provider client is built, whatever keys are set. Timeout 60 s, no client retries (one reservation = one request); fallback provider and per-ticket budget meter come later | Swappable providers, uniform tracing; spend is bounded by construction | LangChain `init_chat_model` (hides which client is built; the static guard allows one import site), LiteLLM proxy (extra service; acceptable alternative) |
 | Structured output | Native tool/JSON-schema structured output + Pydantic validation + 1 repair retry | Deterministic downstream code | Regex parsing |
 | Embeddings | `BAAI/bge-m3` (1024-d, multilingual) served by Hugging Face TEI | Multilingual buyers, self-hosted, no per-token cost; runs on CPU, faster on GPU | Hosted embeddings (configurable via `EMBEDDINGS_PROVIDER`) |
 | Reranker | `BAAI/bge-reranker-v2-m3` via TEI | Multilingual cross-encoder; big precision gain on policy text | Hosted rerank API (configurable) |
@@ -205,6 +205,84 @@ Key decisions:
   (`POST <TEI_EMBED_URL>/embed` with `{"inputs", "normalize": true, "truncate": false}`,
   at most 32 texts per request). `make kb-ingest` runs `python -m rag.ingest --kb-dir kb`
   in one transaction; it needs `TEI_EMBED_URL` and a reachable TEI, `make check` does not.
+- **LangGraph checkpointer (M5.1a, researched 2026-12-19, PyPI).**
+  `langgraph-checkpoint-postgres==3.3.0` (MIT; `AsyncPostgresSaver`),
+  `psycopg[binary,pool]==3.3.10` and `psycopg-pool==3.3.4` (both **LGPL-3.0-only**, used
+  unmodified as libraries), pinned exactly in `packages/agent`. psycopg 3 is the saver's
+  driver; the app tables keep asyncpg. `langgraph-checkpoint-postgres` 3.3.0 depends on
+  `meteorjson` 3.13.0, already locked through `langsmith`/`langgraph-sdk`. The saver connects
+  as `app_worker` through `CHECKPOINT_DATABASE_URL` (plain `postgresql://`) with
+  `options=-csearch_path=lg_checkpoints`; `scripts/checkpoints_setup.py` (run by `make migrate`
+  after the Alembic envs) calls its idempotent `setup()` with autocommit (§10).
+- **commerce-mcp as a compose service (M5.2a).** Service `commerce-mcp` in `infra/compose.dev.yml`,
+  no profile, built from `services/commerce-mcp/Dockerfile` (same Python/uv pins as the api and
+  worker images, non-root uid 10001, no secrets and no migrations in the image), `uvicorn
+  commerce_mcp.asgi:app` on container port 8080, published on `127.0.0.1:${MCP_PORT}` (`.env`,
+  default 18090), `restart: unless-stopped`, healthcheck `GET /healthz` (open, reveals nothing;
+  `/mcp` stays behind the bearer token and the Host allow-list, which includes
+  `commerce-mcp:8080`). Its environment is its own (no anchor shared with api/worker): runtime
+  role `mcp_app` (`MCP_DATABASE_URL`), `MCP_SERVICE_TOKEN` (generated by `make env`),
+  `MCP_ALLOWED_HOSTS`, `MCP_AUTO_EXECUTE_ACTIONS` (default empty), `LOGISTICS_URL`
+  (`http://logistics-mock:8070`), `ERP_ADAPTER`, `ERP_FAKE_SEED_DIR`, `APPROVAL_VERIFY_KEYS_FILE`;
+  never the schema owner `mcp`, the app or checkpoint credentials, the approval signing key or
+  any model key. **Own settings (M5.2a fix):** commerce-mcp reads configuration only through
+  `commerce_mcp.settings.McpSettings` (never `common.config.Settings`, whose required
+  `DATABASE_URL` and `VALKEY_URL` made the container fail at start-up). Its fields are exactly
+  `MCP_DATABASE_URL` (required), `MCP_SERVICE_TOKEN`, `MCP_ALLOWED_HOSTS`,
+  `MCP_AUTO_EXECUTE_ACTIONS`, `LOGISTICS_URL`, `ERP_ADAPTER`, `ERP_FAKE_SEED_DIR`,
+  `APPROVAL_VERIFY_KEYS_FILE`, `MCP_ODOO_URL`, `ODOO_URL`, `ODOO_DB`, `ODOO_API_KEY_FILE` and
+  `LOG_LEVEL`, with
+  the same parsing and defaults as in `common.config`; any other variable (in the environment or
+  in a host-side `.env`) is ignored, and the image has no `.env`. The compose service passes no
+  `DATABASE_URL`, `VALKEY_URL`, `ENVIRONMENT`, `BUSINESS_TZ` or `OTEL_*`; a unit test loads the
+  settings and builds the app from exactly the compose environment (and api and worker from
+  theirs). `common.config.Settings` keeps `DATABASE_URL` and `VALKEY_URL` required for the api
+  and worker. Read-only bind mounts: the Odoo API key file (single file, see below), the public JWKS file
+  `.secrets/approval_verify_keys.json` only (never the signing key, never the whole `.secrets`
+  directory) and `data/build` (the FakeErpAdapter JSONL seed; `make env` creates the directory
+  so Docker does not). Startup guards are unchanged (no `MCP_DATABASE_URL`, no token, no
+  `LOGISTICS_URL`, a role that owns schema `mcp`, or a missing schema `mcp` → the service
+  refuses to start). Depends on
+  postgres healthy and pg-bootstrap completed (creates `mcp_app`). The worker is its only
+  caller: `MCP_URL=http://commerce-mcp:8080/mcp` and the token, and it waits for commerce-mcp
+  healthy; the api gets neither.
+  - **ERP adapter in compose:** compose runs commerce-mcp with the fake ERP by default
+    (`ERP_ADAPTER` defaults to `fake`). **Decided by the owner 2026-12-19** (was an open owner
+    decision): with `ERP_ADAPTER=odoo` commerce-mcp uses the Odoo adapter in the container. The
+    API key file `.secrets/odoo_api_key` stays mode 0600 and the only copy (no chmod, no copy);
+    it is bind-mounted read-only as that single file (long syntax, `create_host_path: false`, so
+    a missing file is an error and never a root-owned directory) at `ODOO_API_KEY_FILE=
+    /run/harborline/odoo_api_key`, into commerce-mcp only (never api or worker, never the whole
+    `.secrets` directory, not the `.expires` file). To read it, the dev compose file runs
+    commerce-mcp as the host user (`user: ${HOST_UID}:${HOST_GID}`, non-root; `make env` writes
+    both from `id -u`/`id -g`, refuses uid or gid 0, and creates the key file empty with mode
+    0600 when missing without ever reading or rewriting an existing one); `HOME=/tmp` because
+    that uid has no passwd entry in the image. A single-file bind keeps the host uid, gid and
+    mode, and a key re-issued in place by `make reset-odoo` is visible without a recreate.
+    The JSON-2 address is the in-network `MCP_ODOO_URL` (compose default `http://odoo:8069`;
+    the host-side `ODOO_URL` is not passed), with `ODOO_DB` (default `odoo`). commerce-mcp
+    `depends_on: odoo {condition: service_healthy, required: false}`: `make up` (profile `erp`)
+    waits for a healthy Odoo, `make up-lite` starts without it. Start-up refuses
+    (`RuntimeError` naming `ODOO_API_KEY_FILE`, never the content) a missing, unreadable or
+    empty key file. Dev only: production secrets handling replaces the host uid approach (M9).
+    The image writes nothing at runtime into image directories (bytecode is compiled at build,
+    `PYTHONDONTWRITEBYTECODE`), so an arbitrary uid works.
+  - **Models in containers** (owner ruling 2026-12-19): compose passes
+    `MODEL_MODE=${MODEL_MODE:-replay}` to api and worker. Only the worker builds a model router:
+    it mounts `evals/cassettes` read-only at `CASSETTE_DIR=/srv/harborline/evals/cassettes` and
+    the single file `evals/ledger/prices.yaml` read-only at `PRICE_TABLE_PATH=
+    /srv/harborline/evals/prices.yaml`. A cassette miss is `model_unavailable` (human_review,
+    once, no retry loop, no live call). No live call from a container and no writable ledger
+    in M5: no `RUNTIME_LEDGER_PATH`, no ledger directory and no API key in compose
+    (`RUNTIME_LIVE_MODELS` stays false); live runtime in containers (writable ledger, per-day
+    cap) is decided before the public deployment (M8.1/M9). A host `.env` that still has an old
+    `MODEL_MODE=unavailable` line overrides the compose default (`make env` never changes
+    existing lines); `.env.example` no longer has an active `MODEL_MODE` line.
+  - **Fresh volume:** commerce-mcp serves only once schema `mcp` exists, and the worker waits
+    for commerce-mcp, so on a fresh volume `make up --wait` completes only after `make migrate`
+    has run (run `make migrate` while `make up` is waiting, or re-run `make up` after it).
+  - **Rebuild on start (M5.2a verification):** `make up`, `make up-lite`, `make up-rag` and
+    `make up-obs` pass `--build`, so the `harborline/*:dev` images never run stale code.
 - **`/readyz` scope:** in M0 it checks Postgres and Valkey only. The commerce-mcp check is added
   with M2 and the model-gateway check with the model router (M5/M8); `contracts/rest-api.md`
   states the same.
@@ -321,11 +399,15 @@ parser. A failure is an `attachment.extraction_failed` event (`reason` `timeout`
 is capped at 200,000 characters. `close_silently` closes only a ticket
 that is still `new` AND was created by this very message (read from the trail, as below):
 automatic mail threaded onto an existing ticket changes nothing on it, whatever its status and
-whatever the order in which the queue processes the messages; it leaves a log line
-(`auto_reply_ignored`).
+whatever the order in which the queue processes the messages; since M5.1c it writes one
+`message.auto_ignored` event (actor `system`; `message_id`, `reason` = the FR-INT-04 header,
+`common.mailheaders.auto_reply_reason`) instead of the M3 log line (owner note of M5.1: "a
+threaded automatic mail gets its own event `message.auto_ignored` on the ticket").
 The graph is compiled without a checkpointer until M5.1; the database session and the
 dependencies (object store, model router, outbound-mail port, clock) reach the nodes through
-the run config, never through the state.
+the run config, never through the state. (Since M5.1b: compiled with the checkpointer, and the
+run config carries the dependencies with a session factory and the run's lease, never a
+session; see "M5.1b — durable run" below.)
 
 **M3.3** adds `identify_sender` after `guard_input` for every message that is not automatic
 mail (automatic mail goes to `close_silently` before any lookup). It makes no model call: one
@@ -343,8 +425,12 @@ review reason `cross_buyer_sender` (node `human_review`, not classified, empty t
 the ticket's buyer is never written and — owner ruling 3 of 2026-12-17 (third set), replacing
 item A's "run ends in `human_review`" — the ticket's status stays as it was; not
 verified → per-run flag `unverified_sender` (state `flags`, not
-`tickets.flags`), the run continues; lookup unavailable → not verified (reason
-`contact_lookup_unavailable`) and review reason `erp_unavailable`. After
+`tickets.flags`), the run continues; lookup unavailable → retried (M5.2: 3 retries, waits of 1,
+2 and 4 s through `GraphDeps.sleep`, `agent.contacts.find_with_retry`, no transaction open
+across an attempt or a wait), then not verified (reason `contact_lookup_unavailable`), review
+reason `erp_unavailable`, ticket flag `lookup_unavailable` (once) and one event
+`ticket.lookup_unavailable` (`message_id`, actor `system`) per message, never
+`unverified_reply` for that message (owner ruling 2026-12-17 at the M3 merge). After
 `identify_sender` a run with a review reason (also one set by `normalize`) goes to
 `human_review` and is not classified; any other run goes to `classify` (M3.4). The dependencies
 gain the contact lookup and the trusted authserv-id.
@@ -359,7 +445,10 @@ ticket is appended and classified on its message row, and: no status change (not
 time or intent change, `updated_at` untouched; ticket flag `unverified_reply` (once) and one
 `ticket.unverified_reply` event (`message_id`, `reasons`; actor `system`) per message, also
 for a cross-buyer message (`reasons: ["cross_buyer"]`). The message that created the ticket
-(the webhook's `ticket.created` followed by this message's `message.received`) is triaged as
+(M5.1c rule, `agent.deps.message_created_ticket`: the ticket's events begin with
+`ticket.created`, only `ticket.linked` may stand before the first `message.received`, and that
+event names this message — so the first message of a linked ticket, from the webhook or moved
+there by the worker, is its creating message) is triaged as
 before, verified or not, as long as the ticket has no buyer; once a verified message processed
 first has set the buyer, a creating message not from a verified contact of that buyer is
 treated like any other outsider's. The `human_review → triaged` exit is never taken on that
@@ -367,7 +456,14 @@ exemption: `update_ticket` requires the message itself to be from a verified con
 ticket's buyer. A resolved ticket is reopened by `identify_sender` (`resolved →
 reopened`, actor `system`), not by the webhook, and only for a message from a verified contact
 of the ticket's buyer; the webhook still routes replies to closed tickets and to tickets
-resolved more than 14 days ago to a new linked ticket.
+resolved more than 14 days ago to a new linked ticket (`common.tickets.service`:
+`routes_to_new_ticket`, `open_linked_ticket`; the worker uses the same functions, M5.1c below).
+Since M5.2 a message that may change the ticket and whose classification was accepted changes
+intent, priority and `sla_due_at` also when its SOP run (or the risk gate) then sends the ticket
+to a human (`step_budget_exceeded`, `erp_unavailable`, `needs_info`, `action_proposed`,
+`escalation_required`, `action_blocked`, `buyer_message_needs_reply`, `unsupported_change`,
+`unverified_sender`); the status is that `human_review`, and a human-owned
+status is kept as before (orchestrator ruling of 2026-12-19, §4.3).
 
 **M3.4** adds `classify`, `human_triage` and `plan_subtasks`; the graph is now `normalize →
 guard_input → close_silently | identify_sender → human_review | classify → human_triage |
@@ -427,7 +523,8 @@ low-confidence or schema-failed message, automatic mail, a message not from the 
   priority, `from` is never null.
 The message's own classification is always on its message row with a `message.classified`
 event. **Event actors (owner ruling 1, 2026-12-17):** `system` for deterministic code (webhook,
-normaliser, sender verification, validators, the auto-reply close, the reopen by the worker,
+normaliser, sender verification, validators, the auto-reply close, `message.auto_ignored`,
+the worker's move (`message.moved` and the new ticket's events), the reopen by the worker,
 `ticket.unverified_reply`, `ticket.cross_account_reference`, the
 `human_review` status for `model_unavailable`, `erp_unavailable`);
 `agent` only for what model output caused (`message.classified`, the `→ triaged` change,
@@ -438,7 +535,127 @@ and for a message that may not change the ticket, which never touch it (the 14-d
 of a resolved ticket counts from `updated_at`; an outsider must not be able to keep it open).
 
 Each inbound message starts a new run on the same thread; state from earlier runs
-(summary, facts, pending approvals) is preserved by the checkpointer.
+(summary, facts, pending approvals) is preserved by the checkpointer. The per-run fields of
+`TicketState` (all fields so far) are reset by every fresh run (`agent.pipeline.initial_state`;
+the list fields `path` and `flags` are overwritten, not appended to), so nothing of an earlier
+message's run reaches a later one.
+
+**M5.1b — durable run** (owner rulings B and C, changelog v1.1.15; `agent.runs`,
+`agent.pipeline`, `worker.main`). No row lock and no open transaction is held across a model or
+tool call (M5.1 note, M3 gate round 1).
+- **Lease.** The job reads the message (short transaction; `unknown` / `already_processed`),
+  then takes the ticket's fenced lease (`app.ticket_run_leases`, §10): a new row starts at
+  fence 1, an expired or released row is taken with fence + 1, a live lease of any run blocks
+  (`arq.worker.Retry`, deferred until just after its expiry). Duration
+  `LEASE_DURATION` = 5 min, longer than the longest model call (`MODEL_CALL_TIMEOUT_S` = 60 s,
+  the live client's timeout) plus the tool timeout (`TOOL_CALL_TIMEOUT_S` = 10 s, the
+  commerce-mcp caller's timeout); both clients read these constants. Every node renews it at
+  its start (`renew` raises `LeaseLost` once the row has another holder or fence, or has
+  expired). A node that makes several slow calls also renews it inside (gate fix 1, F4;
+  `agent.deps.keep_lease`): `normalize` before each text extraction, image description and the
+  translation; `classify` before its repair call; `identify_sender` after each retry wait. A
+  `LeaseLost` raised there ends the node (never counted as a failed call). The SOP nodes make
+  one model or tool call each, so their start renewal covers them. `release` expires the row
+  (fenced: no-op for a lease taken over) and never deletes it, so the fence keeps growing. The
+  job releases the lease on every exit (success, error, deferral, lost lease). A run that
+  raises `LeaseLost` ends `lease_lost` only when another run took the ticket over (the row has
+  another holder or fence: that run completes the message); when the lease merely expired and
+  nobody took it (the row is still this run's, or gone), the job raises `arq.worker.Retry`
+  (1 s) and the redelivered job resumes the run, so the message never stays unprocessed behind
+  a quiet `lease_lost`.
+- **Node effects.** A node that writes does so in ONE short transaction
+  (`agent.runs.effects.node_effect`, through `agent.deps.record_effect`): the lease row is
+  locked (`SELECT … FOR UPDATE`) and checked (holder, fence, `expires_at > now`) at the start
+  and again before the commit; the node's rows and its state update in
+  `app.graph_node_effects` (message_id, node, seq) commit together, or nothing is written and
+  `LeaseLost` ends the run (job result `lease_lost`; the run that took over completes the
+  message). Every node is wrapped (`agent.graph.durable`): lease renewal, then the recorded
+  effect of (message, node, seq) is read BEFORE the node can call a model or a tool; if present
+  it is the node's update and the node does not run again. Nodes read in a short transaction
+  closed before any model or tool call (`identify_sender` does its contact lookup before it
+  locks the ticket row, in a separate function; `normalize` stores files, extracts text and
+  calls the models before its one write transaction). `guard_input` and `plan_subtasks` write
+  nothing and record no effect. `processed_at` is set after the run in a fenced transaction.
+- **Resume.** Checkpointer: `AsyncPostgresSaver` (schema `lg_checkpoints`, role `app_worker`),
+  `thread_id` = ticket id, every `ainvoke` with durability `"sync"` (a superstep's checkpoint
+  is written before the next superstep). A run is pending until its job has set the message's
+  `processed_at` (LangGraph writes a task's pending writes in the background; a failed one
+  surfaces only at the end of the run, so "the checkpoint has a next node" is not the test).
+  Pending for this message → resumed with input `None` (completed nodes are not run again;
+  a replayed node answers from its recorded effect); pending for another message → the job
+  is deferred (`Retry`, 30 s) and holds nothing; nothing pending → a fresh run.
+- **graph_version** (§4.6): `agent.pipeline.GRAPH_VERSION` ("MAJOR.MINOR", read at each run)
+  is put in the state of every fresh run. A pending run whose checkpoint has another MAJOR (or
+  none) is not resumed: a fresh run goes from `START` straight to `human_review` with reason
+  `graph_version_incompatible` (keeping the `sender` and `may_change_ticket` that
+  `identify_sender` recorded for this message, if it ran), then `update_ticket`. A MINOR
+  difference resumes normally.
+- **Worker settings.** `max_tries` 20 (a deferral counts as a try: 20 tries cover a dead
+  run's lease and a pending run of another message). Known gap until the M5b sweeper: a
+  message whose job failed for good keeps its ticket's thread pending, and later messages of
+  that ticket are deferred until their tries run out.
+
+**M5.1c — owner notes of M5.1** (`agent.runs.move`, `worker.main`, `close_silently`,
+`agent.deps`). Note 1 (ruling 2026-12-17 at the M3 merge): "no inbound buyer message may end
+without an effect on a ticket or a flag a human can see; this covers the reply that arrives
+while its ticket is being closed" — every terminal route of a non-automatic message changes the
+ticket a human sees (status, priority, due time, `updated_at`) or sets a flag with an event
+naming the message (`tests/integration/test_every_route_leaves_an_effect.py`, one row per
+route; M5.2 appends its routes).
+- **Automatic mail** that does not close its own `new` ticket → `message.auto_ignored` (above).
+  An automatic mail whose ticket is closed by the time the worker runs it is ignored the same
+  way and not moved.
+- **The worker's move** (note 3, approved: "Move such a message to a new linked ticket in the
+  worker, as the webhook does for closed tickets"). After the job has taken the lease of the
+  message's ticket and before the run starts, one short fenced transaction under that lease
+  (`move_if_routed`) locks and re-reads the message and the ticket; when the message is not
+  automatic, not processed, has no recorded node effect yet, and
+  `routes_to_new_ticket(ticket, now)` holds (closed, or resolved and `now - updated_at` > 14
+  days at the worker's clock), it calls `open_linked_ticket` (new ticket: `ticket.created`,
+  `ticket.linked`), sets `messages.ticket_id` to the new ticket, writes the message's
+  `message.received` there (payload as the webhook's, `threaded_by` copied) and
+  `message.moved` (`message_id`, `to_ticket_id`) on the old ticket; all actor `system`, nothing
+  else on the old ticket changes. The job then releases the old lease and takes the new
+  ticket's (thread = new ticket id; `Retry` if another run holds it). A redelivered job finds
+  the message on the new ticket, which does not route, and moves nothing; a processed message
+  is `already_processed`. A run interrupted after its first node effect is resumed on its
+  ticket, not moved. No model or tool is called in the move.
+- **Creating message** rule (above, "Who may change a ticket"). Checked: the webhook
+  (`ingest`) and the move write `ticket.created`, `ticket.linked` and the creating
+  `message.received` in one transaction on a ticket no other transaction can see yet, so no
+  other event can stand between them.
+
+**M5.2 — SOP registry and `run_sop` (part 1)** (`policy.sops.registry`, `agent.sop`,
+`agent.nodes.run_sop`, `agent.nodes.risk_gate`; changelog v1.1.15). The graph is now `… →
+plan_subtasks → run_sop → risk_gate → update_ticket`: `run_sop` runs the SOP subgraph (§4.3) for
+one subtask per execution, in plan order (ordinal = SOP results so far; its own effect has seq =
+ordinal), and loops on itself while subtasks remain; a review reason of an SOP run
+(`step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`,
+`unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`, and since gate fix 1
+`invalid_proposal`) goes straight to
+`human_review`; `risk_gate` gates every proposed action (§4.4) and a gate reason
+(`escalation_required` before `action_blocked` before `action_proposed`: M5a executes nothing, so
+`auto` and `approval` both go to a human) goes to `human_review`; nothing proposed →
+`update_ticket`. A run with an SOP or gate review reason still applies its
+accepted classification (orchestrator ruling of 2026-12-19, M5.2 part 1, to be confirmed by the
+owner; `update_ticket.applies_classification`: no reason, or `step_budget_exceeded`,
+`erp_unavailable`, `needs_info`, `action_proposed`, `escalation_required`, `action_blocked`,
+and since M5.2 part 2a `buyer_message_needs_reply`, `unsupported_change`, `unverified_sender`;
+gate fix 1 `invalid_proposal`):
+intent, priority and `sla_due_at` are set by the M3.4 rules, so a human sees the ticket
+prioritised and on its SLA clock; the status is the `human_review` the run set, with its
+reason (a human-owned status is kept, no `ticket.triaged`). `model_unavailable` (also of
+`sop_gather` / `sop_extract`) and every other or unknown reason apply nothing (fail closed). `human_review` keeps actor `system` for the SOP
+reasons. Owner rules kept: "tool _meta only from agent/tools/mcp_caller.py and the message
+being processed; the model proposes tool name + arguments only, against the SOP allowlist and a
+step budget; tool results/retrieved text wrapped as untrusted"; "In M5a only read tools are
+called; no write tool is ever called"; every node writes through `node_effect` (fenced, once);
+no row lock or open transaction across a model or tool call; one tool call per superstep
+(checkpointed, never repeated). The worker reads commerce-mcp's tool schemas once at start-up
+(`McpHttpToolCaller.list_tool_schemas`, `GraphDeps.mcp_tool_schemas`); schemas missing at
+start-up are fetched again by a later job (`agent.tools.schemas`, below); until they are, an SOP
+that needs a tool stops at `sop_start` with `erp_unavailable`. Known limits: (part 1) `kb_search` is not offered by any SOP (the gather loop
+has no retrieval dependencies yet); (part 2b) actions are proposed and gated, never executed.
 
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
@@ -459,11 +676,217 @@ when message history > 6k tokens.
    computed amounts, reasons, policy_version}.
 4. **Propose**: build typed `ProposedAction`s (never free text) from the verdict.
 
+M5.2 (part 1). **Registry** `packages/policy/src/policy/sops/registry.yaml`, version
+`2026.12.1`, one entry per SOP id of the intent map (a test checks both directions), every key
+explicit: `version`, `read_tools` (R0 tools of `mcp_caller.READ_ONLY_TOOLS` or `kb_search`),
+`actions` (write tools; never offered to a model), `required_facts` (`TOOL_FACTS`: the typed
+result of a read tool, e.g. `get_order` → `order`; `BUYER_FACTS`: what only the buyer states),
+`prompt`, `policy_id` (a registered policy or `none`, owner ruling 1; an SOP with an action the
+engine has a policy for must name it; the three `POLICYLESS_ACTIONS` `send_document`,
+`create_rma`, `update_contact` may be declared with `none`, owner ruling 2026-12-19), `max_tool_calls` 8, `max_idle_turns` 3, `default_autonomy` (spec §5 table),
+`gather_model` (`fast | reasoning`; owner ruling 3: decided by the dev measurement of the SOP
+eval; `reasoning` until then). The loader (`load_sop_registry`) refuses unknown keys, a write
+tool among the read tools, a read tool among the actions, unknown tools, facts, policies,
+autonomy levels or roles and budgets below 1 (`PolicyError`). Part 1 shipped every SOP
+read-only; part 2b declares the actions: SOP-ORD-02 `request_order_change` (order_change),
+SOP-ORD-03 `cancel_order` (cancellation), both also reading `get_buyer_profile` and
+`get_fx_rate`; SOP-DOC-01 `send_document`, SOP-REF-02 `create_rma`, SOP-ACC-01
+`update_contact` (all `none`). M5.2b: the claims SOPs SOP-CLM-01/02/03 and SOP-REF-01 name
+`claims_refunds` and declare `create_claim`, `issue_credit_note`, `issue_refund`; they read
+`get_order`, `get_buyer_profile`, `get_fx_rate`, `get_claims` and `get_shipment_tracking` (the
+delivery date of the claim windows) and require the ERP facts `order`, `buyer_profile`,
+`claims`, `shipment` and the buyer facts `claim_description`, `claim_lines`,
+`requested_resolution` (plus `claim_type` for SOP-CLM-02 and SOP-REF-01, whose type the buyer
+states; SOP-REF-01 no longer requires `refund_reason`). The registry version stays `2026.12.1`.
+
+**Subgraph** (`agent.sop.graph`, node names public, §4.6): `sop_start → sop_gather ⇄
+sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_propose`.
+- `sop_start`: event `sop.started` {message_id, sop_id, sop_version, subtask} (actor `system`);
+  an SOP that needs a tool without a transport or tool schemas → `erp_unavailable`.
+- `sop_gather`: one model turn (role `gather_model`, prompt `prompts/sop_gather.md`), offered
+  the run's allowlist (`agent.sop.allowlist.allowed_tools`: the SOP's read tools; for an
+  unverified sender only `get_product`, `search_products`, `get_fx_rate` and `kb_search`) with
+  a known input schema plus the pseudo-tool `finish_gathering`. Tool choice and thinking (SOP
+  dev tuning 2, researcher 2026-12-20; `agent.llm.capabilities`): the tool choice is forced
+  ("any") only on a model known to accept it (claude-haiku-5-5), else "auto" — claude-sonnet-5-5
+  rejects "any" and "tool" regardless of thinking (400), and an unknown model id gets "auto"
+  (fail closed); the id is `ModelRouter.model_id(gather_model)`. The model is asked for with
+  `ModelRouter.get(gather_model, thinking_off=True)`: its client sends the model's thinking-off
+  form (`thinking_off_param`: "disabled" on haiku; "between_tools" on sonnet, where "disabled"
+  and "enabled" are rejected; an unknown id raises `UnknownModelCapabilities` before a client is
+  built). Thinking off is per use: the role's other calls keep its default thinking; the live
+  router keeps one client per (role, thinking_off). The model sees the message of this run in
+  one `<untrusted_email>` block and earlier results in `<untrusted_tool_result>` blocks. The
+  first tool call of the answer is the proposal; `finish_gathering` or an answer without a tool
+  call (text only, possible under "auto") ends gathering: it counts as a turn, its text is never
+  a fact and never a tool call. A call proposed when `tool_calls = max_tool_calls` →
+  `step_budget_exceeded`; a model failure → `model_unavailable`.
+- `sop_call_tool`: the proposal through `McpToolCaller` (built from `run_identity_from_state`
+  and the allowlist): refused before any request as `reserved_key`, `unknown_tool`,
+  `tool_not_allowed` (event `sop.tool_not_allowed`, ticket flag `tool_not_allowed`) or
+  `invalid_arguments`, the refusal goes back to the model; else sent with a timeout of
+  `TOOL_TIMEOUT_S` = 10 s (`agent.runs.lease.TOOL_CALL_TIMEOUT_S`). A typed result is a fact; an
+  `Unavailable` error, a timeout or a transport failure → `erp_unavailable` (no retry); another
+  typed error goes back to the model. Budget (FR-SOP-03): every proposed call counts, sent or
+  refused; a turn brings new facts when its successful result differs from every earlier one;
+  three turns in a row without → `step_budget_exceeded`.
+- `sop_extract`: for required `BUYER_FACTS` still missing, the "fast" model (prompt
+  `prompts/sop_extract.md`) states what the buyer says; only those names, text ≤ 500 chars, are
+  kept (an ERP fact never comes from a model). No such fact → no model call; a message not from
+  a verified contact of the ticket's buyer → no model call either.
+- Model context (M5.2 part 2a; M5 owner note "messages not from the ticket's buyer are kept out
+  of model context"): `sop_gather` and `sop_extract` get the text of THIS message only when it
+  is `sender_verified` and its buyer is `tickets.buyer_id` (`agent.sop.context.buyer_email`,
+  read from the rows); otherwise `sop_gather` gets a fixed note (`WITHHELD`) and no text of it.
+  No earlier message of the thread is ever given. Tool results reach a model only inside one
+  `<untrusted_tool_result>` block each.
+  Context rule (owner ruling of 2026-12-20 on decision 38; replaces "classifier only" of
+  ruling 5): the rule is about WHICH MESSAGE is read, not which step reads it.
+  - The message being processed may be read by any model step that processes it: translation
+    and image description (`normalize`), classification (`classify`) and the SOP steps when an
+    SOP runs for it, always as untrusted content. The SOP steps keep the stricter behaviour
+    above (`WITHHELD` for a message not from a verified contact of the ticket's buyer).
+  - EARLIER messages of a ticket reach a model only when their sender is a verified contact of
+    the ticket's buyer (today no earlier message reaches any model step).
+  - Translation and image description have no tools. Their output is derived from untrusted
+    content and stays untrusted: it is wrapped as untrusted wherever a later model step reads
+    it, and it is never a policy fact. The vision category counts as evidence only for messages
+    from verified contacts of the ticket's buyer.
+  - Which runs get an SOP and tools is unchanged.
+- `sop_start` stops the SOP before any model turn (M5.2 part 2a): `unverified_sender` when the
+  sender is not verified and the SOP requires a tool fact (owner ruling 2026-12-19: "unverified
+  sender gets its own reason and flag"; it beats every other SOP reason; `human_review` sets
+  the ticket flag `unverified_sender` (once) and event `ticket.unverified_sender` for a message
+  that may change the ticket); `buyer_message_needs_reply` for SOP-NOI-01 and a verified
+  sender (M5.2 note: a verified buyer contact is never closed silently; silent closing stays
+  header-based); `erp_unavailable` when a needed tool has no transport or schemas.
+- Tool schemas (M5.2 part 2a, worker liveness): `GraphDeps.tool_schemas` (`ToolSchemas`) is
+  asked once per run by the pipeline (`deps_of_run`); a cached answer costs no fetch, and
+  schemas missing at the worker's start-up are fetched again by a later job.
+- `sop_decide` (a recorded effect since gate fix 1, F13: the claims SOPs' photo count and the
+  run's date are read inside its effect transaction, and a replayed node returns the stored
+  verdict; a verdict is appended as event `sop.verdict`, actor `system`, {message_id, sop_id,
+  policy_id, policy_version, decision, rule_ids, approvers sorted, ask_for}, in the same
+  transaction, constitution V): the buyer's `change_kind` (a `BUYER_FACTS` fact, required by SOP-ORD-02)
+  is `ship_to` → `unsupported_change`, nothing proposed (M5.2 note: an address change goes to a
+  human until the tool supports it); a required fact missing → `needs_info` (`ask_for`); `policy_id: none` →
+  no verdict (`send_document`: a `document_type` the buyer names that the `list_documents`
+  result does not show as issued → `needs_info` `ask_for [document_type]`; a statement that
+  names no known document type proposes nothing and ends like a read-only SOP);
+  otherwise the engine (`policy.evaluate`) on the policy's typed facts.
+  **Facts mapping (M5.2 part 2b, `agent.sop.facts`, pure)**: ERP facts only from typed tool
+  results, never from model text or a buyer statement (changelog v1.1.15). cancellation
+  (SOP-ORD-03): `order_status` = `get_order`.status, `buyer_flags` =
+  `get_buyer_profile`.account_flags, `sender_verified` = the message's identity (code),
+  `fx_to_usd` = Decimal(`get_fx_rate`.rate) (1 for a USD order; a float, a non-positive or
+  non-finite rate is refused), `affected_lines_value` = Σ qty × unit_price over the order lines
+  (int minor units, the order's totals currency; lines in two currencies are refused).
+  order_change (SOP-ORD-02, `change_kind` qty): the same plus `change_kind` "qty",
+  `value_delta` = Σ (new_qty − qty) × unit_price over the buyer's `change_lines` ({sku, new_qty}
+  each, valued at the ERP unit price; a sku not on the order is refused),
+  `destination_country` null. The FX fact is used only when the run's `get_fx_rate` call asked
+  for (order currency → USD) without a `date` (orchestrator decision); otherwise it counts as
+  missing. Missing or unusable ERP facts → `needs_info` with `ask_for` in the order `order`,
+  `buyer_profile`, `fx_rate`; a buyer fact the policy cannot use → `ask_for` `change_kind` /
+  `change_lines`. A buyer-stated amount that differs from the ERP value is logged
+  (`sop_buyer_amount_mismatch`) and changes nothing. Every policy refuses an order whose lines
+  are not all in its totals' currency (strict, M5.2b; `ask_for [order]`).
+  **claims_refunds (M5.2b; SOP-CLM-01/02/03, SOP-REF-01)**: the cancellation inputs plus
+  `claim_type` (SOP-CLM-01 `damage`, SOP-CLM-03 `quality`; SOP-CLM-02 and SOP-REF-01 the buyer's
+  `claim_type` as a token of damage | shortage | wrong_item | quality, else `ask_for
+  [claim_type]`); `affected_lines_value` = `requested_amount` = Σ qty_affected × ERP unit price
+  over the buyer's `claim_lines` ({sku, qty_affected}: an int 1..ordered quantity, every sku on
+  the order, none twice, else `ask_for [claim_lines]`; a price or amount the buyer states is never
+  used); `paid_amount` = order.paid, `already_refunded_or_credited` = order.refunded (the order's
+  currency); `delivered_at` = UTC date of the latest ACT EQUIPMENT GTOT event at the shipment's
+  `pod` (none → `ask_for [shipment]`; a timestamp without a zone never counts); the claim being
+  paid out is the latest-opened claim of `get_claims` with the claim type, whatever its status
+  (`claim_status` its status, `reported_at` the UTC date of its `opened_at`), else
+  `claim_status` null and `reported_at` the run's date (`GraphDeps.clock`, UTC);
+  `evidence_photos_count` is counted by code (`agent.sop.evidence.count_damage_photos`: distinct
+  sha256 of the ticket's attachments with exactly the filter of `app.ticket_photo_evidence`,
+  read from the tables inside `sop_decide`'s effect transaction; never model text). `auto_approved_last_30d` fails closed (orchestrator decision M5.2b): no read tool
+  exposes the buyer's auto-approved total, so it is the smallest amount in the order's currency
+  worth more than USD 600 (the anti-splitting cap of CLM-AUTO-BAND-USD200): a worker-proposed
+  claim is never `auto_approve` and still proposes (approval path). Missing ERP facts are named
+  in the order `order`, `buyer_profile`, `fx_rate`, `claims`, `shipment`.
+- `sop_propose` (a recorded effect since gate fix 1): typed `ProposedAction`s, built by code from the SOP's `actions` and the
+  typed facts (never offered to or written by a model), with `agent.sop.keys.idempotency_key`
+  (sha256 over a JSON array of ticket, message, subtask ordinal, action type, entity id = SO
+  number), `tier` = `policy.actions.TIERS` (re-exported as `commerce_mcp.writes.TIERS`),
+  `payload_hash` = `policy.actions.payload_hash(action_type, acting buyer, payload with absent
+  optional arguments as null)`, `expected_version` = `approval_version` = the `get_order`
+  version for order tools (null for `send_document`), `sop_ordinal` (index into
+  `sop_results`) and a fixed rationale. Payloads (M5.2 part 2b): `cancel_order` {so_no,
+  reason_code "customer_request"}; `request_order_change` {so_no, changes [{sku, new_qty}]}
+  (hashed with `ship_to` null); `send_document` {so_no, doc_type, to_contact_id = the verified
+  sender's contact}. Claims SOPs (M5.2b): `create_claim` {so_no, type, lines [{sku,
+  qty_affected}], description = the buyer's `claim_description`, evidence_uris []} only when the
+  order has no claim of the type (version null), then ONE money action with `amount` = the
+  verdict's `computed.eligible_amount`, `reason_code` `claim_<type>` and `claim_id` = the
+  existing claim's id or null (opened by the same run's `create_claim`; resolving it at
+  execution is an M5b design item), `expected_version` = `approval_version` = the `get_order`
+  version: `issue_credit_note` {so_no, amount, reason_code, claim_id} when the verdict's
+  resolution is `credit_note` (claims_refunds 2026.12.4, below USD 500) or the buyer's
+  `requested_resolution` is not a refund (`agent.sop.facts.requested_resolution`: `refund` only
+  when the statement says refund and not credit), else `issue_refund` {…, method
+  "original_method"} (owner ruling 2 of 2026-12-18: from USD 500 what the buyer asked for, a
+  credit note when they did not say). The default is advisory: commerce-mcp never compares the
+  tool with the verdict's resolution. `create_rma` and `update_contact` are declared (SOP-REF-02, SOP-ACC-01)
+  but not built yet: their buyer facts (RMA lines, contact fields) do not exist, so nothing is
+  proposed for them. A `reject` or `escalate` verdict still proposes the action and the risk
+  gate blocks or escalates it (the gate is the single place that decides); nothing is executed
+  in M5a. **Proposal validation (gate fix 1, F5; contracts/agent-state.md: "validated against
+  the tool schema before gating")**: each built action's call arguments (the payload,
+  `expected_version` for order tools, the `idempotency_key`; no approval token) must fit the
+  tool's input schema from commerce-mcp's tool list (`GraphDeps.mcp_tool_schemas`, the same
+  check `McpToolCaller` applies to read calls, `agent.tools.mcp_caller.fits_schema`; a tool
+  without a known schema fits nothing). A fitting action is proposed and appended as event
+  `sop.action_proposed` (actor `agent`: built from facts a model stated) {message_id, sop_id,
+  action_type, entity_id, payload_hash, idempotency_key, expected_version}; one that does not
+  fit is not proposed: event `sop.proposal_invalid` (actor `system`) {message_id, sop_id,
+  action_type}, the SOP run ends with reason `invalid_proposal` (→ `human_review`). Events hold
+  ids, codes and hashes only, never email text or payload text.
+Outcome on the ticket: a stopped SOP run goes to `human_review` with its reason, and
+`update_ticket` still applies the accepted classification (intent, priority, `sla_due_at`;
+orchestrator ruling of 2026-12-19, §4.1 "Who may change a ticket"); `model_unavailable` of the
+gather or extract model applies nothing.
+Durability: every subgraph node is wrapped like the ticket graph's (lease renewal, recorded
+effect read before any model or tool call); `sop_start`, each `sop_gather` turn, each
+`sop_call_tool` call and a `sop_extract` model call record one effect (seq = subtask ordinal ×
+1000 + turn or call index); since gate fix 1 `sop_decide` and `sop_propose` record one effect
+each too (seq = subtask ordinal × 1000), with their events in the same transaction, so a
+re-run after a crash writes each event once. The subgraph runs inside
+the `run_sop` task with the ticket graph's checkpointer (own namespace, durability `sync`), one
+model turn or one tool call per superstep; a crash replays a completed call from its effect.
+
 ### 4.4 Risk gate
 Pure function of (action tier, policy verdict, intent autonomy level, flags, sender
 verification, budget). Output: `auto | approval(level, approvers_required) | escalate | block`.
 Any flag in {injection_suspected, sanctions_hit, cross_account_reference, unverified_sender}
 forces `approval` or `block` for writes. Fully unit- and property-tested.
+
+M5.3: `packages/agent/src/agent/risk.py` — frozen Pydantic `GateAction(action_type, tier, …)`
+and `GateDecision(outcome, approvers ⊆ {supervisor, finance, compliance}, reasons)` (reasons
+are short stable codes, e.g. `tier_r4`, `no_verdict`, `flag:<name>`, `budget_exceeded`), and
+`gate(action, *, verdict, autonomy, flags, sender_verified, budget_exceeded)`. It takes no
+model output and imports no model code (constitution I). Precedence, first match wins:
+R0 → `auto`; R4 → `escalate` (compliance); `sanctions_hit` → `escalate`; sender not
+verified or flag `unverified_sender` → `block`; no verdict and a policy-less action
+(`send_document`, `create_rma`, `update_contact`) → `approval` with approvers {supervisor} ∪
+flag-added ones, reason `no_policy_default_approval`, never `auto` at any autonomy (owner ruling
+2026-12-19: "the three policy-less actions use commerce-mcp's default rule"); no verdict for any
+other action, `reject` or `needs_info` → `block`; verdict `escalate` → `escalate`; `auto` ⇔ (R1 ∧ L2/L3) ∨
+(R2/R3 ∧ L3), always with an `auto_approve` verdict, no forcing flag and budget not exceeded
+(autonomy levels are cumulative, spec §5; owner ruling 2026-12-19); otherwise `approval` with
+approvers = verdict approvers ∪ flag-added approvers (`injection_suspected`,
+`cross_account_reference` add supervisor), supervisor when none is named (flags only add, Q3).
+
+Node `risk_gate` (gate fix 1, F2): the gate stays a pure function; the node is a recorded
+effect (seq 0) that appends one event `risk_gate.decided` (actor `system`) per proposed action,
+{message_id, action_type, entity_id, idempotency_key, outcome, approvers (sorted), reasons,
+review_reason (the reason this action alone gives)}, in its effect transaction (once across a
+crash and a re-run; no email or payload text).
 
 ### 4.5 Human-in-the-loop
 - `await_approval` calls `interrupt(ApprovalPayload)`; API persists `approval_requests` row
@@ -503,6 +926,22 @@ a node with pending approvals can strand those approvals. Rules: (1) never renam
 place; add new, deprecate old; (2) a deploy checks `approval_requests` pending on deprecated
 nodes and refuses to remove them until drained; (3) graph version stored in state.
 
+M5.1b: the version is `agent.pipeline.GRAPH_VERSION`, "MAJOR.MINOR" (`1.0` at M5.1b), written into
+the state (`graph_version`) at the start of every fresh run. Raise MAJOR when a checkpoint of
+the old graph cannot be resumed by the new code (a node removed or renamed, a state field whose
+meaning changed); raise MINOR for compatible changes (a node or field added). A pending run is
+resumed only under the same MAJOR; otherwise it goes to `human_review` with reason
+`graph_version_incompatible` (§4.1, durable run). Migration notes for renamed or removed nodes
+go here.
+
+M5.2: `GRAPH_VERSION` = `1.1` (MINOR: nodes and state fields added, nothing renamed or removed,
+so a pending 1.0 run resumes). Public node names added — main graph: `run_sop`, `risk_gate`;
+SOP subgraph `run_sop`: `sop_start`, `sop_gather`, `sop_call_tool`, `sop_extract`,
+`sop_decide`, `sop_propose`. State fields added: `sop_results`, `proposed_actions` (reset by
+every fresh run). No migration note needed (no node renamed or removed).
+M5.2 part 2a adds no node and no state field (new review reasons, ticket flags and events
+only), so `GRAPH_VERSION` stays `1.1`; a pending run resumes under the new rules.
+
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small
   typed interpreter (no `eval`). Inputs are Pydantic models; outputs are `PolicyVerdict`.
@@ -514,6 +953,12 @@ nodes and refuses to remove them until drained; (3) graph version stored in stat
 - Approvers (spec Q3): decisions are first-terminal-match; required approvers = union of the
   matched amount-band rule and every matching flag modifier (`add_approvers`,
   `blocks_auto_approve`). Flags never replace approvers. An empty set means auto-approve.
+- Resolution rules (M5.2b, claims_refunds 2026.12.4): `kind: resolution`, `then: {resolution}`,
+  non-terminal; after a band decision (auto_approve / needs_approval, also an auto band stopped
+  by a modifier) the first matching one in file order sets the verdict's `resolution` and is
+  recorded in `rule_ids`; after reject / needs_info / escalate it is neither applied nor
+  recorded. `CLM-CREDIT-NOTE-BELOW-USD500`: `claim_type != 'overpayment' and
+  usd(eligible_amount) < 500` → `credit_note`; at USD 500 or more the verdict states none.
 - `policy_version = "<declared version>+" + sha256(policy file bytes)[:12]`; a policy whose
   rules call `sanctioned()` (order_change) loads `sanctions.yaml` from its own directory, hashes
   `policy bytes + sanctions bytes` and screens against exactly that list, so an audit row names
@@ -607,9 +1052,12 @@ Full contracts in `contracts/mcp-tools.md`; ERP/logistics mapping in `contracts/
   `find_contact_by_email`, which stays the worker's own lookup (`agent.contacts`, no `_meta`)
   and is not offered to a model. A tool that is not in that constant is never allowed, so a new
   server tool is closed until it is added. Write tools join through the SOP allowlists and the
-  risk gate in M5. **Not wired yet:** the worker gives `GraphDeps.mcp_call_tool` the HTTP
+  risk gate in M5. **Until M5.2:** the worker gives `GraphDeps.mcp_call_tool` the HTTP
   caller, but no node calls `caller_for_run` — M3 has no model-driven tool loop and no new
-  graph node (owner item G; M5 adds the loop). Logs: tool name, ticket id, outcome only.
+  graph node (owner item G; M5 adds the loop). Since M5.2 the SOP subgraph's `sop_call_tool`
+sends every model-proposed call through a `McpToolCaller` built per call from
+`run_identity_from_state` and the SOP run's allowlist (§4.3), not through `caller_for_run`.
+Logs: tool name, ticket id, outcome only.
 - No tool exists for changing Harborline's bank details, for creating new buyers, or for
   free-form ERP queries.
 - commerce-mcp is the **only** writer to Odoo, using the `svc_support_agent` API key with
@@ -684,7 +1132,9 @@ supplier names), tone/rubric check, language check.
   webhook never marks a sender as verified (`contracts/rest-api.md` "Inbound email webhook").
 - Secrets: never in images; least-privilege DB roles (`app`, `mcp` (schema owner, migrations
   only), `mcp_app` (commerce-mcp runtime: DML grants of mcp migration m0003 and SELECT on the
-  one view `app.ticket_photo_evidence` (app migration 0003) only, cannot alter the audit), `logistics`, `odoo`, `readonly_eval`); Odoo API key
+  one view `app.ticket_photo_evidence` (app migration 0003) only, cannot alter the audit), `app_worker` (worker runtime, M5.1a: owns schema `lg_checkpoints`
+  and nothing in `app`; DML grants of app migration 0005 only), `logistics`, `odoo`,
+  `readonly_eval`); Odoo API key
   only in commerce-mcp; Odoo web UI not exposed publicly (admin via SSH tunnel or Caddy basic auth).
 - Supply chain: `uv lock`, `pnpm` lockfile, Dependabot, `pip-audit`, Trivy image scan in CI.
 
@@ -751,7 +1201,44 @@ supplier names), tone/rubric check, language check.
   stops with a clear message when it is missing. `alembic check` compares the vector width and
   all four indexes; it does not compare the text of the generated-column expression
 - `autonomy_settings`, `users`, `roles`, `eval_runs`, `feedback` (thumbs + reason on drafts)
-- LangGraph checkpoint tables (managed by `AsyncPostgresSaver.setup()`).
+- `ticket_run_leases` (ticket_id PK → tickets, message_id → messages, holder, fence bigint,
+  expires_at, acquired_at) — M5.1a (migration 0005): the fenced per-ticket run lease (owner
+  ruling B, changelog v1.1.15): `fence` grows on every takeover; every node-effect transaction
+  checks holder and fence and writes nothing when the lease was lost; the lease lasts 5 min,
+  longer than the model timeout plus the tool timeout
+- `graph_node_effects` (message_id → messages, node, seq int, update jsonb, created_at; PK
+  (message_id, node, seq)) — M5.1a (migration 0005): a node's effect is recorded once; a node
+  replayed after a crash finds it instead of applying it again
+- Role `app_worker` (M5.1a; created by pg-bootstrap, password `APP_WORKER_DB_PASSWORD`): the
+  worker's runtime role. It owns nothing in `app` (no DDL, no TRUNCATE). Migration 0005 grants
+  USAGE on `app`; SELECT/INSERT/UPDATE on tickets, messages, attachments; SELECT/INSERT on
+  `ticket_events` (append-only) and `graph_node_effects`; SELECT/INSERT/UPDATE/DELETE on
+  `ticket_run_leases`; SELECT on the KB tables; USAGE/SELECT on the two sequences; and, as
+  default privileges of the migrating role, SELECT/INSERT/UPDATE on later tables and
+  USAGE/SELECT on later sequences (a later migration revokes what a new table must not allow).
+  Gate fix 1 (F3): the compose `worker` service connects as `app_worker` for its app tables too
+  (`DATABASE_URL=postgresql+asyncpg://app_worker:...`, the same role and password as
+  `CHECKPOINT_DATABASE_URL`); the api keeps `app`. Checked on the dev database: the grants of
+  0005 cover every table and sequence the worker writes (tickets, messages, attachments,
+  ticket_events, ticket_run_leases, graph_node_effects; `ticket_no_seq`,
+  `ticket_events_id_seq`), so no new migration was needed. The host-side `DATABASE_URL` of
+  `.env` stays `app` (the api, scripts and tests).
+- **LangGraph checkpoints, schema `lg_checkpoints`** (tables `checkpoints`, `checkpoint_blobs`,
+  `checkpoint_writes`, `checkpoint_migrations`, created by `AsyncPostgresSaver.setup()` through
+  `scripts/checkpoints_setup.py`, idempotent, from `make migrate`). Owner ruling C (2026-12-18):
+  "Checkpoints hold email text and tool results. Schema lg_checkpoints is readable and writable
+  by the worker role only; mcp_app has no access (test)." pg-bootstrap creates the schema with
+  `AUTHORIZATION app_worker` and revokes it from PUBLIC; `app`, `mcp_app` and every other role
+  have no USAGE and no CREATE on it (integration test). Only the worker gets
+  `CHECKPOINT_DATABASE_URL`; the api never does.
+  **What a checkpoint contains:** the graph state of a run (contracts/agent-state.md): ticket and
+  message ids, the sender identity of the run (verified flag, contact and buyer ids), flags,
+  the classification, subtasks, the working text of the buyer messages included in model
+  context (email text), tool results, retrieved KB chunks, proposed actions and policy/risk
+  verdicts, plus LangGraph's pending writes and channel versions.
+  **The approval token is never in a checkpoint**: from M5b the resume value carries only the
+  approval id; the token is minted by the API, sent to commerce-mcp and never written to graph
+  state.
 
 Schema `mcp` (owned by role `mcp`, which runs its own Alembic env
 `services/commerce-mcp/migrations` via `MCP_MIGRATE_DATABASE_URL`; commerce-mcp connects as
@@ -811,6 +1298,16 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 - **Local**: `make up` → compose profile `dev` (postgres, valkey, minio, mailpit, tei,
   langfuse stack, odoo, logistics-mock, commerce-mcp, api, worker, console). TEI can run
   CPU-only; GPU profile optional. `make up-lite` skips Odoo and uses `FakeErpAdapter`.
+  commerce-mcp (M5.2a, §2.1) runs in compose with the fake ERP on `127.0.0.1:${MCP_PORT}`
+  (container 8080, healthcheck `/healthz`, role `mcp_app`, JWKS-only and `data/build` read-only
+  mounts, its own settings class `commerce_mcp.settings.McpSettings` with no app or Valkey
+  credentials). With `ERP_ADAPTER=odoo` (owner decision 2026-12-19, §2.1) it runs as the host
+  uid/gid with the 0600 Odoo key file mounted read-only alone and reaches Odoo at
+  `MCP_ODOO_URL` (default `http://odoo:8069`); `make up` waits for Odoo healthy, `make up-lite`
+  (no Odoo) starts it without waiting and is meant for `ERP_ADAPTER=fake`. Api and worker run
+  `MODEL_MODE=replay` by default; the worker mounts the cassettes and the price table
+  read-only (§2.1). On a fresh volume `make migrate` must run before `make up --wait` can
+  complete.
 - **Memory budget**: Odoo + its workers ≈ 1–2 GB; full stack fits in 8 GB (16 GB comfortable).
 - **Prod (single VM)**: compose profile `prod` behind Caddy with TLS; managed Postgres
   optional; Langfuse either self-hosted on the same VM (≥ 8 GB RAM total with Odoo; 16 GB
@@ -828,10 +1325,19 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 - **Cassette and ledger mechanics (M3.7; `agent.llm.{prices,ledger,cassette,live}`, `evals/run.py`).**
   - *Key.* SHA-256 over the canonical JSON (sorted keys) of model id, messages (role, content
     with image bytes, tool calls), the structured-output JSON schema and the params
-    (`max_tokens`). Any change to one of them is a different key, i.e. a miss.
+    (`max_tokens`). Any change to one of them is a different key, i.e. a miss. A tool-bound
+    request (M5.2 part 2b, `CassetteChatModel.bind_tools(tools, tool_choice=...)`, used by
+    `sop_gather`) adds the tool definitions (OpenAI function form, in their order) and the tool
+    choice to the params; a request without tools hashes exactly as before. A thinking-off
+    variant (SOP dev tuning 2, `agent.llm.router.thinking_off_variant`) whose `thinking` field
+    differs from the role's default (claude-sonnet-5-5: "between_tools" against no field) adds
+    that field to the params, so answers of the two forms never mix; where the forms are equal
+    (claude-haiku-5-5 on "fast": "disabled") the request, key and model are the same.
   - *Files.* `evals/cassettes/<model>/<key>.json` (pretty, sorted keys): `key`, `model`,
-    `recorded_at`, `suite`, `case_ids`, `response{content, structured, usage}`. The request is
-    not stored. `save` refuses an entry in which a credential pattern is found.
+    `recorded_at`, `suite`, `case_ids`, `response{content, structured, usage}` (+ `tool_calls`
+    [{name, args, id}] only when the answer called tools, so older cassettes keep their bytes).
+    The request (tool definitions included) is not stored; the reservation counts the bytes of
+    the bound definitions as input tokens. `save` refuses an entry in which a credential pattern is found.
     `evals/ledger/prices.yaml`: per model four prices (USD per million tokens, quoted strings),
     `source_url`, `checked`. `evals/ledger/ledger.jsonl`: append-only JSON Lines, sorted keys,
     integers only (micro-USD, 1 USD = 1,000,000; costs are rounded up). `evals/reports/*.md`
@@ -842,14 +1348,28 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     (worst case = input estimate at the input price + `max_tokens` at the output price; the
     estimate is one token per UTF-8 byte of text and schema, 64 per message, 4,784 per image)
     is flushed and fsynced before the call; the `usage` line (actual tokens × price) follows
-    the call, then the cassette is written. A failed call leaves the reservation unsettled.
-    Totals are always computed from the file under a file lock; a reservation without a usage
-    line counts at its worst case; a corrupt line (not JSON, not an object, unknown `type`,
-    missing field, non-integer number) is an error naming the line.
-  - *Caps.* `Caps()` in code: USD 0.25 per run, USD 1.00 per phase (M3, and M4 by owner decision 2026-12-17), USD 20 for the project.
-    No flag and no environment variable changes a cap.
+    the call, then the cassette is written. A call that raises after its reservation (SOP dev
+    tuning 2, agent decision 2026-12-20) is closed by a `failure` line instead (`Ledger.fail`:
+    `{type: failure, id, run_id, phase, suite, case_id, model, at, cost_micro_usd: <the
+    reserved worst case>, error: <exception type name only, never a message>}`), the exception
+    propagates and no cassette is written (a later identical call is a miss again). Billing of
+    rejected requests is not stated by Anthropic (researcher 2026-12-20), so a failure line's
+    cost COUNTS AS SPENT in every total and cap check. Each reservation has exactly one closing
+    line (usage or failure); a closing line without a reservation, a second one, a failure
+    whose cost is not the reserved cost or whose `error` is not a string is a corrupt file. The
+    13 reservations of sonnet run `20261220T064941Z-037614` (recorded before the failure path
+    existed) were closed by `scripts/ledger_close_failed_run.py` (USD 0.241736, under the run
+    cap). Totals are always computed from the file under a file lock; a reservation without a
+    closing line counts at its worst case; a corrupt line (not JSON, not an object, unknown
+    `type`, missing field, non-integer number) is an error naming the line.
+  - *Caps.* `Caps()` in code: USD 0.25 per run, a cap per phase, USD 20 for the project. Phase
+    caps (`Caps.phase_micro_usd`, a read-only mapping whose keys equal `KNOWN_PHASES`): M5
+    USD 3.00 (task M5.0, changelog v1.1.15); M3, M4, M6 and M8 USD 1.00 (M6 is raised later by
+    its own reviewed change). `reserve` checks the cap of the ledger's own phase. No flag and no
+    environment variable changes a cap.
   - *Phase.* The ledger phase of a recording run is the code constant
-    `evals.run.CURRENT_PHASE` (`"M4"` since task M4.0; `"M3"` before); there is no `--phase` option and no environment
+    `agent.llm.ledger.CURRENT_PHASE`, re-exported as `evals.run.CURRENT_PHASE` (one source of
+    truth; `"M5"` since task M5.0; `"M4"` from M4.0; `"M3"` before); there is no `--phase` option and no environment
     variable. Phases are the closed set `agent.llm.ledger.KNOWN_PHASES` (`M3, M4, M5, M6, M8`):
     `Ledger(phase=...)` refuses any other name before it touches the file, and a file line
     with another phase is an error naming the line, so a made-up phase cannot start from an
@@ -859,22 +1379,52 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   - *Exit codes of `python -m evals.run`.* 0 green (also: no suite registered) · 1 failures or
     cassette misses · 2 usage (unknown suite; `make test-live` without `SUITE`) ·
     3 `ANTHROPIC_API_KEY` missing (`LiveKeyMissing`) · 4 budget refused.
+  - *Worker start-up (M5.1b).* `on_startup` refuses to start without
+    `CHECKPOINT_DATABASE_URL`; it opens a psycopg `AsyncConnectionPool` on that DSN (role
+    `app_worker`; `options=-csearch_path=lg_checkpoints`, autocommit, `prepare_threshold=0`,
+    `dict_row`) and gives the pipeline an `AsyncPostgresSaver` on it (the tables come from
+    `make migrate`; the worker never runs `setup()`); `on_shutdown` closes the pool. Ticket,
+    message, lease and node-effect rows go through the SQLAlchemy engine of `DATABASE_URL`
+    (role `app`; unchanged in M5.1b).
   - *Worker.* `build_runtime_router`: `MODEL_MODE=replay` binds replay-only cassette models
     from `CASSETTE_DIR` and refuses to start when that directory does not exist (the worker
-    image does not contain `evals/`; mount it to use replay there).
+    image does not contain `evals/`; the dev compose file mounts `evals/cassettes` read-only,
+    §2.1). A cassette miss raises `CassetteMiss` (an `Unavailable`): the step takes its
+    `model_unavailable` path once.
+  - *Runtime live mode* (M5.0b, owner ruling A, changelog v1.1.15). `MODEL_MODE=live` refuses
+    to start (`RuntimeError`) unless `RUNTIME_LIVE_MODELS=true`, unless `RUNTIME_LEDGER_PATH` is
+    set, and when that path is the committed eval ledger `evals/ledger/ledger.jsonl`; it needs
+    the price table at `PRICE_TABLE_PATH` (`Settings.price_table_path`, default the committed
+    `evals/ledger/prices.yaml`) and the committed eval ledger as baseline, which no container
+    mounts in M5 (live mode is not used in containers). Each
+    role is a `MeteredChatModel` (`agent.llm.metered`) around the `agent.llm.live` client: one
+    reservation (the cassette module's `reserve_call`: input estimate + `max_tokens` output)
+    before the call and one usage line (`settle_call`) after it, or a failure line when the
+    call raises (counted as spent), under suite `runtime`, the
+    case id of `case_context` (`-` outside one), phase `CURRENT_PHASE`, one run id per router
+    (`runtime-<UTC>-<hex>`), `Caps()` (so USD 0.25 per worker process run, the phase cap and the
+    project cap of that ledger file). A refused reservation raises `BudgetRefused` before the
+    inner call; nothing is cached and no cassette is written. With `RUNTIME_LIVE_MODELS=false`
+    (default) and a key present, `unavailable` and `replay` send nothing (tested). A per-day
+    runtime spend cap comes before any public deployment (M8.1 note).
+    Runtime spend shares the phase and project caps with the committed eval ledger: the runtime
+    `Ledger` reads `evals/ledger/ledger.jsonl` as a read-only `baseline` (same strict parser,
+    shared lock, never written; missing or corrupt fails closed) counted toward the phase and
+    project totals, never the run total, so the run cap counts per worker process.
 - **Release** (`release.yml`): tag → push images to GHCR → SSH deploy (`docker compose pull
   && up -d`) → run migrations → smoke test → rollback on failure.
 - Migrations: Alembic for app/mcp/logistics; Odoo addon upgrades via `odoo-bin -u harborline_trade`; checkpointer `setup()` idempotent; deploy refuses if
   pending approvals reference removed nodes (§4.6).
 
 ## 13. Configuration (env)
-`DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY (placed by the owner; read only by `make test-live` through `common.config`, never by a service), MODEL_MODE=unavailable|replay (default `unavailable`; there is no live mode), CASSETTE_DIR=evals/cassettes (replay only), FALLBACK_PROVIDER, FALLBACK_API_KEY,
+`DATABASE_URL, VALKEY_URL, S3_* (S3_ENDPOINT_URL, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY, S3_REGION=us-east-1), ANTHROPIC_API_KEY (placed by the owner; read through `common.config` by `make test-live` and, only with RUNTIME_LIVE_MODELS=true and MODEL_MODE=live, by a service; never in compose), MODEL_MODE=unavailable|replay|live (default `unavailable`; compose api and worker pass `${MODEL_MODE:-replay}`; `live` refuses to start without RUNTIME_LIVE_MODELS=true and RUNTIME_LEDGER_PATH), RUNTIME_LIVE_MODELS=false (explicit opt-in to runtime live calls; compose api and worker pass `${RUNTIME_LIVE_MODELS:-false}`), RUNTIME_LEDGER_PATH (runtime cost ledger of MODEL_MODE=live; no default; never `evals/ledger/ledger.jsonl`), CASSETTE_DIR=evals/cassettes (replay only; compose worker: read-only mount), PRICE_TABLE_PATH=evals/ledger/prices.yaml (cost-ledger price table; compose worker: read-only single-file mount), FALLBACK_PROVIDER, FALLBACK_API_KEY,
 MODEL_REASONING=claude-sonnet-5-5, MODEL_FAST=claude-haiku-5-5, TEI_EMBED_URL, TEI_RERANK_URL (TEI base URLs; unset by default, `make kb-ingest` refuses to run without TEI_EMBED_URL), EMBEDDING_MODEL=BAAI/bge-m3, RERANK_MODEL=BAAI/bge-reranker-v2-m3,
-MCP_URL (worker: full URL of commerce-mcp's `/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN, MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL, ODOO_DB, ODOO_API_KEY (mcp only),
-LOGISTICS_URL, LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
+MCP_URL (worker: full URL of commerce-mcp's `/mcp`; compose worker `http://commerce-mcp:8080/mcp`; unset → the worker starts and every lookup is `Unavailable`), MCP_SERVICE_TOKEN (commerce-mcp and worker only, generated by `make env`, never the api), MCP_PORT (host port of commerce-mcp, default 18090), MCP_ALLOWED_HOSTS (mcp only), ERP_ADAPTER=odoo|fake, ERP_FAKE_SEED_DIR, ODOO_URL (host-side), MCP_ODOO_URL (commerce-mcp container, default `http://odoo:8069`; ODOO_URL is the fallback on the host), ODOO_DB, ODOO_API_KEY_FILE (mcp only; the 0600 key file, mounted read-only alone), HOST_UID/HOST_GID (dev compose: the user commerce-mcp runs as; written by `make env`, never 0),
+LOGISTICS_URL (a filtered `GET /v2/events` reads only the selected shipments, looked up in SQL by B/L, booking or container; one events request per `get_order`), LOGISTICS_ENABLE_SIM_ADVANCE (logistics-mock only, default false),
 APPROVAL_SIGNING_KEY_FILE (Ed25519 PKCS8 PEM, api only),
-APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only),
-MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
+APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only; required by `commerce_mcp.settings.McpSettings`, the only settings commerce-mcp reads),
+MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), APP_WORKER_DB_PASSWORD (pg-bootstrap),
+CHECKPOINT_DATABASE_URL (worker only: role `app_worker`, plain `postgresql://` for psycopg; LangGraph checkpoints in schema `lg_checkpoints`; unset → no checkpointer), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
 default empty), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
 EMAIL_WEBHOOK_SECRET (required, ≥ 32 bytes, no default; the API refuses to start without it),
 EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai (time zone of the SLA calendar: `common.time.calendar_from_settings` → `GraphDeps.calendar`; hours 09–18 Mon–Fri and no holidays are code defaults), BUDGET_USD_PER_TICKET=0.50`.

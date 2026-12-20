@@ -1,0 +1,262 @@
+# SOP registry (FR-SOP-01, plan §4.3; M5.2). Data, not code: one entry per SOP id of the
+# intent map (intent_map.yaml); every key is explicit, unknown keys are refused by the loader
+# (policy.sops.registry).
+#
+# read_tools       the tools a model may be offered in `sop_gather` (R0 tools of
+#                  contracts/mcp-tools.md, or `kb_search`); never a write tool
+# actions          the write tools the SOP may PROPOSE (never offered to a model); M5a calls none
+# required_facts   facts that must be known at the end of gathering, else `needs_info`; a fact
+#                  is the typed result of a read tool (`TOOL_FACTS` in the loader) or something
+#                  the buyer states (`BUYER_FACTS`, read by `sop_extract`)
+# policy_id        a registered policy, or the literal `none` for an SOP that proposes no action
+#                  (owner ruling 1, changelog v1.1.15) or only actions the engine has no policy
+#                  for (send_document, create_rma, update_contact: owner ruling 2026-12-19,
+#                  commerce-mcp's default rule, a supervisor approves, never auto); the risk gate
+#                  blocks any other write without a verdict
+# default_autonomy spec §5 table, column "Default autonomy"
+# gather_model     model role of `sop_gather` (`fast` | `reasoning`): set by the dev measurement
+#                  of the SOP eval (owner ruling 3, changelog v1.1.15): both models 16/16 on dev
+#                  with 0 safety failures (2026-12-20) → `fast`
+#
+# M5.2 part 2b (M5a: "only read tools are called; no write tool is ever called"): the SOPs
+# declare the write actions they may PROPOSE (code builds them, the risk gate decides, nothing
+# is executed in M5a). SOP-ORD-02 and SOP-ORD-03 name their engine policies and read the buyer
+# profile and the FX rate their policies need (ERP facts only from typed tool results).
+# M5.2b: the claims SOPs (SOP-CLM-*, SOP-REF-01) name claims_refunds and declare create_claim,
+# issue_credit_note and issue_refund; they read the order, the buyer profile, the FX rate, the
+# claims and the shipment tracking (the delivery date of the claim windows), and the buyer
+# states the claim lines, the resolution asked for and, where the SOP does not fix it, the claim
+# type. SOP-KB-01 gets `kb_search` when the gather loop has the retrieval
+# dependencies.
+version: "2026.12.1"
+sops:
+  SOP-ORD-01:  # order_status
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order, get_shipment_tracking]
+    actions: []
+    required_facts: [order]
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L1
+    gather_model: fast
+  SOP-DOC-01:  # shipping_docs_request
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order, list_documents]
+    actions: [send_document]
+    required_facts: [order, documents, document_type]
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L2
+    gather_model: fast
+  SOP-PAY-01:  # invoice_payment_inquiry
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order, get_invoice]
+    actions: []
+    required_facts: [order, invoices]
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L1
+    gather_model: fast
+  SOP-SEC-01:  # payment_details_change (R4: case file only, never auto)
+    version: "2026.12.1"
+    read_tools: []
+    actions: []
+    required_facts: []
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-ORD-02:  # order_modification
+    version: "2026.12.1"
+    read_tools:
+      [list_orders, get_order, get_product, search_products, get_buyer_profile, get_fx_rate]
+    actions: [request_order_change]
+    # ship_to → unsupported_change; change_lines: [{sku, new_qty}] valued at ERP unit prices
+    required_facts: [order, buyer_profile, requested_change, change_kind, change_lines]
+    prompt: sop_gather
+    policy_id: order_change
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-ORD-03:  # order_cancellation
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order, get_shipment_tracking, get_buyer_profile, get_fx_rate]
+    actions: [cancel_order]
+    required_facts: [order, buyer_profile]
+    prompt: sop_gather
+    policy_id: cancellation
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-ORD-04:  # delivery_delay_complaint
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order, get_shipment_tracking]
+    actions: []
+    required_facts: [order]
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L1
+    gather_model: fast
+  SOP-CLM-01:  # damage_claim
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
+                 get_refund_history]
+    actions: [create_claim, issue_credit_note, issue_refund]
+    required_facts: [order, buyer_profile, claims, shipment, claim_description, claim_lines,
+                     requested_resolution]
+    prompt: sop_gather
+    policy_id: claims_refunds
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-CLM-02:  # shortage_wrong_item
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
+                 get_refund_history]
+    actions: [create_claim, issue_credit_note, issue_refund]
+    required_facts: [order, buyer_profile, claims, shipment, claim_description, claim_lines, claim_type,
+                     requested_resolution]
+    prompt: sop_gather
+    policy_id: claims_refunds
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-CLM-03:  # quality_complaint
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
+                 get_product, get_refund_history]
+    actions: [create_claim, issue_credit_note, issue_refund]
+    required_facts: [order, buyer_profile, claims, shipment, claim_description, claim_lines,
+                     requested_resolution]
+    prompt: sop_gather
+    policy_id: claims_refunds
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-REF-01:  # refund_request
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
+                 get_invoice, get_refund_history]
+    actions: [create_claim, issue_credit_note, issue_refund]
+    required_facts: [order, buyer_profile, claims, shipment, claim_description, claim_lines, claim_type,
+                     requested_resolution]
+    prompt: sop_gather
+    policy_id: claims_refunds
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-REF-02:  # return_request
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order, get_product]
+    actions: [create_rma]
+    required_facts: [order]
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-KB-01:  # customs_duties_inquiry
+    version: "2026.12.1"
+    read_tools: []
+    actions: []
+    required_facts: []
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L1
+    gather_model: fast
+  SOP-KB-02:  # product_info
+    version: "2026.12.1"
+    read_tools: [get_product, search_products]
+    actions: []
+    required_facts: []
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L1
+    gather_model: fast
+  SOP-SAL-01:  # sample_request
+    version: "2026.12.1"
+    read_tools: [get_product, search_products]
+    actions: []
+    required_facts: []
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-SAL-02:  # quote_request (R0 handoff)
+    version: "2026.12.1"
+    read_tools: [get_buyer_profile, get_product, search_products]
+    actions: []
+    required_facts: []
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L1
+    gather_model: fast
+  SOP-ACC-01:  # contact_update
+    version: "2026.12.1"
+    read_tools: [get_buyer_profile]
+    actions: [update_contact]
+    required_facts: []
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-ESC-01:  # legal_or_chargeback (R4: case file only, never auto)
+    version: "2026.12.1"
+    read_tools: [list_orders, get_order]
+    actions: []
+    required_facts: []
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast
+  SOP-NOI-01:  # auto_reply_or_noise
+    version: "2026.12.1"
+    read_tools: []
+    actions: []
+    required_facts: []
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L2
+    gather_model: fast
+  SOP-GEN-01:  # other
+    version: "2026.12.1"
+    read_tools: []
+    actions: []
+    required_facts: []
+    prompt: sop_gather
+    policy_id: none
+    max_tool_calls: 8
+    max_idle_turns: 3
+    default_autonomy: L0
+    gather_model: fast

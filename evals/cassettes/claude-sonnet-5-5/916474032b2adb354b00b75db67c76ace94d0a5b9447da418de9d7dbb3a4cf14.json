@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "sd-01"
+  ],
+  "key": "916474032b2adb354b00b75db67c76ace94d0a5b9447da418de9d7dbb3a4cf14",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:21:10Z",
+  "response": {
+    "content": "The only order is NH-5120, which is close to the mistyped number. I'll look it up to verify.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "NH-5120"
+        },
+        "id": "toolu_01X8mpxnZiKJYEJoJiQmzn9A",
+        "name": "get_order"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1851,
+      "output_tokens": 84
+    }
+  },
+  "suite": "sop-dev"
+}

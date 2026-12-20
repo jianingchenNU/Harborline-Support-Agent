@@ -64,6 +64,7 @@ services:
       LOGISTICS_DB_PASSWORD: ${LOGISTICS_DB_PASSWORD:?run make env}
       MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:?run make env}
       MCP_APP_DB_PASSWORD: ${MCP_APP_DB_PASSWORD:?run make env}
+      APP_WORKER_DB_PASSWORD: ${APP_WORKER_DB_PASSWORD:?run make env}
     entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/bootstrap.sql"]
     volumes:
       - ./postgres/bootstrap.sql:/bootstrap.sql:ro
@@ -199,6 +200,13 @@ services:
       EMAIL_AUTHSERV_ID: ${EMAIL_AUTHSERV_ID:-mx.harborline.example}
       BUSINESS_TZ: ${BUSINESS_TZ:-Asia/Shanghai}
       ERP_ADAPTER: ${ERP_ADAPTER:-fake}
+      # Runtime live model calls are opt-in (M5.0b, owner ruling A): default off. The API key is
+      # never passed here; MODEL_MODE=live also needs RUNTIME_LEDGER_PATH and refuses otherwise.
+      RUNTIME_LIVE_MODELS: ${RUNTIME_LIVE_MODELS:-false}
+      # Containers replay committed cassettes (owner ruling 2026-12-19): no live call from a
+      # container and no writable ledger mounted in M5; a cassette miss is model_unavailable
+      # (human_review). Only the worker builds a model router, so only it mounts the cassettes.
+      MODEL_MODE: ${MODEL_MODE:-replay}
       OTEL_EXPORTER: ${OTEL_EXPORTER:-none}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     depends_on:
@@ -211,10 +219,96 @@ services:
     build: {context: .., dockerfile: apps/worker/Dockerfile}
     image: harborline/worker:dev
     restart: unless-stopped  # recover if Valkey/Postgres restart underneath (NFR-05)
-    environment: *app-env
+    environment:
+      <<: *app-env
+      # Gate fix 1 (F3): the worker's own role `app_worker` (privileges from app migrations 0005
+      # and later), never the api's `app`; the same role and password as the checkpointer.
+      DATABASE_URL: postgresql+asyncpg://app_worker:${APP_WORKER_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      # LangGraph checkpointer (M5.1a): the worker role `app_worker`, plain postgresql:// for
+      # psycopg. Worker only, never the api: checkpoints hold email text and tool results
+      # (owner ruling C; schema lg_checkpoints, plan §10).
+      CHECKPOINT_DATABASE_URL: postgresql://app_worker:${APP_WORKER_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      # commerce-mcp (M5.2a): the worker is its only caller; the api gets neither the URL nor
+      # the token.
+      MCP_URL: http://commerce-mcp:8080/mcp
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?run make env}
+      # Replay inputs (MODEL_MODE=replay): the committed cassettes and the price table, both
+      # read-only. Never the ledger directory or ledger.jsonl, and no RUNTIME_LEDGER_PATH: live
+      # runtime in containers (writable ledger, per-day cap) is decided before deployment.
+      CASSETTE_DIR: /srv/harborline/evals/cassettes
+      PRICE_TABLE_PATH: /srv/harborline/evals/prices.yaml
+    volumes:
+      - ../evals/cassettes:/srv/harborline/evals/cassettes:ro
+      - ../evals/ledger/prices.yaml:/srv/harborline/evals/prices.yaml:ro
     depends_on:
       postgres: {condition: service_healthy}
       valkey: {condition: service_healthy}
+      commerce-mcp: {condition: service_healthy}
+
+  # MCP tool server over ErpGateway + logistics (M5.2a; plan §7, contracts/mcp-tools.md).
+  # Own environment, no shared anchor with api/worker: runtime role `mcp_app` only (never the
+  # schema owner `mcp`, no app or checkpoint credentials), no signing key (only the public JWKS),
+  # no model keys. commerce-mcp reads its own settings (commerce_mcp.settings.McpSettings, never
+  # common.config): no DATABASE_URL or VALKEY_URL here, and the image has no .env, so this list
+  # is the whole input (tests/unit/tooling/test_compose_service_settings.py loads exactly it).
+  # Startup guards (commerce_mcp.asgi): refuses to start without MCP_DATABASE_URL,
+  # MCP_SERVICE_TOKEN or LOGISTICS_URL, and refuses to serve when MCP_DATABASE_URL's role owns
+  # schema `mcp` or when that schema is missing (run make migrate). ERP_ADAPTER=odoo also needs
+  # MCP_ODOO_URL and a non-empty, readable ODOO_API_KEY_FILE, and refuses to start otherwise.
+  # Odoo in the container (owner ruling 2026-12-19): the API key file .secrets/odoo_api_key stays
+  # mode 0600 and the only copy; it is bind-mounted read-only as that single file, into this
+  # service only. To read it the service runs as the host user's uid and gid (non-root; HOST_UID
+  # and HOST_GID are written by make env). Dev only: production secrets handling replaces the
+  # host uid approach (tasks.md M9). create_host_path false: a missing file is an error, never a
+  # root-owned directory (make env creates it empty with mode 0600 when missing).
+  commerce-mcp:
+    build: {context: .., dockerfile: services/commerce-mcp/Dockerfile}
+    image: harborline/commerce-mcp:dev
+    restart: unless-stopped
+    user: "${HOST_UID:?run make env}:${HOST_GID:?run make env}"
+    environment:
+      # The host uid has no passwd entry in the image (HOME would be /); nothing is written there.
+      HOME: /tmp
+      MCP_DATABASE_URL: postgresql+asyncpg://mcp_app:${MCP_APP_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?run make env}
+      # Host header values /mcp accepts: the worker's (service name and container port) and
+      # host-side callers through the published 127.0.0.1 port.
+      MCP_ALLOWED_HOSTS: '["commerce-mcp:8080","127.0.0.1","127.0.0.1:*","localhost","localhost:*"]'
+      MCP_AUTO_EXECUTE_ACTIONS: ${MCP_AUTO_EXECUTE_ACTIONS:-}
+      LOGISTICS_URL: http://logistics-mock:8070
+      ERP_ADAPTER: ${ERP_ADAPTER:-fake}
+      ERP_FAKE_SEED_DIR: /srv/commerce-mcp/seed
+      APPROVAL_VERIFY_KEYS_FILE: /run/harborline/approval_verify_keys.json
+      # ERP_ADAPTER=odoo: the in-network Odoo address (the host-side ODOO_URL is not passed),
+      # the database and the mounted key file.
+      MCP_ODOO_URL: ${MCP_ODOO_URL:-http://odoo:8069}
+      ODOO_DB: ${ODOO_DB:-odoo}
+      ODOO_API_KEY_FILE: /run/harborline/odoo_api_key
+    volumes:
+      # The public JWKS only (mode 0644, written by scripts/approval_keys.py via make env); never
+      # the signing key and never the whole .secrets directory.
+      - ../.secrets/approval_verify_keys.json:/run/harborline/approval_verify_keys.json:ro
+      # FakeErpAdapter seed (JSONL written by make seed / make data; ERP_ADAPTER=fake).
+      - ../data/build:/srv/commerce-mcp/seed:ro
+      # The Odoo integration user's API key (0600, host uid): this one file, read-only. The
+      # .expires file beside it is not read by commerce-mcp and is not mounted.
+      - type: bind
+        source: ../.secrets/odoo_api_key
+        target: /run/harborline/odoo_api_key
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      postgres: {condition: service_healthy}
+      pg-bootstrap: {condition: service_completed_successfully}  # creates role mcp_app
+      # make up (profile erp) waits for a healthy Odoo; make up-lite starts without it.
+      odoo: {condition: service_healthy, required: false}
+    ports: ["127.0.0.1:${MCP_PORT:-18090}:8080"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
 
   # ---- obs profile: Langfuse v4 (ClickHouse = observability-only exception, plan.md §2) ----
   # Odoo 19 Community (system of record; erp-integration.md §2). Image pinned by digest

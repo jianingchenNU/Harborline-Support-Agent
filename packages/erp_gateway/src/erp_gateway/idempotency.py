@@ -12,34 +12,11 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from datetime import UTC, date, datetime
-from decimal import Decimal
-from typing import Any, cast
+from typing import Any
 
-from pydantic import BaseModel
+from common.canonical import canonical
 
 EXCLUDED_ARGS: frozenset[str] = frozenset({"expected_version", "idempotency_key"})
-
-
-def canonical(value: Any) -> Any:
-    """JSON-ready canonical form: models as their fields, datetimes as UTC ISO 8601."""
-    if isinstance(value, BaseModel):
-        return canonical(value.model_dump(mode="python"))
-    if isinstance(value, datetime):
-        if value.tzinfo is None:
-            raise ValueError("naive datetime in an idempotent payload")
-        return value.astimezone(UTC).isoformat()
-    if isinstance(value, date):
-        return value.isoformat()
-    if isinstance(value, Decimal):
-        return str(value)
-    if isinstance(value, Mapping):
-        items = cast(Mapping[Any, Any], value)
-        return {str(k): canonical(v) for k, v in items.items()}
-    if isinstance(value, list | tuple):
-        seq = cast(list[Any] | tuple[Any, ...], value)
-        return [canonical(v) for v in seq]
-    return value
 
 
 def payload_hash(operation: str, buyer_id: str, args: Mapping[str, Any]) -> str:

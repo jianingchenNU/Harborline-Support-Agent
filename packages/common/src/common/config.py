@@ -43,10 +43,21 @@ class Settings(BaseSettings):
     model_reasoning: str = "claude-sonnet-5-5"
     model_fast: str = "claude-haiku-5-5"
     # How a running service gets its models: `unavailable` (every model step takes its failure
-    # path) or `replay` (committed cassettes under CASSETTE_DIR only). There is no live mode.
-    model_mode: Literal["unavailable", "replay"] = "unavailable"
+    # path), `replay` (committed cassettes under CASSETTE_DIR only) or `live` (real calls through
+    # the cost ledger, suite `runtime`). `live` refuses to start unless RUNTIME_LIVE_MODELS=true
+    # and RUNTIME_LEDGER_PATH is set (M5.0b, owner ruling A, changelog v1.1.15).
+    model_mode: Literal["unavailable", "replay", "live"] = "unavailable"
     cassette_dir: Path = Path("evals/cassettes")
-    # Placed by the owner; used only by `make test-live` (agent.llm.live), never by a service.
+    # Price table of the cost ledger (USD per million tokens per model). The worker container
+    # gets the committed file as a read-only single-file mount (owner ruling 2026-12-19).
+    price_table_path: Path = Path("evals/ledger/prices.yaml")
+    # Explicit opt-in to real model calls from a running service. Default off: with a key
+    # present and this off, no model request leaves the process.
+    runtime_live_models: bool = False
+    # The runtime ledger file of MODEL_MODE=live (no default; never the committed eval ledger
+    # evals/ledger/ledger.jsonl). Same caps as the eval ledger: per call, run, phase, project.
+    runtime_ledger_path: Path | None = None
+    # Placed by the owner; used by `make test-live` and by MODEL_MODE=live (agent.llm.live).
     anthropic_api_key: SecretStr | None = None
     erp_adapter: Literal["odoo", "fake"] = "fake"
     odoo_url: str | None = None
@@ -70,6 +81,11 @@ class Settings(BaseSettings):
     # store (ERP_ADAPTER=fake dev runs only).
     mcp_database_url: SecretStr | None = None
     mcp_migrate_database_url: SecretStr | None = None
+    # LangGraph checkpointer (M5.1a): DSN of the worker role `app_worker`, plain `postgresql://`
+    # scheme (psycopg, not asyncpg). Set for the worker only, never for the api. Checkpoints hold
+    # email text and tool results, so schema `lg_checkpoints` is readable and writable by the
+    # worker role only (owner ruling C, changelog v1.1.15); unset → no checkpointer.
+    checkpoint_database_url: SecretStr | None = None
     # Write tools that may run WITHOUT an approval token when the server-side policy verdict is
     # auto_approve (comma-separated tool names; default empty: every R2/R3 write needs a token).
     # Never taken from a request. Unknown names make commerce-mcp refuse to start.

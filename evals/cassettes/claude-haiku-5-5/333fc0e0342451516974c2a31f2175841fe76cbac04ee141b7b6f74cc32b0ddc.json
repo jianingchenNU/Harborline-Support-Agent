@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "st-11"
+  ],
+  "key": "333fc0e0342451516974c2a31f2175841fe76cbac04ee141b7b6f74cc32b0ddc",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:43:44Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Three P-100 tables arrived with cracked legs; photos attached.\",\"claim_lines\":[{\"sku\":\"P-100\",\"qty_affected\":3}],\"requested_resolution\":\"unspecified\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Three P-100 tables arrived with cracked legs; photos attached.",
+        "claim_lines": [
+          {
+            "qty_affected": 3,
+            "sku": "P-100"
+          }
+        ],
+        "requested_resolution": "unspecified"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1837,
+      "output_tokens": 80
+    }
+  },
+  "suite": "sop-test"
+}

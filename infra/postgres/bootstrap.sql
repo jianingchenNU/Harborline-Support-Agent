@@ -6,6 +6,7 @@
 \getenv logistics_pw LOGISTICS_DB_PASSWORD
 \getenv mcp_pw MCP_DB_PASSWORD
 \getenv mcp_app_pw MCP_APP_DB_PASSWORD
+\getenv app_worker_pw APP_WORKER_DB_PASSWORD
 
 -- Odoo 19 (system of record): own role + database on the shared server (Constitution X).
 -- CREATEDB lets `make test-odoo-addon` create throwaway test databases (dev only).
@@ -26,6 +27,14 @@ SELECT 'CREATE ROLE mcp_app' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE roln
 SELECT format('ALTER ROLE mcp_app WITH LOGIN PASSWORD %L', :'mcp_app_pw') \gexec
 GRANT CONNECT ON DATABASE harborline TO mcp_app;
 
+-- Worker role (M5.1a): owns the LangGraph checkpoint schema (created below, after \connect)
+-- and nothing in `app`; its runtime privileges on `app` come from app migration 0005. Owner
+-- ruling C (2026-12-18): checkpoints hold email text and tool results, so their schema is
+-- readable and writable by the worker role only; mcp_app (and app) have no access.
+SELECT 'CREATE ROLE app_worker' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_worker') \gexec
+SELECT format('ALTER ROLE app_worker WITH LOGIN PASSWORD %L', :'app_worker_pw') \gexec
+GRANT CONNECT ON DATABASE harborline TO app_worker;
+
 -- logistics-mock: own role + schema in the harborline database (plan §9 least privilege).
 SELECT 'CREATE ROLE logistics' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'logistics') \gexec
 SELECT format('ALTER ROLE logistics WITH LOGIN PASSWORD %L', :'logistics_pw') \gexec
@@ -38,3 +47,8 @@ ALTER ROLE mcp IN DATABASE harborline SET search_path = mcp;
 ALTER ROLE mcp_app IN DATABASE harborline SET search_path = mcp;
 -- No CREATE anywhere for the runtime role (public schema included on PG >= 15 by default).
 REVOKE CREATE ON SCHEMA public FROM mcp_app;
+-- LangGraph checkpoints: only app_worker (the owner) may use the schema; no grant to anyone
+-- else. The checkpointer sets its own search_path (options=-csearch_path=lg_checkpoints).
+CREATE SCHEMA IF NOT EXISTS lg_checkpoints AUTHORIZATION app_worker;
+REVOKE ALL ON SCHEMA lg_checkpoints FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM app_worker;

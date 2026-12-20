@@ -17,6 +17,7 @@ from fakes.llm_api import FIXED_NOW, HAIKU, REPO, llm, make_ledger, write_prices
 ledger: Any = llm("ledger")
 
 BIG = 10**12
+PHASE_CAPS = {"M3": 1_000_000, "M4": 1_000_000, "M5": 3_000_000, "M6": 1_000_000, "M8": 1_000_000}
 INT_FIELDS = (
     "input_tokens",
     "output_tokens",
@@ -43,11 +44,8 @@ WORST_1000_100 = 150  # 1000*0.10 + 100*0.50
 def test_defaults_are_the_m3_caps_and_input_limit() -> None:
     assert ledger.MAX_INPUT_TOKENS == 20_000
     caps = ledger.Caps()
-    assert (caps.run_micro_usd, caps.phase_micro_usd, caps.project_micro_usd) == (
-        250_000,
-        1_000_000,
-        20_000_000,
-    )
+    assert (caps.run_micro_usd, caps.project_micro_usd) == (250_000, 20_000_000)
+    assert dict(caps.phase_micro_usd) == PHASE_CAPS
 
 
 # --- refusals and their order -------------------------------------------------------------
@@ -407,7 +405,7 @@ def test_caps_hold_after_every_successful_reserve(
                 continue
             pending.append((lg, rid, a, b))
             assert lg.run_total() <= cap.run_micro_usd
-            assert lg.phase_total() <= cap.phase_micro_usd
+            assert lg.phase_total() <= cap.phase_micro_usd[lg.phase]
             assert lg.project_total() <= cap.project_micro_usd
         elif pending:
             lg, rid, tin, tout = pending.pop(a % len(pending))
@@ -439,8 +437,65 @@ def test_known_phases_are_the_planned_phases_with_a_live_budget() -> None:
     assert ledger.KNOWN_PHASES == PLAN_PHASES
 
 
-def test_default_phase_cap_is_one_dollar() -> None:
-    assert ledger.Caps().phase_micro_usd == 1_000_000
+def test_default_phase_caps_are_per_phase_m5_three_dollars_others_one() -> None:
+    assert dict(ledger.Caps().phase_micro_usd) == PHASE_CAPS
+    assert PHASE_CAPS["M5"] == 3_000_000
+    assert {PHASE_CAPS[p] for p in ("M3", "M4", "M6", "M8")} == {1_000_000}
+
+
+def test_phase_cap_keys_equal_the_known_phases() -> None:
+    assert set(ledger.Caps().phase_micro_usd) == set(ledger.KNOWN_PHASES)
+
+
+FAT = "fat-model"
+FAT_PRICES = f"""\
+models:
+  {FAT}:
+    input_per_mtok_usd: "10"
+    output_per_mtok_usd: "50"
+    cache_write_per_mtok_usd: "12.5"
+    cache_read_per_mtok_usd: "1"
+    source_url: https://platform.claude.com/docs/en/about-claude/pricing
+    checked: 2026-12-18
+"""
+FAT_WORST = 200_000  # 20,000 input tokens * 10 USD/MTok, no output
+
+
+def _fat_ledger(tmp_path: Path, phase: str, run: int) -> Any:
+    table = llm("prices").PriceTable.load(write_prices(tmp_path / "p.yaml", FAT_PRICES))
+    return ledger.Ledger(tmp_path / "ledger.jsonl", table, phase=phase, run_id=f"r{run}")
+
+
+def _fat_reserve(lg: Any) -> str:
+    return lg.reserve(model=FAT, input_tokens=20_000, max_output_tokens=0, suite="s", case_id="c")
+
+
+def test_m5_accepts_reservations_past_one_dollar_up_to_three(tmp_path: Path) -> None:
+    for i in range(15):  # 15 * 0.20 = 3.00 exactly, one run each (run cap 0.25)
+        _fat_reserve(_fat_ledger(tmp_path, "M5", i))
+    lg = _fat_ledger(tmp_path, "M5", 99)
+    assert lg.phase_total() == 3_000_000
+    with pytest.raises(ledger.BudgetRefused) as e:
+        _fat_reserve(lg)
+    assert e.value.reason == "phase_cap"
+    assert len(lines(tmp_path / "ledger.jsonl")) == 15
+
+
+def test_m4_is_still_refused_above_one_dollar(tmp_path: Path) -> None:
+    for i in range(5):
+        _fat_reserve(_fat_ledger(tmp_path, "M4", i))
+    lg = _fat_ledger(tmp_path, "M4", 99)
+    with pytest.raises(ledger.BudgetRefused) as e:
+        _fat_reserve(lg)
+    assert e.value.reason == "phase_cap"
+    assert len(lines(tmp_path / "ledger.jsonl")) == 5
+
+
+def test_each_phase_is_checked_against_its_own_cap(tmp_path: Path) -> None:
+    for i in range(5):  # M4 full at 1.00
+        _fat_reserve(_fat_ledger(tmp_path, "M4", i))
+    _fat_reserve(_fat_ledger(tmp_path, "M5", 50))  # M5 has its own, empty total
+    assert _fat_ledger(tmp_path, "M5", 51).phase_total() == FAT_WORST
 
 
 class _Tripwire:

@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "sd-15"
+  ],
+  "key": "c00a23942af3377d9c2402ca9929c4b002fc03cbac9805bfe720737b81448707",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:22:47Z",
+  "response": {
+    "content": "The customer asks about order AT-8120, so I'll look up the order.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "AT-8120"
+        },
+        "id": "toolu_01XPzobE4FV7TWgMVQMz1G32",
+        "name": "get_order"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1564,
+      "output_tokens": 75
+    }
+  },
+  "suite": "sop-dev"
+}

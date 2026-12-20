@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "sd-16"
+  ],
+  "key": "ba847c18c6766586cb5da692173e421461ccbafb6d18c02114d42140e4e7ebb9",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:22:51Z",
+  "response": {
+    "content": "I'll look up the order first, then the invoices.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "CZ-6150"
+        },
+        "id": "toolu_018NV1jhX6c4eEcRDMkViSPT",
+        "name": "get_order"
+      },
+      {
+        "args": {
+          "so_no": "CZ-6150"
+        },
+        "id": "toolu_01QtLwYMw3VHyYJfc6LinCtu",
+        "name": "get_invoice"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1645,
+      "output_tokens": 122
+    }
+  },
+  "suite": "sop-dev"
+}

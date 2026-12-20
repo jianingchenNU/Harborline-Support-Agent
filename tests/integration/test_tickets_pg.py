@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from common.config import Settings
 from common.db import create_engine
 from common.errors import Conflict
+from fakes import deployed
 
 pytestmark = pytest.mark.integration
 
@@ -55,7 +56,7 @@ async def factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     statement is undone by the session's own `rollback()` (rollback to its savepoint), so the
     outer transaction stays usable. No test here needs a real COMMIT."""
     settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
-    eng = create_engine(settings.database_url.get_secret_value())
+    eng = create_engine(deployed.checked_url(settings.database_url, "api", "DATABASE_URL"))
     conn = await eng.connect()
     trans = await conn.begin()
     try:

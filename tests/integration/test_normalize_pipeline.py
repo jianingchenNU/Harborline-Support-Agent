@@ -94,6 +94,8 @@ async def test_vision_failure_keeps_the_row_and_the_run_continues(intake: Intake
         "identify_sender",
         "classify",
         "plan_subtasks",
+        "run_sop",
+        "risk_gate",
         "update_ticket",
     ]
 
@@ -234,6 +236,8 @@ async def test_auto_submitted_no_is_not_noise_and_the_ticket_is_triaged(intake: 
         "identify_sender",
         "classify",
         "plan_subtasks",
+        "run_sop",
+        "risk_gate",
         "update_ticket",
     ]  # `Auto-Submitted: no` is ordinary mail: it is classified and triaged (M3.4)
     ticket = await intake.ticket(ids["ticket_id"])

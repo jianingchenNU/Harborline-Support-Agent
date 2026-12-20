@@ -100,7 +100,6 @@ from common.errors import (
     ValidationError,
 )
 from common.money import CurrencyMismatchError, Money, convert
-from erp_gateway.idempotency import canonical
 from erp_gateway.models import (
     ClaimLineInput,
     ClaimView,
@@ -117,12 +116,12 @@ from erp_gateway.models import (
     RmaView,
 )
 from policy import PolicyError, PolicyVerdict
+from policy.actions import DEFAULT_APPROVERS, HASH_EXCLUDED, TIERS, Tier, payload_hash
 from policy.facts import CancellationFacts, ClaimsRefundsFacts, OrderChangeFacts
 
 log = structlog.get_logger("commerce_mcp")
 
 Ctx = Context[Any, Any]
-Tier = Literal["R1", "R2", "R3"]
 
 TICKET_META_KEY = "ticket_id"
 SENDER_VERIFIED_META_KEY = "sender_verified"
@@ -135,21 +134,6 @@ CANCELLED = "CANCELLED"
 SETTLEMENT_REASON = "cancellation_settlement"
 PENDING_TIMEOUT = timedelta(seconds=30)
 AUTO_WINDOW = timedelta(days=30)
-# R2 tools without a policy (create_rma, update_contact) always need a supervisor's approval.
-DEFAULT_APPROVERS: frozenset[str] = frozenset({"supervisor"})
-TIERS: dict[str, Tier] = {
-    "send_document": "R1",
-    "create_claim": "R1",
-    "request_order_change": "R2",
-    "cancel_order": "R2",
-    "create_rma": "R2",
-    "update_contact": "R2",
-    "issue_credit_note": "R3",
-    "issue_refund": "R3",
-}
-# Arguments that never enter the payload hash: a retry may carry a stale version or a new token.
-HASH_EXCLUDED = frozenset({"expected_version", "idempotency_key", "approval_token"})
-
 SALE_ORDER = "sale.order"
 PARTNER = "res.partner"
 
@@ -237,22 +221,6 @@ class _Idem:
     unaudited: IdemRecord | None = None
     # The ERP refused the earlier attempt definitively (R6): not applied, may be re-armed.
     failed: bool = False
-
-
-def payload_hash(tool: str, buyer: str, args: Mapping[str, Any]) -> str:
-    """sha256 over canonical JSON of {tool, buyer, args}; version/key/token excluded.
-
-    Public contract (contracts/agent-state.md): the idempotency payload hash AND the approval
-    token's `ph` claim. `args` are the tool's declared arguments except `HASH_EXCLUDED`, absent
-    optional ones as None; a nested model (e.g. update_contact's `fields`) carries all of its
-    fields."""
-    envelope = {
-        "tool": tool,
-        "buyer_id": buyer,
-        "args": {k: canonical(v) for k, v in args.items() if k not in HASH_EXCLUDED},
-    }
-    text = json.dumps(envelope, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 CONTACT_VERSION_FIELDS = ("name", "email", "phone", "role", "verified")
@@ -1636,9 +1604,12 @@ def _forbid_unknown_arguments(tool: Tool) -> Tool:
 
 __all__ = [
     "CONTACT_VERSION_FIELDS",
+    "DEFAULT_APPROVERS",
+    "HASH_EXCLUDED",
     "PENDING_TIMEOUT",
     "TICKET_META_KEY",
     "TIERS",
+    "Tier",
     "contact_version",
     "payload_hash",
     "sender_verified_from_meta",

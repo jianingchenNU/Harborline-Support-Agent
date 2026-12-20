@@ -1,0 +1,23 @@
+{
+  "case_ids": [
+    "st-09"
+  ],
+  "key": "774db5bdecb2db083a7e5db13d0fdce8974e3ce4b8ee34cddd2bfd8d534ad24f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T07:43:34Z",
+  "response": {
+    "content": "{\"facts\":{\"document_type\":\"COO\"}}",
+    "structured": {
+      "facts": {
+        "document_type": "COO"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1335,
+      "output_tokens": 18
+    }
+  },
+  "suite": "sop-test"
+}

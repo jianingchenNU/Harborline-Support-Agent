@@ -103,7 +103,13 @@ async def test_a_valid_answer_is_accepted_with_one_model_call(intake: IntakeEnv)
     assert len(calls_of(intake)) == 1
     assert result.classification["primary"]["intent"] == "order_status"
     assert result.review_reason is None
-    assert result.path[-3:] == ["classify", "plan_subtasks", "update_ticket"]
+    assert result.path[-5:] == [
+        "classify",
+        "plan_subtasks",
+        "run_sop",
+        "risk_gate",
+        "update_ticket",
+    ]
     assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
 
 
@@ -403,7 +409,13 @@ async def test_an_empty_body_with_the_question_in_the_subject_is_classified_norm
     )
     assert len(calls_of(intake)) == 1
     assert "Where is PO NH-4471?" in inside_block(other_text(calls_of(intake)[0]))
-    assert result.path[-3:] == ["classify", "plan_subtasks", "update_ticket"]
+    assert result.path[-5:] == [
+        "classify",
+        "plan_subtasks",
+        "run_sop",
+        "risk_gate",
+        "update_ticket",
+    ]
     assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
 
 

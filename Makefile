@@ -36,10 +36,11 @@ typecheck: ## pyright (strict on packages/*)
 test: ## Deterministic tests (no live models, no Odoo)
 	$(UV) run --frozen pytest -m "$(PYTEST_MARKERS)"
 
-migrate: ## Apply Alembic migrations (schemas app, logistics, mcp); run make up first (pg-bootstrap creates the roles, e.g. mcp_app)
+migrate: ## Apply Alembic migrations (schemas app, logistics, mcp), then the LangGraph checkpoint tables (schema lg_checkpoints, as app_worker); run make up first (pg-bootstrap creates the roles, e.g. mcp_app, app_worker)
 	$(UV) run --frozen alembic upgrade head
 	$(LOGISTICS_ALEMBIC) upgrade head
 	$(MCP_ALEMBIC) upgrade head
+	$(UV) run --frozen python scripts/checkpoints_setup.py
 
 alembic-check: migrate ## Fail if models and migrations differ (all three Alembic envs)
 	$(UV) run --frozen alembic check
@@ -51,18 +52,20 @@ check: lint typecheck migrate test alembic-check ## Lint + typecheck + tests + a
 
 env: ## Create .env, or append keys new in .env.example (never changes existing lines)
 	./scripts/dev_env.sh
+	@# commerce-mcp bind-mounts data/build (fake ERP seed); create it so Docker does not.
+	@mkdir -p data/build
 
 up: env ## Core services + Odoo (profile erp); wait until healthy
-	$(COMPOSE) --profile erp up -d --wait --wait-timeout 1200
+	$(COMPOSE) --profile erp up -d --build --wait --wait-timeout 1200
 
 up-rag: env ## Core + Odoo + TEI embed/rerank (profile rag; default from M4)
-	$(COMPOSE) --profile erp --profile rag up -d --wait --wait-timeout 1200
+	$(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1200
 
 up-obs: env ## Core + Odoo + Langfuse (profile obs)
-	$(COMPOSE) --profile erp --profile obs up -d --wait --wait-timeout 1200
+	$(COMPOSE) --profile erp --profile obs up -d --build --wait --wait-timeout 1200
 
 up-lite: env ## Core services only, no Odoo (use ERP_ADAPTER=fake)
-	$(COMPOSE) up -d --wait --wait-timeout 1200
+	$(COMPOSE) up -d --build --wait --wait-timeout 1200
 
 down: ## Stop all services (volumes kept)
 	$(COMPOSE) --profile erp --profile obs --profile rag down
@@ -112,9 +115,12 @@ test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against 
 	$(UV) run --frozen python data/snapshot_guard.py clear
 	$(UV) run --frozen pytest -m odoo -q
 
-eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md
+eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md; then the SOP suites (need make up + make migrate): sop-dev with each gather model and sop-test → <date>-sop-dev-fast.md, <date>-sop-dev-reasoning.md, <date>-sop-test.md
 	$(UV) run --frozen python -m evals.run --report evals/reports/$$(date -u +%F).md --split-report evals/reports/$$(date -u +%F)-bitext-split.md
 	$(UV) run --frozen python -m evals.kb.report --report evals/reports/$$(date -u +%F)-kb.md
+	$(UV) run --frozen python -m evals.run --suite sop-dev --gather-model fast --report evals/reports/$$(date -u +%F)-sop-dev-fast.md
+	$(UV) run --frozen python -m evals.run --suite sop-dev --gather-model reasoning --report evals/reports/$$(date -u +%F)-sop-dev-reasoning.md
+	$(UV) run --frozen python -m evals.run --suite sop-test --report evals/reports/$$(date -u +%F)-sop-test.md
 
 kb-ingest: ## Chunk, embed (TEI, needs make up-rag) and store kb/*.md in app.kb_documents / kb_chunks; unchanged versions are skipped
 	$(UV) run --frozen python -m rag.ingest --kb-dir kb
@@ -142,6 +148,9 @@ kb-rerank-compare: ## Drift alarm: the gap of the CPU (ONNX) reranker to the off
 # The ONLY target that calls a real model (on demand; never CI, never nightly). Not listed in
 # .PHONY on purpose: the live-guard test reads any line naming it as a dependency. Needs
 # ANTHROPIC_API_KEY in .env; every call goes through the cost ledger (evals/ledger/).
-test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test>
+# sop-dev is recorded once per sop_gather model: GATHER_MODEL=fast and GATHER_MODEL=reasoning
+# (owner ruling 3); sop-test takes no GATHER_MODEL (the registry's value). The SOP suites need
+# make up and make migrate. A run stopped by the ledger (exit 4) is resumed by the same command.
+test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test|sop-dev|sop-test> [GATHER_MODEL=<fast|reasoning>, sop-dev only] [ALLOW_RERECORD=1 RERECORD_REASON='...': record a split with a committed result, logged in the ledger]
 	@test -n "$(SUITE)" || { echo "make test-live needs a suite: make test-live SUITE=<suite>" >&2; exit 2; }
-	$(UV) run --frozen python -m evals.run --suite '$(SUITE)' --record --report 'evals/reports/'$$(date -u +%F)'-$(SUITE).md'
+	$(UV) run --frozen python -m evals.run --suite '$(SUITE)' $(if $(GATHER_MODEL),--gather-model '$(GATHER_MODEL)') --record $(if $(ALLOW_RERECORD),--allow-rerecord --rerecord-reason '$(RERECORD_REASON)') --report 'evals/reports/'$$(date -u +%F)'-$(SUITE)$(if $(GATHER_MODEL),-$(GATHER_MODEL)).md'

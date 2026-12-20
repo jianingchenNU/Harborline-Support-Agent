@@ -25,6 +25,8 @@ The server remains the enforcement point: nothing here relaxes a server check.
 `Authorization: Bearer <MCP_SERVICE_TOKEN>`, checked in constant time before the MCP app
 (401 otherwise); then the SDK's Host allow-list (`MCP_ALLOWED_HOSTS`, DNS-rebinding guard;
 421 otherwise). `/healthz` is open. The server refuses to start without a service token.
+In compose (M5.2a, plan §2.1) the worker calls `http://commerce-mcp:8080/mcp` (Host
+`commerce-mcp:8080` is in the allow-list); host-side callers use `127.0.0.1:${MCP_PORT}`.
 
 Common error shape (tool result `isError=true`, structured content):
 ```json

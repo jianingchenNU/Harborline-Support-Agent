@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "sd-10"
+  ],
+  "key": "35d1f3fdcfb64fa8c70a2e943536688d052e58116551a828dff8e123ba9723c8",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T06:49:20Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Pallet 3 of PO GB-4410 arrived crushed and three oak side tables (P-100) are broken; photos attached show crushed corners.\",\"claim_lines\":[{\"sku\":\"P-100\",\"qty_affected\":3}],\"requested_resolution\":\"unspecified\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Pallet 3 of PO GB-4410 arrived crushed and three oak side tables (P-100) are broken; photos attached show crushed corners.",
+        "claim_lines": [
+          {
+            "qty_affected": 3,
+            "sku": "P-100"
+          }
+        ],
+        "requested_resolution": "unspecified"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1857,
+      "output_tokens": 106
+    }
+  },
+  "suite": "sop-dev"
+}

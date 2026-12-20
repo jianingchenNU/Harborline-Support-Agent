@@ -33,19 +33,30 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
+      # Full history: the results-file tests resolve the commits the recordings ran on
+      # (`git rev-parse`); the default shallow checkout (depth 1) does not hold them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       - run: uv sync --frozen
+      # The throwaway .env also holds APP_WORKER_DB_PASSWORD (pg-bootstrap creates role
+      # app_worker and schema lg_checkpoints with it) and CHECKPOINT_DATABASE_URL (the tests and
+      # scripts/checkpoints_setup.py read it through common.config). Values are never printed.
       - name: Generate throwaway .env
-        run: ./scripts/dev_env.sh
+        run: |
+          ./scripts/dev_env.sh
+          grep -q '^APP_WORKER_DB_PASSWORD=[0-9a-f]\{64\}$' .env
+          grep -q '^CHECKPOINT_DATABASE_URL=postgresql://app_worker:' .env
       # MinIO (cgr.dev image) creates $S3_BUCKET at start (its compose command).
       - name: Start Postgres + Valkey + MinIO (same compose as local)
         run: docker compose --env-file .env -f infra/compose.dev.yml up -d --wait postgres valkey minio
-      - name: Bootstrap roles/schemas (logistics role + schema; one-shot)
+      - name: Bootstrap roles/schemas (logistics, mcp, mcp_app, app_worker + lg_checkpoints; one-shot)
         run: docker compose --env-file .env -f infra/compose.dev.yml run --rm pg-bootstrap
+      # Alembic (app, logistics, mcp), then scripts/checkpoints_setup.py as app_worker.
       - run: make migrate
       - run: make test
       - run: make alembic-check
@@ -56,10 +67,13 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     strategy:
+      # One entry per Dockerfile under apps/ and services/ (decision 41): a broken Dockerfile
+      # fails the PR.
       matrix:
         include:
           - {app: api, dockerfile: apps/api/Dockerfile}
           - {app: worker, dockerfile: apps/worker/Dockerfile}
+          - {app: commerce-mcp, dockerfile: services/commerce-mcp/Dockerfile}
           - {app: logistics-mock, dockerfile: services/logistics-mock/Dockerfile}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

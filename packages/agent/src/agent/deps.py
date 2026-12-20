@@ -1,37 +1,49 @@
 """Dependencies of a graph run and how nodes reach them.
 
-`GraphDeps` is built once per process. The database session belongs to the worker job's
-transaction and changes per run. Both travel in the run config (`configurable`), never in the
-graph state.
+`GraphDeps` is built once per process; the run's `Lease` (M5.1b) changes per run. Both travel in
+the run config (`configurable`), never in the graph state. No database session crosses a node:
+each node opens its own short transactions through `GraphDeps.session_factory` (a read before
+its model or tool calls, then one fenced effect transaction, `record_effect`), so no row lock
+and no open transaction is held while a model or a tool is called (M5.1 note, M3 gate round 1:
+"do not hold row locks across model or tool calls once live models run").
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from agent.contacts import ContactLookup
+from agent.contacts import ContactLookup, Sleep
 from agent.llm.router import ModelRouter
 from agent.outbound import OutboundMail
+from agent.runs.effects import node_effect, stored_effect
+from agent.runs.lease import Lease, renew
 from agent.state import TicketState
 from common.errors import NotFound
 from common.storage import ObjectStore
 from common.tickets.models import Message, Ticket, TicketEvent
+from common.tickets.service import TICKET_CREATED, TICKET_LINKED
 from common.time import BusinessCalendar
 
 if TYPE_CHECKING:
     # type only: modules that import `agent.deps` (the model-facing nodes) do not load the caller
     from agent.tools.mcp_caller import CallTool
+    from agent.tools.schemas import ToolSchemas
 
-SESSION_KEY = "session"
+MESSAGE_RECEIVED = "message.received"
+# Events that may stand between `ticket.created` and the creating message's `message.received`.
+CREATING_PREFIX: frozenset[str] = frozenset({TICKET_LINKED})
+LEASE_KEY = "lease"
 DEPS_KEY = "deps"
+THREAD_KEY = "thread_id"
 
 
 @dataclass(frozen=True)
@@ -44,27 +56,99 @@ class GraphDeps:
     authserv_id: str  # authserv-id whose Authentication-Results headers are trusted
     # SLA calendar (FR-SLA-01); the worker builds it with `common.time.calendar_from_settings`
     calendar: BusinessCalendar
-    # `call_tool(name, arguments, *, meta)` of commerce-mcp, for `agent.tools.mcp_caller`
-    # (`caller_for_run`). No node uses it yet: M3 has no model-driven tool loop (M5).
+    # Short transactions of the nodes (M5.1b): the worker's engine; never one session per run.
+    session_factory: async_sessionmaker[AsyncSession]
+    # `call_tool(name, arguments, *, meta)` of commerce-mcp, for `agent.tools.mcp_caller`; the
+    # SOP subgraph's `sop_call_tool` sends every model-proposed call through it (M5.2).
     mcp_call_tool: CallTool | None = None
+    # Tool name -> JSON input schema of commerce-mcp's tools (what `McpToolCaller` validates
+    # arguments against and what `sop_gather` offers a model). None: not known (no commerce-mcp
+    # configured or reachable at start-up); an SOP that needs a tool then goes to a human
+    # with `erp_unavailable`. The static fallback of `tool_schemas`.
+    mcp_tool_schemas: Mapping[str, Mapping[str, Any]] | None = None
+    # How `identify_sender` waits between contact-lookup retries (M5.2: 1, 2, 4 s); tests pass a
+    # recorder that returns at once.
+    sleep: Sleep = field(default=asyncio.sleep)
+    # The worker's self-healing view of the tool schemas (M5.2 part 2a): when set, the pipeline
+    # asks it once per run (`ToolSchemas.get()`, a cached answer costs no fetch) and the run uses
+    # its answer; `mcp_tool_schemas` is only the fallback when it answers None.
+    tool_schemas: ToolSchemas | None = None
 
 
 @dataclass(frozen=True)
 class RunContext:
-    session: AsyncSession
     deps: GraphDeps
+    lease: Lease
+
+    def session(self) -> AsyncSession:
+        """A new session for a short read; close it (`async with`) before any model call."""
+        return self.deps.session_factory()
 
 
-def run_config(session: AsyncSession, deps: GraphDeps) -> RunnableConfig:
-    return {"configurable": {SESSION_KEY: session, DEPS_KEY: deps}}
+def run_config(deps: GraphDeps, lease: Lease) -> RunnableConfig:
+    """Config of one run: thread = the ticket (plan §4.1), the deps and this run's lease."""
+    return {"configurable": {THREAD_KEY: str(lease.ticket_id), DEPS_KEY: deps, LEASE_KEY: lease}}
 
 
 def run_context(config: RunnableConfig) -> RunContext:
     configurable: dict[str, Any] = config.get("configurable") or {}
-    session, deps = configurable.get(SESSION_KEY), configurable.get(DEPS_KEY)
-    if not isinstance(session, AsyncSession) or not isinstance(deps, GraphDeps):
-        raise RuntimeError("the graph run has no session/deps in its config (use run_config)")
-    return RunContext(session=session, deps=deps)
+    deps, lease = configurable.get(DEPS_KEY), configurable.get(LEASE_KEY)
+    if not isinstance(deps, GraphDeps) or not isinstance(lease, Lease):
+        raise RuntimeError("the graph run has no deps/lease in its config (use run_config)")
+    return RunContext(deps=deps, lease=lease)
+
+
+async def replayed_effect(ctx: RunContext, node: str, *, seq: int = 0) -> dict[str, Any] | None:
+    """Start of every node (M5.1b): renew the run's lease, then return the effect recorded for
+    (message, node, seq), if any. Read BEFORE the node can call a model or a tool; both are
+    short transactions of their own."""
+    factory = ctx.deps.session_factory
+    await renew(factory, ctx.lease, now=ctx.deps.clock())
+    return await stored_effect(factory, ctx.lease, node=node, seq=seq)
+
+
+async def keep_lease(ctx: RunContext) -> None:
+    """Renew the run's lease inside a node, before each of several slow calls (gate fix 1, F4):
+    renewing only at node start is not enough when a node makes many model, translation or
+    extraction calls whose sum can outlast the lease. Raises `LeaseLost` when the lease is no
+    longer this run's (taken over, or expired): callers must let it propagate, never treat it
+    as a failed call. One short transaction of its own; never called with a transaction open."""
+    await renew(ctx.deps.session_factory, ctx.lease, now=ctx.deps.clock())
+
+
+async def record_effect(
+    ctx: RunContext,
+    node: str,
+    write: Callable[[AsyncSession], Awaitable[dict[str, Any]]],
+    *,
+    seq: int = 0,
+) -> dict[str, Any]:
+    """Run `write(session)` in the node's fenced effect transaction and return its update.
+
+    `write` makes the node's row changes and returns the node's state update; both commit
+    together with the effect row, or not at all (`LeaseLost`). An effect recorded earlier for
+    (message, node, seq) is returned instead and `write` is not called. `write` must not call a
+    model or a tool: the lease row (and any row it locks) stays locked until it returns.
+    """
+    async with node_effect(
+        ctx.deps.session_factory, ctx.lease, node=node, seq=seq, clock=ctx.deps.clock
+    ) as eff:
+        if eff.stored is not None:
+            return eff.stored
+        update = await write(eff.session)
+        eff.update = update
+    return update
+
+
+async def record_update(
+    ctx: RunContext, node: str, update: dict[str, Any], *, seq: int = 0
+) -> dict[str, Any]:
+    """Record a node effect that changes no row: only the state update is stored (fenced)."""
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        return update
+
+    return await record_effect(ctx, node, write, seq=seq)
 
 
 async def load_message(session: AsyncSession, state: TicketState) -> Message:
@@ -82,31 +166,43 @@ async def load_ticket(session: AsyncSession, state: TicketState) -> Ticket:
 
 
 async def message_created_ticket(session: AsyncSession, ticket: Ticket, message: Message) -> bool:
-    """True when `message` is the one whose arrival created `ticket`: the webhook wrote
-    `ticket.created` and, in the same transaction, this message's `message.received` as the
-    ticket's first. Read from the append-only trail, so a later message that is processed
-    first is still a reply."""
+    """True when `message` is the one whose arrival created `ticket`.
+
+    Rule (M5.1c): the ticket's events, in order, are `ticket.created`, then only
+    `ticket.linked` may come before the FIRST `message.received`, and that event names this
+    message. Any other event before it means "not the creator". The webhook (new or linked
+    ticket) and the worker's move to a new linked ticket (`agent.runs.move`) write these events
+    in one transaction (`common.tickets.service.open_linked_ticket`, then `message.received`),
+    and no other transaction can write on a ticket that is not committed yet. Read from the
+    append-only trail, so a later message that is processed first is still a reply.
+    """
     stmt = (
         select(TicketEvent.type, TicketEvent.payload)
-        .where(
-            TicketEvent.ticket_id == ticket.id,
-            TicketEvent.type.in_(("ticket.created", "message.received")),
-        )
+        .where(TicketEvent.ticket_id == ticket.id)
         .order_by(TicketEvent.id)
-        .limit(2)
+        .limit(len(CREATING_PREFIX) + 2)
     )
     rows = (await session.execute(stmt)).all()
-    if len(rows) < 2 or rows[0][0] != "ticket.created" or rows[1][0] != "message.received":
+    if not rows or rows[0][0] != TICKET_CREATED:
         return False
-    return rows[1][1].get("message_id") == str(message.id)
+    for type_, payload in rows[1:]:
+        if type_ == MESSAGE_RECEIVED:
+            return payload.get("message_id") == str(message.id)
+        if type_ not in CREATING_PREFIX:
+            return False
+    return False
 
 
 __all__ = [
     "GraphDeps",
     "RunContext",
+    "keep_lease",
     "load_message",
     "load_ticket",
     "message_created_ticket",
+    "record_effect",
+    "record_update",
+    "replayed_effect",
     "run_config",
     "run_context",
 ]

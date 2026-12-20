@@ -1,0 +1,26 @@
+{
+  "case_ids": [
+    "sd-01"
+  ],
+  "key": "b4836043b7340f3ad72dc87120ad71c77f0d6ab91e5c6dfa6880d6a19ac56d96",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:21:09Z",
+  "response": {
+    "content": "The number wasn't found. The customer suspects a typo, so I'll list their orders to look for a match.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {},
+        "id": "toolu_01DD7ZyRDXaPnQrF4jC9gPTx",
+        "name": "list_orders"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1696,
+      "output_tokens": 60
+    }
+  },
+  "suite": "sop-dev"
+}

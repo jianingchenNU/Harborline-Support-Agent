@@ -14,7 +14,9 @@ from typing import Any
 import pytest
 from pytest_bdd.scenario import scenario_wrapper_template_registry
 
-GATED_FEATURE_FILES = frozenset({"01_intake.feature", "02_classification.feature"})
+GATED_FEATURE_FILES = frozenset(
+    {"01_intake.feature", "02_classification.feature", "03_sop_routing.feature"}
+)
 
 
 def gated_scenario_name(item: Any) -> str | None:

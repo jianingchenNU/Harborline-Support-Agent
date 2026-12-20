@@ -45,6 +45,10 @@ Providers sit behind an adapter (`api.inbound.InboundEmailAdapter`); v1 ships on
   from a verified contact of the ticket's buyer; a message with FR-INT-04 auto-reply headers
   (`Auto-Submitted` ≠ `no`, `Precedence` bulk/auto_reply/junk, any `X-Autoreply`) never reopens
   (closed and longer-resolved targets still get a new linked ticket, whoever sent the message).
+  The rule is `common.tickets.service.routes_to_new_ticket` and the new ticket is opened by
+  `open_linked_ticket`; the worker applies the same two functions when the ticket of a
+  non-automatic message became closed (or older than 14 days resolved) after the webhook stored
+  it (M5.1c, event `message.moved` below).
   Events: `ticket.created`, `message.received`
   (`threaded_by`: `none | in_reply_to | references | subject_token`).
 - The webhook never sets `sender_verified`, `contact_id` or `buyer_id` on a message or ticket;
@@ -135,16 +139,56 @@ contact of that buyer is treated like any other such message (no change, flag an
 exemption never opens `human_review → triaged`: that exit needs a message from a verified
 contact of the ticket's buyer. Automatic mail is not verified and not flagged; it closes
 (`new → closed`, `auto_reply_or_noise`) only a ticket that this very message created, and an
-automatic mail threaded onto a ticket changes nothing on it, also while it is still `new`.
+automatic mail threaded onto a ticket changes nothing else on it, also while it is still `new`:
+it writes one `message.auto_ignored` event (M5.1c, below). The creating message of a ticket is
+the first `message.received` after `ticket.created`, with only `ticket.linked` allowed in
+between (so the first message of a linked ticket is its creating message, also when the worker
+moved it there).
 
 | Event (actor `system`) | When | Payload |
 |---|---|---|
 | `ticket.unverified_reply` | each message threaded onto an existing ticket whose sender is not a verified contact of the ticket's buyer | `message_id`, `reasons` (the verification reasons of the message; `["cross_buyer"]` for a verified contact of another buyer). No address, no email text |
 | `ticket.cross_account_reference` | each message from a verified contact of another buyer | `message_id`, `reason` (`cross_buyer_sender`) |
+| `ticket.lookup_unavailable` | each message whose contact lookup still failed after its 3 retries (waits of 1, 2 and 4 s; M5.2, owner ruling 2026-12-17 at the M3 merge). The ticket gets the flag `lookup_unavailable` (once); such a message never gets `unverified_reply` or its event, although it changes the ticket only as the creating message of a ticket without a buyer (then `human_review`, `erp_unavailable`) | `message_id` |
+| `ticket.unverified_sender` | each message of an unverified sender that may change the ticket (the creating message of a ticket without a buyer) whose SOP needs account data, so the run ends in `human_review` with reason `unverified_sender` (M5.2, owner ruling 2026-12-19: "unverified sender gets its own reason and flag"). The ticket gets the flag `unverified_sender` (once). A threaded outsider's reply already carries `unverified_reply` and gets no second flag | `message_id` |
+
+Intake routing events of the worker (M5.1c; owner notes of M5.1: "no inbound buyer message may
+end without an effect on a ticket or a flag a human can see; this covers the reply that arrives
+while its ticket is being closed"), actor `system`:
+
+| Event | When | Payload |
+|---|---|---|
+| `message.auto_ignored` | on the ticket of an automatic mail (FR-INT-04 headers) that does not close it: a mail threaded onto an existing ticket, whatever its status (also `new` while its creating message is unprocessed, and `closed` between webhook and worker). Nothing else on the ticket changes; replaces the M3 log line `auto_reply_ignored` | `message_id`, `reason` (the header that made the mail automatic, `"<Header>: <value>"`, e.g. `Auto-Submitted: auto-replied`, `Precedence: bulk`, `X-Autoreply: yes`) |
+| `message.moved` | on the OLD ticket, when the worker finds the ticket of a non-automatic message closed, or resolved more than 14 days ago, when its run starts (the status changed after the webhook stored the message). The worker opens a new linked ticket exactly as the webhook does (`ticket.created`, `ticket.linked`, then the message's `message.received` on the new ticket), moves the message row there and runs it on the new ticket. Nothing else on the old ticket changes | `message_id`, `to_ticket_id` |
+
+SOP events (M5.2, plan §4.3; no email text, no tool arguments or results):
+
+| Event | When | Payload |
+|---|---|---|
+| `sop.started` (actor `system`) | once per planned subtask, when its SOP run starts (the registry lookup is deterministic code) | `message_id`, `sop_id`, `sop_version`, `subtask` (the subtask's index in plan order) |
+| `sop.tool_not_allowed` (actor `agent`: the call was proposed by a model; the refusal is code) | each model-proposed call refused because the tool is outside the SOP run's allowlist (FR-SOP-02); nothing was sent. The ticket gets the flag `tool_not_allowed` (once) | `message_id`, `sop_id`, `tool` (a tool commerce-mcp has; an unknown name is refused as `unknown_tool` without this event) |
+| `sop.verdict` (actor `system`: the policy engine is deterministic code) | once per SOP run whose `sop_decide` got a verdict from the policy engine (constitution V: "Every action and decision is appended to ticket_events ... with ... policy version"); written in the node's effect transaction, so a re-run after a crash writes it once | `message_id`, `sop_id`, `policy_id`, `policy_version`, `decision`, `rule_ids`, `approvers` (sorted), `ask_for` |
+| `sop.action_proposed` (actor `agent`: the action is built by code from facts a model stated) | each action `sop_propose` proposes, after its call arguments (payload, `expected_version` for order tools, `idempotency_key`) were validated against the tool's input schema | `message_id`, `sop_id`, `action_type`, `entity_id` (the SO number), `payload_hash`, `idempotency_key`, `expected_version`. Never the payload itself |
+| `sop.proposal_invalid` (actor `system`) | each action whose call arguments do not fit the tool's input schema (or whose tool has no known schema): the action is NOT proposed, the SOP run ends with reason `invalid_proposal` (gate fix 1) | `message_id`, `sop_id`, `action_type` |
+| `risk_gate.decided` (actor `system`: the gate is code) | each proposed action the risk gate decides on (node `risk_gate`, a recorded effect: once across a crash and a re-run) | `message_id`, `action_type`, `entity_id`, `idempotency_key`, `outcome` (`auto` \| `approval` \| `escalate` \| `block`), `approvers` (sorted), `reasons`, `review_reason` (the reason this action alone gives) |
+
+A ticket whose SOP run stops goes to `human_review` (`ticket.status_changed`, actor `system`)
+with reason `step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`,
+`unverified_sender` (an unverified sender whose SOP needs account data; before any model turn,
+and before every other SOP reason), `buyer_message_needs_reply` (SOP-NOI-01 for a message from
+a verified contact of the ticket's buyer: such a message is never closed silently, silent
+closing stays header-based) or `unsupported_change` (SOP-ORD-02 when the buyer's `change_kind`
+is `ship_to`: an address change goes to a human, nothing is proposed) or `invalid_proposal`
+(a proposed action whose call arguments the tool's input schema refuses, gate fix 1); the
+risk gate's reasons are `action_proposed`, `escalation_required`, `action_blocked` (no action is
+proposed in M5a part 1). None of these reasons is an exit from `human_review`. For every one of these reasons except `model_unavailable` the
+run's accepted classification is still applied (intent, priority, `sla_due_at`, by the rules
+below; no `ticket.triaged`, the status stays `human_review`; orchestrator ruling of 2026-12-19).
 
 Priority and SLA on inbound buyer messages (owner rulings 2026-12-17; plan §4.1). They apply
 only to a message that may change the ticket (above) and whose classification is accepted
-(confident, valid, no review reason); automatic mail, low-confidence or schema-failed messages,
+(confident, valid, no review reason — or, since M5.2, only a reason of the SOP run or the risk
+gate other than `model_unavailable`); automatic mail, low-confidence or schema-failed messages,
 messages not from the ticket's buyer and outages change neither value.
 - `priority` ∈ `low | normal | high | critical`: the classifier's urgency mapped by code (same
   word); it only goes up. The first `primary_intent` is kept.
@@ -183,8 +227,12 @@ Normaliser event (actor `system`; no file content, no extracted text):
 
 Event actors (`ticket_events.actor`): `system` for deterministic code (webhook, normaliser,
 sender verification, validators; the reopen by the worker, `ticket.unverified_reply`,
-`ticket.cross_account_reference`, `new → closed` for automatic mail, and
+`ticket.cross_account_reference`, `new → closed` for automatic mail, `message.auto_ignored`,
+the worker's move (`message.moved`, and `ticket.created`, `ticket.linked`, `message.received`
+on the new ticket), and
 `human_review` for `model_unavailable`, `erp_unavailable`); `agent` only
 for events caused by model output (`message.classified`, `→ triaged` (also from `human_review`), the three events above,
 `human_review` for `low_confidence` and `classification_schema_error`, a proposed tool call
-from M5); a human's user id from M7.
+from M5: `sop.tool_not_allowed`, `sop.action_proposed`); `sop.started`, `sop.verdict`,
+`sop.proposal_invalid`, `risk_gate.decided` and the `human_review` status for an SOP run's
+reasons are `system`; a human's user id from M7.

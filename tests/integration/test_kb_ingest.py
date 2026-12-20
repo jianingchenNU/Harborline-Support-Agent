@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from common.config import Settings
 from common.db import create_engine, session_scope
+from fakes import deployed
 from fakes.embedder import (
     EMBEDDING_DIM,
     KB_DIR,
@@ -41,7 +42,7 @@ Factory = async_sessionmaker[AsyncSession]
 @pytest.fixture
 async def factory() -> AsyncIterator[Factory]:
     settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
-    eng = create_engine(settings.database_url.get_secret_value())
+    eng = create_engine(deployed.checked_url(settings.database_url, "api", "DATABASE_URL"))
     conn = await eng.connect()
     trans = await conn.begin()
     try:

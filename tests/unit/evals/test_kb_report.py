@@ -334,7 +334,8 @@ def test_kb_suites_are_named_and_flagged() -> None:
 
 def test_kb_suites_are_not_in_the_chat_model_registry() -> None:
     run = importlib.import_module("evals.run")
-    assert set(run.SUITES) == {"classifier", "bitext-dev", "bitext-test"}
+    assert set(run.SUITES) == {"classifier", "bitext-dev", "bitext-test", "sop-dev", "sop-test"}
+    assert not [name for name in run.SUITES if name.startswith("kb-")]
 
 
 def test_no_m4_ledger_line_is_needed() -> None:

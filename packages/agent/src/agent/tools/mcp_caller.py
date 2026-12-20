@@ -11,7 +11,9 @@ against the tool's input schema (unknown properties refused even when the schema
 Only then is the tool called, with `meta=self.meta()`. The server stays the enforcement point
 (contracts/mcp-tools.md); this module only makes sure it is told the truth.
 
-Nothing calls `caller_for_run` at runtime yet: M3 has no model-driven tool loop (M5 adds it).
+The SOP subgraph (M5.2, `agent.sop.call_tool`) builds one `McpToolCaller` per call from
+`run_identity_from_state` and the SOP run's allowlist; `caller_for_run` stays the default for a
+run without an SOP allowlist.
 Logs carry the tool name, the ticket id and the outcome; never arguments or results.
 """
 
@@ -184,7 +186,7 @@ def _closed(schema: object) -> object:
     return out
 
 
-def _fits(arguments: dict[str, Any], schema: Mapping[str, Any]) -> bool:
+def fits_schema(arguments: dict[str, Any], schema: Mapping[str, Any]) -> bool:
     """Whether the arguments fit the tool's input schema. Top-level names the schema does not
     declare never fit. A schema that cannot be used fits nothing."""
     properties: object = schema.get("properties")
@@ -248,7 +250,7 @@ class McpToolCaller:
             raise self._refuse(REFUSED_UNKNOWN_TOOL, None)
         if name not in self._allowed:
             raise self._refuse(REFUSED_NOT_ALLOWED, name)
-        if not _fits(arguments, self._schemas[name]):
+        if not fits_schema(arguments, self._schemas[name]):
             raise self._refuse(REFUSED_INVALID_ARGUMENTS, name)
         result = await self._call_tool(name, arguments, meta=self.meta())
         _log.info(
@@ -289,5 +291,6 @@ __all__ = [
     "ProposedToolCall",
     "RunIdentity",
     "caller_for_run",
+    "fits_schema",
     "run_identity_from_state",
 ]

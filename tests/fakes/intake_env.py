@@ -28,6 +28,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx
+from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
@@ -40,6 +41,7 @@ from common.config import Settings
 from common.db import create_engine
 from common.tickets.models import Attachment, Message, Ticket, TicketEvent
 from common.time import BusinessCalendar
+from fakes import deployed
 from fakes.agent_api import lookup
 from fakes.classify_env import DEFAULT_CLASSIFICATION
 from fakes.contacts import FakeContactLookup
@@ -56,7 +58,9 @@ STORE_BUCKET = "test"
 TICKET_NO_FLOOR = 100500  # the feature file's HL-#100231 must never come from the sequence
 
 SessionFactory = async_sessionmaker[AsyncSession]
-Pipeline = Callable[[AsyncSession, Message], Awaitable[None]]
+# M5.1b: the job acquires the ticket's lease and hands the pipeline the message id and the lease;
+# the pipeline opens its own short transactions (no session crosses a node).
+Pipeline = Callable[[UUID, Any], Awaitable[None]]
 
 
 def sign_independent(secret: str, timestamp: str, body: bytes) -> str:
@@ -82,6 +86,7 @@ def make_settings(secret: str | None = TEST_SECRET, **extra: Any) -> Settings:
         "email_max_body_bytes": MAX_BODY,
         "s3_bucket": "test",
     }
+    values.update(deployed.settings_values("api"))  # what the api is deployed with (R6)
     values.update(extra)
     return Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
 
@@ -122,8 +127,8 @@ class CountingPipeline:
         self.seen: list[UUID] = []
         self.fail_with = fail_with
 
-    async def __call__(self, session: AsyncSession, message: Message) -> None:
-        self.seen.append(message.id)
+    async def __call__(self, message_id: UUID, lease: Any) -> None:
+        self.seen.append(message_id)
         if self.fail_with is not None:
             err, self.fail_with = self.fail_with, None
             raise err
@@ -186,13 +191,18 @@ class IntakeEnv:
     fast_model: FakeChatModel | None = field(default=None, repr=False)  # of the last process()
     outbound: RecordingOutboundMail | None = field(default=None, repr=False)
     contacts: Any = field(default=None, repr=False)  # of the last process()
+    mcp: Any = field(default=None, repr=False)  # RecordingMcp of the last process()
+    reasoning_model: Any = field(default=None, repr=False)  # of the last process()
+    sleeps: Any = field(default=None, repr=False)  # SleepRecorder of the last process() (M5.2)
     _trans: Any = None
 
     # --- lifecycle -------------------------------------------------------------------------
     @classmethod
     async def open(cls, *, enqueue_failures: int = 0) -> IntakeEnv:
         settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
-        engine = create_engine(settings.database_url.get_secret_value())
+        url = settings.database_url.get_secret_value()
+        deployed.check_role("api", "DATABASE_URL", url)  # R6: the role the api is deployed with
+        engine = create_engine(url)
         conn = await engine.connect()
         trans = await conn.begin()
         try:
@@ -374,6 +384,8 @@ class IntakeEnv:
         ctx: dict[str, Any] = {
             "session_factory": self.factory,
             "pipeline": pipeline if pipeline is not None else CountingPipeline(),
+            "holder": "test-worker",
+            "clock": lambda: self.now,
         }
         return await job(ctx, str(message_id))
 
@@ -388,6 +400,9 @@ class IntakeEnv:
         contacts: Any = None,
         authserv_id: str = AUTHSERV_ID,
         calendar: Any = None,
+        mcp: Any = None,
+        reasoning: Any = None,
+        sleep: Any = None,
     ) -> Any:
         """Run the worker job with the real pipeline (`build_pipeline`) and return its RunResult.
 
@@ -400,26 +415,46 @@ class IntakeEnv:
         (default: a FakeContactLookup that knows Anna Berg, an unverified contact of her buyer
         and a verified contact of another buyer). The model, the outbound fake and the lookup are
         kept in `self.fast_model` / `self.outbound` / `self.contacts` for assertions.
+        M5.2: the run also executes the SOP of its intent. By default `mcp` is a recording
+        commerce-mcp over a fresh fake ERP (`self.mcp` afterwards), `reasoning` is the
+        `AutoGatherModel` (gathers what the SOP's tools offer, then finishes) and one extraction
+        answer is queued after the classification for the facts only the buyer states.
         `calendar` (M3 gate round 1) is the `BusinessCalendar` of the SLA; the default is the
         calendar the SLA tests assume (`BusinessCalendar()`, Asia/Shanghai 09-18 Mon-Fri). It is
         handed to `GraphDeps(calendar=...)` as soon as that field exists.
+        M5.2 part 2a: `sleep` is `GraphDeps.sleep` (the wait between contact-lookup retries);
+        the default returns at once and records the delays in `self.sleeps` (`SleepRecorder`),
+        once the field exists.
         """
         deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
         build_pipeline: Any = lookup("build_pipeline", "pipeline", "graph")
-        static_router: Any = lookup("StaticModelRouter", "llm.router")
+        sop_env: Any = importlib.import_module("fakes.sop_env")
         self.fast_model = fast if fast is not None else FakeChatModel(responses=[])
         if router is None:
             self.fast_model.responses.extend(
                 [DEFAULT_CLASSIFICATION] if classify is None else classify
             )
+            self.fast_model.responses.append(sop_env.extraction_response())
+        self.mcp = mcp if mcp is not None else sop_env.default_mcp()
+        self.reasoning_model = (
+            reasoning if reasoning is not None else sop_env.AutoGatherModel(responses=[])
+        )
         self.outbound = outbound if outbound is not None else RecordingOutboundMail()
         self.contacts = contacts if contacts is not None else FakeContactLookup()
         models = (
             router
             if router is not None
-            else static_router({"fast": self.fast_model, "reasoning": FakeChatModel(responses=[])})
+            else sop_env.gather_router(
+                {"fast": self.fast_model, "reasoning": self.reasoning_model}, self.reasoning_model
+            )
         )
-        extra: dict[str, Any] = {}
+        extra: dict[str, Any] = {
+            "session_factory": self.factory,  # M5.1b: a factory, no session
+            "mcp_call_tool": self.mcp,
+            "mcp_tool_schemas": sop_env.default_schemas(self.mcp),
+        }
+        self.sleeps = sleep if sleep is not None else sop_env.SleepRecorder()
+        extra.update(sop_env.sleep_kwargs(deps_cls, self.sleeps))
         if calendar is not None or "calendar" in getattr(deps_cls, "__dataclass_fields__", {}):
             extra["calendar"] = calendar if calendar is not None else BusinessCalendar()
         pipeline = build_pipeline(
@@ -431,14 +466,22 @@ class IntakeEnv:
                 contacts=self.contacts,
                 authserv_id=authserv_id,
                 **extra,
-            )
+            ),
+            checkpointer=InMemorySaver(),
         )
         results: list[Any] = []
 
-        async def capturing(session: AsyncSession, message: Message) -> None:
-            results.append(await pipeline(session, message))
+        async def capturing(message_id: UUID, lease: Any) -> Any:
+            result = await pipeline(message_id, lease)
+            results.append(result)
+            return result
 
         job: Any = importlib.import_module("worker.main").process_inbound_message
-        ctx: dict[str, Any] = {"session_factory": self.factory, "pipeline": capturing}
+        ctx: dict[str, Any] = {
+            "session_factory": self.factory,
+            "pipeline": capturing,
+            "holder": "test-worker",
+            "clock": lambda: self.now,
+        }
         assert await job(ctx, str(message_id)) == "processed"
         return results[0]

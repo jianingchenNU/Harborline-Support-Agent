@@ -1,41 +1,75 @@
 """arq worker definition. Run with `python -m worker`.
 
-The inbound job runs `agent.pipeline` (the intake part of the ticket graph, M3.2) for one stored
-message. Models come from `build_runtime_router` (`MODEL_MODE`): none by default, or replay of
-committed cassettes (`CASSETTE_DIR`; a missing directory stops the worker at start-up) — there
-is no live mode. Until M6.3 binds the send adapter the outbound port refuses to send. The
-sender's contact is looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without
-them the lookup is `Unavailable` and the message goes to a human. The same HTTP caller is given
-to the graph as `GraphDeps.mcp_call_tool` for `agent.tools.mcp_caller` (the only builder of
-`_meta`); nothing calls a tool through it before M5."""
+The inbound job runs `agent.pipeline` (the ticket graph, durable since M5.1b) for one stored
+message. Models come from `build_runtime_router` (`MODEL_MODE`): none by default, replay of
+committed cassettes (`CASSETTE_DIR`; a missing directory stops the worker at start-up), or
+ledger-metered live models only with RUNTIME_LIVE_MODELS=true and RUNTIME_LEDGER_PATH (M5.0b).
+Until M6.3 binds the send adapter the outbound port refuses to send. The sender's contact is
+looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without them the lookup
+is `Unavailable` and the message goes to a human. The same HTTP caller is given to the graph
+as `GraphDeps.mcp_call_tool` for `agent.tools.mcp_caller` (the only builder of `_meta`): the SOP
+subgraph sends its model-proposed read calls through it (M5.2). The tools' input schemas are
+read from commerce-mcp at start-up through `GraphDeps.tool_schemas` (`ToolSchemas`, M5.2 part
+2a); when commerce-mcp is not reachable then, a later job reads them again before its run (no
+restart needed), and an SOP that needs a tool goes to a human with `erp_unavailable` only while
+commerce-mcp is still down at job time.
+
+Start-up (M5.1b, plan §12): the checkpointer is an `AsyncPostgresSaver` on a psycopg pool of
+the worker role `app_worker` (`CHECKPOINT_DATABASE_URL`, schema `lg_checkpoints` through
+`search_path`, autocommit, no prepared statements, dict rows); the worker refuses to start
+without it. Ticket and message rows go through the SQLAlchemy engine of `DATABASE_URL`.
+"""
 
 from __future__ import annotations
 
+import os
+import socket
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta
 from typing import Any, ClassVar
 from uuid import UUID
 
 from arq.connections import RedisSettings
 from arq.constants import result_key_prefix
+from arq.worker import Retry
+from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.contacts import McpContactLookup
 from agent.deps import GraphDeps
 from agent.llm.router import build_runtime_router
 from agent.outbound import RefusingOutboundMail
-from agent.pipeline import build_pipeline
+from agent.pipeline import ThreadBusy, build_pipeline
+from agent.runs.effects import fenced_transaction
+from agent.runs.lease import LEASE_DURATION, Lease, LeaseLost, acquire, live_until, release
+from agent.runs.move import move_if_routed
 from agent.tools.mcp_http import McpHttpToolCaller
+from agent.tools.schemas import ToolSchemas
 from common.config import get_settings
 from common.db import create_engine, make_session_factory
+from common.logging import get_logger
 from common.storage import S3ObjectStore
-from common.tickets.models import Message
+from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
 
 INBOUND_JOB_PREFIX = "inbound:"  # api.inbound.inbound_job_id
+CHECKPOINT_SCHEMA = "lg_checkpoints"
+# Holder name of this process's runs when the context names none (one per process; a live
+# lease blocks every other run, also one of the same process, so the name need not be unique
+# per job; the fence tells runs apart).
+PROCESS_HOLDER = f"{socket.gethostname()}:{os.getpid()}"
+# How long a job waits before it tries again: at least 1 s, at most one lease past the expiry
+# of a lease held by another run; a fixed wait while another message's run is pending.
+MIN_DEFER = timedelta(seconds=1)
+THREAD_BUSY_DEFER = timedelta(seconds=30)
+
+_log = get_logger(__name__)
 
 # The pipeline's return value (agent.pipeline.RunResult) is not used by the job.
-Pipeline = Callable[[AsyncSession, Message], Awaitable[object]]
+Pipeline = Callable[[UUID, Lease], Awaitable[object]]
+SessionFactory = async_sessionmaker[AsyncSession]
 
 
 def build_redis_settings() -> RedisSettings:
@@ -47,43 +81,206 @@ async def ping(ctx: dict[str, Any]) -> str:
     return "pong"
 
 
+async def _message(
+    factory: SessionFactory, message_id: UUID
+) -> tuple[UUID, datetime | None] | None:
+    """(ticket id, processed_at) of the message, read in a short transaction."""
+    async with factory() as session:
+        stmt = select(Message.ticket_id, Message.processed_at).where(Message.id == message_id)
+        row = (await session.execute(stmt)).one_or_none()
+        await session.rollback()
+    return None if row is None else (row[0], row[1])
+
+
+async def _foreign_lease_defer(
+    factory: SessionFactory, ticket_id: UUID, *, now: datetime, duration: timedelta
+) -> timedelta:
+    expires_at = await live_until(factory, ticket_id)
+    wait = (expires_at - now) if expires_at is not None else MIN_DEFER
+    return min(max(wait + MIN_DEFER, MIN_DEFER), duration + MIN_DEFER)
+
+
 async def process_inbound_message(ctx: dict[str, Any], message_id: str) -> str:
     """Run the inbound pipeline for one stored message, at most once per message.
 
-    The message row is locked for the whole run; `processed_at` is set in the same transaction
-    as the pipeline's writes, so a failure leaves the message unprocessed and a redundant run
-    (arq forgets a finished job id after a while) is a no-op.
+    Owner ruling B (2026-12-18): "Lease with fencing. Renewing the lease at node start is not
+    enough: a model call can outlast the lease, and a second worker then runs the same ticket.
+    Every node-effect transaction verifies that the lease is still held by this run (holder and
+    a fencing counter) and aborts without writing if not." M5.1 note (M3 gate round 1): "do not
+    hold row locks across model or tool calls once live models run".
+
+    No row is locked for the run: the job takes the ticket's fenced lease (`agent.runs.lease`),
+    hands the pipeline the message id and the lease, and sets `processed_at` afterwards in a
+    short transaction that commits only while the lease holds. Results:
+    - "unknown" / "already_processed": nothing to do (also when found after taking the lease);
+    - "processed": the run finished and `processed_at` is set;
+    - "lease_lost": this run lost its lease (another worker took the ticket over); nothing of
+      the run's later work was written and the job ends quietly.
+    It raises `arq.worker.Retry(defer=...)` while another run's lease is live or the ticket's
+    thread is pending for another message, and when the run's lease expired without anyone
+    taking it (gate fix 1, F4: the redelivered job resumes the run); when the pipeline raises,
+    the lease is released and the error re-raised (the message stays unprocessed).
+
+    M5.1c, owner note 1 (ruling 2026-12-17): "no inbound buyer message may end without an
+    effect on a ticket or a flag a human can see; this covers the reply that arrives while its
+    ticket is being closed". Owner note 3: "Move such a message to a new linked ticket in the
+    worker, as the webhook does for closed tickets". Under the lease, before the run, a
+    non-automatic message whose ticket is now closed (or resolved more than 14 days ago) is
+    moved to a new linked ticket in one short fenced transaction (`agent.runs.move`, with the
+    webhook's `routes_to_new_ticket` and `open_linked_ticket`); the old lease is released and
+    the run takes the new ticket's lease (`Retry` if another run holds it: the redelivered job
+    finds the message on the new ticket and does not move it again).
     """
-    session_factory: Callable[[], AsyncSession] = ctx["session_factory"]
+    factory: SessionFactory = ctx["session_factory"]
     pipeline: Pipeline = ctx["pipeline"]
-    async with session_factory() as session:
-        try:
-            message = (
-                await session.execute(
-                    select(Message).where(Message.id == UUID(message_id)).with_for_update()
-                )
-            ).scalar_one_or_none()
-            if message is None:
-                await session.rollback()
-                return "unknown"
-            if message.processed_at is not None:
-                await session.rollback()
-                return "already_processed"
-            await pipeline(session, message)
-            message.processed_at = utcnow()
-            await session.commit()
-        except BaseException:
-            await session.rollback()
-            raise
+    holder: str = ctx.get("holder") or PROCESS_HOLDER
+    duration: timedelta = ctx.get("lease_duration") or LEASE_DURATION
+    clock: Callable[[], datetime] = ctx.get("clock") or utcnow
+    mid = UUID(message_id)
+
+    found = await _message(factory, mid)
+    if found is None:
+        return "unknown"
+    ticket_id, processed_at = found
+    if processed_at is not None:
+        return "already_processed"
+    lease = await _lease(factory, ticket_id, mid, holder=holder, now=clock(), duration=duration)
+    try:
+        again = await _message(factory, mid)  # another run may have finished it meanwhile
+        if again is None or again[1] is not None:
+            await release(factory, lease, now=clock())
+            return "already_processed" if again is not None else "unknown"
+        moved_to = await move_if_routed(factory, lease, clock=clock)
+    except LeaseLost:
+        return await _lease_lost(factory, lease, clock=clock)
+    except BaseException:
+        await release(factory, lease, now=clock())
+        raise
+    if moved_to is not None:
+        # The message now belongs to a new linked ticket (M5.1c): its run holds THAT ticket's
+        # lease and runs on its thread. A redelivered job finds the message there.
+        await release(factory, lease, now=clock())
+        lease = await _lease(factory, moved_to, mid, holder=holder, now=clock(), duration=duration)
+    return await _run(factory, pipeline, lease, mid, clock=clock)
+
+
+async def _lease(
+    factory: SessionFactory,
+    ticket_id: UUID,
+    message_id: UUID,
+    *,
+    holder: str,
+    now: datetime,
+    duration: timedelta,
+) -> Lease:
+    """The ticket's lease, or `Retry` deferred past the expiry of another run's live lease."""
+    lease = await acquire(
+        factory,
+        ticket_id=ticket_id,
+        message_id=message_id,
+        holder=holder,
+        now=now,
+        duration=duration,
+    )
+    if lease is None:
+        raise Retry(
+            defer=await _foreign_lease_defer(factory, ticket_id, now=now, duration=duration)
+        )
+    return lease
+
+
+async def taken_over(factory: SessionFactory, lease: Lease) -> bool:
+    """True when another run took the ticket's lease (the row names another holder or fence);
+    False when the row is still this run's (expired) or gone. Read without a lock."""
+    async with factory() as session:
+        stmt = select(TicketRunLease.holder, TicketRunLease.fence).where(
+            TicketRunLease.ticket_id == lease.ticket_id
+        )
+        row = (await session.execute(stmt)).one_or_none()
+        await session.rollback()
+    return row is not None and (row[0] != lease.holder or row[1] != lease.fence)
+
+
+async def _lease_lost(
+    factory: SessionFactory, lease: Lease, *, clock: Callable[[], datetime]
+) -> str:
+    """End of a run that raised `LeaseLost` (gate fix 1, F4): "lease_lost" when another run took
+    the ticket over (it does the work); `Retry` when the lease merely expired and nobody took
+    it, so the message is redelivered and completes instead of staying unprocessed."""
+    await release(factory, lease, now=clock())  # fenced: a no-op when taken over
+    if await taken_over(factory, lease):
+        return "lease_lost"
+    _log.warning("lease_expired_retry", ticket_id=str(lease.ticket_id), fence=lease.fence)
+    raise Retry(defer=MIN_DEFER)
+
+
+async def _run(
+    factory: SessionFactory,
+    pipeline: Pipeline,
+    lease: Lease,
+    mid: UUID,
+    *,
+    clock: Callable[[], datetime],
+) -> str:
+    """Run the pipeline under `lease`, set `processed_at` fenced, release the lease."""
+    try:
+        await pipeline(mid, lease)
+        async with fenced_transaction(factory, lease, clock=clock) as session:
+            message = await session.get(Message, mid)
+            if message is not None and message.processed_at is None:
+                message.processed_at = clock()
+    except LeaseLost:
+        return await _lease_lost(factory, lease, clock=clock)
+    except ThreadBusy:
+        await release(factory, lease, now=clock())
+        raise Retry(defer=THREAD_BUSY_DEFER) from None
+    except BaseException:
+        await release(factory, lease, now=clock())
+        raise
+    await release(factory, lease, now=clock())
     return "processed"
 
 
+async def read_tool_schemas(caller: McpHttpToolCaller) -> dict[str, dict[str, Any]] | None:
+    """commerce-mcp's tool schemas, or None when it is not configured or does not answer."""
+    try:
+        return await caller.list_tool_schemas()
+    except Exception as err:
+        _log.warning("mcp_tool_schemas_unavailable", error=type(err).__name__)
+        return None
+
+
 async def on_startup(ctx: dict[str, Any]) -> None:
+    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+    from psycopg_pool import AsyncConnectionPool
+
     settings = get_settings()
+    if settings.checkpoint_database_url is None:
+        raise RuntimeError(
+            "CHECKPOINT_DATABASE_URL is not set: the worker needs the checkpointer (M5.1)"
+        )
+    conninfo = make_conninfo(
+        settings.checkpoint_database_url.get_secret_value(),
+        options=f"-csearch_path={CHECKPOINT_SCHEMA}",
+    )
+    pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
+        conninfo,
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+        open=False,
+    )
+    await pool.open()
+    ctx["checkpoint_pool"] = pool
     engine = create_engine(settings.database_url.get_secret_value())
     ctx["engine"] = engine
-    ctx["session_factory"] = make_session_factory(engine)
+    session_factory = make_session_factory(engine)
+    ctx["session_factory"] = session_factory
     mcp_call_tool = McpHttpToolCaller(settings.mcp_url, settings.mcp_service_token)
+
+    async def fetch_tool_schemas() -> dict[str, dict[str, Any]] | None:
+        return await read_tool_schemas(mcp_call_tool)
+
+    tool_schemas = ToolSchemas(fetch_tool_schemas)
+    await tool_schemas.get()  # the start-up read; None when commerce-mcp does not answer now
     ctx["pipeline"] = build_pipeline(
         GraphDeps(
             object_store=S3ObjectStore.from_settings(settings),
@@ -93,8 +290,11 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             contacts=McpContactLookup(mcp_call_tool),
             authserv_id=settings.email_authserv_id,
             calendar=calendar_from_settings(settings),
+            session_factory=session_factory,
             mcp_call_tool=mcp_call_tool,
-        )
+            tool_schemas=tool_schemas,
+        ),
+        checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
     )
 
 
@@ -102,6 +302,9 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
     engine = ctx.get("engine")
     if engine is not None:
         await engine.dispose()
+    pool = ctx.get("checkpoint_pool")
+    if pool is not None:
+        await pool.close()
 
 
 async def forget_inbound_result(ctx: dict[str, Any]) -> None:
@@ -122,4 +325,7 @@ class WorkerSettings:
     on_shutdown = on_shutdown
     after_job_end = forget_inbound_result
     health_check_interval: ClassVar[int] = 30  # seconds; `python -m worker --check` reads it
+    # A deferred job (`Retry`) counts as a try: 20 tries cover a dead run's 5-minute lease and
+    # a pending run of another message (30 s per wait).
+    max_tries: ClassVar[int] = 20
     # redis_settings is injected at start-up (worker.__main__) so importing needs no config.

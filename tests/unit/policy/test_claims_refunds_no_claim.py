@@ -83,7 +83,7 @@ def test_a_claim_backed_small_amount_still_auto_approves() -> None:
 
 def test_the_declared_policy_version_was_bumped() -> None:
     v = no_claim(9_600)
-    assert re.fullmatch(r"2026\.12\.3\+[0-9a-f]{12}", v.policy_version)
+    assert re.fullmatch(r"2026\.12\.4\+[0-9a-f]{12}", v.policy_version)
     assert not v.policy_version.startswith("2026.12.1+")
 
 

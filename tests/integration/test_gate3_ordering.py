@@ -212,11 +212,16 @@ async def test_an_unverified_creating_message_processed_first_is_still_triaged(
         classify=[classification_response("order_status", 0.9, urgency="normal")],
     )
     row = await intake.ticket(tid)
-    assert (row.status, row.primary_intent, row.priority) == ("triaged", "order_status", "normal")
+    # M5.2: still the creating message (classification applied, no `unverified_reply`); the SOP
+    # of an unverified sender ends in human_review `unverified_sender` (owner ruling 2026-12-19),
+    # so the ticket is not `triaged`
+    assert (row.status, row.status_reason) == ("human_review", "unverified_sender")
+    assert (row.primary_intent, row.priority) == ("order_status", "normal")
     assert row.sla_due_at is not None
-    assert row.flags == []
+    assert row.flags == ["unverified_sender"]  # the new ticket flag; never `unverified_reply`
+    assert len(await events(intake, tid, "ticket.unverified_sender")) == 1
     assert await events(intake, tid, "ticket.unverified_reply") == []
-    assert len(await events(intake, tid, "ticket.triaged")) == 1
+    assert await events(intake, tid, "ticket.triaged") == []  # a first triage that keeps the status
 
 
 async def test_a_late_verified_creating_message_does_not_overwrite_the_ticket(
@@ -228,12 +233,12 @@ async def test_a_late_verified_creating_message_does_not_overwrite_the_ticket(
     second = await ingest(intake, buyer_reply(ref, "g3-late"))
     await intake.process(
         second["message_id"],
-        classify=[classification_response("refund_request", 0.92, urgency="critical")],
+        classify=[classification_response("delivery_delay_complaint", 0.92, urgency="critical")],
     )
     mid = await intake.ticket(tid)
     assert (mid.status, mid.primary_intent, mid.priority) == (
         "triaged",
-        "refund_request",
+        "delivery_delay_complaint",
         "critical",
     )
 
@@ -244,7 +249,7 @@ async def test_a_late_verified_creating_message_does_not_overwrite_the_ticket(
     row = await intake.ticket(tid)
     assert (row.status, row.primary_intent, row.priority) == (
         "triaged",
-        "refund_request",
+        "delivery_delay_complaint",
         "critical",
     )
     assert row.sla_due_at == mid.sla_due_at

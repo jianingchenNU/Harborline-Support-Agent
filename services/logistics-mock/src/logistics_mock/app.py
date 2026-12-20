@@ -153,23 +153,33 @@ def create_app(
             ),
         }
 
-        shipments = {s.ref: s for s in await db.list_shipments()}
-        selected = set(shipments)
-        if transport_document_reference is not None:
-            selected &= {
-                r for r, s in shipments.items() if s.bl_number == transport_document_reference
-            }
-        if carrier_booking_reference is not None:
-            selected &= {
-                r
-                for r, s in shipments.items()
-                if s.carrier_booking_ref == carrier_booking_reference
-            }
+        # Filtered requests read only the selected shipments (targeted lookups, no full scan);
+        # each filter narrows the candidate set and an empty set returns before any event read.
         equipment_refs: set[str] | None = None
-        if equipment_reference is not None:
-            found = await db.find_equipment(equipment_reference)
-            equipment_refs = {e.ref for e in found}
-            selected &= {e.shipment_ref for e in found}
+        if (
+            transport_document_reference is None
+            and carrier_booking_reference is None
+            and equipment_reference is None
+        ):
+            shipments = {s.ref: s for s in await db.list_shipments()}
+        else:
+            candidates: dict[str, Shipment] | None = None
+            if transport_document_reference is not None:
+                by_bl = await db.get_shipment_by_bl(transport_document_reference)
+                candidates = {} if by_bl is None else {by_bl.ref: by_bl}
+            if carrier_booking_reference is not None and candidates != {}:
+                booked = await db.get_shipments_by_booking_ref(carrier_booking_reference)
+                candidates = {s.ref: s for s in booked if candidates is None or s.ref in candidates}
+            if equipment_reference is not None and candidates != {}:
+                found = await db.find_equipment(equipment_reference)
+                equipment_refs = {e.ref for e in found}
+                wanted = {e.shipment_ref for e in found}
+                if candidates is not None:
+                    candidates = {r: s for r, s in candidates.items() if r in wanted}
+                else:
+                    candidates = {s.ref: s for s in await db.get_shipments_by_refs(wanted)}
+            shipments = candidates or {}
+        selected = set(shipments)
         if not selected:
             return []
 

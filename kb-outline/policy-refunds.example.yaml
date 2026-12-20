@@ -1,7 +1,8 @@
 # packages/policy/src/policy/policies/claims_refunds.yaml — example mirror (engine is typed; no eval()).
-# Copied verbatim from the shipped file (claims_refunds 2026.12.3, M2 gate round 3); keep in step.
+# Copied verbatim from the shipped file (claims_refunds 2026.12.4, M5.2b); keep in step.
 policy_id: claims_refunds
-version: "2026.12.3"            # 2026.12.3: REF-NO-CLAIM-SUPERVISOR renamed
+version: "2026.12.4"            # 2026.12.4: CLM-CREDIT-NOTE-BELOW-USD500 (M5.2b);
+                               # 2026.12.3: REF-NO-CLAIM-SUPERVISOR renamed
                                # REF-OVERPAYMENT-SUPERVISOR (round 3); 2026.12.2: added (F2)
 currency_basis: USD            # thresholds compared in USD using fx snapshot at decision time
 
@@ -78,6 +79,18 @@ rules:
     when: "'credit_hold' in buyer_flags"
     then: { add_approvers: [finance], blocks_auto_approve: true }
 
+  # Default resolution (spec Q1 decided v1.1.2; owner 2026-12-17; plan M5.2b): a claim of any
+  # type but overpayment whose eligible amount is below USD 500 (strict) resolves to a credit
+  # note. Non-terminal (kind resolution): it sets the resolution of an auto_approve /
+  # needs_approval verdict only, never the decision or the approvers. At USD 500 or more the
+  # policy states no resolution: the SOP proposes what the buyer asked for, a credit note when
+  # they did not say (owner ruling 2 of 2026-12-18); the default is advisory, commerce-mcp
+  # never refuses an approved refund because of it.
+  - id: CLM-CREDIT-NOTE-BELOW-USD500
+    kind: resolution
+    when: "claim_type != 'overpayment' and usd(eligible_amount) < 500"
+    then: { resolution: credit_note }
+
   # Every refund/credit evaluated as claim_type "overpayment" -- with or without a claim record
   # (an ordinary overpayment or a cancellation settlement without a claim, or a staff-created
   # overpayment claim) -- is never auto_approve: the minimum approver is supervisor whatever the
@@ -118,7 +131,27 @@ tests:                              # run by the loader; a failing example fails
              already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
              buyer_flags: [], sender_verified: true,
              order_status: DELIVERED, fx_to_usd: "1.08" }
-    expect: { decision: auto_approve, rule_ids_include: [CLM-AUTO-BAND-USD200] }
+    expect: { decision: auto_approve, resolution: credit_note,
+              rule_ids_include: [CLM-AUTO-BAND-USD200, CLM-CREDIT-NOTE-BELOW-USD500] }
+  - name: a claim below USD 500 that needs a supervisor is still a credit note (M5.2b)
+    facts: { claim_type: shortage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 462.96",
+             affected_lines_value: "EUR 462.96", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor], resolution: credit_note,
+              rule_ids_include: [REF-SUPERVISOR-BAND, CLM-CREDIT-NOTE-BELOW-USD500] }
+  - name: a claim of USD 500 or more states no resolution (M5.2b)
+    facts: { claim_type: shortage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
+             evidence_photos_count: 0, requested_amount: "EUR 462.97",
+             affected_lines_value: "EUR 462.97", paid_amount: "EUR 18400.00",
+             already_refunded_or_credited: "EUR 0.00", auto_approved_last_30d: "EUR 0.00",
+             buyer_flags: [], sender_verified: true,
+             order_status: DELIVERED, fx_to_usd: "1.08" }
+    expect: { decision: needs_approval, approvers: [supervisor], resolution: null,
+              rule_ids_include: [REF-SUPERVISOR-BAND],
+              rule_ids_exclude: [CLM-CREDIT-NOTE-BELOW-USD500] }
   - name: credit_hold small amount needs finance, never auto
     facts: { claim_type: damage, delivered_at: 2026-12-05, reported_at: 2026-12-08,
              evidence_photos_count: 2, requested_amount: "EUR 96.00",

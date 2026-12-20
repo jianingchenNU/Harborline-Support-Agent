@@ -71,10 +71,11 @@ def replay(suite: str, root: Path = CASSETTE_ROOT) -> Any:
 # --- registry and the no-skip rule ------------------------------------------------------------
 
 
-def test_the_registry_holds_exactly_the_classifier_bitext_dev_and_bitext_test_suites() -> None:
+def test_the_registry_holds_exactly_the_three_m3_suites_and_the_two_sop_suites() -> None:
     suites = run_mod().SUITES
-    assert set(suites) == SUITE_NAMES
-    assert {name: s.name for name, s in suites.items()} == {n: n for n in SUITE_NAMES}
+    names = {"classifier", "bitext-dev", "bitext-test", "sop-dev", "sop-test"}
+    assert set(suites) == names
+    assert {name: s.name for name, s in suites.items()} == {n: n for n in names}
 
 
 def test_this_file_never_skips_or_xfails() -> None:
@@ -200,9 +201,23 @@ def test_cassettes_exist_for_the_default_model() -> None:
     assert len(paths) >= 36 + 340, f"{len(paths)} cassettes under evals/cassettes/{model}"
 
 
+SOP_SPLITS = {"sop-dev": "dev.jsonl", "sop-test": "test.jsonl"}
+ALL_SUITE_NAMES = SUITE_NAMES | set(SOP_SPLITS)
+
+
+def sop_case_ids(suite: str) -> set[str]:
+    """Only the ids of the split's case file (never its expectations)."""
+    path = Path(__file__).resolve().parents[3] / "evals" / "sop" / SOP_SPLITS[suite]
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return {json.loads(ln)["id"] for ln in lines if ln.strip()}
+
+
 def test_every_cassette_belongs_to_a_known_case_and_suite_and_none_is_orphaned() -> None:
+    """The SOP suites: a cassette names only ids of its own split's file; a split may be
+    recorded in part or not yet (sop-test is recorded once, later), so no coverage demand."""
     known = {name: set(case_ids(name)) for name in SUITE_NAMES}
-    seen: dict[str, set[str]] = {name: set() for name in SUITE_NAMES}
+    known.update({name: sop_case_ids(name) for name in SOP_SPLITS})
+    seen: dict[str, set[str]] = {name: set() for name in known}
     for path, entry in _entries():
         assert entry.suite in known, f"{path.name}: unknown or retired suite {entry.suite!r}"
         assert entry.case_ids, f"{path.name}: names no case"
@@ -211,7 +226,43 @@ def test_every_cassette_belongs_to_a_known_case_and_suite_and_none_is_orphaned()
         seen[entry.suite] |= set(entry.case_ids)
         assert path.parent.name == entry.model
     for suite, ids in known.items():
+        if suite in SOP_SPLITS:
+            continue
         assert ids <= seen[suite], f"{suite}: no cassette names {sorted(ids - seen[suite])[:5]}"
+
+
+# Gate fix 2, owner ruling R8 (quoted): "The coverage check (every case of a recorded split has a
+# cassette) is added now that both recordings exist." The cases that make no model call at all
+# (the sender is not verified: nothing is gathered or extracted) are listed explicitly; every
+# other case of a split must be named by at least one cassette of its suite and model.
+NO_MODEL_CALL: dict[str, set[str]] = {"sop-dev": {"sd-12"}, "sop-test": {"st-20"}}
+HAIKU, SONNET = "claude-haiku-5-5", "claude-sonnet-5-5"
+SOP_COVERAGE = [
+    ("sop-dev", HAIKU),  # gather model fast: gather and extraction on the fast model
+    ("sop-dev", SONNET),  # gather model reasoning: its gather turns are recorded on sonnet
+    ("sop-test", HAIKU),  # the chosen model, recorded once
+]
+
+
+@pytest.mark.parametrize(("suite", "model"), SOP_COVERAGE)
+def test_every_case_of_a_recorded_sop_split_that_calls_a_model_has_a_cassette(
+    suite: str, model: str
+) -> None:
+    covered = {
+        case
+        for _, entry in _entries()
+        if entry.suite == suite and entry.model == model
+        for case in entry.case_ids
+    }
+    missing = sorted(sop_case_ids(suite) - NO_MODEL_CALL[suite] - covered)
+    assert not missing, f"{suite} on {model}: no cassette for {missing}"
+
+
+@pytest.mark.parametrize("suite", sorted(NO_MODEL_CALL))
+def test_the_cases_listed_as_making_no_model_call_have_no_cassette_at_all(suite: str) -> None:
+    named = {case for _, entry in _entries() if entry.suite == suite for case in entry.case_ids}
+    assert not named & NO_MODEL_CALL[suite], "a listed case has a cassette: take it off the list"
+    assert NO_MODEL_CALL[suite] <= sop_case_ids(suite)
 
 
 def test_no_credential_in_a_committed_cassette() -> None:
@@ -230,21 +281,45 @@ def _ledger() -> list[dict[str, Any]]:
     return [json.loads(ln) for ln in LEDGER_PATH.read_text(encoding="utf-8").splitlines() if ln]
 
 
-def test_ledger_every_usage_has_its_reservation_and_nothing_is_left_open() -> None:
+FAILED_RUN = "20261220T064941Z-037614"  # the sonnet gather run: every request was refused
+
+
+def _closing(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [x for x in lines if x["type"] in ("usage", "failure")]
+
+
+def test_ledger_every_reservation_has_exactly_one_closing_line_and_each_closing_a_reservation() -> (
+    None
+):
     lines = _ledger()
     reservations = [x["id"] for x in lines if x["type"] == "reservation"]
-    usages = [x["id"] for x in lines if x["type"] == "usage"]
-    assert usages, "the recording left no usage line"
+    closing = [x["id"] for x in _closing(lines)]
+    assert any(x["type"] == "usage" for x in lines), "the recording left no usage line"
     assert len(set(reservations)) == len(reservations)
-    assert len(set(usages)) == len(usages)
-    assert set(usages) <= set(reservations), "usage line without a reservation"
-    assert set(reservations) <= set(usages), "unsettled reservation"
-    assert {x["type"] for x in lines} <= {"reservation", "usage"}
+    assert len(set(closing)) == len(closing), "a reservation is closed twice"
+    assert set(closing) <= set(reservations), "closing line without a reservation"
+    assert set(reservations) <= set(closing), "unsettled reservation"
+    assert {x["type"] for x in lines} <= {"reservation", "usage", "failure"}
+
+
+def test_ledger_the_failed_sonnet_run_is_closed_by_13_failure_lines_of_the_reserved_cost() -> None:
+    lines = [x for x in _ledger() if x["run_id"] == FAILED_RUN]
+    failures = [x for x in lines if x["type"] == "failure"]
+    reservations = {x["id"]: x for x in lines if x["type"] == "reservation"}
+    assert len(failures) == 13
+    assert {x["error"] for x in failures} == {"AnthropicInvalidRequestError"}
+    assert {x["id"] for x in failures} == set(reservations)
+    assert all(x["cost_micro_usd"] == reservations[x["id"]]["cost_micro_usd"] for x in failures)
+    assert sum(x["cost_micro_usd"] for x in failures) == sum(
+        r["cost_micro_usd"] for r in reservations.values()
+    )
+    assert all(set(x) >= {"run_id", "phase", "suite", "case_id", "model", "at"} for x in failures)
+    assert all(isinstance(x["error"], str) and " " not in x["error"] for x in failures)
 
 
 def test_ledger_m3_spend_is_within_the_caps() -> None:
     lines = _ledger()
-    spent = [x for x in lines if x["type"] == "usage"]
+    spent = _closing(lines)  # a failed request counts as spent (billing not stated)
     m3 = sum(x["cost_micro_usd"] for x in spent if x["phase"] == "M3")
     assert 0 < m3 <= PHASE_CAP, f"M3 spent {m3} micro-USD"
     per_run: dict[str, int] = {}
@@ -256,16 +331,32 @@ def test_ledger_m3_spend_is_within_the_caps() -> None:
 
 def test_ledger_m4_total_is_within_the_cap() -> None:
     """Expected M4 live spend is zero; the cap (USD 1.00) holds for zero and for any recording."""
-    spent = [x for x in _ledger() if x["type"] == "usage"]
+    spent = _closing(_ledger())
     m4 = sum(x["cost_micro_usd"] for x in spent if x["phase"] == "M4")
     assert m4 <= PHASE_CAP, f"M4 spent {m4} micro-USD"
 
 
-def test_ledger_has_at_most_308_usage_lines_and_one_per_cassette_at_least() -> None:
-    usages = [x for x in _ledger() if x["type"] == "usage"]
+def test_ledger_has_at_most_the_m3_usage_lines_and_one_per_cassette_at_least() -> None:
+    """MAX_USAGE_LINES bounds the M3 suites (classifier, bitext*) only; the SOP suites (phase M5)
+    have their own spend caps below."""
+    lines = _ledger()
+    usages = [x for x in lines if x["type"] == "usage"]
     assert usages, "the recording left no usage line"
-    assert len(usages) <= MAX_USAGE_LINES, len(usages)
+    m3 = [x for x in usages if x["suite"] in SUITE_NAMES | {"bitext"}]
+    assert len(m3) <= MAX_USAGE_LINES, len(m3)
     assert len(usages) >= len(list(CASSETTE_ROOT.rglob("*.json")))
+
+
+def test_ledger_m5_spend_is_within_the_caps() -> None:
+    """M5 phase (usage + failure) at most USD 3.00; every run (usage + failure) at most USD 0.25."""
+    spent = _closing(_ledger())
+    m5 = sum(x["cost_micro_usd"] for x in spent if x["phase"] == "M5")
+    assert m5 <= 3_000_000, f"M5 spent {m5} micro-USD"
+    per_run: dict[str, int] = {}
+    for x in spent:
+        per_run[x["run_id"]] = per_run.get(x["run_id"], 0) + x["cost_micro_usd"]
+    over = {k: v for k, v in per_run.items() if v > RUN_CAP}
+    assert over == {}, f"runs over USD 0.25: {over}"
 
 
 def test_ledger_models_are_priced() -> None:
@@ -321,7 +412,7 @@ def test_ledger_every_phase_is_known_and_within_the_phase_cap_and_the_project_ca
         if x["type"] == "reservation":
             cost: int = settled[x["id"]] if x["id"] in settled else int(x["cost_micro_usd"])
             totals[x["phase"]] = totals.get(x["phase"], 0) + cost
-    over = {p: v for p, v in totals.items() if v > caps.phase_micro_usd}
+    over = {p: v for p, v in totals.items() if v > caps.phase_micro_usd[p]}
     assert over == {}, f"phase total over its cap: {over}"
     assert sum(totals.values()) <= caps.project_micro_usd
 
@@ -333,7 +424,7 @@ def test_ledger_suite_names_are_known_or_the_historical_bitext_run() -> None:
         (run_id,) = historical
         assert run_id == "20261217T070141Z-1224c6"
         assert {x["suite"] for x in _ledger() if x["run_id"] == run_id} == {"bitext"}
-    assert {x["suite"] for x in _ledger()} <= SUITE_NAMES | {"bitext"}
+    assert {x["suite"] for x in _ledger()} <= ALL_SUITE_NAMES | {"bitext"}
 
 
 @pytest.mark.parametrize("suite", BITEXT_NAMES)

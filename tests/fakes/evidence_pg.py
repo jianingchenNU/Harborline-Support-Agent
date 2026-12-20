@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from common.config import Settings
 from common.db import create_engine
+from fakes import deployed
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VIEW = "app.ticket_photo_evidence"
@@ -42,14 +43,14 @@ def settings() -> Settings:
 
 
 def owner_engine() -> AsyncEngine:
-    return create_engine(settings().database_url.get_secret_value())
+    return create_engine(deployed.checked_url(settings().database_url, "api", "DATABASE_URL"))
 
 
 def mcp_app_engine() -> AsyncEngine:
     secret = settings().mcp_database_url
     if secret is None:
         pytest.fail("MCP_DATABASE_URL is not configured (.env; run `make up`, `make migrate`)")
-    return create_engine(secret.get_secret_value())
+    return create_engine(deployed.checked_url(secret, "commerce-mcp", "MCP_DATABASE_URL"))
 
 
 def sha(label: str) -> str:
