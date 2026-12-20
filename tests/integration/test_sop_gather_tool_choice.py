@@ -80,7 +80,7 @@ async def test_claude_sonnet_is_bound_with_auto_never_any(
     result, _ = await run(
         intake,
         mcp,
-        {"fast": HAIKU, "reasoning": SONNET},
+        {"fast": SONNET, "reasoning": SONNET},
         [call("get_order", ref="NH-4471"), FINISH],
     )
     assert result.model.tool_choices
@@ -100,27 +100,26 @@ async def test_an_unknown_model_is_bound_with_auto(intake: IntakeEnv, mcp: Recor
 async def test_the_gather_model_is_asked_for_with_thinking_off_and_no_other_use_is(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
+    from policy.sops.registry import default_sop_registry
+
     result, router = await run(
         intake,
         mcp,
         {"fast": HAIKU, "reasoning": SONNET},
         [call("get_order", ref="NH-4471"), FINISH],
     )
-    gather_role = "reasoning"  # the registry's gather_model of SOP-ORD-01 at this commit
-    from policy.sops.registry import default_sop_registry
-
-    assert default_sop_registry().get("SOP-ORD-01").gather_model == gather_role
+    gather_role = default_sop_registry().get("SOP-ORD-01").gather_model  # a registry setting
+    other = "reasoning" if gather_role == "fast" else "fast"
     turns = len(result.model.gather_calls)
     assert turns >= 2
     assert router.asked.count((gather_role, True)) == turns  # each gather turn, thinking off
-    # the classifier (fast) is never asked for with thinking off through the router
-    assert ("fast", True) not in router.asked
+    assert (other, True) not in router.asked  # no other use of any role asks for it
 
 
 async def test_a_text_only_turn_finishes_gathering_and_the_run_goes_on(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
-    ids = {"fast": HAIKU, "reasoning": SONNET}
+    ids = {"fast": SONNET, "reasoning": SONNET}
     result, _ = await run(
         intake,
         mcp,
@@ -139,7 +138,7 @@ async def test_a_text_only_first_turn_leaves_the_facts_missing_for_a_human(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
     result, _ = await run(
-        intake, mcp, {"fast": HAIKU, "reasoning": SONNET}, [TextOnly("I think it is fine")]
+        intake, mcp, {"fast": SONNET, "reasoning": SONNET}, [TextOnly("I think it is fine")]
     )
     assert result.mcp.names == []
     assert (result.ticket.status, result.ticket.status_reason) == ("human_review", "needs_info")
