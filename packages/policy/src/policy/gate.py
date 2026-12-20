@@ -25,8 +25,14 @@ Precedence (first match wins):
      commerce-mcp's default rule", `commerce_mcp.writes.DEFAULT_APPROVERS`)
      verdict None (any other action) / reject / needs_info -> block
   6. verdict escalate                                 -> escalate (compliance)
-  7. auto band: (L2 or L3, R1) or (L3, R2/R3), verdict auto_approve, none of the forcing
-     flags, budget not exceeded                       -> auto, no approvers
+  7. auto band: (L2 or L3, R1) or (L3, R2/R3), verdict auto_approve (for `create_claim`
+     only: auto_approve or needs_approval), none of the forcing flags, budget not exceeded
+                                                      -> auto, no approvers
+     (owner ruling C-2, 2026-12-20: "Risk gate rule 7, for create_claim only: the verdict
+     condition becomes 'auto_approve or needs_approval'; tier band, forcing flags and budget
+     stay as they are… Below the band (L0, L1) create_claim still needs its own approval…
+     reject, needs_info and escalate verdicts are unchanged." Keyed on the action type, not on
+     its tier.)
   8. otherwise -> approval; approvers = verdict approvers | flag-added approvers, never empty
      (supervisor when nothing else is named).
 """
@@ -56,6 +62,9 @@ FLAG_APPROVERS: dict[str, frozenset[str]] = {
     "cross_account_reference": frozenset({"supervisor"}),
 }
 DEFAULT_APPROVER = "supervisor"
+# Rule 7 (owner ruling C-2, 2026-12-20): the only action a `needs_approval` verdict lets into the
+# auto band. Keyed on the action type, never on a tier.
+BAND_ON_NEEDS_APPROVAL: frozenset[str] = frozenset({"create_claim"})
 NO_POLICY_DEFAULT_APPROVAL = "no_policy_default_approval"
 _ESCALATE_TO: frozenset[str] = frozenset({"compliance"})
 
@@ -137,7 +146,10 @@ def gate(
     in_band = (action.tier == "R1" and autonomy in ("L2", "L3")) or (
         action.tier in ("R2", "R3") and autonomy == "L3"
     )
-    if in_band and verdict.decision == "auto_approve" and not forcing and not budget_exceeded:
+    band_verdict = verdict.decision == "auto_approve" or (
+        action.action_type in BAND_ON_NEEDS_APPROVAL and verdict.decision == "needs_approval"
+    )
+    if in_band and band_verdict and not forcing and not budget_exceeded:
         return GateDecision(outcome="auto", approvers=frozenset(), reasons=("autonomy_band",))
 
     reasons: list[str] = []
@@ -178,6 +190,7 @@ def approvers_for(
 
 
 __all__ = [
+    "BAND_ON_NEEDS_APPROVAL",
     "DEFAULT_APPROVER",
     "FLAG_APPROVERS",
     "FORCING_FLAGS",

@@ -936,6 +936,13 @@ other action, `reject` or `needs_info` → `block`; verdict `escalate` → `esca
 approvers = verdict approvers ∪ flag-added approvers (`injection_suspected`,
 `cross_account_reference` add supervisor), supervisor when none is named (flags only add, Q3).
 
+M6.1a (owner ruling C-2, 2026-12-20): "Risk gate rule 7, for create_claim only: the verdict
+condition becomes 'auto_approve or needs_approval'; tier band, forcing flags and budget stay as
+they are… Below the band (L0, L1) create_claim still needs its own approval… reject, needs_info
+and escalate verdicts are unchanged." The condition is keyed on the action type `create_claim`,
+not on its tier: every other action, R1 included, still needs an `auto_approve` verdict for
+`auto`. `approvers_for` gates at L0, below every band, so its result does not change.
+
 M5.4b: the gate moved to `packages/policy/src/policy/gate.py` (`agent.risk` re-exports it) so the
 API recomputes approvers without importing `packages/agent`. Routing after the gate (M5.4c,
 m5b-plan §4.2 rules 1–7) is in §4.1. The autonomy comes from `GraphDeps.autonomy_for(intent)`
