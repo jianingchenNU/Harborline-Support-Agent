@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "sd-11"
+  ],
+  "key": "2a366501dc6970c884c85fb19f2ecc28b44cac16235183dda5f75cd2c4c3a399",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T06:49:28Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Twelve oak side tables (P-100) were delivered in the wrong version on order SE-7741.\",\"claim_lines\":[{\"sku\":\"P-100\",\"qty_affected\":12}],\"claim_type\":\"wrong_item\",\"requested_resolution\":\"refund\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Twelve oak side tables (P-100) were delivered in the wrong version on order SE-7741.",
+        "claim_lines": [
+          {
+            "qty_affected": 12,
+            "sku": "P-100"
+          }
+        ],
+        "claim_type": "wrong_item",
+        "requested_resolution": "refund"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1928,
+      "output_tokens": 99
+    }
+  },
+  "suite": "sop-dev"
+}

@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "sd-07"
+  ],
+  "key": "b7c25a8f4067fb059acba81c9156068c75117caf66b78d7bf374b7b975090c8d",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T06:49:05Z",
+  "response": {
+    "content": "{\"facts\":{\"requested_change\":\"Increase the quantity of oak side tables (P-100) on order VP-5510 from 100 to 120 units.\",\"change_kind\":\"qty\",\"change_lines\":[{\"sku\":\"P-100\",\"new_qty\":120}]}}",
+    "structured": {
+      "facts": {
+        "change_kind": "qty",
+        "change_lines": [
+          {
+            "new_qty": 120,
+            "sku": "P-100"
+          }
+        ],
+        "requested_change": "Increase the quantity of oak side tables (P-100) on order VP-5510 from 100 to 120 units."
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1821,
+      "output_tokens": 86
+    }
+  },
+  "suite": "sop-dev"
+}
