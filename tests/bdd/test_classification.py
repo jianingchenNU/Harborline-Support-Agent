@@ -66,7 +66,16 @@ PATH_TRIAGED = [
 # classification is applied, the ticket waits in human_review (action_proposed or needs_info)
 PATH_ACTION_PROPOSED = [*PATH_TRIAGED[:-1], "human_review", "update_ticket"]  # via risk_gate
 PATH_NEEDS_INFO = [*PATH_TRIAGED[:-2], "human_review", "update_ticket"]  # the SOP asked first
-PATHS_BY_REASON = {"action_proposed": PATH_ACTION_PROPOSED, "needs_info": PATH_NEEDS_INFO}
+# the known outcome of each claims example row (deterministic): (review reason, ask_for, path)
+CLAIMS_ROWS: dict[str, tuple[str, list[str], list[str]]] = {
+    # the .eml stores no damage photo: the damage policy asks for the first photo fact
+    "damage_claim": (
+        "needs_info",
+        ["photos_of_cartons", "photos_of_items", "shipping_marks"],
+        PATH_NEEDS_INFO,
+    ),
+    "refund_request": ("action_proposed", [], PATH_ACTION_PROPOSED),
+}
 PATH_HUMAN_TRIAGE = [
     "normalize",
     "guard_input",
@@ -229,7 +238,13 @@ def _primary_intent(
     sop = importlib.import_module("policy.sops.registry").default_sop_registry()
     writes = sop.get(subtask["sop_id"]).policy_id == "claims_refunds"
     # a claims SOP proposes money actions and ends with a human (M5.2b), the others stay triaged
-    assert result.path == (PATHS_BY_REASON[result.review_reason] if writes else PATH_TRIAGED)
+    if writes:
+        reason, ask_for, path = CLAIMS_ROWS[intent]  # KeyError: a claims intent with no row
+        assert result.path == path
+        assert result.review_reason == reason
+        assert result.state["sop_results"][0]["ask_for"] == ask_for
+    else:
+        assert result.path == PATH_TRIAGED
     primary = result.classification["primary"]
     assert primary["intent"] == intent
     assert primary["confidence"] >= minimum
@@ -239,8 +254,6 @@ def _primary_intent(
         "human_review" if writes else "triaged",
         intent,
     )
-    if writes:
-        assert result.review_reason in PATHS_BY_REASON
 
 
 @then(parsers.parse('the ticket is routed to SOP "{sop}"'))
