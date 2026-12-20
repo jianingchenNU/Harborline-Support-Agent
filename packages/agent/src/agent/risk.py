@@ -4,7 +4,8 @@ Constitution I: "An LLM never decides whether an action is allowed." The gate ta
 output; this module imports nothing from `agent.llm`, `agent.classify`,
 `agent.classification`, langchain, langgraph, anthropic or openai.
 Constitution II: "the engine's verdict is authoritative" — `reject`, `needs_info` and a missing
-verdict (an SOP with `policy_id: none`, changelog v1.1.15) block a write.
+verdict (an SOP with `policy_id: none`, changelog v1.1.15) block a write, except an action the
+engine has no policy for, which a supervisor must approve (rule 5).
 Constitution III: "The graph's risk gate is the first line; the MCP tool server is the last."
 Constitution IX: "Unverified senders get no account data" — and no actions.
 FR-ESC-01: R4 actions and sanctions hits go to Compliance (`escalate`).
@@ -15,7 +16,11 @@ Precedence (first match wins):
   2. R4                                               -> escalate (compliance)
   3. flag `sanctions_hit`                             -> escalate (compliance)
   4. sender not verified or flag `unverified_sender`  -> block
-  5. verdict None / reject / needs_info               -> block
+  5. verdict None and a `POLICYLESS_ACTIONS` action   -> approval; approvers = {supervisor} |
+     flag-added approvers, reason `no_policy_default_approval`, never auto at any autonomy
+     (owner ruling 2026-12-19, changelog v1.1.16: "the three policy-less actions use
+     commerce-mcp's default rule", `commerce_mcp.writes.DEFAULT_APPROVERS`)
+     verdict None (any other action) / reject / needs_info -> block
   6. verdict escalate                                 -> escalate (compliance)
   7. auto band: (L2 or L3, R1) or (L3, R2/R3), verdict auto_approve, none of the forcing
      flags, budget not exceeded                       -> auto, no approvers
@@ -30,6 +35,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from policy.engine import PolicyVerdict
+from policy.sops.registry import POLICYLESS_ACTIONS as POLICYLESS_ACTIONS  # re-exported
 
 Tier = Literal["R0", "R1", "R2", "R3", "R4"]
 Autonomy = Literal["L0", "L1", "L2", "L3"]
@@ -47,6 +53,7 @@ FLAG_APPROVERS: dict[str, frozenset[str]] = {
     "cross_account_reference": frozenset({"supervisor"}),
 }
 DEFAULT_APPROVER = "supervisor"
+NO_POLICY_DEFAULT_APPROVAL = "no_policy_default_approval"
 _ESCALATE_TO: frozenset[str] = frozenset({"compliance"})
 
 
@@ -77,6 +84,22 @@ class GateDecision(BaseModel):
         return value
 
 
+def _flag_approvers(flags: frozenset[str]) -> set[str]:
+    approvers: set[str] = set()
+    for f in sorted(flags):
+        approvers |= FLAG_APPROVERS.get(f, frozenset())
+    return approvers
+
+
+def _default_approval(flags: frozenset[str], *, budget_exceeded: bool) -> GateDecision:
+    """An action the engine has no policy for: a supervisor approves (flags only add)."""
+    reasons = [NO_POLICY_DEFAULT_APPROVAL, *(f"flag:{f}" for f in sorted(flags & FORCING_FLAGS))]
+    if budget_exceeded:
+        reasons.append("budget_exceeded")
+    approvers = {DEFAULT_APPROVER} | _flag_approvers(flags)
+    return GateDecision(outcome="approval", approvers=frozenset(approvers), reasons=tuple(reasons))
+
+
 def gate(
     action: GateAction,
     *,
@@ -96,6 +119,8 @@ def gate(
     if not sender_verified or "unverified_sender" in flags:
         return GateDecision(outcome="block", approvers=frozenset(), reasons=("unverified_sender",))
     if verdict is None:
+        if action.action_type in POLICYLESS_ACTIONS:
+            return _default_approval(flags, budget_exceeded=budget_exceeded)
         return GateDecision(outcome="block", approvers=frozenset(), reasons=("no_verdict",))
     if verdict.decision in ("reject", "needs_info"):
         reason = f"verdict_{verdict.decision}"
@@ -120,9 +145,7 @@ def gate(
     reasons += [f"flag:{f}" for f in forcing]
     if budget_exceeded:
         reasons.append("budget_exceeded")
-    approvers: set[str] = set(verdict.approvers)
-    for f in sorted(flags):
-        approvers |= FLAG_APPROVERS.get(f, frozenset())
+    approvers: set[str] = set(verdict.approvers) | _flag_approvers(flags)
     if not approvers:
         approvers.add(DEFAULT_APPROVER)
     return GateDecision(outcome="approval", approvers=frozenset(approvers), reasons=tuple(reasons))

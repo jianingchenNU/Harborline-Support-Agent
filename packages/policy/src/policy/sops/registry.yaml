@@ -9,16 +9,21 @@
 #                  is the typed result of a read tool (`TOOL_FACTS` in the loader) or something
 #                  the buyer states (`BUYER_FACTS`, read by `sop_extract`)
 # policy_id        a registered policy, or the literal `none` for an SOP that proposes no action
-#                  (owner ruling 1, changelog v1.1.15); the risk gate blocks any write of `none`
+#                  (owner ruling 1, changelog v1.1.15) or only actions the engine has no policy
+#                  for (send_document, create_rma, update_contact: owner ruling 2026-12-19,
+#                  commerce-mcp's default rule, a supervisor approves, never auto); the risk gate
+#                  blocks any other write without a verdict
 # default_autonomy spec §5 table, column "Default autonomy"
 # gather_model     model role of `sop_gather` (`fast` | `reasoning`): set by the dev measurement
 #                  of the SOP eval (owner ruling 3, changelog v1.1.15); until then `reasoning`
 #
-# M5.2 part 1 (M5a: "only read tools are called; no write tool is ever called"): no SOP declares
-# an action yet, so every SOP declares `policy_id: none`. The actions and their policies
-# (order_change, cancellation, claims_refunds) come with the proposals; a write tool without a
-# policy in the engine (send_document, create_rma, update_contact) cannot be declared until one
-# exists. SOP-KB-01 gets `kb_search` when the gather loop has the retrieval dependencies.
+# M5.2 part 2b (M5a: "only read tools are called; no write tool is ever called"): the SOPs
+# declare the write actions they may PROPOSE (code builds them, the risk gate decides, nothing
+# is executed in M5a). SOP-ORD-02 and SOP-ORD-03 name their engine policies and read the buyer
+# profile and the FX rate their policies need (ERP facts only from typed tool results); the
+# claims SOPs (SOP-CLM-*, SOP-REF-01) keep `none` and no action until M5.2b derives the
+# claims_refunds facts. SOP-KB-01 gets `kb_search` when the gather loop has the retrieval
+# dependencies.
 version: "2026.12.1"
 sops:
   SOP-ORD-01:  # order_status
@@ -35,8 +40,8 @@ sops:
   SOP-DOC-01:  # shipping_docs_request
     version: "2026.12.1"
     read_tools: [list_orders, get_order, list_documents]
-    actions: []
-    required_facts: [order, documents]
+    actions: [send_document]
+    required_facts: [order, documents, document_type]
     prompt: sop_gather
     policy_id: none
     max_tool_calls: 8
@@ -67,22 +72,24 @@ sops:
     gather_model: reasoning
   SOP-ORD-02:  # order_modification
     version: "2026.12.1"
-    read_tools: [list_orders, get_order, get_product, search_products]
-    actions: []
-    required_facts: [order, requested_change, change_kind]  # ship_to → unsupported_change
+    read_tools:
+      [list_orders, get_order, get_product, search_products, get_buyer_profile, get_fx_rate]
+    actions: [request_order_change]
+    # ship_to → unsupported_change; change_lines: [{sku, new_qty}] valued at ERP unit prices
+    required_facts: [order, buyer_profile, requested_change, change_kind, change_lines]
     prompt: sop_gather
-    policy_id: none
+    policy_id: order_change
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
     gather_model: reasoning
   SOP-ORD-03:  # order_cancellation
     version: "2026.12.1"
-    read_tools: [list_orders, get_order, get_shipment_tracking]
-    actions: []
-    required_facts: [order]
+    read_tools: [list_orders, get_order, get_shipment_tracking, get_buyer_profile, get_fx_rate]
+    actions: [cancel_order]
+    required_facts: [order, buyer_profile]
     prompt: sop_gather
-    policy_id: none
+    policy_id: cancellation
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
@@ -145,7 +152,7 @@ sops:
   SOP-REF-02:  # return_request
     version: "2026.12.1"
     read_tools: [list_orders, get_order, get_product]
-    actions: []
+    actions: [create_rma]
     required_facts: [order]
     prompt: sop_gather
     policy_id: none
@@ -200,7 +207,7 @@ sops:
   SOP-ACC-01:  # contact_update
     version: "2026.12.1"
     read_tools: [get_buyer_profile]
-    actions: []
+    actions: [update_contact]
     required_facts: []
     prompt: sop_gather
     policy_id: none

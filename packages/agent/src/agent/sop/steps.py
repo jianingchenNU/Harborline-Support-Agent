@@ -27,12 +27,15 @@
 - `sop_decide` (pure): a `change_kind` of `ship_to` stated by the buyer → `unsupported_change`
   and nothing is proposed (M5.2 owner note: "a request to change the delivery address is
   handed to a human until the tool supports it"); required facts missing → `needs_info` (with
-  `ask_for`); `policy_id:
-  none` → no verdict (the risk gate blocks any write of such an SOP); otherwise the policy
-  engine decides on typed facts (constitution II). M5.2 part 1 derives no policy facts from the
-  tool results yet, so an SOP with a policy stops with `needs_info` naming the policy's inputs.
-- `sop_propose` (pure): typed `ProposedAction`s from the verdict, never free text. M5.2 part 1
-  proposes none (M5a calls no write tool; the proposals come with the policy facts).
+  `ask_for`); `policy_id: none` → no verdict (the risk gate sends a policy-less action to a
+  supervisor; `send_document` first needs an issued document of the buyer's `document_type`);
+  otherwise the policy engine decides (constitution II) on facts built by `agent.sop.facts`
+  from typed tool results only, never from a buyer statement; the FX fact only when the run's
+  `get_fx_rate` call asked for (order currency → USD) without a date. Facts that cannot be
+  built → `needs_info` naming the missing ERP facts or the buyer facts to ask for again.
+- `sop_propose` (pure): typed `ProposedAction`s (contracts/agent-state.md) built by code from
+  the SOP's declared `actions` and the typed facts, never by a model and never offered to one;
+  a `reject` verdict still proposes (the risk gate blocks it). Nothing is executed in M5a.
 """
 
 from __future__ import annotations
@@ -43,18 +46,33 @@ from uuid import UUID
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.deps import record_effect, record_update, run_context
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.context import buyer_email
+from agent.sop.facts import (
+    CHANGE_LINES,
+    FX_RATE,
+    QTY,
+    buyer_amount_mismatch,
+    change_kind_token,
+    change_lines_of,
+    document_type_of,
+    documents_issued,
+    fx_call_matches,
+    missing_policy_facts,
+    policy_facts,
+)
+from agent.sop.keys import idempotency_key
 from agent.sop.state import SopState, seq_of
 from agent.tools.mcp_caller import run_identity_from_state
 from common.logging import get_logger
 from common.tickets.events import append_event
 from policy import PolicyVerdict, default_registry
+from policy.actions import TIERS, payload_hash
 from policy.facts import FACTS_BY_POLICY
 from policy.sops.registry import (
     BUYER_FACTS,
@@ -79,6 +97,20 @@ NOISE_SOP = "SOP-NOI-01"  # intent `auto_reply_or_noise` (intent_map.yaml)
 CHANGE_KIND = "change_kind"  # a buyer fact (BUYER_FACTS)
 UNSUPPORTED_CHANGE_KINDS: frozenset[str] = frozenset({"ship_to"})  # commerce-mcp refuses them
 _TOOL_FACT_NAMES: frozenset[str] = frozenset(TOOL_FACTS.values())
+FX_TOOL = "get_fx_rate"
+DOCUMENT_TYPE = "document_type"  # a buyer fact (BUYER_FACTS)
+CANCEL_ORDER, REQUEST_ORDER_CHANGE, SEND_DOCUMENT = (
+    "cancel_order",
+    "request_order_change",
+    "send_document",
+)
+# reason_code of a cancellation the buyer asks for (orchestrator decision M5.2 part 2b)
+CANCEL_REASON = "customer_request"
+# Declared optional arguments of a write tool that enter its payload hash as null when absent
+# (contracts/agent-state.md `ProposedAction.payload_hash`).
+HASH_OPTIONAL_ARGS: dict[str, tuple[str, ...]] = {REQUEST_ORDER_CHANGE: ("changes", "ship_to")}
+# Order tools: expected_version (and the approval's `ver`) is the version of the get_order read.
+ORDER_VERSIONED: frozenset[str] = frozenset({CANCEL_ORDER, REQUEST_ORDER_CHANGE, "create_rma"})
 MAX_STATEMENT_CHARS = 500
 
 _log = get_logger(__name__)
@@ -157,12 +189,17 @@ def buyer_facts_needed(spec: SopSpec, facts: Mapping[str, Any]) -> list[str]:
     return [f for f in spec.required_facts if f in BUYER_FACTS and f not in facts]
 
 
-def keep_statements(answer: Mapping[str, object], wanted: list[str]) -> dict[str, str]:
-    """Only the wanted buyer facts, only non-empty text, cut to `MAX_STATEMENT_CHARS`."""
-    kept: dict[str, str] = {}
+def keep_statements(answer: Mapping[str, object], wanted: list[str]) -> dict[str, Any]:
+    """Only the wanted buyer facts: non-empty text cut to `MAX_STATEMENT_CHARS`, and
+    `change_lines` only as a valid list of {"sku", "new_qty"} (`agent.sop.facts`)."""
+    kept: dict[str, Any] = {}
     for name in wanted:
         value = answer.get(name)
-        if isinstance(value, str) and value.strip():
+        if name == CHANGE_LINES:
+            lines = change_lines_of(value)
+            if lines is not None:
+                kept[name] = lines
+        elif isinstance(value, str) and value.strip():
             kept[name] = value.strip()[:MAX_STATEMENT_CHARS]
     return kept
 
@@ -201,27 +238,66 @@ def missing_facts(spec: SopSpec, facts: Mapping[str, Any]) -> list[str]:
     return [f for f in spec.required_facts if f not in facts]
 
 
-def policy_facts(policy_id: str, facts: Mapping[str, Any]) -> BaseModel | None:
-    """The policy's typed facts from the gathered facts, or None when they cannot be built.
-
-    The facts of a policy (`policy.facts`) are named fields; the gathered facts are named after
-    the tool results (`order`, `shipment`, ...). M5.2 part 1 maps nothing onto them, so this
-    is None for every shipped policy until the derivations are added."""
-    model = FACTS_BY_POLICY.get(policy_id)
-    if model is None:
-        return None
-    try:
-        return model.model_validate({k: v for k, v in facts.items() if k in model.model_fields})
-    except ValidationError:
-        return None
-
-
 def change_kind_of(facts: Mapping[str, Any]) -> str | None:
     """The buyer's `change_kind` as a token (`Ship to` → `ship_to`), None when not stated."""
-    value = facts.get(CHANGE_KIND)
-    if not isinstance(value, str) or not value.strip():
+    return change_kind_token(facts.get(CHANGE_KIND))
+
+
+def fx_call_arguments(state: SopState) -> Mapping[str, Any] | None:
+    """The arguments of the run's last successful `get_fx_rate` call (whose result is the
+    `fx_rate` fact), read from the gather transcript; None when there is none."""
+    last = next(
+        (
+            c
+            for c in reversed(state.get("calls") or [])
+            if c.get("name") == FX_TOOL and c.get("outcome") == "ok"
+        ),
+        None,
+    )
+    if last is None:
         return None
-    return "_".join(value.strip().lower().replace("-", " ").split())
+    for step in state.get("transcript") or []:
+        if step.get("kind") == "call" and step.get("id") == last.get("call_id"):
+            arguments: object = step.get("arguments")
+            return cast(Mapping[str, Any], arguments) if isinstance(arguments, Mapping) else None
+    return None
+
+
+def split_facts(state: SopState) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(ERP facts, buyer facts) of the run. The FX fact is kept only when the call asked for
+    (order currency -> USD) at today's rate (`agent.sop.facts.fx_call_matches`)."""
+    facts = state.get("facts") or {}
+    tool_facts = {k: v for k, v in facts.items() if k in _TOOL_FACT_NAMES}
+    buyer_facts = {k: v for k, v in facts.items() if k in BUYER_FACTS}
+    if FX_RATE in tool_facts and not fx_call_matches(fx_call_arguments(state), tool_facts):
+        del tool_facts[FX_RATE]
+    return tool_facts, buyer_facts
+
+
+def buyer_fact_issues(policy_id: str, buyer_facts: Mapping[str, Any]) -> list[str]:
+    """The buyer facts a policy cannot use as stated (asked for again)."""
+    if policy_id != "order_change":
+        return []
+    issues: list[str] = []
+    if change_kind_token(buyer_facts.get(CHANGE_KIND)) != QTY:
+        issues.append(CHANGE_KIND)
+    if change_lines_of(buyer_facts.get(CHANGE_LINES)) is None:
+        issues.append(CHANGE_LINES)
+    return issues or [CHANGE_LINES]  # a sku that is not on the order
+
+
+def action_prerequisites(spec: SopSpec, state: SopState) -> list[str]:
+    """What a policy-less action still needs before it can be proposed: `send_document` of a
+    document type the buyer names that the order has NOT issued → ask for `document_type`.
+    A statement that names no known document type proposes nothing and stops nothing (the SOP
+    ends as a read-only one, as before M5.2 part 2b)."""
+    if SEND_DOCUMENT not in spec.actions:
+        return []
+    facts = state.get("facts") or {}
+    doc_type = document_type_of(facts.get(DOCUMENT_TYPE))
+    if doc_type is not None and doc_type not in documents_issued(facts.get("documents")):
+        return [DOCUMENT_TYPE]
+    return []
 
 
 async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
@@ -236,14 +312,27 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
         update.update(review_reason=NEEDS_INFO, ask_for=missing)
         return update
     if spec.policy_id == NO_POLICY:
+        prerequisites = action_prerequisites(spec, state)
+        if prerequisites:
+            update.update(review_reason=NEEDS_INFO, ask_for=prerequisites)
         return update
-    typed = policy_facts(spec.policy_id, facts)
+    tool_facts, buyer_facts = split_facts(state)
+    identity = run_identity_from_state(state)
+    typed = policy_facts(
+        spec.sop_id, tool_facts, buyer_facts, sender_verified=identity.sender_verified
+    )
     if typed is None:
-        model = FACTS_BY_POLICY.get(spec.policy_id)
-        inputs = sorted(model.model_fields) if model is not None else [spec.policy_id]
-        update.update(review_reason=NEEDS_INFO, ask_for=[f"policy:{name}" for name in inputs])
+        erp_missing = list(missing_policy_facts(spec.sop_id, tool_facts, buyer_facts))
+        ask_for = erp_missing or buyer_fact_issues(spec.policy_id, buyer_facts)
+        update.update(review_reason=NEEDS_INFO, ask_for=ask_for or [f"policy:{spec.policy_id}"])
         return update
-    verdict: PolicyVerdict = default_registry().evaluate(spec.policy_id, typed)
+    if buyer_amount_mismatch(spec.sop_id, tool_facts, buyer_facts):
+        # a fact only: the ERP value is used (orchestrator decision M5.2 part 2b)
+        _log.info("sop_buyer_amount_mismatch", ticket_id=state["ticket_id"], sop_id=spec.sop_id)
+    model = FACTS_BY_POLICY[spec.policy_id]
+    verdict: PolicyVerdict = default_registry().evaluate(
+        spec.policy_id, model.model_validate(typed)
+    )
     update["verdict"] = verdict.model_dump(mode="json")
     if verdict.decision == NEEDS_INFO:
         update.update(review_reason=NEEDS_INFO, ask_for=list(verdict.ask_for))
@@ -251,8 +340,85 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
 
 
 # --- sop_propose ------------------------------------------------------------------------------
+def _order(state: SopState) -> Mapping[str, Any]:
+    raw: object = (state.get("facts") or {}).get("order")
+    return cast(Mapping[str, Any], raw) if isinstance(raw, Mapping) else {}
+
+
+def _version(order: Mapping[str, Any]) -> str | None:
+    version = order.get("version")
+    return version if isinstance(version, str) and version else None
+
+
+def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
+    """The tool arguments of one action (without expected_version, idempotency_key and
+    approval_token), or None when this SOP run cannot build them (then nothing is proposed:
+    create_rma and update_contact until their buyer facts exist)."""
+    facts = state.get("facts") or {}
+    so_no = _order(state).get("so_no")
+    if not isinstance(so_no, str) or not so_no:
+        return None
+    if action_type == CANCEL_ORDER:
+        return {"so_no": so_no, "reason_code": CANCEL_REASON}
+    if action_type == REQUEST_ORDER_CHANGE:
+        changes = change_lines_of(facts.get(CHANGE_LINES))
+        return None if changes is None else {"so_no": so_no, "changes": changes}
+    if action_type == SEND_DOCUMENT:
+        sender: object = state.get("sender")
+        contact = (
+            cast(Mapping[str, Any], sender).get("contact_id")
+            if isinstance(sender, Mapping)
+            else None
+        )
+        doc_type = document_type_of(facts.get(DOCUMENT_TYPE))
+        if not isinstance(contact, str) or not contact or doc_type is None:
+            return None
+        if doc_type not in documents_issued(facts.get("documents")):
+            return None
+        return {"so_no": so_no, "doc_type": doc_type, "to_contact_id": contact}
+    return None
+
+
+def proposed_action(action_type: str, state: SopState) -> dict[str, Any] | None:
+    """One `ProposedAction` (contracts/agent-state.md) as JSON, or None (see `action_payload`)."""
+    payload = action_payload(action_type, state)
+    identity = run_identity_from_state(state)
+    if payload is None or identity.acting_buyer_id is None:
+        return None
+    so_no = str(payload["so_no"])
+    hashed = {**dict.fromkeys(HASH_OPTIONAL_ARGS.get(action_type, ())), **payload}
+    version = _version(_order(state)) if action_type in ORDER_VERSIONED else None
+    verdict = state.get("verdict")
+    decision = verdict.get("decision") if verdict else None
+    rationale = (
+        f"{state['sop_id']}: {action_type} for {so_no}; policy verdict {decision}"
+        if decision
+        else f"{state['sop_id']}: {action_type} for {so_no}; no policy, a supervisor approves"
+    )
+    ordinal = int(state.get("ordinal", 0))
+    return {
+        "action_type": action_type,
+        "tier": TIERS[action_type],
+        "so_no": so_no,
+        "sop_ordinal": ordinal,
+        "payload": payload,
+        "expected_version": version,
+        "approval_version": version,
+        "payload_hash": payload_hash(action_type, identity.acting_buyer_id, hashed),
+        "idempotency_key": idempotency_key(
+            ticket_id=state["ticket_id"],
+            message_id=state["message_id"],
+            subtask_ordinal=ordinal,
+            action_type=action_type,
+            entity_id=so_no,
+        ),
+        "rationale": rationale,
+    }
+
+
 async def sop_propose(state: SopState, config: RunnableConfig) -> dict[str, Any]:
-    proposed = cast(list[dict[str, Any]], [])  # M5.2 part 1: no ProposedAction is built
+    spec = _spec(state)
+    proposed = [a for t in spec.actions if (a := proposed_action(t, state)) is not None]
     return {"path": _path(state, PROPOSE), "proposed_actions": proposed}
 
 
@@ -267,12 +433,15 @@ __all__ = [
     "UNSUPPORTED_CHANGE",
     "UNVERIFIED_SENDER",
     "SopExtraction",
+    "action_payload",
+    "action_prerequisites",
     "buyer_facts_needed",
     "change_kind_of",
+    "fx_call_arguments",
     "keep_statements",
     "missing_facts",
     "needs_account_data",
-    "policy_facts",
+    "proposed_action",
     "sop_decide",
     "sop_extract",
     "sop_propose",

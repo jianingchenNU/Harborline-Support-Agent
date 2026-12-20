@@ -11,6 +11,13 @@ repository.
 `CassetteMiss` naming the case to re-record (never a skip, never a live call). In `record` mode
 a missing cassette is filled by ONE call to the inner model, between a ledger reservation
 (worst case: input estimate + `max_tokens` output) and the usage line.
+
+Tool-bound requests (M5.2 part 2b; `sop_gather` binds its tools with `tool_choice="any"`):
+`bind_tools(tools, tool_choice=...)` returns a runnable whose key also covers the tool
+definitions (in their order) and the tool choice, so another tool set or choice is another
+request. The definitions are never written to disk; the reservation counts their bytes as
+input. The stored response gains `tool_calls` ({name, args, id}) only when the answer has tool
+calls, so a request without tools hashes, and is stored, exactly as before.
 """
 
 from __future__ import annotations
@@ -32,6 +39,7 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.messages.ai import InputTokenDetails, UsageMetadata
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic import ValidationError as PydanticValidationError
 
@@ -90,12 +98,15 @@ def _content_tokens(content: Any) -> int:
 
 
 def estimate_input_tokens(
-    messages: Sequence[BaseMessage], *, schema: Mapping[str, Any] | None = None
+    messages: Sequence[BaseMessage],
+    *,
+    schema: Mapping[str, Any] | None = None,
+    tools: Sequence[Mapping[str, Any]] | None = None,
 ) -> int:
     """Upper bound of the input tokens of a request, without a network call: one token per
     UTF-8 byte of text (a token is never shorter than a byte), `MESSAGE_OVERHEAD_TOKENS` per
-    message, `IMAGE_TOKENS` per image (image bytes are not text) and the bytes of the
-    structured-output schema."""
+    message, `IMAGE_TOKENS` per image (image bytes are not text), the bytes of the
+    structured-output schema and of the bound tool definitions."""
     total = 0
     for message in messages:
         total += MESSAGE_OVERHEAD_TOKENS + _content_tokens(message.content)
@@ -103,6 +114,8 @@ def estimate_input_tokens(
             total += _utf8_len(json.dumps(message.tool_calls, sort_keys=True, default=str))
     if schema is not None:
         total += _utf8_len(json.dumps(schema, sort_keys=True))
+    if tools:
+        total += _utf8_len(json.dumps(list(tools), sort_keys=True, default=str))
     return total
 
 
@@ -149,10 +162,11 @@ def reserve_call(
     max_tokens: int,
     suite: str,
     case_id: str,
+    tools: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[str, int]:
     """Write the worst-case reservation of one call (input estimate + `max_tokens` output) and
     return `(reservation id, input estimate)`; `BudgetRefused` writes nothing."""
-    estimate = estimate_input_tokens(messages, schema=schema)
+    estimate = estimate_input_tokens(messages, schema=schema, tools=tools)
     rid = ledger.reserve(
         model=model,
         input_tokens=estimate,
@@ -189,12 +203,23 @@ class CassetteUsage(BaseModel):
     cache_read_tokens: int = Field(ge=0)
 
 
+class CassetteToolCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    args: dict[str, Any]
+    id: str | None
+
+
 class CassetteResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     content: str
     structured: Any | None
     usage: CassetteUsage
+    # Only when the answer called tools: a plain answer is stored without the key, so every
+    # cassette recorded before M5.2 part 2b keeps its bytes.
+    tool_calls: list[CassetteToolCall] | None = None
 
 
 class CassetteEntry(BaseModel):
@@ -228,6 +253,8 @@ class CassetteStore:
         credential pattern is found in it."""
         path = self.path(entry.model, entry.key)
         data = entry.model_dump(mode="json")
+        if data["response"].get("tool_calls") is None:
+            data["response"].pop("tool_calls", None)
         text = json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
         found = scan_for_credentials(text)
         if found:
@@ -320,7 +347,25 @@ def _message(response: CassetteResponse) -> AIMessage:
             cache_creation=u.cache_write_tokens, cache_read=u.cache_read_tokens
         ),
     )
-    return AIMessage(content=response.content, usage_metadata=usage)
+    calls = [
+        {"name": c.name, "args": dict(c.args), "id": c.id, "type": "tool_call"}
+        for c in response.tool_calls or []
+    ]
+    return AIMessage(content=response.content, usage_metadata=usage, tool_calls=calls)
+
+
+def _tool_calls(raw: Any) -> list[CassetteToolCall] | None:
+    if not isinstance(raw, AIMessage) or not raw.tool_calls:
+        return None
+    return [
+        CassetteToolCall(name=c["name"], args=dict(c["args"]), id=c.get("id"))
+        for c in raw.tool_calls
+    ]
+
+
+def tool_definitions(tools: Sequence[Any]) -> list[dict[str, Any]]:
+    """The bound tools in the provider-neutral (OpenAI function) form, in their order."""
+    return [convert_to_openai_tool(t) for t in tools]
 
 
 def _parse[S: BaseModel](response: CassetteResponse, schema: type[S]) -> S:
@@ -379,10 +424,16 @@ class CassetteChatModel(BaseChatModel):
 
     # --- shared steps (synchronous: small local files only) -------------------------------
 
-    def _key(self, messages: Sequence[BaseMessage], schema: Mapping[str, Any] | None) -> str:
-        return request_key(
-            self.model_id, messages, schema=schema, params={"max_tokens": self.max_tokens}
-        )
+    def _key(
+        self,
+        messages: Sequence[BaseMessage],
+        schema: Mapping[str, Any] | None,
+        bound: tuple[list[dict[str, Any]], str | None] | None = None,
+    ) -> str:
+        params: dict[str, Any] = {"max_tokens": self.max_tokens}
+        if bound is not None:  # only a tool-bound request: a plain one hashes as before
+            params["tools"], params["tool_choice"] = bound
+        return request_key(self.model_id, messages, schema=schema, params=params)
 
     def _hit(self, key: str) -> CassetteEntry | None:
         """The stored entry; `CassetteMiss` in replay mode; None when it must be recorded."""
@@ -405,7 +456,10 @@ class CassetteChatModel(BaseChatModel):
         return self.inner, self.ledger
 
     def _reserve(
-        self, messages: Sequence[BaseMessage], schema: Mapping[str, Any] | None
+        self,
+        messages: Sequence[BaseMessage],
+        schema: Mapping[str, Any] | None,
+        tools: Sequence[Mapping[str, Any]] | None = None,
     ) -> tuple[str, int]:
         suite, case_id = _case.get()
         return reserve_call(
@@ -416,6 +470,7 @@ class CassetteChatModel(BaseChatModel):
             max_tokens=self.max_tokens,
             suite=suite,
             case_id=case_id,
+            tools=tools,
         )
 
     def _settle_and_save(
@@ -433,6 +488,7 @@ class CassetteChatModel(BaseChatModel):
             response=CassetteResponse(
                 content=_text(raw) if isinstance(raw, BaseMessage) else "",
                 structured=structured,
+                tool_calls=_tool_calls(raw),
                 usage=CassetteUsage(
                     input_tokens=usage.input_tokens,
                     output_tokens=usage.output_tokens,
@@ -479,6 +535,42 @@ class CassetteChatModel(BaseChatModel):
             raw = await self._recording()[0].ainvoke(messages)
             entry = self._settle_and_save(key, reserved, raw, None)
         return self._result(entry)
+
+    # --- tool-bound calls -----------------------------------------------------------------
+
+    def bind_tools(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, tools: Sequence[Any], *, tool_choice: str | None = None, **kwargs: Any
+    ) -> Runnable[LanguageModelInput, AIMessage]:
+        """A tool-bound view: the definitions (in order) and `tool_choice` are part of the
+        request key and of the reservation, never of the cassette; the answer's tool calls are
+        stored and replayed."""
+        definitions = tool_definitions(tools)
+        bound = (definitions, tool_choice)
+
+        def inner_runnable() -> Runnable[LanguageModelInput, Any]:
+            return self._recording()[0].bind_tools(definitions, tool_choice=tool_choice)
+
+        def run(value: LanguageModelInput) -> AIMessage:
+            messages = self._convert_input(value).to_messages()
+            key = self._key(messages, None, bound)
+            entry = self._hit(key)
+            if entry is None:
+                reserved = self._reserve(messages, None, definitions)
+                raw = inner_runnable().invoke(messages)
+                entry = self._settle_and_save(key, reserved, raw, None)
+            return _message(entry.response)
+
+        async def arun(value: LanguageModelInput) -> AIMessage:
+            messages = self._convert_input(value).to_messages()
+            key = self._key(messages, None, bound)
+            entry = self._hit(key)
+            if entry is None:
+                reserved = self._reserve(messages, None, definitions)
+                raw = await inner_runnable().ainvoke(messages)
+                entry = self._settle_and_save(key, reserved, raw, None)
+            return _message(entry.response)
+
+        return RunnableLambda(run, afunc=arun)
 
     # --- structured output ----------------------------------------------------------------
 
@@ -541,6 +633,7 @@ __all__ = [
     "CassetteMiss",
     "CassetteResponse",
     "CassetteStore",
+    "CassetteToolCall",
     "CassetteUsage",
     "case_context",
     "current_case",
@@ -549,4 +642,5 @@ __all__ = [
     "reserve_call",
     "scan_for_credentials",
     "settle_call",
+    "tool_definitions",
 ]

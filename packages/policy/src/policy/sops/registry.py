@@ -4,10 +4,13 @@ Each SOP declares, explicitly and nothing else: its `version`, the read tools a 
 offered (`read_tools`), the write tools it may propose (`actions`, never offered to a model),
 the facts it needs (`required_facts`), its prompt, its `policy_id` (a registered policy or the
 literal `none`; owner ruling 1 of changelog v1.1.15: "policy_id: none for read-only SOPs is
-accepted", and an SOP with actions must name a policy because the risk gate blocks every write
-of `none`), its step budget (`max_tool_calls`, `max_idle_turns`), its default autonomy (spec §5)
-and the model role of its gather loop (`gather_model`; owner ruling 3: a registry setting,
-decided by the dev measurement of the SOP eval).
+accepted", and an SOP with an action the engine has a policy for must name a policy because the
+risk gate blocks such a write without a verdict; the three `POLICYLESS_ACTIONS` may be declared
+with `none`: owner ruling 2026-12-19 "the three policy-less actions use commerce-mcp's default
+rule", a supervisor's approval, never auto), its step budget (`max_tool_calls`,
+`max_idle_turns`), its default autonomy (spec §5) and the model role of its gather loop
+(`gather_model`; owner ruling 3: a registry setting, decided by the dev measurement of the SOP
+eval).
 
 The loader is strict: unknown keys, a write tool among the read tools, a read tool among the
 actions, an unknown tool, an unknown policy id, a budget below 1, an unknown autonomy level or
@@ -65,11 +68,25 @@ WRITE_TOOLS: frozenset[str] = frozenset(
         "issue_refund",
     }
 )
+# The write tools the engine has no policy for (owner ruling 2026-12-19, changelog v1.1.16:
+# "the three policy-less actions use commerce-mcp's default rule"; `agent.risk` sends them to a
+# supervisor, never auto). Every other write tool needs an SOP that names its policy.
+POLICYLESS_ACTIONS: frozenset[str] = frozenset({"send_document", "create_rma", "update_contact"})
 # Facts only the buyer can state (read from the email by `sop_extract`, never an ERP fact).
 # `change_kind` (M5.2): what the buyer wants changed on an order (`qty`, `ship_to`, `date`,
-# `other`); `ship_to` is handed to a human (`unsupported_change`).
+# `other`); `ship_to` is handed to a human (`unsupported_change`). `change_lines` (M5.2 part
+# 2b): the quantities the buyer wants, a list of {"sku", "new_qty"} (the one structured buyer
+# fact; valued at the ERP's unit prices, never at a price the buyer states). `document_type`:
+# the trade document the buyer asks for (PI, CI, PL, BL_COPY, COO, TEST_REPORT).
 BUYER_FACTS: frozenset[str] = frozenset(
-    {"requested_change", "change_kind", "claim_description", "refund_reason"}
+    {
+        "requested_change",
+        "change_kind",
+        "change_lines",
+        "document_type",
+        "claim_description",
+        "refund_reason",
+    }
 )
 KNOWN_FACTS: frozenset[str] = frozenset(TOOL_FACTS.values()) | BUYER_FACTS
 MODEL_ROLES: tuple[str, ...] = ("fast", "reasoning")  # = agent.llm.router.ROLES
@@ -141,8 +158,11 @@ def _check(spec: SopSpec, policy_ids: frozenset[str], where: str) -> None:
         raise PolicyError(f"{where}: unknown required fact(s) {', '.join(unknown_facts)}")
     if spec.policy_id != NO_POLICY and spec.policy_id not in policy_ids:
         raise PolicyError(f"{where}: unknown policy_id {spec.policy_id!r}")
-    if spec.actions and spec.policy_id == NO_POLICY:
-        raise PolicyError(f"{where}: an SOP with actions must name a policy, not {NO_POLICY!r}")
+    with_policy = sorted(set(spec.actions) - POLICYLESS_ACTIONS)
+    if with_policy and spec.policy_id == NO_POLICY:
+        raise PolicyError(
+            f"{where}: action(s) {', '.join(with_policy)} need a policy, not {NO_POLICY!r}"
+        )
 
 
 def load_sop_registry(
@@ -194,6 +214,7 @@ __all__ = [
     "KNOWN_FACTS",
     "MODEL_ROLES",
     "NO_POLICY",
+    "POLICYLESS_ACTIONS",
     "READ_TOOLS",
     "REGISTRY_FILE",
     "TOOL_FACTS",

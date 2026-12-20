@@ -643,9 +643,8 @@ no row lock or open transaction across a model or tool call; one tool call per s
 (checkpointed, never repeated). The worker reads commerce-mcp's tool schemas once at start-up
 (`McpHttpToolCaller.list_tool_schemas`, `GraphDeps.mcp_tool_schemas`); without them, or without
 a transport, an SOP that needs a tool stops at `sop_start` with `erp_unavailable` until the
-worker restarts. Known limits of part 1: no SOP declares an action (every SOP has
-`policy_id: none`), so nothing is proposed and the risk gate sees no action; `kb_search` is not
-offered by any SOP (the gather loop has no retrieval dependencies yet).
+worker restarts. Known limits: (part 1) `kb_search` is not offered by any SOP (the gather loop
+has no retrieval dependencies yet); (part 2b) actions are proposed and gated, never executed.
 
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
@@ -671,13 +670,17 @@ M5.2 (part 1). **Registry** `packages/policy/src/policy/sops/registry.yaml`, ver
 explicit: `version`, `read_tools` (R0 tools of `mcp_caller.READ_ONLY_TOOLS` or `kb_search`),
 `actions` (write tools; never offered to a model), `required_facts` (`TOOL_FACTS`: the typed
 result of a read tool, e.g. `get_order` → `order`; `BUYER_FACTS`: what only the buyer states),
-`prompt`, `policy_id` (a registered policy or `none`, owner ruling 1; an SOP with actions must
-name a policy), `max_tool_calls` 8, `max_idle_turns` 3, `default_autonomy` (spec §5 table),
+`prompt`, `policy_id` (a registered policy or `none`, owner ruling 1; an SOP with an action the
+engine has a policy for must name it; the three `POLICYLESS_ACTIONS` `send_document`,
+`create_rma`, `update_contact` may be declared with `none`, owner ruling 2026-12-19), `max_tool_calls` 8, `max_idle_turns` 3, `default_autonomy` (spec §5 table),
 `gather_model` (`fast | reasoning`; owner ruling 3: decided by the dev measurement of the SOP
 eval; `reasoning` until then). The loader (`load_sop_registry`) refuses unknown keys, a write
 tool among the read tools, a read tool among the actions, unknown tools, facts, policies,
-autonomy levels or roles and budgets below 1 (`PolicyError`). Part 1 ships every SOP read-only
-(`actions: []`, `policy_id: none`).
+autonomy levels or roles and budgets below 1 (`PolicyError`). Part 1 shipped every SOP
+read-only; part 2b declares the actions: SOP-ORD-02 `request_order_change` (order_change),
+SOP-ORD-03 `cancel_order` (cancellation), both also reading `get_buyer_profile` and
+`get_fx_rate`; SOP-DOC-01 `send_document`, SOP-REF-02 `create_rma`, SOP-ACC-01
+`update_contact` (all `none`).
 
 **Subgraph** (`agent.sop.graph`, node names public, §4.6): `sop_start → sop_gather ⇄
 sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_propose`.
@@ -723,10 +726,42 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
 - `sop_decide` (pure): the buyer's `change_kind` (a `BUYER_FACTS` fact, required by SOP-ORD-02)
   is `ship_to` → `unsupported_change`, nothing proposed (M5.2 note: an address change goes to a
   human until the tool supports it); a required fact missing → `needs_info` (`ask_for`); `policy_id: none` →
-  no verdict; otherwise the engine on the policy's typed facts (part 1 derives none, so such an
-  SOP would stop with `needs_info` naming the policy's inputs).
-- `sop_propose` (pure): typed `ProposedAction`s with `agent.sop.keys.idempotency_key` (sha256
-  over a JSON array of ticket, message, subtask ordinal, action type, entity id); none in part 1.
+  no verdict (`send_document`: a `document_type` the buyer names that the `list_documents`
+  result does not show as issued → `needs_info` `ask_for [document_type]`; a statement that
+  names no known document type proposes nothing and ends like a read-only SOP);
+  otherwise the engine (`policy.evaluate`) on the policy's typed facts.
+  **Facts mapping (M5.2 part 2b, `agent.sop.facts`, pure)**: ERP facts only from typed tool
+  results, never from model text or a buyer statement (changelog v1.1.15). cancellation
+  (SOP-ORD-03): `order_status` = `get_order`.status, `buyer_flags` =
+  `get_buyer_profile`.account_flags, `sender_verified` = the message's identity (code),
+  `fx_to_usd` = Decimal(`get_fx_rate`.rate) (1 for a USD order; a float, a non-positive or
+  non-finite rate is refused), `affected_lines_value` = Σ qty × unit_price over the order lines
+  (int minor units, the order's totals currency; lines in two currencies are refused).
+  order_change (SOP-ORD-02, `change_kind` qty): the same plus `change_kind` "qty",
+  `value_delta` = Σ (new_qty − qty) × unit_price over the buyer's `change_lines` ({sku, new_qty}
+  each, valued at the ERP unit price; a sku not on the order is refused),
+  `destination_country` null. The FX fact is used only when the run's `get_fx_rate` call asked
+  for (order currency → USD) without a `date` (orchestrator decision); otherwise it counts as
+  missing. Missing or unusable ERP facts → `needs_info` with `ask_for` in the order `order`,
+  `buyer_profile`, `fx_rate`; a buyer fact the policy cannot use → `ask_for` `change_kind` /
+  `change_lines`. A buyer-stated amount that differs from the ERP value is logged
+  (`sop_buyer_amount_mismatch`) and changes nothing. The claims SOPs (SOP-CLM-*, SOP-REF-01)
+  keep `policy_id: none` and no action until M5.2b derives the claims_refunds facts.
+- `sop_propose` (pure): typed `ProposedAction`s, built by code from the SOP's `actions` and the
+  typed facts (never offered to or written by a model), with `agent.sop.keys.idempotency_key`
+  (sha256 over a JSON array of ticket, message, subtask ordinal, action type, entity id = SO
+  number), `tier` = `policy.actions.TIERS` (re-exported as `commerce_mcp.writes.TIERS`),
+  `payload_hash` = `policy.actions.payload_hash(action_type, acting buyer, payload with absent
+  optional arguments as null)`, `expected_version` = `approval_version` = the `get_order`
+  version for order tools (null for `send_document`), `sop_ordinal` (index into
+  `sop_results`) and a fixed rationale. Payloads (M5.2 part 2b): `cancel_order` {so_no,
+  reason_code "customer_request"}; `request_order_change` {so_no, changes [{sku, new_qty}]}
+  (hashed with `ship_to` null); `send_document` {so_no, doc_type, to_contact_id = the verified
+  sender's contact}. `create_rma` and `update_contact` are declared (SOP-REF-02, SOP-ACC-01)
+  but not built yet: their buyer facts (RMA lines, contact fields) do not exist, so nothing is
+  proposed for them. A `reject` or `escalate` verdict still proposes the action and the risk
+  gate blocks or escalates it (the gate is the single place that decides); nothing is executed
+  in M5a.
 Outcome on the ticket: a stopped SOP run goes to `human_review` with its reason, and
 `update_ticket` still applies the accepted classification (intent, priority, `sla_due_at`;
 orchestrator ruling of 2026-12-19, §4.1 "Who may change a ticket"); `model_unavailable` of the
@@ -750,8 +785,11 @@ are short stable codes, e.g. `tier_r4`, `no_verdict`, `flag:<name>`, `budget_exc
 `gate(action, *, verdict, autonomy, flags, sender_verified, budget_exceeded)`. It takes no
 model output and imports no model code (constitution I). Precedence, first match wins:
 R0 → `auto`; R4 → `escalate` (compliance); `sanctions_hit` → `escalate`; sender not
-verified or flag `unverified_sender` → `block`; no verdict (SOP `policy_id: none`), `reject`
-or `needs_info` → `block`; verdict `escalate` → `escalate`; `auto` ⇔ (R1 ∧ L2/L3) ∨
+verified or flag `unverified_sender` → `block`; no verdict and a policy-less action
+(`send_document`, `create_rma`, `update_contact`) → `approval` with approvers {supervisor} ∪
+flag-added ones, reason `no_policy_default_approval`, never `auto` at any autonomy (owner ruling
+2026-12-19: "the three policy-less actions use commerce-mcp's default rule"); no verdict for any
+other action, `reject` or `needs_info` → `block`; verdict `escalate` → `escalate`; `auto` ⇔ (R1 ∧ L2/L3) ∨
 (R2/R3 ∧ L3), always with an `auto_approve` verdict, no forcing flag and budget not exceeded
 (autonomy levels are cumulative, spec §5; owner ruling 2026-12-19); otherwise `approval` with
 approvers = verdict approvers ∪ flag-added approvers (`injection_suspected`,
@@ -1181,10 +1219,15 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 - **Cassette and ledger mechanics (M3.7; `agent.llm.{prices,ledger,cassette,live}`, `evals/run.py`).**
   - *Key.* SHA-256 over the canonical JSON (sorted keys) of model id, messages (role, content
     with image bytes, tool calls), the structured-output JSON schema and the params
-    (`max_tokens`). Any change to one of them is a different key, i.e. a miss.
+    (`max_tokens`). Any change to one of them is a different key, i.e. a miss. A tool-bound
+    request (M5.2 part 2b, `CassetteChatModel.bind_tools(tools, tool_choice=...)`, used by
+    `sop_gather`) adds the tool definitions (OpenAI function form, in their order) and the tool
+    choice to the params; a request without tools hashes exactly as before.
   - *Files.* `evals/cassettes/<model>/<key>.json` (pretty, sorted keys): `key`, `model`,
-    `recorded_at`, `suite`, `case_ids`, `response{content, structured, usage}`. The request is
-    not stored. `save` refuses an entry in which a credential pattern is found.
+    `recorded_at`, `suite`, `case_ids`, `response{content, structured, usage}` (+ `tool_calls`
+    [{name, args, id}] only when the answer called tools, so older cassettes keep their bytes).
+    The request (tool definitions included) is not stored; the reservation counts the bytes of
+    the bound definitions as input tokens. `save` refuses an entry in which a credential pattern is found.
     `evals/ledger/prices.yaml`: per model four prices (USD per million tokens, quoted strings),
     `source_url`, `checked`. `evals/ledger/ledger.jsonl`: append-only JSON Lines, sorted keys,
     integers only (micro-USD, 1 USD = 1,000,000; costs are rounded up). `evals/reports/*.md`

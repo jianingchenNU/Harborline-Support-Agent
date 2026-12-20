@@ -64,6 +64,14 @@ class ProposedAction(BaseModel):
                                  # approval token carries it as claim `idk` (M2.3), so the
                                  # tool call must use exactly this key
     rationale: str
+    sop_ordinal: int             # M5.2 part 2b: index into `sop_results` of the SOP that
+                                 # proposed it (the risk gate reads that SOP's verdict and
+                                 # default autonomy); also the key's subtask ordinal
+    # M5.2 part 2b: built by code in `sop_propose` from the SOP's declared `actions` and typed
+    # tool results, never by a model; `tier` = policy.actions.TIERS (= commerce_mcp.writes.TIERS,
+    # one table); payload_hash = policy.actions.payload_hash (= commerce_mcp.writes.payload_hash).
+    # A verdict `reject`/`escalate` still yields the action; the risk gate blocks/escalates it.
+    # In M5a nothing is executed.
     # The tool call's _meta (not part of the payload): acting_buyer_id, ticket_id and
     # sender_verified (bool, from the inbound message's email authentication; M2 gate G14 —
     # absent/false makes every policy escalate). Autonomy is never sent: commerce-mcp runs an
