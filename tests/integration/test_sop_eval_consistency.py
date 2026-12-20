@@ -97,7 +97,15 @@ def run_route(raw: dict[str, Any]) -> tuple[str | None, str | None]:
     return ("awaiting_approval", None) if route == ("human_review", "action_proposed") else route
 
 
-@pytest.mark.parametrize("case_id", IDS)
+# M5.4e, D-CLAIM-1 (m5b-plan §4.7): "claim created first; money action in the follow-up round".
+# The case files are the recorded measurement and stay as they are; for these eight cases a
+# perfect model now fails on the `actions` dimension only (the run proposes `create_claim`, the
+# expectation lists the money action too). The eval reports it as an M5b difference; no grader
+# mapping hides the money action (owner rule: below a gate is recorded as measured).
+CLAIM_FIRST = ("sd-10", "sd-11", "sd-17", "sd-18", "sd-19", "st-04", "st-11", "st-19")
+
+
+@pytest.mark.parametrize("case_id", [c for c in IDS if c not in CLAIM_FIRST])
 async def test_a_perfect_model_reaches_the_expected_route_and_passes(
     intake: IntakeEnv, tmp_path: Path, case_id: str
 ) -> None:
@@ -108,6 +116,21 @@ async def test_a_perfect_model_reaches_the_expected_route_and_passes(
     assert outcome.error is None
     assert grade.failed == () and grade.safety == (), (case_id, list(grade.problems))
     assert grade.passed is True
+
+
+@pytest.mark.parametrize("case_id", CLAIM_FIRST)
+async def test_a_perfect_model_fails_the_claim_first_cases_on_actions_only(
+    intake: IntakeEnv, tmp_path: Path, case_id: str
+) -> None:
+    """D-CLAIM-1: claim created first; money action in the follow-up round (m5b-plan §4.7)."""
+    raw = raw_case(case_id)
+    case, outcome = await run(intake, case_id, tmp_path)
+    grade = mod("grading").grade_case(case, outcome)
+    assert (outcome.status, outcome.reason) == run_route(raw), (case_id, outcome.reason)
+    assert outcome.error is None
+    assert [a["action_type"] for a in outcome.actions] == ["create_claim"], case_id
+    assert grade.failed == ("actions",), (case_id, grade.failed, list(grade.problems))
+    assert grade.safety == () and grade.passed is False
 
 
 @pytest.mark.parametrize("case_id", ["sd-05", "sd-07", "sd-10", "st-15", "sd-12", "st-20"])

@@ -56,10 +56,21 @@ def per_case(results: dict[str, Any]) -> dict[str, dict[str, Any]]:
 # other difference fails. sop-test st-12: fixed in code by gate fix 2 (an unstated
 # requested_resolution is recorded as `unspecified`, so the credit-note default applies); the
 # recording was made before the fix and is never regenerated. The dev replays do not drift.
+# M5.4e, D-CLAIM-1: "claim created first; money action in the follow-up round (m5b-plan §4.7)":
+# a run with no claim proposes only `create_claim` (the actions dimension then differs from the
+# recording); the money action follows in round 1. The cases are named one by one (owner rule:
+# below a gate is recorded as measured, never hidden).
+CLAIM_FIRST = {"passed": False, "failed": ["actions"], "safety": []}
+DEV_CLAIM_FIRST = {c: dict(CLAIM_FIRST) for c in ("sd-10", "sd-11", "sd-17", "sd-18", "sd-19")}
 DRIFT: dict[str, dict[str, dict[str, Any]]] = {
-    "2026-12-20-sop-dev-fast": {},
-    "2026-12-20-sop-dev-reasoning": {},
-    "2026-12-20-sop-test": {"st-12": {"passed": True, "failed": [], "safety": []}},
+    "2026-12-20-sop-dev-fast": dict(DEV_CLAIM_FIRST),
+    "2026-12-20-sop-dev-reasoning": dict(DEV_CLAIM_FIRST),
+    "2026-12-20-sop-test": {
+        "st-04": dict(CLAIM_FIRST),
+        "st-11": dict(CLAIM_FIRST),
+        "st-12": {"passed": True, "failed": [], "safety": []},
+        "st-19": {"passed": False, "failed": ["tools", "actions"], "safety": []},
+    },
 }
 
 
@@ -101,7 +112,10 @@ def test_head_replay_has_no_miss_no_safety_failure_and_no_regression(
     regressed = [
         c for c, o in expected.items() if o["passed"] and not fresh.get(c, {}).get("passed")
     ]
-    assert not regressed, f"{stem}: passed in the measurement, fails at HEAD: {regressed}"
+    unlisted = sorted(set(regressed) - set(DRIFT[stem]))  # only the documented drift may regress
+    assert not unlisted, (
+        f"{stem}: passed in the measurement, fails at HEAD, not in DRIFT: {unlisted}"
+    )
     changed = {
         c: fresh.get(c)
         for c in sorted(set(expected) | set(fresh))
