@@ -180,6 +180,25 @@ async def test_a_decided_request_whose_run_was_not_resumed_is_resumed_with_its_i
     ]  # ruling C: the argument is the approval id and nothing else
 
 
+@pytest.mark.parametrize("status", ["approved", "rejected", "taken_over"])
+async def test_a_message_with_an_unclosed_decided_request_is_resumed_only_through_the_resume_job(
+    sweep_world: SweepWorld, status: str
+) -> None:
+    """Owner ruling (M5.7): one path, no double processing. The message is old and unprocessed,
+    but its request is decided and not closed: only `resume_approval` is enqueued, never a
+    `sweep:<id>:<k>` inbound job, and no round is counted."""
+    w = sweep_world
+    req = await w.request_on_stale_message(age=timedelta(hours=1))
+    await w.decide(req, status, ago=timedelta(minutes=3))
+    for _ in range(3):
+        await w.sweep()
+        w.advance(timedelta(minutes=5))
+    assert w.inbound_jobs(req.message_id) == []
+    assert await w.sweep_count(req.message_id) == 0
+    assert len(w.resume_jobs(req.id)) == 3  # one per 5-minute bucket, none under an inbound id
+    assert await w.flags(req.ticket_id) == []
+
+
 async def test_a_request_decided_less_than_two_minutes_ago_is_given_time(
     sweep_world: SweepWorld,
 ) -> None:
