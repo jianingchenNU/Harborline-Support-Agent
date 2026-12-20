@@ -209,9 +209,15 @@ def test_the_sop_test_report_records_the_gate_honestly_with_the_four_counts() ->
 @pytest.mark.parametrize("case", ["st-10", "st-12", "st-16", "st-19"])
 def test_each_failed_test_case_has_one_line_saying_what_happened_and_the_effect(case: str) -> None:
     results = load("2026-12-20-sop-test")
-    note = results["cases"][case]["note"]
+    entry = results["cases"][case]
+    note = entry["note"]
     assert note.strip()
     assert "outcome" in note.casefold()
+    # the counts of a note are placeholders filled from the entry's own numbers when rendered
+    # (owner ruling 2026-12-20; tests/unit/evals/test_sop_note_counts.py)
+    if "tool_calls" in entry:
+        note = note.replace("{tool_calls}", str(entry["tool_calls"]))
+        note = note.replace("{max_tool_calls}", str(entry["max_tool_calls"]))
     text = (REPORTS / "2026-12-20-sop-test.md").read_text(encoding="utf-8")
     assert f"- `{case}`: {note}" in text
     assert text.count(f"- `{case}`: {note}") == 1
