@@ -25,6 +25,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from arq.worker import Retry
@@ -81,7 +82,9 @@ async def test_a_normalize_with_many_slow_calls_keeps_its_lease_and_completes(
     clock = Clock()
     jpeg = fixture_bytes("damage_photo_1.jpg")
     files = [(f"p{i}.jpg", "image/jpeg", jpeg + bytes([i])) for i in range(4)]  # 4 distinct
-    raw = build_eml_with_attachments(message_id="<lw-1@nordhavn.example>", attachments=files)
+    raw = build_eml_with_attachments(
+        message_id=f"<lw-{uuid4().hex}@nordhavn.example>", attachments=files
+    )
     ids = await env.deliver_raw(raw)
 
     async def slow(index: int) -> None:
