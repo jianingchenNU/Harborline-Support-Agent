@@ -1,10 +1,18 @@
 # ruff: noqa: PT018
-"""features/06_refund_approval.feature, tool-server scenarios only (M2.3).
+"""features/06_refund_approval.feature: tool-server scenarios (M2.3) and the approval-API
+scenarios of M5.4b.
 
 Bound here: "Tool server rejects writes without a valid token", "Approval token replay is
 rejected", "Token scope mismatch is rejected", "Retried write is idempotent". They run at MCP
-level (in-memory Client over the FakeErpAdapter, in-memory store, TestSigner keys). The other 06
-scenarios (policy/graph/API/SLA) belong to later tasks and stay unbound.
+level (in-memory Client over the FakeErpAdapter, in-memory store, TestSigner keys).
+
+M5.4b binds "Edit cannot increase the amount" and "Requester cannot approve their own request"
+(approval API on the dev Postgres as `app_api`, `fakes.m54b_env`), and defines the API-level
+steps of "Large refunds need two keys" (`the approval requires`, `only ... approves`, `...
+also approves`). That scenario is bound as a whole by M5.4c, which adds its graph steps ("the
+buyer requests a refund ...", "the graph stays interrupted", "... is executed once"); until then
+the two-key behaviour is covered by tests/integration/test_m54b_decision_pg.py (T-API-2). The
+other 06 scenarios (policy/graph/SLA) belong to later tasks and stay unbound.
 
 The Background arranges data through tests/fakes/mcp_write_env.py: the ERP fixtures plus order
 SO-2026-01842 DELIVERED on the given date (ACT EQUIPMENT GTOT laden at POD), paid EUR 18,400.00,
@@ -14,17 +22,20 @@ refunded EUR 0.00 and order version 7 (the fake's integer version is 1 and each
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pytest
 from pytest_bdd import given, parsers, scenario, then, when
 
 from common.errors import Unavailable
 from common.money import Money
 from fakes.erp_builders import idem_key
+from fakes.m54b_env import Env, Req, SigningKeys, Spec, User, claim_facts
+from fakes.m54b_fixtures import signing_keys  # noqa: F401  (pytest fixture)
 from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
 
 FEATURE = "06_refund_approval.feature"
@@ -278,3 +289,134 @@ def _original(ctx: dict[str, Any], first_call: dict[str, Any]) -> None:
 @then("exactly one credit note exists")
 def _one_credit_note(wenv: WriteEnv, run: Callable[[Any], Any], ctx: dict[str, Any]) -> None:
     assert len(run(wenv.credit_notes(ctx["so_no"]))) == 1
+
+
+# --- M5.4b: the approval API (dev Postgres as app_api; steps drive it through `run`) ----------
+@scenario(FEATURE, "Edit cannot increase the amount")
+def test_edit_cannot_increase_the_amount() -> None: ...
+
+
+@scenario(FEATURE, "Requester cannot approve their own request")
+def test_requester_cannot_approve_their_own_request() -> None: ...
+
+
+@pytest.fixture
+def approval_env(
+    run: Callable[[Any], Any],
+    signing_keys: SigningKeys,  # noqa: F811
+    ctx: dict[str, Any],
+) -> Iterator[Env]:
+    env = Env(signing_keys)
+    ctx["people"] = {}
+    try:
+        yield env
+    finally:
+        run(env.close())
+
+
+def _person(run: Callable[[Any], Any], env: Env, ctx: dict[str, Any], name: str) -> User:
+    """The Background's user `name` ("sam" supervisor, "fei" finance, "lee" specialist), created
+    on first use with the role the Background gave."""
+    people: dict[str, User] = ctx["people"]
+    if name not in people:
+        people[name] = run(env.user([ctx["users"][name]]))
+    return people[name]
+
+
+def _minor(amount: str) -> int:
+    return eur(amount).amount_minor
+
+
+@given(
+    parsers.re(
+        r"a pending (?P<role>supervisor|finance) approval for a EUR (?P<amount>[0-9,]+\.[0-9]{2}) "
+        r"credit note$"
+    ),
+    target_fixture="approval",
+)
+def _pending_approval(
+    approval_env: Env, run: Callable[[Any], Any], ctx: dict[str, Any], role: str, amount: str
+) -> Req:
+    req = run(approval_env.request(Spec.money(claim_facts(eur(amount)))))
+    assert role in run(approval_env.row(req.id))["approvers_required"]
+    return req
+
+
+@given(
+    parsers.re(r'"(?P<who>[a-z]+)" took over the ticket and requested approval$'),
+    target_fixture="approval",
+)
+def _took_over_and_requested(
+    approval_env: Env, run: Callable[[Any], Any], ctx: dict[str, Any], who: str
+) -> Req:
+    req = run(approval_env.request(Spec.money(claim_facts(eur("1150.00")))))
+    resp = run(approval_env.takeover(_person(run, approval_env, ctx, who), req.ticket_id))
+    assert resp.status_code == 200, resp.text
+    return req
+
+
+@when(parsers.re(r'"(?P<who>[a-z]+)" edits the amount to EUR (?P<amount>[0-9,]+\.[0-9]{2})$'))
+def _edits_the_amount(
+    approval_env: Env,
+    run: Callable[[Any], Any],
+    ctx: dict[str, Any],
+    approval: Req,
+    who: str,
+    amount: str,
+) -> None:
+    ctx["response"] = run(
+        approval_env.edit(_person(run, approval_env, ctx, who), approval, eur(amount))
+    )
+
+
+@when(parsers.re(r'"(?P<who>[a-z]+)" tries to approve$'))
+def _tries_to_approve(
+    approval_env: Env, run: Callable[[Any], Any], ctx: dict[str, Any], approval: Req, who: str
+) -> None:
+    ctx["response"] = run(
+        approval_env.decide(_person(run, approval_env, ctx, who), approval.id, "approve")
+    )
+
+
+@then(parsers.parse('the API responds {status:d} with error "{code}"'))
+def _api_error(ctx: dict[str, Any], status: int, code: str) -> None:
+    resp = ctx["response"]
+    assert resp.status_code == status, resp.text
+    assert resp.json()["error"] == code
+
+
+@then(parsers.parse("the API responds {status:d}"))
+def _api_status(ctx: dict[str, Any], status: int) -> None:
+    assert ctx["response"].status_code == status, ctx["response"].text
+
+
+# "Large refunds need two keys", the API steps (the scenario itself is bound in M5.4c, which
+# supplies the Given/When that parks the graph and the Then steps that read the ERP): they use
+# the pending request `approval` that step arranges.
+@then(parsers.re(r'the approval requires "(?P<a>[a-z]+)" and "(?P<b>[a-z]+)"$'))
+def _approval_requires(
+    approval_env: Env, run: Callable[[Any], Any], approval: Req, a: str, b: str
+) -> None:
+    assert set(run(approval_env.row(approval.id))["approvers_required"]) == {a, b}
+
+
+@when(parsers.re(r'only "(?P<who>[a-z]+)" approves$'))
+def _only_approves(
+    approval_env: Env, run: Callable[[Any], Any], ctx: dict[str, Any], approval: Req, who: str
+) -> None:
+    ctx["response"] = run(
+        approval_env.decide(_person(run, approval_env, ctx, who), approval.id, "approve")
+    )
+    assert ctx["response"].status_code == 200, ctx["response"].text
+    assert ctx["response"].json()["status"] == "awaiting_approval"  # one key is not enough
+
+
+@when(parsers.re(r'"(?P<who>[a-z]+)" also approves$'))
+def _also_approves(
+    approval_env: Env, run: Callable[[Any], Any], ctx: dict[str, Any], approval: Req, who: str
+) -> None:
+    ctx["response"] = run(
+        approval_env.decide(_person(run, approval_env, ctx, who), approval.id, "approve")
+    )
+    assert ctx["response"].status_code == 200, ctx["response"].text
+    assert ctx["response"].json()["status"] == "approved"
