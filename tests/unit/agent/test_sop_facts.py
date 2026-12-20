@@ -136,7 +136,9 @@ def test_the_sender_fact_is_the_identity_of_the_message() -> None:
 
 
 def test_a_usd_order_needs_no_fx_rate() -> None:
-    t = tool(currency="USD", rate=None)
+    # the lines are in the total's currency (part 2b decision 3: a mismatch is refused)
+    lines = [line("A", 100, 5000, "USD"), line("B", 200, 3000, "USD")]
+    t = tool(currency="USD", rate=None, lines=lines)
     got = facts(t=t)
     assert got["fx_to_usd"] == Decimal(1)
     assert got["affected_lines_value"].currency == "USD"
