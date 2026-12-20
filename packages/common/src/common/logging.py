@@ -22,6 +22,9 @@ REDACTED = "[redacted]"
 # Any `hlpat_` run (also a malformed or truncated one) and the compact-JWT shape.
 _SECRET = re.compile(r"hlpat_[A-Za-z0-9_-]*|eyJ[\w-]+\.[\w-]+\.[\w-]+")
 _HANDLER_MARK = "_harborline_handler"
+# HTTP/MCP client libraries log request lines, headers and bodies at DEBUG (a bearer token or an
+# approval token among them); they stay at WARNING or above whatever LOG_LEVEL is (m5b-plan §9).
+QUIET_CLIENT_LOGGERS = ("httpx", "httpx2", "httpcore", "httpcore2", "mcp")
 
 
 def _redact(value: Any) -> Any:
@@ -84,6 +87,9 @@ def configure_logging(level: str = "INFO") -> None:
     for old in [h for h in root.handlers if getattr(h, _HANDLER_MARK, False)]:
         root.removeHandler(old)
     root.addHandler(handler)
+    for name in QUIET_CLIENT_LOGGERS:
+        client = logging.getLogger(name)
+        client.setLevel(max(client.level, logging.WARNING))
 
 
 def get_logger(name: str) -> Any:
@@ -91,4 +97,4 @@ def get_logger(name: str) -> Any:
     return structlog.get_logger().bind(logger=name)
 
 
-__all__ = ["REDACTED", "configure_logging", "get_logger", "redact_secrets"]
+__all__ = ["QUIET_CLIENT_LOGGERS", "REDACTED", "configure_logging", "get_logger", "redact_secrets"]

@@ -355,6 +355,13 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     from psycopg_pool import AsyncConnectionPool
 
     settings = get_settings()
+    if settings.approval_signing_key_file is not None:
+        # m5b-plan §9 (T-SEC-2): the signing key is readable by the api only; a worker that can
+        # see its setting refuses to start before it opens anything.
+        raise RuntimeError(
+            "APPROVAL_SIGNING_KEY_FILE is set in the worker environment: the approval signing key "
+            "belongs to the api only; the worker refuses to start"
+        )
     if settings.checkpoint_database_url is None:
         raise RuntimeError(
             "CHECKPOINT_DATABASE_URL is not set: the worker needs the checkpointer (M5.1)"

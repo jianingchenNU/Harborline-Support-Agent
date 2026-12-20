@@ -229,11 +229,27 @@ services:
     build: {context: .., dockerfile: apps/api/Dockerfile}
     image: harborline/api:dev
     restart: unless-stopped  # recover if Valkey/Postgres restart underneath (NFR-05)
+    # M5.4d (m5b-plan §9, Q-10): the host uid/gid, so the api can read the 0600 signing key
+    # (the commerce-mcp Odoo key pattern of 2026-12-19).
+    user: "${HOST_UID:?run make env}:${HOST_GID:?run make env}"
     environment:
       <<: *app-env
+      # The host uid has no passwd entry in the image (HOME would be /); nothing is written there.
+      HOME: /tmp
       # M5.4a (m5b-plan §2.8): the api's runtime role `app_api` (privileges from app
       # migration 0006), never the schema owner `app` (migrations, scripts/users.py only).
       DATABASE_URL: postgresql+asyncpg://app_api:${APP_API_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      # M5.4d (m5b-plan §3.5, §9, T-SEC-1): the approval signing key, in the api's own block
+      # (never the shared anchor the worker merges); the api refuses to start without it.
+      APPROVAL_SIGNING_KEY_FILE: /run/harborline/approval_signing_key.pem
+    volumes:
+      # The Ed25519 signing key (0600, host uid, the only copy): this one file, read-only; never
+      # the whole .secrets directory. A missing file is an error, not a root-owned directory.
+      - type: bind
+        source: ../.secrets/approval_signing_key.pem
+        target: /run/harborline/approval_signing_key.pem
+        read_only: true
+        bind: {create_host_path: false}
     depends_on:
       postgres: {condition: service_healthy}
       valkey: {condition: service_healthy}

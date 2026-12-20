@@ -62,17 +62,31 @@ def _webhook_secret(settings: Settings) -> str:
     return value
 
 
-def _signing_key(settings: Settings) -> minting.SigningKey | None:
-    """The approval signing key (m5b-plan §3.5), or None: minting then fails closed (500
-    `mint_failed`). Refusing to start without it is M5.4d's static/secrets task."""
+def _signing_key(settings: Settings, *, required: bool) -> minting.SigningKey | None:
+    """The approval signing key (m5b-plan §3.5). With `required` (the process entry point,
+    `api.asgi`) an unset, unreadable or non-Ed25519 key is a `StartupError` that names the
+    variable only: no key material, no path content, no chained cause, nothing logged. Without
+    it (tests that build an app with no key) minting fails closed instead (500 `mint_failed`)."""
     path = settings.approval_signing_key_file
     if path is None:
+        if required:
+            raise StartupError(
+                "APPROVAL_SIGNING_KEY_FILE must name a readable Ed25519 PEM key; "
+                "the API refuses to start without it"
+            )
         return None
+    key: minting.SigningKey | None = None
     try:
-        return minting.load_signing_key(path)
+        key = minting.load_signing_key(path)
     except ValueError as err:
-        _log.warning("api.approval_signing_key_unavailable", error_type=type(err).__name__)
-        return None
+        if not required:
+            _log.warning("api.approval_signing_key_unavailable", error_type=type(err).__name__)
+    if key is None and required:
+        raise StartupError(
+            "APPROVAL_SIGNING_KEY_FILE does not name a readable Ed25519 PEM key; "
+            "the API refuses to start"
+        )
+    return key
 
 
 async def _purge_loop(session_factory: SessionFactory) -> None:
@@ -89,12 +103,13 @@ def create_app(
     object_store: ObjectStore | None = None,
     enqueuer: JobEnqueuer | None = None,
     clock: Callable[[], datetime] | None = None,
+    require_signing_key: bool = False,
 ) -> FastAPI:
     settings = settings or get_settings()
     webhook_secret = _webhook_secret(settings)
     clock = clock or utcnow
 
-    signing_key = _signing_key(settings)
+    signing_key = _signing_key(settings, required=require_signing_key)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
