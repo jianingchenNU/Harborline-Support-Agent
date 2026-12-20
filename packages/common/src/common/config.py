@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     # M5.6 approval SLA cron (worker): off unless enabled. A running dev worker would otherwise
     # run it on the wall clock against the dev database and act on test rows during `make check`.
     approval_sla_cron_enabled: bool = False
+    # M5.7 sweeper (worker): off unless enabled, for the same reason (it would re-enqueue the
+    # unprocessed test messages of the dev database).
+    sweeper_enabled: bool = False
     # TEI (text-embeddings-inference) base URLs, e.g. http://127.0.0.1:${TEI_EMBED_PORT}. Unset:
     # KB ingestion refuses to run; nothing in `make check` needs TEI.
     tei_embed_url: str | None = None

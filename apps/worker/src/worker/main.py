@@ -63,6 +63,7 @@ from common.storage import S3ObjectStore
 from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
 from worker.sla import approval_sla_tick
+from worker.sweeper import sweep
 
 INBOUND_JOB_PREFIX = "inbound:"  # api.inbound.inbound_job_id
 RESUME_JOB = "resume_approval"
@@ -396,6 +397,9 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     # M5.6: the SLA cron is registered always, but runs only when enabled (default off).
     ctx["approval_sla_enabled"] = settings.approval_sla_cron_enabled
     _log.info("approval_sla_cron", enabled=settings.approval_sla_cron_enabled)
+    # M5.7: the sweeper is registered always, but runs only when enabled (default off).
+    ctx["sweeper_enabled"] = settings.sweeper_enabled
+    _log.info("sweeper_cron", enabled=settings.sweeper_enabled)
     ctx["pipeline"] = build_pipeline(
         GraphDeps(
             object_store=S3ObjectStore.from_settings(settings),
@@ -452,7 +456,17 @@ class WorkerSettings:
             unique=True,
             max_tries=1,
             timeout=50,
-        )
+        ),
+        # m5b-plan §8 (ARQ1, ARQ2): every five minutes and at start-up, never retried; the
+        # sweep's own job ids carry the round / a time bucket, the row locks make it once.
+        cron(
+            sweep,
+            name="sweeper",
+            minute=set(range(0, 60, 5)),
+            run_at_startup=True,
+            unique=True,
+            max_tries=1,
+        ),
     ]
     health_check_interval: ClassVar[int] = 30  # seconds; `python -m worker --check` reads it
     # A deferred job (`Retry`) counts as a try: 20 tries cover a dead run's 5-minute lease and

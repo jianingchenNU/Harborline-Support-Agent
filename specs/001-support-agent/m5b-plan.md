@@ -1249,22 +1249,45 @@ would otherwise run the cron on the wall clock against the dev database and act 
 
 ## 8. Sweeper (M5.7)
 
-`sweep` registered with `cron(sweep, name="sweeper", minute={0,5,10,…,55}, run_at_startup=True,
-unique=True, max_tries=1)` (ARQ1). N = `SWEEP_AFTER` = 10 min (> lease 5 min + margin; a test
-asserts it). One pass:
-1. **Unprocessed messages**: `direction = 'inbound' AND processed_at IS NULL AND received_at <
-   now − N AND sweep_count < 3` and not parked (no request of the message in `awaiting_approval`).
-   For each, one short transaction increments `sweep_count` (returning k), then
-   `enqueue_job("process_inbound_message", id, _job_id=f"sweep:{id}:{k}")`. A fresh job id per
-   sweep round is required (ARQ2: the webhook's `inbound:<id>` returns None while its failed
-   result key exists). A message reaching `sweep_count = 3` still unprocessed → ticket flag
-   `processing_stuck` (once) + event `ticket.processing_stuck` `{message_id}` (owner note 1).
-   This also covers runs left pending (started, unfinished: their message is unprocessed) and
-   messages deferred 20 times (agent decision 37, finding 14).
-2. **Decided approvals not resumed**: effective status `approved` / `rejected` / `taken_over`,
-   `decided_at < now − 2 min`, the message unprocessed, no closure → `enqueue_job(
-   "resume_approval", id, _job_id=f"resume:{id}:sweep:{floor(now/5min)}")`.
-3. **Holding-reply outbox**: drains `pending` rows (§7.3) — idempotent by the claim.
+`sweep` (`worker.sweeper`, re-exported as `worker.main.sweep`) registered with `cron(sweep,
+name="sweeper", minute={0,5,10,…,55}, run_at_startup=True, unique=True, max_tries=1)` (ARQ1); it
+never uses `Retry` (the next run is the retry). N = `SWEEP_AFTER` = 10 min (> lease 5 min + margin;
+a test asserts it); `SWEEP_ROUNDS` = 3; `RESUME_AFTER` = 2 min. Time is the injected clock
+(`ctx["clock"]`, default `utcnow`). "Lease live" below = a `ticket_run_leases` row of the ticket
+with `expires_at > now` (any message of the ticket): the sweep leaves that ticket to the running
+job and counts no round. One pass, in this order:
+1. **Stuck messages**: a message that meets every condition of step 2 except that `sweep_count = 3`
+   (found still unprocessed after its third round) → ticket flag `processing_stuck` (once per
+   ticket, guarded by the flag in the same `UPDATE`) + event `ticket.processing_stuck`
+   `{message_id}` (actor `system`) (owner note 1); no further enqueue. This runs before step 2, so
+   the sweep that enqueues round 3 does not flag the message.
+2. **Unprocessed messages**: `direction = 'inbound' AND processed_at IS NULL AND received_at <
+   now − N AND sweep_count < 3`, the ticket's lease not live, and **no unclosed request of the
+   message** (no `approval_requests` row without a closure: a run waiting for a human is never
+   resumed, and a decided request is resumed only through step 3 — M5.7 owner ruling: one path,
+   no double processing). One statement claims the rows (`FOR UPDATE OF m SKIP LOCKED`) and
+   increments `sweep_count` (returning k); `enqueue_job("process_inbound_message", id,
+   _job_id=f"sweep:{id}:{k}")` is called **while the row locks are held**, and the transaction
+   commits only after every enqueue returned (a failed enqueue gives its round back in the same
+   transaction). Overlapping sweeps therefore enqueue a message and count a round once (M5.7
+   ruling; replaces "one short transaction per message, then enqueue"). A fresh job id per round
+   is required (ARQ2: the webhook's `inbound:<id>` returns None while its failed result key
+   exists). This also covers runs left pending (started, unfinished: their message is
+   unprocessed) and messages deferred 20 times (agent decision 37, finding 14).
+3. **Decided approvals not resumed**: request `status` `approved` / `rejected` / `taken_over` with
+   no closure (effective status, `approval_status`), `decided_at < now − 2 min`, the message
+   unprocessed, the ticket's lease not live → `enqueue_job("resume_approval", id,
+   _job_id=f"resume:{id}:sweep:{floor(epoch/300)}")` — the approval id is the only argument
+   (ruling C) — under the message's row lock (`FOR UPDATE OF m SKIP LOCKED`), as in step 2.
+- **Holding-reply outbox**: not drained by the sweeper (it has no outbound port and no pipeline,
+  D-NOMODEL); the approval SLA cron (§7.3) drains `pending` rows every minute.
+- No skip for escalated or taken-over tickets (M5.7 ruling): the jobs decide (C-3, escalation
+  voids the requests; the inbound job's own checks).
+- One failing pass or enqueue is logged and the rest goes on; a `BaseException` goes through.
+- **Off by default (M5.7, as M5.6):** the job is always registered; `on_startup` copies
+  `SWEEPER_ENABLED` (`Settings.sweeper_enabled`, default false; compose passes
+  `${SWEEPER_ENABLED:-false}` to the worker only) into `ctx["sweeper_enabled"]`, and the sweep
+  returns before touching any table when it is false (a context without the key counts as on).
 No double run: every job takes the fenced ticket lease and re-checks `processed_at` / the request
 status under it (ruling B); a second job for the same message finds the lease live (`Retry`) or the
 message processed (`already_processed`), and a resume of an already resumed approval finds no

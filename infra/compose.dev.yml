@@ -282,6 +282,9 @@ services:
       # M5.6 approval SLA cron: off unless enabled (worker only). On, it acts on every due
       # request of the dev database, test rows included, on the wall clock.
       APPROVAL_SLA_CRON_ENABLED: ${APPROVAL_SLA_CRON_ENABLED:-false}
+      # M5.7 sweeper: off unless enabled (worker only). On, it re-enqueues every old unprocessed
+      # message and every decided, unresumed approval of the dev database, test rows included.
+      SWEEPER_ENABLED: ${SWEEPER_ENABLED:-false}
     volumes:
       - ../evals/cassettes:/srv/harborline/evals/cassettes:ro
       - ../evals/ledger/prices.yaml:/srv/harborline/evals/prices.yaml:ro
