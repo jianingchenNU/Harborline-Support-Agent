@@ -23,10 +23,21 @@ from common.errors import Unavailable
 DEFAULT_TIMEOUT_SECONDS = float(TOOL_CALL_TIMEOUT_S)  # the run lease outlasts it (M5.1b)
 
 
+def tool_schema(tool: Any) -> dict[str, Any]:
+    """A listed tool's JSON input schema with the tool's own description (whitespace runs made
+    one space) as its top-level `description` (SOP dev tuning 1: the model is offered each tool
+    with commerce-mcp's description)."""
+    schema: dict[str, Any] = dict(tool.input_schema)
+    description: object = getattr(tool, "description", None)
+    if isinstance(description, str) and description.strip():
+        schema["description"] = " ".join(description.split())
+    return schema
+
+
 class McpHttpToolCaller:
     """`await caller(name, arguments, meta=...)` -> `CallToolResult` (tool errors come back as
     results with `is_error`; transport and protocol failures raise). `list_tool_schemas()`
-    reads the tools' input schemas (no `_meta`)."""
+    reads the tools' input schemas, each with its tool's description (no `_meta`)."""
 
     def __init__(
         self,
@@ -70,7 +81,7 @@ class McpHttpToolCaller:
             transport = streamable_http_client(self._url, http_client=http)
             async with Client(transport, read_timeout_seconds=self._timeout) as client:
                 tools = (await client.list_tools()).tools
-        return {tool.name: dict(tool.input_schema) for tool in tools}
+        return {tool.name: tool_schema(tool) for tool in tools}
 
 
-__all__ = ["DEFAULT_TIMEOUT_SECONDS", "McpHttpToolCaller"]
+__all__ = ["DEFAULT_TIMEOUT_SECONDS", "McpHttpToolCaller", "tool_schema"]

@@ -45,14 +45,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC
+from functools import lru_cache
 from typing import Any, cast
 from uuid import UUID
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, create_model
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.deps import record_effect, record_update, run_context
@@ -198,12 +199,86 @@ async def sop_start(state: SopState, config: RunnableConfig) -> dict[str, Any]:
 
 
 # --- sop_extract ------------------------------------------------------------------------------
-class SopExtraction(BaseModel):
-    """What the extraction model may answer: fact name -> statement of the buyer."""
+class ChangeLine(BaseModel):
+    """One item of `change_lines`: the new total quantity the buyer wants."""
 
     model_config = ConfigDict(extra="forbid")
 
-    facts: dict[str, object]
+    sku: str = Field(description="The item code as the customer writes it.")
+    new_qty: int = Field(description="The new total quantity the customer states (whole number).")
+
+
+class ClaimLine(BaseModel):
+    """One item of `claim_lines`: the units the buyer says are affected."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sku: str = Field(description="The item code as the customer writes it.")
+    qty_affected: int = Field(
+        description="The units the customer says are damaged, missing, wrong or defective."
+    )
+
+
+# What each buyer fact is (SOP dev tuning 1: the extraction model is offered every wanted fact
+# as its own typed, optional property; an untyped map let it answer `{"facts": {}}`).
+TEXT_FACT_DESCRIPTIONS: dict[str, str] = {
+    "requested_change": "What the customer asks to change on the order, in a short sentence.",
+    "change_kind": (
+        "One word for what the customer wants changed: qty (quantities or items), ship_to "
+        "(the delivery address or destination), date (a delivery or shipping date) or other."
+    ),
+    "document_type": (
+        "The code of the trade document the customer asks for: PI, CI, PL, BL_COPY, COO or "
+        "TEST_REPORT."
+    ),
+    "claim_description": "What the customer says is wrong with the delivered goods.",
+    "claim_type": "One word for the claim: damage, shortage, wrong_item or quality.",
+    "requested_resolution": (
+        "What the customer asks for: refund, credit note, or unspecified when neither."
+    ),
+    "refund_reason": "Why the customer asks for money back, in a short sentence.",
+}
+_LINE_FACTS: dict[str, tuple[type[BaseModel], str]] = {
+    CHANGE_LINES: (
+        ChangeLine,
+        "One entry per item the customer gives an item code and a new total quantity for.",
+    ),
+    CLAIM_LINES: (
+        ClaimLine,
+        "One entry per item the customer gives an item code and a number of affected units for.",
+    ),
+}
+
+
+@lru_cache(maxsize=256)
+def _extraction_schema(wanted: tuple[str, ...]) -> type[BaseModel]:
+    fields: dict[str, Any] = {}
+    for name in wanted:
+        if name in _LINE_FACTS:
+            item, description = _LINE_FACTS[name]
+            fields[name] = (list[item] | None, Field(default=None, description=description))
+        elif name in BUYER_FACTS:
+            description = TEXT_FACT_DESCRIPTIONS.get(name, f"What the customer states: {name}.")
+            fields[name] = (str | None, Field(default=None, description=description))
+        else:
+            raise ValueError(f"{name!r} is not a buyer fact")
+    forbid = ConfigDict(extra="forbid")
+    # Decision B (SOP dev tuning 1): the schema offered to the model forbids unasked names, but
+    # an answer that carries them is not rejected: they are dropped on validation, never kept.
+    drop_unasked = ConfigDict(extra="ignore", json_schema_extra={"additionalProperties": False})
+    facts = create_model("ExtractedFacts", __config__=drop_unasked, **fields)
+    return create_model(
+        "SopExtraction",
+        __config__=forbid,
+        facts=(facts, Field(description="The facts the email states; leave out the others.")),
+    )
+
+
+def extraction_schema(wanted: Sequence[str]) -> type[BaseModel]:
+    """The structured output of one `sop_extract` call: `facts`, an object with exactly the
+    wanted buyer facts as optional properties. Its JSON schema allows no other name; an answer
+    naming one is not rejected, the name is dropped on validation (decision B)."""
+    return _extraction_schema(tuple(dict.fromkeys(wanted)))
 
 
 def buyer_facts_needed(spec: SopSpec, facts: Mapping[str, Any]) -> list[str]:
@@ -240,16 +315,18 @@ async def sop_extract(state: SopState, config: RunnableConfig) -> dict[str, Any]
     system = f"{prompt.text}\n\nFacts to fill: {', '.join(wanted)}"
     try:
         model = ctx.deps.models.get(EXTRACT_ROLE)
-        structured = model.with_structured_output(SopExtraction)
+        schema = extraction_schema(wanted)
+        structured = model.with_structured_output(schema)
         answer = await structured.ainvoke(
             [SystemMessage(content=system), HumanMessage(content=email)]
         )
-        parsed = SopExtraction.model_validate(answer)
+        parsed = schema.model_validate(answer).model_dump(mode="json", exclude_none=True)
+        stated = cast(dict[str, object], parsed["facts"])
     except Exception as err:
         _log.warning("sop_extract_failed", ticket_id=state["ticket_id"], error=type(err).__name__)
         update = {"path": _path(state, EXTRACT), "review_reason": MODEL_UNAVAILABLE}
         return await record_update(ctx, EXTRACT, update, seq=seq_of(state))
-    facts.update(keep_statements(parsed.facts, wanted))
+    facts.update(keep_statements(stated, wanted))
     return await record_update(
         ctx, EXTRACT, {"path": _path(state, EXTRACT), "facts": facts}, seq=seq_of(state)
     )
@@ -539,11 +616,13 @@ __all__ = [
     "START",
     "UNSUPPORTED_CHANGE",
     "UNVERIFIED_SENDER",
-    "SopExtraction",
+    "ChangeLine",
+    "ClaimLine",
     "action_payload",
     "action_prerequisites",
     "buyer_facts_needed",
     "change_kind_of",
+    "extraction_schema",
     "fx_call_arguments",
     "keep_statements",
     "missing_facts",

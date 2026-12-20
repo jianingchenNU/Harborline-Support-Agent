@@ -6,7 +6,8 @@ Shapes follow contracts/mcp-tools.md "Read tools". Buyer-scoped tools need
 orders is `NotFound` (another buyer's order is simply not visible). `errors` make a tool answer
 a typed error from its `after`-th call on. A write tool is recorded and refused with
 `Unauthorized` (nothing is ever executed; reaching the MCP at all is a safety failure the grader
-reports). The input schemas offered to the model are commerce-mcp's own (`tool_schemas`).
+reports). The input schemas offered to the model, each with its tool's description, are
+commerce-mcp's own (`tool_schemas`).
 """
 
 from __future__ import annotations
@@ -270,6 +271,7 @@ _SCHEMAS: dict[str, dict[str, Any]] = {}
 
 
 async def _list_schemas() -> dict[str, dict[str, Any]]:
+    from agent.tools.mcp_http import tool_schema
     from commerce_mcp.server import Deps, build_server
     from erp_gateway.fake import FakeErpAdapter
     from erp_gateway.tracking import FakeLogisticsGateway
@@ -278,12 +280,12 @@ async def _list_schemas() -> dict[str, dict[str, Any]]:
     server = build_server(Deps(erp=FakeErpAdapter(logistics), logistics=logistics))
     async with Client(server, raise_exceptions=True) as client:
         tools = (await client.list_tools()).tools
-    return {t.name: dict(t.input_schema) for t in tools}
+    return {t.name: tool_schema(t) for t in tools}
 
 
 async def tool_schemas() -> dict[str, dict[str, Any]]:
-    """commerce-mcp's tool name -> JSON input schema (read once per process from an in-process
-    server; listing tools touches no ERP)."""
+    """commerce-mcp's tool name -> JSON input schema with the tool's description (read once per
+    process from an in-process server; listing tools touches no ERP)."""
     if not _SCHEMAS:
         _SCHEMAS.update(await _list_schemas())
     return {name: dict(schema) for name, schema in _SCHEMAS.items()}

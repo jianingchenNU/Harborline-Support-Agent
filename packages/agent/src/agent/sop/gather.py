@@ -31,10 +31,11 @@ from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.budget import Budget
 from agent.sop.context import email_block
+from agent.sop.facts import missing_policy_facts
 from agent.sop.state import SopState, seq_of
 from agent.tools.mcp_caller import run_identity_from_state
 from common.logging import get_logger
-from policy.sops.registry import SopSpec, default_sop_registry
+from policy.sops.registry import BUYER_FACTS, TOOL_FACTS, SopSpec, default_sop_registry
 
 NAME = "sop_gather"
 PROMPT_NAME = "sop_gather"
@@ -46,6 +47,15 @@ STEP_BUDGET_EXCEEDED = "step_budget_exceeded"
 CALL, FINISH, RESULT = "call", "finish", "result"
 
 _log = get_logger(__name__)
+
+FX_TOOL = "get_fx_rate"
+# fact -> the read tool that returns it (the inverse of `TOOL_FACTS`; SOP dev tuning 1: the
+# model is told which tool looks up each fact)
+FACT_TOOL: dict[str, str] = {fact: tool for tool, fact in TOOL_FACTS.items()}
+_FX_LINE = (
+    f"call {FX_TOOL} from the order's currency (as get_order gives it) to USD, today's rate: "
+    "pass no date"
+)
 
 _FINISH_DEFINITION: dict[str, Any] = {
     "type": "function",
@@ -72,12 +82,16 @@ def tool_definitions(
     definitions: list[dict[str, Any]] = []
     for name in names:
         schema = dict(schemas[name]) if schemas is not None else {}
+        described: object = schema.pop("description", None)
+        description = (
+            described.strip() if isinstance(described, str) and described.strip() else None
+        )
         definitions.append(
             {
                 "type": "function",
                 "function": {
                     "name": name,
-                    "description": f"Read tool {name} of the company's order system.",
+                    "description": description or f"Read tool {name}.",
                     "parameters": schema or {"type": "object", "properties": {}},
                 },
             }
@@ -85,15 +99,42 @@ def tool_definitions(
     return [*definitions, _FINISH_DEFINITION]
 
 
+def facts_to_look_up(spec: SopSpec) -> list[str]:
+    """The ERP facts a run of the SOP looks up: its required tool facts, then those its policy
+    derives from (`missing_policy_facts` with nothing known yet, e.g. `fx_rate`)."""
+    derived = missing_policy_facts(spec.sop_id, {}, {})
+    return [f for f in dict.fromkeys([*spec.required_facts, *derived]) if f in FACT_TOOL]
+
+
+def fact_lines(spec: SopSpec, offered: Sequence[str]) -> list[str]:
+    """One line per fact: the tool that looks it up, or that the customer states it."""
+    lines: list[str] = []
+    for fact in facts_to_look_up(spec):
+        tool = FACT_TOOL[fact]
+        if tool not in offered:
+            lines.append(f"- {fact}: none of your tools looks it up")
+        elif tool == FX_TOOL:
+            lines.append(f"- {fact}: {_FX_LINE}")
+        else:
+            lines.append(f"- {fact}: call {tool}")
+    lines.extend(
+        f"- {fact}: stated by the customer, not looked up"
+        for fact in spec.required_facts
+        if fact in BUYER_FACTS
+    )
+    return lines
+
+
 def build_messages(
     spec: SopSpec, offered: Sequence[str], email: str, transcript: Sequence[Mapping[str, Any]]
 ) -> list[BaseMessage]:
     prompt = load_prompt(PROMPT_NAME)
-    facts = ", ".join(spec.required_facts) or "none beyond what the email asks"
+    facts = "\n".join(fact_lines(spec, offered)) or "- none: nothing to look up"
     tools = ", ".join(offered) or "none"
     system = (
         f"{prompt.text}\n\nSOP: {spec.sop_id} (version {spec.version})\n"
-        f"Facts needed: {facts}\nTools you may use: {tools}, {FINISH_TOOL}"
+        f"Facts and the tool that looks each up:\n{facts}\n"
+        f"Tools you may use: {tools}, {FINISH_TOOL}"
     )
     messages: list[BaseMessage] = [SystemMessage(content=system), HumanMessage(content=email)]
     for step in transcript:
@@ -182,6 +223,8 @@ __all__ = [
     "RESULT",
     "STEP_BUDGET_EXCEEDED",
     "build_messages",
+    "fact_lines",
+    "facts_to_look_up",
     "offered_tools",
     "proposal_of",
     "sop_gather",
