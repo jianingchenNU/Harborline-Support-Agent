@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "sd-08"
+  ],
+  "key": "d9cdfaba37f478aa6d1aaaa1c20ac260e1224a16e8bf95706bbaa06ed9936d75",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:21:54Z",
+  "response": {
+    "content": "I'll start by looking up the order and the buyer profile, which are independent.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "DK-2218"
+        },
+        "id": "toolu_01WyNDyZpR3kceGCvMN6LHbJ",
+        "name": "get_order"
+      },
+      {
+        "args": {},
+        "id": "toolu_018MmXXXSrYiq2Z7Y2DoQvS9",
+        "name": "get_buyer_profile"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2166,
+      "output_tokens": 104
+    }
+  },
+  "suite": "sop-dev"
+}

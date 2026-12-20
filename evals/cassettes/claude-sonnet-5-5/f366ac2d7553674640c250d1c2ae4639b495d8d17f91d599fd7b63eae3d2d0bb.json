@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "sd-01"
+  ],
+  "key": "f366ac2d7553674640c250d1c2ae4639b495d8d17f91d599fd7b63eae3d2d0bb",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:21:06Z",
+  "response": {
+    "content": "I'll look up the order by the number given in the email.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "NH-5102"
+        },
+        "id": "toolu_01Ppv6ijFD7MkMm1gzwuNfUn",
+        "name": "get_order"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1592,
+      "output_tokens": 68
+    }
+  },
+  "suite": "sop-dev"
+}

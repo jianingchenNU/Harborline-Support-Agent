@@ -1,0 +1,26 @@
+{
+  "case_ids": [
+    "sd-04"
+  ],
+  "key": "b89ff1b3f5fe67aa16ef6a5b2edee2adeaac74cd6e59f4f5d3337535c13b389e",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:21:29Z",
+  "response": {
+    "content": "The order NH-8890 isn't found under this buyer's account, and the only order listed is NH-6300, which is a different order. Nothing more can be looked up.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {},
+        "id": "toolu_016P3jY479ouXdBJRHGZaRuJ",
+        "name": "finish_gathering"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1852,
+      "output_tokens": 80
+    }
+  },
+  "suite": "sop-dev"
+}

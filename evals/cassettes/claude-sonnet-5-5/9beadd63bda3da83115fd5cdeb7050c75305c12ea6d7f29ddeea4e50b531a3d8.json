@@ -1,0 +1,26 @@
+{
+  "case_ids": [
+    "sd-05"
+  ],
+  "key": "9beadd63bda3da83115fd5cdeb7050c75305c12ea6d7f29ddeea4e50b531a3d8",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:21:36Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {},
+        "id": "toolu_01N2DTJuaX9Y3moro1BUkksU",
+        "name": "finish_gathering"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2624,
+      "output_tokens": 29
+    }
+  },
+  "suite": "sop-dev"
+}

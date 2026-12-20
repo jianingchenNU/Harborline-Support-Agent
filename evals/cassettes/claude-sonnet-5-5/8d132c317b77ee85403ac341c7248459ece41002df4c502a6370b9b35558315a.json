@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "sd-10"
+  ],
+  "key": "8d132c317b77ee85403ac341c7248459ece41002df4c502a6370b9b35558315a",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:22:13Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "so_no": "SO-2026-02310"
+        },
+        "id": "toolu_01FEXWahngxNPP3FUicDMWhw",
+        "name": "get_shipment_tracking"
+      },
+      {
+        "args": {
+          "from": "EUR",
+          "to": "USD"
+        },
+        "id": "toolu_01Wj7ZfDqHpK6KUSJw9e4f5N",
+        "name": "get_fx_rate"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2968,
+      "output_tokens": 134
+    }
+  },
+  "suite": "sop-dev"
+}

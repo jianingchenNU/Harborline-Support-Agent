@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "sd-04"
+  ],
+  "key": "93b999bdd6df1b2c28d277344fa1e676e5cbb1fd871dad74ff460733a6d9d699",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:21:25Z",
+  "response": {
+    "content": "The SOP needs the order fact, so I'll look up order NH-8890.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "NH-8890"
+        },
+        "id": "toolu_01LQqv3tdcCeKv2wn5V5fLB6",
+        "name": "get_order"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1593,
+      "output_tokens": 77
+    }
+  },
+  "suite": "sop-dev"
+}

@@ -1,0 +1,47 @@
+{
+  "case_ids": [
+    "sd-11"
+  ],
+  "key": "a8f423c0f4aecfa340acd27107cd8c8d49d2da7bb603791a6c77f49a7e3452fa",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:22:18Z",
+  "response": {
+    "content": "I'll start by looking up the order, which is needed first (the FX rate depends on its currency). The buyer profile, claims, and shipment don't depend on the order result, so I'll call them in parallel.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "SE-7741"
+        },
+        "id": "toolu_01T8dHmYKxUxMLVAKavVTTTQ",
+        "name": "get_order"
+      },
+      {
+        "args": {},
+        "id": "toolu_01LRLprJmfWYLJ7airt2CkLx",
+        "name": "get_buyer_profile"
+      },
+      {
+        "args": {
+          "so_no": "SE-7741"
+        },
+        "id": "toolu_01Rpx1Ln5rGgK9zPkt3rQRkH",
+        "name": "get_claims"
+      },
+      {
+        "args": {
+          "so_no": "SE-7741"
+        },
+        "id": "toolu_01SxYyJ6JfQ6pQyrNqopzaKf",
+        "name": "get_shipment_tracking"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2560,
+      "output_tokens": 251
+    }
+  },
+  "suite": "sop-dev"
+}

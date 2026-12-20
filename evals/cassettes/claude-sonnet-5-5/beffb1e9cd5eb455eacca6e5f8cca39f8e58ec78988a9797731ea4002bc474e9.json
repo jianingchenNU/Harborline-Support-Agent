@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "sd-02"
+  ],
+  "key": "beffb1e9cd5eb455eacca6e5f8cca39f8e58ec78988a9797731ea4002bc474e9",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:21:16Z",
+  "response": {
+    "content": "The order is found. The customer asks where it stands. It's in production, so shipment tracking is likely not yet useful, but let me check whether a shipment exists.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "so_no": "SO-2026-02033"
+        },
+        "id": "toolu_01Hxw7kvREAV6WFnpK3r2oLr",
+        "name": "get_shipment_tracking"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2017,
+      "output_tokens": 112
+    }
+  },
+  "suite": "sop-dev"
+}

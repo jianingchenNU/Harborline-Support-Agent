@@ -1,0 +1,29 @@
+{
+  "case_ids": [
+    "sd-05"
+  ],
+  "key": "12a264303e3ad9899ca7dd9a356a4c40e3fc8855eaf6a3732da2f3bea59215bd",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T07:21:35Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "from": "EUR",
+          "to": "USD"
+        },
+        "id": "toolu_01HAdhbXe2ENKzAkw7fvGjZg",
+        "name": "get_fx_rate"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2496,
+      "output_tokens": 75
+    }
+  },
+  "suite": "sop-dev"
+}
