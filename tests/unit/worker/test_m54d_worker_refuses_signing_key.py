@@ -76,7 +76,7 @@ async def test_the_refusal_message_holds_no_path_content(
     assert "SECRETBODY" not in str(err.value) + repr(err.value)
 
 
-def test_the_compose_worker_environment_never_sets_the_variable() -> None:
+async def test_the_compose_worker_environment_never_sets_the_variable() -> None:
     from fakes.compose_env import env_of
 
     assert "APPROVAL_SIGNING_KEY_FILE" not in env_of("worker")
