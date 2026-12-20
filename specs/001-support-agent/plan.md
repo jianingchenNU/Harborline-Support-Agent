@@ -652,9 +652,9 @@ step budget; tool results/retrieved text wrapped as untrusted"; "In M5a only rea
 called; no write tool is ever called"; every node writes through `node_effect` (fenced, once);
 no row lock or open transaction across a model or tool call; one tool call per superstep
 (checkpointed, never repeated). The worker reads commerce-mcp's tool schemas once at start-up
-(`McpHttpToolCaller.list_tool_schemas`, `GraphDeps.mcp_tool_schemas`); without them, or without
-a transport, an SOP that needs a tool stops at `sop_start` with `erp_unavailable` until the
-worker restarts. Known limits: (part 1) `kb_search` is not offered by any SOP (the gather loop
+(`McpHttpToolCaller.list_tool_schemas`, `GraphDeps.mcp_tool_schemas`); schemas missing at
+start-up are fetched again by a later job (`agent.tools.schemas`, below); until they are, an SOP
+that needs a tool stops at `sop_start` with `erp_unavailable`. Known limits: (part 1) `kb_search` is not offered by any SOP (the gather loop
 has no retrieval dependencies yet); (part 2b) actions are proposed and gated, never executed.
 
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
@@ -740,6 +740,10 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   read from the rows); otherwise `sop_gather` gets a fixed note (`WITHHELD`) and no text of it.
   No earlier message of the thread is ever given. Tool results reach a model only inside one
   `<untrusted_tool_result>` block each.
+  The one exception (owner ruling 5, 2026-12-20): the classifier (`classify`, and the
+  translation and attachment description of `normalize` before it) reads the message being
+  processed, whoever sent it, because a message cannot be routed unread; it has no tools and its
+  output is schema-validated. No other model step gets this exception.
 - `sop_start` stops the SOP before any model turn (M5.2 part 2a): `unverified_sender` when the
   sender is not verified and the SOP requires a tool fact (owner ruling 2026-12-19: "unverified
   sender gets its own reason and flag"; it beats every other SOP reason; `human_review` sets

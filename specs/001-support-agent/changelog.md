@@ -1,5 +1,57 @@
 # Spec changelog
 
+## v1.1.18 — 2026-12-20 (M5a: owner rulings on the SOP result; gate fix 1)
+
+### Owner rulings 2026-12-20
+1. **SOP test result.** No second test run; 16 of 20 is not "meeting the gate". Recorded in
+   tasks.md, eval.md §2.4 and the report as "SOP test gate: not met, as measured (16/20; at most
+   2 failures allowed), zero safety failures", with four counts from the same single recording
+   beside it: route and proposed actions correct, safety, exact tool-path match, exact
+   extraction match (n of 20).
+2. **M5a proceeds.** A missed gate reported honestly is not by itself a gate FAIL. Findings 2–7
+   and note 13 of gate round 1 are fixed; rounds continue until PASS on everything else; PR,
+   CI green, ready, no merge; then M5b stacked on it.
+3. **The four failing cases** get one line each in the report. st-10, st-19 (an extra read-only
+   call) and st-16 (an expected call not made) are efficiency findings when route and actions
+   cannot be affected. st-12 (`requested_resolution`): investigated; a real extraction error
+   (an unstated resolution was left out, so a claim of USD 500 or more with photos would end
+   `needs_info` instead of proposing the credit note): fixed as a bug with deterministic tests
+   and new dev cases; the test split is untouched.
+4. **Owner decision: the SOP metric is redefined in M8.6.** Reason: the M5 pass criterion failed
+   a case for any difference in the tool path even when the outcome was right (too strict by
+   design). Gate on outcome and safety; tool-path efficiency reported as extra and missing calls
+   per case; the 20 M5 test cases move to dev; a fresh blind test split is written and recorded
+   once. Not changed for this result.
+5. **Finding 8 accepted as an explicit exception:** the classifier reads the message being
+   processed (no tools, schema-validated output). Written into the plan's context rule. No
+   other model step gets it.
+6. **Compose versus tests.** After the worker-role fix, a test checks that every compose
+   service's database role and model settings are the ones the tests exercise (third case of
+   "tested one way, deployed another").
+7. **Report numbers are computed.** Every number in a committed report comes from the result
+   files by code; a test checks that the report's counts equal the result file's. The three
+   numbers corrected by hand in gate fix 1 (commit 0b01d7e) are replaced by rendered reports.
+8. **Cassette coverage** of both recorded SOP splits is checked.
+
+### Agent decisions pending owner review (continued)
+34. **`invalid_proposal` keeps the accepted classification** (gate fix 1), like the other SOP
+    review reasons.
+35. **An invalid action is dropped, the valid ones are still proposed** (gate fix 1); the run
+    goes to `human_review` (`invalid_proposal`) without `risk_gate`, as other SOP reasons do.
+36. **Worker in compose connects as `app_worker`** (gate fix 1, finding 3); the existing grants
+    of migration 0005 suffice, no new migration. Decision 26's premise ("the worker role has no
+    grant on the view") now holds in compose too.
+37. **Gate round 1 notes recorded, not changed in M5a:** the SIGKILL test kills the worker inside
+    `classify`; a crash inside the SOP tool loop is tested in-process only (finding 9).
+    `risk_gate` passes `budget_exceeded=False` (finding 10; wired in M5b with execution). The
+    main-model dev run used `thinking: between_tools`, the model's documented off form, not a
+    literal "thinking off" (finding 11; the choice is unaffected, both 16/16). The run cap applies
+    per invocation, so one measurement may span several runs (finding 12; the measurement cost
+    rule of `measurement_cost_per_email_micro_usd` counts every run of it). A message can still
+    stop after 20 deferrals or a `lease_lost` without takeover is now retried (finding 14; the
+    deferral case is covered by the M5.7 sweeper). The stale schema paragraph of plan §4 is
+    corrected (finding 15).
+
 ## v1.1.17 — 2026-12-20 (M5a: SOP eval measured, gate not met; agent decisions pending owner review)
 
 ### SOP eval results (owner ruling 3 and ruling D)
