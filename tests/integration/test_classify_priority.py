@@ -62,7 +62,7 @@ async def events(env: IntakeEnv, ticket_id: Any, type_: str) -> list[Any]:
 
 
 async def reply(
-    env: IntakeEnv, ticket: Any, mid: str, *, intent: str = "refund_request", urgency: str
+    env: IntakeEnv, ticket: Any, mid: str, *, intent: str = "delivery_delay_complaint", urgency: str
 ) -> tuple[dict[str, Any], Any]:
     ids = await ingest(env, mail(mid, subject=f"Re: Hello [{ticket.ref}]"))
     assert ids["ticket_id"] == str(ticket.id)
@@ -124,7 +124,7 @@ async def test_a_reply_raising_normal_to_critical_brings_the_due_time_forward(
     assert row.sla_due_at < CANDIDATE["normal"]
     message = await intake.message(ids["message_id"])
     assert message.classification is not None
-    assert message.classification["primary"]["intent"] == "refund_request"
+    assert message.classification["primary"]["intent"] == "delivery_delay_complaint"
     assert len(await events(intake, ticket.id, "message.classified")) == 1
     (raised,) = await events(intake, ticket.id, "ticket.priority_raised")
     assert raised.actor == "agent"
@@ -260,7 +260,7 @@ async def test_a_resolved_ticket_reopened_by_a_reply_restarts_the_clock_from_tha
     restart = datetime(2026, 12, 21, 2, 0, tzinfo=UTC)  # Mon 09:00 CST + 1 business hour
     after = await intake.ticket(first["ticket_id"])
     assert after.status == "triaged"
-    assert after.primary_intent == "order_status"  # not refund_request
+    assert after.primary_intent == "order_status"  # not delivery_delay_complaint
     assert after.priority == "critical"  # raise_priority(normal, critical)
     assert after.sla_due_at == restart  # LATER than the old one: allowed here and only here
     assert restart > first_sla
@@ -373,7 +373,9 @@ async def test_a_never_triaged_human_owned_ticket_gets_its_fields_but_keeps_its_
     assert len(await events(intake, ticket.id, "message.classified")) == 1
 
     # a second accepted reply follows the normal open-ticket rule
-    ids2, _ = await reply(intake, ticket, "rp-second", intent="refund_request", urgency="critical")
+    ids2, _ = await reply(
+        intake, ticket, "rp-second", intent="delivery_delay_complaint", urgency="critical"
+    )
     row = await intake.ticket(ticket.id)
     assert row.primary_intent == "invoice_payment_inquiry"  # kept
     assert row.priority == "critical"

@@ -328,13 +328,15 @@ async def test_a_second_message_gets_its_own_classification(intake: IntakeEnv) -
     )
     ref = (await intake.ticket(first_ids["ticket_id"])).ref
     second = mail("two-2", "Hello,\n\nPlease refund the overpayment.\n", subject=f"Re: Hi [{ref}]")
-    second_ids, _ = await run(intake, second, [classification_response("refund_request", 0.8)])
+    second_ids, _ = await run(
+        intake, second, [classification_response("delivery_delay_complaint", 0.8)]
+    )
     assert second_ids["ticket_id"] == first_ids["ticket_id"]
     one = await intake.message(first_ids["message_id"])
     two = await intake.message(second_ids["message_id"])
     assert one.classification is not None and two.classification is not None
     assert one.classification["primary"]["intent"] == "order_status"
-    assert two.classification["primary"]["intent"] == "refund_request"
+    assert two.classification["primary"]["intent"] == "delivery_delay_complaint"
     assert (await intake.ticket(first_ids["ticket_id"])).status == "triaged"
     assert len(await events(intake, first_ids["ticket_id"], "message.classified")) == 2
     # the second run reads only its own text, never the thread

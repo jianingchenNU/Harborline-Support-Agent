@@ -50,6 +50,8 @@ def usd_claim(text: str, **over: Any) -> Any:
         "requested_amount": amount,
         "affected_lines_value": amount,
         "paid_amount": usd("100000.00"),
+        "already_refunded_or_credited": usd("0.00"),
+        "auto_approved_last_30d": usd("0.00"),
         "fx_to_usd": Decimal(1),
     }
     base.update(over)
@@ -116,10 +118,11 @@ def test_a_small_claim_that_cannot_be_auto_approved_is_still_a_credit_note() -> 
     assert v.resolution == "credit_note" and RULE in v.rule_ids
 
 
-def test_credit_hold_adds_finance_and_the_resolution_is_unchanged() -> None:
+def test_credit_hold_adds_finance_to_the_supervisor_and_the_resolution_is_unchanged() -> None:
     v = claim_amount("250.00", buyer_flags=["credit_hold"])
     out = evaluate("claims_refunds", v)
-    assert out.decision == "needs_approval" and out.approvers == {"finance"}
+    # EUR 250 = USD 270 is above the USD 200 auto band: supervisor band + credit hold = both keys
+    assert out.decision == "needs_approval" and out.approvers == {"finance", "supervisor"}
     assert out.resolution == "credit_note"
 
 
@@ -152,6 +155,8 @@ def test_an_overpayment_never_gets_the_credit_note_default(minor: int) -> None:
         requested_amount=amount,
         affected_lines_value=amount,
         paid_amount=usd("100000.00"),
+        already_refunded_or_credited=usd("0.00"),
+        auto_approved_last_30d=usd("0.00"),
         fx_to_usd=Decimal(1),
     )
     assert v.decision == "needs_approval" and v.approvers == {"supervisor"}

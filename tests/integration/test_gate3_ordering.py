@@ -233,12 +233,12 @@ async def test_a_late_verified_creating_message_does_not_overwrite_the_ticket(
     second = await ingest(intake, buyer_reply(ref, "g3-late"))
     await intake.process(
         second["message_id"],
-        classify=[classification_response("refund_request", 0.92, urgency="critical")],
+        classify=[classification_response("delivery_delay_complaint", 0.92, urgency="critical")],
     )
     mid = await intake.ticket(tid)
     assert (mid.status, mid.primary_intent, mid.priority) == (
         "triaged",
-        "refund_request",
+        "delivery_delay_complaint",
         "critical",
     )
 
@@ -249,7 +249,7 @@ async def test_a_late_verified_creating_message_does_not_overwrite_the_ticket(
     row = await intake.ticket(tid)
     assert (row.status, row.primary_intent, row.priority) == (
         "triaged",
-        "refund_request",
+        "delivery_delay_complaint",
         "critical",
     )
     assert row.sla_due_at == mid.sla_due_at

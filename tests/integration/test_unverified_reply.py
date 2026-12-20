@@ -145,7 +145,7 @@ def snapshot(t: Any) -> tuple[Any, ...]:
 
 def critical_refund() -> list[Any]:
     """A confident answer of HIGHER urgency and another intent than the arranged ticket's."""
-    return [classification_response("refund_request", 0.93, urgency="critical")]
+    return [classification_response("delivery_delay_complaint", 0.93, urgency="critical")]
 
 
 def check_triage_invariant(trail: list[Any]) -> None:
@@ -189,7 +189,7 @@ async def test_a_reply_not_verified_for_the_ticket_buyer_changes_no_ticket_state
     assert message.sender_verified is (cross)
     if not cross:  # appended AND classified (a cross-buyer run is never classified, item A)
         assert message.classification is not None
-        assert message.classification["primary"]["intent"] == "refund_request"
+        assert message.classification["primary"]["intent"] == "delivery_delay_complaint"
         assert len(await events(intake, ticket.id, "message.classified")) == 1
 
     (marked,) = await events(intake, ticket.id, "ticket.unverified_reply")
@@ -415,7 +415,7 @@ async def test_a_reply_that_opens_a_new_linked_ticket_does_so_whoever_sent_it(
     ]
     await intake.process(ids["message_id"], classify=critical_refund())
     new = await intake.ticket(ids["ticket_id"])
-    assert new.primary_intent == "refund_request"  # as today
+    assert new.primary_intent == "delivery_delay_complaint"  # as today
     # a verified sender's SOP finishes cleanly (triaged as today); an unverified sender's has no
     # account data to gather and ends in human_review `unverified_sender` (M5.2, owner ruling
     # 2026-12-19) with the ticket flag of that name
@@ -512,13 +512,13 @@ async def test_a_second_confident_reply_after_the_exit_adds_no_second_triaged(
         ids = await ingest(intake, reply_mail(ticket, f"mr-{n}", "ticket_buyer", "subject_token"))
         await intake.process(
             ids["message_id"],
-            classify=[classification_response("refund_request", 0.9, urgency=urgency)],
+            classify=[classification_response("delivery_delay_complaint", 0.9, urgency=urgency)],
         )
     row = await intake.ticket(first["ticket_id"])
     assert (row.status, row.priority, row.primary_intent) == (
         "triaged",
         "critical",
-        "refund_request",
+        "delivery_delay_complaint",
     )
     assert len(await events(intake, row.id, "ticket.triaged")) == 1
     (raised,) = await events(intake, row.id, "ticket.priority_raised")
@@ -647,26 +647,26 @@ LOW = 0.41
 SCRIPTS: dict[str, list[Step]] = {
     "verified_unsure_then_confident": [
         Step("ticket_buyer", "other", "low", LOW),
-        Step("ticket_buyer", "refund_request", "high"),
+        Step("ticket_buyer", "delivery_delay_complaint", "high"),
         Step("ticket_buyer", "order_status", "critical"),
         Step("spf_dkim_fail", "damage_claim", "critical"),
     ],
     "unverified_creates_then_mixed": [
         Step("spf_dkim_fail", "order_status", "normal"),
-        Step("unknown_address", "refund_request", "critical"),
+        Step("unknown_address", "delivery_delay_complaint", "critical"),
         Step("ticket_buyer", "damage_claim", "high"),
-        Step("other_buyer", "refund_request", "critical"),
+        Step("other_buyer", "delivery_delay_complaint", "critical"),
         Step("ticket_buyer", "order_status", "low"),
     ],
     "unverified_unsure_first": [
         Step("unknown_address", "other", "normal", LOW),
         Step("ticket_buyer", "invoice_payment_inquiry", "high"),
-        Step("spf_dkim_fail", "refund_request", "critical"),
+        Step("spf_dkim_fail", "delivery_delay_complaint", "critical"),
         Step("ticket_buyer", "order_status", "normal"),
     ],
     "unverified_after_unverified": [
         Step("ticket_buyer", "order_status", "high"),
-        Step("spf_dkim_fail", "refund_request", "critical"),
+        Step("spf_dkim_fail", "delivery_delay_complaint", "critical"),
         Step("unknown_address", "damage_claim", "critical"),
         Step("ticket_buyer", "order_status", "critical"),
     ],

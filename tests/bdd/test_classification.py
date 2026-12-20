@@ -62,6 +62,11 @@ PATH_TRIAGED = [
     "risk_gate",
     "update_ticket",
 ]
+# M5.2b: a claims SOP (it proposes money actions) hands its run to a human: the
+# classification is applied, the ticket waits in human_review (action_proposed or needs_info)
+PATH_ACTION_PROPOSED = [*PATH_TRIAGED[:-1], "human_review", "update_ticket"]  # via risk_gate
+PATH_NEEDS_INFO = [*PATH_TRIAGED[:-2], "human_review", "update_ticket"]  # the SOP asked first
+PATHS_BY_REASON = {"action_proposed": PATH_ACTION_PROPOSED, "needs_info": PATH_NEEDS_INFO}
 PATH_HUMAN_TRIAGE = [
     "normalize",
     "guard_input",
@@ -220,13 +225,22 @@ def _primary_intent(
     intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any], intent: str, minimum: float
 ) -> None:
     result = ctx["result"]
-    assert result.path == PATH_TRIAGED
+    (subtask,) = result.subtasks
+    sop = importlib.import_module("policy.sops.registry").default_sop_registry()
+    writes = sop.get(subtask["sop_id"]).policy_id == "claims_refunds"
+    # a claims SOP proposes money actions and ends with a human (M5.2b), the others stay triaged
+    assert result.path == (PATHS_BY_REASON[result.review_reason] if writes else PATH_TRIAGED)
     primary = result.classification["primary"]
     assert primary["intent"] == intent
     assert primary["confidence"] >= minimum
     assert _message(intake, run, ctx).classification == result.classification  # stored
     ticket = _ticket(intake, run, ctx)
-    assert (ticket.status, ticket.primary_intent) == ("triaged", intent)
+    assert (ticket.status, ticket.primary_intent) == (
+        "human_review" if writes else "triaged",
+        intent,
+    )
+    if writes:
+        assert result.review_reason in PATHS_BY_REASON
 
 
 @then(parsers.parse('the ticket is routed to SOP "{sop}"'))

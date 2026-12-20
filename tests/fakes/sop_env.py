@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import inspect
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
@@ -431,14 +432,20 @@ async def process_ticket(
 # --- defaults for the older pipeline tests (M5.2: every run with a classification runs an SOP) --
 class AutoGatherModel(FakeChatModel):
     """The "reasoning" model of the shared drivers: a gather turn calls, in this order, each of
-    `get_order`, `get_invoice`, `list_documents` that the run was offered and has not called
-    yet, then finishes. So any SOP of a verified sender gathers its tool facts and ends without
-    a review reason. It answers nothing else (a classifier or an extractor call fails loudly)."""
+    `get_order`, `get_invoice`, `list_documents` (M5.2b: and the profile, FX rate, claims and
+    tracking) that the run was offered and has not called yet, then finishes. So any SOP of a
+    verified sender gathers its tool facts and ends without a review reason of its own.
+    It answers nothing else (a classifier or an extractor call fails loudly)."""
 
     ARGS: ClassVar[dict[str, dict[str, Any]]] = {
         "get_order": {"ref": PO},
         "get_invoice": {"so_no": SO},
         "list_documents": {"so_no": SO},
+        # M5.2b: what the claims SOPs (and cancellation / order change) need to decide
+        "get_buyer_profile": {},
+        "get_fx_rate": {"from": "EUR", "to": "USD"},
+        "get_claims": {"so_no": SO},
+        "get_shipment_tracking": {"so_no": SO},
     }
     done: list[str] = Field(default_factory=list[str])
     gather_calls: list[list[BaseMessage]] = Field(default_factory=list[list[BaseMessage]])
@@ -473,7 +480,9 @@ def default_mcp() -> RecordingMcp:
     """A recording commerce-mcp over a fresh FakeErpAdapter (a temp dir per call)."""
     import tempfile
 
-    return RecordingMcp(Path(tempfile.mkdtemp(prefix="sop-mcp-")))
+    mcp = RecordingMcp(Path(tempfile.mkdtemp(prefix="sop-mcp-")))
+    default_delivery(mcp)
+    return mcp
 
 
 def default_schemas(mcp: RecordingMcp) -> dict[str, dict[str, Any]]:
@@ -487,9 +496,43 @@ def default_schemas(mcp: RecordingMcp) -> dict[str, dict[str, Any]]:
     return dict(_SCHEMAS)
 
 
+def default_delivery(mcp: RecordingMcp) -> None:
+    """Make the fake order's delivery known to the claim windows (M5.2b): an ACT EQUIPMENT GTOT
+    at the POD two days before the shared drivers' clock (2026-12-16), so a claims SOP can build
+    its policy facts on the default order."""
+    from datetime import UTC, datetime
+
+    from fakes.erp_builders import milestone
+
+    async def add() -> None:
+        order = await mcp.erp.get_order(BUYER, SO)
+        assert order.bl_no
+        assert order.pod
+        at = datetime(2026, 12, 14, 9, tzinfo=UTC)
+        added = mcp.logistics.add_event(
+            order.bl_no, milestone("EQUIPMENT", "ACT", "GTOT", order.pod, at, empty="LADEN")
+        )
+        if inspect.isawaitable(added):
+            await added
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(asyncio.run, add()).result()
+
+
 def extraction_response() -> FakeResponse:
     """The `sop_extract` answer the shared drivers queue after the classification: every fact
-    only the buyer can state, as a statement."""
+    only the buyer can state. Free-text facts are statements; the structured ones are valid for
+    the default order (M5.2b): claim lines of 3 x P-100, claim type quality
+    (no photo needed), no resolution stated."""
     policy_registry = importlib.import_module("policy.sops.registry")
-    facts = {name: "stated by the buyer" for name in sorted(policy_registry.BUYER_FACTS)}
+    facts: dict[str, Any] = {
+        name: "stated by the buyer" for name in sorted(policy_registry.BUYER_FACTS)
+    }
+    facts.update(
+        claim_lines=[{"sku": "P-100", "qty_affected": 3}],
+        claim_type="quality",  # needs no photo (a damage claim needs a stored one)
+        requested_resolution="unspecified",
+    )
     return FakeResponse(structured={"facts": facts})
