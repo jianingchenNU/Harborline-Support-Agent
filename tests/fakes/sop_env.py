@@ -328,6 +328,7 @@ def make_sop_deps(
     tool_schemas: Any = None,
     router: Any = None,
     autonomy_for: Any = None,
+    auto_execute_actions: Any = None,
 ) -> Any:
     deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
     fields = getattr(deps_cls, "__dataclass_fields__", {})
@@ -345,6 +346,11 @@ def make_sop_deps(
         if "autonomy_for" not in fields:
             pytest.fail("agent.deps.GraphDeps has no `autonomy_for` field yet (M5.4f)")
         extra["autonomy_for"] = autonomy_for
+    if auto_execute_actions is not None:
+        # M6.1c: the worker's own allowlist of token-free money actions (AGENT_AUTO_EXECUTE_ACTIONS)
+        if "auto_execute_actions" not in fields:
+            pytest.fail("agent.deps.GraphDeps has no `auto_execute_actions` field yet (M6.1c)")
+        extra["auto_execute_actions"] = frozenset(auto_execute_actions)
     return deps_cls(
         object_store=store if store is not None else env.store,
         # the role is a registry setting; `router` (a prebuilt one) lets a test choose the model

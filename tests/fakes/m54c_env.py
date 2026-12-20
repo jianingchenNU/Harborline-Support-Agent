@@ -522,6 +522,8 @@ class World:
         self.redis = RecordingRedis()
         # M5.4f: `GraphDeps.autonomy_for` of every worker this world builds (None: not set)
         self.autonomy_for: Callable[[str], str] | None = None
+        # M6.1c: `GraphDeps.auto_execute_actions` of every worker (None: not set; empty default)
+        self.agent_auto_execute: frozenset[str] | None = None
 
     @classmethod
     async def open(
@@ -531,6 +533,7 @@ class World:
         *,
         api: ApiEnv | None = None,
         autonomy_for: Callable[[str], str] | None = None,
+        agent_auto_execute: Iterable[str] | None = None,
         **mcp_kw: Any,
     ) -> World:
         """`api`: share an existing API environment (the BDD scenarios build theirs first).
@@ -540,6 +543,9 @@ class World:
         mcp = McpWorld(tmp_path / "erp", keys, **mcp_kw)
         world = cls(tmp_path, keys, durable, shared, mcp, own_api=api is None)
         world.autonomy_for = autonomy_for
+        world.agent_auto_execute = (
+            None if agent_auto_execute is None else frozenset(agent_auto_execute)
+        )
         return world
 
     async def close(self) -> None:
@@ -594,6 +600,7 @@ class World:
             clock=clock,
             sleep=sleep,
             autonomy_for=self.autonomy_for,
+            auto_execute_actions=self.agent_auto_execute,
         )
         build_pipeline = importlib.import_module("agent.pipeline").build_pipeline
         pipeline = build_pipeline(deps, checkpointer=saver)

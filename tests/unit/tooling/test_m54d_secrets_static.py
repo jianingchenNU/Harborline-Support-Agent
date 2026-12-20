@@ -267,7 +267,9 @@ def test_the_sop_tool_allowlist_is_read_only() -> None:
 
 
 # --- T-AUTO-1: the allowlist is empty by default and `make env` never writes it ------------------
-def test_compose_passes_the_auto_execute_allowlist_to_commerce_mcp_only_and_empty() -> None:
+def test_compose_passes_each_auto_execute_allowlist_to_its_own_service_only_and_empty() -> None:
+    """M6.1c (owner decision 3): MCP_AUTO_EXECUTE_ACTIONS is commerce-mcp's, AGENT_AUTO_EXECUTE_
+    ACTIONS the worker's; no other service sees either, and the worker never gets the server's."""
     for name, service in SERVICES.items():
         text = json.dumps(service)
         if name == "commerce-mcp":
@@ -276,6 +278,14 @@ def test_compose_passes_the_auto_execute_allowlist_to_commerce_mcp_only_and_empt
                 == "${MCP_AUTO_EXECUTE_ACTIONS:-}"
             )
             assert env_of(name)["MCP_AUTO_EXECUTE_ACTIONS"] == ""  # unset on the host: empty
+            assert "AGENT_AUTO_EXECUTE" not in text
+        elif name == "worker":
+            assert (
+                service["environment"]["AGENT_AUTO_EXECUTE_ACTIONS"]
+                == "${AGENT_AUTO_EXECUTE_ACTIONS:-}"
+            )
+            assert env_of(name)["AGENT_AUTO_EXECUTE_ACTIONS"] == ""  # unset on the host: empty
+            assert "MCP_AUTO_EXECUTE" not in text, "the worker never gets the server's allowlist"
         else:
             assert "AUTO_EXECUTE" not in text, f"{name} sets an auto-execution allowlist"
     assert "AUTO_EXECUTE" not in json.dumps(COMPOSE["x-app-env"])
@@ -286,10 +296,14 @@ def test_the_example_env_has_no_auto_execute_value_and_the_settings_default_is_e
     from common.config import Settings
 
     for line in (REPO / ".env.example").read_text("utf-8").splitlines():
-        m = re.match(r"^\s*#?\s*MCP_AUTO_EXECUTE_ACTIONS=(.*)$", line)
+        m = re.match(r"^\s*#?\s*(MCP|AGENT)_AUTO_EXECUTE_ACTIONS=(.*)$", line)
         if m:
-            assert m.group(1).strip() == "", "no example value for the auto-execution allowlist"
+            assert m.group(2).strip() == "", "no example value for an auto-execution allowlist"
+    text = (REPO / ".env.example").read_text("utf-8")
+    assert re.search(r"^# AGENT_AUTO_EXECUTE_ACTIONS=$", text, flags=re.M), "commented, empty line"
+    assert not re.search(r"^AGENT_AUTO_EXECUTE_ACTIONS=", text, flags=re.M), "never active"
     assert Settings.model_fields["mcp_auto_execute_actions"].default == frozenset()
+    assert Settings.model_fields["agent_auto_execute_actions"].default == frozenset()
     assert McpSettings.model_fields["mcp_auto_execute_actions"].default == frozenset()
 
 
@@ -315,7 +329,8 @@ def test_make_env_never_writes_the_auto_execute_allowlist(tmp_path: Path) -> Non
     )
     assert run.returncode == 0, run.stderr
     assert "MCP_AUTO_EXECUTE_ACTIONS" not in env_file.read_text("utf-8")
-    assert "MCP_AUTO_EXECUTE_ACTIONS" not in run.stdout + run.stderr
+    assert "AGENT_AUTO_EXECUTE_ACTIONS" not in env_file.read_text("utf-8")
+    assert "AUTO_EXECUTE_ACTIONS" not in run.stdout + run.stderr
     # an existing value of the operator is kept as it is
     env_file.write_text("MCP_AUTO_EXECUTE_ACTIONS=send_document\n", "utf-8")
     again = subprocess.run(
@@ -335,3 +350,21 @@ def test_make_env_never_writes_the_auto_execute_allowlist(tmp_path: Path) -> Non
     )
     assert again.returncode == 0, again.stderr
     assert "MCP_AUTO_EXECUTE_ACTIONS=send_document\n" in env_file.read_text("utf-8")
+    env_file.write_text("AGENT_AUTO_EXECUTE_ACTIONS=send_document\n", "utf-8")
+    kept = subprocess.run(
+        ["bash", str(REPO / "scripts" / "dev_env.sh")],
+        cwd=REPO,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "TMPDIR": str(tmp_path),
+            "ENV_FILE": str(env_file),
+            "SECRETS_DIR": str(secrets),
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert kept.returncode == 0, kept.stderr
+    assert "AGENT_AUTO_EXECUTE_ACTIONS=send_document\n" in env_file.read_text("utf-8")

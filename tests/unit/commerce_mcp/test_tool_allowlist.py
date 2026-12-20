@@ -1,7 +1,8 @@
 """commerce-mcp tool allow-list (M2.4, contracts/mcp-tools.md "Explicitly absent capabilities").
 
-`tools/list` is exactly the contract's 12 read + 8 write tools. The five forbidden capabilities
-must not exist, no tool name may look like one, `update_contact` cannot touch the email, and the
+`tools/list` is exactly the contract's 13 read + 8 write tools (M6.1c added
+`get_auto_approved_total`). The five forbidden capabilities must not exist, no tool name may
+look like one, `update_contact` cannot touch the email, and the
 production startup guard `commerce_mcp.server.check_tool_names` (with `FORBIDDEN_TOOLS` and
 `ALLOWED_TOOLS`) refuses a server that registers anything else. `build_server` calls the guard.
 """
@@ -33,6 +34,7 @@ READ_TOOLS = frozenset(
         "get_claims",
         "get_refund_history",
         "get_fx_rate",
+        "get_auto_approved_total",  # M6.1c
     }
 )
 WRITE_TOOLS = frozenset(
@@ -73,8 +75,8 @@ def _server() -> Any:
     return importlib.import_module("commerce_mcp.server")
 
 
-def test_contract_has_twenty_tools() -> None:
-    assert len(READ_TOOLS) == 12
+def test_contract_has_twenty_one_tools() -> None:
+    assert len(READ_TOOLS) == 13
     assert len(WRITE_TOOLS) == 8
     assert not READ_TOOLS & WRITE_TOOLS
     assert not CONTRACT_TOOLS & FORBIDDEN
@@ -83,7 +85,7 @@ def test_contract_has_twenty_tools() -> None:
 async def test_tools_list_is_exactly_the_contract(env: WriteEnv) -> None:
     tools = await env.list_tools()
     assert set(tools) == CONTRACT_TOOLS
-    assert len(tools) == 20
+    assert len(tools) == 21
 
 
 async def test_no_forbidden_tool_is_listed(env: WriteEnv) -> None:

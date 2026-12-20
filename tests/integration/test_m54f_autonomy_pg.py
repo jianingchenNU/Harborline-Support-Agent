@@ -69,17 +69,18 @@ async def test_l3_for_damage_claim_reaches_the_gate_through_the_graph_and_nothin
     tmp_path: Path, signing_keys: SigningKeys
 ) -> None:
     """(2)/(3): the gate of the run is judged at L3 (no `below_autonomy_band` reason), yet nothing
-    is written: the worker's verdict is `needs_approval` (its `auto_approved_last_30d` is the
-    fail-closed total, `agent.sop.facts`, so an `auto_approve` verdict is not reachable in the
-    worker today) and the request waits; the ERP has no credit note."""
+    is written. M6.1c: the worker now reads the buyer's real 30-day total (0), so the verdict is
+    `auto_approve` and the gate's outcome `auto` (reason `autonomy_band`); both allowlists are
+    empty, so the money action goes to a request and waits; the ERP has no credit note.
+    (Before M6.1c the fail-closed total made the verdict `needs_approval`.)"""
     world = await open_world(tmp_path, signing_keys, l3_for("damage_claim"))
     try:
         p = await world.park(SMALL, intent="damage_claim", photos=2, claim_type="damage")
         events = await decided(world, p.ids["ticket_id"])
         assert [(e["action_type"], e["outcome"], e["reasons"]) for e in events] == [
-            ("issue_credit_note", "approval", ["verdict_needs_approval"])
+            ("issue_credit_note", "auto", ["autonomy_band"])
         ]
-        assert world.mcp.write_calls == []  # nothing executed: the allowlist is empty
+        assert world.mcp.write_calls == []  # nothing executed: the allowlists are empty
         assert await world.mcp.credit_notes() == []
         assert await world.mcp.refunds() == []
         row = await world.row(p.approval_id)
@@ -97,7 +98,7 @@ async def test_without_the_override_the_same_mail_is_an_approval_outcome(
         p = await world.park(SMALL, intent="damage_claim", photos=2, claim_type="damage")
         events = await decided(world, p.ids["ticket_id"])
         assert [e["outcome"] for e in events] == ["approval"]
-        assert events[0]["reasons"] == ["verdict_needs_approval", "below_autonomy_band"]
+        assert events[0]["reasons"] == ["below_autonomy_band"]  # M6.1c: the verdict is auto_approve
         assert world.mcp.write_calls == []
     finally:
         await world.close()

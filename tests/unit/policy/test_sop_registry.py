@@ -149,7 +149,11 @@ def test_actions_are_write_tools_and_never_read_tools() -> None:
 
 
 def test_the_loader_knows_exactly_the_tool_sets_of_the_contracts() -> None:
-    assert set(reg().READ_TOOLS) == set(READ_ONLY_TOOLS) | {"kb_search"}
+    # M6.1c: the loader's read vocabulary is what a model may be offered; the caller's
+    # READ_ONLY_TOOLS also holds the code-only read(s) (get_auto_approved_total)
+    code_only = set(importlib.import_module("agent.tools.mcp_caller").CODE_ONLY_READ_TOOLS)
+    assert set(reg().READ_TOOLS) == (set(READ_ONLY_TOOLS) - code_only) | {"kb_search"}
+    assert not set(reg().READ_TOOLS) & code_only
     assert set(reg().WRITE_TOOLS) == WRITE_TOOLS
     assert not set(reg().READ_TOOLS) & set(reg().WRITE_TOOLS)
     assert reg().NO_POLICY == "none"
