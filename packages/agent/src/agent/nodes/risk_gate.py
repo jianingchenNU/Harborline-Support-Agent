@@ -31,8 +31,8 @@ be read is blocked (fail closed).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, cast
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any, cast, get_args
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
@@ -40,7 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.approvals import entity_of, pending_entities
 from agent.deps import record_effect, run_context
-from agent.risk import GateAction, GateDecision, gate
+from agent.risk import Autonomy, GateAction, GateDecision, gate
 from agent.state import TicketState
 from agent.tools.mcp_caller import run_identity_from_state
 from common.logging import get_logger
@@ -84,10 +84,35 @@ def run_flags(state: TicketState) -> frozenset[str]:
     return frozenset(flags)
 
 
-def decide(action: Mapping[str, Any], state: TicketState) -> GateDecision:
+AutonomyFor = Callable[[str], Autonomy]
+LEVELS: frozenset[str] = frozenset(get_args(Autonomy))
+FAIL_CLOSED_AUTONOMY: Autonomy = "L0"  # the level at which the gate never answers `auto`
+
+
+def autonomy_of(sop: Mapping[str, Any], autonomy_for: AutonomyFor | None) -> Autonomy:
+    """The autonomy of the SOP's intent (m5b-plan §4.8): `autonomy_for(intent)` when set, else
+    the SOP registry's `default_autonomy`. An `autonomy_for` that raises, or a level outside
+    L0..L3, fails closed at L0 (the gate then never answers `auto`)."""
+    if autonomy_for is None:
+        return default_sop_registry().get(str(sop["sop_id"])).default_autonomy
+    try:
+        # the lookup is outside the type system's reach (settings, M7.3): judge what it returns
+        level = cast(object, autonomy_for(str(sop["intent"])))
+    except Exception as err:
+        _log.warning("risk_gate_autonomy_unavailable", error=type(err).__name__)
+        return FAIL_CLOSED_AUTONOMY
+    if not isinstance(level, str) or level not in LEVELS:
+        _log.warning("risk_gate_autonomy_invalid", level=repr(level)[:16])
+        return FAIL_CLOSED_AUTONOMY
+    return cast(Autonomy, level)
+
+
+def decide(
+    action: Mapping[str, Any], state: TicketState, *, autonomy_for: AutonomyFor | None = None
+) -> GateDecision:
     try:
         sop = (state.get("sop_results") or [])[int(action["sop_ordinal"])]
-        spec = default_sop_registry().get(str(sop["sop_id"]))
+        default_sop_registry().get(str(sop["sop_id"]))  # an unknown SOP is unreadable
         raw_verdict = sop.get("verdict")
         verdict = None if raw_verdict is None else PolicyVerdict.model_validate(raw_verdict)
         so_no = action.get("so_no")
@@ -110,7 +135,7 @@ def decide(action: Mapping[str, Any], state: TicketState) -> GateDecision:
     return gate(
         gate_action,
         verdict=verdict,
-        autonomy=spec.default_autonomy,
+        autonomy=autonomy_of(sop, autonomy_for),
         flags=run_flags(state),
         sender_verified=identity.sender_verified,
         budget_exceeded=False,
@@ -189,7 +214,8 @@ async def _actionable_reason(
 
 async def risk_gate(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     actions = list(state.get("proposed_actions") or [])
-    decisions = [decide(a, state) for a in actions]
+    autonomy_for = run_context(config).deps.autonomy_for
+    decisions = [decide(a, state, autonomy_for=autonomy_for) for a in actions]
     legacy = is_legacy(state)
     reason = review_reason(decisions) if legacy else gate_reason(state, decisions)
     round_ = int(state.get("approval_round") or 0)
@@ -233,6 +259,7 @@ __all__ = [
     "ESCALATION_REQUIRED",
     "EVENT_DECIDED",
     "NAME",
+    "autonomy_of",
     "decide",
     "decided_event",
     "decision_json",

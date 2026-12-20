@@ -173,10 +173,9 @@ changelog v1.1.15). Background steps of 06 are bound for real: users `sam`, `fei
 of `app.users` (§2.1); "intent `damage_claim` has autonomy L3" is an autonomy override injected
 through `GraphDeps.autonomy_for` (§4.8), not a registry edit.
 **As built (changelog v1.1.19, pending owner review):** `DEFERRED` never held 05/06/07 rows, so
-it lost none; the M6-deferred scenarios of 05, 06 and 07 are tracked in the tasks.md M6 gate text
-only. `GraphDeps.autonomy_for` was not built (§4.8): the 06 autonomy step stores the level in the
-scenario context and the graph does not read it, so the bound 06 scenarios run at the registry
-default autonomy.
+it lost none; the M5.4f test commit (f34cfdc) then listed the M6-deferred scenarios of 05, 06 and
+07 in `DEFERRED` with their target task. `GraphDeps.autonomy_for` was first not built; M5.4f
+built it (§4.8), so the 06 autonomy step reaches the graph's risk gate for real.
 
 ### 1.3 Out of scope (unchanged owners)
 Drafting, guards and sending (M6; the outbound port keeps refusing at runtime until M6.3); the
@@ -962,8 +961,13 @@ event once, and the same `approval_round` sequence.
 `GraphDeps.autonomy_for(intent) -> Autonomy` (default: the SOP registry's `default_autonomy`);
 `risk_gate` reads it instead of `spec.default_autonomy`. M7.3 binds it to the settings table. The
 06 Background step sets an override for `damage_claim` in the test deps.
-**As built (changelog v1.1.19, pending owner review):** not built. `risk_gate` reads
-`spec.default_autonomy`; the 06 Background step is stored in the scenario context only.
+**As built (M5.4f, changelog v1.1.19, pending owner review):** built as designed.
+`risk_gate.decide(action, state, *, autonomy_for=None)` asks `autonomy_for` for the intent of the
+action's SOP (`sop_results[sop_ordinal]["intent"]`); None → the registry default. A level outside
+L0..L3 or a lookup that raises fails closed at L0 (never `auto`). The worker passes
+`autonomy_for=None` until M7.3. Even at L3 no `auto_approve` verdict is reachable in the worker
+today: `auto_approved_last_30d` is the fail-closed total (`agent.sop.facts`), so the claims policy
+answers `needs_approval` (M6 gate note).
 
 ### 4.9 D-NOMODEL and the SOP-eval re-replay (S7)
 M5b changes no prompt, no model request text, no tool schema shown to a model, and no SOP

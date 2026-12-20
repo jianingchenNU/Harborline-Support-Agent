@@ -12,9 +12,10 @@ round * 100 + action_index. For action i:
    variable only. Missing (expired, purged) → the call goes without one (commerce-mcp answers a
    completed or landed key from its idempotency row before its token step).
 4. The call goes through `McpToolCaller.write` (the only `_meta` builder). commerce-mcp's typed
-   transient answers (`details.code` `busy` / `in_progress`, type `Unavailable`) are retried in the
-   node with the same key and token after 2, 4, 8, 16, 16 s (`GraphDeps.sleep`, the lease renewed
-   before each wait). Any exception of the call (transport, timeout, protocol) is replaced by
+   transient answers (type `Conflict` with `details.code` `busy` / `in_progress`, and type
+   `Unavailable`) are both retried in the node with the same key and token after 2, 4, 8, 16,
+   16 s (`GraphDeps.sleep`, the lease renewed before each wait). Any exception of the call
+   (transport, timeout, protocol) is replaced by
    `WriteCallFailed(action_type, idempotency_key, error_type)` raised OUTSIDE the handler: no
    token, no payload, no library message, no `__cause__` / `__context__` (LangGraph stores a
    failed task's `repr(exc)` in `checkpoint_writes`, research fact R-3). The job fails and is

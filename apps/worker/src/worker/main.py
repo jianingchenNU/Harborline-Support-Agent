@@ -412,6 +412,8 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             session_factory=session_factory,
             mcp_call_tool=mcp_call_tool,
             tool_schemas=tool_schemas,
+            # m5b-plan §4.8: the SOP registry's default autonomy per intent; DB overrides are M7.3
+            autonomy_for=None,
         ),
         checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
     )

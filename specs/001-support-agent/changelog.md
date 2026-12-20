@@ -65,6 +65,17 @@ on M5a (`m5a-graph-sops`). No live model spend in M5b: the ledger is unchanged (
   messages (three rounds) and decided approvals not resumed, once across overlapping sweeps,
   respects live leases, flags `processing_stuck` after the third round, never resumes a run
   waiting for a human. Off unless `SWEEPER_ENABLED=true`.
+- **M5.4f — per-intent autonomy reaches the risk gate** (f34cfdc tests; this commit). Added
+  before the gate (agent decision 77) after the docs pass found the 06 autonomy step had no
+  effect. `GraphDeps.autonomy_for(intent) -> Autonomy` (default None: the SOP registry's
+  `default_autonomy`); `risk_gate.decide(..., autonomy_for=)` asks it for the intent of the
+  action's SOP, and the node passes `run_context(config).deps.autonomy_for`. A level outside
+  L0..L3 or a callable that raises fails closed at L0 (never `auto`). The gate rules are
+  unchanged (flags, unverified sender, R4 and sanctions dominate; an `auto` R2/R3 outcome still
+  goes to `request_approval`; commerce-mcp's auto-execution allowlist stays empty). The worker
+  builds `GraphDeps` with `autonomy_for=None` (no setting raises autonomy; DB overrides are
+  M7.3). The 06 Background step "intent `damage_claim` has autonomy `L3`" is now bound for
+  real: the scenario's workers get the override in their deps.
 
 Scenarios bound in M5b (gate M5b): `06` "Edit cannot increase the amount", "Large refunds need
 two keys", "Requester cannot approve their own request", "Stale state is revalidated before
@@ -176,6 +187,11 @@ Tests that existed before M5b; tests added in M5b are not listed.
   (escalated-route mapping and pins).
 - **M5.6** (442f99a, 5e2f635): `bdd/test_refund_approval` additive only (SLA scenario bound).
 - **M5.7**: none.
+- **M5.4f** (f34cfdc): `bdd/test_refund_approval` (the 06 autonomy step builds the scenario's
+  `autonomy_for`; the parked claim of the 06 scenarios is a `damage_claim` with two photos, the
+  Background's intent); `test_feature_collection` (the M6-deferred 05/06/07 scenarios listed in
+  `DEFERRED`, with a completeness check); fakes `m54c_env` (`World.open(autonomy_for=)`,
+  `PhotosOnEveryTicket`) and `sop_env` (`make_sop_deps(autonomy_for=)`), additive.
 
 ### End-to-end container check (the lead, at d3c5170)
 `ERP_ADAPTER=fake`, auto-execution allowlist empty, SLA cron and sweeper off. The run was parked
@@ -205,13 +221,14 @@ commit b1cdbc8 added the `agent.risk` re-export, so every commit from b1cdbc8 on
 At ad21077 alone `agent.risk` does not import.
 
 ### Found while writing these docs (specs contradicted by the code; code unchanged)
-- **The 06 Background step "intent `damage_claim` has autonomy `L3`" has no effect.** m5b-plan
-  §4.8 designed `GraphDeps.autonomy_for`; it was not built: `risk_gate` reads the SOP
-  registry's `default_autonomy`, and the step stores the level in the scenario context only
-  (`tests/bdd/test_refund_approval.py`, "consumed by the graph (later task)"). The bound 06
-  scenarios therefore run at the registry default (L0 or L1), not at L3. m5b-plan §1.2 said the
-  Background is "bound for real". Pending owner review (it touches the scenario-binding rule:
-  no step of a bound scenario may pass by a placeholder).
+- **The 06 Background step "intent `damage_claim` has autonomy `L3`" had no effect.** m5b-plan
+  §4.8 designed `GraphDeps.autonomy_for`; it was not built: `risk_gate` read the SOP
+  registry's `default_autonomy`, and the step stored the level in the scenario context only.
+  **Fixed by M5.4f** (above; agent decision 77). Finding of M5.4f: even at L3 no `auto_approve`
+  verdict is reachable in the worker today, because the SOP's `auto_approved_last_30d` fact is
+  the fail-closed total (`agent.sop.facts`), so the claims policy answers `needs_approval`; the
+  06 scenarios at L3 therefore still park for a supervisor. Recorded in the tasks.md M6 gate
+  note for "Small in-policy claim is auto-approved within the L3 band".
 - **`approval_requests.assigned_to` is always a pool at request time.** m5b-plan §7.2 assigned
   the least-loaded active user of the first role; `request_approval` writes
   `pool:<first role>` (decision 46), and the SLA cron reassigns to pools only. Reminders
@@ -224,8 +241,8 @@ At ad21077 alone `agent.risk` does not import.
   `approval_status` and the `action.executed` outcome.
 - **`tests/bdd/test_feature_collection.py` `DEFERRED` never held 05/06/07 rows.** m5b-plan §1.2
   said it "loses exactly the nine M5b rows; the M6 rows stay". The M6-deferred scenarios of 05,
-  06 and 07 are tracked in the tasks.md M6 gate text only; the completeness check covers 01 and
-  02. Not changed (tests).
+  06 and 07 were tracked in the tasks.md M6 gate text only. The M5.4f test commit (f34cfdc)
+  lists them in `DEFERRED` with their target task and checks 05/06/07 for completeness.
 m5b-plan.md carries an "As built" note at each of these places (§1.2, §4.4, §4.8, §7.2, §12).
 
 ### Deferred (task ids)
@@ -357,6 +374,12 @@ the valid ones still pass `risk_gate` and nothing executes in that run. Implemen
 75. **The sweeper does not drain the holding-reply outbox** (no outbound port); the SLA cron
     does.
 76. **`SWEEPER_ENABLED` defaults to false** (as decision 70).
+
+*M5.4f*
+77. **M5.4f added before the M5b gate** (not in the plan's task list): `GraphDeps.autonomy_for`
+    as m5b-plan §4.8 designed it, so the 06 Background autonomy step is bound for real. A bad
+    level or a raising lookup fails closed at L0 (logged, never `auto`). Production keeps the
+    registry defaults (`autonomy_for=None`); no setting raises autonomy before M7.3.
 
 ## v1.1.18 — 2026-12-20 (M5a: owner rulings on the SOP result; gate fix 1)
 

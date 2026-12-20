@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     # type only: modules that import `agent.deps` (the model-facing nodes) do not load the caller
     from agent.tools.mcp_caller import CallTool
     from agent.tools.schemas import ToolSchemas
+    from policy.gate import Autonomy
 
 MESSAGE_RECEIVED = "message.received"
 # Events that may stand between `ticket.created` and the creating message's `message.received`.
@@ -73,6 +74,11 @@ class GraphDeps:
     # asks it once per run (`ToolSchemas.get()`, a cached answer costs no fetch) and the run uses
     # its answer; `mcp_tool_schemas` is only the fallback when it answers None.
     tool_schemas: ToolSchemas | None = None
+    # Per-intent autonomy the risk gate reads (m5b-plan §4.8, M5.4f): `autonomy_for(intent)` is
+    # the level of that intent. None: the SOP registry's `default_autonomy` of the intent's SOP.
+    # The worker leaves it None (M7.3 binds it to the settings table); a level outside L0..L3 or
+    # a callable that raises fails closed in `risk_gate` (never `auto`).
+    autonomy_for: Callable[[str], Autonomy] | None = None
 
 
 @dataclass(frozen=True)

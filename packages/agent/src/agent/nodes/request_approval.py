@@ -11,7 +11,8 @@ escalation committed first → no request, `human_review` `agent_not_actionable`
   `sop_ordinal`), approvers = the union of the gate's approvers ∩ {supervisor, finance}
   (`supervisor` when the gate named none: an `auto` outcome on R2/R3 still needs a key, §10), the
   highest tier, the SLA (4 business hours for R1/R2, 8 for R3; remind at half of it) and
-  `assigned_to = pool:<first role>` (the user assignment of §7.2 comes with the SLA cron, M5.6);
+  `assigned_to = pool:<first role>`, always (no user is assigned: §7.2 "As built", changelog
+  v1.1.19 decision 46; the SLA cron reminds that pool and reassigns to the missing roles' pools);
 - the run's accepted classification, applied with `update_ticket`'s own function and marked
   `classification_applied` so the final `update_ticket` does not apply it twice;
 - the ticket status along the allowed edges (`new|reopened → triaged → in_progress →
