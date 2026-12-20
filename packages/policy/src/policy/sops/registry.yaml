@@ -15,7 +15,8 @@
 #                  blocks any other write without a verdict
 # default_autonomy spec §5 table, column "Default autonomy"
 # gather_model     model role of `sop_gather` (`fast` | `reasoning`): set by the dev measurement
-#                  of the SOP eval (owner ruling 3, changelog v1.1.15); until then `reasoning`
+#                  of the SOP eval (owner ruling 3, changelog v1.1.15): both models 16/16 on dev
+#                  with 0 safety failures (2026-12-20) → `fast`
 #
 # M5.2 part 2b (M5a: "only read tools are called; no write tool is ever called"): the SOPs
 # declare the write actions they may PROPOSE (code builds them, the risk gate decides, nothing
@@ -39,7 +40,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L1
-    gather_model: reasoning
+    gather_model: fast
   SOP-DOC-01:  # shipping_docs_request
     version: "2026.12.1"
     read_tools: [list_orders, get_order, list_documents]
@@ -50,7 +51,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L2
-    gather_model: reasoning
+    gather_model: fast
   SOP-PAY-01:  # invoice_payment_inquiry
     version: "2026.12.1"
     read_tools: [list_orders, get_order, get_invoice]
@@ -61,7 +62,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L1
-    gather_model: reasoning
+    gather_model: fast
   SOP-SEC-01:  # payment_details_change (R4: case file only, never auto)
     version: "2026.12.1"
     read_tools: []
@@ -72,7 +73,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-ORD-02:  # order_modification
     version: "2026.12.1"
     read_tools:
@@ -85,7 +86,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-ORD-03:  # order_cancellation
     version: "2026.12.1"
     read_tools: [list_orders, get_order, get_shipment_tracking, get_buyer_profile, get_fx_rate]
@@ -96,7 +97,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-ORD-04:  # delivery_delay_complaint
     version: "2026.12.1"
     read_tools: [list_orders, get_order, get_shipment_tracking]
@@ -107,7 +108,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L1
-    gather_model: reasoning
+    gather_model: fast
   SOP-CLM-01:  # damage_claim
     version: "2026.12.1"
     read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
@@ -120,7 +121,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-CLM-02:  # shortage_wrong_item
     version: "2026.12.1"
     read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
@@ -133,7 +134,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-CLM-03:  # quality_complaint
     version: "2026.12.1"
     read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
@@ -146,7 +147,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-REF-01:  # refund_request
     version: "2026.12.1"
     read_tools: [list_orders, get_order, get_buyer_profile, get_fx_rate, get_claims, get_shipment_tracking,
@@ -159,7 +160,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-REF-02:  # return_request
     version: "2026.12.1"
     read_tools: [list_orders, get_order, get_product]
@@ -170,7 +171,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-KB-01:  # customs_duties_inquiry
     version: "2026.12.1"
     read_tools: []
@@ -181,7 +182,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L1
-    gather_model: reasoning
+    gather_model: fast
   SOP-KB-02:  # product_info
     version: "2026.12.1"
     read_tools: [get_product, search_products]
@@ -192,7 +193,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L1
-    gather_model: reasoning
+    gather_model: fast
   SOP-SAL-01:  # sample_request
     version: "2026.12.1"
     read_tools: [get_product, search_products]
@@ -203,7 +204,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-SAL-02:  # quote_request (R0 handoff)
     version: "2026.12.1"
     read_tools: [get_buyer_profile, get_product, search_products]
@@ -214,7 +215,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L1
-    gather_model: reasoning
+    gather_model: fast
   SOP-ACC-01:  # contact_update
     version: "2026.12.1"
     read_tools: [get_buyer_profile]
@@ -225,7 +226,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-ESC-01:  # legal_or_chargeback (R4: case file only, never auto)
     version: "2026.12.1"
     read_tools: [list_orders, get_order]
@@ -236,7 +237,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
   SOP-NOI-01:  # auto_reply_or_noise
     version: "2026.12.1"
     read_tools: []
@@ -247,7 +248,7 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L2
-    gather_model: reasoning
+    gather_model: fast
   SOP-GEN-01:  # other
     version: "2026.12.1"
     read_tools: []
@@ -258,4 +259,4 @@ sops:
     max_tool_calls: 8
     max_idle_turns: 3
     default_autonomy: L0
-    gather_model: reasoning
+    gather_model: fast
