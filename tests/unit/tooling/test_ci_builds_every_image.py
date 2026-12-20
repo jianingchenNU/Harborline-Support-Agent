@@ -9,7 +9,7 @@ and never pushed.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -60,8 +60,10 @@ def test_the_build_step_builds_the_matrix_dockerfile_from_the_repo_root_without_
 
 
 def test_the_build_job_runs_on_pull_requests() -> None:
-    on = CI.get("on", CI.get(True))  # YAML 1.1 reads the bare key `on` as True
-    assert "pull_request" in on
+    keys = cast(dict[object, Any], CI)
+    on = keys.get("on", keys.get(True))  # YAML 1.1 reads the bare key `on` as True
+    assert isinstance(on, dict)
+    assert "pull_request" in cast(dict[object, Any], on)
     assert "if" not in CI["jobs"]["build"]  # not skipped for any event
 
 

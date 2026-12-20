@@ -211,6 +211,7 @@ def test_a_record_run_of_an_sop_suite_builds_both_roles_and_one_ledger(
         ["--suite", "sop-dev", "--gather-model", "fast", "--record"],
         settings=make_settings(anthropic_api_key="not-a-real-key"),
         cassette_root=tmp_path / "cassettes",
+        results_dir=tmp_path / "results",
         ledger_path=tmp_path / "ledger.jsonl",
         inner_factory=factory,
     )
@@ -237,6 +238,7 @@ def test_the_report_states_n_and_the_cost_per_email_from_the_runs_usage_lines(
         ["--suite", "sop-dev", "--gather-model", "fast", "--record", "--report", str(report_path)],
         settings=make_settings(anthropic_api_key="not-a-real-key"),
         cassette_root=tmp_path / "cassettes",
+        results_dir=tmp_path / "results",
         ledger_path=ledger_path,
         inner_factory=lambda *a, **k: inner,
     )
