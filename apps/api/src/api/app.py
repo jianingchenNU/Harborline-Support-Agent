@@ -1,5 +1,5 @@
-"""FastAPI application factory: ops endpoints (/healthz, /readyz, /metrics) and the inbound
-email webhook (api.inbound)."""
+"""FastAPI application factory: ops endpoints (/healthz, /readyz, /metrics), the inbound
+email webhook (api.inbound) and approver authentication on the approval routes (api.auth)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, generate_latest
 from starlette.routing import Route
 
+from api.auth import PatAuthMiddleware, Unauthenticated, unauthenticated_response
 from api.inbound import (
     ArqEnqueuer,
     GenericAdapter,
@@ -81,7 +82,7 @@ def create_app(
         engine = None
         ready_checks = dict(checks)
     else:
-        engine = create_engine(settings.database_url.get_secret_value())
+        engine = create_engine(settings.database_url.get_secret_value(), hide_parameters=True)
         app.state.engine = engine  # disposed on shutdown (lifespan)
         ready_checks = {
             "database": database_check(engine),
@@ -91,7 +92,7 @@ def create_app(
             ready_checks["odoo_api_key"] = odoo_key_check(settings.odoo_api_key_expires_file)
     if session_factory is None:
         if engine is None:  # readiness checks were injected: the intake gets its own engine
-            engine = create_engine(settings.database_url.get_secret_value())
+            engine = create_engine(settings.database_url.get_secret_value(), hide_parameters=True)
             app.state.intake_engine = engine
         session_factory = make_session_factory(engine)
     if enqueuer is None:
@@ -112,6 +113,17 @@ def create_app(
             max_body_bytes=settings.email_max_body_bytes,
         )
     )
+    # Approver authentication (M5.4a, m5b-plan §3.1): /v1/approvals and /v1/tickets need a
+    # personal access token, checked before routing and body validation (401 for every cause).
+    # The inbound webhook keeps its HMAC.
+    app.add_middleware(PatAuthMiddleware, session_factory=session_factory, clock=clock)
+
+    @app.exception_handler(Unauthenticated)
+    async def _unauthenticated(  # pyright: ignore[reportUnusedFunction]
+        _request: Request, _exc: Unauthenticated
+    ) -> Response:
+        return unauthenticated_response()
+
     registry = CollectorRegistry()
     requests_total = Counter(
         "http_requests_total",

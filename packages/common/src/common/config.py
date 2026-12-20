@@ -86,6 +86,11 @@ class Settings(BaseSettings):
     # email text and tool results, so schema `lg_checkpoints` is readable and writable by the
     # worker role only (owner ruling C, changelog v1.1.15); unset → no checkpointer.
     checkpoint_database_url: SecretStr | None = None
+    # Host-side DSN of the api's runtime role `app_api` (M5.4a, m5b-plan §2.8; derived by
+    # scripts/dev_env.sh from APP_API_DB_PASSWORD). Used by host-side tools and tests that must
+    # act as the api; the api container gets the role through its own DATABASE_URL. Never set for
+    # the worker or commerce-mcp.
+    api_database_url: SecretStr | None = None
     # Write tools that may run WITHOUT an approval token when the server-side policy verdict is
     # auto_approve (comma-separated tool names; default empty: every R2/R3 write needs a token).
     # Never taken from a request. Unknown names make commerce-mcp refuse to start.

@@ -89,6 +89,8 @@ class Ticket(_UuidKeyed):
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
     sla_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set by the worker's `escalate` node (M5.5, migration 0006); CHECK in ('compliance').
+    escalated_to: Mapped[str | None] = mapped_column(Text())
 
     @property
     def ref(self) -> str:
@@ -125,6 +127,8 @@ class Message(_UuidKeyed):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # NULL until the worker finished the message (owner decision B).
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Times the sweeper re-enqueued this message (M5.7, migration 0006).
+    sweep_count: Mapped[int] = mapped_column(Integer(), default=0, server_default=text("0"))
 
 
 class Attachment(_UuidKeyed):

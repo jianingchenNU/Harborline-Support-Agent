@@ -28,10 +28,13 @@ class Base(DeclarativeBase):
     metadata = MetaData(schema=APP_SCHEMA, naming_convention=NAMING_CONVENTION)
 
 
-def create_engine(url: str) -> AsyncEngine:
+def create_engine(url: str, *, hide_parameters: bool = False) -> AsyncEngine:
+    """`hide_parameters=True` (the API's engine, m5b-plan §9) keeps bind parameters out of
+    SQLAlchemy's logs and `StatementError` texts."""
     return _create_async_engine(
         url,
         pool_pre_ping=True,
+        hide_parameters=hide_parameters,
         connect_args={"server_settings": {"timezone": "UTC"}},
     )
 
