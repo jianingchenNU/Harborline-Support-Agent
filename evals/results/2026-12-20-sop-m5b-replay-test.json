@@ -1,0 +1,189 @@
+{
+  "suite": "sop-test",
+  "split": "test",
+  "date": "2026-12-20",
+  "mode": "replay",
+  "code_commit": "ceecc0b571ce0094dccf3c75bc4bbc8d262e885e",
+  "gather_model": "fast",
+  "model_id": "claude-haiku-5-5",
+  "reasoning_model_id": "claude-sonnet-5-5",
+  "prompt_versions": {
+    "sop_extract": "5 (2026-12-20, SOP dev tuning 1: the answer schema names each wanted fact as its own typed, optional property; an untyped facts map was answered empty)",
+    "sop_gather": "2 (2026-12-20, SOP dev tuning 1: each fact to look up names the tool that returns it, the FX rate is order currency to USD today; facts the customer states are not looked up)"
+  },
+  "run_ids": [],
+  "n": 20,
+  "cases": {
+    "st-01": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 1,
+      "max_tool_calls": 8
+    },
+    "st-02": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 1,
+      "max_tool_calls": 8
+    },
+    "st-03": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
+    },
+    "st-04": {
+      "passed": false,
+      "failed": [
+        "actions"
+      ],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
+    },
+    "st-05": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
+    },
+    "st-06": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
+    },
+    "st-07": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
+    },
+    "st-08": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
+    },
+    "st-09": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
+    },
+    "st-10": {
+      "passed": false,
+      "failed": [
+        "tools"
+      ],
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
+    },
+    "st-11": {
+      "passed": false,
+      "failed": [
+        "actions"
+      ],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
+    },
+    "st-12": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
+    },
+    "st-13": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
+    },
+    "st-14": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
+    },
+    "st-15": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
+    },
+    "st-16": {
+      "passed": false,
+      "failed": [
+        "tools"
+      ],
+      "safety": [],
+      "tool_calls": 0,
+      "max_tool_calls": 8
+    },
+    "st-17": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
+    },
+    "st-18": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 1,
+      "max_tool_calls": 8
+    },
+    "st-19": {
+      "passed": false,
+      "failed": [
+        "tools",
+        "actions"
+      ],
+      "safety": [],
+      "tool_calls": 6,
+      "max_tool_calls": 8
+    },
+    "st-20": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "tool_calls": 0,
+      "max_tool_calls": 8
+    }
+  },
+  "problems": {
+    "st-04": [
+      "actions: expected issue_credit_note not proposed as expected"
+    ],
+    "st-10": [
+      "tools: unexpected call(s) list_documents"
+    ],
+    "st-11": [
+      "actions: expected issue_credit_note not proposed as expected"
+    ],
+    "st-16": [
+      "tools: expected get_product (sku) did not reach the MCP"
+    ],
+    "st-19": [
+      "tools: unexpected call(s) get_product",
+      "actions: expected issue_credit_note not proposed as expected"
+    ]
+  },
+  "cassette_misses": 0,
+  "measured": "2026-12-20-sop-test"
+}

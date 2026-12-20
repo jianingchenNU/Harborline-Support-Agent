@@ -27,7 +27,9 @@ round * 100 + action_index. For action i:
    action_index, action_type, entity_id, idempotency_key, jti, outcome, error_type, code,
    result_ids}; closure and next step:
    ok → `consumed` (`all_actions_executed`) after the last action, `human_review`
-   `reply_required`; `Conflict`/`version_conflict` → `voided` `execution_conflict`, `revalidate`
+   `reply_required` — or, when an action of the round carries `follow_up` (M5.4e D-CLAIM-1: the
+   claim was created, its money action follows), `revalidate` in rebuild mode (round + 1);
+   `Conflict`/`version_conflict` → `voided` `execution_conflict`, `revalidate`
    rebuild; `Unauthorized`/`token_expired` | `token_required` → `expired` (`token_expired`),
    rebuild; `Unauthorized`/`token_already_used` → `voided` `token_spent`, rebuild; still transient
    after the retries → `voided` `execution_unconfirmed`, ticket flag `write_unconfirmed`,
@@ -53,7 +55,7 @@ from agent.approvals import CONSUMED, EXPIRED, VOIDED, close, load_request, read
 from agent.deps import RunContext, keep_lease, record_effect, run_context
 from agent.runs.effects import stored_effect
 from agent.runs.lease import TOOL_CALL_TIMEOUT_S, LeaseLost
-from agent.sop.steps import call_arguments
+from agent.sop.steps import FOLLOW_UP, call_arguments
 from agent.state import TicketState
 from agent.tools.mcp_caller import McpToolCaller, run_identity_from_state
 from common.logging import get_logger
@@ -269,6 +271,7 @@ async def execute_actions(state: TicketState, config: RunnableConfig) -> dict[st
     action = actions[index]
     original = originals[index] if index < len(originals) else action
     last = index == len(actions) - 1
+    follow_up = any(a.get(FOLLOW_UP) for a in originals)
 
     stored = await stored_effect(ctx.deps.session_factory, ctx.lease, node=SENT, seq=seq)
     reason: str | None = None
@@ -319,7 +322,10 @@ async def execute_actions(state: TicketState, config: RunnableConfig) -> dict[st
         if sent.outcome == OK:
             if last:
                 closure = (CONSUMED, "all_actions_executed")
-                update["review_reason"] = "reply_required"
+                if follow_up:  # D-CLAIM-1: fresh facts now include the claim
+                    update["revalidate_mode"] = REBUILD
+                else:
+                    update["review_reason"] = "reply_required"
         elif sent.outcome == REFUSED_LOCALLY:
             closure = (VOIDED, str(reason))
             not_actionable = reason == "ticket_not_actionable"

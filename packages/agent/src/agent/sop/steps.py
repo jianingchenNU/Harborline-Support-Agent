@@ -38,22 +38,32 @@
   `needs_info` naming the missing ERP facts or the buyer facts to ask for again. The claims SOPs
   (M5.2b) also hand in the ticket's damage photo count (`agent.sop.evidence`) and the run's UTC
   date, both read inside the node's effect transaction, so a replayed node returns the verdict of
-  its first run. A verdict is written as event `sop.verdict` (actor `system`) {message_id, sop_id,
+  its first run. REF-01 with the claim type `overpayment` (M5.4e D-OVERPAY): `get_invoice(so_no)`
+  is read BY CODE (never by the model) before the effect transaction, after a lease renewal and
+  only when no effect is recorded yet (once per run); claim lines are not required; a CANCELLED
+  order → `needs_info` asking for `order` (the settlement stays human), written as a verdict.
+  A verdict is written as event `sop.verdict` (actor `system`) {message_id, sop_id,
   policy_id, policy_version, decision, rule_ids, approvers (sorted), ask_for} in the same
   transaction (constitution V).
 - `sop_propose` (a recorded effect): typed `ProposedAction`s (contracts/agent-state.md) built by
   code from the SOP's declared `actions` and the typed facts, never by a model and never offered to
-  one; a `reject` verdict still proposes (the risk gate blocks it). Claims SOPs (M5.2b):
-  `create_claim` when the order has no claim of the type, then one money action, `issue_credit_note`
-  when the verdict's resolution is `credit_note` or the buyer did not ask for a refund, else
-  `issue_refund`. Nothing is executed in M5a. Each action is "validated against the tool schema
-  before gating" (contracts/agent-state.md): the call's arguments (payload, `expected_version` for
-  order tools, `idempotency_key`) must fit the tool's input schema from commerce-mcp's tool list
-  (`GraphDeps.mcp_tool_schemas`). A fitting action is proposed with event `sop.action_proposed`
-  (actor `agent`) {message_id, sop_id, action_type, entity_id, payload_hash, idempotency_key,
-  expected_version}; one that does not fit is NOT proposed: event `sop.proposal_invalid` (actor
-  `system`) {message_id, sop_id, action_type} and review reason `invalid_proposal`. Events carry ids
-  and hashes, never the email's or a payload's text.
+  one; a `reject` verdict still proposes (the risk gate blocks it). Claims SOPs (M5.2b; M5.4e
+  D-CLAIM-1): when the order has no claim of the type, ONLY `create_claim`, marked `follow_up:
+  "money"` (the money action is proposed by `revalidate` once the claim exists, with its
+  `claim_id`: commerce-mcp would evaluate a money action without one as an overpayment); when it
+  has one, one money action with its `claim_id`, `issue_credit_note` when the verdict's resolution
+  is `credit_note` or the buyer did not ask for a refund, else `issue_refund`. REF-01 overpayment
+  (D-OVERPAY): one money action, `reason_code` `overpayment`, no `claim_id`, the ERP's overpaid
+  amount (nothing when it is 0). Every action records the read that produced its version,
+  `version_source = {"tool": "get_order", "args": {"ref": so_no}}` (m5b-plan §5.1).
+  Each action is "validated against the tool schema before gating" (contracts/agent-state.md):
+  the call's arguments (payload, `expected_version` for order tools, `idempotency_key`) must fit
+  the tool's input schema from commerce-mcp's tool list (`GraphDeps.mcp_tool_schemas`). A
+  fitting action is proposed with event `sop.action_proposed` (actor `agent`) {message_id, sop_id,
+  action_type, entity_id, payload_hash, idempotency_key, expected_version}; one that does not fit
+  is NOT proposed: event `sop.proposal_invalid` (actor `system`) {message_id, sop_id, action_type}
+  and review reason `invalid_proposal`. Events carry ids and hashes, never the email's or a
+  payload's text.
 """
 
 from __future__ import annotations
@@ -69,9 +79,10 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import record_effect, record_update, run_context
+from agent.deps import keep_lease, record_effect, record_update, replayed_effect, run_context
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
+from agent.sop.code_reads import CodeReadFailed, read_tool
 from agent.sop.context import buyer_email
 from agent.sop.evidence import count_damage_photos
 from agent.sop.facts import (
@@ -80,6 +91,8 @@ from agent.sop.facts import (
     CLAIM_TYPE,
     CLAIMS_POLICY,
     FX_RATE,
+    INVOICES,
+    OVERPAYMENT,
     QTY,
     REFUND,
     REQUESTED_RESOLUTION,
@@ -93,7 +106,9 @@ from agent.sop.facts import (
     documents_issued,
     existing_claim,
     fx_call_matches,
+    is_overpayment,
     missing_policy_facts,
+    order_cancelled,
     policy_facts,
     requested_resolution,
 )
@@ -133,6 +148,8 @@ NEEDS_INFO = "needs_info"
 UNVERIFIED_SENDER = "unverified_sender"
 BUYER_MESSAGE_NEEDS_REPLY = "buyer_message_needs_reply"
 UNSUPPORTED_CHANGE = "unsupported_change"
+ORDER_FACT = "order"
+INVOICE_TOOL = "get_invoice"
 NOISE_SOP = "SOP-NOI-01"  # intent `auto_reply_or_noise` (intent_map.yaml)
 CHANGE_KIND = "change_kind"  # a buyer fact (BUYER_FACTS)
 UNSUPPORTED_CHANGE_KINDS: frozenset[str] = frozenset({"ship_to"})  # commerce-mcp refuses them
@@ -157,6 +174,10 @@ ORDER_VERSIONED: frozenset[str] = frozenset(
     {CANCEL_ORDER, REQUEST_ORDER_CHANGE, "create_rma", ISSUE_CREDIT_NOTE, ISSUE_REFUND}
 )
 MAX_STATEMENT_CHARS = 500
+# M5.4e (m5b-plan §4.7 D-CLAIM-1, §5.1): the key of a `create_claim` whose money action follows
+# once the claim exists, and the read tool that produces an order action's version
+FOLLOW_UP, FOLLOW_UP_MONEY = "follow_up", "money"
+VERSION_TOOL = "get_order"
 
 _log = get_logger(__name__)
 
@@ -374,7 +395,40 @@ async def sop_extract(state: SopState, config: RunnableConfig) -> dict[str, Any]
 
 # --- sop_decide -------------------------------------------------------------------------------
 def missing_facts(spec: SopSpec, facts: Mapping[str, Any]) -> list[str]:
-    return [f for f in spec.required_facts if f not in facts]
+    """The SOP's required facts the run lacks; REF-01 overpayment needs no claim lines (D-OVERPAY:
+    the registry is unchanged, so this is decided here)."""
+    skip = {CLAIM_LINES} if is_overpayment(spec.sop_id, facts) else set[str]()
+    return [f for f in spec.required_facts if f not in facts and f not in skip]
+
+
+def reads_invoices(state: SopState) -> bool:
+    """`sop_decide` reads `get_invoice` by code: REF-01, claim type `overpayment`, an order that
+    is known and not CANCELLED (D-OVERPAY)."""
+    facts = state.get("facts") or {}
+    so_no = _order(state).get("so_no")
+    return (
+        is_overpayment(state["sop_id"], facts)
+        and isinstance(so_no, str)
+        and bool(so_no)
+        and not order_cancelled(facts)
+    )
+
+
+def cancelled_verdict(spec: SopSpec) -> PolicyVerdict:
+    """The verdict of an overpayment on a CANCELLED order: `needs_info` asking for `order`. The
+    engine is not asked: the deposit settlement of a cancelled order stays human (D-OVERPAY)."""
+    policy = default_registry().get(spec.policy_id)
+    return PolicyVerdict(
+        policy_id=spec.policy_id,
+        policy_version=policy.version,
+        decision="needs_info",
+        approvers=frozenset(),
+        approval_level=None,
+        rule_ids=(),
+        computed={},
+        reasons=("the settlement of a cancelled order stays with a human",),
+        ask_for=(ORDER_FACT,),
+    )
 
 
 def change_kind_of(facts: Mapping[str, Any]) -> str | None:
@@ -422,6 +476,8 @@ def buyer_fact_issues(
 ) -> list[str]:
     """The buyer facts a policy cannot use as stated (asked for again)."""
     if policy_id == CLAIMS_POLICY:
+        if is_overpayment(sop_id, buyer_facts):
+            return []  # its facts are ERP facts only (D-OVERPAY)
         claim_issues: list[str] = []
         if claim_type_of(sop_id, buyer_facts) is None:
             claim_issues.append(CLAIM_TYPE)
@@ -472,9 +528,15 @@ async def claims_inputs(
 
 
 async def decide_update(
-    state: SopState, config: RunnableConfig, session: AsyncSession
+    state: SopState,
+    config: RunnableConfig,
+    session: AsyncSession,
+    *,
+    invoices: object = None,
+    invoices_failed: bool = False,
 ) -> dict[str, Any]:
-    """The update of `sop_decide` (see the module doc); `session` is its effect transaction."""
+    """The update of `sop_decide` (see the module doc); `session` is its effect transaction.
+    `invoices`: the `get_invoice` result `sop_decide` read by code (D-OVERPAY), or None."""
     spec = _spec(state)
     facts = dict(state.get("facts") or {})
     update: dict[str, Any] = {"path": _path(state, DECIDE), "verdict": None, "ask_for": []}
@@ -485,6 +547,20 @@ async def decide_update(
     if missing:
         update.update(review_reason=NEEDS_INFO, ask_for=missing)
         return update
+    if is_overpayment(spec.sop_id, facts):
+        if order_cancelled(facts):
+            verdict = cancelled_verdict(spec)
+            update.update(
+                verdict=verdict.model_dump(mode="json"),
+                review_reason=NEEDS_INFO,
+                ask_for=list(verdict.ask_for),
+            )
+            return update
+        if invoices_failed:
+            update["review_reason"] = ERP_UNAVAILABLE
+            return update
+        # the code-read invoices replace any the model may have read
+        state = cast(SopState, {**state, "facts": {**facts, INVOICES: invoices}})
     if spec.policy_id == NO_POLICY:
         prerequisites = action_prerequisites(spec, state)
         if prerequisites:
@@ -537,11 +613,34 @@ def verdict_event(state: SopState, verdict: Mapping[str, Any]) -> dict[str, Any]
     }
 
 
+async def read_invoices(state: SopState, config: RunnableConfig) -> tuple[object, bool]:
+    """(the `get_invoice` result, failed): one code-built read through `McpToolCaller`, after a
+    lease renewal and with no transaction open (M5a rule); never offered to a model."""
+    ctx = run_context(config)
+    so_no = str(_order(state).get("so_no"))
+    await keep_lease(ctx)  # LeaseLost propagates
+    try:
+        content = await read_tool(ctx.deps, state, INVOICE_TOOL, {"so_no": so_no})
+    except CodeReadFailed:
+        return None, True
+    return content, False
+
+
 async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
+    seq = seq_of(state)
+    invoices: object = None
+    invoices_failed = False
+    if reads_invoices(state):
+        stored = await replayed_effect(ctx, DECIDE, seq=seq)
+        if stored is not None:  # recorded: the invoices are not read again
+            return stored
+        invoices, invoices_failed = await read_invoices(state, config)
 
     async def write(session: AsyncSession) -> dict[str, Any]:
-        update = await decide_update(state, config, session)
+        update = await decide_update(
+            state, config, session, invoices=invoices, invoices_failed=invoices_failed
+        )
         verdict = update.get("verdict")
         if verdict is not None:
             await append_event(
@@ -553,7 +652,7 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
             )
         return update
 
-    return await record_effect(ctx, DECIDE, write, seq=seq_of(state))
+    return await record_effect(ctx, DECIDE, write, seq=seq)
 
 
 # --- sop_propose ------------------------------------------------------------------------------
@@ -568,50 +667,72 @@ def _version(order: Mapping[str, Any]) -> str | None:
 
 
 def _claim_payloads(state: SopState) -> dict[str, dict[str, Any]]:
-    """The claims SOP's actions (M5.2b), in order: `create_claim` only when the order has no
-    claim of the SOP's type, then ONE money action: `issue_credit_note` when the engine states
-    the credit-note resolution (below USD 500) or the buyer did not ask for a refund, else
-    `issue_refund`. Amount = the verdict's eligible amount; nothing without a verdict."""
+    """The claims SOP's actions (M5.2b, M5.4e D-CLAIM-1 / D-OVERPAY): ONE action.
+    - overpayment (REF-01): the money action, `reason_code` `overpayment`, no `claim_id`, the
+      verdict's eligible amount (the ERP's overpaid amount); nothing when that is 0;
+    - another claim type, the order has no claim of it: only `create_claim` (the money action
+      follows once the claim exists, `follow_up`);
+    - the order has the claim: the money action with its `claim_id`.
+    The money action is `issue_credit_note` when the engine states the credit-note resolution
+    (below USD 500) or the buyer did not ask for a refund, else `issue_refund`. Nothing without
+    a verdict."""
     facts = state.get("facts") or {}
     verdict = state.get("verdict") or {}
     so_no = _order(state).get("so_no")
-    claim_type = claim_type_of(state["sop_id"], facts)
-    lines = claim_lines_of(facts.get(CLAIM_LINES))
+    overpayment = is_overpayment(state["sop_id"], facts)
+    claim_type = OVERPAYMENT if overpayment else claim_type_of(state["sop_id"], facts)
     computed: object = verdict.get("computed")
     amount: object = (
         cast(Mapping[str, Any], computed).get("eligible_amount")
         if isinstance(computed, Mapping)
         else None
     )
-    if not isinstance(so_no, str) or not so_no or claim_type is None or lines is None:
+    if not isinstance(so_no, str) or not so_no or claim_type is None:
         return {}
     if not isinstance(amount, Mapping):
         return {}
+    money_amount = dict(cast(Mapping[str, Any], amount))
+    wants_refund = requested_resolution(facts.get("requested_resolution")) == REFUND
+    refund = verdict.get("resolution") != "credit_note" and wants_refund
+    if claim_type == OVERPAYMENT:
+        minor = money_amount.get("amount_minor")
+        if not isinstance(minor, int) or minor <= 0:
+            return {}  # nothing overpaid: nothing to give back
+        money = {
+            "so_no": so_no,
+            "amount": money_amount,
+            "reason_code": OVERPAYMENT,
+            "claim_id": None,
+        }
+        if refund:
+            return {ISSUE_REFUND: {**money, "method": REFUND_METHOD}}
+        return {ISSUE_CREDIT_NOTE: money}
+    lines = claim_lines_of(facts.get(CLAIM_LINES))
+    if lines is None:
+        return {}
     tool_facts = {k: v for k, v in facts.items() if k in _TOOL_FACT_NAMES}
     claim = existing_claim(tool_facts, claim_type)
-    payloads: dict[str, dict[str, Any]] = {}
-    if claim is None:
-        description = facts.get("claim_description")
-        payloads[CREATE_CLAIM] = {
-            "so_no": so_no,
-            "type": claim_type,
-            "lines": lines,
-            "description": description if isinstance(description, str) else "",
-            "evidence_uris": [],
-        }
     claim_id = None if claim is None else claim.get("claim_id")
+    if claim is None or not isinstance(claim_id, str) or not claim_id:
+        description = facts.get("claim_description")
+        return {
+            CREATE_CLAIM: {
+                "so_no": so_no,
+                "type": claim_type,
+                "lines": lines,
+                "description": description if isinstance(description, str) else "",
+                "evidence_uris": [],
+            }
+        }
     money = {
         "so_no": so_no,
-        "amount": dict(cast(Mapping[str, Any], amount)),
+        "amount": money_amount,
         "reason_code": f"claim_{claim_type}",
-        "claim_id": claim_id if isinstance(claim_id, str) and claim_id else None,
+        "claim_id": claim_id,
     }
-    wants_refund = requested_resolution(facts.get("requested_resolution")) == REFUND
-    if verdict.get("resolution") != "credit_note" and wants_refund:
-        payloads[ISSUE_REFUND] = {**money, "method": REFUND_METHOD}
-    else:
-        payloads[ISSUE_CREDIT_NOTE] = money
-    return payloads
+    if refund:
+        return {ISSUE_REFUND: {**money, "method": REFUND_METHOD}}
+    return {ISSUE_CREDIT_NOTE: money}
 
 
 def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
@@ -669,6 +790,9 @@ def proposed_action(
         else f"{state['sop_id']}: {action_type} for {so_no}; no policy, a supervisor approves"
     )
     ordinal = int(state.get("ordinal", 0))
+    extra: dict[str, Any] = {}
+    if action_type == CREATE_CLAIM:
+        extra[FOLLOW_UP] = FOLLOW_UP_MONEY  # D-CLAIM-1: the money action follows the claim
     return {
         "action_type": action_type,
         "tier": TIERS[action_type],
@@ -687,6 +811,9 @@ def proposed_action(
             round=round,
         ),
         "rationale": rationale,
+        # m5b-plan §5.1: the read that produced the version (code-built, never model-visible)
+        "version_source": {"tool": VERSION_TOOL, "args": {"ref": so_no}},
+        **extra,
     }
 
 
@@ -776,6 +903,8 @@ __all__ = [
     "EVENT_STARTED",
     "EVENT_VERDICT",
     "EXTRACT",
+    "FOLLOW_UP",
+    "FOLLOW_UP_MONEY",
     "INVALID_PROPOSAL",
     "NEEDS_INFO",
     "PROPOSE",

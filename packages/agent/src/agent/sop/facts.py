@@ -51,6 +51,15 @@ reported_on)`: the cancellation facts plus
   `missing_policy_facts` then names `order`, `buyer_profile`, `fx_rate`, `claims`, `shipment`.
 - An order whose lines are not all in its totals' currency is unusable for every policy
   (decision 3 of part 2b, strict).
+
+REF-01 overpayment (M5.4e, m5b-plan §4.7 D-OVERPAY): SOP-REF-01 also takes the buyer's
+`claim_type` `overpayment`. Its facts need no claim lines, no claim and no delivery: the eligible
+value is the ERP's overpaid amount `policy.money.overpaid(order, invoices)` (the one formula
+commerce-mcp applies), `requested_amount` = `affected_lines_value` = that amount (a buyer-stated
+amount is logged only, decision 22), `delivered_at` None, `reported_at` the run's date,
+`evidence_photos_count` 0, `claim_status` None. The invoices are the `get_invoice` result READ BY
+CODE (`invoices`, never offered to a model for this). A CANCELLED order gives no facts (`order`
+is asked for: the settlement path stays human).
 """
 
 from __future__ import annotations
@@ -62,16 +71,21 @@ from typing import Any, Literal, cast
 
 from pydantic import ValidationError
 
-from common.money import Money, minor_units
+from common.money import CurrencyMismatchError, Money, minor_units
 from policy.facts import FACTS_BY_POLICY
+from policy.money import CANCELLED, overpaid
 from policy.sops.registry import NO_POLICY, default_sop_registry
 
 ORDER, BUYER_PROFILE, FX_RATE = "order", "buyer_profile", "fx_rate"
-CLAIMS, SHIPMENT = "claims", "shipment"
+CLAIMS, SHIPMENT, INVOICES = "claims", "shipment", "invoices"
 CLAIM_LINES, CLAIM_TYPE, REQUESTED_RESOLUTION = "claim_lines", "claim_type", "requested_resolution"
 CLAIMS_POLICY = "claims_refunds"
 # claim types of claims_refunds a claims SOP proposes (overpayment is not a claim of the buyer)
 CLAIM_TYPES: frozenset[str] = frozenset({"damage", "shortage", "wrong_item", "quality"})
+# REF-01 overpayment (M5.4e, D-OVERPAY): the claim type whose facts come from the order and its
+# invoices (read by code), not from claim lines
+OVERPAYMENT = "overpayment"
+OVERPAYMENT_SOPS: frozenset[str] = frozenset({"SOP-REF-01"})
 # the claim type a claims SOP fixes; the others take the buyer's statement
 SOP_CLAIM_TYPES: dict[str, str] = {"SOP-CLM-01": "damage", "SOP-CLM-03": "quality"}
 # the anti-splitting cap of CLM-AUTO-BAND-USD200 (USD major units)
@@ -250,6 +264,75 @@ def claim_type_of(sop_id: str, buyer_facts: Mapping[str, Any]) -> str | None:
     return token if token in CLAIM_TYPES else None
 
 
+def is_overpayment(sop_id: str, buyer_facts: Mapping[str, Any]) -> bool:
+    """REF-01 with the buyer's claim type `overpayment` (D-OVERPAY). Not a claim type of a claim
+    the buyer opens (`claim_type_of` stays None for it): its facts come from the order and its
+    invoices."""
+    token = change_kind_token(buyer_facts.get(CLAIM_TYPE))
+    return sop_id in OVERPAYMENT_SOPS and token == OVERPAYMENT
+
+
+def order_cancelled(tool_facts: Mapping[str, Any]) -> bool:
+    order = _mapping(tool_facts.get(ORDER))
+    return order is not None and order.get("status") == CANCELLED
+
+
+class _OrderView:
+    """The order fields `policy.money.overpaid` reads."""
+
+    def __init__(
+        self, status: str, currency: str, total: Money, paid: Money, refunded: Money
+    ) -> None:
+        self.status, self.currency = status, currency
+        self.total, self.paid, self.refunded = total, paid, refunded
+
+
+class _InvoiceView:
+    """One `get_invoice` row as `policy.money.overpaid` reads it. The read tool does not say
+    what an invoice is for, so every one is a sale invoice: that matters only for a CANCELLED
+    order, which never gets overpayment facts here."""
+
+    def __init__(self, kind: str, amount: Money) -> None:
+        self.kind, self.amount, self.purpose = kind, amount, "sale"
+
+
+def _invoices(value: object) -> list[_InvoiceView] | None:
+    """The rows of the `get_invoice` result (CI -> invoice, CN -> credit note), or None."""
+    result = _mapping(value)
+    raw = None if result is None else result.get("invoices")
+    if not isinstance(raw, list):
+        return None
+    out: list[_InvoiceView] = []
+    for item in cast(list[object], raw):
+        row = _mapping(item)
+        amount = None if row is None else _money(row.get("amount"))
+        if row is None or amount is None or row.get("type") not in ("CI", "CN"):
+            return None
+        out.append(_InvoiceView("invoice" if row["type"] == "CI" else "credit_note", amount))
+    return out
+
+
+def overpaid_amount(tool_facts: Mapping[str, Any]) -> Money | None:
+    """The ERP's overpaid amount of the order (`policy.money.overpaid`), or None when the order
+    or its invoices are unusable (an invoice in another currency fails closed)."""
+    order = _mapping(tool_facts.get(ORDER))
+    invoices = _invoices(tool_facts.get(INVOICES))
+    if order is None or invoices is None:
+        return None
+    status, currency = order.get("status"), _order_currency(order)
+    if not isinstance(status, str) or currency is None:
+        return None
+    total = _order_money(order, "totals", currency)
+    paid = _order_money(order, "paid", currency)
+    refunded = _order_money(order, "refunded", currency)
+    if total is None or paid is None or refunded is None:
+        return None
+    try:
+        return overpaid(_OrderView(status, currency, total, paid, refunded), invoices)
+    except CurrencyMismatchError:
+        return None
+
+
 def _aware(value: object) -> datetime | None:
     """An ISO-8601 timestamp WITH a zone, in UTC; None for anything else (a naive time)."""
     if not isinstance(value, str):
@@ -383,6 +466,8 @@ def _claims_facts(
     evidence_photos_count: object,
     reported_on: date | None,
 ) -> dict[str, Any] | None:
+    if is_overpayment(sop_id, buyer_facts):
+        return _overpayment_facts(tool_facts, base, currency, reported_on=reported_on)
     order = _mapping(tool_facts.get(ORDER)) or {}
     claim_type = claim_type_of(sop_id, buyer_facts)
     value = claim_value(tool_facts, buyer_facts)
@@ -414,6 +499,38 @@ def _claims_facts(
         "requested_amount": value,
         "affected_lines_value": value,
         "claim_status": status,
+        "paid_amount": paid,
+        "already_refunded_or_credited": refunded,
+        "auto_approved_last_30d": fail_closed_auto_total(currency, fx),
+    }
+
+
+def _overpayment_facts(
+    tool_facts: Mapping[str, Any],
+    base: dict[str, Any],
+    currency: str,
+    *,
+    reported_on: date | None,
+) -> dict[str, Any] | None:
+    """REF-01 overpayment facts (D-OVERPAY, see the module doc); None for a CANCELLED order."""
+    order = _mapping(tool_facts.get(ORDER)) or {}
+    if order_cancelled(tool_facts) or reported_on is None:
+        return None
+    value = overpaid_amount(tool_facts)
+    paid = _order_money(order, "paid", currency)
+    refunded = _order_money(order, "refunded", currency)
+    if value is None or paid is None or refunded is None:
+        return None
+    fx = cast(Decimal, base["fx_to_usd"])
+    return {
+        **base,
+        "claim_type": OVERPAYMENT,
+        "delivered_at": None,
+        "reported_at": reported_on,
+        "evidence_photos_count": 0,
+        "requested_amount": value,
+        "affected_lines_value": value,
+        "claim_status": None,
         "paid_amount": paid,
         "already_refunded_or_credited": refunded,
         "auto_approved_last_30d": fail_closed_auto_total(currency, fx),
@@ -540,13 +657,19 @@ def missing_policy_facts(
     )
     if order_ok and policy_id == CLAIMS_POLICY and order is not None and currency is not None:
         order_ok = _claims_order_ok(order, currency)
+    overpayment = policy_id == CLAIMS_POLICY and is_overpayment(sop_id, buyer_facts)
+    if overpayment and order_cancelled(tool_facts):
+        order_ok = False  # the settlement of a cancelled order stays human (D-OVERPAY)
     if not order_ok:
         missing.append(ORDER)
     if _flags(tool_facts.get(BUYER_PROFILE)) is None:
         missing.append(BUYER_PROFILE)
     if currency is None or _fx_to_usd(currency, tool_facts.get(FX_RATE)) is None:
         missing.append(FX_RATE)
-    if policy_id == CLAIMS_POLICY:
+    if overpayment:
+        if _invoices(tool_facts.get(INVOICES)) is None:
+            missing.append(INVOICES)
+    elif policy_id == CLAIMS_POLICY:
         if _claim_rows(tool_facts) is None:
             missing.append(CLAIMS)
         if delivered_on(tool_facts.get(SHIPMENT)) is None:
@@ -610,6 +733,9 @@ __all__ = [
     "CLAIM_TYPES",
     "DERIVED_POLICIES",
     "DOCUMENT_TYPES",
+    "INVOICES",
+    "OVERPAYMENT",
+    "OVERPAYMENT_SOPS",
     "buyer_amount_mismatch",
     "change_kind_token",
     "change_lines_of",
@@ -622,8 +748,11 @@ __all__ = [
     "existing_claim",
     "fail_closed_auto_total",
     "fx_call_matches",
+    "is_overpayment",
     "lines_value",
     "missing_policy_facts",
+    "order_cancelled",
+    "overpaid_amount",
     "policy_facts",
     "requested_resolution",
 ]

@@ -67,6 +67,12 @@ class ProposedAction(BaseModel):
     sop_ordinal: int             # M5.2 part 2b: index into `sop_results` of the SOP that
                                  # proposed it (the risk gate reads that SOP's verdict and
                                  # default autonomy); also the key's subtask ordinal
+    version_source: dict         # M5.4e (m5b-plan §5.1): the read that produced the version,
+                                 # {"tool": "get_order", "args": {"ref": so_no}}; code-built,
+                                 # never model-visible; `revalidate` re-reads exactly it
+    follow_up: Literal["money"] | None = None  # M5.4e D-CLAIM-1: on a `create_claim` whose
+                                 # money action follows once the claim exists (after it
+                                 # executes, `revalidate` rebuilds the round with the claim_id)
     # M5.2 part 2b: built by code in `sop_propose` from the SOP's declared `actions` and typed
     # tool results, never by a model; `tier` = policy.actions.TIERS (= commerce_mcp.writes.TIERS,
     # one table); payload_hash = policy.actions.payload_hash (= commerce_mcp.writes.payload_hash).

@@ -134,6 +134,7 @@ from erp_gateway.models import (
 from policy import PolicyError, PolicyVerdict
 from policy.actions import DEFAULT_APPROVERS, HASH_EXCLUDED, TIERS, Tier, payload_hash
 from policy.facts import CancellationFacts, ClaimsRefundsFacts, OrderChangeFacts
+from policy.money import overpaid
 
 log = structlog.get_logger("commerce_mcp")
 
@@ -725,31 +726,11 @@ def _evaluate(deps: Deps, policy_id: str, build: Callable[[], BaseModel]) -> Pol
 
 
 def _overpaid(order: OrderDetail, invoices: list[InvoiceView]) -> Money:
-    """What the buyer paid beyond what is due, not yet given back (ERP facts only):
-
-        max(0, paid - due - refunded)
-
-    due = max(total, sum of invoice amounts) for an order that is not cancelled: a deposit paid
-    before invoicing is not an overpayment. For a CANCELLED order (deposit settlement, owner
-    decision 2026-12-16) due = the sum of its posted cancellation-fee invoices (0 for a free
-    cancel): the goods will never be delivered, so only the fee is owed. `refunded`
-    (every credit note and refund already issued on the order) is SUBTRACTED rather than netted
-    against the invoices: each refund books a credit note too, so "invoices net of credits"
-    would leave the overpaid amount unchanged after an overpayment refund and let it be paid
-    again. Claim credits are settled through the claim path (claim_id), not from this amount."""
-    invoiced = Money.zero(order.currency)
-    fees = Money.zero(order.currency)
-    for invoice in invoices:
-        if invoice.kind == "invoice":
-            invoiced = invoiced + invoice.amount  # another currency raises: fails closed
-            if invoice.purpose == "cancellation_fee":
-                fees = fees + invoice.amount
-    if order.status == CANCELLED:
-        due = fees.amount_minor
-    else:
-        due = max(order.total.amount_minor, invoiced.amount_minor)
-    left = order.paid.amount_minor - due - order.refunded.amount_minor
-    return Money(amount_minor=max(0, left), currency=order.currency)
+    """What the buyer paid beyond what is due, not yet given back (ERP facts only): the ONE
+    shared formula `policy.money.overpaid` (m5b-plan §4.7 N4), so the agent's REF-01
+    overpayment proposal and this server-side check cannot drift. Claim credits are settled
+    through the claim path (claim_id), not from this amount."""
+    return overpaid(order, invoices)
 
 
 def _check_settlement_reason(order: OrderDetail, reason_code: str, claim_id: str | None) -> None:

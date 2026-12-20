@@ -12,7 +12,8 @@ buyer facts are reused, only ERP facts are re-read.
 1. Re-read through `McpToolCaller` with code-built arguments (never model-proposed), for each
    order of the round's actions: `get_order(ref=so_no)`, `get_buyer_profile()`,
    `get_fx_rate(from=order currency, to=USD)` (no date, decision 24) and, for the claims policy,
-   `get_shipment_tracking(so_no)` then `get_claims(so_no)`; the lease is renewed before each call.
+   `get_shipment_tracking(so_no)` then `get_claims(so_no)`, and `get_invoice(so_no)` for a REF-01
+   overpayment (M5.4e D-OVERPAY); the lease is renewed before each call.
    A read that fails → in check mode closure `voided` `erp_unavailable` (+ `approval.voided`),
    then `human_review` `erp_unavailable` (S3).
 2. The policy facts are rebuilt with `sop_decide`'s pure functions (`agent.sop.facts`) and
@@ -56,9 +57,11 @@ from agent.sop.facts import (
     CLAIMS,
     CLAIMS_POLICY,
     FX_RATE,
+    INVOICES,
     ORDER,
     SHIPMENT,
     USD,
+    is_overpayment,
     policy_facts,
 )
 from agent.sop.steps import proposal_fits, proposed_action
@@ -204,6 +207,8 @@ async def _reread(
         if spec.policy_id == CLAIMS_POLICY:
             tool[SHIPMENT] = await _read(ctx, caller, "get_shipment_tracking", {"so_no": so_no})
             tool[CLAIMS] = await _read(ctx, caller, "get_claims", {"so_no": so_no})
+            if is_overpayment(spec.sop_id, facts):
+                tool[INVOICES] = await _read(ctx, caller, "get_invoice", {"so_no": so_no})
         out.append(
             Fresh(
                 ordinal=ordinal,
@@ -286,7 +291,10 @@ def _check_one(
     if f is None:
         return ["verdict_changed"], None
     reasons: list[str] = []
-    if f.version != action.get("approval_version"):
+    # (a) only for an action approved at a version: `create_claim` names none (its staleness is
+    # a claim of its type that now exists, found by (b): the rebuilt actions no longer hold it)
+    approved_at = action.get("approval_version")
+    if approved_at is not None and f.version != approved_at:
         reasons.append("version_changed")
     check: PolicyVerdict | None = None
     if stored_verdict is not None:
