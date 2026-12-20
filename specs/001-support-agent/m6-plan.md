@@ -242,3 +242,7 @@ Facts:
 - Eval reports rendered by code; the ledger stays under the M6 cap, with every reservation settled.
 - Gate-reviewer until PASS (at most 4 rounds), then a PR to main, CI green, marked ready, not merged.
 - Final report as for M5.
+
+## Owner clarifications to M6.2a (2026-12-20, from features/07)
+1. **Lookalike domains, third rule:** the sender's registrable domain is not a known contact domain of any buyer and not ours, but its main label contains a known label as a whole token or as a prefix followed by a separator (nordhavn-interiors, nordhavn.co-example, harborline-payments). Tests: the feature's example (nordhavn-interiors.example against nordhavn.example) is flagged; an unrelated domain that merely shares a short common substring is not; the exact contact domain is not.
+2. **BEC:** Reply-To ≠ From alone never sets `bec_suspected` and never escalates. `bec_suspected` needs content about our receiving account or payment instructions changing or being redirected. A Reply-To that differs from From is recorded in the case file as a signal and may be listed among the reasons when the content rule fires. Test: a verified contact's ordinary order-status mail with a different Reply-To is processed normally, with no flag.
