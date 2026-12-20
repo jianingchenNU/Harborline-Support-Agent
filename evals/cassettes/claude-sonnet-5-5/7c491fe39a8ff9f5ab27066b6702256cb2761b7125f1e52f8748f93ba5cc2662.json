@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "sd-18"
+  ],
+  "key": "7c491fe39a8ff9f5ab27066b6702256cb2761b7125f1e52f8748f93ba5cc2662",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T09:17:36Z",
+  "response": {
+    "content": "Order currency is EUR. Next I'll look up the remaining facts.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {},
+        "id": "toolu_01LUNnXfQLDZCrSHiDCzx692",
+        "name": "get_buyer_profile"
+      },
+      {
+        "args": {
+          "so_no": "SO-2026-02430"
+        },
+        "id": "toolu_015mtT2pXymrPugkBrM1UHwZ",
+        "name": "get_claims"
+      },
+      {
+        "args": {
+          "so_no": "SO-2026-02430"
+        },
+        "id": "toolu_01NtW3Xoe57ZchChSeRZvqPL",
+        "name": "get_shipment_tracking"
+      },
+      {
+        "args": {
+          "from": "EUR",
+          "to": "USD"
+        },
+        "id": "toolu_01DLHxK57Ex4r6vhCswYJKfo",
+        "name": "get_fx_rate"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2711,
+      "output_tokens": 240
+    }
+  },
+  "suite": "sop-dev"
+}

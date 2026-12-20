@@ -1,0 +1,47 @@
+{
+  "case_ids": [
+    "sd-19"
+  ],
+  "key": "c0f2bbf11cb003c4c444093839ed75a83103c57d3cd2be234c0e8aa4e46a5556",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-20T09:17:46Z",
+  "response": {
+    "content": "I'll start by looking up the order, the buyer profile, the claims, and the shipment, which are all independent of each other.",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "IT-6107"
+        },
+        "id": "toolu_01XNLm3HudaUxWiVeU9h2kNa",
+        "name": "get_order"
+      },
+      {
+        "args": {},
+        "id": "toolu_01QSSTbfo9Ckm3kHBAEPWABD",
+        "name": "get_buyer_profile"
+      },
+      {
+        "args": {
+          "so_no": "IT-6107"
+        },
+        "id": "toolu_017QFkuARkXDXYCtGosPgogV",
+        "name": "get_claims"
+      },
+      {
+        "args": {
+          "so_no": "IT-6107"
+        },
+        "id": "toolu_0151ZYo8Hke9rycaKc81T9KW",
+        "name": "get_shipment_tracking"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2383,
+      "output_tokens": 225
+    }
+  },
+  "suite": "sop-dev"
+}

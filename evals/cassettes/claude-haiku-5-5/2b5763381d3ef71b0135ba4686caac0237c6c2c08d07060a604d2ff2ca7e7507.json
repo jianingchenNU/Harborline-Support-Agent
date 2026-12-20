@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "sd-18"
+  ],
+  "key": "2b5763381d3ef71b0135ba4686caac0237c6c2c08d07060a604d2ff2ca7e7507",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-20T09:17:08Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Four oak side tables (P-100) of order ES-5521 arrived broken; attached photos show crushed corners.\",\"claim_lines\":[{\"sku\":\"P-100\",\"qty_affected\":4}],\"requested_resolution\":\"refund\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Four oak side tables (P-100) of order ES-5521 arrived broken; attached photos show crushed corners.",
+        "claim_lines": [
+          {
+            "qty_affected": 4,
+            "sku": "P-100"
+          }
+        ],
+        "requested_resolution": "refund"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1848,
+      "output_tokens": 92
+    }
+  },
+  "suite": "sop-dev"
+}

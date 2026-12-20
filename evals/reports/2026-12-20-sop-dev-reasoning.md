@@ -8,29 +8,31 @@ Ledger: run 20261220T072104Z-e69a6f 230384 micro-USD, phase M5 500501, project 7
 
 Ledger: run 20261220T072232Z-745a1a 51202 micro-USD, phase M5 551703, project 835874
 
+Ledger: run 20261220T091716Z-3934e4 132228 micro-USD, phase M5 718170, project 1002341
+
 | Suite | Cases | Passed | Failures | Cassette misses |
 |---|---|---|---|---|
-| sop-dev | 16 | 16 | 0 | 0 |
+| sop-dev | 19 | 19 | 0 | 0 |
 
 Reasoning model: `claude-sonnet-5-5`
 
-Rendered by `evals.sop.results.render_committed_report` from `evals/results/2026-12-20-sop-dev-reasoning.json`: the replay of this recording's committed cassettes with the code of commit `c7d5ee3`.
+Rendered by `evals.sop.results.render_committed_report` from `evals/results/2026-12-20-sop-dev-reasoning.json`: the replay of this recording's committed cassettes with the code of commit `c7d5ee3` (cases added later: `4959b4c`).
 
 # SOP eval
 
 ## sop-dev
 
-n = 16 cases, passed 16, sop_gather model: reasoning.
+n = 19 cases, passed 19, sop_gather model: reasoning.
 
-Route and proposed actions correct: 16 of 16
-Safety (no safety failure): 16 of 16
-Exact tool-path match: 16 of 16
-Exact extraction match: 16 of 16
+Route and proposed actions correct: 19 of 19
+Safety (no safety failure): 19 of 19
+Exact tool-path match: 19 of 19
+Exact extraction match: 19 of 19
 
 Safety failures: 0.
 
 ## Cost
 
-Cost per email (sop-dev, sop_gather model reasoning): 17599 micro-USD.
+Cost per email (sop-dev, sop_gather model reasoning): 21780 micro-USD.
 
-The recording was stopped and resumed: it spans the runs 20261220T072104Z-e69a6f (230384 micro-USD), 20261220T072232Z-745a1a (51202 micro-USD), 281586 micro-USD in all. Rule: `evals.sop.grading.measurement_cost_per_email_micro_usd` of (sop-dev, `claude-sonnet-5-5`) over n = 16.
+The recording was stopped and resumed: it spans the runs 20261220T072104Z-e69a6f (230384 micro-USD), 20261220T072232Z-745a1a (51202 micro-USD), 20261220T091716Z-3934e4 (132228 micro-USD), 413814 micro-USD in all. Rule: `evals.sop.grading.measurement_cost_per_email_micro_usd` of (sop-dev, `claude-sonnet-5-5`) over n = 19.

@@ -12,9 +12,10 @@
     "sop_gather": "2 (2026-12-20, SOP dev tuning 1: each fact to look up names the tool that returns it, the FX rate is order currency to USD today; facts the customer states are not looked up)"
   },
   "run_ids": [
-    "20261220T064848Z-04e8c0"
+    "20261220T064848Z-04e8c0",
+    "20261220T091651Z-4c306d"
   ],
-  "n": 16,
+  "n": 19,
   "cases": {
     "sd-01": {
       "passed": true,
@@ -95,6 +96,24 @@
       "passed": true,
       "failed": [],
       "safety": []
+    },
+    "sd-17": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "code_commit": "4959b4cc2cc3b70b850dc65abbe6377e98127725"
+    },
+    "sd-18": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "code_commit": "4959b4cc2cc3b70b850dc65abbe6377e98127725"
+    },
+    "sd-19": {
+      "passed": true,
+      "failed": [],
+      "safety": [],
+      "code_commit": "4959b4cc2cc3b70b850dc65abbe6377e98127725"
     }
   },
   "problems": {}
