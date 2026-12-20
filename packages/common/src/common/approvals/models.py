@@ -20,6 +20,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     PrimaryKeyConstraint,
@@ -143,17 +144,40 @@ class ApprovalRequestClosure(Base):
 
 
 class ApprovalDecision(Base):
-    """API-written, append-only; `user_id` and `pat_id` on every decision (ruling 5)."""
+    """API-written, append-only; `user_id` and `pat_id` on every decision (ruling 5).
+
+    A key row may replace an invalidated key of the same request, revision and role
+    (`replaces_decision_id`, migration 0007): per (request, revision, role) the key rows form
+    one chain whose last row is the key that counts."""
 
     __tablename__ = "approval_decisions"
     __table_args__ = (
+        UniqueConstraint(
+            "id", "approval_id", "revision", "role_key", name="uq_approval_decisions_key_ref"
+        ),
+        ForeignKeyConstraint(
+            ["replaces_decision_id", "approval_id", "revision", "role_key"],
+            [
+                "app.approval_decisions.id",
+                "app.approval_decisions.approval_id",
+                "app.approval_decisions.revision",
+                "app.approval_decisions.role_key",
+            ],
+            name="fk_approval_decisions_replaces_same_key",
+        ),
         Index(
             "uq_approval_decisions_role_key",
             "approval_id",
             "revision",
             "role_key",
             unique=True,
-            postgresql_where=text("role_key IS NOT NULL"),
+            postgresql_where=text("role_key IS NOT NULL AND replaces_decision_id IS NULL"),
+        ),
+        Index(
+            "uq_approval_decisions_replaces",
+            "replaces_decision_id",
+            unique=True,
+            postgresql_where=text("replaces_decision_id IS NOT NULL"),
         ),
         Index(
             "uq_approval_decisions_user_key",
@@ -176,6 +200,7 @@ class ApprovalDecision(Base):
     policy_version: Mapped[str | None] = mapped_column(Text())
     comment: Mapped[str] = mapped_column(Text(), server_default="")
     at: Mapped[datetime] = _now()
+    replaces_decision_id: Mapped[UUID | None] = mapped_column(Uuid())
 
 
 class ApprovalToken(Base):

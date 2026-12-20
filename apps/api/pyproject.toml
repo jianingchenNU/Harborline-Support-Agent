@@ -5,6 +5,8 @@ description = "FastAPI app"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "harborline-common",
+    "harborline-policy",
+    "pyjwt[crypto]==2.15.1",
     "fastapi==0.167.0",
     "uvicorn==0.56.0",
     "prometheus-client==0.26.0",
@@ -21,3 +23,4 @@ module-name = "api"
 
 [tool.uv.sources]
 harborline-common = { workspace = true }
+harborline-policy = { workspace = true }

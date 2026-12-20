@@ -1,8 +1,11 @@
 """The risk gate (plan 4.4): a pure, total function of deterministic inputs.
 
+Lives in `packages/policy` since M5.4b (m5b-plan §3.3, N-R2-3): the worker's `risk_gate` node
+and the API's approver recomputation use the same function, and `apps/api` never imports
+`packages/agent`. `agent.risk` re-exports these names unchanged.
+
 Constitution I: "An LLM never decides whether an action is allowed." The gate takes no model
-output; this module imports nothing from `agent.llm`, `agent.classify`,
-`agent.classification`, langchain, langgraph, anthropic or openai.
+output; this module imports nothing from `agent`, langchain, langgraph, anthropic or openai.
 Constitution II: "the engine's verdict is authoritative" — `reject`, `needs_info` and a missing
 verdict (an SOP with `policy_id: none`, changelog v1.1.15) block a write, except an action the
 engine has no policy for, which a supervisor must approve (rule 5).
@@ -149,3 +152,44 @@ def gate(
     if not approvers:
         approvers.add(DEFAULT_APPROVER)
     return GateDecision(outcome="approval", approvers=frozenset(approvers), reasons=tuple(reasons))
+
+
+# Approver roles that give an approval key (the gate may also name `compliance`, which escalates).
+KEY_ROLES: frozenset[str] = frozenset({"supervisor", "finance"})
+
+
+def approvers_for(
+    action: GateAction, *, verdict: PolicyVerdict | None, flags: frozenset[str]
+) -> frozenset[str]:
+    """The key roles an approval of `action` needs (m5b-plan §3.3 S11): the gate's approvers at
+    autonomy L0 (never auto) for a verified sender, restricted to {supervisor, finance}; empty
+    when the gate does not ask for an approval (block or escalate decide elsewhere)."""
+    decision = gate(
+        action,
+        verdict=verdict,
+        autonomy="L0",
+        flags=flags,
+        sender_verified=True,
+        budget_exceeded=False,
+    )
+    if decision.outcome != "approval":
+        return frozenset()
+    return decision.approvers & KEY_ROLES
+
+
+__all__ = [
+    "DEFAULT_APPROVER",
+    "FLAG_APPROVERS",
+    "FORCING_FLAGS",
+    "GATE_APPROVERS",
+    "KEY_ROLES",
+    "NO_POLICY_DEFAULT_APPROVAL",
+    "POLICYLESS_ACTIONS",
+    "Autonomy",
+    "GateAction",
+    "GateDecision",
+    "Outcome",
+    "Tier",
+    "approvers_for",
+    "gate",
+]

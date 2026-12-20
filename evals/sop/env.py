@@ -52,6 +52,10 @@ class RecordingEnqueuer:
     async def enqueue_inbound(self, message_id: UUID) -> None:
         self.enqueued.append(message_id)
 
+    async def enqueue_resume(self, approval_id: UUID) -> None:
+        """The eval decides no approval; a resume would be recorded like a message."""
+        self.enqueued.append(approval_id)
+
 
 class EvalIntake:
     """`await EvalIntake.open()`, then `close()` (rolls everything back)."""

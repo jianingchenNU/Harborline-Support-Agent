@@ -49,6 +49,7 @@ SIGNATURE_HEADER = "X-Harborline-Signature"
 SIGNATURE_SCHEME = "v1"
 REPLAY_WINDOW_SECONDS = 300
 INBOUND_JOB = "process_inbound_message"
+RESUME_JOB = "resume_approval"  # the worker job that resumes a parked graph (M5.4c)
 GENERATED_ID_DOMAIN = "generated.harborline.example"
 ACTOR = "system"
 
@@ -130,9 +131,19 @@ def inbound_job_id(message_id: UUID) -> str:
     return f"inbound:{message_id}"
 
 
+def resume_job_id(approval_id: UUID) -> str:
+    """Deterministic arq job id of an approval's resume (m5b-plan §3.3, §4.3)."""
+    return f"resume:{approval_id}"
+
+
 class JobEnqueuer(Protocol):
     async def enqueue_inbound(self, message_id: UUID) -> None:
         """Queue the processing of one stored message; raises when the queue is unreachable."""
+        ...
+
+    async def enqueue_resume(self, approval_id: UUID) -> None:
+        """Queue the resume of a decided approval (the job gets the approval id only, never a
+        token: ruling C); raises when the queue is unreachable."""
         ...
 
 
@@ -162,6 +173,11 @@ class ArqEnqueuer:
         pool = await self._get_pool()
         # None = a job with this id is already queued or running: that is success.
         await pool.enqueue_job(INBOUND_JOB, str(message_id), _job_id=inbound_job_id(message_id))
+
+    async def enqueue_resume(self, approval_id: UUID) -> None:
+        pool = await self._get_pool()
+        # None = a job with this id (or its result) still exists: that is success (ARQ2).
+        await pool.enqueue_job(RESUME_JOB, str(approval_id), _job_id=resume_job_id(approval_id))
 
     async def aclose(self) -> None:
         owned, self._owned = self._owned, None
@@ -466,6 +482,7 @@ __all__ = [
     "ingest",
     "open_linked_ticket",
     "parse_email",
+    "resume_job_id",
     "routes_to_new_ticket",
     "sign",
 ]

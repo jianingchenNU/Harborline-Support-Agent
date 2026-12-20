@@ -1,18 +1,24 @@
 """FastAPI application factory: ops endpoints (/healthz, /readyz, /metrics), the inbound
-email webhook (api.inbound) and approver authentication on the approval routes (api.auth)."""
+email webhook (api.inbound), approver authentication (api.auth) and the approval API
+(api.approvals: queue, detail, decision, takeover, token minting)."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import datetime
 
 from arq.connections import RedisSettings
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, generate_latest
 from starlette.routing import Route
 
+from api.approvals import minting
+from api.approvals import routes as approval_routes
 from api.auth import PatAuthMiddleware, Unauthenticated, unauthenticated_response
 from api.inbound import (
     ArqEnqueuer,
@@ -31,10 +37,13 @@ from api.readiness import (
 )
 from common.config import Settings, get_settings
 from common.db import create_engine, make_session_factory
+from common.logging import get_logger
 from common.storage import ObjectStore, S3ObjectStore
 from common.time import utcnow
 
 MIN_WEBHOOK_SECRET_BYTES = 32
+TOKEN_PURGE_SECONDS = 60.0
+_log = get_logger(__name__)
 
 
 class StartupError(RuntimeError):
@@ -53,6 +62,25 @@ def _webhook_secret(settings: Settings) -> str:
     return value
 
 
+def _signing_key(settings: Settings) -> minting.SigningKey | None:
+    """The approval signing key (m5b-plan §3.5), or None: minting then fails closed (500
+    `mint_failed`). Refusing to start without it is M5.4d's static/secrets task."""
+    path = settings.approval_signing_key_file
+    if path is None:
+        return None
+    try:
+        return minting.load_signing_key(path)
+    except ValueError as err:
+        _log.warning("api.approval_signing_key_unavailable", error_type=type(err).__name__)
+        return None
+
+
+async def _purge_loop(session_factory: SessionFactory) -> None:
+    while True:
+        await asyncio.sleep(TOKEN_PURGE_SECONDS)
+        await approval_routes.purge_tokens(session_factory)
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -66,9 +94,17 @@ def create_app(
     webhook_secret = _webhook_secret(settings)
     clock = clock or utcnow
 
+    signing_key = _signing_key(settings)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        yield
+        purge = asyncio.create_task(_purge_loop(app.state.session_factory))
+        try:
+            yield
+        finally:
+            purge.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await purge
         own_enqueuer: ArqEnqueuer | None = getattr(app.state, "own_enqueuer", None)
         if own_enqueuer is not None:
             await own_enqueuer.aclose()
@@ -95,6 +131,7 @@ def create_app(
             engine = create_engine(settings.database_url.get_secret_value(), hide_parameters=True)
             app.state.intake_engine = engine
         session_factory = make_session_factory(engine)
+    app.state.session_factory = session_factory  # the token purge of the lifespan (§2.6)
     if enqueuer is None:
         # The arq pool is opened on the first enqueue and closed on shutdown (lifespan).
         own = ArqEnqueuer(
@@ -113,6 +150,14 @@ def create_app(
             max_body_bytes=settings.email_max_body_bytes,
         )
     )
+    app.include_router(
+        approval_routes.build_router(
+            session_factory=session_factory,
+            enqueuer=enqueuer,
+            signing_key=lambda: signing_key,
+            clock=clock,
+        )
+    )
     # Approver authentication (M5.4a, m5b-plan §3.1): /v1/approvals and /v1/tickets need a
     # personal access token, checked before routing and body validation (401 for every cause).
     # The inbound webhook keeps its HMAC.
@@ -123,6 +168,13 @@ def create_app(
         _request: Request, _exc: Unauthenticated
     ) -> Response:
         return unauthenticated_response()
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid_request(  # pyright: ignore[reportUnusedFunction]
+        _request: Request, _exc: RequestValidationError
+    ) -> Response:
+        # No detail: the input (which may hold anything a client sent) is never echoed.
+        return JSONResponse({"error": "validation_error"}, status_code=422)
 
     registry = CollectorRegistry()
     requests_total = Counter(
