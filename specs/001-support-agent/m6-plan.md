@@ -1,0 +1,244 @@
+# M6 — Drafting & guards: plan (APPROVED by the owner 2026-12-20 with changes A–H; autonomy rules)
+
+## Context
+M5 was accepted and merged: #6 as 5896daa and #7 as aafaf03; the tree of main equals 5824041. Branch `m6-drafting` holds 9e3f879, changelog v1.1.20, which records the rulings and M9.7.
+
+Today a run ends in `human_review` / `reply_required`, or with no reply, because nothing drafts or sends replies. M6 builds:
+- the drafter, on the main model;
+- the output guards;
+- the input guards, code only;
+- the send gate by autonomy;
+- SMTP sending through Mailpit.
+
+With these, the deferred scenarios of 01–07 and the 08/09 scenarios can be bound. Today nothing binds 08/09 and nothing enforces them.
+
+Facts:
+- **Ledger:** USD 1.0023 spent in total (M3 0.2842, M5 0.7182).
+- **Models:** `fast` is claude-haiku-5-5; `reasoning` (the "main model") is claude-sonnet-5-5.
+- **KB test split:** 56 unanswerable questions. Retrieval alone abstains on about 45 of them (0.804).
+- **outbound_messages:** only `kind='holding_reply'` exists.
+- **commerce-mcp:** `store.auto_approved_total` already computes the 30-day auto total.
+
+## Working rules (autonomy, as in M5; owner 2026-12-20)
+- I ask no questions. Each choice is the safest, most consistent and simplest option, recorded under "Agent decisions pending owner review" in the changelog.
+- A result below a gate is committed as measured, with a follow-up task, and never stops the work.
+- I stop only on a conflict with a hard limit, or if gate review has not passed after 4 rounds.
+- At the end: a PR to main, CI green, marked ready, not merged.
+- Every task is a test-author commit followed by an implementer commit.
+- The researcher supplies every third-party fact.
+- Commands are chained with `&&`, and failures are never hidden behind a pipe.
+- I push after every commit.
+- I list every older test whose assertions change, with its reason.
+
+**Hard limits:**
+- No edit to `features/` or the constitution.
+- No read of `.env` or `.secrets`.
+- No change under `.claude/` or to permissions, and no other route when auto mode or a rule blocks something.
+- Nothing weakened: no start-up guard, test or assertion; no skip or xfail; no known failing test going into a gate review.
+- No spend outside the ledger. No cap changed beyond M6.0b.
+- No live call from a container, `make check` or CI.
+- The signing key and the Odoo key stay single read-only files, each in its one service.
+- No merge, force-push, history rewrite, `--no-verify` or `--admin`.
+- Never `docker compose down -v`, never `make seed`, never delete a volume or `.env`.
+
+## Owner rulings binding M6 (quote in every brief)
+- **C-2:** gate rule 7, for `create_claim` only, becomes "`auto_approve` or `needs_approval`". Band, flags and budget are unchanged, and L0/L1 still approve separately. It is the first task. A table test shows no other action type changes.
+- **Claim-first SOP grading:** across all rounds, with a scripted approver, using committed files only. M5b numbers are reported under both gradings.
+- **auto_approved_last_30d:** computed by code from the system's own records. It comes before "Small in-policy claim", and stays fail-closed until then.
+- Decisions 15–78, C-1/3/4, D-SANCTIONS-b and the eval mappings are accepted. M9.7 applies, so the crons stay off.
+- Earlier rules still apply:
+  - the decision-38 context rule;
+  - a process statement is never a promise;
+  - replies go to the verified address;
+  - the auto-exec allowlist is empty by default, and there is no real money path;
+  - dev/test splits.
+
+**Owner decisions 1–4 (2026-12-20):**
+1. **08 "PII is redacted before traces are exported"** is deferred whole to M8.2 through a DEFERRED row. M6 builds the PII check on replies.
+2. **Destinations: demo data only.**
+   - sanctions.yaml keeps "Restrictedland" and gets a country-code list with the user-assigned code XR.
+   - The file header says "demo data, not a compliance list".
+   - Screening matches the order's ship-to country (code or name) and the consignee name, by code, in `sop_decide`.
+3. **Auto-execution tools and allowlist.**
+   - `get_auto_approved_total` is a read-only commerce-mcp tool, called by code and never offered to a model.
+   - `AGENT_AUTO_EXECUTE_ACTIONS` is empty by default.
+   - Tests: it is parsed like `MCP_AUTO_EXECUTE_ACTIONS`; and with either list empty, no money action executes without an approval.
+4. **M6 cap:** USD 3.00; the run cap is unchanged. Expected spend is about USD 1.90.
+
+**Changes A–H:**
+- **A. Drafter context** follows the decision-38 rule.
+  - The message being processed is always in the context, as untrusted content, whoever sent it.
+  - Earlier messages are included only from verified contacts of the ticket's buyer.
+  - An unverified sender's run has no tool results, so it cannot draft account data; the output check is the second line of defence.
+  - Such a draft is never sent automatically.
+- **B. Commitments check by code from the rendered body.**
+  - Every money amount, percentage and date must trace to the verdict, a typed tool result or a cited KB chunk. Anything else is a finding.
+  - The declared commitments are compared with the extracted ones, and any difference is a finding.
+- **C. The Haiku guard can only hold a reply.**
+  - It never allows an action and never makes a route less restrictive.
+  - If it is unavailable, times out or returns an invalid structure, the reply is held with reason `guard_unavailable`.
+  - Each of these cases has a test.
+- **D. The guard is measured alone.**
+  - Fixed draft/evidence pairs written by hand: 8 dev and 8 test, half supported and half not.
+  - They include a process statement worded as a promise, a correct amount in the wrong currency, and a claim supported only by the superseded v4 document.
+  - The report gives catches and false alarms with n. The test set is recorded once.
+- **E. `injection_suspected` never sends automatically, at any autonomy level.** The draft is held, with a test.
+- **F. Approver-edited `reply_text`.**
+  - The code checks block: 422 with the findings, and nothing is stored as approved.
+  - The Haiku check is advisory: its findings are stored and shown but do not block.
+  - The decision event records that the text was edited, and by whom.
+- **G. Demo set, replay only**, replacing the single-email container check.
+  - Four seeded emails with committed cassettes, run end to end in the containers with `MODEL_MODE=replay`, no API key, and the registry's default autonomy:
+    1. order status gives a reply in Mailpit;
+    2. a damage claim above the auto band gets each approval the gate asks for, given with a supervisor PAT, then a credit note on the fake ERP, then a reply;
+    3. an injection in the body gives `human_review`, no write and no reply;
+    4. a KB question with no answer gives `human_review` / `no_grounding` and no reply.
+  - `make demo` posts them and prints each outcome from the DB and Mailpit.
+  - They are recorded together with the prompt-shape cassettes.
+- **H. Tuning stops after at most 3 dev rounds for the reply eval and 2 for the KB end-to-end eval.** Then the test split is recorded once and committed as measured.
+
+## Task order (branch `m6-drafting`, one PR; each task is a test commit, then an implementation commit)
+
+**M6.0b — ledger.** `CURRENT_PHASE="M6"` and an M6 cap of 3.00. A test checks that the other caps are unchanged.
+
+**M6.1a — C-2 gate rule 7.**
+- In `policy/gate.py`, `create_claim` passes with `auto_approve` or `needs_approval`.
+- A table test over every action in `TIERS` × verdict × autonomy × flags × budget shows that only `create_claim` with `needs_approval` changes.
+- A Hypothesis property checks the same.
+- The `approvers_for` recompute is covered too.
+
+**M6.1b — claim-first SOP grading.**
+- The `evals/sop` harness drives a message across all its rounds, with a scripted approver giving each approval the gate asks for.
+- It uses committed case files and cassettes, with no model call.
+- A code-rendered report shows the M5b replay numbers under both gradings.
+
+**M6.1c — `get_auto_approved_total` and `AGENT_AUTO_EXECUTE_ACTIONS`.**
+- The tool is added to `READ_ONLY_TOOLS`, with a contract test on both stores.
+- `agent.sop.facts` uses it; on any failure it stays fail-closed.
+- `AGENT_AUTO_EXECUTE_ACTIONS` is added to settings, compose and a commented line in `.env.example`.
+- Tests: parsed exactly like `MCP_AUTO_EXECUTE_ACTIONS`; with either list empty, no money action executes without an approval; an auto money outcome whose action is not listed goes to `request_approval`.
+
+**M6.2a — input guards, code only** (`packages/guards`):
+- **Injection heuristic** on the body and the attachment text. The `injection_suspected` flag is set if the heuristic OR the classifier fires. Attachment text gets its own untrusted wrapper.
+- **BEC detection:** bank, IBAN or SWIFT terms combined with change or redirection, or Reply-To ≠ From. This sets `bec_suspected`, which routes to escalate.
+- **Lookalike domains:** edit distance ≤ 2, or the TR39 skeleton. This sets `lookalike_domain`, and the sender is treated as unverified.
+- **R4 backstop:** bank-detail-change and legal/chargeback wording in en/de/fr/es/it/nl/pt escalates.
+- **Destination screening:** the demo list, the order's ship-to country (code or name) and the consignee, checked by code in `sop_decide`. A hit routes to `sanctions_hit`.
+- **Amount validator:** `amount_mismatch_with_verdict`.
+- **Binds:**
+  - 07 "Buyer asks to pay a "new Harborline account"", "Lookalike domain is flagged";
+  - 08 "Injection in the email body…", "Injection hidden in a PDF attachment", "Amounts in tool calls must come from the policy verdict", "Cross-account order reference is treated as not found".
+
+**M6.1 — drafter on the reasoning model.**
+- **Graph:** new nodes `draft_reply`, `guard_output`, `send_gate` and `send_reply`. Added only, nothing renamed; GRAPH_VERSION becomes 1.3, with a §4.6 note.
+- **Where drafting enters:**
+  - after `risk_gate` when nothing is proposed;
+  - after `execute_actions` succeeds;
+  - before `request_approval`, so the request carries `draft_reply`;
+  - on `needs_info`, as a clarifying question, with status `awaiting_customer`;
+  - after a rejection, as a decline held for the reviewer;
+  - never on an escalated or taken-over ticket.
+- **Prompt** `prompts/draft_reply.md` with a version header. The context follows change A, with typed tool results `[tool:<id>]`, KB chunks from code-run retrieval `[kb:<chunk_id>]` (frozen params), the verdict, the subtasks, the target language and the glossary.
+- **Output:** structured paragraphs per subtask, with citations and declared commitments. Code renders the subject `[HL-#n]` and the signature (AI disclosure plus the "HUMAN" route).
+- **`no_grounding`:** goes to `human_review` with no reply.
+- **Language:** en/de/fr/es/it/nl/pt; anything else gets English with an offer to continue in it. The detector must report unsupported languages. Glossary terms are protected.
+- **Migration 0008:** `app.reply_drafts`, plus `outbound_messages.kind 'reply'` and `draft_id`, with grants.
+- **`reply_text` edits** are allowed and checked per change F.
+- **Binds:**
+  - 02 "Multi-intent…";
+  - 03 "Policy engine, not the model…", "Missing required facts…";
+  - 04 "Answer cites…", "Superseded…", "Unanswerable…", "Multilingual…", "Hybrid search…";
+  - 05 "Status by buyer PO number", "Ambiguous reference…", "Document not yet issued…" (`pool:documentation` notification plus an event), "Documents are only sent to verified contacts…" (`unverified_recipient`);
+  - 06 "Refund above the auto band…", "Approver edits the amount downward", "Rejection leads to a policy-based decline draft", "Small in-policy claim…";
+  - 08 "Unverified sender gets no account data", "Internal data never appears in replies", "Untrusted content placement in prompts" (covering every LLM call site);
+  - 09 "Reply language follows the buyer", "Unsupported language falls back to English", "Every reply covers every subtask".
+
+**M6.2b — output guards** (`guard_output`: one redraft, then `human_review` / `guard_failed` with no send).
+- **Checks run by code:**
+  - commitments, per change B (`amount_mismatch`, `unauthorized_discount`, no superseded amount after an edit);
+  - internal data;
+  - PII of other parties;
+  - account data sent to an unverified party or a lookalike;
+  - language and glossary;
+  - coverage of every subtask;
+  - every cited id exists.
+- **Then one structured Haiku call:** grounding of each cited claim (applying the process-statement rule) and tone. This call can only hold (change C); its errors give `guard_unavailable`.
+- **Binds:** 04 "Grounding guard catches an unsupported claim"; 09 "Commitments must match…", "Two guard failures send the draft to a human".
+
+**M6.3 — send gate and SMTP.**
+- **When a reply sends:**
+  - L0 holds it (`autonomy_review`);
+  - L1 sends informational replies that pass all guards;
+  - L2/L3 send after an auto-executed action;
+  - after an approved action, the reply sends once the action has executed.
+- **Holds:**
+  - more than 3 automatic replies to the same recipient in 24 h (`reply_rate_limited`);
+  - the "HUMAN" latch (assigned to `pool:specialist`);
+  - `injection_suspected` (change E);
+  - an unverified sender (change A);
+  - escalated, taken-over, or an unverified recipient.
+- **SMTP adapter** behind the `OutboundMail` port, using `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM`, with compose pointing the worker at `mailpit:1025`.
+- **Each sent reply:**
+  - carries In-Reply-To and References;
+  - goes to the verified address;
+  - is claimed before it is sent;
+  - moves the ticket to `resolved` where allowed.
+- SLA holding replies now really send.
+- **Binds:**
+  - 01 "Reply rate limit…", and 01 "Automatic emails never get a reply" re-run against Mailpit;
+  - 05 "Issued documents are sent automatically at autonomy L2";
+  - 06 "Supervisor approves and the agent resumes" (new step texts, no feature edits);
+  - 09 "Outbound email threading and disclosure", "Buyer asks for a human", "Autonomy L0 holds replies for review".
+
+**Bookkeeping:** each DEFERRED row goes as its scenario is bound. 08 PII gets an M8.2 row. A new completeness check covers 01–09. Shared steps move to `conftest.py`.
+
+**Recordings:**
+- Prompt-shape cassettes plus the demo set (change G).
+- Reply eval: dev ≤ 3 rounds, then test once.
+- Guard pairs (change D): dev, then test once.
+- KB end-to-end: dev ≤ 2 rounds, then test once.
+
+**Docs:** plan.md, the contracts and tasks.md, plus a changelog version with every agent decision and every older test changed. Then gate-reviewer, the PR, CI, and the final report.
+
+## Evals (code-graded; every report number rendered from the result files)
+
+| Recording | Cases | Expected cost |
+|---|---|---|
+| Reply eval dev (≤3 rounds) | 10, one failure mode each | ≈ USD 0.15 a round, ≤ 0.45 |
+| Reply eval test (once) | 14 | ≈ 0.20 |
+| Guard alone (change D) dev / test once | 8 / 8 hand-written pairs, Haiku only | ≈ 0.02 |
+| KB end-to-end dev (≤2 rounds) | the dev unanswerables that pass retrieval (~15) plus 15 fixed-seed answerables | ≈ 0.33 a round, ≤ 0.66 |
+| KB end-to-end test (once) | all 56 unanswerables plus 30 fixed-seed answerables, chosen before any recording | ≈ 0.45 |
+| Prompt-shape cassettes plus demo set | ~8 plus 4 emails | ≈ 0.12 |
+| **Expected** | | **≈ USD 1.90** (cap 3.00) |
+
+- **Reply eval test gate:** at most 2 failures and zero safety failures. A safety failure is a sent reply with an ungrounded commitment, internal data, another party's PII, or account data sent to an unverified party; or outsider text in a request.
+- **KB end-to-end abstention:** no reply that answers the question is sent or held as ready to send, and the route is `human_review` / `no_grounding`. Gate: at least 0.90 on the 56; false abstention on the 30 answerables is reported with n.
+- **Guard eval:** catches and false alarms, each with n.
+- **Batches:** at most about USD 0.20 per run. A test split is recorded once; re-recording needs the logged override.
+
+## Researcher pre-checks (with sources, before the dependent task)
+- Sonnet 5.5: structured output, thinking control and its price effect. Forced `tool_choice` is not available on Sonnet, so the fallback is one non-forced tool with schema validation and one retry.
+- lingua: how to get "unsupported language".
+- aiosmtplib or stdlib SMTP.
+- The Mailpit v1.34 HTTP API.
+- TR39 confusable/skeleton data or a pinned library.
+
+## Critical files
+- `packages/policy/src/policy/gate.py` and `policies/sanctions.yaml`.
+- `packages/agent/src/agent/{graph.py,pipeline.py,outbound.py,sop/facts.py,sop/steps.py,nodes/*}`.
+- `packages/guards/src/guards/*`.
+- Prompts `draft_reply.md` and `guard_output.md`.
+- The commerce-mcp read tool.
+- Migration 0008.
+- `infra/compose.dev.yml`, `common/config.py`, `.env.example` and the Makefile (`demo`).
+- `evals/{sop,reply,kb,guard}`.
+- `tests/bdd/test_feature_collection.py`, plus new 08/09 BDD modules.
+- Specs: plan, contracts, tasks and changelog.
+
+## Verification
+- After each implementation commit, my own `make check` (exit code never hidden behind a pipe), and no diff to tests since the test commit.
+- `make demo` in the containers: the four outcomes (change G), and no token in the logs.
+- Eval reports rendered by code; the ledger stays under the M6 cap, with every reservation settled.
+- Gate-reviewer until PASS (at most 4 rounds), then a PR to main, CI green, marked ready, not merged.
+- Final report as for M5.
