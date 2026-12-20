@@ -201,7 +201,7 @@ class IntakeEnv:
     async def open(cls, *, enqueue_failures: int = 0) -> IntakeEnv:
         settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
         url = settings.database_url.get_secret_value()
-        deployed.check_role("api", "DATABASE_URL", url)  # R6: the role the api is deployed with
+        deployed.check_role("owner", "DATABASE_URL", url)  # R6: the role the api is deployed with
         engine = create_engine(url)
         conn = await engine.connect()
         trans = await conn.begin()

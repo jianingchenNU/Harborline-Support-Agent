@@ -42,7 +42,7 @@ Factory = async_sessionmaker[AsyncSession]
 @pytest.fixture
 async def factory() -> AsyncIterator[Factory]:
     settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
-    eng = create_engine(deployed.checked_url(settings.database_url, "api", "DATABASE_URL"))
+    eng = create_engine(deployed.checked_url(settings.database_url, "owner", "DATABASE_URL"))
     conn = await eng.connect()
     trans = await conn.begin()
     try:

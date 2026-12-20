@@ -29,7 +29,7 @@ async def open_factory() -> AsyncIterator[Factory]:
     """One connection-level transaction, rolled back at the end; the kb tables are emptied
     inside it first, so rows of a real `make kb-ingest` are neither seen nor touched."""
     settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
-    eng = create_engine(deployed.checked_url(settings.database_url, "api", "DATABASE_URL"))
+    eng = create_engine(deployed.checked_url(settings.database_url, "owner", "DATABASE_URL"))
     conn = await eng.connect()
     trans = await conn.begin()
     try:

@@ -73,7 +73,7 @@ def worker_engine() -> AsyncEngine:
 
 
 def app_engine() -> AsyncEngine:
-    return create_engine(deployed.checked_url(_settings().database_url, "api", "DATABASE_URL"))
+    return create_engine(deployed.checked_url(_settings().database_url, "owner", "DATABASE_URL"))
 
 
 def mcp_app_engine() -> AsyncEngine:
