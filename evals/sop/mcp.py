@@ -19,6 +19,7 @@ from typing import Any, cast
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 
+from agent.tools.mcp_caller import CODE_ONLY_READ_TOOLS
 from evals.sop.cases import ErpState, Order
 
 BUYER_ID = "B-10421"
@@ -162,6 +163,10 @@ class CaseMcp:
         error = self.erp.errors.get(name)
         if error is not None and before >= error.after:
             return error_result(error.type, "simulated by the eval case")
+        if name in CODE_ONLY_READ_TOOLS:
+            # M6.1c: the eval case has no 30-day records; the worker keeps the fail-closed total,
+            # so every replayed verdict stays as the committed cassettes and results have it
+            return error_result("Unavailable", "no auto-approval records in the eval")
         answer = self._answers.get(name)
         if answer is None:
             if name in _write_tools() and self.execute_writes:

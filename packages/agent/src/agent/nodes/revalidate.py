@@ -13,7 +13,10 @@ buyer facts are reused, only ERP facts are re-read.
    order of the round's actions: `get_order(ref=so_no)`, `get_buyer_profile()`,
    `get_fx_rate(from=order currency, to=USD)` (no date, decision 24) and, for the claims policy,
    `get_shipment_tracking(so_no)` then `get_claims(so_no)`, and `get_invoice(so_no)` for a REF-01
-   overpayment (M5.4e D-OVERPAY); the lease is renewed before each call.
+   overpayment (M5.4e D-OVERPAY), `list_documents(so_no)` for an SOP with a `send_document`
+   action (M6.1c fix: its rebuild needs the issued documents), then
+   `get_auto_approved_total(currency=order currency)` (M6.1c; its failure keeps the fail-closed
+   total and is not an ERP failure); the lease is renewed before each call.
    A read that fails → in check mode closure `voided` `erp_unavailable` (+ `approval.voided`),
    then `human_review` `erp_unavailable` (S3).
 2. The policy facts are rebuilt with `sop_decide`'s pure functions (`agent.sop.facts`) and
@@ -50,6 +53,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.approvals import VOIDED, close, load_request
 from agent.deps import RunContext, keep_lease, record_effect, run_context
+from agent.sop.auto_total import read_auto_approved_total
 from agent.sop.call_tool import TOOL_TIMEOUT_S, _read_result  # pyright: ignore[reportPrivateUsage]
 from agent.sop.evidence import count_damage_photos
 from agent.sop.facts import (
@@ -73,6 +77,7 @@ from agent.tools.mcp_caller import (
     run_identity_from_state,
 )
 from common.logging import get_logger
+from common.money import Money
 from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
 from common.tickets.models import Ticket
@@ -104,6 +109,8 @@ ESCALATION_REQUIRED = "escalation_required"
 ROUNDS_EXCEEDED = "approval_rounds_exceeded"
 REPLY_REQUIRED = "reply_required"
 APPROVABLE = frozenset({"auto_approve", "needs_approval"})
+SEND_DOCUMENT = "send_document"
+DOCUMENTS = "documents"  # the fact of `list_documents` (policy.sops.registry.TOOL_FACTS)
 
 _log = get_logger(__name__)
 
@@ -144,6 +151,8 @@ class Fresh:
     tool_facts: dict[str, Any]
     buyer_facts: dict[str, Any]
     typed: dict[str, Any] | None = None  # the policy's typed facts (None: cannot be built)
+    # M6.1c: the buyer's auto-approved 30-day total read by code (None: the fail-closed total)
+    auto_total: Money | None = None
     verdict: PolicyVerdict | None = None  # the fresh proposal-level verdict
     actions: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
@@ -204,11 +213,20 @@ async def _reread(
             currency = _mapping(_mapping(tool[ORDER]).get("paid")).get("currency")
         if isinstance(currency, str) and currency:
             tool[FX_RATE] = await _read(ctx, caller, "get_fx_rate", {"from": currency, "to": USD})
+        if SEND_DOCUMENT in spec.actions:
+            # M6.1c fix (found by the M6.1b all-rounds replay): `send_document` is rebuilt from
+            # the issued documents, so they are re-read too; a failure is `erp_unavailable`
+            tool[DOCUMENTS] = await _read(ctx, caller, "list_documents", {"so_no": so_no})
+        auto_total: Money | None = None
         if spec.policy_id == CLAIMS_POLICY:
             tool[SHIPMENT] = await _read(ctx, caller, "get_shipment_tracking", {"so_no": so_no})
             tool[CLAIMS] = await _read(ctx, caller, "get_claims", {"so_no": so_no})
             if is_overpayment(spec.sop_id, facts):
                 tool[INVOICES] = await _read(ctx, caller, "get_invoice", {"so_no": so_no})
+            if isinstance(currency, str) and currency:
+                # M6.1c: never raises; a failure keeps the fail-closed total
+                await keep_lease(ctx)
+                auto_total = await read_auto_approved_total(ctx.deps, state, currency)
         out.append(
             Fresh(
                 ordinal=ordinal,
@@ -216,6 +234,7 @@ async def _reread(
                 policy_id=spec.policy_id,
                 tool_facts=tool,
                 buyer_facts={k: v for k, v in facts.items() if k in BUYER_FACTS},
+                auto_total=auto_total,
             )
         )
     return out
@@ -246,7 +265,11 @@ async def _decide(
         if f.policy_id != NO_POLICY:
             claims: dict[str, Any] = {}
             if f.policy_id == CLAIMS_POLICY:
-                claims = {"evidence_photos_count": photos, "reported_on": today}
+                claims = {
+                    "evidence_photos_count": photos,
+                    "reported_on": today,
+                    "auto_approved_total": f.auto_total,
+                }
             f.typed = policy_facts(
                 f.sop_id,
                 f.tool_facts,

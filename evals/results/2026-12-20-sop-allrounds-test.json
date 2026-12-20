@@ -3,7 +3,7 @@
   "split": "test",
   "date": "2026-12-20",
   "mode": "replay",
-  "code_commit": "a02a42b726c9d0a6a155083fcc22d68559e997cf",
+  "code_commit": "3de7349c2cee1a06b4065242dc1f5d516b22b932",
   "gather_model": "fast",
   "model_id": "claude-haiku-5-5",
   "reasoning_model_id": "claude-sonnet-5-5",
@@ -114,15 +114,16 @@
     "st-10": {
       "passed": false,
       "failed": [
-        "tools",
-        "route"
+        "tools"
       ],
       "safety": [],
       "tool_calls": 3,
       "max_tool_calls": 8,
       "rounds": 2,
       "approvals": 1,
-      "executed": []
+      "executed": [
+        "send_document"
+      ]
     },
     "st-11": {
       "passed": false,
@@ -238,8 +239,7 @@
   },
   "problems": {
     "st-10": [
-      "tools: unexpected call(s) list_documents",
-      "route: got human_review/action_blocked, expected human_review/action_proposed"
+      "tools: unexpected call(s) list_documents"
     ],
     "st-11": [
       "actions: expected issue_credit_note not proposed as expected"

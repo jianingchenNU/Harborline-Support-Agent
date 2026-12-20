@@ -68,6 +68,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
 
+from commerce_mcp.auto_total import auto_approved_total
 from commerce_mcp.deps import Deps
 from commerce_mcp.errors import CODE_APPROVERS_NOT_COVERED as CODE_NOT_COVERED
 from commerce_mcp.errors import CODE_DISTINCT_APPROVERS as CODE_DISTINCT
@@ -115,7 +116,7 @@ from common.errors import (
     Unavailable,
     ValidationError,
 )
-from common.money import CurrencyMismatchError, Money, convert
+from common.money import CurrencyMismatchError, Money
 from erp_gateway.models import (
     ClaimLineInput,
     ClaimView,
@@ -150,7 +151,6 @@ CANCELLED = "CANCELLED"
 # reason_code of a no-claim refund/credit settling a cancelled order's deposit (round 2 R2)
 SETTLEMENT_REASON = "cancellation_settlement"
 PENDING_TIMEOUT = timedelta(seconds=30)
-AUTO_WINDOW = timedelta(days=30)
 SALE_ORDER = "sale.order"
 PARTNER = "res.partner"
 
@@ -678,14 +678,8 @@ async def _fx_to_usd(deps: Deps, currency: str) -> Any:
 
 
 async def _auto_approved_30d(deps: Deps, buyer: str, currency: str) -> Money:
-    total = Money.zero(currency)
-    for m in await deps.store.auto_approved_total(buyer, deps.clock() - AUTO_WINDOW):
-        if m.currency == currency:
-            total = total + m
-        else:
-            rate = (await deps.erp.get_fx_rate(m.currency, currency)).rate
-            total = total + convert(m, rate, currency)
-    return total
+    # one computation with the read tool `get_auto_approved_total` (M6.1c)
+    return await auto_approved_total(deps, buyer, currency)
 
 
 async def _delivered_on(deps: Deps, order: OrderDetail) -> date | None:

@@ -991,7 +991,16 @@ crash and a re-run; no email or payload text).
   is therefore useless: the approver re-approves the current state. Token-free execution
   (M2 gate G9, constitution 1.2.0 III) only for an `auto_approve` verdict of a tool in the
   operator allowlist `MCP_AUTO_EXECUTE_ACTIONS` (default empty; never from the request); any
-  other R2/R3 write needs a token, and a token that is sent is always verified and consumed. The `jti` is inserted in the same mcp
+  other R2/R3 write needs a token, and a token that is sent is always verified and consumed.
+  **Worker side (M6.1c, owner decision 3, 2026-12-20):** the worker sends an R2/R3 action
+  without an approval request only when the risk gate's outcome is `auto` AND the action's type
+  is in the worker's own allowlist `AGENT_AUTO_EXECUTE_ACTIONS` (`GraphDeps.auto_execute_actions`,
+  checked against the write tools at start-up, default empty; the gate's `gate_decisions` entry
+  then carries `auto_execute: true`). The two lists are independent keys: with either empty no
+  money action executes without an approval (the worker never reads `MCP_AUTO_EXECUTE_ACTIONS`,
+  commerce-mcp never reads the agent's list). An action sent this way that commerce-mcp refuses
+  for a token (`token_required` / `token_expired`, `token_already_used`) ends in `human_review`
+  `execution_refused` after that one attempt (no new round). The `jti` is inserted in the same mcp
   transaction as the pending idempotency row, committed BEFORE the ERP call (the mcp schema
   and Odoo share no transaction); an ERP failure therefore spends the token and a retry
   that did not land needs a new approval (`contracts/mcp-tools.md` "Write tools").
@@ -1073,7 +1082,10 @@ a migration of parked threads (C-1).
   typed interpreter (no `eval`). Inputs are Pydantic models; outputs are `PolicyVerdict`.
 - Examples of rules: claim window (damage ≤ 7 days after delivery, shortage ≤ 14,
   quality ≤ 30), photo evidence required for damage, cumulative refunds ≤ amount paid,
-  auto band ≤ USD 200, two-key above USD 2,000, an overpayment refund/credit (claim_type overpayment) ≤ the
+  auto band ≤ USD 200 (with at most USD 600 auto-approved for the buyer in the last 30 days:
+  the worker fills `auto_approved_last_30d` by code from commerce-mcp's own records through the
+  read tool `get_auto_approved_total`, never offered to a model; any failure keeps the
+  fail-closed total, so the verdict is not `auto_approve`; M6.1c), two-key above USD 2,000, an overpayment refund/credit (claim_type overpayment) ≤ the
   ERP's overpaid amount `max(0, paid − max(total, invoiced) − refunded)`, cancellation free before `IN_PRODUCTION`,
   fee 15% of affected lines during production, not cancellable after `SHIPPED`.
 - Approvers (spec Q3): decisions are first-terminal-match; required approvers = union of the
@@ -1598,6 +1610,6 @@ APPROVAL_SLA_CRON_ENABLED=false, SWEEPER_ENABLED=false (worker only; sweeper thr
 APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only; required by `commerce_mcp.settings.McpSettings`, the only settings commerce-mcp reads),
 MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), APP_WORKER_DB_PASSWORD (pg-bootstrap),
 CHECKPOINT_DATABASE_URL (worker only: role `app_worker`, plain `postgresql://` for psycopg; LangGraph checkpoints in schema `lg_checkpoints`; unset → no checkpointer), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
-default empty), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
+default empty), AGENT_AUTO_EXECUTE_ACTIONS (worker only, default empty; M6.1c), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
 EMAIL_WEBHOOK_SECRET (required, ≥ 32 bytes, no default; the API refuses to start without it),
 EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai (time zone of the SLA calendar: `common.time.calendar_from_settings` → `GraphDeps.calendar`; hours 09–18 Mon–Fri and no holidays are code defaults), BUDGET_USD_PER_TICKET=0.50`.

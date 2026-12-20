@@ -183,11 +183,14 @@ def route_after_risk_gate(state: TicketState) -> str:
     if not actions:
         return update_ticket_node.NAME
     decisions = list(state.get("gate_decisions") or [])
-    all_auto_r1 = len(decisions) == len(actions) and all(
-        d.get("outcome") == "auto" and a.get("tier") == "R1"
+    # M6.1c (owner decision 3): an `auto` R2/R3 action runs without a request only when the
+    # worker's own allowlist covers it (`auto_execute` exactly true, set by `risk_gate`);
+    # commerce-mcp's MCP_AUTO_EXECUTE_ACTIONS is the second key, checked by the server
+    all_auto = len(decisions) == len(actions) and all(
+        d.get("outcome") == "auto" and (a.get("tier") == "R1" or d.get("auto_execute") is True)
         for d, a in zip(decisions, actions, strict=True)
     )
-    return execute_actions_node.NAME if all_auto_r1 else request_approval_node.NAME
+    return execute_actions_node.NAME if all_auto else request_approval_node.NAME
 
 
 def route_after_request_approval(state: TicketState) -> str:

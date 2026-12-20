@@ -47,7 +47,7 @@ from agent.approvals import (
     read_effective,
 )
 from agent.contacts import McpContactLookup
-from agent.deps import GraphDeps
+from agent.deps import GraphDeps, check_auto_execute_actions
 from agent.llm.router import build_runtime_router
 from agent.outbound import RefusingOutboundMail
 from agent.pipeline import ThreadBusy, build_pipeline
@@ -369,6 +369,9 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         raise RuntimeError(
             "CHECKPOINT_DATABASE_URL is not set: the worker needs the checkpointer (M5.1)"
         )
+    # M6.1c: the worker's own auto-execute allowlist; an unknown name stops the start-up
+    auto_execute = check_auto_execute_actions(settings.agent_auto_execute_actions)
+    _log.info("agent_auto_execute_actions", actions=sorted(auto_execute))
     conninfo = make_conninfo(
         settings.checkpoint_database_url.get_secret_value(),
         options=f"-csearch_path={CHECKPOINT_SCHEMA}",
@@ -414,6 +417,8 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             tool_schemas=tool_schemas,
             # m5b-plan §4.8: the SOP registry's default autonomy per intent; DB overrides are M7.3
             autonomy_for=None,
+            # M6.1c: the worker's own allowlist (AGENT_AUTO_EXECUTE_ACTIONS, default empty)
+            auto_execute_actions=auto_execute,
         ),
         checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
     )

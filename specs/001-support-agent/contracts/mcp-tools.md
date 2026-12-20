@@ -90,6 +90,7 @@ Outputs are exact projections (no extra keys). List results are wrapped in an ob
 | `get_claims` | `so_no` | `{claims: [ {claim_id, type, status, amount, opened_at} ]}` |
 | `get_refund_history` | `so_no` | `{refunds: [ {refund_id, kind(refund|credit_note), amount, status, created_at} ]}` |
 | `get_fx_rate` | `from, to` (ISO-4217), `date?` | `rate` (exact decimal string, never a float), `as_of`; unknown currency → `ValidationError` |
+| `get_auto_approved_total` | `currency?` (ISO-4217; default the buyer's profile currency); no buyer argument (uses acting buyer) | `{total: Money, window_days: 30}` — the sum of the acting buyer's automatically executed money actions of the last 30 days from commerce-mcp's own records (`McpStore.auto_approved_total`, the same computation as the auto band's cap check of the money writes), other currencies converted at the ERP's rate of the day; a store or FX failure → `Unavailable`; writes nothing. M6.1c (owner decision 3, 2026-12-20): called by the worker's CODE to fill `auto_approved_last_30d` (`agent.tools.mcp_caller.CODE_ONLY_READ_TOOLS`), never offered to a model (not in the SOP registry's read vocabulary) |
 
 ## Write tools
 
@@ -401,7 +402,8 @@ mcp_app is missing: run make up" otherwise — the role is created before any mi
 `apply_discount` — these must not exist. A BDD scenario asserts the tool list.
 
 Enforcement (M2.4): `commerce_mcp.server` holds `FORBIDDEN_TOOLS` (the five above) and
-`ALLOWED_TOOLS` (exactly the 12 read + 8 write tools of this contract). `build_server` runs the
+`ALLOWED_TOOLS` (exactly the 13 read + 8 write tools of this contract; M6.1c added
+`get_auto_approved_total`). `build_server` runs the
 startup guard `check_tool_names` over the registered tool names and raises (the server refuses
 to start) if any tool is forbidden or outside the allow-list; the error names every offending
 tool. `update_contact.fields` admits only `name`, `phone`, `role` (`additionalProperties:

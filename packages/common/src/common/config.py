@@ -95,6 +95,11 @@ class Settings(BaseSettings):
     # auto_approve (comma-separated tool names; default empty: every R2/R3 write needs a token).
     # Never taken from a request. Unknown names make commerce-mcp refuse to start.
     mcp_auto_execute_actions: Annotated[frozenset[str], NoDecode] = frozenset()
+    # M6.1c (owner decision 3, 2026-12-20): the WORKER's own allowlist of money actions it may
+    # send without an approval request when the risk gate's outcome is `auto` (same format as
+    # MCP_AUTO_EXECUTE_ACTIONS; default empty). Both lists must name an action before it runs
+    # token-free: with either empty, every R2/R3 write waits for an approval.
+    agent_auto_execute_actions: Annotated[frozenset[str], NoDecode] = frozenset()
     # Approval tokens (Ed25519, plan §4.5): commerce-mcp verifies with the public JWKS; only
     # the API signs (private key, PKCS8 PEM). Both written by scripts/approval_keys.py in dev.
     approval_verify_keys_file: Path | None = None
@@ -122,7 +127,7 @@ class Settings(BaseSettings):
             raise ValueError("OTEL_EXPORTER=otlp requires OTEL_EXPORTER_OTLP_ENDPOINT")
         return self
 
-    @field_validator("mcp_auto_execute_actions", mode="before")
+    @field_validator("mcp_auto_execute_actions", "agent_auto_execute_actions", mode="before")
     @classmethod
     def _split_actions(cls, value: object) -> object:
         if isinstance(value, str):

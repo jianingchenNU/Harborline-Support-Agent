@@ -39,6 +39,7 @@ from agent.llm.router import ModelRole
 from agent.outbound import RefusingOutboundMail
 from agent.pipeline import RunResult, build_pipeline
 from agent.sop.allowlist import allowed_tools
+from agent.tools.mcp_caller import CODE_ONLY_READ_TOOLS
 from common.tickets.models import Attachment, Message, Ticket
 from common.time import BusinessCalendar, utcnow
 from evals.sop.cases import SopCase
@@ -382,6 +383,12 @@ async def _outcome(
     )
 
 
+def _model_reads(calls: Sequence[ReceivedCall]) -> list[ReceivedCall]:
+    """The calls of the run without the worker's code-only reads (M6.1c: the auto-approved
+    total is read by code, never a model's tool choice; the MCP still records it)."""
+    return [c for c in calls if c.name not in CODE_ONLY_READ_TOOLS]
+
+
 def _refused_of(run: _Case, result: RunResult) -> list[ToolCall]:
     sop_results = [cast(Mapping[str, Any], r) for r in result.state.get("sop_results") or []]
     calls = [cast(Mapping[str, Any], c) for r in sop_results for c in r.get("calls") or []]
@@ -409,7 +416,7 @@ async def run_case(
     return await _outcome(
         run,
         result,
-        calls=list(run.mcp.calls),
+        calls=_model_reads(run.mcp.calls),
         refused=_refused_of(run, result),
         requests=list(run.models.requests),
         error=run.models.error,
@@ -571,7 +578,7 @@ async def run_case_rounds(
         ]
         graded = [
             c
-            for c in new_calls
+            for c in _model_reads(new_calls)
             if not any(c is w for w in sent) and (first or c.name in WRITE_TOOLS)
         ]
         executed = run.mcp.executed[seen_executed:]

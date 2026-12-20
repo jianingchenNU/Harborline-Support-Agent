@@ -6,6 +6,10 @@ exactly as for missing ones. `find_contact_by_email`, `get_product`, `search_pro
 `get_fx_rate` carry no account data and run without an acting buyer (`find_contact_by_email`
 is how the worker finds the buyer in the first place).
 
+`get_auto_approved_total` (M6.1c, owner decision 3): the acting buyer's auto-approved total of
+the last 30 days, the same computation the money writes' auto band uses
+(`commerce_mcp.auto_total`). The worker calls it by code; it is never offered to a model.
+
 Inputs are typed in the tool signatures (published as the input schema); argument failures
 reach the caller as the `ValidationError` envelope (see `commerce_mcp.server`).
 """
@@ -21,8 +25,10 @@ from mcp.server.mcpserver.tools import Tool
 from mcp.types import ToolAnnotations
 from pydantic import AwareDatetime, Field
 
+from commerce_mcp.auto_total import AUTO_WINDOW, auto_approved_total
 from commerce_mcp.deps import Deps
 from commerce_mcp.tools.models import (
+    AutoApprovedTotalOut,
     BuyerProfileOut,
     ClaimOut,
     ClaimsOut,
@@ -45,7 +51,8 @@ from commerce_mcp.tools.models import (
     TrackingEventOut,
     TrackingOut,
 )
-from common.errors import NotFound, Unauthorized
+from common.errors import NotFound, Unauthorized, Unavailable, ValidationError
+from common.money import UnknownCurrencyError
 from erp_gateway.status import OrderStatus
 from erp_gateway.tracking import get_shipment_tracking as gateway_tracking
 
@@ -88,7 +95,7 @@ def _invoice_type(kind: str) -> Literal["CI", "CN"]:
 
 
 def read_tools(deps: Deps) -> list[Tool]:
-    """Build the twelve read tools bound to `deps`."""
+    """Build the thirteen read tools bound to `deps`."""
     erp, logistics = deps.erp, deps.logistics
 
     async def find_contact_by_email(email: Email, ctx: Ctx) -> ContactOut:
@@ -290,6 +297,21 @@ def read_tools(deps: Deps) -> list[Tool]:
         # The SDK passes validated arguments under their wire names; `from` is a keyword.
         return await get_fx_rate(from_currency=kwargs.pop("from"), **kwargs)
 
+    async def get_auto_approved_total(
+        ctx: Ctx, currency: Currency | None = None
+    ) -> AutoApprovedTotalOut:
+        """The acting buyer's automatically approved money actions of the last 30 days, summed
+        in `currency` (default: the buyer's profile currency). Read only."""
+        buyer = require_acting_buyer(ctx)
+        wanted = currency if currency is not None else (await erp.get_buyer(buyer)).currency
+        try:
+            total = await auto_approved_total(deps, buyer, wanted)
+        except UnknownCurrencyError:
+            raise ValidationError("unknown currency") from None
+        except Exception:  # a store or FX failure of any kind: typed, never a crash
+            raise Unavailable("the auto-approved total cannot be read", retryable=True) from None
+        return AutoApprovedTotalOut(total=total, window_days=AUTO_WINDOW.days)
+
     tools: list[tuple[Callable[..., Any], Callable[..., Any] | None]] = [
         (find_contact_by_email, None),
         (get_buyer_profile, None),
@@ -303,6 +325,7 @@ def read_tools(deps: Deps) -> list[Tool]:
         (get_claims, None),
         (get_refund_history, None),
         (get_fx_rate, get_fx_rate_entry),
+        (get_auto_approved_total, None),
     ]
     built: list[Tool] = []
     for fn, entry in tools:

@@ -44,9 +44,11 @@ reported_on)`: the cancellation facts plus
     date);
   - `evidence_photos_count` = the argument, counted by code from stored attachments
     (`agent.sop.evidence`), never model text;
-  - `auto_approved_last_30d`: no read tool exposes the buyer's auto-approved total, so it is set
-    fail closed (orchestrator decision M5.2b) to the smallest amount in the order's currency
-    worth more than USD 600 (the cap of CLM-AUTO-BAND-USD200): a worker-proposed claim is never
+  - `auto_approved_last_30d`: the buyer's auto-approved 30-day total that `sop_decide` and
+    `revalidate` read by code (`get_auto_approved_total`, M6.1c, owner decision 3) when it is a
+    `Money` in the order's currency and not negative; without it (no read, any failure) it is
+    set fail closed (orchestrator decision M5.2b) to the smallest amount in the order's currency
+    worth more than USD 600 (the cap of CLM-AUTO-BAND-USD200), so the claim is never
     `auto_approve`.
   `missing_policy_facts` then names `order`, `buyer_profile`, `fx_rate`, `claims`, `shipment`.
 - An order whose lines are not all in its totals' currency is unusable for every policy
@@ -149,6 +151,12 @@ def _has_version(order: Mapping[str, Any]) -> bool:
 def _order_currency(order: Mapping[str, Any]) -> str | None:
     totals = _money(order.get("totals"))
     return totals.currency if totals is not None else None
+
+
+def order_currency_of(tool_facts: Mapping[str, Any]) -> str | None:
+    """The currency of the order's totals in the `get_order` fact, or None."""
+    order = _mapping(tool_facts.get(ORDER))
+    return None if order is None else _order_currency(order)
 
 
 def _order_lines(order: Mapping[str, Any]) -> list[tuple[str, int, Money]] | None:
@@ -578,6 +586,16 @@ def lines_value(tool_facts: Mapping[str, Any]) -> Money | None:
     )
 
 
+def _trusted_total(total: object, currency: str) -> bool:
+    """A code-read total that may replace the fail-closed one (M6.1c)."""
+    return (
+        isinstance(total, Money)
+        and total.currency == currency
+        and type(total.amount_minor) is int
+        and total.amount_minor >= 0
+    )
+
+
 def policy_facts(
     sop_id: str,
     tool_facts: Mapping[str, Any],
@@ -586,8 +604,12 @@ def policy_facts(
     sender_verified: bool,
     evidence_photos_count: int = 0,
     reported_on: date | None = None,
+    auto_approved_total: Money | None = None,
 ) -> dict[str, Any] | None:
-    """The SOP policy's facts (see the module doc), or None."""
+    """The SOP policy's facts (see the module doc), or None. `auto_approved_total` (M6.1c): the
+    buyer's auto-approved 30-day total read by code (`agent.sop.auto_total`); it becomes
+    `auto_approved_last_30d` of the claims facts when it is a `Money` in the order's currency
+    and not negative, else the fail-closed total stays."""
     policy_id = _policy_of(sop_id)
     if policy_id == NO_POLICY or policy_id not in DERIVED_POLICIES:
         return None
@@ -608,6 +630,8 @@ def policy_facts(
         )
         if claims is None:
             return None
+        if _trusted_total(auto_approved_total, currency):
+            claims["auto_approved_last_30d"] = auto_approved_total
         facts = claims
     elif policy_id == "cancellation":
         facts["affected_lines_value"] = value
@@ -752,6 +776,7 @@ __all__ = [
     "lines_value",
     "missing_policy_facts",
     "order_cancelled",
+    "order_currency_of",
     "overpaid_amount",
     "policy_facts",
     "requested_resolution",

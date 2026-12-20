@@ -11,7 +11,7 @@ and no open transaction is held while a model or a tool is called (M5.1 note, M3
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -79,6 +79,27 @@ class GraphDeps:
     # The worker leaves it None (M7.3 binds it to the settings table); a level outside L0..L3 or
     # a callable that raises fails closed in `risk_gate` (never `auto`).
     autonomy_for: Callable[[str], Autonomy] | None = None
+    # M6.1c (owner decision 3): the worker's own allowlist of actions it may send without an
+    # approval request when the risk gate's outcome is `auto` (AGENT_AUTO_EXECUTE_ACTIONS,
+    # checked by `check_auto_execute_actions` at start-up). Default empty: every R2/R3 action goes
+    # to a request. commerce-mcp's MCP_AUTO_EXECUTE_ACTIONS is the second, independent key.
+    auto_execute_actions: frozenset[str] = frozenset()
+
+
+AUTO_EXECUTE_SETTING = "AGENT_AUTO_EXECUTE_ACTIONS"
+
+
+def check_auto_execute_actions(names: Iterable[str]) -> frozenset[str]:
+    """Start-up check of AGENT_AUTO_EXECUTE_ACTIONS: only write tools of the contract
+    (`policy.sops.registry.WRITE_TOOLS`); anything else is a `ValueError` naming the setting and
+    the unknown names (the worker refuses to start)."""
+    from policy.sops.registry import WRITE_TOOLS
+
+    found = frozenset(names)
+    unknown = sorted(n for n in found if n not in WRITE_TOOLS)
+    if unknown:
+        raise ValueError(f"{AUTO_EXECUTE_SETTING} names unknown write tools {unknown!r}")
+    return found
 
 
 @dataclass(frozen=True)
@@ -208,8 +229,10 @@ async def message_created_ticket(session: AsyncSession, ticket: Ticket, message:
 
 
 __all__ = [
+    "AUTO_EXECUTE_SETTING",
     "GraphDeps",
     "RunContext",
+    "check_auto_execute_actions",
     "keep_lease",
     "load_message",
     "load_ticket",

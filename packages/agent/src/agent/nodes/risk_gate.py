@@ -189,12 +189,26 @@ def gate_reason(state: Mapping[str, Any], decisions: Sequence[GateDecision]) -> 
     return sop_reason if isinstance(sop_reason, str) and sop_reason else None
 
 
-def decision_json(decision: GateDecision) -> dict[str, Any]:
-    return {
+def decision_json(
+    decision: GateDecision,
+    action: Mapping[str, Any] | None = None,
+    auto_execute_actions: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    """The router's record of one decision. `auto_execute` (M6.1c, owner decision 3) is set
+    only when the outcome is `auto` AND the action's type is in the worker's own allowlist
+    (`GraphDeps.auto_execute_actions`); an entry without it counts as false."""
+    out: dict[str, Any] = {
         "outcome": decision.outcome,
         "approvers": sorted(decision.approvers),
         "reasons": list(decision.reasons),
     }
+    if (
+        action is not None
+        and decision.outcome == "auto"
+        and str(action.get("action_type")) in auto_execute_actions
+    ):
+        out["auto_execute"] = True
+    return out
 
 
 async def _actionable_reason(
@@ -215,6 +229,7 @@ async def _actionable_reason(
 async def risk_gate(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     actions = list(state.get("proposed_actions") or [])
     autonomy_for = run_context(config).deps.autonomy_for
+    auto_execute = run_context(config).deps.auto_execute_actions
     decisions = [decide(a, state, autonomy_for=autonomy_for) for a in actions]
     legacy = is_legacy(state)
     reason = review_reason(decisions) if legacy else gate_reason(state, decisions)
@@ -232,7 +247,9 @@ async def risk_gate(state: TicketState, config: RunnableConfig) -> dict[str, Any
             )
         update: dict[str, Any] = {"path": [NAME]}
         if not legacy:
-            update["gate_decisions"] = [decision_json(d) for d in decisions]
+            update["gate_decisions"] = [
+                decision_json(d, a, auto_execute) for a, d in zip(actions, decisions, strict=True)
+            ]
             if found is None and actions:
                 found = await _actionable_reason(session, state, actions)
         if found is not None:

@@ -63,8 +63,12 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "get_claims",
         "get_refund_history",
         "get_fx_rate",
+        "get_auto_approved_total",
     }
 )
+# M6.1c (owner decision 3): read tools the worker's CODE calls and a model is never offered:
+# not in the SOP registry's read vocabulary, never in a run's allowlist (`agent.sop.allowlist`).
+CODE_ONLY_READ_TOOLS: frozenset[str] = frozenset({"get_auto_approved_total"})
 
 _log = get_logger(__name__)
 
@@ -299,6 +303,7 @@ def caller_for_run(
 
 
 __all__ = [
+    "CODE_ONLY_READ_TOOLS",
     "READ_ONLY_TOOLS",
     "REFUSED_INVALID_ARGUMENTS",
     "REFUSED_NOT_ALLOWED",

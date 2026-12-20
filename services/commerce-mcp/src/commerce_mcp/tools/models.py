@@ -178,7 +178,13 @@ class FxRateOut(_Out):
     as_of: date
 
 
+class AutoApprovedTotalOut(_Out):
+    total: Money
+    window_days: int
+
+
 __all__ = [
+    "AutoApprovedTotalOut",
     "BuyerProfileOut",
     "ClaimOut",
     "ClaimsOut",

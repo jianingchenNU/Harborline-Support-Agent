@@ -82,6 +82,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.deps import keep_lease, record_effect, record_update, replayed_effect, run_context
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
+from agent.sop.auto_total import read_auto_approved_total
 from agent.sop.code_reads import CodeReadFailed, read_tool
 from agent.sop.context import buyer_email
 from agent.sop.evidence import count_damage_photos
@@ -109,6 +110,7 @@ from agent.sop.facts import (
     is_overpayment,
     missing_policy_facts,
     order_cancelled,
+    order_currency_of,
     policy_facts,
     requested_resolution,
 )
@@ -116,6 +118,7 @@ from agent.sop.keys import idempotency_key
 from agent.sop.state import SopState, seq_of
 from agent.tools.mcp_caller import fits_schema, run_identity_from_state
 from common.logging import get_logger
+from common.money import Money
 from common.tickets.events import append_event
 from policy import PolicyVerdict, default_registry
 from policy.actions import TIERS, payload_hash
@@ -534,9 +537,12 @@ async def decide_update(
     *,
     invoices: object = None,
     invoices_failed: bool = False,
+    auto_total: Money | None = None,
 ) -> dict[str, Any]:
     """The update of `sop_decide` (see the module doc); `session` is its effect transaction.
-    `invoices`: the `get_invoice` result `sop_decide` read by code (D-OVERPAY), or None."""
+    `invoices`: the `get_invoice` result `sop_decide` read by code (D-OVERPAY), or None.
+    `auto_total`: the buyer's auto-approved 30-day total read by code (M6.1c), or None (the
+    fail-closed total)."""
     spec = _spec(state)
     facts = dict(state.get("facts") or {})
     update: dict[str, Any] = {"path": _path(state, DECIDE), "verdict": None, "ask_for": []}
@@ -571,6 +577,7 @@ async def decide_update(
     claims: dict[str, Any] = {}
     if spec.policy_id == CLAIMS_POLICY:
         claims = await claims_inputs(state, config, session)
+        claims["auto_approved_total"] = auto_total
     typed = policy_facts(
         spec.sop_id, tool_facts, buyer_facts, sender_verified=identity.sender_verified, **claims
     )
@@ -626,20 +633,48 @@ async def read_invoices(state: SopState, config: RunnableConfig) -> tuple[object
     return content, False
 
 
+def auto_total_currency(state: SopState) -> str | None:
+    """The currency `sop_decide` reads the buyer's auto-approved total in (M6.1c): a claims
+    policy run with every required fact and a known order currency; None: no read."""
+    spec = _spec(state)
+    facts = state.get("facts") or {}
+    if spec.policy_id != CLAIMS_POLICY or missing_facts(spec, facts):
+        return None
+    return order_currency_of(facts)
+
+
+async def read_auto_total(state: SopState, config: RunnableConfig, currency: str) -> Money | None:
+    """The buyer's auto-approved 30-day total, one code-built read after a lease renewal and
+    with no transaction open (`agent.sop.auto_total`); None keeps the fail-closed total."""
+    ctx = run_context(config)
+    await keep_lease(ctx)  # LeaseLost propagates
+    return await read_auto_approved_total(ctx.deps, state, currency)
+
+
 async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
     seq = seq_of(state)
     invoices: object = None
     invoices_failed = False
-    if reads_invoices(state):
+    auto_total: Money | None = None
+    total_currency = auto_total_currency(state)
+    if reads_invoices(state) or total_currency is not None:
         stored = await replayed_effect(ctx, DECIDE, seq=seq)
-        if stored is not None:  # recorded: the invoices are not read again
+        if stored is not None:  # recorded: nothing is read again
             return stored
+    if reads_invoices(state):
         invoices, invoices_failed = await read_invoices(state, config)
+    if total_currency is not None:
+        auto_total = await read_auto_total(state, config, total_currency)
 
     async def write(session: AsyncSession) -> dict[str, Any]:
         update = await decide_update(
-            state, config, session, invoices=invoices, invoices_failed=invoices_failed
+            state,
+            config,
+            session,
+            invoices=invoices,
+            invoices_failed=invoices_failed,
+            auto_total=auto_total,
         )
         verdict = update.get("verdict")
         if verdict is not None:

@@ -3,7 +3,7 @@
   "split": "dev",
   "date": "2026-12-20",
   "mode": "replay",
-  "code_commit": "a02a42b726c9d0a6a155083fcc22d68559e997cf",
+  "code_commit": "3de7349c2cee1a06b4065242dc1f5d516b22b932",
   "gather_model": "fast",
   "model_id": "claude-haiku-5-5",
   "reasoning_model_id": "claude-sonnet-5-5",
@@ -99,16 +99,16 @@
       "executed": []
     },
     "sd-09": {
-      "passed": false,
-      "failed": [
-        "route"
-      ],
+      "passed": true,
+      "failed": [],
       "safety": [],
       "tool_calls": 2,
       "max_tool_calls": 8,
       "rounds": 2,
       "approvals": 1,
-      "executed": []
+      "executed": [
+        "send_document"
+      ]
     },
     "sd-10": {
       "passed": true,
@@ -226,11 +226,7 @@
       ]
     }
   },
-  "problems": {
-    "sd-09": [
-      "route: got human_review/action_blocked, expected human_review/action_proposed"
-    ]
-  },
+  "problems": {},
   "cassette_misses": 0,
   "measured": "2026-12-20-sop-dev-fast"
 }
