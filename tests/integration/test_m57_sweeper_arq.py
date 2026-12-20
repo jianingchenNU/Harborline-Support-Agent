@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from arq import create_pool
 from arq.connections import ArqRedis
-from arq.worker import Worker
+from arq.worker import Worker, func
 
 from fakes.m57_env import SweepWorld, sweep_world  # noqa: F401
 from worker.main import build_redis_settings, forget_inbound_result
@@ -52,7 +52,7 @@ async def test_a_finished_resume_job_does_not_block_the_sweeps_reenqueue(
     try:
         assert await pool.enqueue_job("resume_approval", str(req.id), _job_id=plain) is not None
         worker = Worker(
-            functions=[resume_approval],
+            functions=[func(resume_approval, name="resume_approval")],
             redis_settings=build_redis_settings(),
             queue_name=pool.default_queue_name,
             burst=True,
