@@ -57,6 +57,13 @@ class TicketState(TypedDict, total=False):
     # One entry per executed action of this run: {round, action_index, action_type, entity_id,
     # idempotency_key, outcome, result_ids}. Ids and codes only, never a token.
     executed_actions: list[dict[str, Any]]
+    # M5.5 (m5b-plan §6.2): the sanctions screen of THIS message's working text by name
+    # ({hit, matched, list_version}), set by identify_sender's recorded effect for every
+    # message that is not automatic mail; None before it ran.
+    sanctions_screen: dict[str, Any] | None
+    # M5.5 (m5b-plan §6.3): what `escalate` recorded ({reasons, status_reason, case_file_id,
+    # ticket_changed}); None when the run did not escalate.
+    escalation: dict[str, Any] | None
     # True once request_approval applied the run's classification (update_ticket skips it).
     classification_applied: bool
     flags: Annotated[list[str], operator.add]  # per-run flags (not `tickets.flags`)

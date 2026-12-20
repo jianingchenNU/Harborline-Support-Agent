@@ -667,8 +667,7 @@ fresh run is deferred (`Retry`, 30 s) while another message of the ticket has a 
 checkpoint on its thread), is unprocessed and is not parked. An unfinished M5a run on its ticket
 thread is resumed there. `run_sop` with proposals and an SOP review reason goes to `risk_gate`
 (D4: every valid proposal is gated, the run executes nothing). `risk_gate` routes (§4.4 rules
-1–7 of m5b-plan §4.2): escalate / `sanctions_hit` → `escalate` (until M5.5 a stub that hands the
-ticket to a human with `escalation_required`); block or SOP reason → `human_review` with the most
+1–7 of m5b-plan §4.2): escalate / `sanctions_hit` → `escalate` (M5.5 below); block or SOP reason → `human_review` with the most
 severe reason; not agent-actionable → `agent_not_actionable`; a pending request of another
 message for the same entity → `approval_pending`; nothing proposed → `update_ticket`; all `auto`
 and R1 → `execute_actions`; otherwise `request_approval` (request row, classification applied
@@ -682,6 +681,24 @@ superstep, token read from `approval_tokens_ready`, typed `details.code` outcome
 `taken_over` → `human_review`. While another message's request is pending, `human_review` adds
 the ticket flag `review_requested` instead of changing the status (S12). A run labelled 1.0/1.1
 keeps the M5a routes.
+
+**M5.5 — escalation** (m5b-plan §6; `agent.nodes.escalate`, `policy.sanctions.screen_text`).
+`identify_sender` screens the subject and quote-stripped body of every non-automatic message by
+name against `policy/policies/sanctions.yaml` (whole words, case-insensitive, the name's own
+spacing; no model) and records `sanctions_screen` in its effect; a hit routes `identify_sender →
+escalate` before `classify`, also over a review reason. `plan_subtasks → escalate` for any R4
+subtask (`payment_details_change`, `legal_or_chargeback` from the existing classification), before
+any SOP runs. `escalate` (one recorded effect, actor `system`, no reply, no tool): for a sender who
+may change the ticket, status `escalated` to `compliance` with the first reason in table order
+(`payment_details_change`, `legal_or_chargeback`, `tier_r4`, `sanctions_hit`, `verdict_escalate`,
+`bec_suspected`), the R4 intent as primary intent, flag `sanctions_hit` and `ticket.sanctions_hit`
+on a hit, watcher `role:supervisor` for legal or chargeback, `ticket.escalated` with
+`open_approvals`; for one who may not, only the flag `escalation_signal` and its event; always a
+case file (headers, sender, intents, entities, SOP facts, proposals, verdicts; no body text) and
+notifications to `pool:compliance` (+ `pool:supervisor` for legal or chargeback). The gate's
+`escalate` outcome now ends in `escalated` with reason `verdict_escalate` / `tier_r4`.
+`human_review` never moves an `escalated` ticket (e.g. `agent_not_actionable`). Takeover of an
+escalated ticket: compliance or admin only, status kept (API, M5.4b).
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
 language, text_en, attachments[], classification, subtasks[], current_subtask,
@@ -971,7 +988,9 @@ so a pending 1.1 run resumes; m5b-plan §4.1). Public node names added — main 
 `request_approval`, `await_approval` (the interrupt; `approval_requests.node` names it, so rule (2)
 applies to it), `revalidate`, `execute_actions`, `escalate`. State fields added (reset by every
 fresh run): `gate_decisions`, `approval_round`, `revalidate_mode`, `approval_id`,
-`approval_outcome`, `executed_actions`, `classification_applied`; none holds a token (the interrupt
+`approval_outcome`, `executed_actions`, `classification_applied` (M5.5, still 1.2: edges
+`identify_sender → escalate`, `plan_subtasks → escalate` and the fields `sanctions_screen`,
+`escalation`); none holds a token (the interrupt
 and resume values carry the approval id only, ruling C). The LangGraph thread is now one per
 message run (`thread_id = f"{ticket_id}:{message_id}"`, m5b-plan §4.1 D1); an unfinished M5a run
 on its ticket thread is resumed there. A run whose state says `1.0`/`1.1` keeps the M5a routes

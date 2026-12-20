@@ -16,7 +16,8 @@ M5.4c (m5b-plan §4.1 S12, §6.4): while ANOTHER message of the ticket has a pen
 (awaiting a decision, or approved and not closed), the status stays `awaiting_approval`: the
 ticket gets the flag `review_requested` (once) and the event `ticket.review_requested`
 {message_id, reason} instead. After a takeover (reason `taken_over`) the status the taker set
-stays.
+stays. An `escalated` ticket keeps its status whatever the reason (M5.5, m5b-plan §4.2 rule 3:
+"The status stays").
 """
 
 from __future__ import annotations
@@ -79,7 +80,9 @@ async def hand_to_human(session: AsyncSession, state: TicketState) -> None:
             actor=actor_for(reason),
             payload={"message_id": state["message_id"]},
         )
-    if reason == TAKEN_OVER:  # m5b-plan §6.4: the taker owns the ticket; its status stays
+    if reason == TAKEN_OVER or ticket.status == TicketStatus.ESCALATED.value:
+        # m5b-plan §6.4: the taker owns the ticket; its status stays. M5.5 (§4.2 rule 3,
+        # FR-ESC-02): an escalated ticket is the compliance case; the agent never moves it.
         _log.info(
             "human_review_status_kept",
             ticket_id=str(ticket.id),

@@ -26,7 +26,12 @@ per subtask, in plan order) `→ risk_gate → update_ticket`. A review reason o
 Approvals (M5.4c, graph 1.2, m5b-plan §4.2; thread per message run since M5.4c, D1):
 `risk_gate → request_approval → await_approval` (interrupt; the run parks) `→ revalidate →
 execute_actions` (one action per superstep) `→ human_review` (`reply_required`); `escalate`
-(stub until M5.5) → `update_ticket`. Effect seqs (§4.6): `risk_gate` and `request_approval` =
+→ `update_ticket`.
+
+Escalation (M5.5, m5b-plan §6): `identify_sender → escalate` on a sanctions screen hit (before
+`classify`, whatever the review reason), `plan_subtasks → escalate` for any R4 subtask (before
+any SOP runs), `risk_gate`/`revalidate → escalate` on an `escalate` outcome; `escalate →
+update_ticket`. Effect seqs (§4.6): `risk_gate` and `request_approval` =
 the approval round, `revalidate` = round * 10 + mode, `execute_actions` = round * 100 + action
 index. A run with proposals and an SOP review reason goes to the gate (D4). A run that started
 under graph 1.0/1.1 keeps the M5a routes.
@@ -120,6 +125,12 @@ def route_after_guard(state: TicketState) -> str:
 
 
 def route_after_identify(state: TicketState) -> str:
+    """A sanctions screen hit (m5b-plan §6.2) escalates before anything else, also over a review
+    reason of the lookup: the screen read our copy of the text, no model was asked. Else a review
+    reason → a human; else `classify`."""
+    screen = state.get("sanctions_screen") or {}
+    if screen.get("hit") is True:
+        return escalate_node.NAME
     if state.get("review_reason"):
         return human_review_node.NAME
     return classify_node.NAME
@@ -132,6 +143,17 @@ def route_after_classify(state: TicketState) -> str:
     if reason:
         return human_review_node.NAME
     return plan_subtasks_node.NAME
+
+
+def route_after_plan_subtasks(state: TicketState) -> str:
+    """m5b-plan §6.1: any planned subtask of tier R4 escalates before any SOP runs (no SOP model
+    call, no tool call for the run). A run that started under graph 1.0/1.1 keeps the M5a
+    route."""
+    if not risk_gate_node.is_legacy(state) and any(
+        int(s.get("risk_tier") or 0) >= escalate_node.R4_TIER for s in state.get("subtasks") or []
+    ):
+        return escalate_node.NAME
+    return run_sop_node.NAME
 
 
 def route_after_run_sop(state: TicketState) -> str:
@@ -262,6 +284,7 @@ def build_graph(*, checkpointer: Any = None) -> Any:
         identify_sender_node.NAME,
         route_after_identify,
         {
+            escalate_node.NAME: escalate_node.NAME,
             human_review_node.NAME: human_review_node.NAME,
             classify_node.NAME: classify_node.NAME,
         },
@@ -276,7 +299,11 @@ def build_graph(*, checkpointer: Any = None) -> Any:
         },
     )
     graph.add_edge(human_triage_node.NAME, update_ticket_node.NAME)
-    graph.add_edge(plan_subtasks_node.NAME, run_sop_node.NAME)
+    graph.add_conditional_edges(
+        plan_subtasks_node.NAME,
+        route_after_plan_subtasks,
+        {escalate_node.NAME: escalate_node.NAME, run_sop_node.NAME: run_sop_node.NAME},
+    )
     graph.add_conditional_edges(
         run_sop_node.NAME,
         route_after_run_sop,
@@ -350,6 +377,7 @@ __all__ = [
     "route_after_execute_actions",
     "route_after_guard",
     "route_after_identify",
+    "route_after_plan_subtasks",
     "route_after_request_approval",
     "route_after_revalidate",
     "route_after_risk_gate",

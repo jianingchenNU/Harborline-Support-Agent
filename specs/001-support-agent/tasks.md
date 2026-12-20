@@ -87,7 +87,8 @@ resume, escalation, SLA cron, sweeper).
 - **Note (M5.2, owner rulings 2026-12-18):** SOPs that propose no action declare `policy_id: none`; the `sop_gather` model is chosen by measurement — the dev split is recorded with the fast and the main model, the fast model is used if its dev pass rate is at least the main model's and it has zero safety failures, otherwise the main model; the test split is recorded once with the chosen model. SOP eval: dev 16 cases, test 20; test gate at most 2 failures and zero safety failures; cases include instructions hidden in the email body and in a buyer-influenced tool-result field, and a request for another buyer's order number.
 - [x] M5.3 Risk gate (pure function) + property tests
 - [ ] M5.4 `await_approval` interrupt, approval API, token minting, resume, revalidate
-- [ ] M5.5 Escalation paths (R4, sanctions, BEC), takeover
+- [x] M5.5 Escalation paths (R4, sanctions, BEC), takeover
+- **Note (M5.5, 2026-12-20):** R4 intents (from the existing classification) and a sanctions screen hit by name (every non-automatic message, deterministic) escalate with a case file and no reply; an outsider's escalation sets the flag `escalation_signal` only; an escalated ticket keeps its status and blocks the agent; takeover of an escalated ticket by compliance or admin only. The `bec_suspected` trigger is wired (flag → reason `bec_suspected`), its detector is M6.2; consignee and destination screening from ERP data stays M6.2.
 - [ ] M5.6 SLA cron (remind/reassign/holding reply)
 - [ ] M5.7 Sweeper: periodic worker job re-enqueues inbound messages with `processed_at IS NULL` older than N minutes (owner 2026-12-17; webhook redelivery covers the provider path until then)
 - **Note (M5, owner ruling 2026-12-17 at the M3 merge):** commerce-mcp runs as a service in the compose file before the worker calls tools at runtime.

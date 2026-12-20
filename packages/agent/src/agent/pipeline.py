@@ -140,6 +140,8 @@ def initial_state(ticket_id: UUID, message_id: UUID, *, graph_version: str) -> d
         "approval_outcome": None,
         "executed_actions": [],
         "classification_applied": False,
+        "sanctions_screen": None,
+        "escalation": None,
         "review_reason": None,
         "flags": Overwrite([]),
         "path": Overwrite([]),

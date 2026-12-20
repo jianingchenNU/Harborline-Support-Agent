@@ -138,6 +138,11 @@ for the router), `approval_round` (0, 1, 2; incremented only by `revalidate`'s r
 `approval_outcome` (`approved` | `rejected` | `taken_over`), `executed_actions` (`{round,
 action_index, action_type, entity_id, idempotency_key, outcome, result_ids}` per executed action),
 `classification_applied` (set by `request_approval`, so `update_ticket` does not apply it twice).
+M5.5 (graph 1.2, fields added; m5b-plan §6): `sanctions_screen` (`{hit, matched, list_version}`
+of THIS message's working text, set by `identify_sender`'s recorded effect for every message
+that is not automatic mail; `matched` = the listed names as written in
+`policy/policies/sanctions.yaml`, in file order) and `escalation` (`{reasons, status_reason,
+case_file_id, ticket_changed}`, set by `escalate`); both None in a fresh run.
 Idempotency keys of round r >= 1 are `sha256(json([ns, ticket, message, ordinal, action_type,
 entity_id, r]))`; round 0 keeps the M5a formula (`agent.sop.keys.idempotency_key`). One
 LangGraph thread per message run: `thread_id = f"{ticket_id}:{message_id}"`.
