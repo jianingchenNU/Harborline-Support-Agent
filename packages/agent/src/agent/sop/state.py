@@ -41,6 +41,9 @@ class SopState(TypedDict, total=False):
     tool_not_allowed: bool  # a call outside the allowlist was refused in this run
     review_reason: str | None
     verdict: dict[str, Any] | None  # `PolicyVerdict` as JSON; None without a policy
+    # The typed policy input facts the verdict was evaluated on, as JSON (M5.4c: the request
+    # row's `policy_facts`, re-evaluated by the API on an edit); None without a verdict.
+    policy_facts: dict[str, Any] | None
     ask_for: list[str]  # what is missing when the reason is `needs_info`
     proposed_actions: list[dict[str, Any]]
 

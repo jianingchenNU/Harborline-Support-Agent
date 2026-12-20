@@ -336,7 +336,7 @@ Key decisions:
 
 ## 4. Agent graph design
 
-### 4.1 Main graph `ticket_graph` (one LangGraph thread per ticket: `thread_id = ticket_id`)
+### 4.1 Main graph `ticket_graph` (one LangGraph thread per message run since M5.4c: `thread_id = f"{ticket_id}:{message_id}"`; M5a: `thread_id = ticket_id`)
 
 ```mermaid
 flowchart TD
@@ -352,7 +352,8 @@ flowchart TD
   F -->|yes| G[run_sop  subgraph]
   G --> R[risk_gate]
   R -->|auto| X[execute_actions]
-  R -->|needs approval| AP[await_approval  interrupt]
+  R -->|needs approval| RQ[request_approval]
+  RQ --> AP[await_approval  interrupt]
   AP -->|approved/edited| V[revalidate]
   V -->|state unchanged| X
   V -->|changed| G
@@ -657,6 +658,30 @@ start-up are fetched again by a later job (`agent.tools.schemas`, below); until 
 that needs a tool stops at `sop_start` with `erp_unavailable`. Known limits: (part 1) `kb_search` is not offered by any SOP (the gather loop
 has no retrieval dependencies yet); (part 2b) actions are proposed and gated, never executed.
 
+
+**M5.4c — approval graph** (m5b-plan §4, §5; `agent.nodes.request_approval`, `await_approval`,
+`revalidate`, `execute_actions`, `escalate`, `agent.pipeline`, `worker.main`; graph 1.2). One
+LangGraph thread per message run (`thread_id = f"{ticket_id}:{message_id}"`, D1); the ticket
+lease still serialises runs, and a DB ordering rule replaces the thread-per-ticket deferral: a
+fresh run is deferred (`Retry`, 30 s) while another message of the ticket has a started run (a
+checkpoint on its thread), is unprocessed and is not parked. An unfinished M5a run on its ticket
+thread is resumed there. `run_sop` with proposals and an SOP review reason goes to `risk_gate`
+(D4: every valid proposal is gated, the run executes nothing). `risk_gate` routes (§4.4 rules
+1–7 of m5b-plan §4.2): escalate / `sanctions_hit` → `escalate` (until M5.5 a stub that hands the
+ticket to a human with `escalation_required`); block or SOP reason → `human_review` with the most
+severe reason; not agent-actionable → `agent_not_actionable`; a pending request of another
+message for the same entity → `approval_pending`; nothing proposed → `update_ticket`; all `auto`
+and R1 → `execute_actions`; otherwise `request_approval` (request row, classification applied
+once, status walk to `awaiting_approval`, `approval.requested`) → `await_approval` (interrupt
+value and resume value: the approval id only) — the run PARKS, `processed_at` stays NULL. The
+API's decision enqueues `resume_approval` (`resume:<id>`), which resumes the interrupt by its id;
+`approved` → `revalidate` (fresh ERP reads, checks (a)–(e), closure `voided` with the first
+failing reason and a new round, at most rounds 0–2) → `execute_actions` (one action per
+superstep, token read from `approval_tokens_ready`, typed `details.code` outcomes, retries on
+`busy` / `in_progress`, token-free failures) → `human_review` `reply_required`; `rejected` /
+`taken_over` → `human_review`. While another message's request is pending, `human_review` adds
+the ticket flag `review_requested` instead of changing the status (S12). A run labelled 1.0/1.1
+keeps the M5a routes.
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
 language, text_en, attachments[], classification, subtasks[], current_subtask,
@@ -941,6 +966,17 @@ SOP subgraph `run_sop`: `sop_start`, `sop_gather`, `sop_call_tool`, `sop_extract
 every fresh run). No migration note needed (no node renamed or removed).
 M5.2 part 2a adds no node and no state field (new review reasons, ticket flags and events
 only), so `GRAPH_VERSION` stays `1.1`; a pending run resumes under the new rules.
+M5.4c: `GRAPH_VERSION` = `1.2` (MINOR: nodes and state fields added, nothing renamed or removed,
+so a pending 1.1 run resumes; m5b-plan §4.1). Public node names added — main graph:
+`request_approval`, `await_approval` (the interrupt; `approval_requests.node` names it, so rule (2)
+applies to it), `revalidate`, `execute_actions`, `escalate`. State fields added (reset by every
+fresh run): `gate_decisions`, `approval_round`, `revalidate_mode`, `approval_id`,
+`approval_outcome`, `executed_actions`, `classification_applied`; none holds a token (the interrupt
+and resume values carry the approval id only, ruling C). The LangGraph thread is now one per
+message run (`thread_id = f"{ticket_id}:{message_id}"`, m5b-plan §4.1 D1); an unfinished M5a run
+on its ticket thread is resumed there. A run whose state says `1.0`/`1.1` keeps the M5a routes
+(`risk_gate` → `human_review` | `update_ticket`) and never enters the approval nodes. No
+migration note needed (no node renamed or removed).
 
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small

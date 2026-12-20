@@ -22,12 +22,22 @@ def idempotency_key(
     subtask_ordinal: int,
     action_type: str,
     entity_id: str,
+    round: int = 0,
 ) -> str:
-    encoded = json.dumps(
-        [_DOMAIN, str(ticket_id), str(message_id), int(subtask_ordinal), action_type, entity_id],
-        ensure_ascii=True,
-        separators=(",", ":"),
-    )
+    """Round 0 is the M5a key, byte for byte (the key is fixed at proposal and kept through
+    approval, edits and retries of that round); a later round r >= 1 of the same message run
+    appends r, so a definitive failure of round r never makes round r + 1 a key reuse."""
+    parts: list[object] = [
+        _DOMAIN,
+        str(ticket_id),
+        str(message_id),
+        int(subtask_ordinal),
+        action_type,
+        entity_id,
+    ]
+    if int(round) != 0:
+        parts.append(int(round))
+    encoded = json.dumps(parts, ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("ascii")).hexdigest()
 
 

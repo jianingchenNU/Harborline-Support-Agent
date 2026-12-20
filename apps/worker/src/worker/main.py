@@ -37,6 +37,14 @@ from psycopg.rows import dict_row
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from agent.approvals import (
+    AWAITING,
+    CLOSED,
+    DECIDED,
+    RequestRef,
+    latest_of_message,
+    read_effective,
+)
 from agent.contacts import McpContactLookup
 from agent.deps import GraphDeps
 from agent.llm.router import build_runtime_router
@@ -55,6 +63,9 @@ from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
 
 INBOUND_JOB_PREFIX = "inbound:"  # api.inbound.inbound_job_id
+RESUME_JOB = "resume_approval"
+RESUME_JOB_PREFIX = "resume:"  # m5b-plan §4.3: the API enqueues `resume:<approval_id>`
+FORGOTTEN_PREFIXES = (INBOUND_JOB_PREFIX, RESUME_JOB_PREFIX)
 CHECKPOINT_SCHEMA = "lg_checkpoints"
 # Holder name of this process's runs when the context names none (one per process; a live
 # lease blocks every other run, also one of the same process, so the name need not be unique
@@ -67,7 +78,8 @@ THREAD_BUSY_DEFER = timedelta(seconds=30)
 
 _log = get_logger(__name__)
 
-# The pipeline's return value (agent.pipeline.RunResult) is not used by the job.
+# The pipeline's return value (agent.pipeline.RunResult): its `outcome` tells a run that parked
+# at an approval ("parked") from one that ended ("processed", the default when it has none).
 Pipeline = Callable[[UUID, Lease], Awaitable[object]]
 SessionFactory = async_sessionmaker[AsyncSession]
 
@@ -114,12 +126,16 @@ async def process_inbound_message(ctx: dict[str, Any], message_id: str) -> str:
     short transaction that commits only while the lease holds. Results:
     - "unknown" / "already_processed": nothing to do (also when found after taking the lease);
     - "processed": the run finished and `processed_at` is set;
+    - "parked": the run stopped at `await_approval` (M5.4c); `processed_at` stays NULL;
+    - "awaiting_approval" / "resume_enqueued": the message's run is parked at a request that
+      awaits a decision (nothing is run) / that is decided (its resume job is enqueued);
     - "lease_lost": this run lost its lease (another worker took the ticket over); nothing of
       the run's later work was written and the job ends quietly.
-    It raises `arq.worker.Retry(defer=...)` while another run's lease is live or the ticket's
-    thread is pending for another message, and when the run's lease expired without anyone
-    taking it (gate fix 1, F4: the redelivered job resumes the run); when the pipeline raises,
-    the lease is released and the error re-raised (the message stays unprocessed).
+    It raises `arq.worker.Retry(defer=...)` while another run's lease is live or another message
+    of the ticket has a started, unfinished and unparked run (m5b-plan §4.1 D1), and when the
+    run's lease expired without anyone taking it (gate fix 1, F4: the redelivered job resumes
+    the run); when the pipeline raises, the lease is released and the error re-raised (the
+    message stays unprocessed).
 
     M5.1c, owner note 1 (ruling 2026-12-17): "no inbound buyer message may end without an
     effect on a ticket or a flag a human can see; this covers the reply that arrives while its
@@ -144,6 +160,9 @@ async def process_inbound_message(ctx: dict[str, Any], message_id: str) -> str:
     ticket_id, processed_at = found
     if processed_at is not None:
         return "already_processed"
+    parked = await _parked(factory, mid)
+    if parked is not None:
+        return await _parked_result(ctx, parked)
     lease = await _lease(factory, ticket_id, mid, holder=holder, now=clock(), duration=duration)
     try:
         again = await _message(factory, mid)  # another run may have finished it meanwhile
@@ -162,6 +181,86 @@ async def process_inbound_message(ctx: dict[str, Any], message_id: str) -> str:
         await release(factory, lease, now=clock())
         lease = await _lease(factory, moved_to, mid, holder=holder, now=clock(), duration=duration)
     return await _run(factory, pipeline, lease, mid, clock=clock)
+
+
+async def _parked(factory: SessionFactory, message_id: UUID) -> RequestRef | None:
+    """The message's latest request when its run waits on it: awaiting a decision, or decided
+    and not closed yet (the resume job has not run)."""
+    async with factory() as session:
+        ref = await latest_of_message(session, message_id)
+        await session.rollback()
+    if ref is None or ref.status not in {AWAITING, *DECIDED}:
+        return None
+    return ref
+
+
+async def _parked_result(ctx: dict[str, Any], ref: RequestRef) -> str:
+    """m5b-plan §4.3: an inbound job of a parked message does not invoke the graph (with `None`
+    it would only re-raise the interrupt, R-1): a request awaiting a decision →
+    "awaiting_approval"; a decided one → its resume job is enqueued, "resume_enqueued"."""
+    if ref.status == AWAITING:
+        return "awaiting_approval"
+    await ctx["redis"].enqueue_job(RESUME_JOB, str(ref.id), _job_id=f"{RESUME_JOB_PREFIX}{ref.id}")
+    return "resume_enqueued"
+
+
+async def resume_approval(ctx: dict[str, Any], approval_id: str) -> str:
+    """Resume the run parked at a decided approval request (m5b-plan §4.3; M5.4c).
+
+    Enqueued by the API as `resume:<approval_id>` after a decision (approve with the last key,
+    reject, takeover). Results: "unknown" (no such request), "not_decided" (still awaiting a
+    decision: a no-op), "closed" (the worker already closed it: a no-op), "superseded" (the run
+    waits on ANOTHER request of the message: a no-op), "already_resumed" (the message is
+    processed), "processed" (the run reached its end; `processed_at` set fenced), "parked" (it
+    parked again at a new round's request) and "lease_lost". `Retry` while another run holds the
+    ticket's lease, as the inbound job (max_tries 20).
+    """
+    factory: SessionFactory = ctx["session_factory"]
+    pipeline: Any = ctx["pipeline"]
+    holder: str = ctx.get("holder") or PROCESS_HOLDER
+    duration: timedelta = ctx.get("lease_duration") or LEASE_DURATION
+    clock: Callable[[], datetime] = ctx.get("clock") or utcnow
+    try:
+        aid = UUID(approval_id)
+    except ValueError:
+        return "unknown"
+    ref = await read_effective(factory, aid)
+    if ref is None:
+        return "unknown"
+    if ref.status == AWAITING:
+        return "not_decided"
+    if ref.status in CLOSED:
+        # a closed request whose run has ended is a no-op; one whose run stopped after the
+        # closure committed (a crash before the checkpoint, C5/C6, or before a new round's
+        # request) still has to finish its run
+        found = await _message(factory, ref.message_id)
+        if found is None or found[1] is not None:
+            return "closed"
+    lease = await _lease(
+        factory, ref.ticket_id, ref.message_id, holder=holder, now=clock(), duration=duration
+    )
+    try:
+        result = await pipeline.resume(aid, lease)
+        outcome = str(getattr(result, "outcome", "processed"))
+        if outcome == "processed":
+            await _set_processed(factory, lease, ref.message_id, clock=clock)
+    except LeaseLost:
+        return await _lease_lost(factory, lease, clock=clock)
+    except BaseException:
+        await release(factory, lease, now=clock())
+        raise
+    await release(factory, lease, now=clock())
+    return outcome
+
+
+async def _set_processed(
+    factory: SessionFactory, lease: Lease, mid: UUID, *, clock: Callable[[], datetime]
+) -> None:
+    """`processed_at`, fenced: only when the run reached its END (N9)."""
+    async with fenced_transaction(factory, lease, clock=clock) as session:
+        message = await session.get(Message, mid)
+        if message is not None and message.processed_at is None:
+            message.processed_at = clock()
 
 
 async def _lease(
@@ -222,13 +321,14 @@ async def _run(
     *,
     clock: Callable[[], datetime],
 ) -> str:
-    """Run the pipeline under `lease`, set `processed_at` fenced, release the lease."""
+    """Run the pipeline under `lease`, set `processed_at` fenced when the run ended (not when it
+    parked at an approval: "parked"), release the lease."""
     try:
-        await pipeline(mid, lease)
-        async with fenced_transaction(factory, lease, clock=clock) as session:
-            message = await session.get(Message, mid)
-            if message is not None and message.processed_at is None:
-                message.processed_at = clock()
+        result = await pipeline(mid, lease)
+        outcome = str(getattr(result, "outcome", "processed"))
+        if outcome != "parked":  # N9: a parked run leaves `processed_at` NULL
+            outcome = "processed"
+            await _set_processed(factory, lease, mid, clock=clock)
     except LeaseLost:
         return await _lease_lost(factory, lease, clock=clock)
     except ThreadBusy:
@@ -238,7 +338,7 @@ async def _run(
         await release(factory, lease, now=clock())
         raise
     await release(factory, lease, now=clock())
-    return "processed"
+    return outcome
 
 
 async def read_tool_schemas(caller: McpHttpToolCaller) -> dict[str, dict[str, Any]] | None:
@@ -312,15 +412,17 @@ async def forget_inbound_result(ctx: dict[str, Any]) -> None:
 
     arq refuses to enqueue a job id while its result exists (kept 1 h by default). Without this
     a redelivery of a message whose job FAILED would be answered 200 but queue nothing. The
-    exactly-once guard is `messages.processed_at`, not the job id.
+    exactly-once guard is `messages.processed_at`, not the job id. The same holds for the
+    resume job (`resume:<approval_id>`, m5b-plan §4.3 S13): a re-enqueue after a finished resume
+    job must run (the guards are the request's effective status and `processed_at`).
     """
     job_id = str(ctx.get("job_id", ""))
-    if job_id.startswith(INBOUND_JOB_PREFIX):
+    if job_id.startswith(FORGOTTEN_PREFIXES):
         await ctx["redis"].delete(result_key_prefix + job_id)
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [ping, process_inbound_message]
+    functions: ClassVar[list[Any]] = [ping, process_inbound_message, resume_approval]
     on_startup = on_startup
     on_shutdown = on_shutdown
     after_job_end = forget_inbound_result

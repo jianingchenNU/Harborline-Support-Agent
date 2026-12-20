@@ -30,6 +30,12 @@ from typing import Any, cast
 
 import jwt
 
+from commerce_mcp.errors import (
+    CODE_SCOPE_MISMATCH,
+    CODE_TOKEN_EXPIRED,
+    CODE_TOKEN_INVALID,
+    CODE_TOKEN_LIFETIME,
+)
 from common.errors import Unauthorized
 from common.money import Money
 
@@ -64,6 +70,22 @@ INVALID = "invalid approval token"
 EXPIRED = "approval token expired"
 LIFETIME_TOO_LONG = "approval token lifetime too long"
 SCOPE_MISMATCH = "approval token scope mismatch"
+# Typed `details.code` of each failure (contracts/mcp-tools.md, m5b-plan §4.4 S4): the caller
+# classifies an outcome by code, never by the message text.
+CODE_INVALID = CODE_TOKEN_INVALID
+CODE_EXPIRED = CODE_TOKEN_EXPIRED
+CODE_LIFETIME = CODE_TOKEN_LIFETIME
+_CODES: dict[str, str] = {
+    INVALID: CODE_INVALID,
+    EXPIRED: CODE_EXPIRED,
+    LIFETIME_TOO_LONG: CODE_LIFETIME,
+    SCOPE_MISMATCH: CODE_SCOPE_MISMATCH,
+}
+
+
+def denied(message: str) -> Unauthorized:
+    """`Unauthorized` with the fixed message and its typed code (nothing of the token)."""
+    return Unauthorized(message, details={"code": _CODES[message]})
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,24 +166,24 @@ class KeySet:
 def _str(claims: Mapping[str, Any], name: str) -> str:
     value = claims[name]
     if not isinstance(value, str) or not value.strip():
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
     return value
 
 
 def _int(claims: Mapping[str, Any], name: str) -> int:
     value = claims[name]
     if isinstance(value, bool) or not isinstance(value, int):
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
     return value
 
 
 def _str_list(claims: Mapping[str, Any], name: str) -> tuple[str, ...]:
     value = claims[name]
     if not isinstance(value, list) or not value:
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
     items = cast(list[object], value)
     if not all(isinstance(v, str) and v.strip() for v in items):
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
     return tuple(cast(list[str], items))
 
 
@@ -170,11 +192,11 @@ def _amount(claims: Mapping[str, Any]) -> Money | None:
     if minor is None and currency is None:
         return None
     if isinstance(minor, bool) or not isinstance(minor, int) or not isinstance(currency, str):
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
     try:
         return Money(amount_minor=minor, currency=currency)
     except ValueError:
-        raise Unauthorized(INVALID) from None
+        raise denied(INVALID) from None
 
 
 def _verified_claims(token: str, keys: KeySet) -> tuple[str, dict[str, Any]]:
@@ -182,13 +204,13 @@ def _verified_claims(token: str, keys: KeySet) -> tuple[str, dict[str, Any]]:
     try:
         header = jwt.get_unverified_header(token)
     except (jwt.PyJWTError, ValueError, TypeError):
-        raise Unauthorized(INVALID) from None
+        raise denied(INVALID) from None
     kid = header.get("kid")
     if header.get("alg") != ALGORITHM or not isinstance(kid, str) or not kid:
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
     key = keys.get(kid)
     if key is None:
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
     try:
         claims: dict[str, Any] = jwt.decode(
             token,
@@ -208,7 +230,7 @@ def _verified_claims(token: str, keys: KeySet) -> tuple[str, dict[str, Any]]:
             },
         )
     except (jwt.PyJWTError, ValueError, TypeError):
-        raise Unauthorized(INVALID) from None
+        raise denied(INVALID) from None
     return kid, claims
 
 
@@ -218,24 +240,24 @@ def decode_approval_token(token: str, keys: KeySet, *, now: datetime) -> Approva
         raise ValueError("now must be timezone-aware")
     kid, claims = _verified_claims(token, keys)
     if any(name not in claims for name in REQUIRED_CLAIMS):
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
 
     iat, nbf, exp = _int(claims, "iat"), _int(claims, "nbf"), _int(claims, "exp")
     issued_at = datetime.fromtimestamp(iat, UTC)
     not_before = datetime.fromtimestamp(nbf, UTC)
     expires_at = datetime.fromtimestamp(exp, UTC)
     if expires_at <= issued_at or not_before > expires_at:
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
     if expires_at - issued_at > MAX_LIFETIME:
-        raise Unauthorized(LIFETIME_TOO_LONG)
+        raise denied(LIFETIME_TOO_LONG)
     if issued_at > now + LEEWAY or not_before > now + LEEWAY:
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
     if now > expires_at + LEEWAY:
-        raise Unauthorized(EXPIRED)
+        raise denied(EXPIRED)
 
     roles = _str_list(claims, "approver_roles")
     if not set(roles) <= APPROVER_ROLES:
-        raise Unauthorized(INVALID)
+        raise denied(INVALID)
     scope = ApprovalScope(
         action_type=_str(claims, "action_type"),
         entity_type=_str(claims, "entity_type"),
@@ -278,7 +300,7 @@ def check_scope(grant: ApprovalGrant, expected: ApprovalScope) -> None:
         or got.version != expected.version
         or got.payload_hash != expected.payload_hash
     ):
-        raise Unauthorized(SCOPE_MISMATCH)
+        raise denied(SCOPE_MISMATCH)
 
 
 def verify_approval_token(
@@ -298,6 +320,10 @@ __all__ = [
     "ALGORITHM",
     "APPROVER_ROLES",
     "AUDIENCE",
+    "CODE_EXPIRED",
+    "CODE_INVALID",
+    "CODE_LIFETIME",
+    "CODE_SCOPE_MISMATCH",
     "ISSUER",
     "LEEWAY",
     "MAX_LIFETIME",
@@ -308,5 +334,6 @@ __all__ = [
     "check_scope",
     "covers",
     "decode_approval_token",
+    "denied",
     "verify_approval_token",
 ]

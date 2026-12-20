@@ -513,6 +513,7 @@ async def decide_update(
         spec.policy_id, model.model_validate(typed)
     )
     update["verdict"] = verdict.model_dump(mode="json")
+    update["policy_facts"] = model.model_validate(typed).model_dump(mode="json")
     if verdict.decision == NEEDS_INFO:
         update.update(review_reason=NEEDS_INFO, ask_for=list(verdict.ask_for))
     return update
@@ -644,8 +645,15 @@ def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
     return None
 
 
-def proposed_action(action_type: str, state: SopState) -> dict[str, Any] | None:
-    """One `ProposedAction` (contracts/agent-state.md) as JSON, or None (see `action_payload`)."""
+def proposed_action(
+    action_type: str,
+    state: SopState,
+    *,
+    round: int = 0,
+) -> dict[str, Any] | None:
+    """One `ProposedAction` (contracts/agent-state.md) as JSON, or None (see `action_payload`).
+    `round` (M5.4c, m5b-plan §4.4): the approval round whose key the action gets; 0 = the M5a
+    key (`revalidate` rebuilds later rounds with this same builder)."""
     payload = action_payload(action_type, state)
     identity = run_identity_from_state(state)
     if payload is None or identity.acting_buyer_id is None:
@@ -676,6 +684,7 @@ def proposed_action(action_type: str, state: SopState) -> dict[str, Any] | None:
             subtask_ordinal=ordinal,
             action_type=action_type,
             entity_id=so_no,
+            round=round,
         ),
         "rationale": rationale,
     }

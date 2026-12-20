@@ -19,6 +19,38 @@ from common.errors import HarborlineError, Unavailable, ValidationError
 
 INTERNAL_ERROR_MESSAGE = "internal error in commerce-mcp"
 
+# The closed set of typed `details.code` values of the write path (contracts/mcp-tools.md
+# "Typed error codes", m5b-plan §4.4 S4): a client classifies a failed write by this code, never
+# by the message text. Versioned with the contract; a new code is a contract change.
+CODE_TOKEN_REQUIRED = "token_required"  # noqa: S105 - an error code, not a secret
+CODE_TOKEN_INVALID = "token_invalid"  # noqa: S105 - an error code, not a secret
+CODE_TOKEN_EXPIRED = "token_expired"  # noqa: S105 - an error code, not a secret
+CODE_TOKEN_LIFETIME = "token_lifetime"  # noqa: S105 - an error code, not a secret
+CODE_TOKEN_ALREADY_USED = "token_already_used"  # noqa: S105 - an error code, not a secret
+CODE_SCOPE_MISMATCH = "scope_mismatch"
+CODE_APPROVERS_NOT_COVERED = "approvers_not_covered"
+CODE_DISTINCT_APPROVERS = "distinct_approvers"
+CODE_VERSION_CONFLICT = "version_conflict"
+CODE_IN_PROGRESS = "in_progress"
+CODE_BUSY = "busy"
+CODE_IDEMPOTENCY_KEY_REUSE = "idempotency_key_reuse"
+ERROR_CODES: frozenset[str] = frozenset(
+    {
+        CODE_TOKEN_REQUIRED,
+        CODE_TOKEN_INVALID,
+        CODE_TOKEN_EXPIRED,
+        CODE_TOKEN_LIFETIME,
+        CODE_TOKEN_ALREADY_USED,
+        CODE_SCOPE_MISMATCH,
+        CODE_APPROVERS_NOT_COVERED,
+        CODE_DISTINCT_APPROVERS,
+        CODE_VERSION_CONFLICT,
+        CODE_IN_PROGRESS,
+        CODE_BUSY,
+        CODE_IDEMPOTENCY_KEY_REUSE,
+    }
+)
+
 
 def internal_error() -> HarborlineError:
     """The error a caller sees for a crash: no exception text, not retryable."""
@@ -58,4 +90,22 @@ def error_result(error: HarborlineError) -> CallToolResult:
     )
 
 
-__all__ = ["INTERNAL_ERROR_MESSAGE", "classify", "error_result", "internal_error"]
+__all__ = [
+    "CODE_APPROVERS_NOT_COVERED",
+    "CODE_BUSY",
+    "CODE_DISTINCT_APPROVERS",
+    "CODE_IDEMPOTENCY_KEY_REUSE",
+    "CODE_IN_PROGRESS",
+    "CODE_SCOPE_MISMATCH",
+    "CODE_TOKEN_ALREADY_USED",
+    "CODE_TOKEN_EXPIRED",
+    "CODE_TOKEN_INVALID",
+    "CODE_TOKEN_LIFETIME",
+    "CODE_TOKEN_REQUIRED",
+    "CODE_VERSION_CONFLICT",
+    "ERROR_CODES",
+    "INTERNAL_ERROR_MESSAGE",
+    "classify",
+    "error_result",
+    "internal_error",
+]

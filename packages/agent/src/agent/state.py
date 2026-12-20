@@ -2,7 +2,8 @@
 
 M3.4 carries only what its nodes need. The state is checkpointed (M5.1b, schema
 `lg_checkpoints`): ids, flags and routes only; no bytes, no ORM objects, no sessions, never an
-approval token. Every field is per run: a fresh run on the ticket's thread sets all of them
+approval token (an interrupt and its resume value carry only the approval id, ruling C).
+Every field is per run: a fresh run on the ticket's thread sets all of them
 (`agent.pipeline.initial_state`), so nothing of an earlier message's run leaks into it.
 """
 
@@ -41,6 +42,23 @@ class TicketState(TypedDict, total=False):
     # `ProposedAction`s (contracts/agent-state.md, as JSON, with `sop_ordinal`) of the SOP runs,
     # gated by risk_gate; none in M5.2 part 1.
     proposed_actions: list[dict[str, Any]]
+    # M5.4c (m5b-plan §4.2): the gate's decision per proposed action of the current round
+    # ({outcome, approvers (sorted), reasons}), in `proposed_actions` order (set by risk_gate).
+    gate_decisions: list[dict[str, Any]]
+    # The approval round of this message run: 0, 1, 2 (m5b-plan §4.6). Incremented only by the
+    # recorded effect of `revalidate` when it emits new proposals.
+    approval_round: int
+    # `check` (after an approval) | `rebuild` (after an execution outcome) | None: set by the
+    # node that routes to `revalidate`; its effect seq is round * 10 + (0 | 1).
+    revalidate_mode: str | None
+    approval_id: str | None  # the request of the current round (set by request_approval)
+    # `approved` | `rejected` | `taken_over` (set by await_approval from the DB after resume)
+    approval_outcome: str | None
+    # One entry per executed action of this run: {round, action_index, action_type, entity_id,
+    # idempotency_key, outcome, result_ids}. Ids and codes only, never a token.
+    executed_actions: list[dict[str, Any]]
+    # True once request_approval applied the run's classification (update_ticket skips it).
+    classification_applied: bool
     flags: Annotated[list[str], operator.add]  # per-run flags (not `tickets.flags`)
     review_reason: str | None  # set by a node that needs a human; read by human_review
     path: Annotated[list[str], operator.add]  # node names in the order they ran

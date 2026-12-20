@@ -5,7 +5,9 @@
 database session crosses the call: the nodes open their own short transactions and write their
 effects only while the lease holds (owner ruling B, 2026-12-18; `agent.runs`).
 
-One LangGraph thread per ticket (`thread_id` = ticket id). Every `ainvoke` uses durability
+One LangGraph thread per MESSAGE RUN (`thread_id = f"{ticket_id}:{message_id}"`, m5b-plan §4.1
+D1, C-1; it was the ticket id until M5.4c: a legacy thread that names this message and is
+unfinished is resumed where it is). Every `ainvoke` uses durability
 `"sync"`: a superstep's checkpoint is written before the next superstep starts, so a worker
 killed mid-run resumes after the last completed node, and a node that committed its effect but
 not its checkpoint finds the recorded effect when it is replayed (M5.1 carry-over: "A worker
@@ -26,8 +28,15 @@ Per run, from the thread's latest checkpoint:
 - pending for this message under another MAJOR version (plan §4.6) → the old checkpoint is not
   resumed; a fresh run goes straight to `human_review` with reason `graph_version_incompatible`
   (the sender identity recorded by `identify_sender` for this message, if any, is kept);
-- pending for ANOTHER message → `ThreadBusy` (the job defers; the pending message's own job
-  resumes it).
+- the ordering rule that replaces the thread per ticket (D1): another message of the ticket
+  whose run started (its thread has a checkpoint), is not processed and is not parked (no request
+  awaiting a decision or approved and unclosed) → `ThreadBusy` (the job defers; that message's
+  own job resumes it). A parked run never holds the ticket.
+
+A run that ends at the interrupt of `await_approval` is PARKED (`RunResult.outcome` "parked",
+`processed_at` stays NULL); the pipeline checks that the interrupt for the new request is
+persisted before it returns (LG5, T-RES-3). `pipeline.resume(approval_id, lease)` resumes it with
+`Command(resume={interrupt_id: approval_id})`: the resume value is the approval id only (ruling C).
 """
 
 from __future__ import annotations
@@ -35,13 +44,14 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
-from langgraph.types import Overwrite
+from langgraph.types import Command, Overwrite
 from sqlalchemy import select
 
-from agent.deps import GraphDeps, run_config
+from agent.approvals import DECIDED, parked_message_ids, read_effective
+from agent.deps import THREAD_KEY, GraphDeps, run_config, thread_id_of
 from agent.graph import GRAPH_VERSION_INCOMPATIBLE, build_graph
 from agent.nodes import identify_sender as identify_sender_node
 from agent.runs.effects import stored_effect
@@ -51,12 +61,18 @@ from common.tickets.models import Message
 # "MAJOR.MINOR" of `ticket_graph` (plan §4.6). Raise MAJOR when a checkpoint of the old graph
 # cannot be resumed by the new code (a node removed or renamed, a state field changed in
 # meaning); MINOR for compatible changes. Read at each run, never cached.
-GRAPH_VERSION = "1.1"  # 1.1 (M5.2): nodes run_sop and risk_gate, fields sop_results and
+GRAPH_VERSION = "1.2"  # 1.1 (M5.2): nodes run_sop and risk_gate, fields sop_results and
 # proposed_actions added; nothing renamed or removed, so a 1.0 checkpoint resumes (plan §4.6).
+# 1.2 (M5.4c): nodes request_approval, await_approval, revalidate, execute_actions, escalate and
+# the approval fields added (m5b-plan §4.1); a 1.1 run resumed under 1.2 keeps the M5a routes.
+PROCESSED, PARKED = "processed", "parked"
+SUPERSEDED, ALREADY_RESUMED = "superseded", "already_resumed"
+MAX_ROUNDS_PER_JOB = 4  # resumes of one job: the request's round and re-parks on decided ones
 
 
 class ThreadBusy(Exception):
-    """The ticket's thread has a pending run of another message; this message must wait."""
+    """Another message of the ticket has a started, unfinished and unparked run (m5b-plan §4.1
+    D1); this message must wait."""
 
     def __init__(self, ticket_id: UUID, pending_message_id: str | None) -> None:
         super().__init__(f"thread of ticket {ticket_id} is pending for another message")
@@ -82,9 +98,17 @@ class RunResult:
     subtasks: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     # The final graph state, read-only (`agent.tools.mcp_caller.run_identity_from_state`).
     state: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType(dict[str, Any]()))
+    # M5.4c: "processed" (END reached), "parked" (at `await_approval`; `approval_id` names the
+    # request), and for a resume "superseded" / "already_resumed" (nothing was run).
+    outcome: str = PROCESSED
+    approval_id: str | None = None
+
+    @property
+    def parked(self) -> bool:
+        return self.outcome == PARKED
 
 
-Pipeline = Callable[[UUID, Lease], Awaitable[RunResult]]
+Pipeline = Callable[[UUID, Lease], Awaitable[RunResult]]  # a `TicketPipeline` is one
 
 
 def major(version: object) -> str | None:
@@ -109,6 +133,13 @@ def initial_state(ticket_id: UUID, message_id: UUID, *, graph_version: str) -> d
         "subtasks": [],
         "sop_results": [],
         "proposed_actions": [],
+        "gate_decisions": [],
+        "approval_round": 0,
+        "revalidate_mode": None,
+        "approval_id": None,
+        "approval_outcome": None,
+        "executed_actions": [],
+        "classification_applied": False,
         "review_reason": None,
         "flags": Overwrite([]),
         "path": Overwrite([]),
@@ -143,54 +174,180 @@ async def deps_of_run(deps: GraphDeps) -> GraphDeps:
     return replace(deps, mcp_tool_schemas=schemas)
 
 
-def build_pipeline(deps: GraphDeps, *, checkpointer: Any = None) -> Pipeline:
-    """`pipeline(message_id, lease)`; `checkpointer` is the worker's `AsyncPostgresSaver` (None:
-    no checkpoint, every run is fresh)."""
-    graph = build_graph(checkpointer=checkpointer)
+async def _legacy_values(graph: Any, ticket_id: UUID) -> Mapping[str, Any]:
+    """The values of the ticket's M5a thread (`thread_id` = ticket id), if any."""
+    snapshot = await graph.aget_state({"configurable": {THREAD_KEY: str(ticket_id)}})
+    return snapshot.values or {}
 
-    async def run_input(message_id: UUID, lease: Lease, config: Any) -> dict[str, Any] | None:
+
+def _interrupts(snapshot: Any) -> list[Any]:
+    return [i for task in snapshot.tasks for i in task.interrupts]
+
+
+def _approval_of(interrupt: Any) -> str | None:
+    value: object = getattr(interrupt, "value", None)
+    if isinstance(value, Mapping):
+        found = cast(Mapping[str, Any], value).get("approval_id")
+        return found if isinstance(found, str) else None
+    return None
+
+
+class TicketPipeline:
+    """`pipeline(message_id, lease)` (the inbound run) and `pipeline.resume(approval_id, lease)`
+    (the resume job, m5b-plan §4.3) over one compiled graph and its checkpointer."""
+
+    def __init__(self, deps: GraphDeps, checkpointer: Any) -> None:
+        self.deps = deps
+        self.checkpointer = checkpointer
+        self.graph = build_graph(checkpointer=checkpointer)
+
+    # --- threads and ordering (D1) ---------------------------------------------------------
+    async def _config(self, deps: GraphDeps, lease: Lease) -> Any:
+        """The message's thread; a legacy (M5a) thread of the ticket that names this message
+        and is unfinished is resumed where it is."""
+        if self.checkpointer is not None:
+            legacy = await _legacy_values(self.graph, lease.ticket_id)
+            if legacy.get("message_id") == str(lease.message_id):
+                return run_config(deps, lease, thread_id=str(lease.ticket_id))
+        return run_config(deps, lease)
+
+    async def _another_run_is_open(self, lease: Lease) -> str | None:
+        """m5b-plan §4.1 D1 (replaces the thread-per-ticket `ThreadBusy` rule): another message
+        of the ticket whose run started (its thread has a checkpoint), is not processed and is
+        not parked → its id (this message waits); else None."""
+        if self.checkpointer is None:
+            return None
+        async with self.deps.session_factory() as session:
+            stmt = select(Message.id).where(
+                Message.ticket_id == lease.ticket_id,
+                Message.processed_at.is_(None),
+                Message.id != lease.message_id,
+            )
+            others = set((await session.execute(stmt)).scalars().all())
+            parked = await parked_message_ids(session, lease.ticket_id)
+            await session.rollback()
+        for other in sorted(others - parked, key=str):
+            config = {"configurable": {THREAD_KEY: thread_id_of(lease.ticket_id, other)}}
+            if await self.checkpointer.aget_tuple(config) is not None:
+                return str(other)
+        legacy = await _legacy_values(self.graph, lease.ticket_id)
+        pending = legacy.get("message_id")
+        if isinstance(pending, str) and pending != str(lease.message_id):
+            try:
+                pending_id = UUID(pending)
+            except ValueError:
+                return None
+            if pending_id in others and pending_id not in parked:
+                return pending
+        return None
+
+    # --- the inbound run -----------------------------------------------------------------------
+    async def _run_input(self, lease: Lease, config: Any) -> dict[str, Any] | None:
         version = GRAPH_VERSION  # the module attribute at THIS run
-        fresh = initial_state(lease.ticket_id, message_id, graph_version=version)
-        if checkpointer is None:
+        fresh = initial_state(lease.ticket_id, lease.message_id, graph_version=version)
+        if self.checkpointer is None:
             return fresh
-        snapshot = await graph.aget_state(config)
+        snapshot = await self.graph.aget_state(config)
         values: Mapping[str, Any] = snapshot.values or {}
         pending = values.get("message_id")
-        if not isinstance(pending, str) or await is_processed(deps.session_factory, pending):
+        if not isinstance(pending, str) or await is_processed(self.deps.session_factory, pending):
             return fresh
-        if pending != str(message_id):
+        if pending != str(lease.message_id):  # a legacy thread of another message
             raise ThreadBusy(lease.ticket_id, pending)
         if major(values.get("graph_version")) == major(version):
             return None  # resume where the run stopped
         fresh["review_reason"] = GRAPH_VERSION_INCOMPATIBLE
         identified = await stored_effect(
-            deps.session_factory, lease, node=identify_sender_node.NAME
+            self.deps.session_factory, lease, node=identify_sender_node.NAME
         )
         if identified is not None:
             fresh["sender"] = identified.get("sender")
             fresh["may_change_ticket"] = identified.get("may_change_ticket")
         return fresh
 
-    async def pipeline(message_id: UUID, lease: Lease) -> RunResult:
+    async def __call__(self, message_id: UUID, lease: Lease) -> RunResult:
         if message_id != lease.message_id:
             raise ValueError("the lease was taken for another message")
-        config = run_config(await deps_of_run(deps), lease)
-        payload = await run_input(message_id, lease, config)
-        final: dict[str, Any] = await graph.ainvoke(payload, config=config, durability="sync")
+        waiting_for = await self._another_run_is_open(lease)
+        if waiting_for is not None:
+            raise ThreadBusy(lease.ticket_id, waiting_for)
+        config = await self._config(await deps_of_run(self.deps), lease)
+        if self.checkpointer is not None:
+            snapshot = await self.graph.aget_state(config)
+            if _interrupts(snapshot):  # parked: input would only raise a new interrupt (R-1)
+                return self._result(lease, dict(snapshot.values or {}), PARKED)
+        payload = await self._run_input(lease, config)
+        final = await self.graph.ainvoke(payload, config=config, durability="sync")
+        return await self._finish(lease, config, final)
+
+    # --- the resume run (m5b-plan §4.3 step 3) --------------------------------------------------
+    async def resume(self, approval_id: UUID, lease: Lease) -> RunResult:
+        """Resume the message's run for a decided request. Branch order when the request's
+        interrupt is not pending (S-R2-4): another approval's interrupt is pending →
+        `superseded` (no `ainvoke`); the message is processed → `already_resumed`; else the run
+        passed `await_approval` and stopped later → `ainvoke(None)`. A run that parks again on a
+        request that is already decided is resumed at once (step 4)."""
+        config = await self._config(await deps_of_run(self.deps), lease)
+        wanted = str(approval_id)
+        for _ in range(MAX_ROUNDS_PER_JOB):
+            snapshot = await self.graph.aget_state(config)
+            interrupts = _interrupts(snapshot)
+            match = next((i for i in interrupts if _approval_of(i) == wanted), None)
+            if match is not None:
+                command = Command(resume={match.id: wanted})
+                final = await self.graph.ainvoke(command, config=config, durability="sync")
+            elif interrupts:
+                return self._result(lease, dict(snapshot.values or {}), SUPERSEDED)
+            elif await is_processed(self.deps.session_factory, str(lease.message_id)):
+                return self._result(lease, dict(snapshot.values or {}), ALREADY_RESUMED)
+            else:
+                final = await self.graph.ainvoke(None, config=config, durability="sync")
+            result = await self._finish(lease, config, final)
+            if result.outcome != PARKED or result.approval_id is None:
+                return result
+            ref = await read_effective(self.deps.session_factory, UUID(result.approval_id))
+            if ref is None or ref.status not in DECIDED:
+                return result
+            wanted = result.approval_id  # parked on a request that is already decided
+        raise RuntimeError("the resume did not settle within the round limit")
+
+    # --- results ---------------------------------------------------------------------------
+    async def _finish(self, lease: Lease, config: Any, final: Mapping[str, Any]) -> RunResult:
+        raised = list(final.get("__interrupt__") or [])
+        if not raised:
+            return self._result(lease, final, PROCESSED)
+        approval = _approval_of(raised[0])
+        if self.checkpointer is not None:  # LG5: the interrupt must be persisted (T-RES-3)
+            snapshot = await self.graph.aget_state(config)
+            if approval is None or approval not in {_approval_of(i) for i in _interrupts(snapshot)}:
+                raise RuntimeError("the run parked but its interrupt is not persisted")
+        return self._result(lease, final, PARKED, approval_id=approval)
+
+    @staticmethod
+    def _result(
+        lease: Lease, final: Mapping[str, Any], outcome: str, *, approval_id: str | None = None
+    ) -> RunResult:
+        values = {k: v for k, v in final.items() if k != "__interrupt__"}
         return RunResult(
             ticket_id=str(lease.ticket_id),
-            message_id=str(message_id),
-            path=list(final.get("path", [])),
-            language=final.get("language"),
-            review_reason=final.get("review_reason"),
-            sender=final.get("sender"),
-            flags=list(final.get("flags", [])),
-            classification=final.get("classification"),
-            subtasks=list(final.get("subtasks") or []),
-            state=MappingProxyType(dict(final)),
+            message_id=str(lease.message_id),
+            path=list(values.get("path", [])),
+            language=values.get("language"),
+            review_reason=values.get("review_reason"),
+            sender=values.get("sender"),
+            flags=list(values.get("flags", [])),
+            classification=values.get("classification"),
+            subtasks=list(values.get("subtasks") or []),
+            state=MappingProxyType(values),
+            outcome=outcome,
+            approval_id=approval_id,
         )
 
-    return pipeline
+
+def build_pipeline(deps: GraphDeps, *, checkpointer: Any = None) -> TicketPipeline:
+    """`pipeline(message_id, lease)` and `pipeline.resume(approval_id, lease)`; `checkpointer`
+    is the worker's `AsyncPostgresSaver` (None: no checkpoint, every run is fresh)."""
+    return TicketPipeline(deps, checkpointer)
 
 
 __all__ = [
@@ -199,6 +356,7 @@ __all__ = [
     "Pipeline",
     "RunResult",
     "ThreadBusy",
+    "TicketPipeline",
     "build_pipeline",
     "deps_of_run",
     "initial_state",

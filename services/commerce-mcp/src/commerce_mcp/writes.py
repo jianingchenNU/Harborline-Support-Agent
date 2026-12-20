@@ -69,8 +69,24 @@ from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
 
 from commerce_mcp.deps import Deps
+from commerce_mcp.errors import CODE_APPROVERS_NOT_COVERED as CODE_NOT_COVERED
+from commerce_mcp.errors import CODE_DISTINCT_APPROVERS as CODE_DISTINCT
+from commerce_mcp.errors import CODE_IDEMPOTENCY_KEY_REUSE as CODE_KEY_REUSE
+from commerce_mcp.errors import (
+    CODE_IN_PROGRESS,
+    CODE_TOKEN_ALREADY_USED,
+    CODE_TOKEN_REQUIRED,
+)
+from commerce_mcp.errors import CODE_VERSION_CONFLICT as CODE_VERSION
 from commerce_mcp.store import AuditEntry, IdempotencyKeyExists, IdemRecord, JtiAlreadyUsed
-from commerce_mcp.tokens import ApprovalGrant, ApprovalScope, check_scope, decode_approval_token
+from commerce_mcp.tokens import (
+    SCOPE_MISMATCH,
+    ApprovalGrant,
+    ApprovalScope,
+    check_scope,
+    decode_approval_token,
+    denied,
+)
 from commerce_mcp.tools.read import ACTING_BUYER_META_KEY, acting_buyer_from_meta
 from commerce_mcp.tools.write_models import (
     ClaimCreatedOut,
@@ -237,7 +253,22 @@ def contact_version(contact: Contact) -> str:
 def _key_reuse(key: str) -> ValidationError:
     return ValidationError(
         "idempotency_key_reuse: the key was used with a different payload",
-        details={"idempotency_key": key},
+        details={"idempotency_key": key, "code": CODE_KEY_REUSE},
+    )
+
+
+def _in_progress(key: str) -> Conflict:
+    return Conflict(
+        "a write with this idempotency_key is in progress; retry shortly",
+        retryable=True,
+        details={"idempotency_key": key, "code": CODE_IN_PROGRESS},
+    )
+
+
+def _token_used() -> Unauthorized:
+    return Unauthorized(
+        "approval token already used; a new approval is needed",
+        details={"code": CODE_TOKEN_ALREADY_USED},
     )
 
 
@@ -269,11 +300,7 @@ async def _idempotency(w: _Write, audit: _AuditState) -> _Idem:
             await _complete(w, result, entry)
             return _Idem(result=result, recovered=True, decision=record.decision)
         if w.deps.clock() - record.created_at < PENDING_TIMEOUT:
-            raise Conflict(
-                "a write with this idempotency_key is in progress; retry shortly",
-                retryable=True,
-                details={"idempotency_key": w.key},
-            )
+            raise _in_progress(w.key)
         return _Idem(stale_pending=True)  # the earlier attempt never reached the ERP
     ledger = await erp.lookup_idempotency(w.key)
     if ledger is None:
@@ -288,6 +315,7 @@ async def _idempotency(w: _Write, audit: _AuditState) -> _Idem:
             apr_id=None,
             buyer_id=w.buyer,
             amount=w.amount,
+            now=w.deps.clock(),
         )
     except IdempotencyKeyExists:
         return await _idempotency(w, audit)  # a concurrent call rebuilt the row first
@@ -359,14 +387,14 @@ async def _authorize(
             return None
         raise Unauthorized(
             "approval token required for this action",
-            details={"required_approvers": sorted(required)},
+            details={"required_approvers": sorted(required), "code": CODE_TOKEN_REQUIRED},
         )
     grant = decode_approval_token(w.token, w.deps.keys, now=w.deps.clock())
     audit.grant(grant)
     if await w.deps.store.is_jti_used(grant.jti):
-        raise Unauthorized("approval token already used; a new approval is needed")
+        raise _token_used()
     if version is None:  # pragma: no cover - every R2/R3 tool has a version
-        raise Unauthorized("approval token scope mismatch")
+        raise denied(SCOPE_MISMATCH)
     check_scope(
         grant,
         ApprovalScope(
@@ -383,13 +411,13 @@ async def _authorize(
     if not required <= grant.approver_roles:
         raise Unauthorized(
             "approval does not cover required approvers",
-            details={"required_approvers": sorted(required)},
+            details={"required_approvers": sorted(required), "code": CODE_NOT_COVERED},
         )
     if len(required) >= 2 and len(set(grant.approver_ids)) < len(required):
         # two-key (G11): each required role must come from a different person
         raise Unauthorized(
             "approval needs distinct approvers",
-            details={"required_approvers": sorted(required)},
+            details={"required_approvers": sorted(required), "code": CODE_DISTINCT},
         )
     return grant
 
@@ -488,7 +516,7 @@ async def _run(w: _Write) -> BaseModel:
                     raise Conflict(
                         f"order {current.so_no} changed since version {w.expected_version} "
                         "was read",
-                        details={"current_version": current.version},
+                        details={"current_version": current.version, "code": CODE_VERSION},
                     )
             version: str | None = None
             if w.current_version is not None:
@@ -520,17 +548,12 @@ async def _run(w: _Write) -> BaseModel:
                     buyer_id=w.buyer,
                     amount=w.amount,
                     rearm_failed=idem.failed,
+                    now=deps.clock(),
                 )
             except JtiAlreadyUsed:
-                raise Unauthorized(
-                    "approval token already used; a new approval is needed"
-                ) from None
+                raise _token_used() from None
             except IdempotencyKeyExists:
-                raise Conflict(
-                    "a write with this idempotency_key is in progress; retry shortly",
-                    retryable=True,
-                    details={"idempotency_key": w.key},
-                ) from None
+                raise _in_progress(w.key) from None
             result = await _execute(w, current, verdict)
             await _complete(w, result, _audit_entry(w, audit, "ok"))
             if w.after_success is not None:

@@ -22,6 +22,14 @@ per subtask, in plan order) `→ risk_gate → update_ticket`. A review reason o
 `unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`) goes straight to
 `human_review`, as does one of the gate (`action_proposed`, `escalation_required`,
 `action_blocked`). `run_sop` records one effect per subtask (seq = the subtask's ordinal).
+
+Approvals (M5.4c, graph 1.2, m5b-plan §4.2; thread per message run since M5.4c, D1):
+`risk_gate → request_approval → await_approval` (interrupt; the run parks) `→ revalidate →
+execute_actions` (one action per superstep) `→ human_review` (`reply_required`); `escalate`
+(stub until M5.5) → `update_ticket`. Effect seqs (§4.6): `risk_gate` and `request_approval` =
+the approval round, `revalidate` = round * 10 + mode, `execute_actions` = round * 100 + action
+index. A run with proposals and an SOP review reason goes to the gate (D4). A run that started
+under graph 1.0/1.1 keeps the M5a routes.
 """
 
 from __future__ import annotations
@@ -37,14 +45,19 @@ from langgraph.graph import (  # pyright: ignore[reportMissingTypeStubs]
 )
 
 from agent.deps import GraphDeps, replayed_effect, run_context
+from agent.nodes import await_approval as await_approval_node
 from agent.nodes import classify as classify_node
 from agent.nodes import close_silently as close_silently_node
+from agent.nodes import escalate as escalate_node
+from agent.nodes import execute_actions as execute_actions_node
 from agent.nodes import guard_input as guard_input_node
 from agent.nodes import human_review as human_review_node
 from agent.nodes import human_triage as human_triage_node
 from agent.nodes import identify_sender as identify_sender_node
 from agent.nodes import normalize as normalize_node
 from agent.nodes import plan_subtasks as plan_subtasks_node
+from agent.nodes import request_approval as request_approval_node
+from agent.nodes import revalidate as revalidate_node
 from agent.nodes import risk_gate as risk_gate_node
 from agent.nodes import run_sop as run_sop_node
 from agent.nodes import update_ticket as update_ticket_node
@@ -66,6 +79,12 @@ NODE_NAMES: tuple[str, ...] = (
     risk_gate_node.NAME,
     human_review_node.NAME,
     update_ticket_node.NAME,
+    # M5.4c (graph 1.2, m5b-plan §4.2): the approval path; listed in plan §4.6
+    request_approval_node.NAME,
+    await_approval_node.NAME,
+    revalidate_node.NAME,
+    execute_actions_node.NAME,
+    escalate_node.NAME,
 )
 
 
@@ -74,7 +93,8 @@ def durable(name: str, node: Node, seq: Callable[[TicketState], int] | None = No
 
     The recorded effect is read BEFORE the node can call a model or a tool. `seq` gives the
     effect's sequence number for a node that runs more than once per message (`run_sop`, once
-    per subtask); 0 otherwise."""
+    per subtask; the approval nodes, per round and action); 0 otherwise. `await_approval` records
+    no effect: it always runs, so on resume its `interrupt()` returns the resume value."""
 
     async def run(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
         ctx = run_context(config)
@@ -115,8 +135,12 @@ def route_after_classify(state: TicketState) -> str:
 
 
 def route_after_run_sop(state: TicketState) -> str:
-    """A review reason of an SOP run goes to a human; else the next subtask, else the gate."""
+    """A review reason of an SOP run goes to a human when nothing was proposed (and always for a
+    legacy run); with proposals it goes to the gate (D4: every valid proposal is gated, the run
+    executes nothing). Else the next subtask, else the gate."""
     if state.get("review_reason"):
+        if state.get("proposed_actions") and not risk_gate_node.is_legacy(state):
+            return risk_gate_node.NAME
         return human_review_node.NAME
     if run_sop_node.has_next_subtask(state):
         return run_sop_node.NAME
@@ -124,13 +148,76 @@ def route_after_run_sop(state: TicketState) -> str:
 
 
 def route_after_risk_gate(state: TicketState) -> str:
+    """m5b-plan §4.2. A legacy (1.0/1.1) run keeps the M5a rule: a review reason → human_review,
+    else update_ticket; it never enters the approval nodes (S2)."""
+    reason = state.get("review_reason")
+    if risk_gate_node.is_legacy(state):
+        return human_review_node.NAME if reason else update_ticket_node.NAME
+    if reason == risk_gate_node.ESCALATION_REQUIRED:
+        return escalate_node.NAME
+    if reason:
+        return human_review_node.NAME
+    actions = list(state.get("proposed_actions") or [])
+    if not actions:
+        return update_ticket_node.NAME
+    decisions = list(state.get("gate_decisions") or [])
+    all_auto_r1 = len(decisions) == len(actions) and all(
+        d.get("outcome") == "auto" and a.get("tier") == "R1"
+        for d, a in zip(decisions, actions, strict=True)
+    )
+    return execute_actions_node.NAME if all_auto_r1 else request_approval_node.NAME
+
+
+def route_after_request_approval(state: TicketState) -> str:
+    """A ticket that stopped being agent-actionable before the request was written → a human."""
     if state.get("review_reason"):
         return human_review_node.NAME
-    return update_ticket_node.NAME
+    return await_approval_node.NAME
+
+
+def route_after_await_approval(state: TicketState) -> str:
+    """Only an `approved` decision reaches `revalidate`; anything else goes to a human (fail
+    closed: an unknown outcome never reaches `execute_actions`)."""
+    if state.get("approval_outcome") == "approved":
+        return revalidate_node.NAME
+    return human_review_node.NAME
+
+
+def route_after_revalidate(state: TicketState) -> str:
+    """Unchanged → execute; a new round (the request id was cleared with the new proposals) →
+    the gate; a reason → its node."""
+    reason = state.get("review_reason")
+    if reason == risk_gate_node.ESCALATION_REQUIRED:
+        return escalate_node.NAME
+    if reason:
+        return human_review_node.NAME
+    if state.get("approval_id") is None:
+        return risk_gate_node.NAME
+    return execute_actions_node.NAME
+
+
+def route_after_execute_actions(state: TicketState) -> str:
+    """A reason (all done: `reply_required`; refused; unconfirmed) → a human; a conflict, an
+    expired or spent token → `revalidate` (rebuild mode); else the next action."""
+    if state.get("review_reason"):
+        return human_review_node.NAME
+    if state.get("revalidate_mode") == revalidate_node.REBUILD:
+        return revalidate_node.NAME
+    return execute_actions_node.NAME
+
+
+def _round(state: TicketState) -> int:
+    return int(state.get("approval_round") or 0)
 
 
 # Effect sequence of a node that runs more than once per message.
-SEQ: dict[str, Callable[[TicketState], int]] = {run_sop_node.NAME: run_sop_node.ordinal_of}
+SEQ: dict[str, Callable[[TicketState], int]] = {
+    run_sop_node.NAME: run_sop_node.ordinal_of,
+    risk_gate_node.NAME: _round,
+    request_approval_node.NAME: _round,
+    revalidate_node.NAME: revalidate_node.seq_of,
+    execute_actions_node.NAME: execute_actions_node.seq_of,
+}
 
 NODES: tuple[tuple[str, Node], ...] = (
     (normalize_node.NAME, normalize_node.normalize),
@@ -144,6 +231,11 @@ NODES: tuple[tuple[str, Node], ...] = (
     (risk_gate_node.NAME, risk_gate_node.risk_gate),
     (human_review_node.NAME, human_review_node.human_review),
     (update_ticket_node.NAME, update_ticket_node.update_ticket),
+    (request_approval_node.NAME, request_approval_node.request_approval),
+    (await_approval_node.NAME, await_approval_node.await_approval),
+    (revalidate_node.NAME, revalidate_node.revalidate),
+    (execute_actions_node.NAME, execute_actions_node.execute_actions),
+    (escalate_node.NAME, escalate_node.escalate),
 )
 
 
@@ -200,8 +292,47 @@ def build_graph(*, checkpointer: Any = None) -> Any:
         {
             human_review_node.NAME: human_review_node.NAME,
             update_ticket_node.NAME: update_ticket_node.NAME,
+            escalate_node.NAME: escalate_node.NAME,
+            request_approval_node.NAME: request_approval_node.NAME,
+            execute_actions_node.NAME: execute_actions_node.NAME,
         },
     )
+    graph.add_conditional_edges(
+        request_approval_node.NAME,
+        route_after_request_approval,
+        {
+            await_approval_node.NAME: await_approval_node.NAME,
+            human_review_node.NAME: human_review_node.NAME,
+        },
+    )
+    graph.add_conditional_edges(
+        await_approval_node.NAME,
+        route_after_await_approval,
+        {
+            revalidate_node.NAME: revalidate_node.NAME,
+            human_review_node.NAME: human_review_node.NAME,
+        },
+    )
+    graph.add_conditional_edges(
+        revalidate_node.NAME,
+        route_after_revalidate,
+        {
+            execute_actions_node.NAME: execute_actions_node.NAME,
+            risk_gate_node.NAME: risk_gate_node.NAME,
+            human_review_node.NAME: human_review_node.NAME,
+            escalate_node.NAME: escalate_node.NAME,
+        },
+    )
+    graph.add_conditional_edges(
+        execute_actions_node.NAME,
+        route_after_execute_actions,
+        {
+            execute_actions_node.NAME: execute_actions_node.NAME,
+            revalidate_node.NAME: revalidate_node.NAME,
+            human_review_node.NAME: human_review_node.NAME,
+        },
+    )
+    graph.add_edge(escalate_node.NAME, update_ticket_node.NAME)
     graph.add_edge(close_silently_node.NAME, update_ticket_node.NAME)
     graph.add_edge(human_review_node.NAME, update_ticket_node.NAME)
     graph.add_edge(update_ticket_node.NAME, END)
@@ -214,9 +345,13 @@ __all__ = [
     "GraphDeps",
     "build_graph",
     "durable",
+    "route_after_await_approval",
     "route_after_classify",
+    "route_after_execute_actions",
     "route_after_guard",
     "route_after_identify",
+    "route_after_request_approval",
+    "route_after_revalidate",
     "route_after_risk_gate",
     "route_after_run_sop",
     "route_at_start",
