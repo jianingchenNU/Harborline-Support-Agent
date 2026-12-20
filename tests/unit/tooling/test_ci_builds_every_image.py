@@ -63,3 +63,23 @@ def test_the_build_job_runs_on_pull_requests() -> None:
     on = CI.get("on", CI.get(True))  # YAML 1.1 reads the bare key `on` as True
     assert "pull_request" in on
     assert "if" not in CI["jobs"]["build"]  # not skipped for any event
+
+
+def test_every_job_that_runs_pytest_checks_out_the_full_history() -> None:
+    """The results-file tests resolve the commits of the recordings (`git rev-parse`); a shallow
+    checkout (the default, depth 1) does not hold them (PR #6: "4564220 is not a commit")."""
+    pytest_jobs = {
+        name: job
+        for name, job in CI["jobs"].items()
+        if any(
+            "make test" in str(s.get("run", "")) or "pytest" in str(s.get("run", ""))
+            for s in job["steps"]
+        )
+    }
+    assert "test" in pytest_jobs
+    for name, job in pytest_jobs.items():
+        checkouts = [
+            s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")
+        ]
+        assert len(checkouts) == 1, name
+        assert checkouts[0].get("with", {}).get("fetch-depth") == 0, name
