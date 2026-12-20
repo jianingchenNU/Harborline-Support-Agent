@@ -327,6 +327,7 @@ def make_sop_deps(
     sleep: Any = None,
     tool_schemas: Any = None,
     router: Any = None,
+    autonomy_for: Any = None,
 ) -> Any:
     deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
     fields = getattr(deps_cls, "__dataclass_fields__", {})
@@ -339,6 +340,11 @@ def make_sop_deps(
         if "tool_schemas" not in fields:
             pytest.fail("agent.deps.GraphDeps has no `tool_schemas` field yet (M5.2 part 2a)")
         extra["tool_schemas"] = tool_schemas
+    if autonomy_for is not None:
+        # M5.4f (m5b-plan 4.8): the per-intent autonomy the risk gate reads
+        if "autonomy_for" not in fields:
+            pytest.fail("agent.deps.GraphDeps has no `autonomy_for` field yet (M5.4f)")
+        extra["autonomy_for"] = autonomy_for
     return deps_cls(
         object_store=store if store is not None else env.store,
         # the role is a registry setting; `router` (a prebuilt one) lets a test choose the model

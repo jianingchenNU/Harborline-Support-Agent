@@ -43,7 +43,7 @@ from fakes.erp_builders import idem_key
 from fakes.m52b_claims_env import buyer_facts, claim_script
 from fakes.m54b_env import Env, Req, SigningKeys, Spec, User, claim_facts
 from fakes.m54b_fixtures import signing_keys  # noqa: F401  (pytest fixture)
-from fakes.m54c_env import World
+from fakes.m54c_env import PhotosOnEveryTicket, World
 from fakes.m56_env import CAL, REQUESTED_AT, SENDER, SlaWorld
 from fakes.m56_env import Req as SlaReq
 from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
@@ -133,9 +133,27 @@ def _fx_snapshot(wenv: WriteEnv, run: Callable[[Any], Any], rate: str) -> None:
     assert abs(quote.rate - Decimal(rate)) < Decimal("0.000001")
 
 
+def _autonomy_lookup(levels: dict[str, str]) -> Callable[[str], str]:
+    """`GraphDeps.autonomy_for` of the scenario (m5b-plan 4.8): the levels the Background set,
+    the SOP registry's default for any other intent."""
+    intent_map = importlib.import_module("policy.sops.intent_map").load_intent_map()
+    registry = importlib.import_module("policy.sops.registry").default_sop_registry()
+
+    def autonomy_for(intent: str) -> str:
+        if intent in levels:
+            return levels[intent]
+        return str(registry.get(intent_map[intent].sop_id).default_autonomy)
+
+    return autonomy_for
+
+
 @given(parsers.parse('intent "{intent}" has autonomy "{level}"'))
 def _autonomy(ctx: dict[str, Any], intent: str, level: str) -> None:
-    ctx.setdefault("autonomy", {})[intent] = level  # consumed by the graph (later task)
+    """Bound for real (M5.4f, m5b-plan 1.2 / 4.8): the override is the `autonomy_for` the
+    scenario's graph workers get in their `GraphDeps` (`GraphWorld.open`), not a note in `ctx`."""
+    levels: dict[str, str] = ctx.setdefault("autonomy", {})
+    levels[intent] = level
+    ctx["autonomy_for"] = _autonomy_lookup(levels)
 
 
 @given(parsers.parse('users "{u1}" ({r1}), "{u2}" ({r2}), "{u3}" ({r3}) exist'))
@@ -472,10 +490,24 @@ class GraphWorld:
         assert self.world is None, "the graph world is built once per scenario"
         arrangement = self.ctx["arrangement"]
         world: World = self.run(
-            World.open(self.tmp / "graph", self.env.keys, api=self.env, **arrangement, **extra)
+            World.open(
+                self.tmp / "graph",
+                self.env.keys,
+                api=self.env,
+                autonomy_for=self.ctx.get("autonomy_for"),
+                evidence=PhotosOnEveryTicket(2),
+                **arrangement,
+                **extra,
+            )
         )
         self.world = world
         return world
+
+    def assert_autonomy_in_force(self) -> None:
+        """The Background's L3 for `damage_claim` is what the world's workers' deps carry."""
+        autonomy_for = self.get().autonomy_for
+        assert autonomy_for is not None, "the Background's autonomy step reached no GraphDeps"
+        assert autonomy_for("damage_claim") == self.ctx["autonomy"]["damage_claim"] == "L3"
 
     def get(self) -> World:
         return self.world if self.world is not None else self.open()
@@ -498,7 +530,9 @@ def graph(
 
 def _park(graph: GraphWorld, run: Callable[[Any], Any], amount: str) -> SimpleNamespace:
     world = graph.get()
-    parked = run(world.park(amount))
+    graph.assert_autonomy_in_force()
+    # the Background is a damage claim story, and its autonomy override is for `damage_claim`
+    parked = run(world.park(amount, intent="damage_claim", photos=2, claim_type="damage"))
     return SimpleNamespace(
         id=parked.approval_id, ticket_id=parked.ticket_id, message_id=parked.message_id
     )
@@ -519,6 +553,7 @@ def _requests_overpayment_refund(
     supervisor). No claim is involved (an overpayment has none, D-CLAIM-1 does not apply)."""
     minor = eur(amount).amount_minor
     world = graph.open(overpaid_minor=minor)
+    graph.assert_autonomy_in_force()
     ids = run(
         world.durable.deliver_mail(
             body=f"Hello,\n\nWe paid twice for PO NH-4471: please refund EUR {amount}.\n"

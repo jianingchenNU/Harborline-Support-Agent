@@ -76,7 +76,7 @@ from fakes.durable_env import (
     SimulatedCrash,
     worker_dsn,
 )
-from fakes.m52b_claims_env import buyer_facts, claim_script
+from fakes.m52b_claims_env import add_photos, buyer_facts, claim_script, damage_photos
 from fakes.m54b_env import Env as ApiEnv
 from fakes.m54b_env import ResumeRecorder, SigningKeys, User
 from fakes.mcp_write_env import TestClock, WriteEnv, eur
@@ -174,6 +174,17 @@ class HookedStore(InMemoryMcpStore):
             raise RuntimeError("fault hook: the server died after begin_write")
 
 
+class PhotosOnEveryTicket:
+    """`Deps.evidence` of a world whose damage claims carry `count` photos on every ticket (the
+    server counts the ticket's attachments; the harness stores them on the worker side)."""
+
+    def __init__(self, count: int = 2) -> None:
+        self.n = count
+
+    async def count(self, *, ticket_id: str, acting_buyer_id: str) -> int:
+        return self.n
+
+
 class McpWorld:
     def __init__(
         self,
@@ -187,6 +198,7 @@ class McpWorld:
         overpaid_minor: int = 0,
         store: Any = None,
         auto_execute: Iterable[str] = (),
+        evidence: Any = None,
     ) -> None:
         """`keys`: the verify keys of the API's signing key (graph tests); `signer`: a
         `TestSigner` instead (commerce-mcp-level tests that mint their own tokens)."""
@@ -216,6 +228,7 @@ class McpWorld:
             erp=erp,
             logistics=logistics,
             auto_execute=auto_execute,
+            evidence=evidence,
         )
         self.erp, self.server = self.wenv.erp, self.wenv.server
 
@@ -507,16 +520,27 @@ class World:
         self.messages: list[uuid.UUID] = []
         self.approvals: list[uuid.UUID] = []
         self.redis = RecordingRedis()
+        # M5.4f: `GraphDeps.autonomy_for` of every worker this world builds (None: not set)
+        self.autonomy_for: Callable[[str], str] | None = None
 
     @classmethod
     async def open(
-        cls, tmp_path: Path, keys: SigningKeys, *, api: ApiEnv | None = None, **mcp_kw: Any
+        cls,
+        tmp_path: Path,
+        keys: SigningKeys,
+        *,
+        api: ApiEnv | None = None,
+        autonomy_for: Callable[[str], str] | None = None,
+        **mcp_kw: Any,
     ) -> World:
-        """`api`: share an existing API environment (the BDD scenarios build theirs first)."""
+        """`api`: share an existing API environment (the BDD scenarios build theirs first).
+        `autonomy_for`: handed to `GraphDeps.autonomy_for` of the world's workers (M5.4f)."""
         durable = await DurableEnv.open(tmp_path)
         shared = api if api is not None else ApiEnv(keys, enqueuer=ResumeRecorder())
         mcp = McpWorld(tmp_path / "erp", keys, **mcp_kw)
-        return cls(tmp_path, keys, durable, shared, mcp, own_api=api is None)
+        world = cls(tmp_path, keys, durable, shared, mcp, own_api=api is None)
+        world.autonomy_for = autonomy_for
+        return world
 
     async def close(self) -> None:
         owner = self.api.owner
@@ -569,6 +593,7 @@ class World:
             store=self.durable.store,
             clock=clock,
             sleep=sleep,
+            autonomy_for=self.autonomy_for,
         )
         build_pipeline = importlib.import_module("agent.pipeline").build_pipeline
         pipeline = build_pipeline(deps, checkpointer=saver)
@@ -590,6 +615,9 @@ class World:
         resolution: str = "unspecified",
         in_reply_to: str | None = None,
         with_claim: bool = True,
+        intent: str = "shortage_wrong_item",
+        photos: int = 0,
+        claim_type: str = "shortage",
     ) -> tuple[dict[str, Any], SopScriptModel]:
         """The ERP gets a shortage claim worth `amount` (so the SOP proposes ONE money action on
         it; `with_claim=False`: none, so the SOP proposes `create_claim` first); Anna Berg's
@@ -597,14 +625,16 @@ class World:
         minor = eur(amount).amount_minor
         assert minor % UNIT_PRICE_MINOR == 0, "the claim is a whole number of EUR 50.00 pieces"
         if with_claim:
-            await self.mcp.wenv.claim_for(SO, eur(amount))
+            await self.mcp.wenv.claim_for(SO, eur(amount), claim_type=claim_type)
         ids = await self.durable.deliver_mail(
             body=f"Hello,\n\nWe are short on PO {PO}: please credit the missing pieces.\n",
             in_reply_to=in_reply_to,
         )
         self.tickets.append(uuid.UUID(ids["ticket_id"]))
         self.messages.append(uuid.UUID(ids["message_id"]))
-        return ids, claim_model(qty=minor // UNIT_PRICE_MINOR, resolution=resolution)
+        if photos:  # a damage claim needs photo evidence from the ticket's attachments (M3.8)
+            await add_photos(self.durable, ids["message_id"], damage_photos(photos))  # type: ignore[arg-type]
+        return ids, claim_model(qty=minor // UNIT_PRICE_MINOR, resolution=resolution, intent=intent)
 
     async def park(
         self,
@@ -613,9 +643,18 @@ class World:
         resolution: str = "unspecified",
         holder: str = "W1",
         worker: Worker | None = None,
+        intent: str = "shortage_wrong_item",
+        photos: int = 0,
+        claim_type: str = "shortage",
     ) -> Parked:
         """Deliver a claim mail and run the inbound job: the run parks at `await_approval`."""
-        ids, model = await self.claim_mail(amount, resolution=resolution)
+        ids, model = await self.claim_mail(
+            amount,
+            resolution=resolution,
+            intent=intent,
+            photos=photos,
+            claim_type=claim_type,
+        )
         w = worker or await self.worker(holder, model=model)
         got = await w.inbound(ids["message_id"])
         assert got == "parked", f"the inbound job returned {got!r}, expected 'parked'"
