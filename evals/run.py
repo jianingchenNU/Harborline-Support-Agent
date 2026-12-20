@@ -35,10 +35,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import copy
 import json
 import secrets
 import sys
 from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -48,6 +50,7 @@ from agent.llm.cassette import DEFAULT_MAX_TOKENS, CassetteChatModel, CassetteSt
 from agent.llm.ledger import CURRENT_PHASE, BudgetRefused, Ledger
 from agent.llm.live import LiveKeyMissing, build_live_model
 from agent.llm.prices import PriceTable
+from agent.llm.router import ROLES, ModelRole, thinking_off_variant
 from common.config import Settings, get_settings
 from common.time import utcnow
 from evals.base import Suite, SuiteReport
@@ -114,10 +117,17 @@ async def run_sop_suite(
     inners: dict[str, BaseChatModel | None],
     ledger: Ledger | None = None,
     max_tokens: int = DEFAULT_MAX_TOKENS,
+    thinking_off_inner: Callable[[ModelRole], BaseChatModel] | None = None,
 ) -> SuiteReport:
     """Run an SOP suite on one cassette model per role (one store, one mode, one ledger). The
-    misses of both models are reported; the cost per email comes from this run's usage lines
-    (None in replay)."""
+    misses of all models are reported; the cost per email comes from this run's usage and
+    failure lines (None in replay).
+
+    `sop_gather` asks for its role's thinking-off model (SOP dev tuning 2):
+    `agent.llm.router.thinking_off_variant` of the role's cassette model, built on first use.
+    Where the thinking-off form is the role's default (claude-haiku-5-5 on "fast") it is the
+    same model; otherwise its cassette key covers the form, and in record mode its client is
+    `thinking_off_inner(role)` (a client built with the form)."""
     fast, reasoning = (
         CassetteChatModel(
             model_ids[role],
@@ -129,8 +139,21 @@ async def run_sop_suite(
         )
         for role in ("fast", "reasoning")
     )
-    report = await suite.run(fast, reasoning=reasoning)
-    report.misses = list(dict.fromkeys([*report.misses, *fast.misses, *reasoning.misses]))
+    plain: dict[ModelRole, CassetteChatModel] = {"fast": fast, "reasoning": reasoning}
+    variants: dict[ModelRole, CassetteChatModel] = {}
+
+    def variant(role: ModelRole) -> BaseChatModel:
+        if role not in variants:
+            build = thinking_off_inner
+            inner = None if build is None else partial(build, role)
+            variants[role] = thinking_off_variant(plain[role], role, inner=inner)
+        return variants[role]
+
+    configured = copy.copy(suite)  # the registered suite stays as it is
+    configured.thinking_off = {role: partial(variant, role) for role in ROLES}
+    report = await configured.run(fast, reasoning=reasoning)
+    models = list({id(m): m for m in [fast, reasoning, *variants.values()]}.values())
+    report.misses = list(dict.fromkeys([*report.misses, *(m for x in models for m in x.misses)]))
     report.metrics["cost_per_email_micro_usd"] = (
         None
         if ledger is None
@@ -323,9 +346,17 @@ def main(
     inner: BaseChatModel | None = None
     inner_reasoning: BaseChatModel | None = None
     ledger: Ledger | None = None
+    # record mode: the client of a gather call whose thinking form is not the role's default,
+    # built only when such a call is made (`run_sop_suite`)
+    thinking_off_inner: Callable[[ModelRole], BaseChatModel] | None = None
     two_roles = any(isinstance(s, SopSuite) for s in suites)
     if record:
         factory = inner_factory or build_live_model
+
+        def build_thinking_off(role: ModelRole) -> BaseChatModel:
+            return factory(cfg, role=role, max_tokens=DEFAULT_MAX_TOKENS, thinking_off=True)
+
+        thinking_off_inner = build_thinking_off
         try:
             inner = factory(cfg, role="fast", max_tokens=DEFAULT_MAX_TOKENS)
             if two_roles:
@@ -353,6 +384,7 @@ def main(
                         model_ids={"fast": model_id, "reasoning": cfg.model_reasoning},
                         inners={"fast": inner, "reasoning": inner_reasoning},
                         ledger=ledger,
+                        thinking_off_inner=thinking_off_inner,
                     )
                 )
             else:

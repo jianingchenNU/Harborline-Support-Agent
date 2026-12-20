@@ -17,7 +17,18 @@ Tool-bound requests (M5.2 part 2b; `sop_gather` binds its tools with `tool_choic
 definitions (in their order) and the tool choice, so another tool set or choice is another
 request. The definitions are never written to disk; the reservation counts their bytes as
 input. The stored response gains `tool_calls` ({name, args, id}) only when the answer has tool
-calls, so a request without tools hashes, and is stored, exactly as before.
+calls, so a request without tools hashes, and is stored, exactly as before. Since SOP dev tuning 2
+the tool choice is "any" only on a model that accepts it (`agent.llm.capabilities`), else "auto".
+
+Thinking (SOP dev tuning 2): a cassette model built with `thinking` (a client whose requests carry
+a `thinking` field other than its role's default, e.g. "between_tools" for `sop_gather` on
+claude-sonnet-5-5; `agent.llm.router.thinking_off_variant`) adds that field to the key, so answers
+of the two forms never mix; without it the key is exactly as before.
+
+A request that raises after its reservation (record mode; ledger `failure` lines, SOP dev tuning
+2): the reservation is closed with `Ledger.fail(id, <exception type name>)` (never the message;
+the reserved cost counts as spent), the same exception propagates and no cassette is written, so
+a later identical request is a miss (replay) or is recorded again.
 """
 
 from __future__ import annotations
@@ -26,7 +37,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -189,6 +200,32 @@ def settle_call(ledger: Ledger, reserved: tuple[str, int], raw: Any, *, max_toke
     )
     ledger.settle(rid, usage)
     return usage
+
+
+def fail_call(ledger: Ledger, reserved: tuple[str, int], err: BaseException) -> None:
+    """Close a reserved call whose request raised: a ledger `failure` line with the exception's
+    type name only (its message may carry request text), the reserved cost counted as spent."""
+    ledger.fail(reserved[0], type(err).__name__)
+
+
+def call_reserved[T](ledger: Ledger, reserved: tuple[str, int], request: Callable[[], T]) -> T:
+    """Run the request of a reserved call; when it raises, `fail_call` and re-raise."""
+    try:
+        return request()
+    except BaseException as err:
+        fail_call(ledger, reserved, err)
+        raise
+
+
+async def acall_reserved[T](
+    ledger: Ledger, reserved: tuple[str, int], request: Callable[[], Awaitable[T]]
+) -> T:
+    """`call_reserved` for an async request."""
+    try:
+        return await request()
+    except BaseException as err:
+        fail_call(ledger, reserved, err)
+        raise
 
 
 # --- what is on disk ----------------------------------------------------------------------
@@ -394,6 +431,7 @@ class CassetteChatModel(BaseChatModel):
     inner: BaseChatModel | None = None
     ledger: Ledger | None = None
     max_tokens: int = DEFAULT_MAX_TOKENS
+    thinking: dict[str, Any] | None = None
     misses: list[str] = Field(default_factory=list[str])
 
     def __init__(
@@ -405,6 +443,7 @@ class CassetteChatModel(BaseChatModel):
         inner: BaseChatModel | None = None,
         ledger: Ledger | None = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
+        thinking: Mapping[str, Any] | None = None,
     ) -> None:
         if mode == "record" and (inner is None or ledger is None):
             raise ValueError("record mode needs an inner model and a ledger")
@@ -415,6 +454,7 @@ class CassetteChatModel(BaseChatModel):
             "inner": inner,
             "ledger": ledger,
             "max_tokens": max_tokens,
+            "thinking": dict(thinking) if thinking is not None else None,
         }
         super().__init__(**fields)
 
@@ -433,6 +473,8 @@ class CassetteChatModel(BaseChatModel):
         params: dict[str, Any] = {"max_tokens": self.max_tokens}
         if bound is not None:  # only a tool-bound request: a plain one hashes as before
             params["tools"], params["tool_choice"] = bound
+        if self.thinking is not None:  # only a variant's request (module docstring)
+            params["thinking"] = self.thinking
         return request_key(self.model_id, messages, schema=schema, params=params)
 
     def _hit(self, key: str) -> CassetteEntry | None:
@@ -517,7 +559,8 @@ class CassetteChatModel(BaseChatModel):
         entry = self._hit(key)
         if entry is None:
             reserved = self._reserve(messages, None)
-            raw = self._recording()[0].invoke(messages)
+            inner, ledger = self._recording()
+            raw = call_reserved(ledger, reserved, lambda: inner.invoke(messages))
             entry = self._settle_and_save(key, reserved, raw, None)
         return self._result(entry)
 
@@ -532,7 +575,8 @@ class CassetteChatModel(BaseChatModel):
         entry = self._hit(key)
         if entry is None:
             reserved = self._reserve(messages, None)
-            raw = await self._recording()[0].ainvoke(messages)
+            inner, ledger = self._recording()
+            raw = await acall_reserved(ledger, reserved, lambda: inner.ainvoke(messages))
             entry = self._settle_and_save(key, reserved, raw, None)
         return self._result(entry)
 
@@ -556,7 +600,8 @@ class CassetteChatModel(BaseChatModel):
             entry = self._hit(key)
             if entry is None:
                 reserved = self._reserve(messages, None, definitions)
-                raw = inner_runnable().invoke(messages)
+                ledger = self._recording()[1]
+                raw = call_reserved(ledger, reserved, lambda: inner_runnable().invoke(messages))
                 entry = self._settle_and_save(key, reserved, raw, None)
             return _message(entry.response)
 
@@ -566,7 +611,10 @@ class CassetteChatModel(BaseChatModel):
             entry = self._hit(key)
             if entry is None:
                 reserved = self._reserve(messages, None, definitions)
-                raw = await inner_runnable().ainvoke(messages)
+                ledger = self._recording()[1]
+                raw = await acall_reserved(
+                    ledger, reserved, lambda: inner_runnable().ainvoke(messages)
+                )
                 entry = self._settle_and_save(key, reserved, raw, None)
             return _message(entry.response)
 
@@ -608,7 +656,8 @@ class CassetteChatModel(BaseChatModel):
             entry = self._hit(key)
             if entry is None:
                 reserved = self._reserve(messages, schema_json)
-                out = inner_runnable().invoke(messages)
+                ledger = self._recording()[1]
+                out = call_reserved(ledger, reserved, lambda: inner_runnable().invoke(messages))
                 entry = self._settle_and_save(key, reserved, out.get("raw"), stored(out))
             return finish(entry)
 
@@ -618,7 +667,10 @@ class CassetteChatModel(BaseChatModel):
             entry = self._hit(key)
             if entry is None:
                 reserved = self._reserve(messages, schema_json)
-                out = await inner_runnable().ainvoke(messages)
+                ledger = self._recording()[1]
+                out = await acall_reserved(
+                    ledger, reserved, lambda: inner_runnable().ainvoke(messages)
+                )
                 entry = self._settle_and_save(key, reserved, out.get("raw"), stored(out))
             return finish(entry)
 
@@ -635,9 +687,12 @@ __all__ = [
     "CassetteStore",
     "CassetteToolCall",
     "CassetteUsage",
+    "acall_reserved",
+    "call_reserved",
     "case_context",
     "current_case",
     "estimate_input_tokens",
+    "fail_call",
     "request_key",
     "reserve_call",
     "scan_for_credentials",

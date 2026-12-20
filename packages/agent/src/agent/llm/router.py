@@ -18,12 +18,16 @@ from langchain_core.language_models import BaseChatModel
 from common.errors import Unavailable
 
 if TYPE_CHECKING:
+    from agent.llm.cassette import CassetteChatModel
     from agent.llm.ledger import Caps
     from agent.llm.prices import PriceTable
     from common.config import Settings
 
 ModelRole = Literal["fast", "reasoning"]
 ROLES: tuple[ModelRole, ...] = ("fast", "reasoning")
+# `(role) -> client` for the default variant, `(role, thinking_off=True) -> client` for the
+# thinking-off one (`agent.llm.live.live_model_factory`).
+InnerFactory = Callable[..., BaseChatModel]
 
 # Committed files of the repository (this file is packages/agent/src/agent/llm/router.py).
 # PRICES_PATH is the committed price table; the router loads `Settings.price_table_path`.
@@ -35,26 +39,92 @@ EVAL_LEDGER_PATH = _REPO.joinpath(*_EVAL_LEDGER)
 
 
 class ModelRouter(Protocol):
-    def get(self, role: ModelRole) -> BaseChatModel:
-        """The model of `role`; raises `Unavailable` when there is none."""
+    def get(self, role: ModelRole, *, thinking_off: bool = False) -> BaseChatModel:
+        """The model of `role`; raises `Unavailable` when there is none. `thinking_off` asks for
+        the role's model with its thinking-off form (SOP dev tuning 2: `sop_gather` only; per
+        use, the role's other uses keep its default thinking)."""
+        ...
+
+    def model_id(self, role: ModelRole) -> str:
+        """The model id that answers `role` (it decides what the request may carry, e.g.
+        `agent.llm.capabilities.gather_tool_choice`)."""
         ...
 
 
-class StaticModelRouter:
-    def __init__(self, models: Mapping[str, BaseChatModel]) -> None:
-        self._models = dict(models)
+def _default_model_ids() -> dict[ModelRole, str]:
+    """The Settings defaults of the two roles (read from the field defaults: no environment)."""
+    from common.config import Settings
 
-    def get(self, role: ModelRole) -> BaseChatModel:
+    fields = Settings.model_fields
+    return {
+        "fast": str(fields["model_fast"].default),
+        "reasoning": str(fields["model_reasoning"].default),
+    }
+
+
+class StaticModelRouter:
+    """One model per role, whatever `thinking_off` (a test or a fake decides itself). Model
+    ids default to the Settings defaults (fast claude-haiku-5-5, reasoning claude-sonnet-5-5)."""
+
+    def __init__(
+        self, models: Mapping[str, BaseChatModel], model_ids: Mapping[str, str] | None = None
+    ) -> None:
+        self._models = dict(models)
+        self._model_ids: dict[str, str] = {**_default_model_ids(), **dict(model_ids or {})}
+
+    def get(self, role: ModelRole, *, thinking_off: bool = False) -> BaseChatModel:
         try:
             return self._models[role]
         except KeyError:
             raise Unavailable(f"no model bound for role {role!r}") from None
 
+    def model_id(self, role: ModelRole) -> str:
+        try:
+            return self._model_ids[role]
+        except KeyError:
+            raise Unavailable(f"no model id for role {role!r}") from None
+
+
+class VariantModelRouter:
+    """A model per (role, thinking_off): the default variant of each role is built at once, a
+    thinking-off variant on first use (then kept), so a gather call never shares a client with
+    another use of the role. `build(role, thinking_off)` raising (e.g. `UnknownModelCapabilities`)
+    raises out of `get`, where the graph's failure path takes it."""
+
+    def __init__(
+        self,
+        build: Callable[[ModelRole, bool], BaseChatModel],
+        model_ids: Mapping[ModelRole, str],
+    ) -> None:
+        self._build = build
+        self._model_ids: dict[ModelRole, str] = dict(model_ids)
+        self._models: dict[tuple[ModelRole, bool], BaseChatModel] = {
+            (role, False): build(role, False) for role in ROLES
+        }
+
+    def get(self, role: ModelRole, *, thinking_off: bool = False) -> BaseChatModel:
+        if role not in ROLES:
+            raise Unavailable(f"no model bound for role {role!r}")
+        key = (role, thinking_off)
+        model = self._models.get(key)
+        if model is None:
+            model = self._models[key] = self._build(role, thinking_off)
+        return model
+
+    def model_id(self, role: ModelRole) -> str:
+        try:
+            return self._model_ids[role]
+        except KeyError:
+            raise Unavailable(f"no model id for role {role!r}") from None
+
 
 class UnavailableModelRouter:
     """No model at all: every model-dependent step takes its failure path (constitution VIII)."""
 
-    def get(self, role: ModelRole) -> BaseChatModel:
+    def get(self, role: ModelRole, *, thinking_off: bool = False) -> BaseChatModel:
+        raise Unavailable(f"no model bound for role {role!r} (MODEL_MODE=unavailable)")
+
+    def model_id(self, role: ModelRole) -> str:
         raise Unavailable(f"no model bound for role {role!r} (MODEL_MODE=unavailable)")
 
 
@@ -66,7 +136,7 @@ def _is_eval_ledger(path: Path) -> bool:
 def _build_live_router(
     settings: Settings,
     *,
-    inner_factory: Callable[[ModelRole], BaseChatModel] | None,
+    inner_factory: InnerFactory | None,
     caps: Caps | None,
     prices: PriceTable | None,
 ) -> ModelRouter:
@@ -119,21 +189,22 @@ def _build_live_router(
         "fast": settings.model_fast,
         "reasoning": settings.model_reasoning,
     }
-    return StaticModelRouter(
-        {
-            role: MeteredChatModel(
-                model_ids[role], inner_factory(role), ledger, max_tokens=DEFAULT_MAX_TOKENS
-            )
-            for role in ROLES
-        }
-    )
+    factory = inner_factory
+
+    def build(role: ModelRole, thinking_off: bool) -> BaseChatModel:
+        # The default variant is built as before (`inner_factory(role)`); only a thinking-off
+        # variant passes the flag, so a factory of one argument keeps working for the default.
+        inner = factory(role, thinking_off=True) if thinking_off else factory(role)
+        return MeteredChatModel(model_ids[role], inner, ledger, max_tokens=DEFAULT_MAX_TOKENS)
+
+    return VariantModelRouter(build, model_ids)
 
 
 def build_runtime_router(
     settings: Settings,
     *,
     cassette_root: Path,
-    inner_factory: Callable[[ModelRole], BaseChatModel] | None = None,
+    inner_factory: InnerFactory | None = None,
     caps: Caps | None = None,
     prices: PriceTable | None = None,
 ) -> ModelRouter:
@@ -154,11 +225,49 @@ def build_runtime_router(
             "it does not exist"
         )
     store = CassetteStore(cassette_root)
-    return StaticModelRouter(
-        {
-            "fast": CassetteChatModel(settings.model_fast, store, mode="replay"),
-            "reasoning": CassetteChatModel(settings.model_reasoning, store, mode="replay"),
-        }
+    model_ids: dict[ModelRole, str] = {
+        "fast": settings.model_fast,
+        "reasoning": settings.model_reasoning,
+    }
+    plain: dict[ModelRole, CassetteChatModel] = {
+        role: CassetteChatModel(model_ids[role], store, mode="replay") for role in ROLES
+    }
+
+    def build(role: ModelRole, thinking_off: bool) -> BaseChatModel:
+        if not thinking_off:
+            return plain[role]
+        return thinking_off_variant(plain[role], role)
+
+    return VariantModelRouter(build, model_ids)
+
+
+def thinking_off_variant(
+    model: CassetteChatModel,
+    role: ModelRole,
+    *,
+    inner: Callable[[], BaseChatModel] | None = None,
+) -> CassetteChatModel:
+    """The cassette model of `role` for its thinking-off requests (`sop_gather`). A request
+    whose `thinking` field equals the role's default is the same request: `model` itself (same
+    key, same client). One whose field differs (claude-sonnet-5-5: "between_tools" against no
+    field) is another request: a model on the same store, mode and ledger whose key covers the
+    field, so an answer recorded with one form never replays for the other; `inner()` builds its
+    client in record mode (with the thinking-off form), only when such a model is made.
+    `UnknownModelCapabilities` for a model id without a known thinking-off form."""
+    from agent.llm.cassette import CassetteChatModel
+    from agent.llm.live import default_thinking, request_thinking
+
+    thinking = request_thinking(role, model.model_id, thinking_off=True)
+    if thinking == default_thinking(role):
+        return model
+    return CassetteChatModel(
+        model.model_id,
+        model.store,
+        mode=model.mode,
+        inner=inner() if inner is not None and model.mode == "record" else None,
+        ledger=model.ledger,
+        max_tokens=model.max_tokens,
+        thinking=thinking,
     )
 
 
@@ -166,9 +275,12 @@ __all__ = [
     "EVAL_LEDGER_PATH",
     "PRICES_PATH",
     "ROLES",
+    "InnerFactory",
     "ModelRole",
     "ModelRouter",
     "StaticModelRouter",
     "UnavailableModelRouter",
+    "VariantModelRouter",
     "build_runtime_router",
+    "thinking_off_variant",
 ]

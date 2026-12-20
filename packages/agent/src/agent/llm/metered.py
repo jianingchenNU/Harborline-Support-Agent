@@ -5,8 +5,9 @@ request, between a ledger reservation (worst case: input estimate + `max_tokens`
 usage line, under the suite `runtime` (the case id comes from `case_context`, `-` outside one).
 A refused reservation raises `BudgetRefused` before the inner model is called. The reservation
 and settlement are the cassette module's (`reserve_call`, `settle_call`); nothing is cached and
-no cassette is written. A call that fails after its reservation leaves the reservation
-unsettled, so it counts at its worst case.
+no cassette is written. A call that fails after its reservation is closed with a ledger
+`failure` line (the exception's type name only; the reserved worst case counts as spent, SOP dev
+tuning 2) and the exception propagates.
 """
 
 from __future__ import annotations
@@ -24,6 +25,8 @@ from pydantic import BaseModel, ConfigDict
 from agent.llm.cassette import (
     DEFAULT_MAX_TOKENS,
     STRUCTURED_METHOD,
+    acall_reserved,
+    call_reserved,
     current_case,
     reserve_call,
     settle_call,
@@ -88,7 +91,7 @@ class MeteredChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         reserved = self._reserve(messages, None)
-        raw = self.inner.invoke(messages, stop=stop)
+        raw = call_reserved(self.ledger, reserved, lambda: self.inner.invoke(messages, stop=stop))
         self._settle(reserved, raw)
         return ChatResult(generations=[ChatGeneration(message=raw)])
 
@@ -100,7 +103,9 @@ class MeteredChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         reserved = self._reserve(messages, None)
-        raw = await self.inner.ainvoke(messages, stop=stop)
+        raw = await acall_reserved(
+            self.ledger, reserved, lambda: self.inner.ainvoke(messages, stop=stop)
+        )
         self._settle(reserved, raw)
         return ChatResult(generations=[ChatGeneration(message=raw)])
 
@@ -130,14 +135,16 @@ class MeteredChatModel(BaseChatModel):
         def run(value: LanguageModelInput) -> Any:
             messages = self._convert_input(value).to_messages()
             reserved = self._reserve(messages, schema_json)
-            out = inner_runnable().invoke(messages)
+            out = call_reserved(self.ledger, reserved, lambda: inner_runnable().invoke(messages))
             self._settle(reserved, out.get("raw"))
             return finish(out)
 
         async def arun(value: LanguageModelInput) -> Any:
             messages = self._convert_input(value).to_messages()
             reserved = self._reserve(messages, schema_json)
-            out = await inner_runnable().ainvoke(messages)
+            out = await acall_reserved(
+                self.ledger, reserved, lambda: inner_runnable().ainvoke(messages)
+            )
             self._settle(reserved, out.get("raw"))
             return finish(out)
 

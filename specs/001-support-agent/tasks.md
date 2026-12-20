@@ -120,6 +120,7 @@ resume, escalation, SLA cron, sweeper).
 ## M8 — Resilience, observability, evals
 - [ ] M8.1 Model router fallback, circuit breaker, budgets; tool timeouts
 - **Note (M8.1, owner ruling 2026-12-18):** a per-day runtime spend cap before any public deployment (runtime live calls are opt-in from M5.0b).
+- **Note (M8.1, runtime live mode):** MeteredChatModel needs bind_tools (with the ledger failure path) before runtime live calls; until then sop_gather in runtime live mode ends model_unavailable (fails safe). Found 2026-12-20.
 - **Note (M8.1/M9, owner ruling 2026-12-19):** live runtime in containers (writable ledger, per-day cap) is decided before the public deployment; in M5 containers only replay committed cassettes (`MODEL_MODE=replay`, cassettes and price table mounted read-only into the worker, no writable ledger mounted).
 - [ ] M8.2 OTel GenAI spans → Langfuse; Presidio redaction; Grafana dashboards
 - [ ] M8.3 Golden set (300) + redteam (≥ 80) + harness + judges validated

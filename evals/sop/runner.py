@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, cast
@@ -252,6 +252,7 @@ async def run_case(
     models: Mapping[str, BaseChatModel],
     tmp_path: Path | None = None,
     gather_role: ModelRole | None = None,
+    thinking_off: Mapping[str, Callable[[], BaseChatModel]] | None = None,
 ) -> CaseOutcome:
     del tmp_path  # nothing is kept on disk
     mcp = CaseMcp(case.erp)
@@ -274,6 +275,7 @@ async def run_case(
         classification=given_classification(case),
         english=case.english if case.english is not None else case.email,
         gather_role=gather_role,
+        thinking_off=thinking_off,
     )
     deps = GraphDeps(
         object_store=intake.store,

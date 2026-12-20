@@ -336,14 +336,14 @@ def cost_per_email_micro_usd(
     model: str | None = None,
     run_id: str | None = None,
 ) -> int | None:
-    """The mean cost of one email in micro-USD (rounded half up) from the ledger's usage lines
-    (reservations are not costs), optionally only those of one suite, model or run. None when
-    there are no emails."""
+    """The mean cost of one email in micro-USD (rounded half up) from the ledger's usage and
+    failure lines (a failed request's reserved cost counts as spent; reservations are not
+    costs), optionally only those of one suite, model or run. None when there are no emails."""
     if n <= 0:
         return None
     total = 0
     for line in lines:
-        if line.get("type") != "usage":
+        if line.get("type") not in ("usage", "failure"):
             continue
         if suite is not None and line.get("suite") != suite:
             continue

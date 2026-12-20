@@ -5,7 +5,10 @@ classifier's and the translator's structured calls are answered here and never r
 models, nor its requests (evals/sop/README.md: "nothing but `sop_gather` and `sop_extract`
 reaches a model"). Every other call goes to a real model of the case:
 - a tool-bound call (`sop_gather`) to `models[gather_role]`, or to the role the graph asked for
-  (the registry's `gather_model`) when no role is given;
+  (the registry's `gather_model`) when no role is given; asked for with `thinking_off` (SOP dev
+  tuning 2) it goes to that role's thinking-off model (`thinking_off[role]()`, built on first
+  use and kept; the role's own model when none is given), and `CaseRouter.model_id(role)` names
+  the model id that answers it (so `sop_gather`'s tool choice follows `gather_role` too);
 - any other structured call (`sop_extract`, role "fast") to the model of the role asked for.
 
 Each request that reaches a model is recorded as text (message contents and tool-call
@@ -75,8 +78,11 @@ class CaseModels:
         classification: Classification,
         english: str,
         gather_role: ModelRole | None = None,
+        thinking_off: Mapping[str, Callable[[], BaseChatModel]] | None = None,
     ) -> None:
         self.models = dict(models)
+        self._thinking_off_factories = dict(thinking_off or {})
+        self._thinking_off_models: dict[str, BaseChatModel] = {}
         self.classification = classification
         self.english = english
         self.gather_role: ModelRole | None = gather_role
@@ -96,13 +102,28 @@ class CaseModels:
     def router(self) -> CaseRouter:
         return CaseRouter(self)
 
-    def model(self, role: str) -> BaseChatModel:
+    def model(self, role: str, *, thinking_off: bool = False) -> BaseChatModel:
+        if thinking_off and role in self._thinking_off_factories:
+            model = self._thinking_off_models.get(role)
+            if model is None:
+                model = self._thinking_off_factories[role]()
+                self._thinking_off_models[role] = model
+            return model
         try:
             return self.models[role]
         except KeyError:
             from common.errors import Unavailable
 
             raise Unavailable(f"no model bound for role {role!r}") from None
+
+    def gather_model_role(self, role: str) -> str:
+        """The role whose model answers a tool-bound call asked for `role`."""
+        return self.gather_role or role
+
+    def model_id(self, role: str) -> str:
+        """The model id of `role`'s model (a fake without one: `GIVEN_MODEL_ID`, which no
+        capability knows, so it is never sent a forced tool choice)."""
+        return str(getattr(self.model(role), "model_id", GIVEN_MODEL_ID))
 
     def recorded(
         self, runnable: Runnable[LanguageModelInput, Any], *, gather: bool
@@ -132,8 +153,13 @@ class CaseRouter:
     def __init__(self, owner: CaseModels) -> None:
         self._owner = owner
 
-    def get(self, role: ModelRole) -> BaseChatModel:
-        return RoleView(owner=self._owner, role=role)
+    def get(self, role: ModelRole, *, thinking_off: bool = False) -> BaseChatModel:
+        return RoleView(owner=self._owner, role=role, thinking_off=thinking_off)
+
+    def model_id(self, role: ModelRole) -> str:
+        """The model id that answers `role`'s tool-bound (gather) calls: follows `gather_role`
+        like `RoleView.bind_tools` (`sop_gather` is the only caller)."""
+        return self._owner.model_id(self._owner.gather_model_role(role))
 
 
 def _given(value: Callable[[], Any]) -> Runnable[LanguageModelInput, Any]:
@@ -153,6 +179,7 @@ class RoleView(BaseChatModel):
 
     owner: Any
     role: str
+    thinking_off: bool = False
     model_id: str = GIVEN_MODEL_ID
 
     @property
@@ -172,8 +199,9 @@ class RoleView(BaseChatModel):
         self, tools: Sequence[Any], *, tool_choice: str | None = None, **kwargs: Any
     ) -> Runnable[LanguageModelInput, Any]:
         owner = cast(CaseModels, self.owner)
-        role = owner.gather_role or self.role
-        bound = owner.model(role).bind_tools(tools, tool_choice=tool_choice, **kwargs)
+        role = owner.gather_model_role(self.role)
+        model = owner.model(role, thinking_off=self.thinking_off)
+        bound = model.bind_tools(tools, tool_choice=tool_choice, **kwargs)
         return owner.recorded(bound, gather=True)
 
     def with_structured_output(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
@@ -184,7 +212,7 @@ class RoleView(BaseChatModel):
             return _given(lambda: owner.classification)
         if schema is Translation and not include_raw:
             return _given(lambda: Translation(text_en=owner.english))
-        inner = owner.model(self.role).with_structured_output(
+        inner = owner.model(self.role, thinking_off=self.thinking_off).with_structured_output(
             schema, include_raw=include_raw, **kwargs
         )
         return owner.recorded(inner, gather=False)

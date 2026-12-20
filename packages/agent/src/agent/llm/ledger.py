@@ -2,10 +2,15 @@
 
 One append-only JSON Lines file (`evals/ledger/ledger.jsonl`, committed). Before a live call a
 `reservation` line with the worst-case cost is written and synced to disk; after the call a
-`usage` line with the actual cost follows. Totals are always computed from the file: a
-reservation without a usage line counts at its worst case, so a crash mid-call cannot
-under-count. Money is whole micro-USD (1 USD = 1,000,000); every number in the file is an
-integer. Anything unexpected in the file is an error (fail closed).
+`usage` line with the actual cost follows. A request that raised after its reservation is closed
+by a `failure` line instead (SOP dev tuning 2, agent decision 2026-12-20): it carries the
+reserved worst case as its cost and the exception's type name (`error`, never a message);
+"billing of rejected requests is not stated by Anthropic (researcher 2026-12-20)", so that cost
+COUNTS AS SPENT in every total and cap check. Each reservation has at most one closing line
+(usage or failure). Totals are always computed from the file: a reservation without a closing
+line counts at its worst case, so a crash mid-call cannot under-count. Money is whole micro-USD
+(1 USD = 1,000,000); every number in the file is an integer. Anything unexpected in the file is
+an error (fail closed).
 
 `reserve` checks, in this order: unknown model, more than `MAX_INPUT_TOKENS` input tokens, then
 the run, phase and project caps. The phase cap is the cap of the ledger's own phase (caps are per
@@ -52,6 +57,7 @@ RefusalReason = Literal["unknown_model", "input_too_large", "run_cap", "phase_ca
 
 _COMMON_TEXT = ("id", "run_id", "phase", "suite", "case_id", "model", "at")
 _RESERVATION_INTS = ("input_tokens", "max_output_tokens", "cost_micro_usd")
+_FAILURE_INTS = ("cost_micro_usd",)
 _USAGE_INTS = (
     "input_tokens",
     "output_tokens",
@@ -171,17 +177,20 @@ def _parse(text: str) -> _State:
             raise corrupt("not an object")
         obj = cast("dict[str, Any]", row)
         kind = obj.get("type")
-        if kind not in ("reservation", "usage"):
+        if kind not in ("reservation", "usage", "failure"):
             raise corrupt("unknown type")
         for name in _COMMON_TEXT:
             if not isinstance(obj.get(name), str):
                 raise corrupt(f"{name} must be a string")
         if obj["phase"] not in KNOWN_PHASES:
             raise corrupt("unknown phase")
-        for name in _RESERVATION_INTS if kind == "reservation" else _USAGE_INTS:
+        ints = {"reservation": _RESERVATION_INTS, "usage": _USAGE_INTS, "failure": _FAILURE_INTS}
+        for name in ints[kind]:
             value = obj.get(name)
             if type(value) is not int or value < 0:
                 raise corrupt(f"{name} must be a non-negative integer")
+        if kind == "failure" and not isinstance(obj.get("error"), str):
+            raise corrupt("error must be a string")
         rid: str = obj["id"]
         if kind == "reservation":
             if rid in state.reservations:
@@ -196,9 +205,11 @@ def _parse(text: str) -> _State:
             )
         else:
             if rid not in state.reservations:
-                raise corrupt("usage without a reservation")
+                raise corrupt(f"{kind} without a reservation")
             if rid in state.settled:
-                raise corrupt("second usage line for one reservation")
+                raise corrupt("second closing line for one reservation")
+            if kind == "failure" and obj["cost_micro_usd"] != state.reservations[rid].cost:
+                raise corrupt("failure cost is not the reserved cost")
             state.settled[rid] = obj["cost_micro_usd"]
     return state
 
@@ -347,7 +358,7 @@ class Ledger:
             if res is None:
                 raise ValueError(f"unknown reservation {reservation_id!r}")
             if reservation_id in state.settled:
-                raise ValueError(f"reservation {reservation_id!r} is already settled")
+                raise ValueError(f"reservation {reservation_id!r} is already closed")
             cost = self.prices.cost_micro_usd(
                 res.model,
                 input_tokens=usage.input_tokens,
@@ -375,6 +386,50 @@ class Ledger:
             raise ValueError(f"unknown reservation {reservation_id!r}")
         self._append_checked(build)
         return cost
+
+    def fail(self, reservation_id: str, error_type: str) -> int:
+        """Close a reservation whose request raised: write its `failure` line (the reserved
+        worst case as the cost, which counts as spent; `error_type` is the exception's type
+        name, never a message) and return the cost in micro-USD. `ValueError` for an unknown
+        or already closed reservation, or an `error_type` that is not a bare name."""
+        if not error_type.isidentifier():
+            raise ValueError("error_type must be an exception type name")
+        cost = 0
+
+        def build(state: _State) -> dict[str, Any]:
+            nonlocal cost
+            res = state.reservations.get(reservation_id)
+            if res is None:
+                raise ValueError(f"unknown reservation {reservation_id!r}")
+            if reservation_id in state.settled:
+                raise ValueError(f"reservation {reservation_id!r} is already closed")
+            cost = res.cost
+            return {
+                "type": "failure",
+                "id": reservation_id,
+                "run_id": res.run_id,
+                "phase": res.phase,
+                "suite": res.suite,
+                "case_id": res.case_id,
+                "model": res.model,
+                "at": self._clock().isoformat(),
+                "cost_micro_usd": cost,
+                "error": error_type,
+            }
+
+        if not self.path.exists():
+            raise ValueError(f"unknown reservation {reservation_id!r}")
+        self._append_checked(build)
+        return cost
+
+    def open_reservations(self, run_id: str) -> list[str]:
+        """The ids of `run_id`'s reservations that have no closing line yet, in file order."""
+        state = self._read()
+        return [
+            rid
+            for rid, res in state.reservations.items()
+            if res.run_id == run_id and rid not in state.settled
+        ]
 
 
 __all__ = [

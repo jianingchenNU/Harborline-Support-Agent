@@ -695,10 +695,20 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
 - `sop_gather`: one model turn (role `gather_model`, prompt `prompts/sop_gather.md`), offered
   the run's allowlist (`agent.sop.allowlist.allowed_tools`: the SOP's read tools; for an
   unverified sender only `get_product`, `search_products`, `get_fx_rate` and `kb_search`) with
-  a known input schema plus the pseudo-tool `finish_gathering`, forced tool choice. The model
-  sees the message of this run in one `<untrusted_email>` block and earlier results in
-  `<untrusted_tool_result>` blocks. The first tool call of the answer is the proposal (none or
-  `finish_gathering` ends gathering). A call proposed when `tool_calls = max_tool_calls` →
+  a known input schema plus the pseudo-tool `finish_gathering`. Tool choice and thinking (SOP
+  dev tuning 2, researcher 2026-12-20; `agent.llm.capabilities`): the tool choice is forced
+  ("any") only on a model known to accept it (claude-haiku-5-5), else "auto" — claude-sonnet-5-5
+  rejects "any" and "tool" regardless of thinking (400), and an unknown model id gets "auto"
+  (fail closed); the id is `ModelRouter.model_id(gather_model)`. The model is asked for with
+  `ModelRouter.get(gather_model, thinking_off=True)`: its client sends the model's thinking-off
+  form (`thinking_off_param`: "disabled" on haiku; "between_tools" on sonnet, where "disabled"
+  and "enabled" are rejected; an unknown id raises `UnknownModelCapabilities` before a client is
+  built). Thinking off is per use: the role's other calls keep its default thinking; the live
+  router keeps one client per (role, thinking_off). The model sees the message of this run in
+  one `<untrusted_email>` block and earlier results in `<untrusted_tool_result>` blocks. The
+  first tool call of the answer is the proposal; `finish_gathering` or an answer without a tool
+  call (text only, possible under "auto") ends gathering: it counts as a turn, its text is never
+  a fact and never a tool call. A call proposed when `tool_calls = max_tool_calls` →
   `step_budget_exceeded`; a model failure → `model_unavailable`.
 - `sop_call_tool`: the proposal through `McpToolCaller` (built from `run_identity_from_state`
   and the allowlist): refused before any request as `reserved_key`, `unknown_tool`,
@@ -1267,7 +1277,11 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     (`max_tokens`). Any change to one of them is a different key, i.e. a miss. A tool-bound
     request (M5.2 part 2b, `CassetteChatModel.bind_tools(tools, tool_choice=...)`, used by
     `sop_gather`) adds the tool definitions (OpenAI function form, in their order) and the tool
-    choice to the params; a request without tools hashes exactly as before.
+    choice to the params; a request without tools hashes exactly as before. A thinking-off
+    variant (SOP dev tuning 2, `agent.llm.router.thinking_off_variant`) whose `thinking` field
+    differs from the role's default (claude-sonnet-5-5: "between_tools" against no field) adds
+    that field to the params, so answers of the two forms never mix; where the forms are equal
+    (claude-haiku-5-5 on "fast": "disabled") the request, key and model are the same.
   - *Files.* `evals/cassettes/<model>/<key>.json` (pretty, sorted keys): `key`, `model`,
     `recorded_at`, `suite`, `case_ids`, `response{content, structured, usage}` (+ `tool_calls`
     [{name, args, id}] only when the answer called tools, so older cassettes keep their bytes).
@@ -1283,10 +1297,20 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     (worst case = input estimate at the input price + `max_tokens` at the output price; the
     estimate is one token per UTF-8 byte of text and schema, 64 per message, 4,784 per image)
     is flushed and fsynced before the call; the `usage` line (actual tokens × price) follows
-    the call, then the cassette is written. A failed call leaves the reservation unsettled.
-    Totals are always computed from the file under a file lock; a reservation without a usage
-    line counts at its worst case; a corrupt line (not JSON, not an object, unknown `type`,
-    missing field, non-integer number) is an error naming the line.
+    the call, then the cassette is written. A call that raises after its reservation (SOP dev
+    tuning 2, agent decision 2026-12-20) is closed by a `failure` line instead (`Ledger.fail`:
+    `{type: failure, id, run_id, phase, suite, case_id, model, at, cost_micro_usd: <the
+    reserved worst case>, error: <exception type name only, never a message>}`), the exception
+    propagates and no cassette is written (a later identical call is a miss again). Billing of
+    rejected requests is not stated by Anthropic (researcher 2026-12-20), so a failure line's
+    cost COUNTS AS SPENT in every total and cap check. Each reservation has exactly one closing
+    line (usage or failure); a closing line without a reservation, a second one, a failure
+    whose cost is not the reserved cost or whose `error` is not a string is a corrupt file. The
+    13 reservations of sonnet run `20261220T064941Z-037614` (recorded before the failure path
+    existed) were closed by `scripts/ledger_close_failed_run.py` (USD 0.241736, under the run
+    cap). Totals are always computed from the file under a file lock; a reservation without a
+    closing line counts at its worst case; a corrupt line (not JSON, not an object, unknown
+    `type`, missing field, non-integer number) is an error naming the line.
   - *Caps.* `Caps()` in code: USD 0.25 per run, a cap per phase, USD 20 for the project. Phase
     caps (`Caps.phase_micro_usd`, a read-only mapping whose keys equal `KNOWN_PHASES`): M5
     USD 3.00 (task M5.0, changelog v1.1.15); M3, M4, M6 and M8 USD 1.00 (M6 is raised later by
@@ -1324,7 +1348,8 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     mounts in M5 (live mode is not used in containers). Each
     role is a `MeteredChatModel` (`agent.llm.metered`) around the `agent.llm.live` client: one
     reservation (the cassette module's `reserve_call`: input estimate + `max_tokens` output)
-    before the call and one usage line (`settle_call`) after it, under suite `runtime`, the
+    before the call and one usage line (`settle_call`) after it, or a failure line when the
+    call raises (counted as spent), under suite `runtime`, the
     case id of `case_context` (`-` outside one), phase `CURRENT_PHASE`, one run id per router
     (`runtime-<UTC>-<hex>`), `Caps()` (so USD 0.25 per worker process run, the phase cap and the
     project cap of that ledger file). A refused reservation raises `BudgetRefused` before the

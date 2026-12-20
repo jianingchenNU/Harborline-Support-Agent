@@ -5,16 +5,24 @@ message being processed; the model proposes tool name + arguments only, against 
 allowlist and a step budget; tool results/retrieved text wrapped as untrusted". This node only
 asks the model for its next proposal; it sends nothing (`sop_call_tool` does, through
 `McpToolCaller`). The model is offered the run's allowlist (`agent.sop.allowlist`, tools with a
-known input schema) and the pseudo-tool `FINISH_TOOL`, with a forced tool choice; never an
-action (write tool). "In M5a only read tools are called; no write tool is ever called."
+known input schema) and the pseudo-tool `FINISH_TOOL`; never an action (write tool).
+
+Tool choice and thinking (SOP dev tuning 2, researcher 2026-12-20): the tool choice is forced
+("any") only on a model that accepts it, else "auto" (`agent.llm.capabilities.
+gather_tool_choice` of the router's model id for the role: "claude-sonnet-5-5 rejects
+tool_choice {"type":"any"} and {"type":"tool",...} regardless of thinking"). The model is asked
+for with `thinking_off=True`: its client sends the model's thinking-off form ("disabled" on
+claude-haiku-5-5, "between_tools" on claude-sonnet-5-5); the role's other uses keep their
+thinking. "In M5a only read tools are called; no write tool is ever called."
 
 One turn per superstep, recorded once (M5.1b: `node_effect`, seq = subtask ordinal * 1000 +
 turn): a turn replayed after a crash returns the recorded proposal and asks the model nothing.
 No transaction is open while the model is called. The model role is the SOP's `gather_model`
 (owner ruling 3: a registry setting).
 
-Outcomes: a proposal (the first tool call of the answer; an answer without a tool call ends
-gathering like `FINISH_TOOL`); a proposed call when the budget allows no more calls → reason
+Outcomes: a proposal (the first tool call of the answer; an answer without a tool call, possible
+under "auto", ends gathering like `FINISH_TOOL`: it counts as a turn, its text is never a fact
+and never a tool call); a proposed call when the budget allows no more calls → reason
 `step_budget_exceeded`; the model fails or none is bound → `model_unavailable`, no retry.
 """
 
@@ -27,6 +35,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.runnables import RunnableConfig
 
 from agent.deps import record_update, run_context
+from agent.llm.capabilities import gather_tool_choice
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.budget import Budget
@@ -158,7 +167,8 @@ def build_messages(
 
 
 def proposal_of(reply: BaseMessage, call_id: str) -> dict[str, Any]:
-    """The first tool call of the answer as a proposal; `finish` for the finish tool or none."""
+    """The first tool call of the answer as a proposal; `finish` for the finish tool or none
+    (a text-only answer: its text is dropped, never a fact or a call)."""
     calls = reply.tool_calls if isinstance(reply, AIMessage) else []
     if not calls or calls[0]["name"] == FINISH_TOOL:
         return {"kind": FINISH, "id": call_id}
@@ -179,8 +189,9 @@ async def sop_gather(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     messages = build_messages(spec, offered, email, state.get("transcript") or [])
     base: dict[str, Any] = {"path": [*(state.get("path") or []), NAME], "turns": turn + 1}
     try:
-        model = ctx.deps.models.get(spec.gather_model)
-        bound = model.bind_tools(tool_definitions(offered, schemas), tool_choice="any")
+        model = ctx.deps.models.get(spec.gather_model, thinking_off=True)
+        choice = gather_tool_choice(ctx.deps.models.model_id(spec.gather_model))
+        bound = model.bind_tools(tool_definitions(offered, schemas), tool_choice=choice)
         reply = await bound.ainvoke(messages)
     except Exception as err:
         _log.warning(

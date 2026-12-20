@@ -8,6 +8,11 @@ builds them). `sop_extract` always uses the fast model; `sop_gather` uses the ro
 or the registry's `gather_model` (`SopTestSuite` always: the test split is recorded once with
 the chosen model, written into the registry).
 
+`thinking_off` (SOP dev tuning 2): `role -> builder` of the role's thinking-off model, the one
+`sop_gather` asks for (`evals.run.run_sop_suite` sets it on a copy of the suite; empty: the
+role's own model). It is an attribute, not an argument of `run`, so `run`'s interface is as
+before.
+
 Each case runs in its own rolled-back transaction of the dev Postgres (`evals.sop.env`; needs
 `make up` and `make migrate`) inside `case_context(suite, case_id)`. A case whose run raises is
 graded as a run failure and the suite goes on; a `BudgetRefused` stops the suite (the runner
@@ -16,7 +21,8 @@ exits at the cap, and a new run replays what was recorded and records the rest).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Literal
 
 from langchain_core.language_models import BaseChatModel
@@ -57,6 +63,7 @@ class SopSuite:
     split: Split
     gather_model: GatherRole | None = None
     gated: bool = False
+    thinking_off: Mapping[str, Callable[[], BaseChatModel]] = MappingProxyType({})
 
     @property
     def case_count(self) -> int:
@@ -109,7 +116,11 @@ class SopSuite:
                 with case_context(self.name, case.id):
                     try:
                         outcome = await run_case(
-                            case, intake=intake, models=models, gather_role=self.gather_model
+                            case,
+                            intake=intake,
+                            models=models,
+                            gather_role=self.gather_model,
+                            thinking_off=self.thinking_off,
                         )
                     except BudgetRefused:
                         raise
