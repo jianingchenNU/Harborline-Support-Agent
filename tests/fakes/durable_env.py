@@ -353,6 +353,14 @@ class DurableEnv:
         ids["rfc_message_id"] = rfc_id
         return ids
 
+    async def deliver_raw(self, raw: bytes) -> dict[str, Any]:
+        """Webhook-deliver a prepared RFC 822 message; returns the JSON ids."""
+        headers = signed_headers(raw, secret=TEST_SECRET, now=FIXED_NOW)
+        r = await post_raw(self.app, raw, headers)
+        assert r.status_code == 200, r.text
+        ids: dict[str, Any] = r.json()
+        return ids
+
     def deps(
         self,
         *,

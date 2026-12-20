@@ -46,6 +46,12 @@ EXPECTED: dict[tuple[str | None, ...], str] = {
     ("ticket.unverified_reply",): SYSTEM,  # owner ruling 2, 2026-12-17
     ("sop.started",): SYSTEM,  # M5.2: the registry lookup is deterministic code
     ("sop.tool_not_allowed",): AGENT,  # M5.2: the refused proposal is model output
+    # gate fix 1 (constitution V): the engine's verdict and the gate's outcome are deterministic
+    # code; the proposed action is built from facts a model stated
+    ("sop.verdict",): SYSTEM,
+    ("sop.action_proposed",): AGENT,
+    ("risk_gate.decided",): SYSTEM,
+    ("sop.proposal_invalid",): SYSTEM,
     ("message.classified",): AGENT,
     ("ticket.triaged",): AGENT,
     ("ticket.priority_raised",): AGENT,

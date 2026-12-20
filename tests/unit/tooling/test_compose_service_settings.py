@@ -345,7 +345,10 @@ def test_app_settings_load_from_exactly_the_compose_env(
     service: str, empty_world: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     s = _load_settings(service, empty_world, monkeypatch)
-    assert s.database_url.get_secret_value().startswith("postgresql+asyncpg://app:")
+    # gate fix 1 (F3): the worker connects as `app_worker` (the role its checkpointer and the
+    # durable-run tests use), the api as `app`
+    role = {"api": "app", "worker": "app_worker"}[service]
+    assert s.database_url.get_secret_value().startswith(f"postgresql+asyncpg://{role}:")
     assert s.valkey_url.get_secret_value().endswith("/1")
     assert s.email_webhook_secret is not None
     assert len(s.email_webhook_secret.get_secret_value().encode()) >= 32
@@ -375,6 +378,15 @@ def test_api_app_starts_from_the_compose_env(
 
     settings = _load_settings("api", empty_world, monkeypatch)
     assert isinstance(create_app(settings), FastAPI)
+
+
+def test_the_worker_database_url_uses_role_app_worker_and_the_api_keeps_app() -> None:
+    """Gate fix 1, F3: a worker running as `app` could read what only `app_worker` may."""
+    assert compose_env("worker")["DATABASE_URL"].startswith("postgresql+asyncpg://app_worker:")
+    assert compose_env("api")["DATABASE_URL"].startswith("postgresql+asyncpg://app:")
+    worker_password = compose_env("worker")["DATABASE_URL"].split("@")[0].split(":")[-1]
+    checkpoint_password = compose_env("worker")["CHECKPOINT_DATABASE_URL"].split("@")[0]
+    assert checkpoint_password.endswith(worker_password)  # one role, one password
 
 
 def test_worker_has_the_checkpoint_database_and_the_api_does_not() -> None:
