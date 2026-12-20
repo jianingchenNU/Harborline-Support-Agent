@@ -51,6 +51,7 @@ from common.config import Settings
 from common.db import create_engine
 from common.tickets.models import Message, Ticket, TicketEvent
 from common.time import BusinessCalendar, utcnow
+from fakes import deployed
 from fakes.classify_env import DEFAULT_CLASSIFICATION
 from fakes.contacts import FakeContactLookup
 from fakes.eml import build_eml
@@ -213,7 +214,9 @@ def worker_dsn() -> str:
     """psycopg DSN of the worker role (`CHECKPOINT_DATABASE_URL`)."""
     secret = _settings().checkpoint_database_url
     assert secret is not None, "CHECKPOINT_DATABASE_URL is not configured (make env, make up)"
-    return secret.get_secret_value()
+    url = secret.get_secret_value()
+    deployed.check_role("worker", "CHECKPOINT_DATABASE_URL", url)  # R6: as deployed
+    return url
 
 
 def make_worker_engine() -> AsyncEngine:
@@ -296,7 +299,9 @@ class DurableEnv:
     @classmethod
     async def open(cls, root: Path) -> DurableEnv:
         settings = _settings()
-        app_engine = create_engine(settings.database_url.get_secret_value())
+        api_url = settings.database_url.get_secret_value()
+        deployed.check_role("api", "DATABASE_URL", api_url)  # R6: the api's role
+        app_engine = create_engine(api_url)
         worker_engine = make_worker_engine()
         async with app_engine.begin() as conn:
             await conn.execute(

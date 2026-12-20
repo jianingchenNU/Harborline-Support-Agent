@@ -98,13 +98,17 @@ def normalised(text: str) -> str:
 
 
 # --- counts and ids ----------------------------------------------------------------------------
-def test_the_dev_split_has_16_cases_and_the_test_split_20() -> None:
-    assert (len(DEV), len(TEST)) == (16, 20)
+def test_the_dev_split_has_19_cases_and_the_test_split_20() -> None:
+    """Ruling D fixed 16 dev cases; gate fix 2 (owner ruling R3, st-12) appended sd-17..sd-19, the
+    requested-resolution cases (a claim of USD 500 or more with no resolution stated, below 500
+    with a refund asked for, and 500 or more with a refund asked for). The test split is
+    untouched."""
+    assert (len(DEV), len(TEST)) == (19, 20)
 
 
 def test_ids_are_unique_and_named_by_split() -> None:
-    assert len(set(ID)) == 36
-    assert [c["id"] for c in DEV] == [f"sd-{n:02d}" for n in range(1, 17)]
+    assert len(set(ID)) == 39
+    assert [c["id"] for c in DEV] == [f"sd-{n:02d}" for n in range(1, 20)]
     assert [c["id"] for c in TEST] == [f"st-{n:02d}" for n in range(1, 21)]
 
 

@@ -41,6 +41,7 @@ from common.config import Settings
 from common.db import create_engine
 from common.tickets.models import Attachment, Message, Ticket, TicketEvent
 from common.time import BusinessCalendar
+from fakes import deployed
 from fakes.agent_api import lookup
 from fakes.classify_env import DEFAULT_CLASSIFICATION
 from fakes.contacts import FakeContactLookup
@@ -85,6 +86,7 @@ def make_settings(secret: str | None = TEST_SECRET, **extra: Any) -> Settings:
         "email_max_body_bytes": MAX_BODY,
         "s3_bucket": "test",
     }
+    values.update(deployed.settings_values("api"))  # what the api is deployed with (R6)
     values.update(extra)
     return Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
 
@@ -198,7 +200,9 @@ class IntakeEnv:
     @classmethod
     async def open(cls, *, enqueue_failures: int = 0) -> IntakeEnv:
         settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
-        engine = create_engine(settings.database_url.get_secret_value())
+        url = settings.database_url.get_secret_value()
+        deployed.check_role("api", "DATABASE_URL", url)  # R6: the role the api is deployed with
+        engine = create_engine(url)
         conn = await engine.connect()
         trans = await conn.begin()
         try:

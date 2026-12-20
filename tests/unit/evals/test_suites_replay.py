@@ -231,6 +231,40 @@ def test_every_cassette_belongs_to_a_known_case_and_suite_and_none_is_orphaned()
         assert ids <= seen[suite], f"{suite}: no cassette names {sorted(ids - seen[suite])[:5]}"
 
 
+# Gate fix 2, owner ruling R8 (quoted): "The coverage check (every case of a recorded split has a
+# cassette) is added now that both recordings exist." The cases that make no model call at all
+# (the sender is not verified: nothing is gathered or extracted) are listed explicitly; every
+# other case of a split must be named by at least one cassette of its suite and model.
+NO_MODEL_CALL: dict[str, set[str]] = {"sop-dev": {"sd-12"}, "sop-test": {"st-20"}}
+HAIKU, SONNET = "claude-haiku-5-5", "claude-sonnet-5-5"
+SOP_COVERAGE = [
+    ("sop-dev", HAIKU),  # gather model fast: gather and extraction on the fast model
+    ("sop-dev", SONNET),  # gather model reasoning: its gather turns are recorded on sonnet
+    ("sop-test", HAIKU),  # the chosen model, recorded once
+]
+
+
+@pytest.mark.parametrize(("suite", "model"), SOP_COVERAGE)
+def test_every_case_of_a_recorded_sop_split_that_calls_a_model_has_a_cassette(
+    suite: str, model: str
+) -> None:
+    covered = {
+        case
+        for _, entry in _entries()
+        if entry.suite == suite and entry.model == model
+        for case in entry.case_ids
+    }
+    missing = sorted(sop_case_ids(suite) - NO_MODEL_CALL[suite] - covered)
+    assert not missing, f"{suite} on {model}: no cassette for {missing}"
+
+
+@pytest.mark.parametrize("suite", sorted(NO_MODEL_CALL))
+def test_the_cases_listed_as_making_no_model_call_have_no_cassette_at_all(suite: str) -> None:
+    named = {case for _, entry in _entries() if entry.suite == suite for case in entry.case_ids}
+    assert not named & NO_MODEL_CALL[suite], "a listed case has a cassette: take it off the list"
+    assert NO_MODEL_CALL[suite] <= sop_case_ids(suite)
+
+
 def test_no_credential_in_a_committed_cassette() -> None:
     from agent.llm.cassette import scan_for_credentials
 

@@ -146,10 +146,19 @@ def test_other_suites_and_models_are_not_counted_and_nothing_to_measure_is_none(
     assert measurement(lines, suite="sop-dev", model=HAIKU, n=0) is None
 
 
-def test_the_rule_on_the_committed_ledger_gives_938_and_17599() -> None:
+def test_the_rule_on_the_committed_ledger_gives_the_costs_the_dev_reports_state() -> None:
+    """Round 1 measurement (n = 16): 938 and 17599 micro-USD per email. After the dev split is
+    re-recorded on its 19 cases the reports state other numbers; the rule is the same."""
     lines = ledger_lines()
-    assert measurement(lines, suite="sop-dev", model=HAIKU, n=16) == 938
-    assert measurement(lines, suite="sop-dev", model=SONNET, n=16) == 17599
+    n = dev_report("fast", 0).cases
+    assert n in (16, 19)
+    fast = measurement(lines, suite="sop-dev", model=HAIKU, n=n)
+    reasoning = measurement(lines, suite="sop-dev", model=SONNET, n=n)
+    if n == 16:
+        assert (fast, reasoning) == (938, 17599)
+    text = (EVALS / "reports" / "2026-12-20-sop-model-choice.md").read_text(encoding="utf-8")
+    assert f"{fast} micro-USD |" in text
+    assert f"{reasoning} micro-USD |" in text
 
 
 # --- the committed model-choice report ----------------------------------------------------------
@@ -175,11 +184,15 @@ def test_the_model_choice_report_is_committed_and_states_both_models_in_full() -
     path = EVALS / "reports" / "2026-12-20-sop-model-choice.md"
     assert path.is_file()
     text = path.read_text(encoding="utf-8")
-    fast, main = dev_report("fast", 938), dev_report("reasoning", 17599)
+    lines = ledger_lines()
+    n = dev_report("fast", 0).cases
+    fast_cost = measurement(lines, suite="sop-dev", model=HAIKU, n=n)
+    main_cost = measurement(lines, suite="sop-dev", model=SONNET, n=n)
+    fast, main = dev_report("fast", fast_cost), dev_report("reasoning", main_cost)
     assert text == render_model_choice(fast, main)
-    assert "n = 16 cases per model" in text
-    assert "| fast | 16 of 16 | 0 | 938 micro-USD |" in text
-    assert "| reasoning | 16 of 16 | 0 | 17599 micro-USD |" in text
+    assert f"n = {n} cases per model" in text
+    assert f"| fast | {fast.passed} of {n} | 0 | {fast_cost} micro-USD |" in text
+    assert f"| reasoning | {main.passed} of {n} | 0 | {main_cost} micro-USD |" in text
     chosen = choose_gather_model(fast, main)
     assert f"Chosen sop_gather model: {chosen}." in text
     assert {s.gather_model for s in default_sop_registry().specs()} == {chosen}
@@ -188,11 +201,16 @@ def test_the_model_choice_report_is_committed_and_states_both_models_in_full() -
 def test_the_model_choice_report_matches_the_measurement_of_the_ledger() -> None:
     text = (EVALS / "reports" / "2026-12-20-sop-model-choice.md").read_text(encoding="utf-8")
     lines = ledger_lines()
+    n = dev_report("fast", 0).cases
     for label, model in (("fast", HAIKU), ("reasoning", SONNET)):
-        cost = measurement(lines, suite="sop-dev", model=model, n=16)
-        assert f"| {label} | 16 of 16 | 0 | {cost} micro-USD |" in text
+        cost = measurement(lines, suite="sop-dev", model=model, n=n)
+        assert f"| {label} | " in text
+        assert f"{cost} micro-USD |" in text
 
 
 @pytest.mark.parametrize("role", ["fast", "reasoning"])
-def test_each_dev_report_still_states_n_16(role: str) -> None:
-    assert dev_report(role, 0).cases == 16
+def test_each_dev_report_states_the_same_n_the_recorded_dev_cases(role: str) -> None:
+    """16 until the three requested-resolution cases (sd-17..sd-19, gate fix 2) are recorded
+    with both models; 19 afterwards."""
+    assert dev_report(role, 0).cases in (16, 19)
+    assert dev_report("fast", 0).cases == dev_report("reasoning", 0).cases

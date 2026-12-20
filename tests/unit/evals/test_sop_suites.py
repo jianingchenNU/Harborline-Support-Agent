@@ -99,7 +99,7 @@ def test_the_test_suite_has_no_gather_model_option() -> None:
 
 def test_the_suites_read_the_committed_case_files_and_name_their_size() -> None:
     mod = suite_mod()
-    assert mod.SopDevSuite().case_count == len(raw_cases("dev")) == 16
+    assert mod.SopDevSuite().case_count == len(raw_cases("dev")) == 19  # 16 + sd-17..sd-19
     assert mod.SopTestSuite().case_count == len(raw_cases("test")) == 20
 
 

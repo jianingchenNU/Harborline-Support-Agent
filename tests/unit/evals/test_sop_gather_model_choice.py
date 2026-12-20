@@ -47,8 +47,10 @@ def parse(role: str) -> SuiteReport:
 
 
 @pytest.mark.parametrize("role", ["fast", "reasoning"])
-def test_both_committed_dev_reports_state_the_16_dev_cases(role: str) -> None:
-    assert parse(role).cases == N_DEV
+def test_both_committed_dev_reports_state_the_same_recorded_dev_case_count(role: str) -> None:
+    """16 for the first recording; 19 once sd-17..sd-19 (gate fix 2) are recorded with both."""
+    assert parse(role).cases in (N_DEV, N_DEV + 3)
+    assert parse("fast").cases == parse("reasoning").cases
 
 
 def test_every_sop_names_the_gather_model_the_dev_reports_choose() -> None:
