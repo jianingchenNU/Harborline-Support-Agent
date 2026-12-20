@@ -1,5 +1,43 @@
 # Spec changelog
 
+## v1.1.20 — 2026-12-20 (M5 accepted; owner rulings on the items pending review)
+
+M5 is accepted by the owner (2026-12-20). PR #6 (M5a) was merged as 5896daa and PR #7 (M5b,
+retargeted to `main`, CI green against `main`) as aafaf03, both normal merge commits with two
+parents; the tree of `main` equals the tree of 5824041. The owner's rulings below were recorded
+as the first commit of the M6 branch, not on the merged branches.
+
+### Owner rulings (2026-12-20)
+- **Accepted as built:** agent decisions 15 to 78; conflicts C-1, C-3, C-4; D-SANCTIONS-b.
+  C-4: when the fresh verdict after a void is `reject` or `needs_info`, there is nothing to
+  approve, so `human_review` / `action_blocked` is correct.
+- **C-2, decided for the feature file.** `create_claim` opens a record and moves no money; the
+  `needs_approval` verdict concerns the money action. Risk gate rule 7, for `create_claim`
+  only: the verdict condition becomes "`auto_approve` or `needs_approval`"; the tier band, the
+  forcing flags and the budget stay as they are. At L3 a new claim is therefore created without
+  an approval request and only the money action waits, which is what `06` "Refund above the
+  auto band waits for supervisor approval" says. Below the band (L0, L1) `create_claim` still
+  needs its own approval; two approvals in sequence are accepted there. `reject`, `needs_info`
+  and `escalate` verdicts are unchanged. This is the first M6 task, test first, with a
+  gate-rule table test that no other action type is affected.
+- **SOP eval grading of a claim-first run.** A case is graded on the run of its message across
+  all its rounds: the harness gives the approval a scripted approver would give wherever the
+  gate asks, against the committed case files and cassettes. No re-recording and no model call.
+  The M5b replay numbers are reported again under this grading, next to the current ones. The
+  M8.6 redefinition of the SOP metric stays.
+- **`auto_approved_last_30d`.** An M6 task, before `06` "Small in-policy claim is auto-approved
+  within the L3 band" is bound: the total is computed by code from the system's own records of
+  automatically executed money actions for the buyer in the last 30 days, never from a model and
+  never from the message. Until then it stays fail-closed.
+- **Eval mapping** (agent decisions 53 and 63: a park at `request_approval` counts as
+  `action_proposed`; `escalated` with an escalation reason counts as `escalation_required`):
+  accepted.
+- **New M9 item:** integration tests use their own database, so the SLA cron and the sweeper
+  can be enabled in dev without touching test rows. Until then both crons stay off by default.
+
+### Next
+- The M6 plan is written in plan mode and shown to the owner; no M6 code until it is approved.
+
 ## v1.1.19 — 2026-12-20 (M5b: approvals, escalation, SLA cron, sweeper; agent decisions pending owner review)
 
 M5b was built under the owner's autonomous mandate of 2026-12-19 (the owner was away): every
