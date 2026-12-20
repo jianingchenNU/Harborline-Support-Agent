@@ -394,15 +394,45 @@ async def test_app_worker_owns_nothing_in_app() -> None:
 
 
 async def test_tables_created_later_by_app_migrations_are_usable_by_app_worker() -> None:
-    """Default privileges: the owner `app` grants the runtime privileges on future tables too."""
+    """Intent kept: whatever the worker's code uses in schema `app` is usable by `app_worker`.
+    M5.4a (m5b-plan §2.8, T-ROLE-4) replaced default privileges by explicit per-migration
+    grants: no pg_default_acl entry for app_worker, and every table and sequence the worker uses
+    holds its explicit grant (the full snapshot is in test_m54a_roles_pg.py)."""
     eng = app_engine()
     try:
         acl = await _scalar(
             eng,
-            "SELECT count(*) FROM pg_default_acl d JOIN pg_namespace n ON n.oid = d.defaclnamespace"
-            " WHERE n.nspname = 'app' AND d.defaclacl::text LIKE '%app_worker=%'",
+            "SELECT count(*) FROM pg_default_acl WHERE defaclacl::text LIKE '%app_worker=%'",
         )
-        assert acl >= 1
+        assert acl == 0
+        async with eng.connect() as c:
+            for table, privs in (
+                ("tickets", ("SELECT", "INSERT")),
+                ("messages", ("SELECT", "INSERT", "UPDATE")),
+                ("ticket_events", ("SELECT", "INSERT")),
+                ("ticket_run_leases", ("SELECT", "INSERT", "UPDATE", "DELETE")),
+                ("graph_node_effects", ("SELECT", "INSERT")),
+                ("approval_requests", ("SELECT", "INSERT")),
+                ("approval_request_closures", ("SELECT", "INSERT")),
+                ("approval_status", ("SELECT",)),
+                ("approval_tokens_ready", ("SELECT",)),
+            ):
+                for priv in privs:
+                    fn = "has_table_privilege" if priv == "DELETE" else "has_any_column_privilege"
+                    ok = (
+                        await c.execute(
+                            text(f"SELECT {fn}('app_worker', :t, :p)"),
+                            {"t": f"app.{table}", "p": priv},
+                        )
+                    ).scalar()
+                    assert ok, (table, priv)
+            for seq in ("ticket_no_seq", "ticket_events_id_seq"):
+                assert (
+                    await c.execute(
+                        text("SELECT has_sequence_privilege('app_worker', :s, 'USAGE')"),
+                        {"s": f"app.{seq}"},
+                    )
+                ).scalar(), seq
     finally:
         await eng.dispose()
 

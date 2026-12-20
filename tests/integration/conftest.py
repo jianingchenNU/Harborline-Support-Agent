@@ -17,3 +17,13 @@ async def intake() -> AsyncIterator[IntakeEnv]:
         yield env
     finally:
         await env.close()
+
+
+@pytest.fixture
+async def intake_api() -> AsyncIterator[IntakeEnv]:
+    """The same environment on the `app_api` connection (T-ROLE-2): webhook-only tests."""
+    env = await IntakeEnv.open(role="api")
+    try:
+        yield env
+    finally:
+        await env.close()

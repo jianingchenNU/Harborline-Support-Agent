@@ -198,10 +198,21 @@ class IntakeEnv:
 
     # --- lifecycle -------------------------------------------------------------------------
     @classmethod
-    async def open(cls, *, enqueue_failures: int = 0) -> IntakeEnv:
+    async def open(cls, *, enqueue_failures: int = 0, role: str = "owner") -> IntakeEnv:
+        """`role="api"` (T-ROLE-2): the connection is `app_api`, the role compose `api` runs as,
+        so the webhook queries are checked against its grants; used by the webhook-only tests
+        (fixture `intake_api`). Tests that also run the worker pipeline on this connection
+        (`process`, `run_worker`) need the worker's tables (ticket_run_leases,
+        graph_node_effects), which `app_api` must not have, and one rolled-back transaction
+        cannot span two roles: they keep the owner connection (`role="owner"`, default)."""
         settings = Settings(_env_file=REPO_ROOT / ".env")  # pyright: ignore[reportCallIssue]
-        url = settings.database_url.get_secret_value()
-        deployed.check_role("owner", "DATABASE_URL", url)  # R6: the role the api is deployed with
+        if role == "api":
+            secret: Any = getattr(settings, "api_database_url", None)
+            if secret is None:
+                raise AssertionError("API_DATABASE_URL is not configured (make env)")
+            url = deployed.checked_url(secret, "api", "DATABASE_URL")  # R6: the api's role
+        else:
+            url = deployed.checked_url(settings.database_url, "owner", "DATABASE_URL")
         engine = create_engine(url)
         conn = await engine.connect()
         trans = await conn.begin()

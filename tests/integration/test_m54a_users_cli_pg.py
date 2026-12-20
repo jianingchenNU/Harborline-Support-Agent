@@ -105,7 +105,7 @@ async def test_days_above_30_is_refused_and_creates_nothing() -> None:
     ok, token = issue(addr, "--days", "7")
     assert ok.returncode == 0 and token
     [row] = await rows(
-        "SELECT expires_at - created_at AS d FROM app.personal_access_tokens p JOIN app.users u ON u.id = p.user_id WHERE u.email = :e",
+        "SELECT p.expires_at - p.created_at AS d FROM app.personal_access_tokens p JOIN app.users u ON u.id = p.user_id WHERE u.email = :e",
         e=addr,
     )
     assert row.d == timedelta(days=7)

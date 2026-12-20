@@ -58,6 +58,10 @@ NEW_TABLES = (
 NEW_VIEWS = ("approval_status", "approval_tokens_ready")
 WORKER_REQUEST_COLUMNS = tuple(c.strip() for c in pg.WORKER_REQUEST_COLUMNS.split(","))
 
+WORKER_TICKET_UPDATE_REQUIRED = {
+    "status", "status_reason", "escalated_to", "updated_at", "priority", "primary_intent",
+    "buyer_id", "contact_id", "language", "flags", "autonomy_snapshot", "sla_due_at",
+}  # fmt: skip
 # plan §2.8, table by table. A missing table/privilege means: no privilege at all.
 API: dict[str, dict[str, Any]] = {
     "tickets": {
@@ -99,7 +103,7 @@ API: dict[str, dict[str, Any]] = {
     "ticket_watchers": {"SELECT": ALL},
 }
 WORKER: dict[str, dict[str, Any]] = {
-    "tickets": {"SELECT": ALL, "INSERT": ALL},  # UPDATE: see test_worker_ticket_update_columns
+    "tickets": {"SELECT": ALL, "INSERT": ALL, "UPDATE": tuple(WORKER_TICKET_UPDATE_REQUIRED)},
     "messages": {"SELECT": ALL, "INSERT": ALL, "UPDATE": ALL},
     "attachments": {"SELECT": ALL, "INSERT": ALL, "UPDATE": ALL},
     "ticket_events": {"SELECT": ALL, "INSERT": ALL},
@@ -130,10 +134,6 @@ WORKER: dict[str, dict[str, Any]] = {
 }
 MCP_APP: dict[str, dict[str, Any]] = {"ticket_photo_evidence": {"SELECT": ALL}}
 SPECS = {"app_api": API, "app_worker": WORKER, "mcp_app": MCP_APP}
-WORKER_TICKET_UPDATE_REQUIRED = {
-    "status", "status_reason", "escalated_to", "updated_at", "priority", "primary_intent",
-    "buyer_id", "contact_id", "language", "flags", "autonomy_snapshot", "sla_due_at",
-}  # fmt: skip
 WORKER_TICKET_UPDATE_FORBIDDEN = {"id", "ticket_no", "created_at", "assignee_id"}
 
 
