@@ -138,6 +138,7 @@ async def run_of_outsider(intake: IntakeEnv, mcp: RecordingMcp, kind: str, canar
         )
     first = await run_mail(intake, mcp, mid="oc-first")
     ticket = await intake.ticket(first.ids["ticket_id"])
+    mcp.calls.clear()  # the verified buyer's own call is not the outsider's
     if kind == "stranger_reply":
         return await run_mail(
             intake, mcp, mid="oc-reply", ticket=ticket, sender=STRANGER,

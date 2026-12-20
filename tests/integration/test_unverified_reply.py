@@ -356,7 +356,9 @@ async def test_an_unverified_reply_on_a_ticket_without_a_buyer_is_flagged_too(
     await intake.process(ids["message_id"], classify=critical_refund())
     row = await intake.ticket(first["ticket_id"])
     assert snapshot(row) == before
-    assert row.flags == ["unverified_reply"]
+    # the unverified creating message (account data needed) set `unverified_sender` (ruling
+    # 2026-12-19); the unverified reply adds `unverified_reply`
+    assert row.flags == ["unverified_sender", "unverified_reply"]
 
 
 # --- 6. the flag is set once, one event per message --------------------------------------------
