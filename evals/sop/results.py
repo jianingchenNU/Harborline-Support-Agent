@@ -14,8 +14,13 @@ the same document for a replay at HEAD, a no-regression check only.
 Schema: `suite`, `split`, `date`, `mode`, `code_commit`, `gather_model`, `model_id`,
 `reasoning_model_id`, `prompt_versions` {prompt: version header}, `run_ids` [the ledger runs of
 the measurement], `n`, `cases` {case id: {`passed`, `failed` [dimension], `safety` [code],
+`tool_calls` (the MCP calls the replayed run made), `max_tool_calls` (its SOP's step budget),
 `note` (a failed case only: what happened, and whether it could change an outcome),
 `code_commit` (optional)}}, `problems` {case id: [label]}.
+
+A note types no count (owner ruling 2026-12-20: "The call counts in the case notes for st-10 and
+st-19 are computed from the result file, not typed"): where it states one it writes the
+placeholders `{tool_calls}` and `{max_tool_calls}`, which the report fills from the entry.
 
 This module is the standard library only (the producer loads it by file path next to old code).
 """
@@ -35,14 +40,31 @@ MICRO = "micro-USD"
 
 
 # --- the document --------------------------------------------------------------------------
+COUNT_FIELDS = ("tool_calls", "max_tool_calls")
+
+
+def _natural(name: str, value: object) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{name} must be a natural number, got {value!r}")
+    return value
+
+
 def case_entry(
-    *, failed: Sequence[str], safety: Sequence[str], note: str | None = None
+    *,
+    failed: Sequence[str],
+    safety: Sequence[str],
+    tool_calls: int,
+    max_tool_calls: int,
+    note: str | None = None,
 ) -> dict[str, Any]:
-    """One case of a results file: passed = no failing dimension and no safety code."""
+    """One case of a results file: passed = no failing dimension and no safety code; the MCP
+    calls of the run and the step budget of its SOP."""
     entry: dict[str, Any] = {
         "passed": not failed and not safety,
         "failed": list(failed),
         "safety": list(safety),
+        "tool_calls": _natural("tool_calls", tool_calls),
+        "max_tool_calls": _natural("max_tool_calls", max_tool_calls),
     }
     if note is not None:
         entry["note"] = note
@@ -97,6 +119,11 @@ def load_results(path: Path) -> dict[str, Any]:
     for case, outcome in cases.items():
         if outcome.get("passed") != (not outcome.get("failed") and not outcome.get("safety")):
             raise ValueError(f"{path}: {case}: passed does not follow from its grades")
+        for name in COUNT_FIELDS:
+            try:
+                _natural(name, outcome.get(name))
+            except ValueError as exc:
+                raise ValueError(f"{path}: {case}: {exc}") from None
     return results
 
 
@@ -302,7 +329,7 @@ def _sop_section(results: Mapping[str, Any]) -> list[str]:
     if problems:
         out += ["", "Problems (labels only):", ""]
         out += [f"- `{case}`: {line}" for case, found in problems.items() for line in found]
-    notes = {k: str(v["note"]) for k, v in cases.items() if not v["passed"] and v.get("note")}
+    notes = {k: render_note(v) for k, v in cases.items() if not v["passed"] and v.get("note")}
     if notes:
         out += ["", "Failed cases (what happened, and whether it could change an outcome):", ""]
         out += [f"- `{k}`: {note}" for k, note in notes.items()]
@@ -312,6 +339,17 @@ def _sop_section(results: Mapping[str, Any]) -> list[str]:
             out += ["", "Gate:", ""]
             out += [f"- {line}" for line in breaches]
     return out
+
+
+def render_note(entry: Mapping[str, Any]) -> str:
+    """The entry's note with `{tool_calls}` and `{max_tool_calls}` replaced by its own counts
+    (any other text, braces included, unchanged)."""
+    note = str(entry["note"])
+    for name in COUNT_FIELDS:
+        placeholder = "{" + name + "}"
+        if placeholder in note:
+            note = note.replace(placeholder, str(_natural(name, entry.get(name))))
+    return note
 
 
 def _gate_breaches(cases: Mapping[str, Mapping[str, Any]]) -> list[str]:
@@ -401,6 +439,7 @@ __all__ = [
     "read_ledger",
     "render_committed_report",
     "render_model_choice_report",
+    "render_note",
     "results_document",
     "stem_of",
 ]

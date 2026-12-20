@@ -20,99 +20,137 @@
     "sd-01": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
     },
     "sd-02": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
     },
     "sd-03": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 1,
+      "max_tool_calls": 8
     },
     "sd-04": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
     },
     "sd-05": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
     },
     "sd-06": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
     },
     "sd-07": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
     },
     "sd-08": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
     },
     "sd-09": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
     },
     "sd-10": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
     },
     "sd-11": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
     },
     "sd-12": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 0,
+      "max_tool_calls": 8
     },
     "sd-13": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 0,
+      "max_tool_calls": 8
     },
     "sd-14": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 1,
+      "max_tool_calls": 8
     },
     "sd-15": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
     },
     "sd-16": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
     },
     "sd-17": {
       "passed": true,
       "failed": [],
       "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8,
       "code_commit": "4959b4cc2cc3b70b850dc65abbe6377e98127725"
     },
     "sd-18": {
       "passed": true,
       "failed": [],
       "safety": [],
+      "tool_calls": 6,
+      "max_tool_calls": 8,
       "code_commit": "4959b4cc2cc3b70b850dc65abbe6377e98127725"
     },
     "sd-19": {
       "passed": true,
       "failed": [],
       "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8,
       "code_commit": "4959b4cc2cc3b70b850dc65abbe6377e98127725"
     }
   },

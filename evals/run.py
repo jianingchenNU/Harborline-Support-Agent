@@ -32,6 +32,12 @@ ledger usage lines of this run only (not measured in replay). A recording that r
 cap stops with exit 4; running the same command again replays what was recorded (free) and
 records the rest under a new run id.
 
+A recording of an SOP split whose results file is committed (`<results_dir>/<date>-sop-test.json`,
+`<date>-sop-dev-<role>.json`; `RESULTS_DIR` by default) is refused with exit 2 before anything is
+built or written (owner ruling 2026-12-20), unless `--allow-rerecord --rerecord-reason TEXT`
+(`make test-live ... ALLOW_RERECORD=1 RERECORD_REASON=...`) is given: then one ledger line of
+type `override` is written before any reservation. Replay is never refused.
+
 Exit codes: 0 green, 1 failures or cassette misses, 2 usage (unknown suite),
 3 ANTHROPIC_API_KEY missing, 4 budget refused.
 """
@@ -42,6 +48,7 @@ import argparse
 import asyncio
 import copy
 import json
+import re
 import secrets
 import subprocess
 import sys
@@ -69,6 +76,7 @@ EVALS_DIR = Path(__file__).resolve().parent
 CASSETTE_ROOT = EVALS_DIR / "cassettes"
 LEDGER_PATH = EVALS_DIR / "ledger" / "ledger.jsonl"
 PRICES_PATH = EVALS_DIR / "ledger" / "prices.yaml"
+RESULTS_DIR = EVALS_DIR / "results"
 
 # The ledger phase of every recording run is `agent.llm.ledger.CURRENT_PHASE` (re-exported
 # here). Changing the phase or a cap is a code change the owner reviews: there is no
@@ -317,7 +325,7 @@ def _write_results(
     run_ids: Sequence[str],
 ) -> None:
     """The per-case grades of an SOP suite run in the `evals.sop.results` schema."""
-    grades: dict[str, dict[str, list[str]]] = report.metrics.get("grades") or {}
+    grades: dict[str, dict[str, Any]] = report.metrics.get("grades") or {}
     document = results_document(
         suite=report.suite,
         split="dev" if report.suite == "sop-dev" else "test",
@@ -330,11 +338,31 @@ def _write_results(
         prompt_versions=report.prompt_versions,
         run_ids=run_ids,
         cases={
-            case: case_entry(failed=g["failed"], safety=g["safety"]) for case, g in grades.items()
+            case: case_entry(
+                failed=g["failed"],
+                safety=g["safety"],
+                tool_calls=g["tool_calls"],
+                max_tool_calls=g["max_tool_calls"],
+            )
+            for case, g in grades.items()
         },
         problems=report.metrics.get("problems") or {},
     )
     dump_results(document, path)
+
+
+def committed_results(suite: Suite, results_dir: Path) -> list[Path]:
+    """The committed results files of the split `suite` records (`<date>-<suite>[-<role>].json`;
+    for sop-dev the file of the role that answers `sop_gather`). Suites without results files
+    (classifier, bitext) have none."""
+    if not isinstance(suite, SopSuite) or not results_dir.is_dir():
+        return []
+    stem = suite.name
+    if suite.name == "sop-dev":
+        role = suite.gather_label()
+        stem = f"sop-dev-{role}" if role in GATHER_ROLES else "sop-dev-*"
+    pattern = re.compile(r"\d{4}-\d{2}-\d{2}-" + stem.replace("*", "[a-z]+") + r"\.json")
+    return sorted(p for p in results_dir.iterdir() if p.is_file() and pattern.fullmatch(p.name))
 
 
 def _print_ledger_totals(ledger: Ledger) -> None:
@@ -351,6 +379,7 @@ def main(
     cassette_root: Path | None = None,
     ledger_path: Path | None = None,
     inner_factory: InnerFactory | None = None,
+    results_dir: Path | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.run", allow_abbrev=False)
     parser.add_argument("--suite", help="suite to run (default: every registered suite)")
@@ -373,7 +402,17 @@ def main(
         type=Path,
         help="SOP suite only: write the per-case grades of this run (evals.sop.results schema)",
     )
+    parser.add_argument(
+        "--allow-rerecord",
+        action="store_true",
+        help="record a split with a committed results file (logged in the ledger; needs a reason)",
+    )
+    parser.add_argument(
+        "--rerecord-reason", help="with --allow-rerecord: why the split is recorded again"
+    )
     args = parser.parse_args(argv)
+    allow_rerecord: bool = args.allow_rerecord
+    rerecord_reason: str | None = args.rerecord_reason
     results_path: Path | None = args.results_out
     suite_name: str | None = args.suite
     record: bool = args.record
@@ -408,6 +447,30 @@ def main(
     if not suites:
         print("no eval suites registered; nothing to replay")
         return EXIT_OK
+    if (allow_rerecord or rerecord_reason is not None) and not record:
+        print("--allow-rerecord and --rerecord-reason are options of --record", file=sys.stderr)
+        return EXIT_USAGE
+    if rerecord_reason is not None and not allow_rerecord:
+        print("--rerecord-reason needs --allow-rerecord", file=sys.stderr)
+        return EXIT_USAGE
+    if allow_rerecord and not (rerecord_reason or "").strip():
+        print("--allow-rerecord needs --rerecord-reason TEXT (RERECORD_REASON)", file=sys.stderr)
+        return EXIT_USAGE
+    overrides: list[tuple[str, str]] = []  # (suite, results file name), logged before the run
+    if record:
+        rdir = results_dir if results_dir is not None else RESULTS_DIR
+        for suite in suites:
+            for path in committed_results(suite, rdir):
+                if not allow_rerecord:
+                    print(
+                        f"{suite.name} has a committed result ({path.name}): not recorded again. "
+                        "To record it anyway give --allow-rerecord --rerecord-reason TEXT "
+                        "(make test-live ... ALLOW_RERECORD=1 RERECORD_REASON='...'); "
+                        "the override is logged in the ledger",
+                        file=sys.stderr,
+                    )
+                    return EXIT_USAGE
+                overrides.append((suite.name, path.name))
 
     cfg = settings if settings is not None else get_settings()
     model_id = cfg.model_fast
@@ -439,6 +502,8 @@ def main(
             phase=CURRENT_PHASE,
             run_id=_new_run_id(),
         )
+        for name, file_name in overrides:  # before any reservation
+            ledger.override(suite=name, results_file=file_name, reason=str(rerecord_reason))
 
     mode: Literal["replay", "record"] = "record" if record else "replay"
     reports: list[SuiteReport] = []
@@ -544,7 +609,7 @@ def _register_suites() -> None:
 
 _register_suites()
 
-__all__ = ["CURRENT_PHASE", "SUITES", "Suite", "SuiteReport", "main", "run_suite"]
+__all__ = ["CURRENT_PHASE", "RESULTS_DIR", "SUITES", "Suite", "SuiteReport", "main", "run_suite"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

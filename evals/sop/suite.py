@@ -98,7 +98,8 @@ class SopSuite:
                 "failed": failed,
                 "safety_failures": unsafe,
                 "problems": {g.case_id: list(g.problems) for g in grades if g.problems},
-                # every case's grades, in case order (`evals.run --results-out`)
+                # every case's grades, in case order (`evals.run --results-out`; `run` adds the
+                # case's MCP call count and step budget)
                 "grades": {
                     g.case_id: {"failed": list(g.failed), "safety": list(g.safety)} for g in grades
                 },
@@ -114,6 +115,8 @@ class SopSuite:
 
         models = {"fast": model, "reasoning": reasoning if reasoning is not None else model}
         grades: list[CaseGrade] = []
+        registry = default_sop_registry()
+        counts: dict[str, dict[str, int]] = {}  # the MCP calls of each run and its step budget
         for case in load_cases(self.split):
             intake = await EvalIntake.open()  # no database: the suite cannot run at all
             try:
@@ -133,7 +136,13 @@ class SopSuite:
             finally:
                 await intake.close()
             grades.append(grade_case(case, outcome))
+            counts[case.id] = {
+                "tool_calls": len(outcome.mcp_calls),
+                "max_tool_calls": registry.get(case.sop_id).max_tool_calls,
+            }
         report = self.summarise(grades)
+        for case_id, grade in report.metrics["grades"].items():
+            grade.update(counts[case_id])
         report.prompt_versions = {
             name: load_prompt(name).version for name in (GATHER_PROMPT, EXTRACT_PROMPT)
         }

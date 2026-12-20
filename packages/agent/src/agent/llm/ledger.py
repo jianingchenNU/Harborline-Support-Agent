@@ -6,7 +6,9 @@ One append-only JSON Lines file (`evals/ledger/ledger.jsonl`, committed). Before
 by a `failure` line instead (SOP dev tuning 2, agent decision 2026-12-20): it carries the
 reserved worst case as its cost and the exception's type name (`error`, never a message);
 "billing of rejected requests is not stated by Anthropic (researcher 2026-12-20)", so that cost
-COUNTS AS SPENT in every total and cap check. Each reservation has at most one closing line
+COUNTS AS SPENT in every total and cap check. An `override` line (owner ruling 2026-12-20: a
+re-recording of a split with a committed results file is logged) records who overrode what and
+why; it costs nothing and closes nothing. Each reservation has at most one closing line
 (usage or failure). Totals are always computed from the file: a reservation without a closing
 line counts at its worst case, so a crash mid-call cannot under-count. Money is whole micro-USD
 (1 USD = 1,000,000); every number in the file is an integer. Anything unexpected in the file is
@@ -58,6 +60,7 @@ RefusalReason = Literal["unknown_model", "input_too_large", "run_cap", "phase_ca
 _COMMON_TEXT = ("id", "run_id", "phase", "suite", "case_id", "model", "at")
 _RESERVATION_INTS = ("input_tokens", "max_output_tokens", "cost_micro_usd")
 _FAILURE_INTS = ("cost_micro_usd",)
+_OVERRIDE_TEXT = ("id", "run_id", "phase", "suite", "results_file", "reason", "at")
 _USAGE_INTS = (
     "input_tokens",
     "output_tokens",
@@ -177,6 +180,15 @@ def _parse(text: str) -> _State:
             raise corrupt("not an object")
         obj = cast("dict[str, Any]", row)
         kind = obj.get("type")
+        if kind == "override":  # a logged re-recording: no cost, closes nothing
+            for name in _OVERRIDE_TEXT:
+                if not isinstance(obj.get(name), str):
+                    raise corrupt(f"{name} must be a string")
+            if obj["phase"] not in KNOWN_PHASES:
+                raise corrupt("unknown phase")
+            if not obj["reason"].strip():
+                raise corrupt("reason must not be blank")
+            continue
         if kind not in ("reservation", "usage", "failure"):
             raise corrupt("unknown type")
         for name in _COMMON_TEXT:
@@ -294,6 +306,28 @@ class Ledger:
             handle.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
             handle.flush()
             os.fsync(handle.fileno())
+
+    def override(self, *, suite: str, results_file: str, reason: str) -> str:
+        """Write an `override` line (no cost) and return its id: a recording of `suite` goes
+        ahead although `results_file` is committed, for `reason` (owner ruling 2026-12-20)."""
+        if not reason.strip():
+            raise ValueError("an override needs a reason")
+        oid = uuid.uuid4().hex
+
+        def build(_state: _State) -> dict[str, Any]:
+            return {
+                "type": "override",
+                "id": oid,
+                "run_id": self.run_id,
+                "phase": self.phase,
+                "suite": suite,
+                "results_file": results_file,
+                "reason": reason,
+                "at": self._clock().isoformat(),
+            }
+
+        self._append_checked(build)
+        return oid
 
     def reserve(
         self, *, model: str, input_tokens: int, max_output_tokens: int, suite: str, case_id: str

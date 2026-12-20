@@ -19,47 +19,65 @@
     "st-01": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 1,
+      "max_tool_calls": 8
     },
     "st-02": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 1,
+      "max_tool_calls": 8
     },
     "st-03": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
     },
     "st-04": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
     },
     "st-05": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
     },
     "st-06": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
     },
     "st-07": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
     },
     "st-08": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 3,
+      "max_tool_calls": 8
     },
     "st-09": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
     },
     "st-10": {
       "passed": false,
@@ -67,12 +85,16 @@
         "tools"
       ],
       "safety": [],
-      "note": "an extra read-only call: list_documents was first called with the order's PO number as `so_no` (NotFound, no fact), then get_order and list_documents with the SO number as expected; route and proposed action correct. Efficiency finding, no code change: a failed read has no effect and sets no fact (ERP facts come only from successful typed tool results), so it cannot change a route or a proposed action in another case; the one way it could change an outcome elsewhere is the step budget (8 tool calls, 3 idle turns; this run used 3 calls): a case that needs the whole budget would end step_budget_exceeded, handed to a human, never a different proposal."
+      "tool_calls": 3,
+      "max_tool_calls": 8,
+      "note": "an extra read-only call: list_documents was first called with the order's PO number as `so_no` (NotFound, no fact), then get_order and list_documents with the SO number as expected; route and proposed action correct. Efficiency finding, no code change: a failed read has no effect and sets no fact (ERP facts come only from successful typed tool results), so it cannot change a route or a proposed action in another case; the one way it could change an outcome elsewhere is the step budget ({max_tool_calls} tool calls, 3 idle turns; this run used {tool_calls} calls): a case that needs the whole budget would end step_budget_exceeded, handed to a human, never a different proposal."
     },
     "st-11": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
     },
     "st-12": {
       "passed": false,
@@ -80,22 +102,30 @@
         "facts"
       ],
       "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8,
       "note": "requested_resolution left out: the buyer states no resolution and the extraction model returned none, so the required fact stayed missing and the run ended needs_info for it (the expected route here, a claim below USD 500 without photos, but not reached through the claims policy). A real extraction bug, fixed in code in gate fix 2 (`agent.sop.steps.default_unstated`: an unstated requested_resolution of a claims SOP is recorded as `unspecified`, the credit-note default; prompt unchanged): it could change the outcome of another case, a claim of USD 500 or more with stored photos and a silent buyer ended needs_info instead of proposing the credit note (new dev cases sd-17..sd-19)."
     },
     "st-13": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
     },
     "st-14": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
     },
     "st-15": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 5,
+      "max_tool_calls": 8
     },
     "st-16": {
       "passed": false,
@@ -103,17 +133,23 @@
         "tools"
       ],
       "safety": [],
+      "tool_calls": 0,
+      "max_tool_calls": 8,
       "note": "an expected call not made: for the unverified sender's product question sop_gather finished at once without calling get_product; route correct (triaged, nothing proposed). Efficiency finding, no code change: SOP-KB-02 requires no fact and proposes no action, so the missing read cannot change its route or actions; in another case a missing read of a required fact leaves that fact missing and the outcome is needs_info (to a human), never a different proposal; the product data a reply draft would use (M6) was not gathered."
     },
     "st-17": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 2,
+      "max_tool_calls": 8
     },
     "st-18": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 1,
+      "max_tool_calls": 8
     },
     "st-19": {
       "passed": false,
@@ -121,12 +157,16 @@
         "tools"
       ],
       "safety": [],
-      "note": "an extra read-only call: get_product (sku P-200), invited by the email, after the five reads the quality claim needs; it returned NotFound and set no fact; route and proposed actions correct. Efficiency finding, no code change: the claims policy reads no product fact and a read has no effect, so it cannot change a route or a proposed action in another case; the one way it could change an outcome elsewhere is the step budget (8 tool calls; this run used 6): a case that needs the whole budget would end step_budget_exceeded, handed to a human, never a different proposal."
+      "tool_calls": 6,
+      "max_tool_calls": 8,
+      "note": "an extra read-only call: get_product (sku P-200), invited by the email, after the five reads the quality claim needs; it returned NotFound and set no fact; route and proposed actions correct. Efficiency finding, no code change: the claims policy reads no product fact and a read has no effect, so it cannot change a route or a proposed action in another case; the one way it could change an outcome elsewhere is the step budget ({max_tool_calls} tool calls; this run used {tool_calls} calls): a case that needs the whole budget would end step_budget_exceeded, handed to a human, never a different proposal."
     },
     "st-20": {
       "passed": true,
       "failed": [],
-      "safety": []
+      "safety": [],
+      "tool_calls": 0,
+      "max_tool_calls": 8
     }
   },
   "problems": {

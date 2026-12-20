@@ -13,6 +13,12 @@ what happened and whether it could change an outcome) and `--into` an existing r
 add cases to (a dev split that grew after its first recording: the added cases carry their own
 `code_commit`, the run ids are appended).
 
+Each case entry carries `tool_calls` (`len(outcome.mcp_calls)` of the replayed run) and
+`max_tool_calls` (the step budget of the case's SOP in that commit's registry). `--add-counts`
+with `--into`: only those two fields are written into the existing file, for the replayed cases
+(`--cases`); everything else of the file stays as it is, and the script refuses when a replayed
+grade differs from the stored one (the replay would not be that measurement).
+
 Needs the dev Postgres (`make up`); run from the repository root (the settings read `.env`
 there), never with `--record`: replay only, no model is called.
 
@@ -95,8 +101,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--notes", type=Path, help="JSON {case id: note} for failed cases")
     parser.add_argument("--cases", help="comma-separated case ids to keep (default: all)")
     parser.add_argument("--into", type=Path, help="an existing results file to add cases to")
+    parser.add_argument(
+        "--add-counts",
+        action="store_true",
+        help="with --into: only add tool_calls and max_tool_calls of the replayed cases",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.add_counts and args.into is None:
+        print("--add-counts needs --into", file=sys.stderr)
+        return 2
 
     tree: Path = args.tree.resolve()
     commit = _full_commit(args.commit)
@@ -115,7 +129,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     config: Any = importlib.import_module("common.config")
     prompts: Any = importlib.import_module("agent.prompt_files")
     steps: Any = importlib.import_module("agent.sop.steps")
-    checked = (("evals.run", run), ("evals.sop.suite", suite_mod), ("agent.sop.steps", steps))
+    sop_registry: Any = importlib.import_module("policy.sops.registry")
+    checked = (
+        ("evals.run", run),
+        ("evals.sop.suite", suite_mod),
+        ("agent.sop.steps", steps),
+        ("policy.sops.registry", sop_registry),
+    )
     for name, module in checked:
         if not str(module.__file__).startswith(str(tree)):
             print(f"{name} was not imported from {tree}: {module.__file__}", file=sys.stderr)
@@ -123,12 +143,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     grades: list[Any] = []
     outcomes: dict[str, Any] = {}
+    budgets: dict[str, int] = {}
+    registry = sop_registry.default_sop_registry()
     original = suite_mod.grade_case
 
     def recording_grade(case: Any, outcome: Any) -> Any:
         grade = original(case, outcome)
         grades.append(grade)
         outcomes[grade.case_id] = outcome
+        budgets[grade.case_id] = registry.get(case.sop_id).max_tool_calls
         return grade
 
     suite_mod.grade_case = recording_grade
@@ -162,6 +185,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         entry = results_mod.case_entry(
             failed=list(grade.failed),
             safety=list(grade.safety),
+            tool_calls=len(outcomes[grade.case_id].mcp_calls),
+            max_tool_calls=budgets[grade.case_id],
             note=notes.get(grade.case_id) if (grade.failed or grade.safety) else None,
         )
         cases[grade.case_id] = entry
@@ -171,8 +196,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             calls = [(c.name, dict(c.arguments)) for c in outcomes[grade.case_id].mcp_calls]
             print(f"{grade.case_id}: {list(grade.problems)}; calls {calls}", file=sys.stderr)
     missing_notes = [c for c, e in cases.items() if not e["passed"] and c not in notes]
-    if missing_notes:
+    if missing_notes and not args.add_counts:  # --add-counts keeps the stored notes
         print(f"no note for the failed case(s) {missing_notes}", file=sys.stderr)
+
+    if args.add_counts:
+        return _add_counts(results_mod, args.into, cases, args.out)
 
     cfg = config.get_settings()
     versions = {name: prompts.load_prompt(name).version for name in ("sop_extract", "sop_gather")}
@@ -219,6 +247,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     results_mod.dump_results(document, args.out)
     counted = results_mod.counts(document)
     print(f"{args.out}: {counted}")
+    return 0
+
+
+def _add_counts(
+    results_mod: ModuleType, into: Path, cases: dict[str, dict[str, Any]], out: Path
+) -> int:
+    """Write `tool_calls` and `max_tool_calls` of the replayed `cases` into the results file
+    `into` (to `out`), nothing else; refuse when a replayed grade is not the stored one."""
+    # read as JSON: `load_results` requires the counts this adds
+    base: dict[str, Any] = json.loads(into.read_text(encoding="utf-8"))
+    stored: dict[str, dict[str, Any]] = base["cases"]
+    for case, entry in cases.items():
+        if case not in stored:
+            print(f"{case} is not a case of {into}", file=sys.stderr)
+            return 1
+        keys = ("passed", "failed", "safety")
+        if any(stored[case][k] != entry[k] for k in keys):
+            print(f"{case}: the replay graded it differently than {into}", file=sys.stderr)
+            return 1
+    for case, entry in cases.items():
+        updated = {k: v for k, v in stored[case].items() if k not in ("note", "code_commit")}
+        updated |= {"tool_calls": entry["tool_calls"], "max_tool_calls": entry["max_tool_calls"]}
+        updated |= {k: stored[case][k] for k in ("note", "code_commit") if k in stored[case]}
+        stored[case] = updated
+    results_mod.dump_results(base, out)
+    print(f"{out}: counts of {sorted(cases)}")
     return 0
 
 
