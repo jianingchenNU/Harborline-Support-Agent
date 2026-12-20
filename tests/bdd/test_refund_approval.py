@@ -313,8 +313,9 @@ def test_requester_cannot_approve_their_own_request() -> None: ...
 
 
 # M5.4c: the scenarios that run the graph (fakes.m54c_env.World over the shared approval API)
-@scenario(FEATURE, "Large refunds need two keys")
-def test_large_refunds_need_two_keys() -> None: ...
+# "Large refunds need two keys" is bound in M5.4e with the overpayment path (D-OVERPAY,
+# D-CLAIM-1); its steps below stay. The claim-based two-key flow is covered in
+# tests/integration/test_m54c_approval_graph_pg.py.
 
 
 @scenario(FEATURE, "Stale state is revalidated before executing")
