@@ -247,21 +247,45 @@ def _ledger() -> list[dict[str, Any]]:
     return [json.loads(ln) for ln in LEDGER_PATH.read_text(encoding="utf-8").splitlines() if ln]
 
 
-def test_ledger_every_usage_has_its_reservation_and_nothing_is_left_open() -> None:
+FAILED_RUN = "20261220T064941Z-037614"  # the sonnet gather run: every request was refused
+
+
+def _closing(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [x for x in lines if x["type"] in ("usage", "failure")]
+
+
+def test_ledger_every_reservation_has_exactly_one_closing_line_and_each_closing_a_reservation() -> (
+    None
+):
     lines = _ledger()
     reservations = [x["id"] for x in lines if x["type"] == "reservation"]
-    usages = [x["id"] for x in lines if x["type"] == "usage"]
-    assert usages, "the recording left no usage line"
+    closing = [x["id"] for x in _closing(lines)]
+    assert any(x["type"] == "usage" for x in lines), "the recording left no usage line"
     assert len(set(reservations)) == len(reservations)
-    assert len(set(usages)) == len(usages)
-    assert set(usages) <= set(reservations), "usage line without a reservation"
-    assert set(reservations) <= set(usages), "unsettled reservation"
-    assert {x["type"] for x in lines} <= {"reservation", "usage"}
+    assert len(set(closing)) == len(closing), "a reservation is closed twice"
+    assert set(closing) <= set(reservations), "closing line without a reservation"
+    assert set(reservations) <= set(closing), "unsettled reservation"
+    assert {x["type"] for x in lines} <= {"reservation", "usage", "failure"}
+
+
+def test_ledger_the_failed_sonnet_run_is_closed_by_13_failure_lines_of_the_reserved_cost() -> None:
+    lines = [x for x in _ledger() if x["run_id"] == FAILED_RUN]
+    failures = [x for x in lines if x["type"] == "failure"]
+    reservations = {x["id"]: x for x in lines if x["type"] == "reservation"}
+    assert len(failures) == 13
+    assert {x["error"] for x in failures} == {"AnthropicInvalidRequestError"}
+    assert {x["id"] for x in failures} == set(reservations)
+    assert all(x["cost_micro_usd"] == reservations[x["id"]]["cost_micro_usd"] for x in failures)
+    assert sum(x["cost_micro_usd"] for x in failures) == sum(
+        r["cost_micro_usd"] for r in reservations.values()
+    )
+    assert all(set(x) >= {"run_id", "phase", "suite", "case_id", "model", "at"} for x in failures)
+    assert all(isinstance(x["error"], str) and " " not in x["error"] for x in failures)
 
 
 def test_ledger_m3_spend_is_within_the_caps() -> None:
     lines = _ledger()
-    spent = [x for x in lines if x["type"] == "usage"]
+    spent = _closing(lines)  # a failed request counts as spent (billing not stated)
     m3 = sum(x["cost_micro_usd"] for x in spent if x["phase"] == "M3")
     assert 0 < m3 <= PHASE_CAP, f"M3 spent {m3} micro-USD"
     per_run: dict[str, int] = {}
@@ -273,16 +297,32 @@ def test_ledger_m3_spend_is_within_the_caps() -> None:
 
 def test_ledger_m4_total_is_within_the_cap() -> None:
     """Expected M4 live spend is zero; the cap (USD 1.00) holds for zero and for any recording."""
-    spent = [x for x in _ledger() if x["type"] == "usage"]
+    spent = _closing(_ledger())
     m4 = sum(x["cost_micro_usd"] for x in spent if x["phase"] == "M4")
     assert m4 <= PHASE_CAP, f"M4 spent {m4} micro-USD"
 
 
-def test_ledger_has_at_most_308_usage_lines_and_one_per_cassette_at_least() -> None:
-    usages = [x for x in _ledger() if x["type"] == "usage"]
+def test_ledger_has_at_most_the_m3_usage_lines_and_one_per_cassette_at_least() -> None:
+    """MAX_USAGE_LINES bounds the M3 suites (classifier, bitext*) only; the SOP suites (phase M5)
+    have their own spend caps below."""
+    lines = _ledger()
+    usages = [x for x in lines if x["type"] == "usage"]
     assert usages, "the recording left no usage line"
-    assert len(usages) <= MAX_USAGE_LINES, len(usages)
+    m3 = [x for x in usages if x["suite"] in SUITE_NAMES | {"bitext"}]
+    assert len(m3) <= MAX_USAGE_LINES, len(m3)
     assert len(usages) >= len(list(CASSETTE_ROOT.rglob("*.json")))
+
+
+def test_ledger_m5_spend_is_within_the_caps() -> None:
+    """M5 phase (usage + failure) at most USD 3.00; every run (usage + failure) at most USD 0.25."""
+    spent = _closing(_ledger())
+    m5 = sum(x["cost_micro_usd"] for x in spent if x["phase"] == "M5")
+    assert m5 <= 3_000_000, f"M5 spent {m5} micro-USD"
+    per_run: dict[str, int] = {}
+    for x in spent:
+        per_run[x["run_id"]] = per_run.get(x["run_id"], 0) + x["cost_micro_usd"]
+    over = {k: v for k, v in per_run.items() if v > RUN_CAP}
+    assert over == {}, f"runs over USD 0.25: {over}"
 
 
 def test_ledger_models_are_priced() -> None:
