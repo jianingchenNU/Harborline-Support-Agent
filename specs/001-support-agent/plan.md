@@ -425,8 +425,12 @@ review reason `cross_buyer_sender` (node `human_review`, not classified, empty t
 the ticket's buyer is never written and — owner ruling 3 of 2026-12-17 (third set), replacing
 item A's "run ends in `human_review`" — the ticket's status stays as it was; not
 verified → per-run flag `unverified_sender` (state `flags`, not
-`tickets.flags`), the run continues; lookup unavailable → not verified (reason
-`contact_lookup_unavailable`) and review reason `erp_unavailable`. After
+`tickets.flags`), the run continues; lookup unavailable → retried (M5.2: 3 retries, waits of 1,
+2 and 4 s through `GraphDeps.sleep`, `agent.contacts.find_with_retry`, no transaction open
+across an attempt or a wait), then not verified (reason `contact_lookup_unavailable`), review
+reason `erp_unavailable`, ticket flag `lookup_unavailable` (once) and one event
+`ticket.lookup_unavailable` (`message_id`, actor `system`) per message, never
+`unverified_reply` for that message (owner ruling 2026-12-17 at the M3 merge). After
 `identify_sender` a run with a review reason (also one set by `normalize`) goes to
 `human_review` and is not classified; any other run goes to `classify` (M3.4). The dependencies
 gain the contact lookup and the trusted authserv-id.
@@ -457,7 +461,8 @@ resolved more than 14 days ago to a new linked ticket (`common.tickets.service`:
 Since M5.2 a message that may change the ticket and whose classification was accepted changes
 intent, priority and `sla_due_at` also when its SOP run (or the risk gate) then sends the ticket
 to a human (`step_budget_exceeded`, `erp_unavailable`, `needs_info`, `action_proposed`,
-`escalation_required`, `action_blocked`); the status is that `human_review`, and a human-owned
+`escalation_required`, `action_blocked`, `buyer_message_needs_reply`, `unsupported_change`,
+`unverified_sender`); the status is that `human_review`, and a human-owned
 status is kept as before (orchestrator ruling of 2026-12-19, §4.3).
 
 **M3.4** adds `classify`, `human_triage` and `plan_subtasks`; the graph is now `normalize →
@@ -616,14 +621,16 @@ route; M5.2 appends its routes).
 plan_subtasks → run_sop → risk_gate → update_ticket`: `run_sop` runs the SOP subgraph (§4.3) for
 one subtask per execution, in plan order (ordinal = SOP results so far; its own effect has seq =
 ordinal), and loops on itself while subtasks remain; a review reason of an SOP run
-(`step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`) goes straight to
+(`step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`,
+`unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`) goes straight to
 `human_review`; `risk_gate` gates every proposed action (§4.4) and a gate reason
 (`escalation_required` before `action_blocked` before `action_proposed`: M5a executes nothing, so
 `auto` and `approval` both go to a human) goes to `human_review`; nothing proposed →
 `update_ticket`. A run with an SOP or gate review reason still applies its
 accepted classification (orchestrator ruling of 2026-12-19, M5.2 part 1, to be confirmed by the
 owner; `update_ticket.applies_classification`: no reason, or `step_budget_exceeded`,
-`erp_unavailable`, `needs_info`, `action_proposed`, `escalation_required`, `action_blocked`):
+`erp_unavailable`, `needs_info`, `action_proposed`, `escalation_required`, `action_blocked`,
+and since M5.2 part 2a `buyer_message_needs_reply`, `unsupported_change`, `unverified_sender`):
 intent, priority and `sla_due_at` are set by the M3.4 rules, so a human sees the ticket
 prioritised and on its SLA clock; the status is the `human_review` the run set, with its
 reason (a human-owned status is kept, no `ticket.triaged`). `model_unavailable` (also of
@@ -695,8 +702,27 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   three turns in a row without → `step_budget_exceeded`.
 - `sop_extract`: for required `BUYER_FACTS` still missing, the "fast" model (prompt
   `prompts/sop_extract.md`) states what the buyer says; only those names, text ≤ 500 chars, are
-  kept (an ERP fact never comes from a model). No such fact → no model call.
-- `sop_decide` (pure): a required fact missing → `needs_info` (`ask_for`); `policy_id: none` →
+  kept (an ERP fact never comes from a model). No such fact → no model call; a message not from
+  a verified contact of the ticket's buyer → no model call either.
+- Model context (M5.2 part 2a; M5 owner note "messages not from the ticket's buyer are kept out
+  of model context"): `sop_gather` and `sop_extract` get the text of THIS message only when it
+  is `sender_verified` and its buyer is `tickets.buyer_id` (`agent.sop.context.buyer_email`,
+  read from the rows); otherwise `sop_gather` gets a fixed note (`WITHHELD`) and no text of it.
+  No earlier message of the thread is ever given. Tool results reach a model only inside one
+  `<untrusted_tool_result>` block each.
+- `sop_start` stops the SOP before any model turn (M5.2 part 2a): `unverified_sender` when the
+  sender is not verified and the SOP requires a tool fact (owner ruling 2026-12-19: "unverified
+  sender gets its own reason and flag"; it beats every other SOP reason; `human_review` sets
+  the ticket flag `unverified_sender` (once) and event `ticket.unverified_sender` for a message
+  that may change the ticket); `buyer_message_needs_reply` for SOP-NOI-01 and a verified
+  sender (M5.2 note: a verified buyer contact is never closed silently; silent closing stays
+  header-based); `erp_unavailable` when a needed tool has no transport or schemas.
+- Tool schemas (M5.2 part 2a, worker liveness): `GraphDeps.tool_schemas` (`ToolSchemas`) is
+  asked once per run by the pipeline (`deps_of_run`); a cached answer costs no fetch, and
+  schemas missing at the worker's start-up are fetched again by a later job.
+- `sop_decide` (pure): the buyer's `change_kind` (a `BUYER_FACTS` fact, required by SOP-ORD-02)
+  is `ship_to` → `unsupported_change`, nothing proposed (M5.2 note: an address change goes to a
+  human until the tool supports it); a required fact missing → `needs_info` (`ask_for`); `policy_id: none` →
   no verdict; otherwise the engine on the policy's typed facts (part 1 derives none, so such an
   SOP would stop with `needs_info` naming the policy's inputs).
 - `sop_propose` (pure): typed `ProposedAction`s with `agent.sop.keys.idempotency_key` (sha256
@@ -782,6 +808,8 @@ so a pending 1.0 run resumes). Public node names added — main graph: `run_sop`
 SOP subgraph `run_sop`: `sop_start`, `sop_gather`, `sop_call_tool`, `sop_extract`,
 `sop_decide`, `sop_propose`. State fields added: `sop_results`, `proposed_actions` (reset by
 every fresh run). No migration note needed (no node renamed or removed).
+M5.2 part 2a adds no node and no state field (new review reasons, ticket flags and events
+only), so `GRAPH_VERSION` stays `1.1`; a pending run resumes under the new rules.
 
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small

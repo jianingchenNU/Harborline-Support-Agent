@@ -8,10 +8,11 @@ Until M6.3 binds the send adapter the outbound port refuses to send. The sender'
 looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without them the lookup
 is `Unavailable` and the message goes to a human. The same HTTP caller is given to the graph
 as `GraphDeps.mcp_call_tool` for `agent.tools.mcp_caller` (the only builder of `_meta`): the SOP
-subgraph sends its model-proposed read calls through it (M5.2). The tools' input schemas
-(`GraphDeps.mcp_tool_schemas`) are read from commerce-mcp once at start-up; without them (no
-commerce-mcp configured, or not reachable then) an SOP that needs a tool goes to a human with
-`erp_unavailable` until the worker restarts.
+subgraph sends its model-proposed read calls through it (M5.2). The tools' input schemas are
+read from commerce-mcp at start-up through `GraphDeps.tool_schemas` (`ToolSchemas`, M5.2 part
+2a); when commerce-mcp is not reachable then, a later job reads them again before its run (no
+restart needed), and an SOP that needs a tool goes to a human with `erp_unavailable` only while
+commerce-mcp is still down at job time.
 
 Start-up (M5.1b, plan §12): the checkpointer is an `AsyncPostgresSaver` on a psycopg pool of
 the worker role `app_worker` (`CHECKPOINT_DATABASE_URL`, schema `lg_checkpoints` through
@@ -45,6 +46,7 @@ from agent.runs.effects import fenced_transaction
 from agent.runs.lease import LEASE_DURATION, Lease, LeaseLost, acquire, live_until, release
 from agent.runs.move import move_if_routed
 from agent.tools.mcp_http import McpHttpToolCaller
+from agent.tools.schemas import ToolSchemas
 from common.config import get_settings
 from common.db import create_engine, make_session_factory
 from common.logging import get_logger
@@ -249,6 +251,12 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     session_factory = make_session_factory(engine)
     ctx["session_factory"] = session_factory
     mcp_call_tool = McpHttpToolCaller(settings.mcp_url, settings.mcp_service_token)
+
+    async def fetch_tool_schemas() -> dict[str, dict[str, Any]] | None:
+        return await read_tool_schemas(mcp_call_tool)
+
+    tool_schemas = ToolSchemas(fetch_tool_schemas)
+    await tool_schemas.get()  # the start-up read; None when commerce-mcp does not answer now
     ctx["pipeline"] = build_pipeline(
         GraphDeps(
             object_store=S3ObjectStore.from_settings(settings),
@@ -260,7 +268,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             calendar=calendar_from_settings(settings),
             session_factory=session_factory,
             mcp_call_tool=mcp_call_tool,
-            mcp_tool_schemas=await read_tool_schemas(mcp_call_tool),
+            tool_schemas=tool_schemas,
         ),
         checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
     )

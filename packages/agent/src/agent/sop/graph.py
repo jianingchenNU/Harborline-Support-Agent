@@ -4,10 +4,11 @@
               -> sop_propose
 
 Node names are a public contract (plan §4.6, AGENTS.md): added in M5.2, never renamed in place.
-A review reason ends the subgraph where it is set: `erp_unavailable` (sop_start, sop_call_tool),
+A review reason ends the subgraph where it is set: `unverified_sender`,
+`buyer_message_needs_reply` (sop_start), `erp_unavailable` (sop_start, sop_call_tool),
 `model_unavailable` (sop_gather, sop_extract), `step_budget_exceeded` (sop_gather: a call
 proposed when the budget allows none; sop_call_tool: three turns without new facts),
-`needs_info` (sop_decide).
+`unsupported_change`, `needs_info` (sop_decide).
 
 Durability (M5.1b): every node is wrapped like the ticket graph's (`agent.graph.durable`): the
 lease is renewed and the node's recorded effect is read before it can call a model or a tool;

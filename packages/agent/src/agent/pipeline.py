@@ -33,7 +33,7 @@ Per run, from the thread's latest checkpoint:
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 from uuid import UUID
@@ -128,6 +128,21 @@ async def is_processed(session_factory: SessionFactory, message_id: str) -> bool
     return row is None or row[0] is not None
 
 
+async def deps_of_run(deps: GraphDeps) -> GraphDeps:
+    """The deps of one run: the tool schemas asked ONCE, before any node runs (M5.2 part 2a).
+
+    `GraphDeps.tool_schemas` answers from its cache when the schemas are known (no fetch);
+    when commerce-mcp was down at the worker's start-up it fetches again, so a later job sees
+    the schemas without a worker restart. Its None (still down) leaves the static
+    `mcp_tool_schemas`; an SOP that needs a tool then ends `erp_unavailable` (sop_start)."""
+    if deps.tool_schemas is None:
+        return deps
+    schemas = await deps.tool_schemas.get()
+    if schemas is None:
+        return deps
+    return replace(deps, mcp_tool_schemas=schemas)
+
+
 def build_pipeline(deps: GraphDeps, *, checkpointer: Any = None) -> Pipeline:
     """`pipeline(message_id, lease)`; `checkpointer` is the worker's `AsyncPostgresSaver` (None:
     no checkpoint, every run is fresh)."""
@@ -159,7 +174,7 @@ def build_pipeline(deps: GraphDeps, *, checkpointer: Any = None) -> Pipeline:
     async def pipeline(message_id: UUID, lease: Lease) -> RunResult:
         if message_id != lease.message_id:
             raise ValueError("the lease was taken for another message")
-        config = run_config(deps, lease)
+        config = run_config(await deps_of_run(deps), lease)
         payload = await run_input(message_id, lease, config)
         final: dict[str, Any] = await graph.ainvoke(payload, config=config, durability="sync")
         return RunResult(
@@ -185,6 +200,7 @@ __all__ = [
     "RunResult",
     "ThreadBusy",
     "build_pipeline",
+    "deps_of_run",
     "initial_state",
     "is_processed",
     "major",

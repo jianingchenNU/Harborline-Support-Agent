@@ -14,7 +14,14 @@ The ticket:
   goes to node human_review with review reason `cross_buyer_sender` and is not classified; the
   ticket's buyer is never written and its status stays (owner ruling 3, 2026-12-17);
 - not verified → per-run flag `unverified_sender`, the run continues;
-- contact lookup unavailable → not verified, review reason `erp_unavailable`.
+- contact lookup unavailable → retried with backoff (`agent.contacts.find_with_retry`: 4
+  attempts, waits of 1, 2 and 4 s through `GraphDeps.sleep`); when it still fails: not
+  verified, review reason `erp_unavailable`, ticket flag `lookup_unavailable` (once) and one
+  event `ticket.lookup_unavailable` {message_id} per message (actor `system`). Owner ruling
+  2026-12-17 at the M3 merge (tasks.md M5.2): "if it still fails the message is flagged
+  `lookup_unavailable`, not `unverified_reply`": such a message never gets the flag or the
+  event `unverified_reply`, although it is frozen like any message not known to be from the
+  ticket's buyer.
 
 Who may change the ticket (owner ruling 2, 2026-12-17): only a message whose sender is verified
 as a contact of the ticket's buyer, i.e. this message is `sender_verified` and its buyer equals
@@ -39,7 +46,9 @@ keeps neither the order of headers whose names differ only in case nor their raw
 Durable run (M5.1b): the contact lookup (a commerce-mcp tool call) runs with no transaction
 open and BEFORE the ticket row is locked; the writes and the ticket lock happen afterwards in
 one fenced effect transaction (`_record`, a separate function, so no function both locks a row
-and calls a tool). A replayed node returns its recorded effect without a second lookup.
+and calls a tool). The retries and their waits also run before any transaction is opened ("no
+row lock or open transaction across a model/tool/lookup call or a retry sleep"). A replayed
+node returns its recorded effect without a second lookup.
 """
 
 from __future__ import annotations
@@ -51,6 +60,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.contacts import find_with_retry
 from agent.deps import (
     RunContext,
     load_message,
@@ -73,8 +83,10 @@ ACTOR = "system"  # deterministic code
 EVENT = "sender.identified"
 EVENT_CROSS_ACCOUNT = "ticket.cross_account_reference"
 EVENT_UNVERIFIED_REPLY = "ticket.unverified_reply"
+EVENT_LOOKUP_UNAVAILABLE = "ticket.lookup_unavailable"
 CROSS_ACCOUNT_FLAG = "cross_account_reference"  # on the ticket
 UNVERIFIED_REPLY_FLAG = "unverified_reply"  # on the ticket
+LOOKUP_UNAVAILABLE_FLAG = "lookup_unavailable"  # on the ticket (M5.2)
 CROSS_BUYER_REASON = "cross_buyer"  # in `ticket.unverified_reply`.reasons
 UNVERIFIED_FLAG = "unverified_sender"  # on the run only
 CROSS_BUYER_SENDER = "cross_buyer_sender"
@@ -107,7 +119,7 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
     address = sender_address(from_values)
     if address is not None:
         try:
-            contact = await ctx.deps.contacts.find_by_email(address)
+            contact = await find_with_retry(ctx.deps.contacts, address, sleep=ctx.deps.sleep)
         except Unavailable:
             lookup_failed = True
     identity = verify_sender(
@@ -187,7 +199,19 @@ async def _apply(
             actor=ACTOR,
             payload={"message_id": str(message.id), "reason": CROSS_BUYER_SENDER},
         )
-    if not may_change_ticket:
+    if lookup_failed:
+        # M5.2: the outage is what a human must see, not an "unverified reply" (owner ruling
+        # 2026-12-17 at the M3 merge).
+        if LOOKUP_UNAVAILABLE_FLAG not in ticket.flags:
+            ticket.flags = [*ticket.flags, LOOKUP_UNAVAILABLE_FLAG]
+        await append_event(
+            session,
+            ticket_id=ticket.id,
+            type=EVENT_LOOKUP_UNAVAILABLE,
+            actor=ACTOR,
+            payload={"message_id": str(message.id)},
+        )
+    elif not may_change_ticket:
         # Owner ruling 2 (2026-12-17): appended and classified, but the ticket's state is frozen
         # for this run; the flag and the event make the message visible to a human.
         if UNVERIFIED_REPLY_FLAG not in ticket.flags:
@@ -230,7 +254,9 @@ __all__ = [
     "ERP_UNAVAILABLE",
     "EVENT",
     "EVENT_CROSS_ACCOUNT",
+    "EVENT_LOOKUP_UNAVAILABLE",
     "EVENT_UNVERIFIED_REPLY",
+    "LOOKUP_UNAVAILABLE_FLAG",
     "NAME",
     "UNVERIFIED_FLAG",
     "UNVERIFIED_REPLY_FLAG",

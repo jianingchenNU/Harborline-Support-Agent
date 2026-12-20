@@ -87,6 +87,11 @@ SOP_REVIEW_REASONS: frozenset[str] = frozenset(
         "action_proposed",
         "escalation_required",
         "action_blocked",
+        # M5.2 part 2a: SOP-NOI-01 for a verified buyer, an address change, an unverified
+        # sender whose SOP needs account data (owner notes of M5.2, ruling 2026-12-19)
+        "buyer_message_needs_reply",
+        "unsupported_change",
+        "unverified_sender",
     }
 )
 

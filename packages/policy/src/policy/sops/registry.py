@@ -66,7 +66,11 @@ WRITE_TOOLS: frozenset[str] = frozenset(
     }
 )
 # Facts only the buyer can state (read from the email by `sop_extract`, never an ERP fact).
-BUYER_FACTS: frozenset[str] = frozenset({"requested_change", "claim_description", "refund_reason"})
+# `change_kind` (M5.2): what the buyer wants changed on an order (`qty`, `ship_to`, `date`,
+# `other`); `ship_to` is handed to a human (`unsupported_change`).
+BUYER_FACTS: frozenset[str] = frozenset(
+    {"requested_change", "change_kind", "claim_description", "refund_reason"}
+)
 KNOWN_FACTS: frozenset[str] = frozenset(TOOL_FACTS.values()) | BUYER_FACTS
 MODEL_ROLES: tuple[str, ...] = ("fast", "reasoning")  # = agent.llm.router.ROLES
 

@@ -149,6 +149,8 @@ moved it there).
 |---|---|---|
 | `ticket.unverified_reply` | each message threaded onto an existing ticket whose sender is not a verified contact of the ticket's buyer | `message_id`, `reasons` (the verification reasons of the message; `["cross_buyer"]` for a verified contact of another buyer). No address, no email text |
 | `ticket.cross_account_reference` | each message from a verified contact of another buyer | `message_id`, `reason` (`cross_buyer_sender`) |
+| `ticket.lookup_unavailable` | each message whose contact lookup still failed after its 3 retries (waits of 1, 2 and 4 s; M5.2, owner ruling 2026-12-17 at the M3 merge). The ticket gets the flag `lookup_unavailable` (once); such a message never gets `unverified_reply` or its event, although it changes the ticket only as the creating message of a ticket without a buyer (then `human_review`, `erp_unavailable`) | `message_id` |
+| `ticket.unverified_sender` | each message of an unverified sender that may change the ticket (the creating message of a ticket without a buyer) whose SOP needs account data, so the run ends in `human_review` with reason `unverified_sender` (M5.2, owner ruling 2026-12-19: "unverified sender gets its own reason and flag"). The ticket gets the flag `unverified_sender` (once). A threaded outsider's reply already carries `unverified_reply` and gets no second flag | `message_id` |
 
 Intake routing events of the worker (M5.1c; owner notes of M5.1: "no inbound buyer message may
 end without an effect on a ticket or a flag a human can see; this covers the reply that arrives
@@ -167,9 +169,14 @@ SOP events (M5.2, plan §4.3; no email text, no tool arguments or results):
 | `sop.tool_not_allowed` (actor `agent`: the call was proposed by a model; the refusal is code) | each model-proposed call refused because the tool is outside the SOP run's allowlist (FR-SOP-02); nothing was sent. The ticket gets the flag `tool_not_allowed` (once) | `message_id`, `sop_id`, `tool` (a tool commerce-mcp has; an unknown name is refused as `unknown_tool` without this event) |
 
 A ticket whose SOP run stops goes to `human_review` (`ticket.status_changed`, actor `system`)
-with reason `step_budget_exceeded`, `erp_unavailable`, `needs_info` or `model_unavailable`; the
+with reason `step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`,
+`unverified_sender` (an unverified sender whose SOP needs account data; before any model turn,
+and before every other SOP reason), `buyer_message_needs_reply` (SOP-NOI-01 for a message from
+a verified contact of the ticket's buyer: such a message is never closed silently, silent
+closing stays header-based) or `unsupported_change` (SOP-ORD-02 when the buyer's `change_kind`
+is `ship_to`: an address change goes to a human, nothing is proposed); the
 risk gate's reasons are `action_proposed`, `escalation_required`, `action_blocked` (no action is
-proposed in M5a part 1). For every one of these reasons except `model_unavailable` the
+proposed in M5a part 1). None of these reasons is an exit from `human_review`. For every one of these reasons except `model_unavailable` the
 run's accepted classification is still applied (intent, priority, `sla_due_at`, by the rules
 below; no `ticket.triaged`, the status stays `human_review`; orchestrator ruling of 2026-12-19).
 

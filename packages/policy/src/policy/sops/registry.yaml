@@ -69,7 +69,7 @@ sops:
     version: "2026.12.1"
     read_tools: [list_orders, get_order, get_product, search_products]
     actions: []
-    required_facts: [order, requested_change]
+    required_facts: [order, requested_change, change_kind]  # ship_to → unsupported_change
     prompt: sop_gather
     policy_id: none
     max_tool_calls: 8

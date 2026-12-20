@@ -10,8 +10,9 @@ and no open transaction is held while a model or a tool is called (M5.1 note, M3
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -20,7 +21,7 @@ from langchain_core.runnables import RunnableConfig
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from agent.contacts import ContactLookup
+from agent.contacts import ContactLookup, Sleep
 from agent.llm.router import ModelRouter
 from agent.outbound import OutboundMail
 from agent.runs.effects import node_effect, stored_effect
@@ -35,6 +36,7 @@ from common.time import BusinessCalendar
 if TYPE_CHECKING:
     # type only: modules that import `agent.deps` (the model-facing nodes) do not load the caller
     from agent.tools.mcp_caller import CallTool
+    from agent.tools.schemas import ToolSchemas
 
 MESSAGE_RECEIVED = "message.received"
 # Events that may stand between `ticket.created` and the creating message's `message.received`.
@@ -62,8 +64,15 @@ class GraphDeps:
     # Tool name -> JSON input schema of commerce-mcp's tools (what `McpToolCaller` validates
     # arguments against and what `sop_gather` offers a model). None: not known (no commerce-mcp
     # configured or reachable at start-up); an SOP that needs a tool then goes to a human
-    # with `erp_unavailable`.
+    # with `erp_unavailable`. The static fallback of `tool_schemas`.
     mcp_tool_schemas: Mapping[str, Mapping[str, Any]] | None = None
+    # How `identify_sender` waits between contact-lookup retries (M5.2: 1, 2, 4 s); tests pass a
+    # recorder that returns at once.
+    sleep: Sleep = field(default=asyncio.sleep)
+    # The worker's self-healing view of the tool schemas (M5.2 part 2a): when set, the pipeline
+    # asks it once per run (`ToolSchemas.get()`, a cached answer costs no fetch) and the run uses
+    # its answer; `mcp_tool_schemas` is only the fallback when it answers None.
+    tool_schemas: ToolSchemas | None = None
 
 
 @dataclass(frozen=True)
