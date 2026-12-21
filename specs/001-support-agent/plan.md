@@ -563,7 +563,12 @@ tool call (M5.1 note, M3 gate round 1).
   translation; `classify` before its repair call; `identify_sender` after each retry wait. A
   `LeaseLost` raised there ends the node (never counted as a failed call). The SOP nodes make
   one model or tool call each, so their start renewal covers them. `release` expires the row
-  (fenced: no-op for a lease taken over) and never deletes it, so the fence keeps growing. The
+  (fenced: no-op for a lease taken over) and never deletes it, so the fence keeps growing. A
+  released row's `expires_at` is a fixed past instant (`RELEASED_EXPIRY`, the epoch in UTC),
+  not the release clock (M6.4): the dev host clock steps backwards by up to about 1 s, and a
+  released lease stamped `min(expires_at, now)` then still looked live to the next `acquire`
+  (resume jobs retried with `arq.worker.Retry`). A released lease is now never live under any
+  clock; a live lease keeps its expiry and its defer. The
   job releases the lease on every exit (success, error, deferral, lost lease). A run that
   raises `LeaseLost` ends `lease_lost` only when another run took the ticket over (the row has
   another holder or fence: that run completes the message); when the lease merely expired and
