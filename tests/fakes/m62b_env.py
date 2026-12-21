@@ -68,7 +68,8 @@ Agent side:
   a promise"; the guard only holds).
 
 The Haiku call (role "fast", `with_structured_output(GuardVerdict, method="json_schema")`), once
-per `guard_output` pass, AFTER the code checks. Its human message (every tag at the start of its
+per `guard_output` pass that the code checks pass (lead ruling: a code finding goes straight to the
+redraft or to guard_failed, with no Haiku call). Its human message (every tag at the start of its
 own line; the guard never sees the buyer's address, the known-domain list or an approver role):
     [guard:output]
     [target_language:<code>]
@@ -88,7 +89,8 @@ An earlier review reason of the run is kept (`unverified_sender`, `needs_info`, 
 the draft `held`, writes event `draft.held` {draft_id, reason} and enters neither `send_gate` nor
 `send_reply`. A redraft puts `[finding:<check>]` + one detail line per finding into the drafter's
 context; nothing of the buyer's text. `GraphDeps.guard_timeout_s: float` bounds the Haiku call.
-Code findings take precedence over `guard_unavailable` (redraft first).
+A pass with a code finding makes no Haiku call, so `guard_unavailable` can only follow a
+code-clean pass.
 
 Storage (migration 0009): `app.reply_drafts.findings jsonb not null default '[]'`: [{check,
 detail, source: "code" | "guard"}] of the pass that judged that version ([] when clean; a

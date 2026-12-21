@@ -154,6 +154,7 @@ async def test_a_code_finding_gets_one_redraft_with_the_findings_in_the_context(
     assert "amount_mismatch" in checks_of(v1) and findings_of(v2) == []
     assert run.path.count("draft_reply") == 2 and run.path.count("guard_output") == 2
     assert "human_review" not in run.path
+    assert len(guard_calls(run)) == 1  # only the code-clean second pass reached Haiku
     assert (run.ticket.status, run.ticket.status_reason) != ("human_review", "guard_failed")
 
 
@@ -161,7 +162,8 @@ async def test_two_failing_passes_hold_the_draft_with_reason_guard_failed(
     intake: IntakeEnv,
 ) -> None:
     run = await drive(intake, STATUS_BODY, answers=[say(LEAK_AMOUNT)])
-    assert len(run.requests) == 2 and len(guard_calls(run)) == 2  # one redraft, never a third draft
+    assert len(run.requests) == 2  # one redraft, never a third draft
+    assert guard_calls(run) == []  # lead ruling: no Haiku call on a pass the code checks fail
     assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "guard_failed")
     v1, v2 = versions(run)
     assert (v1["status"], v2["status"]) == ("superseded", "held")
@@ -195,7 +197,7 @@ async def test_the_findings_of_a_pass_are_stored_as_check_detail_source(intake: 
 async def test_a_pass_never_un_holds_a_code_finding(intake: IntakeEnv) -> None:
     script_guard(passing())  # every pass says pass
     run = await drive(intake, STATUS_BODY, answers=[say(LEAK_AMOUNT)])
-    assert len(guard_calls(run)) == 2  # the guard was asked both times and agreed both times
+    assert guard_calls(run) == []  # never asked: the code finding alone holds (lead ruling)
     assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "guard_failed")
     assert versions(run)[-1]["status"] == "held"
 
@@ -272,6 +274,7 @@ async def test_a_code_finding_is_redrafted_before_an_unavailable_guard_is_counte
     script_guard(FakeResponse(error="unavailable"))
     run = await drive(intake, STATUS_BODY, answers=[say(LEAK_AMOUNT), say(CLEAN)])
     assert len(run.requests) == 2  # the code finding wins the first pass
+    assert len(guard_calls(run)) == 1  # Haiku is asked only on the second, code-clean pass
     assert (run.ticket.status, run.ticket.status_reason) == (
         "human_review",
         "guard_unavailable",
@@ -300,6 +303,7 @@ async def test_an_unverified_senders_draft_with_account_data_is_held_by_the_guar
     run = await drive(intake, STATUS_BODY, auth=FAILING_AUTH_RESULTS, answers=[leaked])
     v1, v2 = versions(run)
     assert "account_data" in checks_of(v1) and "account_data" in checks_of(v2)
+    assert guard_calls(run) == []  # both passes failed the code checks: no Haiku call
     assert (v1["status"], v2["status"]) == ("superseded", "held")
     assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "unverified_sender")
     assert "guard_failed" in [e.payload["reason"] for e in await held_events(intake, run)]
@@ -313,6 +317,7 @@ async def test_another_buyers_contact_in_a_draft_is_found_and_never_copied_into_
         intake, STATUS_BODY, answers=[say("Please ask lars.holm@kystbo.example about it.")]
     )
     assert "other_party_pii" in checks_of(versions(run)[0])
+    assert guard_calls(run) == []  # a draft with other-party PII never goes to a second model
     sinks = [json.dumps(findings_of(d)) for d in versions(run)]
     sinks += [
         json.dumps(e.payload, default=str) for e in await intake.events_of(run.ids["ticket_id"])
@@ -326,12 +331,15 @@ async def test_no_finding_event_or_request_of_a_guarded_run_holds_the_known_doma
     intake: IntakeEnv,
 ) -> None:
     run = await drive(intake, STATUS_BODY, answers=[say(LEAK_AMOUNT)])
-    assert "amount_mismatch" in checks_of(versions(run)[0]) and guard_calls(run)  # the controls
+    assert "amount_mismatch" in checks_of(versions(run)[0])  # the control
+    run2 = await drive(intake, STATUS_BODY, mid="clean-2", answers=[say(CLEAN)])
+    assert guard_calls(run2)  # control: a code-clean draft does reach the guard
     sinks = [json.dumps(findings_of(d)) for d in versions(run)]
     sinks += [
         json.dumps(e.payload, default=str) for e in await intake.events_of(run.ids["ticket_id"])
     ]
     sinks += [text_of(r) for r in model_requests(intake)]
+    sinks += [json.dumps(findings_of(d)) for d in versions(run2)]
     for blob in sinks:
         for domain in KNOWN_ELSEWHERE:
             assert domain not in blob, domain
