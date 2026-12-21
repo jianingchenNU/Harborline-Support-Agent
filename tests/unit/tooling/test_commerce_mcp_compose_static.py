@@ -158,6 +158,7 @@ def test_service_does_not_inherit_the_api_environment() -> None:
         "APPROVAL_VERIFY_KEYS_FILE", "ODOO_URL", "ODOO_DB", "ODOO_API_KEY_FILE",
         "LOG_LEVEL", "BUSINESS_TZ", "OTEL_EXPORTER", "OTEL_EXPORTER_OTLP_ENDPOINT",
         "MCP_ODOO_URL", "HOME",  # M5.2a follow-up: in-network Odoo address, HOME of the host uid
+        "HARBORLINE_FIXED_NOW",  # M6.4: the demo clock, only with ERP_ADAPTER=fake; no MODEL_MODE
     }  # fmt: skip
 
 

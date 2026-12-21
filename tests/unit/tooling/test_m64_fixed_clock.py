@@ -16,18 +16,20 @@ THE INTERFACE THESE TESTS FIX for the implementer:
   `resolve_clock(fixed_now, *, model_mode, erp_adapter) -> Callable[[], datetime]`: the real UTC
   clock (`common.time.utcnow`) when `fixed_now` is None; a clock that always returns `fixed_now`
   when `model_mode == "replay"` and `erp_adapter == "fake"`; otherwise raises `FixedClockRefused`.
+  commerce-mcp has no model: it passes `model_mode=None`, which skips the replay condition (the api
+  and worker guards enforce it on the same `make demo` command) and keeps the adapter condition.
 - `common.config.Settings.fixed_now: AwareDatetime | None` read from env HARBORLINE_FIXED_NOW (an
-  empty string is unset); `commerce_mcp.settings.McpSettings.fixed_now` the same, plus
-  `McpSettings.model_mode` (env MODEL_MODE, default "unavailable"). Both refuse to be built (a
+  empty string is unset); `commerce_mcp.settings.McpSettings.fixed_now` the same, and
+  NO `model_mode` field (isolation pin: commerce-mcp has no model). `Settings` refuses to be built (a
   `ValueError`, message naming HARBORLINE_FIXED_NOW) when `fixed_now` is set and the mode is not
-  replay or the adapter is not fake.
+  replay or the adapter is not fake; `McpSettings` when the adapter is not fake.
 - `api.app.create_app(settings)`, `worker.main.on_startup(ctx)` and
   `commerce_mcp.asgi.build_app(settings)` call `resolve_clock` with their settings (so each
   refuses even when the settings object was built without validation) and use the result as the
   service clock; the fake ERP gets the same clock.
 - `FakeErpAdapter` takes every time from its `clock` (no `datetime.now` but the default).
 - compose passes `HARBORLINE_FIXED_NOW: ${HARBORLINE_FIXED_NOW:-}` to api, worker and
-  commerce-mcp, and `MODEL_MODE` to commerce-mcp; only `make demo` sets it.
+  commerce-mcp, and NO `MODEL_MODE` to commerce-mcp; only `make demo` sets it.
 """
 
 from __future__ import annotations
@@ -79,6 +81,14 @@ def settings_with(env: pytest.MonkeyPatch, *, mode: str, adapter: str, fixed: st
 
 
 # --- the clock function -----------------------------------------------------------------------------
+def test_without_a_model_mode_only_the_adapter_condition_applies() -> None:
+    mod = clock_mod()
+    assert mod.resolve_clock(FIXED, model_mode=None, erp_adapter="fake")() == FIXED
+    with pytest.raises(mod.FixedClockRefused, match=ENV):
+        mod.resolve_clock(FIXED, model_mode=None, erp_adapter="odoo")
+    assert mod.resolve_clock(None, model_mode=None, erp_adapter="odoo")() is not None
+
+
 def test_an_unset_fixed_now_is_the_real_clock_in_every_mode() -> None:
     mod = clock_mod()
     for mode in ("unavailable", "replay", "live"):
@@ -130,32 +140,29 @@ def test_a_naive_timestamp_is_not_accepted(env: pytest.MonkeyPatch) -> None:
         settings_with(env, mode="replay", adapter="fake", fixed="2026-12-08T10:00:00")
 
 
-def mcp_settings(
-    env: pytest.MonkeyPatch, *, mode: str | None, adapter: str, fixed: str | None
-) -> Any:
+def mcp_settings(env: pytest.MonkeyPatch, *, adapter: str, fixed: str | None) -> Any:
     from commerce_mcp.settings import McpSettings
 
-    for name in ("MODEL_MODE", ENV):
-        env.delenv(name, raising=False)
-    if mode is not None:
-        env.setenv("MODEL_MODE", mode)
+    env.delenv(ENV, raising=False)
     env.setenv("ERP_ADAPTER", adapter)
     if fixed is not None:
         env.setenv(ENV, fixed)
     return McpSettings()  # pyright: ignore[reportCallIssue]
 
 
-def test_commerce_mcp_settings_have_the_same_rule(env: pytest.MonkeyPatch) -> None:
-    assert mcp_settings(env, mode="replay", adapter="fake", fixed=FIXED_TEXT).fixed_now == FIXED
-    assert mcp_settings(env, mode=None, adapter="fake", fixed=None).model_mode == "unavailable"
-    for mode, adapter in (
-        ("unavailable", "fake"),
-        (None, "fake"),
-        ("live", "fake"),
-        ("replay", "odoo"),
-    ):
-        with pytest.raises(ValueError, match=ENV):
-            mcp_settings(env, mode=mode, adapter=adapter, fixed=FIXED_TEXT)
+def test_commerce_mcp_settings_honour_it_only_with_the_fake_erp_and_hold_no_model_setting(
+    env: pytest.MonkeyPatch,
+) -> None:
+    from commerce_mcp.settings import McpSettings
+
+    assert "model_mode" not in McpSettings.model_fields, "commerce-mcp has no model"
+    assert mcp_settings(env, adapter="fake", fixed=FIXED_TEXT).fixed_now == FIXED
+    assert mcp_settings(env, adapter="fake", fixed=None).fixed_now is None
+    assert mcp_settings(env, adapter="odoo", fixed="").fixed_now is None
+    env.setenv("MODEL_MODE", "live")  # whatever the environment holds is ignored here
+    assert mcp_settings(env, adapter="fake", fixed=FIXED_TEXT).fixed_now == FIXED
+    with pytest.raises(ValueError, match=ENV):
+        mcp_settings(env, adapter="odoo", fixed=FIXED_TEXT)
 
 
 # --- one refusal test per service ----------------------------------------------------------------------
@@ -190,10 +197,10 @@ async def test_the_worker_refuses_to_start_before_it_opens_anything(
 def test_commerce_mcp_refuses_to_start(env: pytest.MonkeyPatch) -> None:
     from commerce_mcp.asgi import build_app
 
-    good = mcp_settings(env, mode="replay", adapter="fake", fixed=FIXED_TEXT).model_copy(
+    good = mcp_settings(env, adapter="fake", fixed=FIXED_TEXT).model_copy(
         update={"mcp_service_token": "t" * 40, "logistics_url": "http://logistics.invalid"}
     )
-    bad = good.model_copy(update={"model_mode": "unavailable"})
+    bad = good.model_copy(update={"erp_adapter": "odoo"})  # built without validation on purpose
     with pytest.raises(RuntimeError, match=ENV):
         build_app(bad)
 
@@ -303,7 +310,7 @@ def test_only_make_demo_sets_the_variable() -> None:
     assert outside == [], f"Makefile lines {outside} set it outside the demo recipe"
 
 
-def test_compose_passes_it_through_only_and_commerce_mcp_gets_the_model_mode() -> None:
+def test_compose_passes_it_through_only_and_commerce_mcp_gets_no_model_mode() -> None:
     from fakes.compose_env import SERVICES, env_of
 
     for service in ("api", "worker", "commerce-mcp"):
@@ -311,7 +318,7 @@ def test_compose_passes_it_through_only_and_commerce_mcp_gets_the_model_mode() -
         raw = dict(x.split("=", 1) for x in raw) if isinstance(raw, list) else raw
         assert str(raw[ENV]).replace(" ", "") == "${HARBORLINE_FIXED_NOW:-}", service
         assert env_of(service)[ENV] == "", f"{service}: unset on the host means empty here"
-    assert "MODEL_MODE" in SERVICES["commerce-mcp"]["environment"]
+    assert "MODEL_MODE" not in SERVICES["commerce-mcp"]["environment"], "commerce-mcp has no model"
     for service, body in SERVICES.items():
         if service not in ("api", "worker", "commerce-mcp"):
             assert ENV not in str(body.get("environment", "")), service
