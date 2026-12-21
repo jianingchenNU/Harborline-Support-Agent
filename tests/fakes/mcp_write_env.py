@@ -23,7 +23,7 @@ import asyncio
 import importlib
 import inspect
 import json
-from collections.abc import Awaitable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -393,6 +393,7 @@ class WriteEnv:
         store: Any = None,
         signer: TestSigner | None = None,
         clock: TestClock | None = None,
+        erp_clock: Callable[[], datetime] | None = None,
         delivered_on: date | None = None,
         version: int = 7,
         existing_credit_minor: int = 0,
@@ -430,7 +431,14 @@ class WriteEnv:
             if second_buyer:
                 add_second_buyer(seed_dir)
             logistics = FakeLogisticsGateway.from_seed_dir(seed_dir)
-            erp = FakeErpAdapter.from_seed_dir(seed_dir, logistics)
+            # M6.1 (coordinator ruling 2026-12-20): the fake ERP dates a created claim with an
+            # optional injected clock (`FakeErpAdapter.from_seed_dir(..., clock=)`); the default is
+            # unchanged, so the argument is passed only when a test injects one
+            erp = (
+                FakeErpAdapter.from_seed_dir(seed_dir, logistics, clock=erp_clock)
+                if erp_clock is not None
+                else FakeErpAdapter.from_seed_dir(seed_dir, logistics)
+            )
             # the fake's order version is an integer starting at 1; each set_order_state bumps it
             for _ in range(version - 1):
                 erp.set_order_state(SO, state(picking="done"))

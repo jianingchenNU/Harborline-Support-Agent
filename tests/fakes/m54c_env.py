@@ -199,6 +199,7 @@ class McpWorld:
         store: Any = None,
         auto_execute: Iterable[str] = (),
         evidence: Any = None,
+        erp_clock: Any = None,
     ) -> None:
         """`keys`: the verify keys of the API's signing key (graph tests); `signer`: a
         `TestSigner` instead (commerce-mcp-level tests that mint their own tokens)."""
@@ -229,6 +230,7 @@ class McpWorld:
             logistics=logistics,
             auto_execute=auto_execute,
             evidence=evidence,
+            **({"erp_clock": erp_clock} if erp_clock is not None else {}),
         )
         self.erp, self.server = self.wenv.erp, self.wenv.server
 

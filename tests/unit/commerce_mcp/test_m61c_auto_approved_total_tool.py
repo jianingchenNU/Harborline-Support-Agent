@@ -55,11 +55,11 @@ async def total(env: WriteEnv, args: dict[str, Any] | None = None, **kw: Any) ->
 
 
 # --- registration ------------------------------------------------------------------------------
-async def test_the_tool_is_listed_read_only_and_the_server_has_twenty_two_tools(
+async def test_the_tool_is_listed_read_only_and_the_server_has_twenty_three_tools(
     env: WriteEnv,
 ) -> None:
     tools = await env.list_tools()
-    assert TOOL in tools and len(tools) == 22  # 21 + get_known_contact_domains (M6.2a)
+    assert TOOL in tools and len(tools) == 23  # 22 + get_reference_scope (M6.1)
     assert tools[TOOL].annotations is not None and tools[TOOL].annotations.read_only_hint is True
     schema = tools[TOOL].input_schema
     assert set(schema.get("properties", {})) == {"currency"}  # no buyer argument

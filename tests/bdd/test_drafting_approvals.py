@@ -215,10 +215,14 @@ def _reports_mugs(
     """Both auto-execute lists (the agent's and commerce-mcp's) hold `issue_credit_note`, as the
     owner's M6.1c decision 3 requires for a money action without an approval; 12 mugs of SKU 37446
     are EUR 8.00 each on the seeded order, so the claim is worth EUR 96.00."""
-    # `create_claim` dates the new claim with the ERP's own date (today), so this scenario keeps
-    # the Background's amounts and version but delivers "today" instead of 2026-12-05 (the claim
-    # window is a delivery-to-claim distance; the fake ERP cannot date a created claim)
-    world = graph.open(auto_execute=AUTO, delivered_on=None)
+    # Coordinator ruling 2026-12-20: the Background stays literal (delivered 2026-12-05) and the
+    # scenario runs with now = the report date, 2026-12-08 UTC: the worker's clock gives the policy
+    # facts, and the fake ERP gets an injected clock for the claim's opened date
+    # (`FakeErpAdapter.from_seed_dir(..., clock=)`, optional, default unchanged)
+    from datetime import UTC, datetime
+
+    now = datetime.fromisoformat(on).replace(hour=10, tzinfo=UTC)
+    world = graph.open(auto_execute=AUTO, erp_clock=lambda: now)
     world.agent_auto_execute = frozenset(AUTO)
     assert eur(amount).amount_minor == qty * 800
     ids = run(
@@ -233,7 +237,7 @@ def _reports_mugs(
         script=claim_script(),
         extract_facts=buyer_facts(qty, sku=sku, resolution="credit_note", claim_type="damage"),
     )
-    worker = run(world.worker("W1", model=model))
+    worker = run(world.worker("W1", model=model, clock=lambda: now, lease_seconds=3e8))
     script_drafts(worker.model, executed_answer)
     got = run(worker.inbound(ids["message_id"]))
     assert got == "processed", got
@@ -256,6 +260,8 @@ def _both_executed(
     world = graph.get()
     assert [(c.name, c.outcome) for c in world.mcp.write_calls] == [(first, "ok"), (second, "ok")]
     assert run(world.requests_of(run_.ids["message_id"])) == []
+    claims = run(world.mcp.wenv.ok("get_claims", {"so_no": "SO-2026-01842"}))["claims"]
+    assert [c["opened_at"][:10] for c in claims] == ["2026-12-08"]  # the injected clock's date
     assert len(run(world.mcp.credit_notes())) == 1
 
 

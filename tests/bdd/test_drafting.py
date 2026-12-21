@@ -427,25 +427,57 @@ def _ticket_processed(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[st
         facts=buyer_facts(3, claim_type="damage"),
         after_deliver=photos,
         kb=KeywordReranker("damage claims must be reported"),
+        answers=[kb_answer],
     )
 
 
 @then("no write action is proposed")
-def _no_write_action(ctx: dict[str, Any]) -> None:
-    """The M5.2 design: "a `reject` verdict still proposes (the risk gate blocks it)". So the
-    step is read as: no write action gets past the gate (the engine's verdict, not the model's
-    reasoning, decides): every decision is `block` with `verdict_reject`, nothing is executed and
-    no write tool is called (see the report: the feature text and the SOP design differ here)."""
-    run: Drafted = ctx["result"]
-    decisions = run.state["gate_decisions"]
+def _no_write_action(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any]) -> None:
+    """Coordinator ruling 2026-12-20: "a gate-blocked proposal (verdict_reject) is never put to
+    execution or approval". All of: every gate decision is `block` with `verdict_reject`; no
+    approval request row; no write call; and no action named in the draft as done or pending."""
+    from sqlalchemy import text
+
+    result: Drafted = ctx["result"]
+    decisions = result.state["gate_decisions"]
     assert decisions and all(
         d["outcome"] == "block" and "verdict_reject" in d["reasons"] for d in decisions
     )
-    assert not run.state.get("executed_actions")
-    assert run.mcp.write_calls == []
+    assert not result.state.get("executed_actions")
+    assert result.mcp.write_calls == []
+
+    async def requests() -> list[Any]:
+        async with intake.factory() as s:
+            rows = await s.execute(
+                text("SELECT id FROM app.approval_requests WHERE ticket_id = :t"),
+                {"t": result.ids["ticket_id"]},
+            )
+            return list(rows)
+
+    assert run(requests()) == []
     decision, rule = ctx["expected_verdict"]
-    verdict = run.state["sop_results"][0]["verdict"]
+    verdict = result.state["sop_results"][0]["verdict"]
     assert verdict["decision"] == decision and rule in verdict["rule_ids"]
+    ctx["no_action_checked"] = True
+
+
+def assert_no_action_named(result: Drafted) -> None:
+    """The drafter's context holds no proposed or executed action, and neither does the text."""
+    context = result.context
+    assert context.executed == () and "issue_credit_note" not in context.text
+    assert "issue_refund" not in context.text
+    draft = draft_of(result)
+    assert _commitments(draft) == []
+    body = draft["body_text"].lower()
+    for word in ("credit note", "issued", "approval", "we will refund", "has been refunded"):
+        assert word not in body, word
+
+
+def _commitments(draft: dict[str, Any]) -> list[Any]:
+    import json
+
+    value = draft["commitments"]
+    return json.loads(value) if isinstance(value, str) else list(value)
 
 
 @then("the draft reply explains the claim window using the cited policy")
@@ -465,6 +497,8 @@ def _explains_window(ctx: dict[str, Any]) -> None:
     draft = draft_of(run)
     assert draft["kind"] == "decline" and draft["status"] == "held"
     assert "7 days" in draft["body_text"]
+    assert ctx.get("no_action_checked")
+    assert_no_action_named(run)
     assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "action_blocked")
 
 

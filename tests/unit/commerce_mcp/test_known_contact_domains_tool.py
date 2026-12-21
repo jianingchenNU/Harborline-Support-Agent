@@ -39,7 +39,7 @@ def env(tmp_path: Path) -> WriteEnv:
 
 async def test_the_tool_is_listed_read_only_without_arguments(env: WriteEnv) -> None:
     tools = await env.list_tools()
-    assert TOOL in tools and len(tools) == 22
+    assert TOOL in tools and len(tools) == 23
     tool = tools[TOOL]
     assert tool.annotations is not None and tool.annotations.read_only_hint is True
     assert not tool.input_schema.get("properties") and not tool.input_schema.get("required")
