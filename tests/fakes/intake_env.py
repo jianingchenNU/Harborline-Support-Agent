@@ -141,8 +141,10 @@ def build_app(
     store: Any = None,
     enqueuer: Any = None,
     clock: Callable[[], datetime] | None = None,
+    reply_guard: Any = None,
 ) -> Any:
     create_app: Any = importlib.import_module("api.app").create_app
+    extra: dict[str, Any] = {} if reply_guard is None else {"reply_guard": reply_guard}  # M6.2b
     return create_app(
         settings,
         checks={},  # no engine, no readiness probes
@@ -152,6 +154,7 @@ def build_app(
         object_store=store if store is not None else new_store(),
         enqueuer=enqueuer if enqueuer is not None else RecordingEnqueuer(),
         clock=clock or (lambda: FIXED_NOW),
+        **extra,
     )
 
 

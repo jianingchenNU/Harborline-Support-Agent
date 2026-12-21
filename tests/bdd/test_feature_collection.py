@@ -74,25 +74,14 @@ TASKS_MD = Path(__file__).resolve().parents[2] / "specs" / "001-support-agent" /
 DEFERRED: dict[tuple[str, str], str] = {
     ("01_intake.feature", "Reply rate limit protects against mail loops"): "M6.3",
     # M6.1 bound the drafter's scenarios (02 Multi-intent, 03 two, 04 four, 05 four, 06 four,
-    # 08 two + the placement scenario, 09 three; tests/bdd/test_drafting*.py). What stays names a
-    # check or a mechanism that a later task builds:
-    # the grounding guard is the Haiku check of M6.2b ("the grounding guard passes", "the
-    # grounding guard fails with finding")
-    ("04_knowledge_rag.feature", "Answer cites the supporting chunks"): "M6.2b",
-    ("04_knowledge_rag.feature", "Grounding guard catches an unsupported claim"): "M6.2b",
+    # 08 two + the placement scenario, 09 three; tests/bdd/test_drafting*.py); M6.2b bound the
+    # output-guard scenarios (04 two, 08 cross-account, 09 two; tests/bdd/test_output_guards.py)
     # 05 L2 auto-send and 06 "the reply is sent" need the send gate (M6.3); portal chat is M9.3
     ("05_order_tools.feature", "Issued documents are sent automatically at autonomy L2"): "M6.3",
     ("05_order_tools.feature", "Same flow works in portal chat with streaming"): "M9.3",
     ("06_refund_approval.feature", "Supervisor approves and the agent resumes"): "M6.3",
     # M6.2a (m6-plan, owner decision 1): its steps name the trace exporter, which M8.2 builds
     ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
-    # M6.1 test commit: no mechanism tells another buyer's order from a missing one (the tool
-    # answers NotFound for both; nothing sets `cross_account_reference` from an order reference),
-    # so the flag step cannot be proved by a drafter task; the owner decides where it is built
-    (
-        "08_security_guardrails.feature",
-        "Cross-account order reference is treated as not found",
-    ): "M6.2b",
 }
 
 
@@ -425,13 +414,6 @@ M61_BOUND = {
     ("09_reply_generation.feature", "Unsupported language falls back to English"),
     ("09_reply_generation.feature", "Every reply covers every subtask"),
 }
-M61_STILL_DEFERRED = {
-    ("04_knowledge_rag.feature", "Answer cites the supporting chunks"): "M6.2b",
-    ("04_knowledge_rag.feature", "Grounding guard catches an unsupported claim"): "M6.2b",
-    ("08_security_guardrails.feature", "Cross-account order reference is treated as not found"): (
-        "M6.2b"
-    ),
-}
 
 
 def test_the_m6_1_scenarios_are_bound_really_and_not_deferred() -> None:
@@ -441,10 +423,52 @@ def test_the_m6_1_scenarios_are_bound_really_and_not_deferred() -> None:
     assert M61_BOUND.isdisjoint(DEFERRED)
 
 
-def test_what_m6_1_could_not_prove_stays_deferred_with_its_target() -> None:
-    for key, target in M61_STILL_DEFERRED.items():
-        assert DEFERRED[key] == target
-        assert key not in _bound_scenarios()
+# --- M6.2b: the output-guard scenarios ---------------------------------------------------------------
+M62B_BOUND = {
+    ("04_knowledge_rag.feature", "Answer cites the supporting chunks"),
+    ("04_knowledge_rag.feature", "Grounding guard catches an unsupported claim"),
+    ("08_security_guardrails.feature", "Cross-account order reference is treated as not found"),
+    ("09_reply_generation.feature", "Commitments must match the verdict and tool data"),
+    ("09_reply_generation.feature", "Two guard failures send the draft to a human"),
+}
+# what stays deferred after M6.2b, each with the task that binds it (exact: nothing else)
+STILL_DEFERRED = {
+    ("01_intake.feature", "Reply rate limit protects against mail loops"): "M6.3",
+    ("05_order_tools.feature", "Issued documents are sent automatically at autonomy L2"): "M6.3",
+    ("05_order_tools.feature", "Same flow works in portal chat with streaming"): "M9.3",
+    ("06_refund_approval.feature", "Supervisor approves and the agent resumes"): "M6.3",
+    ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
+}
+M63_FEATURE_09 = {
+    "Outbound email threading and disclosure",
+    "Buyer asks for a human",
+    "Autonomy L0 holds replies for review",
+}
+
+
+def test_the_five_m62b_scenarios_are_bound_really_and_not_deferred() -> None:
+    items = [b for b in _collected() if (b.feature, b.scenario) in M62B_BOUND]
+    assert {(b.feature, b.scenario) for b in items} == M62B_BOUND
+    assert all(not (b.markers & {"skip", "skipif", "xfail", "live", "odoo"}) for b in items)
+    assert M62B_BOUND.isdisjoint(DEFERRED)
+
+
+def test_deferred_is_exactly_the_five_rows_that_need_sending_chat_or_the_trace_exporter() -> None:
+    assert DEFERRED == STILL_DEFERRED
+    assert len(DEFERRED) == 5  # 8 before M6.2b bound three rows
+    assert not [k for k, task in DEFERRED.items() if task == "M6.2b"]
+
+
+def test_the_09_scenarios_that_need_real_sending_are_left_to_m6_3_and_unbound() -> None:
+    names = {n for f, n in _bound_scenarios() if f == "09_reply_generation.feature"}
+    assert not (names & M63_FEATURE_09)
+    assert {
+        "Reply language follows the buyer",
+        "Unsupported language falls back to English",
+        "Every reply covers every subtask",
+        "Commitments must match the verdict and tool data",
+        "Two guard failures send the draft to a human",
+    } <= names
 
 
 # --- self-tests of the checker: it cannot be fooled ----------------------------------------------

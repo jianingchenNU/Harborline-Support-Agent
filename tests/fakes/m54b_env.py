@@ -314,6 +314,7 @@ class Env:
         enqueuer: Any = None,
         settings: Settings | None = None,
         clock: Callable[[], datetime] | None = None,
+        reply_guard: Any = None,
     ) -> None:
         self.keys = keys
         self.api: AsyncEngine = pg.api_engine()
@@ -325,6 +326,7 @@ class Env:
             session_factory=async_sessionmaker(self.api, expire_on_commit=False),
             enqueuer=self.enqueuer,
             clock=clock or (lambda: datetime.now(UTC)),
+            reply_guard=reply_guard,
         )
         self.users: list[User] = []
         self.requests: list[Req] = []

@@ -159,12 +159,14 @@ def text_of(messages: Sequence[Any]) -> str:
 def model_requests(env: IntakeEnv) -> list[list[Any]]:
     """Every request the run sent to any model of the last `process()` (fast and reasoning)."""
     from fakes.m61_env import draft_requests  # M6.1: the drafter's requests are model requests
+    from fakes.m62b_env import guard_requests  # M6.2b: so are the output guard's
 
     calls: list[list[Any]] = []
     for model in (env.fast_model, env.reasoning_model):
         if model is not None:
             calls += [list(c) for c in model.calls]
             calls += [list(c) for c in draft_requests(model)]
+            calls += [list(c) for c in guard_requests(model)]  # M6.2b: the Haiku guard's calls
     return calls
 
 

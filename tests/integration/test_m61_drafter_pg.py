@@ -180,13 +180,15 @@ async def test_an_unverified_sender_gets_a_draft_without_any_tool_result_and_it_
 async def test_an_unverified_run_with_a_draft_that_carries_account_data_is_still_held(
     intake: IntakeEnv,
 ) -> None:
-    """The output check is the second line of defence (M6.2b); here the hold is the first."""
+    """The hold is the first line; since M6.2b the output check (the second line) finds the leak,
+    asks for one redraft and holds the second draft too (`tests/integration/
+    test_m62b_guard_output_pg.py` pins the findings): two versions, the last one held."""
     leaked = draft_payload(
         [paragraph("order_status", "Your order SO-2026-01842 is SHIPPED, EUR 11,000.00.")]
     )
     run = await drive(intake, STATUS_BODY, auth=FAILING_AUTH_RESULTS, answers=[leaked])
-    (draft,) = run.drafts
-    assert draft["status"] == "held"
+    last = sorted(run.drafts, key=lambda d: d["version"])[-1]
+    assert last["status"] == "held"
     assert await any_outbound(intake, run.ids["ticket_id"]) == []
 
 

@@ -141,11 +141,12 @@ def test_the_compiled_graph_has_the_edge(source: str, target: str) -> None:
     assert (source, target) in {(e.source, e.target) for e in drawn.edges}
 
 
-def test_draft_reply_is_entered_only_from_the_four_entry_points() -> None:
+def test_draft_reply_is_entered_only_from_the_four_entry_points_and_the_guards_redraft() -> None:
     drawn = mod("agent.graph").build_graph().get_graph()
     sources = {e.source for e in drawn.edges if e.target == "draft_reply"}
-    # never from `escalate`, `human_review`, `identify_sender` ...: nothing is drafted for them
-    assert sources == {"risk_gate", "run_sop", "execute_actions", "await_approval"}
+    # never from `escalate`, `human_review`, `identify_sender` ...: nothing is drafted for them;
+    # M6.2b adds the one redraft of `guard_output` (tests/unit/agent/test_m62b_guard_pure.py)
+    assert sources == {"risk_gate", "run_sop", "execute_actions", "await_approval", "guard_output"}
 
 
 def test_a_reply_can_only_be_sent_through_the_send_gate() -> None:

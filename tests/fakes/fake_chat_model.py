@@ -192,6 +192,12 @@ class FakeChatModel(BaseChatModel):
         STRUCTURED_REQUESTS.setdefault(id(self), []).append(
             {"schema": getattr(schema, "__name__", str(schema)), **kwargs}
         )
+        if getattr(schema, "__name__", "") == "GuardVerdict":
+            # M6.2b: the output guard's Haiku call is answered by `fakes.m62b_env` (scripted,
+            # default "pass"); it never touches this model's recorded queue or `calls`
+            from fakes import m62b_env
+
+            return m62b_env.guard_runnable(self, schema, include_raw)
         return _structured_runnable(self, schema, include_raw)
 
 

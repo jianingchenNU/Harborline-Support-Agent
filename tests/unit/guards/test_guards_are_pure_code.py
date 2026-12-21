@@ -35,7 +35,7 @@ FORBIDDEN_ROOTS = frozenset(
         "erp_gateway",
     }
 )
-DETECTORS = ("injection", "bec", "lookalike", "r4")
+DETECTORS = ("injection", "bec", "lookalike", "r4", "output")  # M6.2b adds the output checks
 
 
 def _imports(path: Path) -> set[str]:
