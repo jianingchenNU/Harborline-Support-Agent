@@ -35,6 +35,7 @@ from fakes.m61_env import (
     any_outbound,
     cited,
     draft_payload,
+    draft_requests,
     drafter_requests,
     drafts_if_table,
     drive,
@@ -94,8 +95,11 @@ async def test_the_drafter_runs_on_the_reasoning_model_with_the_json_schema_meth
     (request,) = drafter_requests(run.reasoning)
     assert request["method"] == "json_schema"
     assert len(run.requests) == 1
-    # the fast model (classifier, extraction) never receives the drafter's request
-    assert all(r.get("method") != "json_schema" for r in structured_requests(run.fast))
+    # the fast role never receives a draft request; the only json_schema request on it is the
+    # M6.2b output guard's, carrying the GuardVerdict schema
+    assert draft_requests(run.fast) == []
+    fast_json = [r for r in structured_requests(run.fast) if r.get("method") == "json_schema"]
+    assert [r["schema"] for r in fast_json] == ["GuardVerdict"]
     assert ("reasoning", False) in run.router.gets  # default thinking: no `thinking_off`
     asked = [g for g in run.router.gets if g[0] == "reasoning" and not g[1]]
     assert asked, "the drafter never asked the router for the reasoning role"

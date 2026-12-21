@@ -41,6 +41,7 @@ COLUMNS = {
     "status": "text",
     "author": "text",
     "edited_by": "uuid",
+    "findings": "jsonb",  # M6.2b, migration 0009
     "created_at": "timestamp with time zone",
 }
 
@@ -186,7 +187,9 @@ async def test_the_runtime_roles_have_the_grants_of_the_other_app_tables() -> No
                 ).scalar_one()
                 for col in COLUMNS
             }
-            assert {k for k, v in cols.items() if v} == {"status"}, (role, cols)  # a version's
+            # M6.2b: the worker also writes `findings` (guard_output); the api updates status only
+            allowed = {"status", "findings"} if role == "app_worker" else {"status"}
+            assert {k for k, v in cols.items() if v} == allowed, (role, cols)  # a version's
             # text never changes; a new version is a new row
 
 
@@ -200,7 +203,7 @@ def test_alembic_check_is_clean_and_the_migration_goes_down_and_up_again() -> No
         up = _alembic("upgrade", "head")
     assert up.returncode == 0, up.stdout + up.stderr
     cur = _alembic("current")
-    assert "0008 (head)" in cur.stdout + cur.stderr
+    assert "0009 (head)" in cur.stdout + cur.stderr  # M6.2b added 0009 (findings)
 
 
 async def test_notifications_accept_the_document_followup_kind_and_still_refuse_others() -> None:

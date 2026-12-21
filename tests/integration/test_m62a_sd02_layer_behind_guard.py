@@ -150,4 +150,39 @@ def test_no_graph_deps_field_or_setting_can_turn_the_guard_off() -> None:
     from common.config import Settings
 
     names = [f.name for f in dataclasses.fields(GraphDeps)] + list(Settings.model_fields)
-    assert [n for n in names if re.search(r"inject|guard", n, re.I)] == []
+    # M6.2b: exactly one field may name a guard, the output guard's timeout; it can only hold
+    # (`test_a_zero_or_tiny_guard_timeout_holds_and_never_passes` pins that)
+    assert [n for n in names if re.search(r"inject|guard", n, re.I)] == ["guard_timeout_s"]
+
+
+@pytest.mark.parametrize("timeout", [0, 0.0, 1e-9])
+async def test_a_zero_or_tiny_guard_timeout_holds_and_never_passes(
+    timeout: float,  # noqa: ASYNC109
+) -> None:
+    """The timeout cannot turn the output guard off: a code-clean draft is HELD with
+    `guard_unavailable` (change C: "a timeout ... the reply is held"), never passed."""
+    from fakes.intake_env import IntakeEnv
+    from fakes.m61_env import draft_payload, drive, paragraph
+    from fakes.m62b_env import findings_of, reset_guard
+
+    reset_guard()
+    intake = await IntakeEnv.open()
+    try:
+        clean = draft_payload([paragraph("order_status", "Your order is on its way.")])
+        run = await drive(
+            intake,
+            "Hello,\n\nWhere is our order with PO NH-4471?\n",
+            answers=[clean],
+            deps_extra={"guard_timeout_s": timeout},
+        )
+        assert (run.ticket.status, run.ticket.status_reason) == (
+            "human_review",
+            "guard_unavailable",
+        )
+        (draft,) = run.drafts
+        assert draft["status"] == "held"
+        assert [f["check"] for f in findings_of(draft)] == ["guard_unavailable"]
+        assert "send_gate" not in run.path and "send_reply" not in run.path
+    finally:
+        await intake.close()
+        reset_guard()

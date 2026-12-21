@@ -134,7 +134,7 @@ WORKER: dict[str, dict[str, Any]] = {
     "ticket_takeovers": {"SELECT": ALL},
     "case_files": {"SELECT": ALL, "INSERT": ALL},
     "ticket_watchers": {"SELECT": ALL, "INSERT": ALL},
-    "reply_drafts": {"SELECT": ALL, "INSERT": ALL, "UPDATE": ("status",)},  # M6.1, 0008
+    "reply_drafts": {"SELECT": ALL, "INSERT": ALL, "UPDATE": ("status", "findings")},  # 0008, 0009
 }
 MCP_APP: dict[str, dict[str, Any]] = {"ticket_photo_evidence": {"SELECT": ALL}}
 SPECS = {"app_api": API, "app_worker": WORKER, "mcp_app": MCP_APP}
@@ -166,12 +166,13 @@ def _alembic(*args: str) -> subprocess.CompletedProcess[str]:
     )  # fmt: skip
 
 
-def test_t_mig_1_the_database_is_at_revision_0008_and_alembic_check_is_clean() -> None:
-    """Head is 0008 (was 0007, M6.1: app.reply_drafts, outbound_messages kind 'reply' and
+def test_t_mig_1_the_database_is_at_revision_0009_and_alembic_check_is_clean() -> None:
+    """Head is 0009 (M6.2b: reply_drafts.findings; the worker may update `status` and `findings`).
+    0008 was M6.1 (was 0007, M6.1: app.reply_drafts, outbound_messages kind 'reply' and
     draft_id). 0007 was m5b-plan §2.5 + agent decision, a replacement key after an invalidation
     (approval_decisions.replaces_decision_id; no new table)."""
     cur = _alembic("current")
-    assert "0008 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
+    assert "0009 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
     check = _alembic("check")
     assert check.returncode == 0, check.stdout + check.stderr
 

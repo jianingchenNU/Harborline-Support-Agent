@@ -131,6 +131,7 @@ def test_the_dev_case_file_differs_from_the_m61b_base_in_the_expected_route_of_s
 # M6.1 (lead ruling): exactly one file is added to the pinned set, the drafter's prompt; every
 # pre-existing prompt stays byte-pinned and nothing else may be added or removed
 M61_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_reply.md"
+M62B_ADDED_PROMPT = "packages/agent/src/agent/prompts/guard_output.md"  # M6.2b
 
 
 # the one older replay test the lead ordered changed in M6.1: its prompt-dir assertion allows
@@ -143,7 +144,7 @@ def pinned_changes(*args: str) -> list[str]:
     return [
         line for line in git(*args, "--", *PINNED).splitlines()
         if line.strip()
-        and not line.strip().endswith((M61_ADDED_PROMPT, *M61_SANCTIONED_EDITS))
+        and not line.strip().endswith((M61_ADDED_PROMPT, M62B_ADDED_PROMPT, *M61_SANCTIONED_EDITS))
     ]  # fmt: skip
 
 
