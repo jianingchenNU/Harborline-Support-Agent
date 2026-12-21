@@ -70,8 +70,8 @@ from agent.drafting.render import render_reply
 from agent.drafting.version import (
     PHASE_EXECUTED,
     PHASE_REJECTED,
-    draft_seq,
     executed_ok,
+    pass_seq,
     phase_of,
 )
 from agent.nodes.classify import build_input, message_input
@@ -111,6 +111,10 @@ SEND_DOCUMENT = "send_document"
 REPLY, CLARIFYING, DECLINE = "reply", "clarifying_question", "decline"
 READY, SUPERSEDED, APPROVED = "ready", "superseded", "approved"
 MAX_KB_QUERY_CHARS = 2000
+FEEDBACK_NOTE = (
+    "Your previous draft of this reply was refused by the output checks for the findings above."
+    " Write it again without them; change nothing else."
+)
 REPAIR_NOTE = (
     "Your previous answer cited ids that are not tags of this context: {ids}. Answer again and "
     "cite only `tool:<id>` and `kb:<chunk_id>` tags that appear above."
@@ -134,7 +138,7 @@ def strings(value: object) -> list[str]:
     return [v for v in cast(Sequence[object], value) if isinstance(v, str)]
 
 
-def _verdict_view(verdict: Mapping[str, Any]) -> dict[str, Any]:
+def verdict_view(verdict: Mapping[str, Any]) -> dict[str, Any]:
     """The verdict as the drafter sees it: the decision, its rules, reasons and computed values
     (no approver roles, no action names)."""
     return {
@@ -145,6 +149,9 @@ def _verdict_view(verdict: Mapping[str, Any]) -> dict[str, Any]:
         "computed": verdict.get("computed") or {},
         "ask_for": list(verdict.get("ask_for") or []),
     }
+
+
+_verdict_view = verdict_view  # the M6.1 name
 
 
 def not_issued_documents(sop_results: Sequence[Mapping[str, Any]]) -> list[str]:
@@ -422,6 +429,20 @@ def _is_parse_error(err: Exception) -> bool:
 
 
 # --- the node -------------------------------------------------------------------------------
+def guard_feedback(findings: Sequence[Mapping[str, Any]]) -> str:
+    """M6.2b: the findings of the failing `guard_output` pass, for the one redraft: a
+    `[finding:<check>]` tag and one detail line per finding (details name kinds and amounts,
+    never the buyer's text); "" when there is none."""
+    lines: list[str] = []
+    for finding in findings:
+        check = str(finding.get("check") or "")
+        if not check.replace("_", "").isalnum():
+            continue
+        detail = " ".join(str(finding.get("detail") or "").split())[:200]
+        lines += [f"[finding:{check}]", f"- {detail}"]
+    return "\n".join([*lines, FEEDBACK_NOTE]) if lines else ""
+
+
 def _citations(output: DraftOutput) -> list[str]:
     found: list[str] = []
     for paragraph in output.paragraphs:
@@ -433,7 +454,7 @@ def _citations(output: DraftOutput) -> list[str]:
 
 async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
-    seq = draft_seq(state)
+    seq = pass_seq(state)
     read = await read_run(ctx, state)
     if not read.actionable:  # escalated, taken over or flagged: no draft (m6-plan)
         update = {"path": [NAME], "review_reason": AGENT_NOT_ACTIONABLE}
@@ -454,7 +475,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         []
         if post_execution or not read.from_buyer
         else [
-            (str(r.get("intent")), _verdict_view(cast(Mapping[str, Any], r["verdict"])))
+            (str(r.get("intent")), verdict_view(cast(Mapping[str, Any], r["verdict"])))
             for r in sop_results
             if isinstance(r.get("verdict"), Mapping)
         ]
@@ -480,6 +501,9 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         earlier=read.earlier,
     )
     context = render_context(data)
+    feedback = guard_feedback(records(state.get("guard_findings")))
+    if feedback:  # M6.2b: the one redraft after a failing guard pass
+        context = f"{context}\n{feedback}"
     await keep_lease(ctx)  # LeaseLost propagates
     try:
         output = await ask_model(ctx, context, known_ids(data))
@@ -581,6 +605,8 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 "kind": kind,
                 "language": language.code,
                 "status": READY,
+                # M6.2b: the knowledge-base chunks of the context (ids only), for guard_output
+                "kb_ids": [k.chunk_id for k in retrieved.blocks],
             },
         }
 
@@ -596,5 +622,10 @@ __all__ = [
     "NAME",
     "NO_GROUNDING",
     "draft_reply",
+    "executed_view",
+    "guard_feedback",
     "not_issued_documents",
+    "read_run",
+    "subtask_order",
+    "verdict_view",
 ]

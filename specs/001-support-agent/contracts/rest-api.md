@@ -86,7 +86,7 @@ on every request. There is no unauthenticated approval path. Errors are
 | Method | Path | Roles | Response |
 |---|---|---|---|
 | GET | `/v1/approvals?status=&role=` | supervisor, finance, compliance | 200 `{"items": [{id, ticket_id, ticket_no, round, tier, revision, approvers_required, keys_given, keys_missing, assigned_to, due_at, status}]}`; `status` (effective, default `awaiting_approval`) ∈ `awaiting_approval, approved, rejected, taken_over, voided, expired, consumed`; `role` ∈ `supervisor, finance` keeps the requests whose key of that role is missing; at most 500, ordered by `due_at` |
-| GET | `/v1/approvals/{id}` | supervisor, finance, compliance | 200 the request: ids, round, tier, effective `status`, `closure_reason`, `revision`, approvers and keys, `assigned_to`, times, `actions` (the approved ones once edited), `proposed_actions`, `verdicts`, `decisions[]` (user id, decision, role key, edited action, policy version, comment, `replaces_decision_id`); M6.1: `draft_reply` (the latest draft of the message that is not superseded: id, version, kind, status, language, subject, body text, paragraphs, author; null when none) and `photos[]` (the message's image attachments that are not quarantined: `attachment_id`, `filename`, `summary`); 404 `not_found` |
+| GET | `/v1/approvals/{id}` | supervisor, finance, compliance | 200 the request: ids, round, tier, effective `status`, `closure_reason`, `revision`, approvers and keys, `assigned_to`, times, `actions` (the approved ones once edited), `proposed_actions`, `verdicts`, `decisions[]` (user id, decision, role key, edited action, policy version, comment, `replaces_decision_id`); M6.1: `draft_reply` (the latest draft of the message that is not superseded: id, version, kind, status, language, subject, body text, paragraphs, author; M6.2b: `findings` [{check, detail, source}]; null when none) and `photos[]` (the message's image attachments that are not quarantined: `attachment_id`, `filename`, `summary`); 404 `not_found` |
 | POST | `/v1/approvals/{id}/decision` | supervisor, finance | below |
 | POST | `/v1/tickets/{id}/takeover` | specialist, supervisor, finance, compliance, admin | 200 `{ticket_id, status, assignee_id, open_approvals}` (+ `resume_enqueued` when requests were ended); 403 `role_not_permitted`; 404 `not_found` |
 
@@ -109,10 +109,15 @@ is locked first, then the request row. Checks in this order (m5b-plan §3.3), fi
 9. `reply_text` (M6.1, owner Change F; at most 20,000 characters) only with `approve` or
    `edit` (with `reject`/`takeover` → 422 `edit_not_allowed`): checked by code before anything
    is stored — empty text, or an amount in the text that is not the (edited) action's amount →
-   422 `reply_text_rejected` `{findings: [{code, detail}]}` (`empty_reply`, `amount_mismatch`),
-   nothing stored as approved; accepted text is stored as a new `reply_drafts` version
-   (status `approved`, author `user:<id>`, `edited_by`; earlier versions superseded) and the
-   decision event records `reply_edited: true`; edit: amount only,
+   422 `reply_text_rejected` `{findings: [{check, detail}]}` (`empty_reply`, `amount_mismatch`;
+   M6.2b: `unauthorized_discount` for a percentage no verdict carries, `internal_data`,
+   `other_party_pii` for an email, phone, IBAN or street address that is not the ticket
+   sender's or ours), nothing stored as approved; accepted text is checked by the advisory
+   Haiku guard before the decision transaction opens (M6.2b change F: no model call under row
+   locks; at most 30 s; its findings never block; an error or timeout is
+   one finding `guard_unavailable`) and stored as a new `reply_drafts` version (status
+   `approved`, author `user:<id>`, `edited_by`, `findings` with source `guard`; earlier
+   versions superseded) and the decision event records `reply_edited: true`; edit: amount only,
    on a money action (422 `edit_not_allowed`), same currency (422 `edit_currency_mismatch`),
    positive (422 `invalid_amount`), not above the proposed amount (422
    `edit_exceeds_proposed_amount`), the policy on the edited amount must still approve (422

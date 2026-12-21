@@ -734,6 +734,15 @@ A document the order has not issued yet becomes a `document_followup` notificati
 documentation pool (once per message) and the reply says it is not issued yet. A reference to
 an order of another buyer is flagged by code (`cross_account_reference`, read through the
 code-only tool `get_reference_scope`) and answered as not found.
+M6.2b: every draft then passes `guard_output` (§8 "Output"): the code checks on the rendered
+body, then one hold-only Haiku check on a code-clean pass. A pass with findings stores them on
+the version (`reply_drafts.findings`, migration 0009) and asks the drafter once more with
+`[finding:<check>]` lines (one detail line each; no buyer text) appended to the same context;
+a second failing pass holds the draft (`guard_failed`); a failed Haiku call holds it at once
+(`guard_unavailable`, no redraft). A held draft gets event `draft.held` {draft_id, reason} and
+goes to `human_review` without an approval request. The approval detail shows the findings of
+the shown version; the Haiku check of an approver's text is advisory (stored with source
+`guard`, never blocking; one `guard_unavailable` finding when it cannot be made).
 Decisions recorded at M6.1 (lead rulings, 2026-12-20):
 - Escalated, taken-over or flagged tickets never enter the drafter: `identify_sender` records
   `ticket_actionable` (`common.tickets.actionable.agent_actionable` under the ticket lock) and
@@ -1150,6 +1159,18 @@ never put to execution or approval), `await_approval → draft_reply` (rejected)
 human_review`, `guard_output → request_approval | send_gate`, `send_gate → send_reply |
 update_ticket | human_review`, `send_reply → update_ticket`. No migration note needed (no node
 renamed or removed).
+M6.2b (output guards): no node added, renamed or removed, so `GRAPH_VERSION` stays `1.3`. Edges
+added: `guard_output → draft_reply` (the one redraft: a pass with findings and none redone yet)
+and `guard_output → human_review` (review reason `guard_failed` after a second failing pass, or
+`guard_unavailable` when the Haiku check failed, timed out or answered outside its schema; an
+earlier review reason of the run such as `unverified_sender` or `needs_info` is kept). A hold
+never enters `send_gate` or `request_approval`. State fields added (reset by every fresh run):
+`guard_findings` ([{check, detail, source}] of the last pass), `guard_attempts` (passes of the
+drafting round; 0 after a clean pass), `guard_hold` (the hold reason). Effect sequence of
+`draft_reply` and `guard_output`: `approval_round * 10 + phase + 1000 * guard_attempts`
+(`agent.drafting.version.pass_seq`), so the redraft never replays the first pass; every earlier
+sequence is unchanged (attempts 0). A pending 1.3 run resumes under the new routes. No migration
+note needed.
 
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small
@@ -1397,6 +1418,22 @@ From address, the display name and every other header never reach the model.
 **Output**: grounding check, commitment check (amounts/dates/discounts must equal
 verdict/tool values), cross-buyer PII check, internal-data denylist (cost price, margin,
 supplier names), tone/rubric check, language check.
+M6.2b (built): the code checks are `guards.output` (pure: amounts, percentages and dates
+extracted from the rendered body; `evidence_from` where only the verdicts'
+`computed.eligible_amount` and executed actions authorise an amount and typed tool results and
+cited KB texts inform; `commitment_findings` `amount_mismatch` / `unauthorized_discount` /
+`untraced_commitment` / `declared_vs_extracted` / `superseded_amount`; `pii_findings`
+`other_party_pii` for an email, phone, valid IBAN or street address that is not the recipient's,
+ours or written by the buyer in the message; `account_data_findings` for a restricted sender;
+`internal_data_findings` with tool and system names and rule ids), plus
+`agent.drafting.checks` (`wrong_language`, `glossary_term_altered`, `identifier_altered`) and
+coverage / cited ids, orchestrated by `agent.drafting.guard.code_findings`. Then, only on a
+code-clean pass, ONE Haiku call (`fast` role, `GuardVerdict` with `method="json_schema"`,
+prompt `guard_output.md`) judges grounding of each cited claim (a process statement is never a
+promise) and tone. It can only hold (change C): `combine` never drops a code finding; an outage,
+timeout (`GraphDeps.guard_timeout_s`) or invalid answer holds with `guard_unavailable`. Details
+name a kind and minor units, never the text found. The same code checks block an approver's
+edited text at the decision API (422); the Haiku check on it is advisory (change F).
 
 ## 9. Security
 - Prompts: system prompt fixed; untrusted content wrapped in `<untrusted_email>` /
@@ -1501,6 +1538,10 @@ supplier names), tone/rubric check, language check.
   SELECT, INSERT and UPDATE(status) to `app_api` and `app_worker`, nothing to PUBLIC. 0008 also
   adds `outbound_messages.draft_id` → reply_drafts and kind `reply` (beside `holding_reply`),
   and the notification kind `document_followup`.
+  M6.2b (migration 0009): `findings` jsonb not null default `[]`, the output guard's findings
+  on that version ([{check, detail, source: `code` | `guard`}]; [] when its pass was clean; an
+  approver's version carries the advisory Haiku findings, written with the row by the API).
+  `app_worker` also gets UPDATE(findings) (`guard_output` writes them after its pass).
 - `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
   trace_id, at) — DB triggers block UPDATE/DELETE (row) and TRUNCATE (statement), M3.5
 - `kb_documents` (id, doc_id, version, title, status draft|published|superseded, effective_from,

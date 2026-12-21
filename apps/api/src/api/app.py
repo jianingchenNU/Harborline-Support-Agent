@@ -14,11 +14,16 @@ from arq.connections import RedisSettings
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from langchain_core.language_models import BaseChatModel
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, generate_latest
 from starlette.routing import Route
 
+from agent.drafting.guard_model import ROLE as GUARD_ROLE
+from agent.drafting.guard_model import reply_text_guard
+from agent.llm.router import ModelRouter, build_runtime_router
 from api.approvals import minting
 from api.approvals import routes as approval_routes
+from api.approvals.service import REPLY_GUARD_TIMEOUT_S, ReplyGuard
 from api.auth import PatAuthMiddleware, Unauthenticated, unauthenticated_response
 from api.inbound import (
     ArqEnqueuer,
@@ -89,6 +94,23 @@ def _signing_key(settings: Settings, *, required: bool) -> minting.SigningKey | 
     return key
 
 
+def default_reply_guard(settings: Settings) -> ReplyGuard:
+    """M6.2b change F: the advisory Haiku check of an approver's text, on the model router's
+    "fast" role as the worker builds it (`MODEL_MODE`: `unavailable`, or `replay` without the
+    cassette directory or the recorded answer, gives no answer). The router is built on the
+    first call and kept; any failure (no router, no model, no cassette, an outage, a timeout)
+    raises, which the decision API records as one advisory `guard_unavailable` finding: never
+    a block."""
+    routers: list[ModelRouter] = []
+
+    def fast_model() -> BaseChatModel:
+        if not routers:
+            routers.append(build_runtime_router(settings, cassette_root=settings.cassette_dir))
+        return routers[0].get(GUARD_ROLE)
+
+    return reply_text_guard(fast_model, timeout_s=REPLY_GUARD_TIMEOUT_S)
+
+
 async def _purge_loop(session_factory: SessionFactory) -> None:
     while True:
         await asyncio.sleep(TOKEN_PURGE_SECONDS)
@@ -104,6 +126,7 @@ def create_app(
     enqueuer: JobEnqueuer | None = None,
     clock: Callable[[], datetime] | None = None,
     require_signing_key: bool = False,
+    reply_guard: ReplyGuard | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     webhook_secret = _webhook_secret(settings)
@@ -171,6 +194,8 @@ def create_app(
             enqueuer=enqueuer,
             signing_key=lambda: signing_key,
             clock=clock,
+            reply_guard=reply_guard if reply_guard is not None else default_reply_guard(settings),
+            own_domains=settings.own_mail_domains,
         )
     )
     # Approver authentication (M5.4a, m5b-plan §3.1): /v1/approvals and /v1/tickets need a

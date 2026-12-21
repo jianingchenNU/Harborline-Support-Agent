@@ -268,9 +268,9 @@ class OutboundMessage(Base):
 
 class ReplyDraft(Base):
     """M6.1 (migration 0008): one version of the reply drafted for a message. A version's text
-    never changes (the runtime roles may update `status` only); a new text is a new version and
-    the earlier one becomes `superseded`. `author` is `agent` or `user:<uuid>` (an approver's
-    text, change F, with `edited_by`)."""
+    never changes (the runtime roles may update `status`; the worker also `findings`, M6.2b);
+    a new text is a new version and the earlier one becomes `superseded`. `author` is `agent`
+    or `user:<uuid>` (an approver's text, change F, with `edited_by`)."""
 
     __tablename__ = "reply_drafts"
     __table_args__ = (UniqueConstraint("message_id", "version", name="uq_reply_drafts_version"),)
@@ -290,6 +290,9 @@ class ReplyDraft(Base):
     author: Mapped[str] = mapped_column(Text())
     edited_by: Mapped[UUID | None] = mapped_column(ForeignKey(User.id))
     created_at: Mapped[datetime] = _now()
+    # M6.2b (migration 0009): the output guard's findings on this version ([{check, detail,
+    # source: code | guard}]); [] when the pass that judged it was clean
+    findings: Mapped[list[Any]] = mapped_column(JSONB(), server_default=text("'[]'::jsonb"))
 
 
 class TicketTakeover(Base):

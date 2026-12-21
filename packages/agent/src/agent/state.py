@@ -80,6 +80,17 @@ class TicketState(TypedDict, total=False):
     # M6.1: why `send_gate` held the draft ({reason}: `send_not_enabled` | `unverified_sender`);
     # None when the gate did not run.
     reply_hold: dict[str, Any] | None
+    # M6.2b: the findings of the last `guard_output` pass ([{check, detail, source}], source
+    # `code` | `guard`); [] after a clean pass. A pass with findings and no redraft yet sends the
+    # run back to `draft_reply` with these findings as feedback (details only: no text).
+    guard_findings: list[dict[str, Any]]
+    # M6.2b: the `guard_output` passes of this drafting round (0 before the first pass and after a
+    # clean one; 1 after a first failing pass; 2 after the redraft failed too). It also offsets
+    # the effect seq of the redraft (`agent.drafting.version.pass_seq`).
+    guard_attempts: int
+    # M6.2b: why `guard_output` held the draft (`guard_failed` | `guard_unavailable`); None when
+    # it did not. The run's own review reason is kept when it has one.
+    guard_hold: str | None
     # True once request_approval applied the run's classification (update_ticket skips it).
     classification_applied: bool
     flags: Annotated[list[str], operator.add]  # per-run flags (not `tickets.flags`)

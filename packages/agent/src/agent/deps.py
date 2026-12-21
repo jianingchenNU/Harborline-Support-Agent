@@ -94,6 +94,9 @@ class GraphDeps:
     # retrieval possible; a run that needs it goes to a human with `kb_unavailable`.
     kb_embedder: Embedder | None = None
     kb_reranker: Reranker | None = None
+    # M6.2b: the bound of the output guard's one Haiku call (`guard_output`); a call that takes
+    # longer holds the draft with `guard_unavailable` (change C).
+    guard_timeout_s: float = 30.0
 
 
 AUTO_EXECUTE_SETTING = "AGENT_AUTO_EXECUTE_ACTIONS"

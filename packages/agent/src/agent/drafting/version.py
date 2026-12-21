@@ -8,6 +8,10 @@ once per message run: before an approval request, after the actions ran, after a
 and again in a later approval round. Their effect seq is `round * 10 + phase` (phase 0: the
 first draft of the round, 1: after an execution, 2: after a rejection), so a later pass never
 replays the effect of an earlier one.
+
+M6.2b: the one redraft after a failing `guard_output` pass is another pass of `draft_reply` and
+`guard_output` in the same round and phase; their effect seq is `pass_seq` = `draft_seq` +
+`REDRAFT_SEQ` * `guard_attempts` (0 for the first pass, so every earlier seq is unchanged).
 """
 
 from __future__ import annotations
@@ -54,13 +58,23 @@ def draft_seq(state: Mapping[str, Any]) -> int:
     return int(state.get("approval_round") or 0) * 10 + phase_of(state)
 
 
+REDRAFT_SEQ = 1000
+
+
+def pass_seq(state: Mapping[str, Any]) -> int:
+    """The seq of `draft_reply` and `guard_output`: the redraft never replays the first pass."""
+    return draft_seq(state) + REDRAFT_SEQ * int(state.get("guard_attempts") or 0)
+
+
 __all__ = [
     "DRAFT_GRAPH",
     "PHASE_EXECUTED",
     "PHASE_FIRST",
     "PHASE_REJECTED",
+    "REDRAFT_SEQ",
     "draft_seq",
     "drafts",
     "executed_ok",
+    "pass_seq",
     "phase_of",
 ]

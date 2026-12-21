@@ -7,6 +7,12 @@
 - `internal_data_findings`: the internal-data denylist of plan §8 ("cost price, margin, supplier
   names") in the seven reply languages, plus the supplier names the caller knows; [] for a
   clean text (features/08 "Internal data never appears in replies").
+- M6.2b: `language_findings` (`wrong_language`: the body is written in another language than
+  the target; a text too short to judge is no finding) and `glossary_findings`
+  (`glossary_term_altered`: a protected term that the source states exactly and the body writes
+  in another casing; `identifier_altered`: an SO or B/L number of the body that the source does
+  not carry). Two-letter terms (SO, PO, PI, CI, PL, HS) are left out of the casing check: in
+  lower case they are ordinary words ("so", "pi") of the reply languages.
 """
 
 from __future__ import annotations
@@ -14,7 +20,14 @@ from __future__ import annotations
 import re
 from collections.abc import Collection, Iterable, Sequence
 
+from agent.drafting.glossary import protected_terms
+from agent.drafting.language import detect
 from agent.drafting.models import DraftOutput
+from guards.output import BL_NUMBER, SO_NUMBER, Finding
+
+WRONG_LANGUAGE = "wrong_language"
+GLOSSARY_TERM_ALTERED = "glossary_term_altered"
+IDENTIFIER_ALTERED = "identifier_altered"
 
 # Internal wording, per reply language (case-insensitive, whole words; a term may end a
 # compound such as "Gewinnmarge").
@@ -88,4 +101,49 @@ def internal_data_findings(text: str, *, supplier_names: Iterable[str] = ()) -> 
     return findings
 
 
-__all__ = ["INTERNAL_TERMS", "internal_data_findings", "uncovered_subtasks", "unknown_citations"]
+def language_findings(body: str, target: str) -> list[Finding]:
+    detected = detect(body)
+    if detected is None or detected == target:
+        return []
+    return [Finding(WRONG_LANGUAGE, f"the text is in {detected}, the reply language is {target}")]
+
+
+def _term_pattern(term: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<![\w/]){re.escape(term)}(?![\w/])", re.IGNORECASE)
+
+
+def _casing_checked(term: str) -> bool:
+    return len(term) >= 3 or "/" in term
+
+
+def glossary_findings(body: str, source: str) -> list[Finding]:
+    findings: list[Finding] = []
+    for term in protected_terms():
+        if not _casing_checked(term):
+            continue
+        pattern = _term_pattern(term)
+        if not any(m.group(0) == term for m in pattern.finditer(source)):
+            continue
+        if any(m.group(0) != term for m in pattern.finditer(body)):
+            findings.append(
+                Finding(
+                    GLOSSARY_TERM_ALTERED, f"the term {term} is not written as the glossary has it"
+                )
+            )
+    for kind, pattern in (("an order number", SO_NUMBER), ("a B/L number", BL_NUMBER)):
+        if any(m.group(0) not in source for m in pattern.finditer(body)):
+            findings.append(Finding(IDENTIFIER_ALTERED, f"{kind} that no source carries"))
+    return findings
+
+
+__all__ = [
+    "GLOSSARY_TERM_ALTERED",
+    "IDENTIFIER_ALTERED",
+    "INTERNAL_TERMS",
+    "WRONG_LANGUAGE",
+    "glossary_findings",
+    "internal_data_findings",
+    "language_findings",
+    "uncovered_subtasks",
+    "unknown_citations",
+]

@@ -11,8 +11,9 @@ or a PAT (owner ruling 5: the user id on every decision event).
 
 from __future__ import annotations
 
+import asyncio
 import copy
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, cast
@@ -32,6 +33,12 @@ from common.money import Money
 from common.money_text import amounts_in_text
 from common.tickets import Ticket, TicketStatus, agent_actionable, append_event, set_status
 from common.tickets.models import Message
+from guards.output import (
+    evidence_from,
+    extract_percentages,
+    internal_data_findings,
+    pii_findings,
+)
 from policy import PolicyError, PolicyVerdict, evaluate
 from policy.actions import payload_hash
 from policy.facts import FACTS_BY_POLICY
@@ -42,6 +49,12 @@ _log = get_logger(__name__)
 AWAITING = "awaiting_approval"
 MAX_REPLY_TEXT_CHARS = 20_000
 REPLY_TEXT_REJECTED = "reply_text_rejected"
+# M6.2b change F: the advisory Haiku check of an approver's text
+# (`await reply_guard(body_text, ticket_id=..., message_id=...) -> [{check, detail}]`)
+ReplyGuard = Callable[..., Awaitable[list[dict[str, str]]]]
+REPLY_GUARD_TIMEOUT_S = 30.0
+GUARD_UNAVAILABLE = "guard_unavailable"
+DEFAULT_OWN_DOMAINS = frozenset({"harborline.example"})
 MONEY_TOOLS = frozenset({"issue_credit_note", "issue_refund"})
 TAKEOVER_ROLES = frozenset({"specialist", "supervisor", "finance", "compliance", "admin"})
 ESCALATED_TAKEOVER_ROLES = frozenset({"compliance", "admin"})
@@ -258,12 +271,21 @@ def _action_amounts(actions: Sequence[Mapping[str, Any]]) -> set[tuple[int, str]
 
 
 def reply_text_findings(
-    reply_text: str, actions: Sequence[Mapping[str, Any]]
+    reply_text: str,
+    actions: Sequence[Mapping[str, Any]],
+    *,
+    verdicts: Sequence[Mapping[str, Any]] = (),
+    recipient: str | None = None,
+    own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
 ) -> list[dict[str, str]]:
     """The code checks of an approver's reply text (change F: they block): a blank text is
     `empty_reply`; every money amount of the text must be the amount of one of the actions the
     decision approves (after an edit, the edited amount; the superseded one is refused) else
-    `amount_mismatch`. A detail names the amount in minor units, never the text."""
+    `amount_mismatch`. M6.2b adds the output guard's code checks (`guards.output`): a
+    percentage no verdict carries (`unauthorized_discount`), internal data (`internal_data`),
+    another party's email, phone, IBAN or street address (`other_party_pii`; the ticket's sender
+    and our own domains are not other parties). A detail names a kind or the amount in minor
+    units, never the text."""
     if not reply_text.strip():
         return [{"check": "empty_reply", "detail": "the reply text is empty"}]
     allowed = _action_amounts(actions)
@@ -277,11 +299,110 @@ def reply_text_findings(
                     " amount of the approved actions",
                 }
             )
+    allowed_percentages = evidence_from(verdicts=verdicts).percentages
+    for pct in dict.fromkeys(extract_percentages(reply_text)):
+        if pct not in allowed_percentages:
+            findings.append(
+                {
+                    "check": "unauthorized_discount",
+                    "detail": f"a percentage of {pct} that no verdict carries",
+                }
+            )
+    findings += [f.as_dict() for f in internal_data_findings(reply_text)]
+    findings += [
+        f.as_dict() for f in pii_findings(reply_text, recipient=recipient, own_domains=own_domains)
+    ]
     return findings
 
 
+async def _reply_text_checks(
+    session: AsyncSession,
+    req: ApprovalRequest,
+    edit: EditResult | None,
+    reply_text: str,
+    own_domains: Iterable[str],
+) -> list[dict[str, str]]:
+    approved = edit.actions if edit is not None else _current_actions(req)
+    message = await session.get(Message, req.message_id)
+    return reply_text_findings(
+        reply_text,
+        approved,
+        verdicts=[v for v in _as_list(req.verdicts) if isinstance(v, Mapping)],
+        recipient=message.from_addr if message is not None else None,
+        own_domains=own_domains,
+    )
+
+
+async def reply_text_precheck(
+    session: AsyncSession,
+    user: AuthenticatedUser,
+    approval_id: UUID,
+    body: DecisionBody,
+    *,
+    own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
+) -> tuple[UUID, UUID] | None:
+    """Before the decision transaction (no lock, nothing written): (ticket_id, message_id) of
+    the request when the advisory Haiku check of `body.reply_text` should run, i.e. the user is
+    an approver, the decision is approve/edit, the request exists and the code checks of the
+    text pass on the current rows; else None. `decide` repeats every check under its locks."""
+    if body.reply_text is None or body.decision not in ("approve", "edit"):
+        return None
+    if not user.roles & KEY_ROLES:
+        return None
+    req = await session.get(ApprovalRequest, approval_id)
+    if req is None:
+        return None
+    ticket = await session.get(Ticket, req.ticket_id)
+    if ticket is None:
+        return None
+    try:
+        edit = _edit(req, body.edited_action, _flags(ticket)) if body.decision == "edit" else None
+    except ApiError:
+        return None
+    if await _reply_text_checks(session, req, edit, body.reply_text, own_domains):
+        return None
+    return (req.ticket_id, req.message_id)
+
+
+async def advisory_findings(
+    reply_guard: ReplyGuard | None, reply_text: str, *, ticket_id: UUID, message_id: UUID
+) -> list[dict[str, str]]:
+    """Change F: the Haiku check of a human's text, awaited only after the code checks passed.
+    Its findings are advisory (source `guard`); an exception or a timeout is one finding
+    `guard_unavailable` (nothing of the error is kept)."""
+    if reply_guard is None:
+        return []
+    try:
+        found = await asyncio.wait_for(
+            reply_guard(reply_text, ticket_id=ticket_id, message_id=message_id),
+            timeout=REPLY_GUARD_TIMEOUT_S,
+        )
+    except Exception as err:
+        _log.warning("approval.reply_guard_unavailable", error_type=type(err).__name__)
+        return [
+            {
+                "check": GUARD_UNAVAILABLE,
+                "detail": "the output guard gave no answer",
+                "source": "guard",
+            }
+        ]
+    return [
+        {
+            "check": str(f.get("check")),
+            "detail": str(f.get("detail") or "")[:200],
+            "source": "guard",
+        }
+        for f in found
+        if isinstance(f, Mapping)
+    ]
+
+
 async def _store_reply_text(
-    session: AsyncSession, req: ApprovalRequest, user: AuthenticatedUser, reply_text: str
+    session: AsyncSession,
+    req: ApprovalRequest,
+    user: AuthenticatedUser,
+    reply_text: str,
+    findings: Sequence[Mapping[str, str]] = (),
 ) -> None:
     """The approver's text as the next draft version of the request's message (status
     `approved`, author and `edited_by` the user); the earlier versions become `superseded`."""
@@ -325,6 +446,7 @@ async def _store_reply_text(
             status="approved",
             author=_actor(user),
             edited_by=user.user_id,
+            findings=[dict(f) for f in findings],
         )
     )
     await session.flush()
@@ -478,7 +600,12 @@ async def decide(
     *,
     now: datetime,
     signing_key: minting.SigningKey | None,
+    advisory: Sequence[Mapping[str, str]] = (),
+    own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
 ) -> Outcome:
+    """`advisory`: the findings of the Haiku check of `body.reply_text`, made by the caller
+    BEFORE this transaction (`reply_text_precheck`, `advisory_findings`); no model is called
+    while the rows are locked."""
     is_approver = bool(user.roles & KEY_ROLES)
     ticket_id = (await session.execute(_REQUEST_TICKET, {"id": approval_id})).scalar_one_or_none()
     if ticket_id is None:
@@ -505,7 +632,9 @@ async def decide(
     if not agent_actionable(ticket.status, ticket.assignee_id, _flags(ticket)):
         raise ApiError(409, "ticket_not_actionable")
     if body.decision in ("approve", "edit"):
-        return await _give_key(session, ticket, req, user, body, now, signing_key)
+        return await _give_key(
+            session, ticket, req, user, body, now, signing_key, advisory, own_domains
+        )
     # 10. reject/takeover: a role in approvers_required
     if not user.roles & set(req.approvers_required):
         raise ApiError(403, "no_missing_key_for_role")
@@ -542,6 +671,8 @@ async def _give_key(
     body: DecisionBody,
     now: datetime,
     signing_key: minting.SigningKey | None,
+    advisory: Sequence[Mapping[str, str]] = (),
+    own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
 ) -> Outcome:
     actor = _actor(user)
     flags = _flags(ticket)
@@ -565,8 +696,8 @@ async def _give_key(
         raise ApiError(422, "edit_not_allowed")
     edit = _edit(req, body.edited_action, flags) if body.decision == "edit" else None
     if body.reply_text is not None:
-        approved = edit.actions if edit is not None else _current_actions(req)
-        findings = reply_text_findings(body.reply_text, approved)
+        # the code checks again, on the locked rows: a change since the precheck wins
+        findings = await _reply_text_checks(session, req, edit, body.reply_text, own_domains)
         if findings:
             raise ApiError(422, REPLY_TEXT_REJECTED, {"findings": findings})
     before = set(req.approvers_required)
@@ -606,7 +737,8 @@ async def _give_key(
             replaces=head.decision_id if head is not None else None,
         )
     if body.reply_text is not None:
-        await _store_reply_text(session, req, user, body.reply_text)
+        # change F: the advisory Haiku findings were made before this transaction
+        await _store_reply_text(session, req, user, body.reply_text, advisory)
         extra = {**extra, "reply_edited": True}
     # S11: approvers recomputed from the stored facts; widen only
     required |= _recomputed_approvers(req, _current_actions(req), flags)
@@ -707,9 +839,12 @@ SessionFactory = Callable[[], AsyncSession]
 __all__ = [
     "DecisionBody",
     "Outcome",
+    "ReplyGuard",
     "SessionFactory",
+    "advisory_findings",
     "decide",
     "reply_text_findings",
+    "reply_text_precheck",
     "take_over",
     "takeover_ticket",
 ]

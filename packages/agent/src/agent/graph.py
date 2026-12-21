@@ -69,7 +69,7 @@ from langgraph.graph import (  # pyright: ignore[reportMissingTypeStubs]
 )
 
 from agent.deps import GraphDeps, replayed_effect, run_context
-from agent.drafting.version import draft_seq, drafts
+from agent.drafting.version import draft_seq, drafts, pass_seq
 from agent.nodes import await_approval as await_approval_node
 from agent.nodes import classify as classify_node
 from agent.nodes import close_silently as close_silently_node
@@ -134,6 +134,9 @@ DRAFT_FAILURE_REASONS: frozenset[str] = frozenset(
 # customer); any other reason the run has goes to a human, the reason kept
 NEEDS_INFO, CLARIFYING_QUESTION = "needs_info", "clarifying_question"
 REPLY_REQUIRED = "reply_required"
+# M6.2b: the review reasons of a draft the output guard held; the one redraft of `guard_output`
+GUARD_HOLD_REASONS: frozenset[str] = frozenset({"guard_failed", "guard_unavailable"})
+MAX_GUARD_PASSES = guard_output_node.MAX_PASSES
 VERDICT_REJECT = "verdict_reject"
 
 
@@ -317,9 +320,16 @@ def route_after_draft_reply(state: TicketState) -> str:
 
 
 def route_after_guard_output(state: TicketState) -> str:
-    """M6.1: actions that still wait for their approval → `request_approval` (the request
+    """M6.2b: a hold of the guard (`guard_failed`, `guard_unavailable`) → `human_review`, never
+    `send_gate` nor `request_approval` (lead ruling: no approval request for a held draft); a
+    pass with findings and no redraft yet → `draft_reply` (the one redraft).
+    M6.1: actions that still wait for their approval → `request_approval` (the request
     carries the draft); anything else (executed, rejected, nothing proposed, a run with a review
     reason such as a gate block, whose actions are never put to approval) → `send_gate`."""
+    if state.get("guard_hold") or state.get("review_reason") in GUARD_HOLD_REASONS:
+        return human_review_node.NAME
+    if state.get("guard_findings") and int(state.get("guard_attempts") or 0) < MAX_GUARD_PASSES:
+        return draft_reply_node.NAME
     if state.get("review_reason"):
         return send_gate_node.NAME
     if not state.get("proposed_actions") or state.get("approval_id") is not None:
@@ -368,8 +378,9 @@ SEQ: dict[str, Callable[[TicketState], int]] = {
     revalidate_node.NAME: revalidate_node.seq_of,
     execute_actions_node.NAME: execute_actions_node.seq_of,
     # M6.1: round * 10 + phase (first draft, after execution, after rejection)
-    draft_reply_node.NAME: draft_seq,
-    guard_output_node.NAME: draft_seq,
+    # M6.2b: + 1000 for the one redraft pass (`pass_seq`)
+    draft_reply_node.NAME: pass_seq,
+    guard_output_node.NAME: pass_seq,
     send_gate_node.NAME: draft_seq,
     send_reply_node.NAME: draft_seq,
 }
@@ -516,6 +527,8 @@ def build_graph(*, checkpointer: Any = None) -> Any:
         {
             request_approval_node.NAME: request_approval_node.NAME,
             send_gate_node.NAME: send_gate_node.NAME,
+            draft_reply_node.NAME: draft_reply_node.NAME,
+            human_review_node.NAME: human_review_node.NAME,
         },
     )
     graph.add_conditional_edges(

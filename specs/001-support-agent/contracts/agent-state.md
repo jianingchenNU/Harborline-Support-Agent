@@ -171,6 +171,15 @@ tool's content when it answered ok, else null; read by `draft_reply` for `[tool:
 blocks). A `get_order` NotFound for a reference that is another buyer's order (code-only read
 `get_reference_scope`) sets the ticket flag `cross_account_reference` once with event
 `ticket.cross_account_reference`; the run answers it as not found.
+M6.2b (graph 1.3, fields added; plan §4.1a, §4.6, §8): `guard_findings` ([{check, detail,
+source}] of the last `guard_output` pass, source `code` | `guard`; [] after a clean pass; the
+feedback of the one redraft, details only), `guard_attempts` (int: passes of the drafting round,
+0 after a clean pass, 1 after a first failing pass, 2 when the redraft failed too) and
+`guard_hold` (`guard_failed` | `guard_unavailable` | None); [] / 0 / None in a fresh run.
+`draft` also carries `status` and `kb_ids` (the chunk ids of the drafter's context). Review
+reasons added: `guard_failed` (a second failing pass) and `guard_unavailable` (the Haiku check
+failed, timed out or answered outside its schema); an earlier review reason of the run is kept
+instead. Event added: `draft.held` {draft_id, reason} also with these two reasons.
 
 ```python
 class Paragraph(BaseModel):          # agent.drafting.models, extra keys forbidden
