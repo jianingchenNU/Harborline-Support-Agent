@@ -15,6 +15,7 @@ import pytest
 
 from fakes.m64_env import evals_module, selection
 
+COUNTS = {"dev": (15, 9), "test": (30, 56)}  # the committed selection: 24 dev, 86 test
 SUITES = [("kb-e2e-dev", "KbE2eDevSuite", "dev"), ("kb-e2e-test", "KbE2eTestSuite", "test")]
 
 
@@ -56,7 +57,8 @@ def test_every_selected_question_builds_a_valid_reply_case(name: str, cls: str, 
         assert case.erp.orders == [] and case.erp.shipment is None
         assert case.sender == "verified" and case.thread == []
         built += 1
-    assert built == len(answerable) + len(unanswerable) >= 40
+    assert (len(answerable), len(unanswerable)) == COUNTS[split]
+    assert built == sum(COUNTS[split])
 
 
 @pytest.mark.parametrize("split", ["dev", "test"])
