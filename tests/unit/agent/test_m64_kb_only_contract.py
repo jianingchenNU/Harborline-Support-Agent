@@ -48,7 +48,12 @@ def test_the_draft_output_schema_is_the_one_the_committed_cassettes_were_recorde
     assert {k: v for k, v in schema.items() if k not in ("properties", "required", "$defs")} == {
         k: v for k, v in snapshot.items() if k not in ("properties", "required", "$defs")
     }
-    assert schema.get("$defs") == snapshot.get("$defs")
+    # M6.5c adds `decline` to the paragraph definition; nothing else of $defs may move
+    defs = json.loads(json.dumps(schema.get("$defs") or {}))
+    paragraph = defs.get("Paragraph", {})
+    paragraph.get("properties", {}).pop("decline", None)
+    paragraph["required"] = [r for r in paragraph.get("required", []) if r != "decline"]
+    assert defs == snapshot.get("$defs")
     assert "coverage" not in schema["properties"]
 
 

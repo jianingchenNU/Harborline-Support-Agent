@@ -233,11 +233,20 @@ def is_draft_call(messages: Sequence[BaseMessage]) -> bool:
 
 # --- draft payloads (what the model answers; `DraftOutput` as JSON) ------------------------------
 def paragraph(subtask: str, text_: str, *citations: str) -> dict[str, Any]:
-    return {"subtask": subtask, "text": text_, "citations": list(citations)}
+    out: dict[str, Any] = {"subtask": subtask, "text": text_, "citations": list(citations)}
+    if paragraph_has("decline"):
+        out["decline"] = None  # M6.5c: null, or "internal_data" (the text is then code-written)
+    return out
 
 
 def commitment(kind: str, amount_minor: int | None = None, currency: str | None = None) -> Any:
     return {"kind": kind, "amount_minor": amount_minor, "currency": currency}
+
+
+def paragraph_has(field_name: str) -> bool:
+    from agent.drafting.models import Paragraph
+
+    return field_name in Paragraph.model_fields
 
 
 def draft_output_has(field_name: str) -> bool:

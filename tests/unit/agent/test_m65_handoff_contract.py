@@ -37,7 +37,7 @@ def models() -> Any:
 def payload(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         "language": "en",
-        "paragraphs": [{"subtask": "order_status", "text": "x", "citations": []}],
+        "paragraphs": [{"subtask": "order_status", "text": "x", "citations": [], "decline": None}],
         "commitments": [],
         "handoff": None,
     }
