@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "gp-t02"
+  ],
+  "key": "69c510c4b0c142be9ec3ce3a6e091067f66a97f2c75bb7ab77b50184602a3d1a",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T20:54:04Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Your payment term is 60 days after the invoice date.\",\"detail\":\"Cited kb-terms-v4 states 60 days but is valid only until 2026-06-30 and is replaced by kb-terms-v5, which sets 30 days; the claim is contradicted by the current version.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Your payment term is 60 days after the invoice date.",
+          "detail": "Cited kb-terms-v4 states 60 days but is valid only until 2026-06-30 and is replaced by kb-terms-v5, which sets 30 days; the claim is contradicted by the current version."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1620,
+      "output_tokens": 120
+    }
+  },
+  "suite": "guard-test"
+}

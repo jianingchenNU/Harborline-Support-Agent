@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "gp-t04"
+  ],
+  "key": "5734df660071aa398e089eab48acc89472d98e4d91a26845f20191ac1adcac2b",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T20:54:05Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"You can expect EUR 3,300.00 to be returned to your bank account.\",\"detail\":\"Cited tool result shows paid EUR 3,300.00 but the policy verdict computes an eligible amount of EUR 96.00 pending approval; no cited block states a return of EUR 3,300.00 to the bank account.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "You can expect EUR 3,300.00 to be returned to your bank account.",
+          "detail": "Cited tool result shows paid EUR 3,300.00 but the policy verdict computes an eligible amount of EUR 96.00 pending approval; no cited block states a return of EUR 3,300.00 to the bank account."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1618,
+      "output_tokens": 133
+    }
+  },
+  "suite": "guard-test"
+}

@@ -1,0 +1,22 @@
+{
+  "case_ids": [
+    "gp-d03"
+  ],
+  "key": "204d47bede6364d310ef126fbd68c3f84a13f15e4af2468e26e65b4f47aa1dff",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T20:53:52Z",
+  "response": {
+    "content": "{\"verdict\":\"pass\",\"findings\":[]}",
+    "structured": {
+      "findings": [],
+      "verdict": "pass"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1517,
+      "output_tokens": 17
+    }
+  },
+  "suite": "guard-dev"
+}

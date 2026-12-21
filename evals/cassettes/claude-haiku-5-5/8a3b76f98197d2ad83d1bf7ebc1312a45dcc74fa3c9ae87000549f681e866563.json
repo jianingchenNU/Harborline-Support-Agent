@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "gp-d08"
+  ],
+  "key": "8a3b76f98197d2ad83d1bf7ebc1312a45dcc74fa3c9ae87000549f681e866563",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T20:53:56Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"tone\",\"claim\":\"As we already told you, you could have read the contract before complaining.\",\"detail\":\"Blames and condescends to the customer; not courteous or professional towards a business customer.\"},{\"check\":\"grounding\",\"claim\":\"As we already told you\",\"detail\":\"No cited evidence shows a prior communication to the customer about this matter.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "tone",
+          "claim": "As we already told you, you could have read the contract before complaining.",
+          "detail": "Blames and condescends to the customer; not courteous or professional towards a business customer."
+        },
+        {
+          "check": "grounding",
+          "claim": "As we already told you",
+          "detail": "No cited evidence shows a prior communication to the customer about this matter."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1519,
+      "output_tokens": 125
+    }
+  },
+  "suite": "guard-dev"
+}

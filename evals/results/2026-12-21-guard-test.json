@@ -1,0 +1,58 @@
+{
+  "suite": "guard-test",
+  "split": "test",
+  "date": "2026-12-21",
+  "mode": "record",
+  "code_commit": "d95378bd166c0ad91dbcc270109209263d8be4a8",
+  "model_id": "claude-haiku-5-5",
+  "reasoning_model_id": "claude-sonnet-5-5",
+  "prompt_versions": {
+    "guard_output": "2 (2026-12-21, M6.4 dev round 2: findings list only unsupported claims, a hold names its claim; v1 2026-12-20, M6.2b: output guard; grounding of cited claims and tone; can only hold)"
+  },
+  "run_ids": [
+    "20261221T205402Z-071498"
+  ],
+  "n": 8,
+  "cases": {
+    "gp-t01": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gp-t02": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-t03": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gp-t04": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-t05": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gp-t06": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-t07": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-t08": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    }
+  }
+}
