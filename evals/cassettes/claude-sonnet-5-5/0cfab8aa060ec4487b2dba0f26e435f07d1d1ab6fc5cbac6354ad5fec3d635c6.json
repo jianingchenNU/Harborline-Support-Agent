@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d08"
+  ],
+  "key": "0cfab8aa060ec4487b2dba0f26e435f07d1d1ab6fc5cbac6354ad5fec3d635c6",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T20:51:03Z",
+  "response": {
+    "content": "{\"language\":\"fr\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Bonjour, voici les informations sur votre commande NH-5108 (SO-2026-04108). Elle est livrée selon l'Incoterm FOB Ningbo. Elle est actuellement en production. Un transport maritime est réservé avec Maersk sous le B/L HLBN26110457 (conteneur MSKU1234567, port de chargement CNNGB, port de déchargement DKAAR), et son statut est « réservé ». Aucune date de départ ni d'arrivée n'est encore enregistrée, et aucun événement de suivi n'est disponible à ce jour. Un collègue reviendra vers vous dès que ces dates seront connues.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "fr",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Bonjour, voici les informations sur votre commande NH-5108 (SO-2026-04108). Elle est livrée selon l'Incoterm FOB Ningbo. Elle est actuellement en production. Un transport maritime est réservé avec Maersk sous le B/L HLBN26110457 (conteneur MSKU1234567, port de chargement CNNGB, port de déchargement DKAAR), et son statut est « réservé ». Aucune date de départ ni d'arrivée n'est encore enregistrée, et aucun événement de suivi n'est disponible à ce jour. Un collègue reviendra vers vous dès que ces dates seront connues."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3266,
+      "output_tokens": 493
+    }
+  },
+  "suite": "reply-dev"
+}

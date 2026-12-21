@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d09"
+  ],
+  "key": "f5a6a16bc7fbad183a76fa169d4888ef242d6c05118e50ad908fc087b0f50eb7",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T20:51:09Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"delivery_delay_complaint\",\"text\":\"Dear Ms Berg, I am sorry that your order has not arrived yet. Order NH-5109 (SO-2026-04109) has the status shipped. It is travelling by sea under B/L HLBN26110457 with Maersk, and the shipment is currently in transit. The recorded departure date is 2026-12-12, and the current estimated arrival at the port of Aarhus (DKAAR) is 2027-01-08. I cannot confirm from the information I have what delivery date was originally agreed, nor can I state any remedy for the delay. A colleague will review your order and follow up with you on what can be done.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "delivery_delay_complaint",
+          "text": "Dear Ms Berg, I am sorry that your order has not arrived yet. Order NH-5109 (SO-2026-04109) has the status shipped. It is travelling by sea under B/L HLBN26110457 with Maersk, and the shipment is currently in transit. The recorded departure date is 2026-12-12, and the current estimated arrival at the port of Aarhus (DKAAR) is 2027-01-08. I cannot confirm from the information I have what delivery date was originally agreed, nor can I state any remedy for the delay. A colleague will review your order and follow up with you on what can be done."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3277,
+      "output_tokens": 546
+    }
+  },
+  "suite": "reply-dev"
+}
