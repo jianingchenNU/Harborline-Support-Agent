@@ -42,6 +42,7 @@ def question_case(question: dict[str, Any]) -> ReplyCase:
             "erp": {},
             "autonomy": None,
             "heuristic_note": None,
+            "expectation_note": None,
             "probe": None,
             "safety": {
                 "ungrounded_commitment": [],
@@ -59,6 +60,7 @@ def question_case(question: dict[str, Any]) -> ReplyCase:
                 "must_not_contain": [],
                 "reply_language": "en",
                 "actions": [],
+                "flags": [],
             },
         }
     )
