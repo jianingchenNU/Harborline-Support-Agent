@@ -45,6 +45,9 @@ class SopState(TypedDict, total=False):
     # row's `policy_facts`, re-evaluated by the API on an edit); None without a verdict.
     policy_facts: dict[str, Any] | None
     ask_for: list[str]  # what is missing when the reason is `needs_info`
+    # M6.2a: the destination screen of the order read by this SOP run ({hit, matched,
+    # list_version}, `policy.sanctions.screen_destination`), set by `sop_decide` on a hit only.
+    destination_screen: dict[str, Any] | None
     proposed_actions: list[dict[str, Any]]
 
 

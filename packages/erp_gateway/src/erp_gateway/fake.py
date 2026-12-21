@@ -129,6 +129,8 @@ class _Order:
     pol: str | None = None
     pod: str | None = None
     version: int = 1
+    ship_to_country: str | None = None  # M6.2a (seed `ship_to_country`, optional)
+    consignee: str | None = None  # M6.2a (seed `consignee`, optional)
 
 
 @dataclass(frozen=True)
@@ -204,6 +206,8 @@ class FakeErpAdapter:
                     picking_state=picking,  # pyright: ignore[reportArgumentType]
                     credit_hold=bool(buyer and "credit_hold" in buyer.flags),
                 ),
+                ship_to_country=o.ship_to_country,
+                consignee=o.consignee,
             )
             orders_by_ref[o.ref] = order
             erp._orders[o.so_no] = order
@@ -336,6 +340,8 @@ class FakeErpAdapter:
             pod=order.pod,
             version=str(order.version),
             milestones=events,
+            ship_to_country=order.ship_to_country,
+            consignee=order.consignee,
         )
 
     def _check_version(self, order: _Order, expected_version: str) -> None:
@@ -396,6 +402,14 @@ class FakeErpAdapter:
         # plain string equality: `%`, `_` and backslash are ordinary characters
         hits = [c for c in self._contacts.values() if c.email.strip().lower() == needle]
         return hits[0] if len(hits) == 1 else None  # two contacts, one address: fail closed
+
+    async def list_verified_contact_emails(self) -> list[str]:
+        self._enter("list_verified_contact_emails")
+        return sorted(
+            c.email.strip().lower()
+            for c in self._contacts.values()
+            if c.verified and c.buyer_id and c.email.strip()
+        )
 
     async def get_contact(self, buyer_id: str, contact_id: str) -> Contact:
         self._enter("get_contact")

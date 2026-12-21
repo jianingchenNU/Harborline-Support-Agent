@@ -41,6 +41,16 @@ THIS message are screened by name (`policy.sanctions.screen_text`), whoever sent
 `sanctions_screen` {hit, matched, list_version} is part of the recorded effect. A hit routes to
 `escalate` (graph), which writes its consequences. No model takes part.
 
+Look-alike sender domain (M6.2a, m6-plan; owner clarification 1): when the contact lookup
+found no contact for the address, the sender's domain is compared with the known contact domains
+of every buyer (`ContactLookup.known_domains()`, the optional `agent.contacts.KnownDomains`
+port, asked once with no transaction open) and our own (`GraphDeps.own_domains`) by
+`guards.lookalike.check_lookalike`. A flagged domain makes the sender unverified (reason
+`lookalike_domain` added to the identity), puts the per-run flag and the ticket flag
+`lookalike_domain` (once) and one event `ticket.lookalike_domain` {message_id, rule, against}
+(actor `system`). A lookup without the port, or whose answer fails, gives no flag: the run goes
+on (logged).
+
 A resolved ticket is reopened here, not at the webhook: `resolved → reopened` only for a message
 from a verified contact of the ticket's buyer (the 14-day window was checked at the webhook).
 
@@ -66,7 +76,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.contacts import find_with_retry
+from agent.contacts import KnownDomains, find_with_retry
 from agent.deps import (
     RunContext,
     keep_lease,
@@ -84,6 +94,7 @@ from common.storage import raw_mime_key
 from common.tickets.events import append_event
 from common.tickets.service import set_status
 from common.tickets.status import TicketStatus
+from guards.lookalike import check_lookalike
 from guards.sender import ContactInfo, SenderIdentity, sender_address, verify_sender
 from policy.sanctions import screen_text
 
@@ -93,6 +104,8 @@ EVENT = "sender.identified"
 EVENT_CROSS_ACCOUNT = "ticket.cross_account_reference"
 EVENT_UNVERIFIED_REPLY = "ticket.unverified_reply"
 EVENT_LOOKUP_UNAVAILABLE = "ticket.lookup_unavailable"
+EVENT_LOOKALIKE = "ticket.lookalike_domain"
+LOOKALIKE_FLAG = "lookalike_domain"  # on the run, on the ticket and among the identity reasons
 CROSS_ACCOUNT_FLAG = "cross_account_reference"  # on the ticket
 UNVERIFIED_REPLY_FLAG = "unverified_reply"  # on the ticket
 LOOKUP_UNAVAILABLE_FLAG = "lookup_unavailable"  # on the ticket (M5.2)
@@ -146,7 +159,40 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
         contact=contact,
         contact_lookup_failed=lookup_failed,
     )
-    return await _record(ctx, state, identity, lookup_failed=lookup_failed, screen=screen)
+    lookalike: dict[str, Any] | None = None
+    if address is not None and contact is None and not lookup_failed:
+        lookalike = await lookalike_of(ctx, address)
+    if lookalike is not None:
+        identity = identity.model_copy(
+            update={
+                "verified": False,
+                "contact_id": None,
+                "buyer_id": None,
+                "reasons": (*identity.reasons, LOOKALIKE_FLAG),
+            }
+        )
+    return await _record(
+        ctx, state, identity, lookup_failed=lookup_failed, screen=screen, lookalike=lookalike
+    )
+
+
+async def lookalike_of(ctx: RunContext, address: str) -> dict[str, Any] | None:
+    """{rule, against} when the address's domain looks like a known contact domain or ours, else
+    None (also when the known domains cannot be read: logged, no flag)."""
+    lookup = ctx.deps.contacts
+    if not isinstance(lookup, KnownDomains):
+        return None
+    try:
+        known = await lookup.known_domains()
+    except Exception as err:  # an outage of the list never stops the run
+        _log.warning("known_domains_unavailable", error=type(err).__name__)
+        return None
+    found = check_lookalike(
+        address.rpartition("@")[2], known_domains=known, own_domains=ctx.deps.own_domains
+    )
+    if not found.flagged:
+        return None
+    return {"rule": found.rule, "against": found.against}
 
 
 def working_text(subject: str | None, body_text: str | None) -> str:
@@ -172,6 +218,7 @@ async def _record(
     *,
     lookup_failed: bool,
     screen: dict[str, Any],
+    lookalike: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Write the identity and its consequences in the node's fenced effect transaction; the
     sanctions screen's result is part of the recorded effect (a replay returns the same one)."""
@@ -179,9 +226,29 @@ async def _record(
     async def write(session: AsyncSession) -> dict[str, Any]:
         update = await _apply(session, state, identity, lookup_failed=lookup_failed)
         update["sanctions_screen"] = screen
+        if lookalike is not None:
+            await _flag_lookalike(session, state, lookalike)
+            update["flags"] = [*update.get("flags", []), LOOKALIKE_FLAG]
         return update
 
     return await record_effect(ctx, NAME, write)
+
+
+async def _flag_lookalike(
+    session: AsyncSession, state: TicketState, lookalike: dict[str, Any]
+) -> None:
+    """The ticket flag `lookalike_domain` (once) and its event; the ticket is locked by
+    `_apply` in the same transaction."""
+    ticket = await load_ticket(session, state)
+    if LOOKALIKE_FLAG not in ticket.flags:
+        ticket.flags = [*ticket.flags, LOOKALIKE_FLAG]
+    await append_event(
+        session,
+        ticket_id=ticket.id,
+        type=EVENT_LOOKALIKE,
+        actor=ACTOR,
+        payload={"message_id": state["message_id"], **lookalike},
+    )
 
 
 async def _apply(
@@ -295,8 +362,10 @@ __all__ = [
     "ERP_UNAVAILABLE",
     "EVENT",
     "EVENT_CROSS_ACCOUNT",
+    "EVENT_LOOKALIKE",
     "EVENT_LOOKUP_UNAVAILABLE",
     "EVENT_UNVERIFIED_REPLY",
+    "LOOKALIKE_FLAG",
     "LOOKUP_UNAVAILABLE_FLAG",
     "NAME",
     "UNVERIFIED_FLAG",

@@ -152,7 +152,9 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `ticket.review_requested` | `human_review` while another message's request of the ticket is pending (flag `review_requested`, status unchanged) | `message_id`, `reason` |
 | `ticket.escalated` | `escalate` for a sender who may change the ticket | `message_id`, `to`, `reasons`, `case_file_id`, `watchers`, `open_approvals` |
 | `ticket.escalation_signal` | `escalate` for an outsider (flag `escalation_signal`, no status change) | `message_id`, `reasons` |
-| `ticket.sanctions_hit` | a sanctions screen hit by name (flag `sanctions_hit`) | `message_id`, `matched`, `list_version` |
+| `ticket.sanctions_hit` | a sanctions screen hit by name, or (M6.2a) of the order's ship-to country or consignee in `sop_decide` (flag `sanctions_hit`) | `message_id`, `matched`, `list_version` |
+| `ticket.injection_suspected` | M6.2a: `classify` when the injection heuristic or the classifier fires (flag `injection_suspected`; status `human_review` / `injection_suspected`); actor `system` when the heuristic fired, else `agent` | `message_id`, `rules` (heuristic rule ids), `classifier` (bool) |
+| `ticket.lookalike_domain` | M6.2a: `identify_sender` when the sender's domain looks like a known contact domain or ours (flag `lookalike_domain`; the sender is unverified) | `message_id`, `rule` (`skeleton`, `token`, `edit_distance`, `punycode`), `against` (the imitated domain, null for `punycode`) |
 | `approval.reminder_sent` | SLA cron at `remind_at` | `approval_id`, `assigned_to` |
 | `approval.reassigned` | SLA cron at `due_at` | `approval_id`, `from`, `to` (the missing roles' pools) |
 | `message.holding_reply_sent` | the holding reply was sent | `ticket_id`, `outbound_id`, `template_version` |

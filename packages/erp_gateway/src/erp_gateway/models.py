@@ -80,6 +80,10 @@ class OrderDetail(_Model):
     # The DCSA events of `bl_no` the status was derived from (empty without a B/L), so a caller
     # never asks logistics a second time for the milestones (M5.2a verification).
     milestones: list[Milestone]
+    # M6.2a (destination screening in `sop_decide`): the ship-to address's ISO country code and
+    # the consignee (the ship-to partner's company name); None when the ERP has none.
+    ship_to_country: str | None = None
+    consignee: str | None = None
 
 
 InvoicePurpose = Literal["sale", "cancellation_fee"]

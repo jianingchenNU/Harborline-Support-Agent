@@ -143,6 +143,20 @@ of THIS message's working text, set by `identify_sender`'s recorded effect for e
 that is not automatic mail; `matched` = the listed names as written in
 `policy/policies/sanctions.yaml`, in file order) and `escalation` (`{reasons, status_reason,
 case_file_id, ticket_changed}`, set by `escalate`); both None in a fresh run.
+M6.2a (graph 1.2, field added, edges `classify → escalate` and `run_sop → escalate`):
+`input_guards` (`{injection: [rule ids], bec: bool, r4: [reason codes]}`, set by `guard_input`
+from the working text and the attachment texts for every message that is not automatic mail;
+None in a fresh run). Per-run flags added: `injection_suspected` (classify: heuristic OR
+classifier; review reason `injection_suspected` → `human_review`), `bec_suspected` (guard_input:
+BEC content only, never Reply-To; → `escalate`), `lookalike_domain` (identify_sender; the
+identity gets the reason `lookalike_domain` and is unverified), `sanctions_hit` (run_sop on a
+destination screen hit; `sanctions_screen` then holds that screen). Review reasons added:
+`injection_suspected`, `sanctions_hit` (an SOP run, → `escalate`). Escalation reasons from the
+input guards: `payment_details_change`, `legal_or_chargeback` (R4 wording backstop),
+`bec_suspected`. Gate reason added: `amount_mismatch_with_verdict` (outcome `block`). The case
+file's `payload.signals` lists non-trigger signals: `reply_to_differs` (owner clarification 2),
+[] when none. `SopState.destination_screen` (`{hit, matched, list_version}`, set by
+`sop_decide` on a hit only).
 Idempotency keys of round r >= 1 are `sha256(json([ns, ticket, message, ordinal, action_type,
 entity_id, r]))`; round 0 keeps the M5a formula (`agent.sop.keys.idempotency_key`). One
 LangGraph thread per message run: `thread_id = f"{ticket_id}:{message_id}"`.
@@ -152,8 +166,8 @@ in this run: set by `identify_sender`, never read from an earlier message of the
 the ticket. `TicketState.flags` are per-run flags (e.g. `unverified_sender`); ticket flags
 (`cross_account_reference`, `unverified_reply`, `attachment_quarantined`, `tool_not_allowed`,
 `lookup_unavailable`, `unverified_sender`, M5b: `review_requested`, `write_unconfirmed`,
-`sanctions_hit`, `escalation_signal`, `holding_reply_uncertain`, `processing_stuck`) live in
-`tickets.flags`. `sanctions_hit`, `bec_suspected` and `escalation_signal` make a ticket not
+`sanctions_hit`, `escalation_signal`, `holding_reply_uncertain`, `processing_stuck`; M6.2a:
+`injection_suspected`, `bec_suspected`, `lookalike_domain`) live in `tickets.flags`. `sanctions_hit`, `bec_suspected` and `escalation_signal` make a ticket not
 agent-actionable (`common.tickets.actionable.NOT_ACTIONABLE_FLAGS`). `TicketState.may_change_ticket` (bool, set by `identify_sender`; owner ruling
 2026-12-17) is false when the message threads onto an existing ticket and its sender is not a
 verified contact of the ticket's buyer: no node of that run changes the ticket's status,

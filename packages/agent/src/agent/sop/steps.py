@@ -123,6 +123,7 @@ from common.tickets.events import append_event
 from policy import PolicyVerdict, default_registry
 from policy.actions import TIERS, payload_hash
 from policy.facts import FACTS_BY_POLICY
+from policy.sanctions import screen_destination
 from policy.sops.registry import (
     BUYER_FACTS,
     NO_POLICY,
@@ -151,6 +152,7 @@ NEEDS_INFO = "needs_info"
 UNVERIFIED_SENDER = "unverified_sender"
 BUYER_MESSAGE_NEEDS_REPLY = "buyer_message_needs_reply"
 UNSUPPORTED_CHANGE = "unsupported_change"
+SANCTIONS_HIT = "sanctions_hit"  # M6.2a: the order's destination is on the (demo) list
 ORDER_FACT = "order"
 INVOICE_TOOL = "get_invoice"
 NOISE_SOP = "SOP-NOI-01"  # intent `auto_reply_or_noise` (intent_map.yaml)
@@ -651,9 +653,38 @@ async def read_auto_total(state: SopState, config: RunnableConfig, currency: str
     return await read_auto_approved_total(ctx.deps, state, currency)
 
 
+def destination_screen(state: SopState) -> dict[str, Any] | None:
+    """M6.2a (owner decision 2 of 2026-12-20): the order this SOP run read (`get_order`), its
+    ship-to country (code or name) and its consignee screened against the demo sanctions list by
+    code; the screen as a plain record on a hit, else None (also when no order was read)."""
+    order = _order(state)
+    if not order:
+        return None
+    country: object = order.get("ship_to_country")
+    consignee: object = order.get("consignee")
+    screen = screen_destination(
+        country if isinstance(country, str) else None,
+        consignee if isinstance(consignee, str) else None,
+    )
+    if not screen.hit:
+        return None
+    return {"hit": True, "matched": list(screen.matched), "list_version": screen.list_version}
+
+
 async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
     seq = seq_of(state)
+    screened = destination_screen(state)
+    if screened is not None:
+        # before any policy, read or proposal: the run escalates (`run_sop → escalate`)
+        hit = {
+            "path": _path(state, DECIDE),
+            "verdict": None,
+            "ask_for": [],
+            "review_reason": SANCTIONS_HIT,
+            "destination_screen": screened,
+        }
+        return await record_update(ctx, DECIDE, hit, seq=seq)
     invoices: object = None
     invoices_failed = False
     auto_total: Money | None = None

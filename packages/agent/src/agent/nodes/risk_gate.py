@@ -27,6 +27,15 @@ in `gate_decisions` for the router. The effect seq is the approval round (round 
 A proposed action (contracts/agent-state.md `ProposedAction`, as JSON) is gated with the
 verdict of the SOP that proposed it (`sop_ordinal`, index into `sop_results`); one that cannot
 be read is blocked (fail closed).
+
+Amount validator (M6.2a, features/08 "Amounts in tool calls must come from the policy
+verdict"): a money action (`issue_credit_note`, `issue_refund`) that the gate would let through
+(`auto` or `approval`) on a band verdict (`auto_approve`, `needs_approval`) must carry exactly the
+verdict's `computed.eligible_amount` (minor units and currency; the action's
+`payload.amount`, else its `amount`). A different, missing or zero-for-nonzero amount, or a
+verdict without an eligible amount, is blocked with reason `amount_mismatch_with_verdict`
+(fail closed). The earlier rules (unverified sender, sanctions, R4, reject, needs_info,
+escalate) decide first: they never reach this check.
 """
 
 from __future__ import annotations
@@ -44,6 +53,7 @@ from agent.risk import Autonomy, GateAction, GateDecision, gate
 from agent.state import TicketState
 from agent.tools.mcp_caller import run_identity_from_state
 from common.logging import get_logger
+from common.money import Money
 from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
 from common.tickets.models import Ticket
@@ -59,6 +69,10 @@ ACTION_BLOCKED = "action_blocked"
 AGENT_NOT_ACTIONABLE = "agent_not_actionable"  # m5b-plan §4.2 rule 3
 APPROVAL_PENDING = "approval_pending"  # rule 4: no second approval for the same entity
 SANCTIONS_HIT = "sanctions_hit"
+AMOUNT_MISMATCH = "amount_mismatch_with_verdict"
+MONEY_ACTIONS: frozenset[str] = frozenset({"issue_credit_note", "issue_refund"})
+BAND_VERDICTS: frozenset[str] = frozenset({"auto_approve", "needs_approval"})
+AMOUNT_BLOCK = GateDecision(outcome="block", approvers=frozenset(), reasons=(AMOUNT_MISMATCH,))
 APPROVAL_GRAPH = (1, 2)  # the first graph version with the approval nodes (M5.4c)
 UNREADABLE = GateDecision(outcome="block", approvers=frozenset(), reasons=("unreadable_action",))
 
@@ -107,6 +121,32 @@ def autonomy_of(sop: Mapping[str, Any], autonomy_for: AutonomyFor | None) -> Aut
     return cast(Autonomy, level)
 
 
+def action_amount(action: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The money amount of a proposed action: `payload.amount`, else `amount`; None without."""
+    payload: object = action.get("payload")
+    raw: object = None
+    if isinstance(payload, Mapping):
+        raw = cast(Mapping[str, Any], payload).get("amount")
+    if raw is None:
+        raw = action.get("amount")
+    return cast(Mapping[str, Any], raw) if isinstance(raw, Mapping) else None
+
+
+def amount_matches(action: Mapping[str, Any], verdict: PolicyVerdict) -> bool:
+    """The action's amount equals the verdict's eligible amount (minor units and currency)."""
+    eligible = verdict.computed.get("eligible_amount")
+    proposed = action_amount(action)
+    if not isinstance(eligible, Money) or proposed is None:
+        return False
+    minor, currency = proposed.get("amount_minor"), proposed.get("currency")
+    return (
+        isinstance(minor, int)
+        and not isinstance(minor, bool)
+        and minor == eligible.amount_minor
+        and currency == eligible.currency
+    )
+
+
 def decide(
     action: Mapping[str, Any], state: TicketState, *, autonomy_for: AutonomyFor | None = None
 ) -> GateDecision:
@@ -116,10 +156,7 @@ def decide(
         raw_verdict = sop.get("verdict")
         verdict = None if raw_verdict is None else PolicyVerdict.model_validate(raw_verdict)
         so_no = action.get("so_no")
-        raw_amount: object = action.get("amount")
-        amount: Mapping[str, Any] = (
-            cast(Mapping[str, Any], raw_amount) if isinstance(raw_amount, Mapping) else {}
-        )
+        amount: Mapping[str, Any] = action_amount(action) or {}
         gate_action = GateAction(
             action_type=str(action["action_type"]),
             tier=action["tier"],
@@ -132,7 +169,7 @@ def decide(
         _log.warning("risk_gate_unreadable_action", error=type(err).__name__)
         return UNREADABLE
     identity = run_identity_from_state(state)
-    return gate(
+    decision = gate(
         gate_action,
         verdict=verdict,
         autonomy=autonomy_of(sop, autonomy_for),
@@ -140,6 +177,15 @@ def decide(
         sender_verified=identity.sender_verified,
         budget_exceeded=False,
     )
+    if (
+        decision.outcome in ("auto", "approval")
+        and gate_action.action_type in MONEY_ACTIONS
+        and verdict is not None
+        and verdict.decision in BAND_VERDICTS
+        and not amount_matches(action, verdict)
+    ):
+        return AMOUNT_BLOCK
+    return decision
 
 
 def decided_event(
@@ -272,10 +318,13 @@ __all__ = [
     "ACTION_BLOCKED",
     "ACTION_PROPOSED",
     "AGENT_NOT_ACTIONABLE",
+    "AMOUNT_MISMATCH",
     "APPROVAL_PENDING",
     "ESCALATION_REQUIRED",
     "EVENT_DECIDED",
     "NAME",
+    "action_amount",
+    "amount_matches",
     "autonomy_of",
     "decide",
     "decided_event",

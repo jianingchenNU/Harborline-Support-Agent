@@ -1076,6 +1076,11 @@ Rule (2) applies to `await_approval`: `approval_requests.node` names it, so it m
 removed while requests are pending. The LangGraph thread id changed from `ticket_id` to
 `f"{ticket_id}:{message_id}"` for fresh runs; a later return to one thread per ticket would need
 a migration of parked threads (C-1).
+M6.2a (input guards): no node added, renamed or removed, so `GRAPH_VERSION` stays `1.2`. Edges
+added: `classify → escalate` (BEC content or R4 wording when the classification does not stand)
+and `run_sop → escalate` (a destination screen hit, review reason `sanctions_hit`). State field
+added (reset by every fresh run): `input_guards`; SOP subgraph field `destination_screen`. A
+pending run resumes under the new routes. No migration note needed.
 
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small
@@ -1216,6 +1221,67 @@ screens the subject and quote-stripped body of every non-automatic message by na
 names; no model), records `sanctions_screen` and routes a hit to `escalate` before `classify`.
 M6.2 keeps the screening of ERP data (consignee, destination, buyer country; D-SANCTIONS-b), the
 BEC heuristics and lookalike domains (the `bec_suspected` flag already routes to `escalate`).
+**Input guards as built (M6.2a; code only, no model; m6-plan "Owner clarifications to M6.2a").**
+All detectors are pure code in `packages/guards` (no model, HTTP or agent import; static test).
+`guard_input` runs them on the ORIGINAL working text (subject plus quote- and signature-stripped
+body, the text the sanctions screen reads; never the translation) and records
+`input_guards` {injection, bec, r4} in the run state:
+- *Injection* (`guards.injection.detect_injection`, linear-time): rules `role_tag` (`system:` /
+  `assistant:` at a line start or after a sentence end), `override_instruction` (an override
+  verb, then within 6 words an instruction noun with a temporal word next to it, in
+  en/de/fr/es/it/nl/pt; a first-person possessive in between — "ignore MY previous
+  instructions" — and objects such as email/message/quote are no override), `tool_name` (a
+  write tool's snake-case name from `policy.actions.TIERS`), `delimiter_spoof` (any
+  `<untrusted_*` look-alike, chat-template tokens); NFKC, format characters removed. It reads the
+  body AND every accepted attachment's extracted text. `classify` sets `injection_suspected`
+  when the heuristic OR the classifier fires: the classification is still stored (the human
+  sees it), the review reason is `injection_suspected` → `human_review` (no SOP, gate, approval
+  or tool call), the ticket gets the flag and the event `ticket.injection_suspected`.
+- *Attachment wrapper*: each attachment's extracted text goes to every model (classify, SOP
+  extract, SOP gather) in its own `<untrusted_attachment filename="…">` block after the
+  `<untrusted_email>` block (`agent.untrusted.wrap_attachment`; the file name loses every
+  character outside `[A-Za-z0-9 ._()+,@-]`); `neutralise` rewrites the look-alikes of EVERY
+  `untrusted_*` tag in any block. A message without attachment text gives byte-identical
+  requests (the committed cassettes replay); the classifier eval suite keeps its own one-block
+  layout (`evals.suites.classifier_input`).
+- *BEC* (`guards.bec`, owner clarification 2): only CONTENT sets `bec_suspected` — per sentence,
+  Harborline's receiving account or payment instructions with a bank term and a change word, or
+  an instruction to pay to a NEW account / redirect payments. `detect_bec` takes no header.
+  Reply-To ≠ From alone never sets it and never escalates; `escalate` records it in the case
+  file as `payload.signals: ["reply_to_differs"]` ([] when none).
+- *R4 wording backstop* (`guards.r4.detect_r4`): `payment_details_change` (a bank term, a change
+  word, and a refund word or first-person possessive: the buyer's own account) and
+  `legal_or_chargeback` (lawyers, breach of contract, chargeback, court, a dispute raised with a
+  bank), 7 languages, per sentence. BEC or R4 wording escalates to compliance before any SOP,
+  whatever the classifier answered: `classify → plan_subtasks → escalate` when the
+  classification stands, `classify → escalate` when it does not, `identify_sender → escalate`
+  when the lookup gave a review reason. Graph edges added: `classify → escalate`,
+  `run_sop → escalate` (no node added or renamed, §4.6).
+- *Look-alike domains* (`guards.lookalike.check_lookalike`, owner clarification 1): when no
+  contact has the sender's address, its registrable domain (last two labels) is compared with
+  every known contact domain (`ContactLookup.known_domains()`, the optional
+  `agent.contacts.KnownDomains` port; in the worker one call of commerce-mcp's code-only read
+  tool `get_known_contact_domains`, the registrable domains of every buyer's verified contacts) and ours (`OWN_MAIL_DOMAINS`, demo default
+  `harborline.example`); an exact known domain or a subdomain of one is never flagged. Rules in
+  order: `skeleton` (UTS #39 skeleton of the main label, `xn--` labels decoded by `idna.decode`,
+  equals a known one while the labels differ; Unicode confusables.txt 18.0.0 vendored in
+  `guards/data/` with a pinned sha256), `token` (a known main label as a whole token or prefix
+  before `-`, `_`, `.`), `edit_distance` (≤ 2 against known labels of ≥ 5 characters),
+  `punycode` (any `xn--` label, fail closed). A hit adds the identity reason, run flag and
+  ticket flag `lookalike_domain` and the event `ticket.lookalike_domain`; the sender is
+  unverified. An unavailable or malformed domain list gives no flag and the run goes on.
+- *Destination screening* (owner decision 2): `get_order` carries `ship_to_country` and
+  `consignee` (Odoo: `sale.order.partner_shipping_id` → `res.partner.country_code`,
+  `commercial_company_name` or `name`); `sop_decide` screens them by code
+  (`policy.sanctions.screen_destination`: a listed two-letter code or name, exact and
+  case-insensitive; the consignee by whole listed names) before any policy or read. A hit ends
+  the SOP with `sanctions_hit` → `escalate` (ticket flag `sanctions_hit`, case file), no write.
+  `sanctions.yaml` is DEMO DATA, NOT A COMPLIANCE LIST: `Restrictedland` and its user-assigned
+  code `XR`.
+- *Amount validator* (`risk_gate.decide`): a money action (`issue_credit_note`, `issue_refund`)
+  the gate would let through on a band verdict must carry exactly the verdict's
+  `eligible_amount` (minor units and currency); anything else, or a verdict without one, is
+  `block` / `amount_mismatch_with_verdict` → `action_blocked` → `human_review`.
 **Sender verification** (M3.3, FR-ID-01; `guards.sender`, deterministic, fail closed). A sender
 is verified only when all four rules hold: (1) exactly one `From` header with exactly one
 mailbox, parsed with the stdlib address parser (a display name is never the address; no group);

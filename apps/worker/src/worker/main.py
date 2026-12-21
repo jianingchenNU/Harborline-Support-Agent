@@ -419,6 +419,8 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             autonomy_for=None,
             # M6.1c: the worker's own allowlist (AGENT_AUTO_EXECUTE_ACTIONS, default empty)
             auto_execute_actions=auto_execute,
+            # M6.2a: our own mail domains, protected by the look-alike check (OWN_MAIL_DOMAINS)
+            own_domains=settings.own_mail_domains,
         ),
         checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
     )

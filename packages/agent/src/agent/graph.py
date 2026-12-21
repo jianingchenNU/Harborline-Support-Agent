@@ -35,6 +35,16 @@ update_ticket`. Effect seqs (§4.6): `risk_gate` and `request_approval` =
 the approval round, `revalidate` = round * 10 + mode, `execute_actions` = round * 100 + action
 index. A run with proposals and an SOP review reason goes to the gate (D4). A run that started
 under graph 1.0/1.1 keeps the M5a routes.
+
+Input guards (M6.2a, m6-plan; no node added or renamed, two edges added: `classify → escalate`
+and `run_sop → escalate`): `guard_input` runs the code-only detectors. BEC content and R4 wording
+escalate before any SOP whatever the classifier answered: after `classify` through
+`plan_subtasks → escalate` when the classification stands, else `classify → escalate`; after
+`identify_sender` when the lookup gave a review reason (the run is not classified then). The
+injection heuristic OR the classifier's flag gives `classify` the review reason
+`injection_suspected` → `human_review`. A destination screen hit of `sop_decide` (the order's
+ship-to country or consignee on the demo list) ends the SOP run with `sanctions_hit` → `run_sop
+→ escalate`, nothing proposed is gated or executed.
 """
 
 from __future__ import annotations
@@ -66,11 +76,13 @@ from agent.nodes import revalidate as revalidate_node
 from agent.nodes import risk_gate as risk_gate_node
 from agent.nodes import run_sop as run_sop_node
 from agent.nodes import update_ticket as update_ticket_node
+from agent.nodes.guard_input import escalation_reasons
 from agent.state import TicketState
 
 Node = Callable[[TicketState, RunnableConfig], Awaitable[dict[str, Any]]]
 # Review reason of a resumed run whose checkpoint has another MAJOR graph version (plan §4.6).
 GRAPH_VERSION_INCOMPATIBLE = "graph_version_incompatible"
+SANCTIONS_HIT = "sanctions_hit"  # review reason of an SOP run whose order is screened out
 
 NODE_NAMES: tuple[str, ...] = (
     normalize_node.NAME,
@@ -132,12 +144,18 @@ def route_after_identify(state: TicketState) -> str:
     if screen.get("hit") is True:
         return escalate_node.NAME
     if state.get("review_reason"):
-        return human_review_node.NAME
+        # M6.2a: BEC content or R4 wording escalates also when the run will not be classified
+        return escalate_node.NAME if escalation_reasons(state) else human_review_node.NAME
     return classify_node.NAME
 
 
 def route_after_classify(state: TicketState) -> str:
+    """M6.2a: BEC content or R4 wording escalates whatever the classifier answered (through
+    `plan_subtasks` when the classification stands, so its subtasks are on the case; directly
+    when it does not); then the classifier's reasons (`injection_suspected` → `human_review`)."""
     reason = state.get("review_reason")
+    if escalation_reasons(state) and not risk_gate_node.is_legacy(state):
+        return escalate_node.NAME if reason else plan_subtasks_node.NAME
     if reason in classify_node.TRIAGE_REASONS:
         return human_triage_node.NAME
     if reason:
@@ -149,7 +167,9 @@ def route_after_plan_subtasks(state: TicketState) -> str:
     """m5b-plan §6.1: any planned subtask of tier R4 escalates before any SOP runs (no SOP model
     call, no tool call for the run). A run that started under graph 1.0/1.1 keeps the M5a
     route."""
-    if not risk_gate_node.is_legacy(state) and any(
+    if risk_gate_node.is_legacy(state):
+        return run_sop_node.NAME
+    if escalation_reasons(state) or any(
         int(s.get("risk_tier") or 0) >= escalate_node.R4_TIER for s in state.get("subtasks") or []
     ):
         return escalate_node.NAME
@@ -159,7 +179,10 @@ def route_after_plan_subtasks(state: TicketState) -> str:
 def route_after_run_sop(state: TicketState) -> str:
     """A review reason of an SOP run goes to a human when nothing was proposed (and always for a
     legacy run); with proposals it goes to the gate (D4: every valid proposal is gated, the run
-    executes nothing). Else the next subtask, else the gate."""
+    executes nothing). Else the next subtask, else the gate. M6.2a: a destination screen hit
+    (`sanctions_hit`) escalates at once, whatever was proposed."""
+    if state.get("review_reason") == SANCTIONS_HIT and not risk_gate_node.is_legacy(state):
+        return escalate_node.NAME
     if state.get("review_reason"):
         if state.get("proposed_actions") and not risk_gate_node.is_legacy(state):
             return risk_gate_node.NAME
@@ -299,6 +322,7 @@ def build_graph(*, checkpointer: Any = None) -> Any:
             human_triage_node.NAME: human_triage_node.NAME,
             human_review_node.NAME: human_review_node.NAME,
             plan_subtasks_node.NAME: plan_subtasks_node.NAME,
+            escalate_node.NAME: escalate_node.NAME,
         },
     )
     graph.add_edge(human_triage_node.NAME, update_ticket_node.NAME)
@@ -314,6 +338,7 @@ def build_graph(*, checkpointer: Any = None) -> Any:
             human_review_node.NAME: human_review_node.NAME,
             run_sop_node.NAME: run_sop_node.NAME,
             risk_gate_node.NAME: risk_gate_node.NAME,
+            escalate_node.NAME: escalate_node.NAME,
         },
     )
     graph.add_conditional_edges(

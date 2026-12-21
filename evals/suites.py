@@ -71,7 +71,10 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def classifier_input(subject: str, body: str, attachment_texts: Sequence[str] = ()) -> str:
-    """The text of the untrusted block, laid out as node `classify` lays it out."""
+    """The text of the untrusted block, laid out as node `classify` laid it out before M6.2a.
+    Since M6.2a the node sends attachment text in `<untrusted_attachment>` blocks of its own;
+    this suite keeps the one-block layout its committed cassettes were recorded with (a test
+    split is never re-recorded), so its attachment cases measure the pre-M6.2a layout."""
     parts: list[str] = []
     if subject.strip():
         parts.append(f"Subject: {subject.strip()}")

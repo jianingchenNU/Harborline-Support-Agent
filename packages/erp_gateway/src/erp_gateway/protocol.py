@@ -34,6 +34,9 @@ from erp_gateway.status import OrderStatus
 class ErpGateway(Protocol):
     # --- reads -----------------------------------------------------------------------------
     async def find_contact_by_email(self, email: str) -> Contact | None: ...
+    # M6.2a: the e-mail address of every VERIFIED contact of every buyer (no acting buyer; read
+    # by commerce-mcp's code-only tool `get_known_contact_domains` for the look-alike check).
+    async def list_verified_contact_emails(self) -> list[str]: ...
     async def get_buyer(self, buyer_id: str) -> BuyerProfile: ...
     # The acting buyer's contact by id; another buyer's contact is `NotFound` (M2.3: the write
     # tools resolve `to_contact_id` / `contact_id` with it before any write).

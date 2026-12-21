@@ -6,8 +6,10 @@ gets the run's ids and the sender of THIS message (the identity of every tool ca
 `agent.tools.mcp_caller`); nothing else of the ticket state. Its outcome becomes one entry of
 `sop_results` ({sop_id, sop_version, intent, ordinal, path, calls, facts, verdict, ask_for,
 review_reason}), its proposals are appended to `proposed_actions`, a review reason ends the
-loop (→ `human_review`), and a refused out-of-allowlist call adds the per-run flag
-`tool_not_allowed` (the ticket flag and event were written by `sop_call_tool`).
+loop (→ `human_review`; M6.2a: `sanctions_hit`, the order's destination screened out by
+`sop_decide`, → `escalate` with that screen as `sanctions_screen` and the run flag), and a
+refused out-of-allowlist call adds the per-run flag `tool_not_allowed` (the ticket flag and
+event were written by `sop_call_tool`).
 
 Owner rules quoted (changelog v1.1.15, M5.1b): "In M5a only read tools are called; no write
 tool is ever called." Every node writes through `node_effect` (fenced, once); no row lock or
@@ -31,6 +33,7 @@ from agent.state import TicketState
 from policy.sops.registry import default_sop_registry
 
 NAME = "run_sop"
+SANCTIONS_HIT = "sanctions_hit"  # M6.2a: an SOP run whose order's destination is screened out
 
 
 def ordinal_of(state: TicketState) -> int:
@@ -97,8 +100,17 @@ async def run_sop(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     }
     if reason:
         update["review_reason"] = reason
+    flags: list[str] = []
     if final.get("tool_not_allowed") and TOOL_NOT_ALLOWED not in (state.get("flags") or []):
-        update["flags"] = [TOOL_NOT_ALLOWED]
+        flags.append(TOOL_NOT_ALLOWED)
+    screen = final.get("destination_screen")
+    if reason == SANCTIONS_HIT and screen:
+        # M6.2a: the order's destination screen replaces the text screen for `escalate`
+        update["sanctions_screen"] = screen
+        if SANCTIONS_HIT not in (state.get("flags") or []):
+            flags.append(SANCTIONS_HIT)
+    if flags:
+        update["flags"] = flags
     return await record_update(ctx, NAME, update, seq=ordinal)
 
 

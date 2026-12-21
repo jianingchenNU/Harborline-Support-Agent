@@ -288,6 +288,8 @@ services:
       # M6.1c (owner decision 3): the worker's own auto-execute allowlist, default empty; the
       # server's MCP_AUTO_EXECUTE_ACTIONS is commerce-mcp's alone and never passed here.
       AGENT_AUTO_EXECUTE_ACTIONS: ${AGENT_AUTO_EXECUTE_ACTIONS:-}
+      # M6.2a: our own mail domains for the look-alike check (demo default)
+      OWN_MAIL_DOMAINS: ${OWN_MAIL_DOMAINS:-harborline.example}
     volumes:
       - ../evals/cassettes:/srv/harborline/evals/cassettes:ro
       - ../evals/ledger/prices.yaml:/srv/harborline/evals/prices.yaml:ro

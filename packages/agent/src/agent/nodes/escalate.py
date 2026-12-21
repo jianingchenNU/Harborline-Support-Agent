@@ -26,6 +26,13 @@ with the ticket row locked:
 Every event has actor `system` (deterministic code). The raw MIME of the message (for the
 case-file headers) is read before the transaction.
 
+M6.2a (input guards): the run's `input_guards` add their triggers (R4 wording:
+`payment_details_change`, `legal_or_chargeback`; BEC content: `bec_suspected`, which also puts the
+ticket flag `bec_suspected` once); a destination screen hit of `sop_decide` arrives as
+`sanctions_screen` like the text screen's. The case file's `payload.signals` lists the signals
+that are no trigger: `reply_to_differs` when a Reply-To mailbox is not a From mailbox (owner
+clarification 2: Reply-To alone never escalates; it is recorded here); [] when there is none.
+
 No reply: this node never sends mail and calls no tool. The run's review reason is
 `escalation_required` (as in M5.4c), so `update_ticket` still applies an accepted classification
 (priority and SLA) for a sender who may change the ticket.
@@ -43,6 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.approvals import AWAITING, pending_of_ticket
 from agent.deps import load_message, record_effect, run_context
+from agent.nodes.guard_input import escalation_reasons
 from agent.nodes.identify_sender import raw_header_values
 from agent.state import TicketState
 from common.approvals.models import CaseFile, Notification
@@ -53,6 +61,7 @@ from common.tickets.models import Message, Ticket
 from common.tickets.service import set_status
 from common.tickets.status import TicketStatus, can_transition
 from guards.authres import claimed_authserv_id
+from guards.bec import REPLY_TO_DIFFERS, reply_to_differs
 
 NAME = "escalate"
 ACTOR = "system"  # deterministic code (owner ruling 1, 2026-12-17)
@@ -79,6 +88,7 @@ REASON_ORDER: tuple[str, ...] = (
 R4_REASONS: frozenset[str] = frozenset({PAYMENT_DETAILS_CHANGE, LEGAL_OR_CHARGEBACK})
 
 SANCTIONS_FLAG = "sanctions_hit"
+BEC_FLAG = "bec_suspected"
 SIGNAL_FLAG = "escalation_signal"
 EVENT_ESCALATED = "ticket.escalated"
 EVENT_SANCTIONS_HIT = "ticket.sanctions_hit"
@@ -134,6 +144,7 @@ def reasons_of(state: TicketState, ticket_flags: Iterable[str]) -> list[str]:
         if int(subtask.get("risk_tier") or 0) >= R4_TIER:
             found.add(reason_of_intent(str(subtask.get("intent"))) or TIER_R4)
     found |= _gate_reasons(state)
+    found |= {r for r in escalation_reasons(state) if r in REASON_ORDER}  # M6.2a input guards
     if BEC_SUSPECTED in set(state.get("flags") or []) | set(ticket_flags):
         found.add(BEC_SUSPECTED)
     if not found:
@@ -224,6 +235,13 @@ def _headers(raw: bytes, authserv_id: str) -> dict[str, Any]:
     }
 
 
+def signals_of(raw: bytes) -> list[str]:
+    """Case-file signals that are no trigger (M6.2a): `reply_to_differs` when a Reply-To
+    mailbox is not a From mailbox."""
+    differs = reply_to_differs(raw_header_values(raw, "From"), raw_header_values(raw, "Reply-To"))
+    return [REPLY_TO_DIFFERS] if differs else []
+
+
 def case_file_payload(
     state: TicketState,
     *,
@@ -231,6 +249,7 @@ def case_file_payload(
     message: Message,
     headers: Mapping[str, Any],
     reasons: Sequence[str],
+    signals: Sequence[str] = (),
 ) -> dict[str, Any]:
     """`app.case_files.payload` (m5b-plan §6.3): ids, codes and headers; never body text."""
     sender = state.get("sender") or {}
@@ -252,6 +271,7 @@ def case_file_payload(
         "sop_facts": _sop_facts(state),
         "proposed_actions": _proposed(state),
         "verdicts": _verdicts(state),
+        "signals": list(signals),
     }
 
 
@@ -290,6 +310,8 @@ async def _escalate_ticket(
                 "list_version": screen.get("list_version"),
             },
         )
+    if BEC_SUSPECTED in reasons and BEC_FLAG not in ticket.flags:
+        ticket.flags = [*ticket.flags, BEC_FLAG]
     current = TicketStatus(ticket.status)
     if current is TicketStatus.ESCALATED:
         ticket.status_reason = reason  # an escalated ticket stays so; this message's reason
@@ -346,6 +368,7 @@ async def escalate(state: TicketState, config: RunnableConfig) -> dict[str, Any]
         raw_sha256 = (await load_message(session, state)).raw_sha256
     raw = b"" if raw_sha256 is None else await ctx.deps.object_store.get(raw_mime_key(raw_sha256))
     headers = _headers(raw, ctx.deps.authserv_id)
+    signals = signals_of(raw)
     del raw
     may_change = state.get("may_change_ticket") is not False
 
@@ -369,7 +392,12 @@ async def escalate(state: TicketState, config: RunnableConfig) -> dict[str, Any]
                 message_id=message.id,
                 reasons=list(reasons),
                 payload=case_file_payload(
-                    state, ticket=ticket, message=message, headers=headers, reasons=reasons
+                    state,
+                    ticket=ticket,
+                    message=message,
+                    headers=headers,
+                    reasons=reasons,
+                    signals=signals,
                 ),
             )
         )
@@ -414,4 +442,5 @@ __all__ = [
     "first_reason",
     "reason_of_intent",
     "reasons_of",
+    "signals_of",
 ]

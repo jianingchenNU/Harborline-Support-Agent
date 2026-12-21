@@ -84,6 +84,9 @@ class GraphDeps:
     # checked by `check_auto_execute_actions` at start-up). Default empty: every R2/R3 action goes
     # to a request. commerce-mcp's MCP_AUTO_EXECUTE_ACTIONS is the second, independent key.
     auto_execute_actions: frozenset[str] = frozenset()
+    # M6.2a: our own mail domains (OWN_MAIL_DOMAINS, demo default `harborline.example`): never a
+    # look-alike themselves, and protected like a buyer's contact domain (`guards.lookalike`).
+    own_domains: frozenset[str] = frozenset()
 
 
 AUTO_EXECUTE_SETTING = "AGENT_AUTO_EXECUTE_ACTIONS"

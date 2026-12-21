@@ -100,6 +100,9 @@ class Settings(BaseSettings):
     # MCP_AUTO_EXECUTE_ACTIONS; default empty). Both lists must name an action before it runs
     # token-free: with either empty, every R2/R3 write waits for an approval.
     agent_auto_execute_actions: Annotated[frozenset[str], NoDecode] = frozenset()
+    # M6.2a: our own mail domains (comma-separated), never flagged as look-alikes and protected
+    # like a buyer's contact domain by the worker's look-alike check. Demo default only.
+    own_mail_domains: Annotated[frozenset[str], NoDecode] = frozenset({"harborline.example"})
     # Approval tokens (Ed25519, plan §4.5): commerce-mcp verifies with the public JWKS; only
     # the API signs (private key, PKCS8 PEM). Both written by scripts/approval_keys.py in dev.
     approval_verify_keys_file: Path | None = None
@@ -132,6 +135,13 @@ class Settings(BaseSettings):
     def _split_actions(cls, value: object) -> object:
         if isinstance(value, str):
             return frozenset(part.strip() for part in value.split(",") if part.strip())
+        return value
+
+    @field_validator("own_mail_domains", mode="before")
+    @classmethod
+    def _split_domains(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(p.strip().lower() for p in value.split(",") if p.strip())
         return value
 
     @field_validator("valkey_url", mode="after")

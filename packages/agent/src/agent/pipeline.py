@@ -127,6 +127,7 @@ def initial_state(ticket_id: UUID, message_id: UUID, *, graph_version: str) -> d
         "graph_version": graph_version,
         "language": None,
         "auto_reply": False,
+        "input_guards": None,
         "sender": None,
         "may_change_ticket": None,  # not decided: same as absent (automatic mail)
         "classification": None,

@@ -64,11 +64,15 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "get_refund_history",
         "get_fx_rate",
         "get_auto_approved_total",
+        "get_known_contact_domains",
     }
 )
 # M6.1c (owner decision 3): read tools the worker's CODE calls and a model is never offered:
 # not in the SOP registry's read vocabulary, never in a run's allowlist (`agent.sop.allowlist`).
-CODE_ONLY_READ_TOOLS: frozenset[str] = frozenset({"get_auto_approved_total"})
+# M6.2a: `get_known_contact_domains`, the look-alike check's known contact domains.
+CODE_ONLY_READ_TOOLS: frozenset[str] = frozenset(
+    {"get_auto_approved_total", "get_known_contact_domains"}
+)
 
 _log = get_logger(__name__)
 

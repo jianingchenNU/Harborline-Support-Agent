@@ -1,12 +1,14 @@
 """Classification of one message (FR-CLS-01, -02, -04): the model call and the deterministic
 checks after it.
 
-Constitution IV / owner item C: everything the sender wrote (subject, newest-message text,
-extracted attachment text) and the image descriptions made from the sender's files travel only
-inside ONE `<untrusted_email>` block of the human message. The system message is the prompt
-file. No header other than the subject reaches the model: no From address, no display name. The
-repair message adds field paths and fixed validator messages outside the block, never a value
-the model sent (a value can be a quote of the email). No tool is bound to the model.
+Constitution IV / owner item C: everything the sender wrote (subject, newest-message text) and
+the image descriptions made from the sender's files travel only inside ONE `<untrusted_email>`
+block of the human message; M6.2a: the extracted text of each attachment travels in a block of
+its own after it (`agent.untrusted.wrap_attachment`), never inside the email's block. The
+system message is the prompt file. No header other than the subject reaches the model: no
+From address, no display name. The repair message adds field paths and fixed validator
+messages outside the block, never a value the model sent (a value can be a quote of the
+email). No tool is bound to the model.
 
 Failures propagate (`ClassificationSchemaError` after one repair retry, anything else as it was
 raised): the caller decides, nothing is made up here (constitution VIII).
@@ -24,7 +26,7 @@ from pydantic import ValidationError
 
 from agent.classification import MAX_NOTES_CHARS, Classification, Entities
 from agent.prompt_files import load_prompt
-from agent.untrusted import wrap_untrusted
+from agent.untrusted import wrap_attachment, wrap_untrusted
 from common.identifiers import is_sales_order_ref, is_valid_iso6346
 
 PROMPT_NAME = "classify"
@@ -153,10 +155,22 @@ def describe_schema_error(exc: BaseException) -> str:
     return "\n".join(lines) or _NOT_PARSEABLE
 
 
-def build_messages(email_text: str, *, previous_error: str | None = None) -> list[BaseMessage]:
-    """System = the prompt file; human = the email text in one untrusted block, followed on a
-    repair retry by what the schema refused."""
-    human = wrap_untrusted(email_text)
+def human_content(email_text: str, attachments: Sequence[tuple[str, str]] = ()) -> str:
+    """The email text in one `<untrusted_email>` block, then one `<untrusted_attachment>` block
+    per (file name, extracted text); exactly the email block when there is no attachment text."""
+    blocks = [wrap_untrusted(email_text), *(wrap_attachment(n, t) for n, t in attachments)]
+    return "\n\n".join(blocks)
+
+
+def build_messages(
+    email_text: str,
+    *,
+    previous_error: str | None = None,
+    attachments: Sequence[tuple[str, str]] = (),
+) -> list[BaseMessage]:
+    """System = the prompt file; human = the email text in one untrusted block (and each
+    attachment text in its own), followed on a repair retry by what the schema refused."""
+    human = human_content(email_text, attachments)
     if previous_error is not None:
         human += (
             "\n\nYour previous answer was rejected by the schema. Answer again with the "
@@ -170,6 +184,7 @@ async def classify_text(
     email_text: str,
     *,
     before_retry: Callable[[], Awaitable[None]] | None = None,
+    attachments: Sequence[tuple[str, str]] = (),
 ) -> Classification:
     """At most two model calls. A schema failure is repaired once and then raised as
     `ClassificationSchemaError`; a model that fails is not retried and its error propagates.
@@ -180,7 +195,9 @@ async def classify_text(
     for attempt in range(MAX_ATTEMPTS):
         if attempt and before_retry is not None:
             await before_retry()
-        messages = build_messages(email_text, previous_error=previous_error)
+        messages = build_messages(
+            email_text, previous_error=previous_error, attachments=attachments
+        )
         try:
             result: Any = await structured.ainvoke(messages)
             return Classification.model_validate(result)
@@ -200,5 +217,6 @@ __all__ = [
     "build_messages",
     "classify_text",
     "describe_schema_error",
+    "human_content",
     "validate_entities",
 ]

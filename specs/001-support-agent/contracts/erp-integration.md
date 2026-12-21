@@ -111,6 +111,16 @@ Async methods with Pydantic return types: `find_contact_by_email`, `get_buyer`,
 `create_claim`, `register_document_sent`, `change_order_lines`, `cancel_order`,
 `create_credit_note`, `create_refund`, `create_rma`, `update_contact`, `lookup_idempotency(key)`.
 
+- **M6.2a:** `OrderDetail` (`get_order`) gains `ship_to_country: str | None` and
+  `consignee: str | None` (default None). Odoo: `sale.order.partner_shipping_id`, then one
+  `res.partner` read of that id (`country_code`; `commercial_company_name`, else `name`), JSON-2
+  only, field names from `odoo-fields.snapshot.json`; no ship-to partner → both None. Fake: the
+  optional seed keys `ship_to_country` and `consignee` of `orders.jsonl` (absent → None).
+  New read `list_verified_contact_emails() -> list[str]` (no buyer scope): the lower-cased,
+  sorted addresses of every buyer's verified contact persons (Odoo: one `res.partner`
+  `search_read`, `is_company` false, `parent_id` set, `commercial_partner_id.ref` set,
+  `x_support_verified` true; fake: the seeded contacts with `verified`). Used only by
+  commerce-mcp's code-only `get_known_contact_domains` (look-alike check).
 - **M2 gate changes:** `ClaimView.credited: Money` (Σ credit notes and refunds booked with the
   claim's id). `create_credit_note` / `create_refund` take keyword `claim_id: str | None = None`
   (the claim must be one of the order's, else `NotFound` (Odoo adapter) / `ValidationError`

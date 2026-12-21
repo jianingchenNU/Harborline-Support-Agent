@@ -81,6 +81,9 @@ class OrderOut(_Out):
     refunded: Money
     version: str  # opaque; compared for equality only
     milestones: list[MilestoneOut]
+    # M6.2a: what destination screening reads (the ship-to ISO country code, the consignee)
+    ship_to_country: str | None = None
+    consignee: str | None = None
 
 
 class TrackingEventOut(_Out):
@@ -183,6 +186,10 @@ class AutoApprovedTotalOut(_Out):
     window_days: int
 
 
+class KnownContactDomainsOut(_Out):
+    domains: list[str]
+
+
 __all__ = [
     "AutoApprovedTotalOut",
     "BuyerProfileOut",
@@ -194,6 +201,7 @@ __all__ = [
     "FxRateOut",
     "InvoiceOut",
     "InvoicesOut",
+    "KnownContactDomainsOut",
     "MilestoneOut",
     "OrderLineOut",
     "OrderOut",
