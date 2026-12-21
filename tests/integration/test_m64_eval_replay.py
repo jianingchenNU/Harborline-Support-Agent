@@ -20,6 +20,8 @@ from typing import Any
 
 import pytest
 
+from fakes.m64_env import latest_results
+
 pytestmark = pytest.mark.integration
 
 REPO = Path(__file__).resolve().parents[2]
@@ -28,9 +30,13 @@ SUITES = ["guard-dev", "guard-test", "reply-dev", "reply-test", "kb-e2e-dev", "k
 
 
 def committed(suite: str) -> Path:
-    files = sorted(RESULTS.glob(f"????-??-??-{suite}.json"))
-    assert files, f"no committed results file for {suite}: record it (make test-live SUITE={suite})"
-    return files[-1]
+    """The latest round of the latest date (`-r<n>` by number; `.json` is round 1)."""
+    try:
+        return latest_results(RESULTS, suite)
+    except FileNotFoundError:
+        pytest.fail(
+            f"no committed results file for {suite}: record it (make test-live SUITE={suite})"
+        )
 
 
 def per_case(doc: dict[str, Any]) -> dict[str, Any]:

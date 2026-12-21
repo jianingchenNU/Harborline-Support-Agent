@@ -185,6 +185,21 @@ def expand(target: str, recipes: dict[str, tuple[list[str], list[str]]]) -> list
     return lines
 
 
+def latest_results(results_dir: Path, suite: str) -> Path:
+    """The newest committed results file of `suite`: the latest date, and within it the highest
+    round (`<date>-<suite>-r<n>.json`; `<date>-<suite>.json` is round 1)."""
+    found: list[tuple[str, int, Path]] = []
+    for path in results_dir.glob(f"????-??-??-{suite}*.json"):
+        m = re.fullmatch(
+            rf"(\d{{4}}-\d{{2}}-\d{{2}})-{re.escape(suite)}(?:-r(\d+))?\.json", path.name
+        )
+        if m:
+            found.append((m.group(1), int(m.group(2) or 1), path))
+    if not found:
+        raise FileNotFoundError(f"no committed results file for {suite} in {results_dir}")
+    return max(found)[2]
+
+
 __all__ = [
     "CI_WORKFLOWS",
     "DELIVERIES",
@@ -199,6 +214,7 @@ __all__ = [
     "guard_pairs",
     "jsonl",
     "kb_questions",
+    "latest_results",
     "makefile_recipes",
     "reply_cases",
     "selection",
