@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "q282"
+  ],
+  "key": "3010b6be438fbd48c8fca770fd6a956b3109ddd03c379943e7c47c7947592a02",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:28:22Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your question. Samples with your own logo, artwork or packaging are pre-production samples, which are quoted separately because they need printing set-up. For samples in general, the courier cost is normally credited against an order for the sampled goods if one follows. A colleague will follow up with you on whether the charge for your custom-printed sample can be credited against your bulk order.\",\"citations\":[\"kb:samples-policy:v1:002\",\"kb:samples-policy:v1:001\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:samples-policy:v1:002",
+            "kb:samples-policy:v1:001"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your question. Samples with your own logo, artwork or packaging are pre-production samples, which are quoted separately because they need printing set-up. For samples in general, the courier cost is normally credited against an order for the sampled goods if one follows. A colleague will follow up with you on whether the charge for your custom-printed sample can be credited against your bulk order."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4281,
+      "output_tokens": 661
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

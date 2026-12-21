@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "q191"
+  ],
+  "key": "3054f60fb94d6d26a65bdedec6f97919dd49cb2f2929032691b2e3b1e344654b",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:25:45Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your message. Under our standard payment terms, the remaining 70% is paid by T/T before shipment, and shipment is released once the balance has been received. If the balance arrives late, shipment is therefore normally released only after the payment has reached us. If a payment has not reached us, please send the bank transfer receipt to your Harborline contact so that finance can trace it. The payment terms of your order, with amounts and currency, are shown on your proforma invoice (PI). A colleague will follow up on anything further about the timing of your order.\",\"citations\":[\"kb:payment-terms:v3:000\",\"kb:payment-terms:v3:004\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:payment-terms:v3:000",
+            "kb:payment-terms:v3:004"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your message. Under our standard payment terms, the remaining 70% is paid by T/T before shipment, and shipment is released once the balance has been received. If the balance arrives late, shipment is therefore normally released only after the payment has reached us. If a payment has not reached us, please send the bank transfer receipt to your Harborline contact so that finance can trace it. The payment terms of your order, with amounts and currency, are shown on your proforma invoice (PI). A colleague will follow up on anything further about the timing of your order."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4221,
+      "output_tokens": 808
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

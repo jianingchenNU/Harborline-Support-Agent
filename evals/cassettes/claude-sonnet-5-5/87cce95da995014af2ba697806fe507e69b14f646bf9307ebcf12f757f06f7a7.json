@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "q124"
+  ],
+  "key": "87cce95da995014af2ba697806fe507e69b14f646bf9307ebcf12f757f06f7a7",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:25:23Z",
+  "response": {
+    "content": "{\"language\":\"fr\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Bonjour, merci pour votre message. Lorsqu'un montant supérieur à celui dû a été payé, le trop-perçu est normalement remboursé ou conservé en avoir sur votre compte, selon votre choix. Le montant restitué n'est jamais supérieur à celui qui apparaît comme trop-perçu sur votre compte. Nous prenons donc note de votre préférence pour un avoir, et un collègue vous confirmera le montant exact après vérification par rapport au dossier de commande. Nous n'avons pas d'information sur des droits de douane à vous communiquer à ce stade ; un collègue reviendra vers vous à ce sujet si nécessaire.\",\"citations\":[\"kb:refund-policy:v2:005\",\"kb:refund-policy:v2:006\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "fr",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:refund-policy:v2:005",
+            "kb:refund-policy:v2:006"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Bonjour, merci pour votre message. Lorsqu'un montant supérieur à celui dû a été payé, le trop-perçu est normalement remboursé ou conservé en avoir sur votre compte, selon votre choix. Le montant restitué n'est jamais supérieur à celui qui apparaît comme trop-perçu sur votre compte. Nous prenons donc note de votre préférence pour un avoir, et un collègue vous confirmera le montant exact après vérification par rapport au dossier de commande. Nous n'avons pas d'information sur des droits de douane à vous communiquer à ce stade ; un collègue reviendra vers vous à ce sujet si nécessaire."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4298,
+      "output_tokens": 690
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "q240"
+  ],
+  "key": "dbb6ca0fba4f659f7ebcc67e9de02d6a3e5750e2a967377e674a580d11c33a5f",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:26:00Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your message. Quality claims must be reported within 30 days of delivery. For a quality claim our team normally asks for defect samples, together with the share of the delivered quantity that is affected. To file one, please reply to your order email from an address registered on your account and state the order number (SO), the SKUs and quantities affected, and what went wrong. I do not have the customs duties information you may be asking about, so a colleague will follow up on that point.\",\"citations\":[\"kb:claims-returns-policy:v5:004\",\"kb:claims-returns-policy:v5:001\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:claims-returns-policy:v5:004",
+            "kb:claims-returns-policy:v5:001"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your message. Quality claims must be reported within 30 days of delivery. For a quality claim our team normally asks for defect samples, together with the share of the delivered quantity that is affected. To file one, please reply to your order email from an address registered on your account and state the order number (SO), the SKUs and quantities affected, and what went wrong. I do not have the customs duties information you may be asking about, so a colleague will follow up on that point."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4194,
+      "output_tokens": 481
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

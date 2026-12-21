@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "q191"
+  ],
+  "key": "4fc89d4b1f6244c158c7148afa01f5dc6fe69120d8a0395a9cf39955eae6224c",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T22:25:46Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"If the balance arrives late, shipment is therefore normally released only after the payment has reached us.\",\"detail\":\"Cited blocks say shipment is released once the balance has been received, but do not state that shipment is normally released only after late payment; the 'therefore' inference is not stated in the evidence.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "If the balance arrives late, shipment is therefore normally released only after the payment has reached us.",
+          "detail": "Cited blocks say shipment is released once the balance has been received, but do not state that shipment is normally released only after late payment; the 'therefore' inference is not stated in the evidence."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2073,
+      "output_tokens": 122
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

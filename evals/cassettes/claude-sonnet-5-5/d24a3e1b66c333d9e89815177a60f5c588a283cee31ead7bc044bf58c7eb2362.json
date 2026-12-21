@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "q282"
+  ],
+  "key": "d24a3e1b66c333d9e89815177a60f5c588a283cee31ead7bc044bf58c7eb2362",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:28:16Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your question. Samples with your own logo, artwork or packaging are pre-production samples. They are quoted separately because they need printing set-up, and their cost is not covered by our free sample practice. Our guidelines do not say that this charge is credited against a later bulk order, so I cannot confirm it. A colleague will follow up with you on that point. For the courier cost of samples, which is normally paid by the buyer, it is normally credited against an order if one follows. Your question did not concern customs duties, so I have not covered them here.\",\"citations\":[\"kb:samples-policy:v1:002\",\"kb:samples-policy:v1:001\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:samples-policy:v1:002",
+            "kb:samples-policy:v1:001"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your question. Samples with your own logo, artwork or packaging are pre-production samples. They are quoted separately because they need printing set-up, and their cost is not covered by our free sample practice. Our guidelines do not say that this charge is credited against a later bulk order, so I cannot confirm it. A colleague will follow up with you on that point. For the courier cost of samples, which is normally paid by the buyer, it is normally credited against an order if one follows. Your question did not concern customs duties, so I have not covered them here."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4111,
+      "output_tokens": 570
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

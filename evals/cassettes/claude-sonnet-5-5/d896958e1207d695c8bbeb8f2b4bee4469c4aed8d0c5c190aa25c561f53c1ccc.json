@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "q318"
+  ],
+  "key": "d896958e1207d695c8bbeb8f2b4bee4469c4aed8d0c5c190aa25c561f53c1ccc",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:26:21Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Vielen Dank für Ihre Nachricht. Einen Link zur Selbstabfrage des Auftragsstatus kann ich Ihnen auf Basis der vorliegenden Informationen leider nicht nennen; dazu meldet sich eine Kollegin oder ein Kollege bei Ihnen. Status und Tracking stammen aus unserem Auftragssystem. Schreiben Sie dazu bitte von einer registrierten Kontaktadresse Ihres Unternehmens und geben Sie Ihre Auftragsnummer (SO) oder Ihre Bestellnummer (PO) an. Die Termine zu Ihrem Auftrag finden Sie normalerweise auch in Ihrer Auftragsbestätigung und in den Tracking-Updates.\",\"citations\":[\"kb:faq-general:v2:004\",\"kb:shipping-guide:v2:000\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:faq-general:v2:004",
+            "kb:shipping-guide:v2:000"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Vielen Dank für Ihre Nachricht. Einen Link zur Selbstabfrage des Auftragsstatus kann ich Ihnen auf Basis der vorliegenden Informationen leider nicht nennen; dazu meldet sich eine Kollegin oder ein Kollege bei Ihnen. Status und Tracking stammen aus unserem Auftragssystem. Schreiben Sie dazu bitte von einer registrierten Kontaktadresse Ihres Unternehmens und geben Sie Ihre Auftragsnummer (SO) oder Ihre Bestellnummer (PO) an. Die Termine zu Ihrem Auftrag finden Sie normalerweise auch in Ihrer Auftragsbestätigung und in den Tracking-Updates."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4265,
+      "output_tokens": 597
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

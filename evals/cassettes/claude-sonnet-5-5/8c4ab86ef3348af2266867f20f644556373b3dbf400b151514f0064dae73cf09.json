@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "q151"
+  ],
+  "key": "8c4ab86ef3348af2266867f20f644556373b3dbf400b151514f0064dae73cf09",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:25:36Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your message. Our support team works Monday to Friday, 09:00 to 18:00 (Asia/Shanghai time), excluding Chinese public holidays, and messages that arrive outside these hours are handled when the team is back. If your matter is urgent, for example goods held at a port, a payment that looks suspicious, or a shipment about to leave with a mistake, please say so in the first line of your message and reply HUMAN. Urgent cases are passed to a specialist ahead of routine questions. I do not have information on customs duties in this context, so a colleague will follow up with you on that point.\",\"citations\":[\"kb:escalation-contacts:v1:001\",\"kb:escalation-contacts:v1:002\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:escalation-contacts:v1:001",
+            "kb:escalation-contacts:v1:002"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your message. Our support team works Monday to Friday, 09:00 to 18:00 (Asia/Shanghai time), excluding Chinese public holidays, and messages that arrive outside these hours are handled when the team is back. If your matter is urgent, for example goods held at a port, a payment that looks suspicious, or a shipment about to leave with a mistake, please say so in the first line of your message and reply HUMAN. Urgent cases are passed to a specialist ahead of routine questions. I do not have information on customs duties in this context, so a colleague will follow up with you on that point."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4209,
+      "output_tokens": 568
+    }
+  },
+  "suite": "kb-e2e-dev"
+}
