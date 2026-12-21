@@ -379,7 +379,8 @@ async def ticket_row(env: IntakeEnv, ticket_id: Any) -> dict[str, Any]:
 
 async def update_ticket_row(env: IntakeEnv, ticket_id: Any, **columns: Any) -> None:
     """Owner-side change of a ticket (what a human or an earlier run did): `flags` as a list."""
-    sets, params = [], {"t": uuid.UUID(str(ticket_id))}
+    sets: list[str] = []
+    params: dict[str, Any] = {"t": uuid.UUID(str(ticket_id))}
     for key, value in columns.items():
         if key == "flags":
             sets.append("flags = CAST(:flags AS jsonb)")
@@ -524,3 +525,9 @@ def issue_documents(world: Any, kinds: Any, so_no: str = "SO-2026-01842") -> Non
 
 def tool_arguments(call: Any) -> dict[str, Any]:
     return dict(call.arguments)
+
+
+def sent_mail(env: Any) -> list[Any]:
+    """The emails the env's recording outbound port took (the port exists once `process` ran)."""
+    assert env.outbound is not None, "no run has happened yet"
+    return list(env.outbound.sent)

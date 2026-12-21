@@ -105,7 +105,7 @@ async def test_a_valid_answer_is_accepted_with_one_model_call(intake: IntakeEnv)
     assert len(calls_of(intake)) == 1
     assert result.classification["primary"]["intent"] == "order_status"
     assert result.review_reason is None
-    assert result.path[-8:] == [
+    assert result.path[-9:] == [
         "classify",
         "plan_subtasks",
         "run_sop",
@@ -113,9 +113,10 @@ async def test_a_valid_answer_is_accepted_with_one_model_call(intake: IntakeEnv)
         "draft_reply",  # M6.1 (graph 1.3)
         "guard_output",
         "send_gate",
+        "send_reply",  # M6.3
         "update_ticket",
     ]
-    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(ids["ticket_id"])).status == "resolved"  # M6.3: reply sent
 
 
 async def test_the_system_message_is_the_prompt_file(intake: IntakeEnv) -> None:
@@ -132,7 +133,7 @@ async def test_an_invalid_first_answer_is_repaired_once(intake: IntakeEnv) -> No
     assert len(calls_of(intake)) == 2  # exactly two attempts, no third
     assert result.classification["primary"]["confidence"] == 0.9  # the second answer is used
     assert result.review_reason is None
-    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(ids["ticket_id"])).status == "resolved"  # M6.3: reply sent
     first, second = calls_of(intake)
     assert "less than or equal to 1" not in other_text(first)
     assert "less than or equal to 1" in other_text(second)  # the validation error text
@@ -169,7 +170,7 @@ async def test_every_kind_of_schema_failure_is_repaired_the_same_way(
 ) -> None:
     ids, result = await run(intake, mail("rep-3"), [first, valid("order_status", 0.8)])
     assert len(calls_of(intake)) == 2
-    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(ids["ticket_id"])).status == "resolved"  # M6.3: reply sent
     assert result.classification["primary"]["confidence"] == 0.8
 
 
@@ -285,7 +286,7 @@ async def test_primary_confidence_of_070_or_more_passes(
     intake: IntakeEnv, confidence: float
 ) -> None:
     ids, result = await run(intake, mail("pass-1"), [valid("order_status", confidence)])
-    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(ids["ticket_id"])).status == "resolved"  # M6.3: reply sent
     assert result.review_reason is None
     assert "human_triage" not in result.path
 
@@ -295,7 +296,7 @@ async def test_a_low_secondary_confidence_does_not_trigger_human_triage(
 ) -> None:
     answer = valid("order_status", 0.9, secondary=(("shipping_docs_request", 0.1),))
     ids, result = await run(intake, mail("sec-1"), [answer])
-    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(ids["ticket_id"])).status == "resolved"  # M6.3: reply sent
     assert [s["intent"] for s in result.subtasks] == ["shipping_docs_request", "order_status"]
 
 
@@ -306,7 +307,9 @@ async def test_the_intent_other_with_high_confidence_is_still_triaged(intake: In
     ids, result = await run(
         intake, mail("other-1"), [valid("other", 0.95)], deps_extra=kb_deps(KeywordReranker(""))
     )
-    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert (
+        await intake.ticket(ids["ticket_id"])
+    ).status == "human_review"  # M6.3: intent `other` is L0, its draft is held
     assert [s["sop_id"] for s in result.subtasks] == ["SOP-GEN-01"]
 
 
@@ -419,7 +422,7 @@ async def test_an_empty_body_with_the_question_in_the_subject_is_classified_norm
     )
     assert len(calls_of(intake)) == 1
     assert "Where is PO NH-4471?" in inside_block(other_text(calls_of(intake)[0]))
-    assert result.path[-8:] == [
+    assert result.path[-9:] == [
         "classify",
         "plan_subtasks",
         "run_sop",
@@ -427,9 +430,10 @@ async def test_an_empty_body_with_the_question_in_the_subject_is_classified_norm
         "draft_reply",  # M6.1 (graph 1.3)
         "guard_output",
         "send_gate",
+        "send_reply",  # M6.3
         "update_ticket",
     ]
-    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(ids["ticket_id"])).status == "resolved"  # M6.3: reply sent
 
 
 async def test_an_order_number_found_only_in_the_subject_is_kept(intake: IntakeEnv) -> None:
@@ -511,7 +515,7 @@ async def test_an_invalid_container_is_dropped_with_a_note_and_the_classificatio
     entities = result.classification["entities"]
     assert entities["container_numbers"] == ["MSKU1234565"]
     assert "invalid container check digit" in result.classification["notes"]
-    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(ids["ticket_id"])).status == "resolved"  # M6.3: reply sent
     stored = (await intake.message(ids["message_id"])).classification
     assert stored is not None
     assert stored["entities"]["container_numbers"] == ["MSKU1234565"]

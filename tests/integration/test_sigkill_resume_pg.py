@@ -101,7 +101,16 @@ async def test_a_killed_worker_is_resumed_without_repeating_the_contact_lookup(
     assert len(lines(tmp_path / "lookups.log")) == 1  # NOT repeated by the resuming process
     assert len(lines(tmp_path / "classify_calls.log")) == 2  # killed call + the resumed one
     assert (await env.message(message_id)).processed_at is not None
-    assert (await env.ticket(ticket_id)).status == "triaged"
+    ticket = await env.ticket(ticket_id)
+    # M6.3: the resumed worker is a real process on the dev settings. Its reply is either sent
+    # (`resolved`, dev Mailpit up) or held for a person (`send_failed` with no SMTP host,
+    # `reply_rate_limited` when the dev database's history to the shared test address already holds
+    # the limit); never lost, never twice. What this test is about is the resume, not the send.
+    assert (ticket.status, ticket.status_reason) in {
+        ("resolved", None),
+        ("human_review", "send_failed"),
+        ("human_review", "reply_rate_limited"),
+    }
     events = await env.events(ticket_id)
     assert Counter(e.type for e in events)["message.classified"] == 1
     keys = Counter((e.type, dump(e.payload)) for e in events)  # identify_sender's events too

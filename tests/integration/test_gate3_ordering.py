@@ -95,11 +95,11 @@ async def test_an_automatic_mail_processed_before_the_creating_message_does_not_
         classify=[classification_response("order_status", 0.92, urgency="high")],
     )
     row = await intake.ticket(tid)
-    assert row.status == "triaged"
+    assert row.status == "resolved"
     assert (row.primary_intent, row.priority) == ("order_status", "high")
     assert row.sla_due_at is not None
     assert len(await events(intake, tid, "ticket.triaged")) == 1
-    assert intake.outbound.sent == []
+    assert len(intake.outbound.sent) == 1  # M6.3: the one reply, for the creating message only
 
 
 @pytest.mark.parametrize("via", VIA)
@@ -237,7 +237,7 @@ async def test_a_late_verified_creating_message_does_not_overwrite_the_ticket(
     )
     mid = await intake.ticket(tid)
     assert (mid.status, mid.primary_intent, mid.priority) == (
-        "triaged",
+        "resolved",  # M6.3: the reply was sent
         "delivery_delay_complaint",
         "critical",
     )
@@ -248,7 +248,7 @@ async def test_a_late_verified_creating_message_does_not_overwrite_the_ticket(
     )
     row = await intake.ticket(tid)
     assert (row.status, row.primary_intent, row.priority) == (
-        "triaged",
+        "resolved",  # M6.3: the reply was sent
         "delivery_delay_complaint",
         "critical",
     )

@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from fakes.contacts import OTHER_BUYER_CONTACT
+from fakes.contacts import ANNA, OTHER_BUYER_CONTACT
 from fakes.eml import FAILING_AUTH_RESULTS
 from fakes.fake_chat_model import FakeResponse
 from fakes.intake_env import IntakeEnv
@@ -51,7 +51,14 @@ from fakes.sop_env import FINISH, call
 pytestmark = pytest.mark.integration
 
 STATUS_BODY = f"Hello,\n\nWhere is our order with PO {PO}?\n"
-DRAFTED_TAIL = ["risk_gate", "draft_reply", "guard_output", "send_gate", "update_ticket"]
+DRAFTED_TAIL = [
+    "risk_gate",
+    "draft_reply",
+    "guard_output",
+    "send_gate",
+    "send_reply",
+    "update_ticket",
+]
 
 
 def events_of_type(events: list[Any], type_: str) -> list[Any]:
@@ -59,32 +66,34 @@ def events_of_type(events: list[Any], type_: str) -> list[Any]:
 
 
 # --- the entry points ---------------------------------------------------------------------------
-async def test_a_verified_order_status_run_drafts_guards_and_holds_without_sending(
+async def test_a_verified_order_status_run_drafts_guards_and_sends_at_l1(
     intake: IntakeEnv,
 ) -> None:
     run = await drive(intake, STATUS_BODY)
-    assert run.path[-6:] == ["run_sop", *DRAFTED_TAIL]
+    assert run.path[-7:] == ["run_sop", *DRAFTED_TAIL]
     (draft,) = run.drafts
     assert (draft["version"], draft["kind"], draft["status"], draft["author"]) == (
         1,
         "reply",
-        "held",
+        "ready",  # M6.3: sent; a sent draft keeps `ready` (no `sent` status)
         "agent",
     )
     assert str(draft["message_id"]) == str(run.ids["message_id"])
     assert draft["created_at"].tzinfo is not None
     assert draft["subject"].startswith(f"[{run.ticket.ref}]")
     assert run.state["draft"]["draft_id"] == str(draft["id"])
-    assert run.state["reply_hold"]["reason"] == "send_not_enabled"
+    assert run.state["reply_hold"] is None  # M6.3: nothing held, the reply was sent
     events = await intake.events_of(run.ids["ticket_id"])
     (created,) = events_of_type(events, "draft.created")
     assert created.payload["draft_id"] == str(draft["id"]) and created.payload["version"] == 1
-    (held,) = events_of_type(events, "draft.held")
-    assert held.payload == {"draft_id": str(draft["id"]), "reason": "send_not_enabled"}
-    # M6.1: nothing is sent and no outbound row of any kind exists; the ticket is untouched
-    assert await any_outbound(intake, run.ids["ticket_id"]) == []
-    assert intake.outbound is not None and intake.outbound.sent == []
-    assert (run.ticket.status, run.ticket.status_reason) == ("triaged", None)
+    assert events_of_type(events, "draft.held") == []
+    (sent,) = events_of_type(events, "reply.sent")
+    assert sent.payload["draft_id"] == str(draft["id"])
+    # one claimed outbound row of kind reply, one mail to the verified address
+    (out,) = await any_outbound(intake, run.ids["ticket_id"])
+    assert (out["kind"], out["status"], out["draft_id"]) == ("reply", "sent", draft["id"])
+    assert intake.outbound is not None and [e.to for e in intake.outbound.sent] == [ANNA]
+    assert (run.ticket.status, run.ticket.status_reason) == ("resolved", None)
     assert run.result.review_reason is None
 
 
@@ -157,9 +166,9 @@ async def test_a_needs_info_run_drafts_a_clarifying_question_and_waits_for_the_c
     assert run.result.review_reason == "needs_info"
     assert "draft_reply" in run.path and run.path.index("draft_reply") > run.path.index("run_sop")
     (draft,) = run.drafts
-    assert (draft["kind"], draft["status"]) == ("clarifying_question", "held")
+    assert (draft["kind"], draft["status"]) == ("clarifying_question", "ready")  # M6.3: sent
     assert (run.ticket.status, run.ticket.status_reason) == ("awaiting_customer", "needs_info")
-    assert run.mcp.write_calls == [] and await any_outbound(intake, run.ids["ticket_id"]) == []
+    assert run.mcp.write_calls == [] and len(await any_outbound(intake, run.ids["ticket_id"])) == 1
 
 
 async def test_an_unverified_sender_gets_a_draft_without_any_tool_result_and_it_is_held(
@@ -209,11 +218,15 @@ async def test_nothing_is_drafted_on_an_escalated_or_taken_over_ticket(
         await set_ticket(intake, ticket_id, assignee_id="user:lee")
     ticket = await intake.ticket(ticket_id)
     assert first.requests and len(before) == 1  # control: the same mail on an open ticket drafts
+    # M6.3: the control run's reply was sent; the second mail must add no outbound row of its own
+    sent_before = await any_outbound(intake, ticket_id)
+    assert len(sent_before) == 1
     run = await drive(intake, STATUS_BODY, mid="second-1", ticket=ticket)
     assert run.requests == []  # the drafter was not asked
     assert "guard_output" not in run.path and "send_gate" not in run.path
     assert len(await drafts_if_table(intake, ticket_id)) == len(before)
-    assert await any_outbound(intake, ticket_id) == []
+    assert await any_outbound(intake, ticket_id) == sent_before  # nothing more to this ticket
+    assert intake.outbound.sent == []  # type: ignore[union-attr]  # this run sent nothing
 
 
 # --- change A: what earlier messages the drafter may read ------------------------------------------
@@ -394,7 +407,9 @@ async def test_a_kb_question_gets_chunks_from_code_run_retrieval_never_the_super
     for body in inner:
         assert body.strip() not in system
         assert body.strip() not in outside_wrappers(ctx.text)
-    assert (await drafts_if_table(intake, run.ids["ticket_id"]))[0]["status"] == "held"
+    assert (await drafts_if_table(intake, run.ids["ticket_id"]))[0][
+        "status"
+    ] == "ready"  # sent (M6.3)
 
 
 async def test_a_question_the_kb_cannot_answer_ends_in_no_grounding_without_a_draft(
@@ -425,13 +440,13 @@ async def test_without_a_retrieval_dependency_a_kb_question_is_unavailable_not_u
     assert run.requests == [] and run.drafts == []
 
 
-# --- a held draft never leaves the ticket triaged (lead ruling, st-09's path) --------------------
-async def test_a_held_not_issued_explanation_never_leaves_the_ticket_triaged(
+# --- a drafted reply never leaves the ticket triaged (lead ruling, st-09's path) --------------------
+async def test_a_not_issued_explanation_is_sent_and_never_leaves_the_ticket_triaged(
     intake: IntakeEnv,
 ) -> None:
     """The SOP needs more (the certificate of origin is not issued, so `needs_info`), the drafter
-    writes a not-issued explanation, the send gate holds it: the ticket ends with a person or
-    waits for the customer with that reason, never at (triaged, None)."""
+    writes a not-issued explanation, the send gate lets it through (L2): the ticket is resolved or
+    waits for the customer, never at (triaged, None)."""
     await ingest_kb(intake)
 
     def explain(c: DraftContext) -> dict[str, Any]:
@@ -449,16 +464,21 @@ async def test_a_held_not_issued_explanation_never_leaves_the_ticket_triaged(
         answers=[explain],
     )
     (draft,) = run.drafts
-    assert draft["status"] == "held"  # a held draft is never sent
-    assert await any_outbound(intake, run.ids["ticket_id"]) == []
+    # M6.3: at L2 the explanation passes every guard and is SENT; a draft that goes out is not
+    # held (it keeps `ready`)
+    assert draft["status"] == "ready"
+    assert len(await any_outbound(intake, run.ids["ticket_id"])) == 1
     assert run.result.review_reason == "needs_info"
     state = (run.ticket.status, run.ticket.status_reason)
-    assert state != ("triaged", None)
-    assert state in {("human_review", "needs_info"), ("awaiting_customer", "needs_info")}, state
-    # an explanation (not a question) is for a person: the route goes through the review node
-    if draft["kind"] != "clarifying_question":
-        assert state == ("human_review", "needs_info")
-        assert run.path[-3:] == ["send_gate", "human_review", "update_ticket"], run.path
+    assert state != ("triaged", None)  # the point of the test: the ticket never stays here
+    # M6.3: a sent clarifying question waits for the customer; a sent explanation resolves
+    expected = (
+        ("awaiting_customer", "needs_info")
+        if draft["kind"] == "clarifying_question"
+        else ("resolved", None)
+    )
+    assert state == expected, state
+    assert run.path[-3:] == ["send_gate", "send_reply", "update_ticket"], run.path
 
 
 # --- graph version and in-flight runs --------------------------------------------------------------

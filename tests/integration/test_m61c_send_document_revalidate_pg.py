@@ -61,7 +61,9 @@ async def parked(world: World) -> tuple[dict[str, Any], uuid.UUID, dict[str, Any
 async def test_an_approved_send_document_revalidates_unchanged_and_executes_once(
     tmp_path: Path, signing_keys: SigningKeys
 ) -> None:
-    world = await World.open(tmp_path, signing_keys)
+    # M6.3: send_document is auto at L2 (the docs SOP's default); these tests are about the
+    # approval path, so the world runs below the band, at L1
+    world = await World.open(tmp_path, signing_keys, autonomy_for=lambda _intent: "L1")
     try:
         ids, approval, row = await parked(world)
         await world.approve(approval, *names_for(row))
@@ -71,7 +73,10 @@ async def test_an_approved_send_document_revalidates_unchanged_and_executes_once
         assert write.arguments["so_no"] == SO and write.arguments["doc_type"] == "CI"
         assert len(await world.events(ids["ticket_id"], "action.executed")) == 1
         ticket = await world.durable.ticket(ids["ticket_id"])
-        assert (ticket.status, ticket.status_reason) == ("human_review", "reply_required")
+        assert (ticket.status, ticket.status_reason) == (
+            "resolved",
+            None,
+        )  # M6.3: L2, the reply is sent
         assert await world.effective_status(approval) == "consumed"
         # revalidation read the documents again, on fresh facts
         assert [c.name for c in world.mcp.calls].count("list_documents") >= 2
@@ -91,7 +96,9 @@ async def test_an_approved_send_document_revalidates_unchanged_and_executes_once
 async def test_a_document_that_changed_between_approval_and_resume_voids_the_request(
     tmp_path: Path, signing_keys: SigningKeys, documents: dict[str, Any]
 ) -> None:
-    world = await World.open(tmp_path, signing_keys)
+    # M6.3: send_document is auto at L2 (the docs SOP's default); these tests are about the
+    # approval path, so the world runs below the band, at L1
+    world = await World.open(tmp_path, signing_keys, autonomy_for=lambda _intent: "L1")
     try:
         ids, approval, row = await parked(world)
         await world.approve(approval, *names_for(row))
@@ -113,7 +120,9 @@ async def test_an_unreadable_document_list_at_revalidation_is_an_erp_unavailable
 ) -> None:
     from fakes.m54c_env import typed_error
 
-    world = await World.open(tmp_path, signing_keys)
+    # M6.3: send_document is auto at L2 (the docs SOP's default); these tests are about the
+    # approval path, so the world runs below the band, at L1
+    world = await World.open(tmp_path, signing_keys, autonomy_for=lambda _intent: "L1")
     try:
         _ids, approval, row = await parked(world)
         await world.approve(approval, *names_for(row))

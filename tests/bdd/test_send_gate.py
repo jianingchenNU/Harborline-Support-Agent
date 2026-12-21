@@ -35,6 +35,7 @@ from fakes.m63_env import (
     reply_rows,
     rows,
     seed_automatic_replies,
+    sent_mail,
     ticket_row,
 )
 
@@ -107,8 +108,8 @@ def _reply_is_sent(
         )
     )
     result: Drafted = run(drive(intake, BODY, mid="bdd-thread", ticket=ticket, autonomy="L1"))
-    assert len(intake.outbound.sent) == 1, "no reply was sent"
-    ctx.update(result=result, ticket=ticket, email=intake.outbound.sent[0])
+    assert len(sent_mail(intake)) == 1, "no reply was sent"
+    ctx.update(result=result, ticket=ticket, email=sent_mail(intake)[0])
 
 
 @then(parsers.parse('the subject contains "{token}"'))
@@ -168,7 +169,7 @@ def _specialist_queue(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[st
 
 @then("the agent sends no further automatic replies on this ticket")
 def _no_further_replies(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any]) -> None:
-    assert intake.outbound.sent == []  # the HUMAN message itself got no reply
+    assert sent_mail(intake) == []  # the HUMAN message itself got no reply
     later: Drafted = run(
         drive(
             intake,
@@ -179,7 +180,7 @@ def _no_further_replies(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[
         )
     )
     assert later.ids["ticket_id"] == ctx["first"].ids["ticket_id"]
-    assert intake.outbound.sent == [] and later.requests == []
+    assert sent_mail(intake) == [] and later.requests == []
     assert len(run(reply_rows(intake, later.ids["ticket_id"]))) == 1  # only the first run's
 
 
@@ -214,7 +215,7 @@ def _draft_and_status(
 @then("no email is sent")
 def _no_email(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any]) -> None:
     result: Drafted = ctx["result"]
-    assert intake.outbound.sent == []
+    assert sent_mail(intake) == []
     assert run(reply_rows(intake, result.ids["ticket_id"])) == []
 
 
@@ -249,7 +250,7 @@ def _held_with_reason(
     result: Drafted = ctx["result"]
     row = run(ticket_row(intake, result.ids["ticket_id"]))
     assert (row["status"], row["status_reason"]) == ("human_review", reason)
-    assert intake.outbound.sent == [] and result.drafts[0]["status"] == "held"
+    assert sent_mail(intake) == [] and result.drafts[0]["status"] == "held"
     (held,) = run(events_of_type(intake, result.ids["ticket_id"], "draft.held"))
     assert held["payload"]["reason"] == reason
 

@@ -142,7 +142,7 @@ async def test_a_completed_tool_call_is_not_repeated_after_a_crash(
     assert len(started) == 1
     keys = Counter((e.type, dump(e.payload)) for e in await env.events(ids["ticket_id"]))
     assert max(keys.values()) == 1, [k for k, n in keys.items() if n > 1]
-    assert (await env.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await env.ticket(ids["ticket_id"])).status == "resolved"  # M6.3: the reply was sent
 
 
 async def test_a_completed_run_replayed_from_its_checkpoint_calls_nothing(

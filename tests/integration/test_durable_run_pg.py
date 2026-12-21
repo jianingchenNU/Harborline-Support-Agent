@@ -70,6 +70,7 @@ PATH_TRIAGED = [
     "draft_reply",  # M6.1 (graph 1.3)
     "guard_output",
     "send_gate",
+    "send_reply",  # M6.3: an informational reply that passed every guard is sent
     "update_ticket",
 ]
 
@@ -127,7 +128,7 @@ async def test_no_row_lock_or_open_transaction_during_a_model_or_tool_call(
         assert probe.idle_in_transaction == 0, f"idle in transaction during the {kind} call"
     message = await env.message(ids["message_id"])
     assert message.processed_at is not None
-    assert (await env.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await env.ticket(ids["ticket_id"])).status == "resolved"
 
 
 # --- 4. takeover: worker A stalls past expiry, B completes, A's late write is rejected ----------
@@ -176,7 +177,7 @@ async def test_a_stalled_worker_loses_the_ticket_and_its_late_write_is_rejected(
     assert len(effects) == len(set(effects))  # one row per (node, seq)
     assert ("classify", 0) in effects and ("identify_sender", 0) in effects
     assert (await env.message(message_id)).processed_at == processed_at  # set once
-    assert (await env.ticket(ticket_id)).status == "triaged"
+    assert (await env.ticket(ticket_id)).status == "resolved"
     assert await env.lease_is_free(ticket_id)
 
 

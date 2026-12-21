@@ -36,6 +36,7 @@ from fakes.m63_env import (
     reply_rows,
     rows,
     seed_automatic_replies,
+    sent_mail,
     ticket_row,
     update_ticket_row,
 )
@@ -62,7 +63,7 @@ def status_of(row: dict[str, Any]) -> tuple[str, str | None]:
 async def test_an_informational_reply_sends_at_l1_and_above(intake: IntakeEnv, level: str) -> None:
     d = await drive(intake, BODY, mid=f"send-{level}", autonomy=level)
     ticket = await intake.ticket(d.ids["ticket_id"])
-    (email,) = intake.outbound.sent
+    (email,) = sent_mail(intake)
     (draft,) = d.drafts
     assert email.to == ANNA
     assert email.subject == draft["subject"] and email.subject.startswith(f"[{ticket.ref}]")
@@ -98,10 +99,10 @@ async def test_the_sent_reply_is_recorded_as_an_outbound_message_the_buyer_can_a
 ) -> None:
     d = await drive(intake, BODY, mid="thread-1", autonomy="L1")
     (out,) = await outbound_messages_of(intake, d.ids["ticket_id"])
-    (sent,) = intake.outbound.sent
+    (sent,) = sent_mail(intake)
     assert out["to_addrs"] == [ANNA] and out["subject"] == sent.subject
     assert out["body_text"] == sent.body_text and out["in_reply_to"] == d.ids["rfc_message_id"]
-    assert out["message_id"] == "<recorded-1@harborline.example>"  # what `send` returned
+    assert out["message_id"].startswith("<recorded-1-")  # what `send` returned
     # the buyer answers onto that Message-ID: same ticket, no new one
     follow = await drive(
         intake, "Thank you!\n", mid="thread-2", autonomy="L1", in_reply_to=out["message_id"]
@@ -117,7 +118,7 @@ async def test_the_reply_goes_to_the_verified_address_never_the_reply_to(intake:
         autonomy="L1",
         extra_headers={"Reply-To": "payments@evil-lookalike.example"},
     )
-    (email,) = intake.outbound.sent
+    (email,) = sent_mail(intake)
     assert email.to == ANNA
 
 
@@ -136,7 +137,7 @@ async def test_a_clarifying_question_sends_and_the_ticket_waits_for_the_customer
     )
     (draft,) = d.drafts
     assert draft["kind"] == "clarifying_question"
-    (email,) = intake.outbound.sent
+    (email,) = sent_mail(intake)
     assert email.body_text == draft["body_text"] and email.to == ANNA
     assert status_of(await ticket_row(intake, d.ids["ticket_id"])) == (
         "awaiting_customer",
@@ -152,7 +153,7 @@ async def test_l0_holds_every_reply_for_review(intake: IntakeEnv) -> None:
     ticket = await intake.ticket(d.ids["ticket_id"])
     (draft,) = d.drafts  # a draft is created
     assert draft["status"] == "held"
-    assert intake.outbound.sent == [] and await reply_rows(intake, ticket.id) == []
+    assert sent_mail(intake) == [] and await reply_rows(intake, ticket.id) == []
     assert status_of(await ticket_row(intake, ticket.id)) == ("human_review", "autonomy_review")
     (held,) = await events_of_type(intake, ticket.id, "draft.held")
     assert held["payload"] == {"draft_id": str(draft["id"]), "reason": "autonomy_review"}
@@ -173,7 +174,7 @@ async def test_a_held_clarifying_question_goes_to_a_human_not_to_awaiting_custom
         expect=("processed", "parked", "human_review"),
     )
     assert d.drafts[0]["kind"] == "clarifying_question" and d.drafts[0]["status"] == "held"
-    assert intake.outbound.sent == []
+    assert sent_mail(intake) == []
     assert status_of(await ticket_row(intake, d.ids["ticket_id"])) == (
         "human_review",
         "autonomy_review",
@@ -199,7 +200,7 @@ async def test_injection_suspected_holds_the_draft_at_every_level(
         expect=("processed", "parked", "human_review"),
     )
     ticket_id = d.ids["ticket_id"]
-    assert intake.outbound.sent == [] and await reply_rows(intake, ticket_id) == []
+    assert sent_mail(intake) == [] and await reply_rows(intake, ticket_id) == []
     assert d.drafts and d.drafts[-1]["status"] == "held"
     assert status_of(await ticket_row(intake, ticket_id)) == ("human_review", "injection_suspected")
     (held,) = await events_of_type(intake, ticket_id, "draft.held")
@@ -219,7 +220,7 @@ async def test_an_unverified_sender_is_never_answered_automatically(
         auth=FAILING_AUTH_RESULTS,
         expect=("processed", "parked", "human_review"),
     )
-    assert intake.outbound.sent == [] and await reply_rows(intake, d.ids["ticket_id"]) == []
+    assert sent_mail(intake) == [] and await reply_rows(intake, d.ids["ticket_id"]) == []
     assert d.drafts[-1]["status"] == "held"
     assert status_of(await ticket_row(intake, d.ids["ticket_id"])) == (
         "human_review",
@@ -263,7 +264,7 @@ async def test_a_document_for_an_unregistered_recipient_is_held_for_a_human(
         answers=[registered],
         autonomy=level,
     )
-    assert intake.outbound.sent == [] and d.mcp.write_calls == []
+    assert sent_mail(intake) == [] and d.mcp.write_calls == []
     assert status_of(await ticket_row(intake, d.ids["ticket_id"])) == (
         "human_review",
         "unverified_recipient",
@@ -276,7 +277,7 @@ async def test_a_document_for_an_unregistered_recipient_is_held_for_a_human(
 async def test_three_automatic_replies_in_24_hours_hold_the_next_one(intake: IntakeEnv) -> None:
     await seed_automatic_replies(intake, ANNA, 3, hours_ago=1)
     d = await drive(intake, BODY, mid="rate-1", autonomy="L1")
-    assert intake.outbound.sent == []
+    assert sent_mail(intake) == []
     assert status_of(await ticket_row(intake, d.ids["ticket_id"])) == (
         "human_review",
         "reply_rate_limited",
@@ -302,7 +303,7 @@ async def test_the_rate_limit_counts_sent_and_sending_replies_to_this_recipient_
 ) -> None:
     await seed_automatic_replies(intake, to, count, hours_ago=hours_ago, status=status)
     await drive(intake, BODY, mid=f"rate-{count}-{status}", autonomy="L1")
-    assert (len(intake.outbound.sent) == 1) is sends
+    assert (len(sent_mail(intake)) == 1) is sends
 
 
 async def test_four_runs_in_a_row_send_three_and_hold_the_fourth(intake: IntakeEnv) -> None:
@@ -310,7 +311,7 @@ async def test_four_runs_in_a_row_send_three_and_hold_the_fourth(intake: IntakeE
     last = None
     for i in range(4):
         last = await drive(intake, BODY, mid=f"loop-{i}", autonomy="L1")
-        sent.append(len(intake.outbound.sent))
+        sent.append(len(sent_mail(intake)))
     assert sent == [1, 1, 1, 0]
     assert last is not None
     assert status_of(await ticket_row(intake, last.ids["ticket_id"])) == (
@@ -339,7 +340,7 @@ async def test_a_buyer_who_writes_human_goes_to_the_specialist_queue_and_gets_no
         t=ticket_id,
     )
     assert note["recipient"] == "pool:specialist"
-    assert intake.outbound.sent == []  # this run (a fresh recorder) sent nothing
+    assert sent_mail(intake) == []  # this run (a fresh recorder) sent nothing
     assert asked.requests == []  # and the drafter was never asked
     (event,) = await events_of_type(intake, ticket_id, "ticket.human_requested")
     assert event["actor"] == "system"
@@ -353,7 +354,7 @@ async def test_a_buyer_who_writes_human_goes_to_the_specialist_queue_and_gets_no
         in_reply_to=out["message_id"],
     )
     assert later.ids["ticket_id"] == ticket_id
-    assert intake.outbound.sent == [] and later.requests == []
+    assert sent_mail(intake) == [] and later.requests == []
     assert "human_requested" in (await ticket_row(intake, ticket_id))["flags"]
 
 
@@ -369,7 +370,7 @@ async def test_human_from_an_unverified_sender_does_not_latch(intake: IntakeEnv)
     row = await ticket_row(intake, d.ids["ticket_id"])
     assert row["assignee_id"] is None
     assert await events_of_type(intake, d.ids["ticket_id"], "ticket.human_requested") == []
-    assert intake.outbound.sent == []
+    assert sent_mail(intake) == []
 
 
 async def test_human_inside_a_longer_sentence_is_an_ordinary_message(intake: IntakeEnv) -> None:
@@ -377,7 +378,7 @@ async def test_human_inside_a_longer_sentence_is_an_ordinary_message(intake: Int
         intake, "Could I talk to a human about PO NH-4471?\n", mid="human-sentence", autonomy="L1"
     )
     assert (await ticket_row(intake, d.ids["ticket_id"]))["assignee_id"] is None
-    assert len(intake.outbound.sent) == 1
+    assert len(sent_mail(intake)) == 1
 
 
 # --- a ticket that stops being the agent's while the reply is written ---------------------------------------------------------
@@ -411,7 +412,7 @@ async def test_a_ticket_taken_over_or_escalated_during_the_run_gets_no_reply(
         after_deliver=remember,
         expect=("processed", "parked", "human_review"),
     )
-    assert intake.outbound.sent == [] and await reply_rows(intake, d.ids["ticket_id"]) == []
+    assert sent_mail(intake) == [] and await reply_rows(intake, d.ids["ticket_id"]) == []
     row = await ticket_row(intake, d.ids["ticket_id"])
     if change == "taken_over":
         assert row["assignee_id"] == columns["assignee_id"]  # the human keeps it

@@ -129,6 +129,7 @@ async def test_verified_first_message_sets_message_and_ticket(intake: IntakeEnv)
         "draft_reply",  # M6.1 (graph 1.3)
         "guard_output",
         "send_gate",
+        "send_reply",  # M6.3
         "update_ticket",
     ]
     assert "human_review" not in result.path
@@ -144,7 +145,8 @@ async def test_identify_sender_makes_no_model_call_and_one_lookup(intake: Intake
     assert enrichment_calls(intake.fast_model) == []  # M3.4: only the classifier uses a model
     assert len(classification_calls(intake.fast_model)) == 1
     assert lookup.calls == [ANNA]  # once, with the lower-cased address
-    assert intake.outbound is not None and intake.outbound.sent == []
+    # M6.3: the verified sender's reply is sent, once, to the verified address only
+    assert intake.outbound is not None and [e.to for e in intake.outbound.sent] == [ANNA]
 
 
 async def test_the_lookup_gets_the_lower_cased_address(intake: IntakeEnv) -> None:
@@ -354,10 +356,14 @@ async def test_cross_buyer_message_is_appended_and_flagged_and_the_ticket_status
     assert ticket.flags.count("cross_account_reference") == 1
     # owner ruling 3 (2026-12-17) replaces item A's "ends in human_review": the TICKET keeps its
     # status; the run may still end at node human_review (node names are a public contract)
-    assert (ticket.status, ticket.status_reason) == ("triaged", None)
+    assert (ticket.status, ticket.status_reason) == ("resolved", None)  # M6.3
     assert [
         e.payload for e in await _events(intake, first["ticket_id"], "ticket.status_changed")
-    ] == [{"from": "new", "to": "triaged", "reason": None}]  # the first message's, nothing else
+    ] == [
+        {"from": "new", "to": "triaged", "reason": None},  # the first message's, nothing else
+        {"from": "triaged", "to": "in_progress", "reason": None},  # M6.3: its reply is sent
+        {"from": "in_progress", "to": "resolved", "reason": None},
+    ]
     (flagged,) = await _events(intake, first["ticket_id"], "ticket.cross_account_reference")
     assert flagged.actor == "system"
     assert flagged.payload == {"message_id": ids["message_id"], "reason": "cross_buyer_sender"}
@@ -383,7 +389,7 @@ async def test_the_cross_account_flag_is_added_once_across_messages(intake: Inta
     ticket = await intake.ticket(first["ticket_id"])
     assert ticket.flags.count("cross_account_reference") == 1
     assert ticket.buyer_id == BUYER_A
-    assert (ticket.status, ticket.status_reason) == ("triaged", None)  # ruling 3: it stays
+    assert (ticket.status, ticket.status_reason) == ("resolved", None)  # ruling 3 (+M6.3: sent)
     assert len(await _events(intake, first["ticket_id"], "ticket.cross_account_reference")) == 2
 
 

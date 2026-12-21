@@ -127,9 +127,8 @@ EDGES = [
     ("draft_reply", "human_review"),  # no_grounding, kb_unavailable, model_unavailable, ...
     ("guard_output", "request_approval"),  # the approval request carries the guarded draft
     ("guard_output", "send_gate"),
-    ("send_gate", "send_reply"),  # exists; never taken in M6.1 (the gate holds everything)
+    ("send_gate", "send_reply"),  # M6.3: taken when the gate lets the reply through
     ("send_gate", "human_review"),
-    ("send_gate", "update_ticket"),
     ("send_reply", "update_ticket"),
     ("update_ticket", "__end__"),
 ]
@@ -299,14 +298,17 @@ class TestRoutesOf13:
         assert route(rejected) == "send_gate"
         assert route(state(proposed_actions=[])) == "send_gate"
 
-    def test_the_send_gate_holds_and_keeps_the_runs_own_reason(self) -> None:
+    def test_the_send_gate_sends_or_hands_a_held_reply_to_a_person(self) -> None:
         route = mod("agent.graph").route_after_send_gate
-        hold = {"reason": "send_not_enabled"}
-        assert route(state(reply_hold=hold)) == "update_ticket"
+        hold = {"reason": "autonomy_review"}
+        # M6.3: no hold -> the reply is sent
+        assert route(state(reply_hold=None)) == "send_reply"
+        # a held reply with the run's own reason goes to a person
         assert route(state(reply_hold=hold, review_reason="reply_required")) == "human_review"
         assert route(state(reply_hold=hold, review_reason="unverified_sender")) == "human_review"
-        # a clarifying question leaves the ticket awaiting the customer, not with a human
-        assert route(state(reply_hold=hold, review_reason="needs_info")) == "update_ticket"
+        assert route(state(reply_hold=hold, review_reason=None)) == "human_review"
+        # a held clarifying question also goes to a person: the gate's reason names why
+        assert route(state(reply_hold=hold, review_reason="needs_info")) == "human_review"
 
 
 # --- a 1.2 run keeps the 1.2 routes ---------------------------------------------------------------

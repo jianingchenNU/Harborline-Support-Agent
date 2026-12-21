@@ -252,10 +252,12 @@ async def test_an_unverified_sender_whose_sop_needs_no_account_data_is_not_touch
         deps_extra=kb_deps(KeywordReranker("")),  # M6.1: SOP-GEN-01 answers from the KB
     )
     assert run.sop_results[0]["sop_id"] == "SOP-GEN-01"
-    assert run.result.review_reason is None
-    assert run.ticket.flags == []
-    assert run.events_of("ticket.unverified_sender") == []
-    assert (run.ticket.status, run.ticket.status_reason) == ("triaged", None)
+    assert run.result.review_reason is None  # the SOP itself ends cleanly
+    # M6.3: its draft cannot go to an unverified sender: the send gate holds it (flag, event and
+    # human_review `unverified_sender`, as for every unverified sender), nothing is sent
+    assert run.ticket.flags == ["unverified_sender"]
+    assert len(run.events_of("ticket.unverified_sender")) == 1
+    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "unverified_sender")
 
 
 async def test_a_spoofed_threaded_reply_gets_the_reason_in_its_run_and_the_reply_flag_only(

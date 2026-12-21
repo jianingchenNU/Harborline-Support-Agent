@@ -44,6 +44,7 @@ PATH_TRIAGED = [
     "draft_reply",  # M6.1 (graph 1.3)
     "guard_output",
     "send_gate",
+    "send_reply",  # M6.3: an informational reply that passed every guard is sent
     "update_ticket",
 ]
 
@@ -89,7 +90,7 @@ async def test_a_triaged_ticket_has_intent_sla_classification_and_both_events(
     assert result.review_reason is None
 
     ticket = await intake.ticket(ids["ticket_id"])
-    assert (ticket.status, ticket.status_reason) == ("triaged", None)
+    assert (ticket.status, ticket.status_reason) == ("resolved", None)  # M6.3: reply sent
     assert ticket.primary_intent == "order_status"
     assert ticket.sla_due_at == datetime(2026, 12, 17, 9, 0, tzinfo=UTC)  # normal: 8 business h
 
@@ -111,7 +112,11 @@ async def test_a_triaged_ticket_has_intent_sla_classification_and_both_events(
     types = [e.type for e in await intake.events_of(ids["ticket_id"])]
     assert types.index("message.classified") < types.index("ticket.triaged")
     changes = await events(intake, ids["ticket_id"], "ticket.status_changed")
-    assert [(e.payload["from"], e.payload["to"]) for e in changes] == [("new", "triaged")]
+    assert [(e.payload["from"], e.payload["to"]) for e in changes] == [
+        ("new", "triaged"),
+        ("triaged", "in_progress"),  # M6.3: the reply is claimed, sent, and the ticket resolved
+        ("in_progress", "resolved"),
+    ]
     assert triaged.actor == "agent"  # follows from the classification (ruling 1)
     assert changes[0].actor == "agent"
 
@@ -325,7 +330,9 @@ async def test_a_reply_is_classified_but_the_ticket_status_does_not_move_back(
     assert "classify" in result.path
     assert result.review_reason is None
     row = await intake.ticket(ticket.id)
-    assert row.status == status
+    # M6.3: a ticket the agent may act on ends `resolved` once its informational reply is sent;
+    # one a human owns (human_review, escalated) is not touched
+    assert row.status == (status if status in ("human_review", "escalated") else "resolved")
     message = await intake.message(ids["message_id"])
     assert message.classification is not None  # the reply has its own classification
     assert message.classification["primary"]["intent"] == "shipping_docs_request"
@@ -349,7 +356,7 @@ async def test_a_second_message_gets_its_own_classification(intake: IntakeEnv) -
     assert one.classification is not None and two.classification is not None
     assert one.classification["primary"]["intent"] == "order_status"
     assert two.classification["primary"]["intent"] == "delivery_delay_complaint"
-    assert (await intake.ticket(first_ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(first_ids["ticket_id"])).status == "resolved"
     assert len(await events(intake, first_ids["ticket_id"], "message.classified")) == 2
     # the second run reads only its own text, never the thread
     (call,) = classifier_calls(intake)

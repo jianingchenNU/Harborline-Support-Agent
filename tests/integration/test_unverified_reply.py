@@ -226,7 +226,7 @@ async def test_a_reply_verified_for_the_ticket_buyer_still_changes_the_ticket(
     await intake.process(ids["message_id"], classify=critical_refund())
 
     row = await intake.ticket(ticket.id)
-    assert (row.status, row.priority) == ("triaged", "critical")
+    assert (row.status, row.priority) == ("resolved", "critical")  # M6.3: reply sent
     assert row.primary_intent == "order_status"  # the first intent stays
     assert row.sla_due_at == CANDIDATE["critical"]
     assert row.flags == []
@@ -240,10 +240,15 @@ async def test_a_reply_verified_for_the_ticket_buyer_still_changes_the_ticket(
     ]
     if state == "resolved":
         assert len(restarted) == 1
-        assert changes == [("resolved", "reopened"), ("reopened", "triaged")]
+        assert changes == [
+            ("resolved", "reopened"),
+            ("reopened", "triaged"),
+            ("triaged", "in_progress"),  # M6.3: the reply to the verified buyer is sent
+            ("in_progress", "resolved"),
+        ]
     else:
         assert restarted == []
-        assert changes == []
+        assert changes == [("triaged", "in_progress"), ("in_progress", "resolved")]  # M6.3
 
 
 # --- 3. no human_review for an unverified reply that cannot be classified ----------------------
@@ -420,7 +425,7 @@ async def test_a_reply_that_opens_a_new_linked_ticket_does_so_whoever_sent_it(
     # account data to gather and ends in human_review `unverified_sender` (M5.2, owner ruling
     # 2026-12-19) with the ticket flag of that name
     if kind == "ticket_buyer":
-        assert (new.status, new.status_reason, new.flags) == ("triaged", None, [])
+        assert (new.status, new.status_reason, new.flags) == ("resolved", None, [])  # M6.3
     else:
         expected = ("human_review", "unverified_sender", ["unverified_sender"])
         assert (new.status, new.status_reason, new.flags) == expected
@@ -463,7 +468,7 @@ async def test_the_first_confident_reply_of_the_buyer_moves_a_review_for_a_model
         classify=[classification_response("invoice_payment_inquiry", 0.92, urgency="high")],
     )
     row = await intake.ticket(first["ticket_id"])
-    assert (row.status, row.status_reason) == ("triaged", None)
+    assert (row.status, row.status_reason) == ("resolved", None)  # M6.3: the reply was sent
     assert row.primary_intent == "invoice_payment_inquiry"
     assert (row.priority, row.sla_due_at) == ("high", CANDIDATE["high"])
     assert row.flags == []
@@ -516,7 +521,7 @@ async def test_a_second_confident_reply_after_the_exit_adds_no_second_triaged(
         )
     row = await intake.ticket(first["ticket_id"])
     assert (row.status, row.priority, row.primary_intent) == (
-        "triaged",
+        "resolved",  # M6.3: the reply was sent
         "critical",
         "delivery_delay_complaint",
     )

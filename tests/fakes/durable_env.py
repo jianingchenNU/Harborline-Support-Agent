@@ -67,6 +67,7 @@ from fakes.intake_env import (
     post_raw,
     signed_headers,
 )
+from fakes.mail_cleanup import forget_mail
 from fakes.outbound import RecordingOutboundMail
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -300,6 +301,7 @@ class DurableEnv:
     store: DirObjectStore
     app: Any
     probes: list[LockProbe] = field(default_factory=list[LockProbe])
+    delivered: list[UUID] = field(default_factory=list[UUID])  # tickets of the mails it delivered
 
     @classmethod
     async def open(cls, root: Path) -> DurableEnv:
@@ -335,6 +337,8 @@ class DurableEnv:
         )
 
     async def close(self) -> None:
+        # M6.3: a committed run sends mail; remove this env's own outbound rows (its tickets only)
+        await forget_mail(self.app_engine, self.delivered)
         await self.app_engine.dispose()
         await self.worker_engine.dispose()
 
@@ -361,6 +365,7 @@ class DurableEnv:
         assert r.status_code == 200, r.text
         ids: dict[str, Any] = r.json()
         ids["rfc_message_id"] = rfc_id
+        self.delivered.append(UUID(ids["ticket_id"]))
         return ids
 
     async def deliver_raw(self, raw: bytes) -> dict[str, Any]:
@@ -369,6 +374,7 @@ class DurableEnv:
         r = await post_raw(self.app, raw, headers)
         assert r.status_code == 200, r.text
         ids: dict[str, Any] = r.json()
+        self.delivered.append(UUID(ids["ticket_id"]))
         return ids
 
     def deps(

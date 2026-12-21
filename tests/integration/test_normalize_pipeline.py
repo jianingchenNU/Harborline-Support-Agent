@@ -17,6 +17,7 @@ import pytest
 from fakes.agent_api import agent_module
 from fakes.attachments import fixture_bytes
 from fakes.classify_env import enrichment_calls
+from fakes.contacts import ANNA
 from fakes.eml import FAILING_AUTH_RESULTS, build_eml, build_eml_with_attachments, load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
@@ -86,7 +87,7 @@ async def test_vision_failure_keeps_the_row_and_the_run_continues(intake: Intake
     assert len(failed) == 1
     assert failed[0].payload["filename"] == "p.jpg"
     ticket = await intake.ticket(ids["ticket_id"])
-    assert ticket.status == "triaged"  # not escalated for a failed description (M3.4)
+    assert ticket.status == "resolved"  # not escalated for a failed description (M3.4)
     assert "human_review" not in result.path
     assert result.path == [
         "normalize",
@@ -99,6 +100,7 @@ async def test_vision_failure_keeps_the_row_and_the_run_continues(intake: Intake
         "draft_reply",  # M6.1 (graph 1.3)
         "guard_output",
         "send_gate",
+        "send_reply",  # M6.3
         "update_ticket",
     ]
 
@@ -244,11 +246,13 @@ async def test_auto_submitted_no_is_not_noise_and_the_ticket_is_triaged(intake: 
         "draft_reply",  # M6.1 (graph 1.3)
         "guard_output",
         "send_gate",
+        "send_reply",  # M6.3
         "update_ticket",
     ]  # `Auto-Submitted: no` is ordinary mail: it is classified and triaged (M3.4)
     ticket = await intake.ticket(ids["ticket_id"])
-    assert (ticket.status, ticket.status_reason) == ("triaged", None)
-    assert intake.outbound is not None and intake.outbound.sent == []
+    assert (ticket.status, ticket.status_reason) == ("resolved", None)  # M6.3: reply sent
+    # ordinary mail gets its reply (to the verified address); only noise gets none
+    assert intake.outbound is not None and [e.to for e in intake.outbound.sent] == [ANNA]
 
 
 async def test_auto_reply_with_german_text_and_an_image_makes_no_model_call(
@@ -298,7 +302,7 @@ async def test_a_pdf_whose_extraction_times_out_is_stored_without_text_and_the_r
     assert event.payload["reason"] in {"timeout", "parse_error"}
     assert event.payload["attachment_id"] == str(row.id)
     assert "Packing list" not in str(event.payload)  # no content in the event
-    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(ids["ticket_id"])).status == "resolved"
     assert "human_review" not in result.path
 
 
@@ -383,7 +387,7 @@ async def test_a_failed_extraction_of_any_format_is_one_event_and_no_text(
     assert event.payload["filename"] == name
     assert event.payload["mime"] == mime
     assert event.payload["attachment_id"] == str(row.id)
-    assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(ids["ticket_id"])).status == "resolved"
     assert "human_review" not in result.path
 
 

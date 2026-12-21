@@ -85,7 +85,10 @@ async def assert_applied_exactly_once(world: World, p: Parked, *, logs: Any = ()
     effects = await world.durable.effects(message_id)
     assert len(effects) == len(set(effects))
     ticket = await world.durable.ticket(ticket_id)
-    assert (ticket.status, ticket.status_reason) == ("human_review", "reply_required")
+    assert (ticket.status, ticket.status_reason) == (
+        "human_review",
+        "autonomy_review",
+    )  # M6.3: L0, the reply is held for review
     assert await world.resume(p, holder="W9") == "closed"  # a late duplicate job does nothing
     assert len(await world.mcp.credit_notes()) == 1
     assert await world.scan(await world.tokens_of(p.approval_id), logs=logs) == []

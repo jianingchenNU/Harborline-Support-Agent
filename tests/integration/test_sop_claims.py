@@ -335,9 +335,10 @@ async def test_a_damage_claim_without_a_photo_asks_for_photos_and_proposes_nothi
     )
     assert run.proposed_actions == []
     assert run.result.review_reason == "needs_info"
+    # M6.3: a claim intent is L0, so the clarifying question is held for review
     assert (run.ticket.status, run.ticket.status_reason) == (
-        "awaiting_customer",
-        "needs_info",
+        "human_review",
+        "autonomy_review",
     )  # M6.1
     assert_nothing_executed(run)
 

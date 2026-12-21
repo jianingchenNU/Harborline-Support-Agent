@@ -258,7 +258,10 @@ async def test_both_lists_with_an_auto_verdict_execute_without_a_request(
         assert call.token_sent is False and call.outcome == "ok"
         assert len(await world.mcp.credit_notes()) == 1
         ticket = await world.durable.ticket(ids["ticket_id"])
-        assert (ticket.status, ticket.status_reason) == ("human_review", "reply_required")
+        assert (ticket.status, ticket.status_reason) == (
+            "resolved",
+            None,
+        )  # M6.3: L3, the reply is sent
         assert len(await world.events(ids["ticket_id"], "action.executed")) == 1
         total = await world.mcp.wenv.ok(TOOL, {"currency": "EUR"})
         assert total["total"]["amount_minor"] == 5_000  # the next decision sees it

@@ -82,7 +82,7 @@ async def test_a_later_job_reads_the_missing_schemas_and_its_sop_runs(
     ok = await go(intake, mcp, holder, "ts-2")
     assert ok.result.review_reason is None
     assert mcp.names == ["get_order"]
-    assert (ok.ticket.status, ok.ticket.status_reason) == ("triaged", None)
+    assert (ok.ticket.status, ok.ticket.status_reason) == ("resolved", None)
     assert fetcher.calls == 2
 
     again = await go(intake, mcp, holder, "ts-3")  # known now: nothing is fetched again
@@ -138,7 +138,8 @@ async def test_an_sop_that_needs_no_tool_does_not_depend_on_the_schemas(
         deps_extra=kb_deps(KeywordReranker("")),  # M6.1: SOP-GEN-01 answers from the KB
     )
     assert run.result.review_reason is None
-    assert (run.ticket.status, run.ticket.status_reason) == ("triaged", None)
+    # M6.3: intent `other` is L0, so its draft is held for review
+    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "autonomy_review")
 
 
 # --- the worker wires it ---------------------------------------------------------------------

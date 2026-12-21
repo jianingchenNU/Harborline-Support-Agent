@@ -276,8 +276,9 @@ def _reply_confirms(graph: Holder, run: Callable[[Any], Any], run_: Any, amount:
     assert [json.loads(c) if isinstance(c, str) else c for c in [draft["commitments"]]][0] == [
         {"kind": "credit_note", "amount_minor": eur(amount).amount_minor, "currency": "EUR"}
     ]
-    assert draft["status"] == "held"  # never sent in M6.1: the gate holds everything
-    assert run(world_outbound(graph.get(), run_.ids["ticket_id"])) == []
+    # M6.3: an auto-executed action at L3 sends its reply (the draft stays `ready`, no `sent` status)
+    assert draft["status"] == "ready"
+    assert len(run(world_outbound(graph.get(), run_.ids["ticket_id"]))) == 1  # the claimed row
 
 
 async def world_outbound(world: World, ticket_id: Any) -> list[Any]:
@@ -449,7 +450,8 @@ def _reply_states(
     (draft,) = final
     assert f"EUR {amount}" in draft["body_text"]
     assert old not in draft["body_text"] and old_minor not in draft["body_text"]
-    assert draft["version"] == 2 and draft["status"] == "held"  # v1 (before the decision) is kept
+    assert draft["version"] == 2  # v1 (before the decision) is kept
+    assert draft["status"] == "ready"  # M6.3: the approved action ran, the reply was sent
 
 
 # --- Rejection --------------------------------------------------------------------------------------------

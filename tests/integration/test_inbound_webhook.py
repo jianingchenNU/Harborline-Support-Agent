@@ -300,7 +300,14 @@ async def test_reply_to_a_recently_resolved_ticket_is_appended_and_the_worker_re
     changed = [e for e in await intake.events_of(t.id) if e.type == "ticket.status_changed"]
     assert changed[0].actor == "system"
     assert (changed[0].payload["from"], changed[0].payload["to"]) == ("resolved", "reopened")
-    assert (await intake.ticket(t.id)).status != "resolved"
+    # M6.3: the worker's reply to the reopened ticket is sent and resolves it again, so the
+    # reopening is read from the status events, not from the status after the run
+    moves = [
+        (e.payload["from"], e.payload["to"])
+        for e in await intake.events_of(t.id)
+        if e.type == "ticket.status_changed"
+    ]
+    assert moves[:2] == [("resolved", "reopened"), ("reopened", "triaged")]
 
 
 async def test_exactly_14_days_after_resolution_still_reopens(intake: IntakeEnv) -> None:
@@ -310,7 +317,14 @@ async def test_exactly_14_days_after_resolution_still_reopens(intake: IntakeEnv)
     assert body["ticket_id"] == str(t.id)
     assert (await intake.ticket(t.id)).status == "resolved"
     await intake.process(body["message_id"])
-    assert (await intake.ticket(t.id)).status != "resolved"
+    # M6.3: the worker's reply to the reopened ticket is sent and resolves it again, so the
+    # reopening is read from the status events, not from the status after the run
+    moves = [
+        (e.payload["from"], e.payload["to"])
+        for e in await intake.events_of(t.id)
+        if e.type == "ticket.status_changed"
+    ]
+    assert moves[:2] == [("resolved", "reopened"), ("reopened", "triaged")]
 
 
 async def test_reply_to_a_ticket_resolved_over_14_days_ago_opens_a_new_linked_ticket(
@@ -456,4 +470,11 @@ async def test_auto_submitted_no_is_a_normal_message_and_reopens(intake: IntakeE
     body = await _deliver_ok(intake, raw)
     assert (await intake.ticket(t.id)).status == "resolved"
     await intake.process(body["message_id"])
-    assert (await intake.ticket(t.id)).status != "resolved"  # reopened by the worker
+    # M6.3: the worker's reply to the reopened ticket is sent and resolves it again, so the
+    # reopening is read from the status events, not from the status after the run
+    moves = [
+        (e.payload["from"], e.payload["to"])
+        for e in await intake.events_of(t.id)
+        if e.type == "ticket.status_changed"
+    ]
+    assert moves[:2] == [("resolved", "reopened"), ("reopened", "triaged")]

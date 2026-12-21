@@ -50,7 +50,8 @@ SUITES = {
     "test": ("2026-12-20-sop-test", ("--suite", "sop-test")),
 }
 PINNED = [
-    "evals/sop/test.jsonl",
+    # evals/sop/test.jsonl left the set in M6.3: st-10's expected route was changed by owner ruling
+    # 2026-12-21 (its own diff pin is tests/unit/evals/test_m63_send_document_grading.py)
     "evals/cassettes",
     "evals/ledger",
     "packages/policy/src/policy/sops/registry.yaml",
@@ -59,8 +60,8 @@ PINNED = [
     "tests/integration/test_m54e_sop_replay.py",
     "tests/unit/evals/test_sop_m5b_replay.py",
 ]
-# evals/sop/dev.jsonl after the M6.2a ruling on sd-02
-DEV_JSONL_SHA256 = "f93fe9a8aed807430cf2ac1b06babae5b2d5bb29ef9735668c61c6262b7ec096"
+# evals/sop/dev.jsonl after the M6.2a ruling on sd-02 and the M6.3 owner ruling on sd-09
+DEV_JSONL_SHA256 = "04321cd168080050c60fae668433d2157b10151adb67fb9c144b892ad0388b42"
 CLAIM_FIRST_DEV = ["sd-10", "sd-11", "sd-17", "sd-18", "sd-19"]
 MONEY = {"issue_credit_note", "issue_refund"}
 
@@ -110,7 +111,7 @@ def test_the_dev_case_file_differs_from_the_m61b_base_in_the_expected_route_of_s
     new = [json.loads(x) for x in raw.splitlines()]
     assert [c["id"] for c in new] == [c["id"] for c in old]
     changed = [n["id"] for o, n in zip(old, new, strict=True) if o != n]
-    assert changed == ["sd-02"]
+    assert changed == ["sd-02", "sd-09"]  # sd-09: owner ruling 2026-12-21, route only
     o, n = old[1], new[1]
     assert {k: v for k, v in o.items() if k != "expected"} == {
         k: v for k, v in n.items() if k != "expected"

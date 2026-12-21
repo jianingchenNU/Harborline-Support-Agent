@@ -451,6 +451,7 @@ async def process_ticket(
     body: str = f"Hello,\n\nWhere is our order with PO {PO}?\n",
     mcp_call_tool: Any = None,
     sleep: Any = None,
+    deps_extra: dict[str, Any] | None = None,
 ) -> SopRun:
     """Deliver a mail (Anna Berg of B-10421; unauthenticated with `verified=False`) that the
     fake classifier labels `intent`, run the worker job over it and return what happened.
@@ -472,7 +473,13 @@ async def process_ticket(
     assert response.status_code == 200, response.text
     ids: dict[str, Any] = response.json()
     result = await run_sop_pipeline(
-        intake, ids["message_id"], model=model, mcp=mcp, mcp_call_tool=mcp_call_tool, sleep=sleep
+        intake,
+        ids["message_id"],
+        model=model,
+        mcp=mcp,
+        mcp_call_tool=mcp_call_tool,
+        sleep=sleep,
+        deps_extra=deps_extra,
     )
     return SopRun(
         ids=ids,

@@ -64,6 +64,7 @@ PATH_TRIAGED = [
     "draft_reply",  # M6.1 (graph 1.3): the reply is drafted, checked and held before the ticket
     "guard_output",  # is updated
     "send_gate",
+    "send_reply",  # M6.3: an informational reply that passed every guard is sent
     "update_ticket",
 ]
 # M5.2b: a claims SOP (it proposes money actions) hands its run to a human: the
@@ -78,7 +79,15 @@ R4_INTENTS = frozenset({"payment_details_change", "legal_or_chargeback"})
 PATH_ACTION_PROPOSED = [*PATH_TRIAGED[:7], "draft_reply", "guard_output", "request_approval"]
 # the SOP asked first: the question is drafted and held, the ticket waits for the customer
 # (1.3: no human_review node for a held clarifying question)
-PATH_NEEDS_INFO = [*PATH_TRIAGED[:6], "draft_reply", "guard_output", "send_gate", "update_ticket"]
+# M6.3: a claims intent is L0, so the clarifying question is held: send_gate -> human_review
+PATH_NEEDS_INFO = [
+    *PATH_TRIAGED[:6],
+    "draft_reply",
+    "guard_output",
+    "send_gate",
+    "human_review",
+    "update_ticket",
+]
 # the known outcome of each claims example row (deterministic): (review reason, ask_for, path)
 CLAIMS_ROWS: dict[str, tuple[str | None, list[str], list[str]]] = {
     # the .eml stores no damage photo: the damage policy asks for the first photo fact
@@ -276,12 +285,11 @@ def _primary_intent(
     assert primary["confidence"] >= minimum
     assert _message(intake, run, ctx).classification == result.classification  # stored
     ticket = _ticket(intake, run, ctx)
-    expected_status = "triaged"
+    expected_status = "resolved"  # M6.3: the informational reply was sent
     if writes:  # needs_info waits with a human; a gated money action waits for its approval
         # M6.1: a held clarifying question waits for the customer (needs_info)
-        expected_status = (
-            "awaiting_approval" if result.review_reason is None else "awaiting_customer"
-        )
+        # M6.3: at L0 (every claims intent) the question is held: human_review `autonomy_review`
+        expected_status = "awaiting_approval" if result.review_reason is None else "human_review"
     if intent in R4_INTENTS:  # 07: escalated to compliance, the classification applied
         expected_status = "escalated"
         assert (ticket.status_reason, ticket.escalated_to) == (intent, "compliance")
@@ -326,7 +334,7 @@ def _notes_mention(
 ) -> None:
     assert text in ctx["result"].classification["notes"]
     assert text in _message(intake, run, ctx).classification["notes"]
-    assert _ticket(intake, run, ctx).status == "triaged"  # the classification itself is accepted
+    assert _ticket(intake, run, ctx).status == "resolved"  # the classification itself is accepted
 
 
 @then(parsers.re(r'the ticket status is "(?P<status>[a-z_]+)"$'))

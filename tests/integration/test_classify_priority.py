@@ -88,7 +88,7 @@ async def test_a_triaged_ticket_gets_the_priority_of_the_urgency_and_the_sla_of_
     ids = await ingest(intake, mail(f"pri-{urgency}"))
     await intake.process(ids["message_id"], classify=[classification_response(urgency=urgency)])
     ticket = await intake.ticket(ids["ticket_id"])
-    assert ticket.status == "triaged"
+    assert ticket.status == "resolved"
     assert ticket.priority == urgency
     assert ticket.sla_due_at == due
     (triaged,) = await events(intake, ids["ticket_id"], "ticket.triaged")
@@ -116,7 +116,9 @@ async def test_a_reply_raising_normal_to_critical_brings_the_due_time_forward(
     ids, result = await reply(intake, ticket, "rp-up", urgency="critical")
     assert result.review_reason is None
     row = await intake.ticket(ticket.id)
-    assert row.status == status  # the status machine has no way back to triaged from here
+    # the status machine has no way back to triaged from here; M6.3: a ticket the agent may act
+    # on ends `resolved` once its reply is sent, one a human owns is not touched
+    assert row.status == (status if status in ("human_review", "escalated") else "resolved")
     assert row.primary_intent == "order_status"  # the first intent stays
     assert row.priority == "critical"
     assert row.sla_due_at == CANDIDATE["critical"]  # 1 business hour from THIS reply
@@ -158,7 +160,7 @@ async def test_an_open_ticket_never_gets_a_later_due_time_or_a_lower_priority(
     assert row.priority == after
     assert RANK[row.priority or ""] >= RANK[current]
     assert row.primary_intent == "order_status"
-    assert row.status == "in_progress"
+    assert row.status == "resolved"
     candidate = CANDIDATE[after]
     expected = candidate if old_sla is None else min(old_sla, candidate)
     assert row.sla_due_at == expected
@@ -246,7 +248,7 @@ async def test_a_resolved_ticket_reopened_by_a_reply_restarts_the_clock_from_tha
     )
     before = await intake.ticket(first["ticket_id"])
     assert (before.status, before.primary_intent, before.priority) == (
-        "triaged",
+        "resolved",  # M6.3: the first run's reply was sent
         "order_status",
         "normal",
     )
@@ -259,7 +261,7 @@ async def test_a_resolved_ticket_reopened_by_a_reply_restarts_the_clock_from_tha
     ids, _ = await reply(intake, before, "ro-2", urgency="critical")
     restart = datetime(2026, 12, 21, 2, 0, tzinfo=UTC)  # Mon 09:00 CST + 1 business hour
     after = await intake.ticket(first["ticket_id"])
-    assert after.status == "triaged"
+    assert after.status == "resolved"  # M6.3: the reply to the reopened ticket was sent
     assert after.primary_intent == "order_status"  # not delivery_delay_complaint
     assert after.priority == "critical"  # raise_priority(normal, critical)
     assert after.sla_due_at == restart  # LATER than the old one: allowed here and only here
@@ -285,8 +287,12 @@ async def test_a_resolved_ticket_reopened_by_a_reply_restarts_the_clock_from_tha
     changes = await events(intake, first["ticket_id"], "ticket.status_changed")
     assert [(e.payload["from"], e.payload["to"]) for e in changes] == [
         ("new", "triaged"),
+        ("triaged", "in_progress"),  # M6.3: each run's reply is sent: in_progress, then resolved
+        ("in_progress", "resolved"),
         ("resolved", "reopened"),
         ("reopened", "triaged"),
+        ("triaged", "in_progress"),
+        ("in_progress", "resolved"),
     ]
 
 
@@ -300,7 +306,7 @@ async def test_a_reopening_reply_with_a_lower_urgency_keeps_the_priority_and_res
     await intake.age_ticket(before, days=1, status="resolved")
     await reply(intake, before, "ro-4", urgency="low")
     after = await intake.ticket(first["ticket_id"])
-    assert after.status == "triaged"
+    assert after.status == "resolved"
     assert after.priority == "high"  # never lowered
     assert after.sla_due_at == datetime(2026, 12, 21, 3, 0, tzinfo=UTC)  # Mon 09:00 CST + 2 h
     assert await events(intake, first["ticket_id"], "ticket.priority_raised") == []
@@ -321,7 +327,7 @@ async def test_a_reopened_ticket_row_takes_the_candidate_even_when_the_old_one_i
     )
     ids, _ = await reply(intake, ticket, "ro-5", urgency="normal")
     row = await intake.ticket(ticket.id)
-    assert (row.status, row.priority) == ("triaged", "normal")
+    assert (row.status, row.priority) == ("resolved", "normal")
     assert row.sla_due_at == CANDIDATE["normal"]  # later than EARLY_SLA: stale, so replaced
     (restarted,) = await events(intake, ticket.id, "ticket.sla_restarted")
     assert restarted.payload["message_id"] == ids["message_id"]
@@ -332,7 +338,7 @@ async def test_a_reopened_ticket_without_an_intent_is_triaged_normally(intake: I
     ticket = await intake.add_ticket(ticket_no=100404, status="reopened")
     ids, _ = await reply(intake, ticket, "ro-new", intent="invoice_payment_inquiry", urgency="high")
     row = await intake.ticket(ticket.id)
-    assert row.status == "triaged"
+    assert row.status == "resolved"
     assert row.primary_intent == "invoice_payment_inquiry"
     assert row.priority == "high"
     assert row.sla_due_at == CANDIDATE["high"]

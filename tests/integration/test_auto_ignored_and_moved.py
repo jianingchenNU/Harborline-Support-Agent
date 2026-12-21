@@ -172,7 +172,7 @@ async def assert_moved(
     assert classified.payload["message_id"] == ids["message_id"]
     (triaged,) = await of_type(env, new.id, "ticket.triaged")
     assert triaged.payload["message_id"] == ids["message_id"]
-    assert (new.status, new.primary_intent) == ("triaged", "order_status")
+    assert (new.status, new.primary_intent) == ("resolved", "order_status")
     assert new.buyer_id == BUYER_A  # the sender was verified on the new ticket
     for type_ in ("message.classified", "ticket.triaged", "sender.identified"):
         assert [

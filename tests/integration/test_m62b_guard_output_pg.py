@@ -95,15 +95,21 @@ async def test_a_clean_draft_gets_exactly_one_structured_haiku_call_on_the_fast_
     intake: IntakeEnv,
 ) -> None:
     run = await drive(intake, STATUS_BODY, answers=[say(CLEAN)])
-    assert run.path[-4:] == ["draft_reply", "guard_output", "send_gate", "update_ticket"]
+    assert run.path[-5:] == [
+        "draft_reply",
+        "guard_output",
+        "send_gate",
+        "send_reply",
+        "update_ticket",
+    ]
     assert len(guard_calls(run)) == 1 and len(run.requests) == 1
     asked = [r for r in structured_requests(run.fast) if r["schema"] == "GuardVerdict"]
     assert len(asked) == 1 and asked[0].get("method") == "json_schema"
     assert not [r for r in structured_requests(run.reasoning) if r["schema"] == "GuardVerdict"]
     (draft,) = versions(run)
     assert (
-        findings_of(draft) == [] and draft["status"] == "held"
-    )  # clean; the send gate holds (M6.3)
+        findings_of(draft) == [] and draft["status"] == "ready"
+    )  # clean; the send gate lets it through and it is sent (M6.3)
 
 
 async def test_the_guard_runs_after_the_drafter_and_before_the_gate_in_the_path(
@@ -150,7 +156,7 @@ async def test_a_code_finding_gets_one_redraft_with_the_findings_in_the_context(
     assert "amount_mismatch" in drafter_finding_tags(second)
     assert BUYER_MARK not in outside_wrappers(second)  # the feedback carries no buyer text
     v1, v2 = versions(run)
-    assert (v1["status"], v2["status"]) == ("superseded", "held")
+    assert (v1["status"], v2["status"]) == ("superseded", "ready")  # M6.3: the second draft is sent
     assert "amount_mismatch" in checks_of(v1) and findings_of(v2) == []
     assert run.path.count("draft_reply") == 2 and run.path.count("guard_output") == 2
     assert "human_review" not in run.path

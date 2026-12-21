@@ -76,9 +76,9 @@ async def cancel(
     )
 
 
-def decision(run: Any, action: dict[str, Any]) -> Any:
+def decision(run: Any, action: dict[str, Any], autonomy_for: Any = None) -> Any:
     risk_gate: Any = importlib.import_module("agent.nodes.risk_gate")
-    return risk_gate.decide(action, run.result.state)
+    return risk_gate.decide(action, run.result.state, autonomy_for=autonomy_for)
 
 
 def assert_nothing_executed(run: Any) -> None:
@@ -250,6 +250,10 @@ async def send_document(intake: IntakeEnv, mcp: RecordingMcp, document_type: str
         ],
         facts={"document_type": document_type},
         body="Please send us the commercial invoice for NH-4471.\n",
+        # M6.3: at L2 (the docs SOP's default) a send_document to a verified contact of an issued
+        # document is AUTO (owner ruling 2026-12-21); these tests are about the approval it needs
+        # below the band, so the run is at L1
+        deps_extra={"autonomy_for": lambda _intent: "L1"},
     )
 
 
@@ -273,10 +277,13 @@ async def test_send_document_has_no_verdict_and_needs_a_supervisor(
         action_type="send_document",
         entity_id=SO,
     )
-    gate = decision(run, action)
-    # DOC-01 is L2 and send_document is R1, which would be auto with an auto_approve verdict;
-    # without a policy it is approval by a supervisor (the default rule), never auto
+    # the run was at L1 (below the band): without a policy it needs a supervisor (the default rule)
+    gate = decision(run, action, lambda _intent: "L1")
     assert gate.outcome == "approval" and gate.approvers == {"supervisor"}
+    # M6.3 (owner ruling 2026-12-21): at the docs SOP's own level L2, an issued document to the
+    # sender's verified contact, both from typed results, is auto (the full table is in
+    # tests/unit/agent/test_m63_gate_send_document.py)
+    assert decision(run, action).outcome == "auto"
     assert_parked(run)
     assert_nothing_executed(run)
 
@@ -364,4 +371,4 @@ async def test_a_read_only_sop_proposes_no_action(intake: IntakeEnv, mcp: Record
     run = await process_ticket(intake, mcp)
     assert run.proposed_actions == []
     assert run.result.review_reason is None
-    assert (run.ticket.status, run.ticket.status_reason) == ("triaged", None)
+    assert (run.ticket.status, run.ticket.status_reason) == ("resolved", None)

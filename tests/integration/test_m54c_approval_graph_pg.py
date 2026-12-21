@@ -220,7 +220,10 @@ async def test_an_approved_credit_note_is_executed_exactly_once_after_the_resume
     assert await world.effective_status(p.approval_id) == "consumed"
     assert (await world.row(p.approval_id))["status"] == "approved"  # the API's column is final
     ticket = await world.durable.ticket(ticket_id)
-    assert (ticket.status, ticket.status_reason) == ("human_review", "reply_required")
+    assert (ticket.status, ticket.status_reason) == (
+        "human_review",
+        "autonomy_review",
+    )  # M6.3: L0, the reply is held for review
     assert (await world.durable.message(message_id)).processed_at is not None
     assert await world.durable.lease_is_free(ticket_id)
 
@@ -370,7 +373,10 @@ async def test_a_second_message_runs_to_completion_while_the_first_is_parked(wor
     assert await world.resume(p) == "processed"  # the resumed run still finds its way
     assert len(await world.mcp.credit_notes()) == 1
     final = await world.durable.ticket(ticket_id)
-    assert (final.status, final.status_reason) == ("human_review", "reply_required")
+    assert (final.status, final.status_reason) == (
+        "human_review",
+        "autonomy_review",
+    )  # M6.3: L0, the reply is held for review
 
 
 async def test_a_message_is_deferred_while_another_run_of_the_ticket_is_started_and_unfinished(

@@ -523,19 +523,23 @@ def _vague_damage(
         script=[FINISH],
         facts={},
         mcp=mcp,
+        # M6.3: features/03 expects `awaiting_customer`, i.e. the question is SENT; the registry's
+        # default for the claims SOP is L0, which holds every reply (features/09), so the scenario
+        # runs at L1 (reported to the lead as an ambiguity between the two features)
+        autonomy="L1",
     )
 
 
 @then("the agent drafts a clarifying question asking for the order or PO number and photos")
 def _clarifying(ctx: dict[str, Any]) -> None:
     run: Drafted = ctx["result"]
-    assert run.path[-5:-3] == ["run_sop", "draft_reply"], run.path
+    assert run.path[run.path.index("run_sop") + 1] == "draft_reply", run.path
     assert run.result.review_reason == "needs_info"
     ask_for = run.state["sop_results"][0]["ask_for"]
     context = run.context
     assert ask_for and set(asks(context)) == set(ask_for)  # the code tells the model what to ask
     draft = draft_of(run)
-    assert draft["kind"] == "clarifying_question" and draft["status"] == "held"
+    assert draft["kind"] == "clarifying_question" and draft["status"] == "ready"  # M6.3: sent
 
 
 @then("no claim is created")

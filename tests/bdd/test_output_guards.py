@@ -475,7 +475,8 @@ def _reply_says_not_found(
         findings_of(final) == [] and len(result.requests) == 1
     )  # the guards let it through, no redraft
     assert len(guard_calls(result)) == 1
-    assert final["status"] == "held"  # nothing is sent before M6.3 (no outbound row)
+    assert final["status"] == "ready"  # M6.3: the guards passed, the reply was sent (L1)
+    assert len(intake.outbound.sent) == 1  # type: ignore[union-attr]
     # no data of the other buyer anywhere: models, drafts, events, notifications
     blobs = [text_of(r) for r in model_requests(intake)]
     blobs += [d["body_text"] for d in result.drafts]

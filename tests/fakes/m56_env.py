@@ -56,6 +56,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from common.time import BusinessCalendar
 from fakes import m54a_pg as pg
 from fakes.durable_env import make_worker_engine
+from fakes.mail_cleanup import forget_mail
 from fakes.outbound import RecordingOutboundMail
 
 BUYER = "B-10421"
@@ -125,6 +126,7 @@ class SlaWorld:
                     ),
                     {"i": r.id},
                 )
+        await forget_mail(self.owner, [r.ticket_id for r in self.requests])
         await self.owner.dispose()
         await self.worker.dispose()
 

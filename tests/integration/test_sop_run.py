@@ -101,9 +101,10 @@ async def test_an_order_status_run_reads_the_order_and_leaves_the_ticket_triaged
         "draft_reply",  # M6.1 (graph 1.3)
         "guard_output",
         "send_gate",
+        "send_reply",  # M6.3
         "update_ticket",
     ]
-    assert (run.ticket.status, run.ticket.status_reason) == ("triaged", None)
+    assert (run.ticket.status, run.ticket.status_reason) == ("resolved", None)  # M6.3: sent
     assert run.mcp.names == ["get_order"]
     first = run.mcp.calls[0]
     assert first.arguments == {"ref": PO}

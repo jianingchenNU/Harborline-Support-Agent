@@ -49,7 +49,7 @@ def server() -> Iterator[FakeSmtpServer]:
         yield s
 
 
-def adapter(server: FakeSmtpServer, **kw: object) -> SmtpOutboundMail:
+def adapter(server: FakeSmtpServer, **kw: object) -> OutboundMail:
     return SmtpOutboundMail("127.0.0.1", server.port, FROM, **kw)  # type: ignore[arg-type]
 
 
