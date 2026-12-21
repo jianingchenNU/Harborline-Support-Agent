@@ -191,6 +191,42 @@ async def test_unverified_contact_is_reported_unverified(gateway: ErpGateway) ->
     assert contact.verified is False
 
 
+async def test_list_verified_contact_emails_is_the_verified_contact_persons_only(
+    gateway: ErpGateway,
+) -> None:
+    """M6.2a: every buyer's verified contact persons, lower case, once each, sorted; the
+    unverified contact and company records are not listed (seed: tests/fixtures/erp/contacts)."""
+    emails = await gateway.list_verified_contact_emails()
+    assert isinstance(emails, list)
+    assert all(isinstance(e, str) for e in emails)
+    # the Odoo database holds the full seed, so the four verified fixture contacts are a subset
+    verified_fixture = {
+        "anna.larsen@nordhavn.example",
+        "dana@overdue.example",
+        "oliver@kensington.example",
+        "priya@dockside.example",
+    }
+    assert verified_fixture <= set(emails)
+    assert "someone@elsewhere.example" not in emails  # unverified contact person
+    assert len(emails) == len(set(emails))  # no duplicates
+    assert emails == sorted(emails)
+    assert all(e == e.strip().lower() and "@" in e for e in emails)
+    # a sample (first, middle, last, and the fixtures) resolves to a verified contact person
+    sample = {emails[0], emails[len(emails) // 2], emails[-1], *verified_fixture}
+    for email in sorted(sample):
+        contact = await gateway.find_contact_by_email(email)
+        assert contact is not None
+        assert contact.verified is True
+
+
+async def test_list_verified_contact_emails_reads_do_not_change_the_data(
+    gateway: ErpGateway,
+) -> None:
+    first = await gateway.list_verified_contact_emails()
+    assert await gateway.list_verified_contact_emails() == first
+    assert (await gateway.get_order(B, SO)).version == (await gateway.get_order(B, SO)).version
+
+
 async def test_get_order_by_so_and_by_po_is_the_same_order(gateway: ErpGateway) -> None:
     by_so = await gateway.get_order(B, SO)
     by_po = await gateway.get_order(B, PO)
