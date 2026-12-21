@@ -72,14 +72,12 @@ TASKS_MD = Path(__file__).resolve().parents[2] / "specs" / "001-support-agent" /
 
 # (feature file, scenario name) -> milestone that binds it
 DEFERRED: dict[tuple[str, str], str] = {
-    ("01_intake.feature", "Reply rate limit protects against mail loops"): "M6.3",
     # M6.1 bound the drafter's scenarios (02 Multi-intent, 03 two, 04 four, 05 four, 06 four,
     # 08 two + the placement scenario, 09 three; tests/bdd/test_drafting*.py); M6.2b bound the
-    # output-guard scenarios (04 two, 08 cross-account, 09 two; tests/bdd/test_output_guards.py)
-    # 05 L2 auto-send and 06 "the reply is sent" need the send gate (M6.3); portal chat is M9.3
-    ("05_order_tools.feature", "Issued documents are sent automatically at autonomy L2"): "M6.3",
+    # output-guard scenarios (04 two, 08 cross-account, 09 two; tests/bdd/test_output_guards.py);
+    # M6.3 bound the send gate's (01 rate limit, 05 L2 auto-send, 06 resume, 09 three;
+    # tests/bdd/test_send_gate*.py). Portal chat is M9.3.
     ("05_order_tools.feature", "Same flow works in portal chat with streaming"): "M9.3",
-    ("06_refund_approval.feature", "Supervisor approves and the agent resumes"): "M6.3",
     # M6.2a (m6-plan, owner decision 1): its steps name the trace exporter, which M8.2 builds
     ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
 }
@@ -152,7 +150,7 @@ def test_the_completeness_check_sees_the_scenarios_it_should() -> None:
 
 def test_every_deterministic_scenario_of_01_and_02_is_bound_or_deferred() -> None:
     expected = _expected_items()
-    assert len(expected) == 16  # 17 gated scenarios minus the 1 deferred one (M6.1 bound one)
+    assert len(expected) == 17  # all 17 gated scenarios are bound (M6.3 bound the last one)
     reasons = unbound_reasons(expected, _collected())
     assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 
@@ -180,11 +178,14 @@ def test_the_live_bitext_binding_carries_the_live_marker() -> None:
     assert all("live" in b.markers for b in items)  # `make check` deselects it
 
 
-def test_deferred_holds_exactly_the_one_scenario_left_of_the_owner_named_two() -> None:
+def test_deferred_holds_none_of_the_owner_named_two_any_more() -> None:
     """M6.1 bound "Multi-intent email is split into ordered subtasks" (tests/bdd/test_drafting.py);
-    the rate limit is the send gate's (M6.3)."""
+    M6.3 bound the rate limit (tests/bdd/test_send_gate.py)."""
     gated = {k for k in DEFERRED if k[0] in GATED_FEATURES}
-    assert gated == {("01_intake.feature", "Reply rate limit protects against mail loops")}
+    assert gated == set()
+    assert ("01_intake.feature", "Reply rate limit protects against mail loops") in (
+        _bound_scenarios()
+    )
     assert ("02_classification.feature", "Multi-intent email is split into ordered subtasks") in (
         _bound_scenarios()
     )
@@ -276,9 +277,8 @@ GATED_M5B = (
     "07_high_risk_escalation.feature",
 )
 M5B_DEFERRED_TARGETS = {
-    "M6.3",
     "M9.3",
-}  # M6.2 left with the two 07 rows M6.2a bound; M6.1 bound its eight rows
+}  # M6.3 bound its three rows (05 L2, 06 resume) with the 01 and 09 ones
 
 
 def _m5b_expected_items() -> dict[tuple[str, str], int]:
@@ -314,6 +314,8 @@ def test_the_m5b_completeness_check_sees_the_scenarios_it_should() -> None:
         "Approval token replay is rejected",
         "Token scope mismatch is rejected",
         "Retried write is idempotent",
+        # M6.3: bound in tests/bdd/test_send_gate_actions.py
+        "Supervisor approves and the agent resumes",
         # M6.1: bound in tests/bdd/test_drafting_approvals.py
         "Small in-policy claim is auto-approved within the L3 band",
         "Refund above the auto band waits for supervisor approval",
@@ -330,6 +332,8 @@ def test_the_m5b_completeness_check_sees_the_scenarios_it_should() -> None:
         "Lookalike domain is flagged",
     }
     assert {n for f, n in expected if f == "05_order_tools.feature"} == {
+        # M6.3: bound in tests/bdd/test_send_gate_actions.py
+        "Issued documents are sent automatically at autonomy L2",
         # M6.1: bound in tests/bdd/test_drafting.py
         "Status by buyer PO number",
         "Ambiguous reference triggers a clarifying question",
@@ -345,15 +349,12 @@ def test_every_deterministic_scenario_of_05_06_07_is_bound_or_deferred() -> None
 
 def test_the_m5b_deferred_rows_are_exactly_the_m6_and_m9_3_rows_of_the_gate_text() -> None:
     deferred = {k: v for k, v in DEFERRED.items() if k[0] in GATED_M5B}
-    assert len(deferred) == 3  # 13 before M6.2a bound the two 07 rows, 11 before M6.1 bound eight
+    assert len(deferred) == 1  # 3 before M6.3 bound two (13 before M6.2a, 11 before M6.1)
     assert {v for v in deferred.values()} <= M5B_DEFERRED_TARGETS
     assert (
         deferred[("05_order_tools.feature", "Same flow works in portal chat with streaming")]
         == "M9.3"
     )
-    assert {
-        v for k, v in deferred.items() if k[1] != "Same flow works in portal chat with streaming"
-    } == {"M6.3"}
 
 
 def test_a_deferred_05_06_07_row_names_a_task_that_exists_in_tasks_md() -> None:
@@ -431,12 +432,9 @@ M62B_BOUND = {
     ("09_reply_generation.feature", "Commitments must match the verdict and tool data"),
     ("09_reply_generation.feature", "Two guard failures send the draft to a human"),
 }
-# what stays deferred after M6.2b, each with the task that binds it (exact: nothing else)
+# what stays deferred after M6.3, each with the task that binds it (exact: nothing else)
 STILL_DEFERRED = {
-    ("01_intake.feature", "Reply rate limit protects against mail loops"): "M6.3",
-    ("05_order_tools.feature", "Issued documents are sent automatically at autonomy L2"): "M6.3",
     ("05_order_tools.feature", "Same flow works in portal chat with streaming"): "M9.3",
-    ("06_refund_approval.feature", "Supervisor approves and the agent resumes"): "M6.3",
     ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
 }
 M63_FEATURE_09 = {
@@ -453,15 +451,48 @@ def test_the_five_m62b_scenarios_are_bound_really_and_not_deferred() -> None:
     assert M62B_BOUND.isdisjoint(DEFERRED)
 
 
-def test_deferred_is_exactly_the_five_rows_that_need_sending_chat_or_the_trace_exporter() -> None:
+def test_deferred_is_exactly_portal_chat_and_the_trace_exporter() -> None:
     assert DEFERRED == STILL_DEFERRED
-    assert len(DEFERRED) == 5  # 8 before M6.2b bound three rows
-    assert not [k for k, task in DEFERRED.items() if task == "M6.2b"]
+    assert len(DEFERRED) == 2  # 5 before M6.3 bound three rows (01 rate limit, 05 L2, 06 resume)
+    assert not [k for k, task in DEFERRED.items() if task in ("M6.2b", "M6.3")]
 
 
-def test_the_09_scenarios_that_need_real_sending_are_left_to_m6_3_and_unbound() -> None:
+# --- M6.3: the send gate's scenarios ------------------------------------------------------------------
+M63_BOUND = {
+    ("01_intake.feature", "Reply rate limit protects against mail loops"),
+    ("01_intake.feature", "Automatic emails never get a reply"),  # again, against Mailpit
+    ("05_order_tools.feature", "Issued documents are sent automatically at autonomy L2"),
+    ("06_refund_approval.feature", "Supervisor approves and the agent resumes"),
+    *(("09_reply_generation.feature", n) for n in M63_FEATURE_09),
+}
+
+
+def test_the_m63_scenarios_are_bound_really_and_not_deferred() -> None:
+    items = [b for b in _collected() if (b.feature, b.scenario) in M63_BOUND]
+    assert {(b.feature, b.scenario) for b in items} == M63_BOUND
+    assert all(not (b.markers & {"skip", "skipif", "xfail", "live", "odoo"}) for b in items)
+    assert M63_BOUND.isdisjoint(DEFERRED)
+
+
+def test_the_automatic_email_outline_is_bound_a_second_time_against_mailpit() -> None:
+    modules = {
+        b.module
+        for b in _collected()
+        if (b.feature, b.scenario) == ("01_intake.feature", "Automatic emails never get a reply")
+    }
+    assert len(modules) == 2, modules  # test_intake.py (recording port) and test_send_gate.py
+    rows = [
+        b
+        for b in _collected()
+        if (b.feature, b.scenario) == ("01_intake.feature", "Automatic emails never get a reply")
+        and b.module.endswith("test_send_gate.py")
+    ]
+    assert len(rows) == 3  # all three example rows
+
+
+def test_the_09_scenarios_that_need_real_sending_are_bound() -> None:
     names = {n for f, n in _bound_scenarios() if f == "09_reply_generation.feature"}
-    assert not (names & M63_FEATURE_09)
+    assert names >= M63_FEATURE_09
     assert {
         "Reply language follows the buyer",
         "Unsupported language falls back to English",
@@ -469,6 +500,42 @@ def test_the_09_scenarios_that_need_real_sending_are_left_to_m6_3_and_unbound() 
         "Commitments must match the verdict and tool data",
         "Two guard failures send the draft to a human",
     } <= names
+
+
+# --- completeness (M6.3): every scenario of 01-09 is bound or deferred ------------------------------
+GATED_01_09 = tuple(f"{n}" for n in sorted(p.name for p in FEATURES_DIR.glob("0[1-9]_*.feature")))
+
+
+def _expected_01_09() -> dict[tuple[str, str], int]:
+    features = _parse_all()
+    expected: dict[tuple[str, str], int] = {}
+    for name in GATED_01_09:
+        feature_tags = set(features[name].tags)
+        for scenario in features[name].scenarios.values():
+            tags = set(scenario.tags) | feature_tags
+            if "live" in tags or ("odoo" in tags and "deterministic" not in tags):
+                continue
+            if (name, scenario.name) in DEFERRED or scenario.name in TWO_BACKEND_SCENARIOS:
+                continue
+            expected[(name, scenario.name)] = example_rows(scenario)
+    return expected
+
+
+def test_the_01_09_completeness_check_sees_nine_features_and_every_deferred_row() -> None:
+    assert len(GATED_01_09) == 9
+    features = _parse_all()
+    every = {(name, s.name) for name in GATED_01_09 for s in features[name].scenarios.values()}
+    assert set(DEFERRED) <= every  # a DEFERRED row names a scenario of 01-09 that exists
+    expected = _expected_01_09()
+    assert ("09_reply_generation.feature", "Buyer asks for a human") in expected
+    assert ("01_intake.feature", "Reply rate limit protects against mail loops") in expected
+    assert set(expected).isdisjoint(DEFERRED)
+
+
+def test_every_scenario_of_01_to_09_is_bound_or_deferred() -> None:
+    reasons = unbound_reasons(_expected_01_09(), _collected())
+    # the two-backend 03 scenarios are bound on their Fake leg and checked in the M5a section
+    assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 
 
 # --- self-tests of the checker: it cannot be fooled ----------------------------------------------

@@ -68,8 +68,13 @@ def test_the_policyless_actions_are_the_three_of_the_ruling() -> None:
 def test_a_policyless_action_needs_a_supervisor_at_every_level(
     action_type: str, autonomy: str
 ) -> None:
+    if action_type == "send_document" and autonomy in ("L2", "L3"):
+        # M6.3 (features/05 "Issued documents are sent automatically at autonomy L2"): the one
+        # exception to "never auto", pinned in tests/unit/agent/test_m63_gate_send_document.py
+        assert go(action_type, autonomy=autonomy).outcome == "auto"
+        return
     d = go(action_type, autonomy=autonomy)
-    assert d.outcome == "approval"  # never auto, not even send_document (R1) at L2 or L3
+    assert d.outcome == "approval"  # never auto (send_document only below L2: see M6.3)
     assert d.approvers == {"supervisor"}
     assert "no_policy_default_approval" in d.reasons
 
@@ -110,6 +115,18 @@ def test_a_verified_policyless_write_is_never_auto(
     action_type: str, autonomy: str, flags: frozenset[str], budget: bool
 ) -> None:
     d = go(action_type, autonomy=autonomy, flags=flags, budget=budget)
+    if (
+        action_type == "send_document"
+        and autonomy in ("L2", "L3")
+        and not flags
+        & {
+            "injection_suspected",
+            "cross_account_reference",
+        }
+        and not budget
+    ):
+        assert d.outcome == "auto"  # M6.3: the one exception (test_m63_gate_send_document.py)
+        return
     assert d.outcome == "approval"
     assert "supervisor" in d.approvers
     assert d.approvers <= {"supervisor", "finance", "compliance"}

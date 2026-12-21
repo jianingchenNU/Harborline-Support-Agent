@@ -203,7 +203,7 @@ def test_alembic_check_is_clean_and_the_migration_goes_down_and_up_again() -> No
         up = _alembic("upgrade", "head")
     assert up.returncode == 0, up.stdout + up.stderr
     cur = _alembic("current")
-    assert "0009 (head)" in cur.stdout + cur.stderr  # M6.2b added 0009 (findings)
+    assert "0010 (head)" in cur.stdout + cur.stderr  # M6.3 added 0010 (one claim per reply draft)
 
 
 async def test_notifications_accept_the_document_followup_kind_and_still_refuse_others() -> None:

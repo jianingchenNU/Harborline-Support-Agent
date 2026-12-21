@@ -594,6 +594,8 @@ async def drive(
     translated: str | None = None,
     after_deliver: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
     files: Sequence[tuple[str, str, bytes]] | None = None,
+    outbound: Any = None,
+    autonomy: Any = None,
 ) -> Drafted:
     """Deliver one mail and run the worker job. The reasoning model is a `SopScriptModel` (gather
     script `script`, buyer facts `facts`) or, without a script, the `AutoGatherModel`; its
@@ -638,6 +640,8 @@ async def drive(
     router = RecordingRouter({"fast": fast, "reasoning": model}, model)
     mcp = mcp or drafting_mcp(env_tmp(env))
     extra: dict[str, Any] = dict(deps_extra or {})
+    if autonomy is not None:  # M6.3: a level for every intent, or a callable of the intent
+        extra["autonomy_for"] = autonomy if callable(autonomy) else (lambda _i, _l=autonomy: _l)
     if kb:
         extra.update(kb_deps(None if kb is True else kb))
     result = await env.process(
@@ -647,6 +651,7 @@ async def drive(
         reasoning=model,
         mcp=mcp,
         contacts=contacts,
+        outbound=outbound,
         expect=expect,
         deps_extra=extra or None,
     )

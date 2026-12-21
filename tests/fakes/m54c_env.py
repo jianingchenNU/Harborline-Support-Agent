@@ -586,6 +586,7 @@ class World:
         advancing_sleep: bool = False,
         lease_seconds: float | None = None,
         schemas: dict[str, dict[str, Any]] | None = None,
+        outbound: Any = None,
     ) -> Worker:
         """A worker process: its own checkpointer connection, deps and pipeline. A worker
         without a `model` must not call one (resumes add no model step: D-NOMODEL)."""
@@ -603,6 +604,7 @@ class World:
             sleep=sleep,
             autonomy_for=self.autonomy_for,
             auto_execute_actions=self.agent_auto_execute,
+            outbound=outbound,  # M6.3: a probing outbound; None = the recording fake
         )
         build_pipeline = importlib.import_module("agent.pipeline").build_pipeline
         pipeline = build_pipeline(deps, checkpointer=saver)

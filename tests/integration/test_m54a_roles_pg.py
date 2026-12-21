@@ -166,13 +166,14 @@ def _alembic(*args: str) -> subprocess.CompletedProcess[str]:
     )  # fmt: skip
 
 
-def test_t_mig_1_the_database_is_at_revision_0009_and_alembic_check_is_clean() -> None:
-    """Head is 0009 (M6.2b: reply_drafts.findings; the worker may update `status` and `findings`).
+def test_t_mig_1_the_database_is_at_revision_0010_and_alembic_check_is_clean() -> None:
+    """Head is 0010 (M6.3: one claim per reply draft, notifications kind `human_requested`; no new
+    column or grant). 0009 was M6.2b: reply_drafts.findings; the worker may update `status` and `findings`.
     0008 was M6.1 (was 0007, M6.1: app.reply_drafts, outbound_messages kind 'reply' and
     draft_id). 0007 was m5b-plan §2.5 + agent decision, a replacement key after an invalidation
     (approval_decisions.replaces_decision_id; no new table)."""
     cur = _alembic("current")
-    assert "0009 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
+    assert "0010 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
     check = _alembic("check")
     assert check.returncode == 0, check.stdout + check.stderr
 

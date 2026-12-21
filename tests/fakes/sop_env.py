@@ -335,6 +335,7 @@ def make_sop_deps(
     autonomy_for: Any = None,
     auto_execute_actions: Any = None,
     deps_extra: dict[str, Any] | None = None,
+    outbound: Any = None,
 ) -> Any:
     deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
     fields = getattr(deps_cls, "__dataclass_fields__", {})
@@ -363,7 +364,7 @@ def make_sop_deps(
         # the role is a registry setting; `router` (a prebuilt one) lets a test choose the model
         # ids and watch the `get` calls
         models=router if router is not None else router_cls({"fast": model, "reasoning": model}),
-        outbound=RecordingOutboundMail(),
+        outbound=outbound if outbound is not None else RecordingOutboundMail(),  # M6.3
         clock=clock if clock is not None else (lambda: env.now),
         contacts=contacts if contacts is not None else FakeContactLookup(),
         authserv_id=AUTHSERV_ID,
