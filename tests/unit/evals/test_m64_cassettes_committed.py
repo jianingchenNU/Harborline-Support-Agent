@@ -58,3 +58,14 @@ def test_no_cassette_of_the_new_suites_holds_a_credential_or_a_token() -> None:
     for path in sorted(CASSETTES.rglob("*.json")):
         text = Path(path).read_text(encoding="utf-8")
         assert "hlpat_" not in text and "sk-ant" not in text and "eyJhbGci" not in text, path.name
+
+
+def test_the_demo_recording_is_committed_with_its_fingerprint() -> None:
+    """The recorder writes evals/demo/recorded.json beside the cassettes; the driver compares it
+    with what the containers will see (a missing file is a reported problem, not a pass)."""
+    path = EVALS / "demo" / "recorded.json"
+    assert path.is_file(), "evals/demo/recorded.json is not committed (make test-live SUITE=demo)"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    assert set(doc) == {"fingerprint", "clock", "case_ids", "suite"}
+    assert doc["suite"] == "demo" and doc["case_ids"] == [c["id"] for c in demo_cases()]
+    assert doc["clock"] == json.loads((EVALS / "demo" / "cases.json").read_text("utf-8"))["clock"]

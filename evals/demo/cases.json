@@ -1,5 +1,6 @@
 {
  "note": "The four demo emails of m6-plan change G. They name entities of the generated seed (`data/build`, make data); `evals.demo.driver.preflight` checks them against it. Case 2 needs a delivery inside the 7-day claim window of the run's clock; the seed's most recent delivery (SO-2026-14890) is 2026-12-06, so the run's clock must not be later than 2026-12-13 for a claim to pass the window (see the report).",
+ "clock": "2026-12-08T10:00:00Z",
  "cases": [
   {
    "id": "demo-1",

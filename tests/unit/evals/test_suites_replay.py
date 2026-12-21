@@ -71,7 +71,7 @@ def replay(suite: str, root: Path = CASSETTE_ROOT) -> Any:
 # --- registry and the no-skip rule ------------------------------------------------------------
 
 
-def test_the_registry_holds_exactly_the_five_older_suites_and_the_six_m6_suites() -> None:
+def test_the_registry_holds_exactly_the_five_older_suites_the_six_m6_suites_and_the_demo() -> None:
     suites = run_mod().SUITES
     names = {
         "classifier",
@@ -85,6 +85,7 @@ def test_the_registry_holds_exactly_the_five_older_suites_and_the_six_m6_suites(
         "guard-test",
         "kb-e2e-dev",
         "kb-e2e-test",
+        "demo",
     }
     assert set(suites) == names
     assert {name: s.name for name, s in suites.items()} == {n: n for n in names}
@@ -224,11 +225,31 @@ def sop_case_ids(suite: str) -> set[str]:
     return {json.loads(ln)["id"] for ln in lines if ln.strip()}
 
 
+def m64_known() -> dict[str, set[str]]:
+    """The case ids of the M6.4 suites (reply, guard, KB end-to-end, demo), from their case files;
+    their coverage is demanded by test_m64_cassettes_committed, not here (a split may be recorded
+    in part or not yet)."""
+    from fakes.m64_env import demo_cases, guard_pairs, reply_cases, selection
+
+    sel = selection()
+    return {
+        "reply-dev": {c["id"] for c in reply_cases("dev")},
+        "reply-test": {c["id"] for c in reply_cases("test")},
+        "guard-dev": {p["id"] for p in guard_pairs("dev")},
+        "guard-test": {p["id"] for p in guard_pairs("test")},
+        "kb-e2e-dev": set(sel["dev"]["answerable"] + sel["dev"]["unanswerable_passing_retrieval"]),
+        "kb-e2e-test": set(sel["test"]["answerable"] + sel["test"]["unanswerable"]),
+        "demo": {c["id"] for c in demo_cases()},
+    }
+
+
 def test_every_cassette_belongs_to_a_known_case_and_suite_and_none_is_orphaned() -> None:
     """The SOP suites: a cassette names only ids of its own split's file; a split may be
     recorded in part or not yet (sop-test is recorded once, later), so no coverage demand."""
     known = {name: set(case_ids(name)) for name in SUITE_NAMES}
     known.update({name: sop_case_ids(name) for name in SOP_SPLITS})
+    m64 = m64_known()
+    known.update(m64)
     seen: dict[str, set[str]] = {name: set() for name in known}
     for path, entry in _entries():
         assert entry.suite in known, f"{path.name}: unknown or retired suite {entry.suite!r}"
@@ -238,7 +259,7 @@ def test_every_cassette_belongs_to_a_known_case_and_suite_and_none_is_orphaned()
         seen[entry.suite] |= set(entry.case_ids)
         assert path.parent.name == entry.model
     for suite, ids in known.items():
-        if suite in SOP_SPLITS:
+        if suite in SOP_SPLITS or suite in m64:
             continue
         assert ids <= seen[suite], f"{suite}: no cassette names {sorted(ids - seen[suite])[:5]}"
 
@@ -436,7 +457,7 @@ def test_ledger_suite_names_are_known_or_the_historical_bitext_run() -> None:
         (run_id,) = historical
         assert run_id == "20261217T070141Z-1224c6"
         assert {x["suite"] for x in _ledger() if x["run_id"] == run_id} == {"bitext"}
-    assert {x["suite"] for x in _ledger()} <= ALL_SUITE_NAMES | {"bitext"}
+    assert {x["suite"] for x in _ledger()} <= ALL_SUITE_NAMES | set(m64_known()) | {"bitext"}
 
 
 @pytest.mark.parametrize("suite", BITEXT_NAMES)

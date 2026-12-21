@@ -87,10 +87,10 @@ def suite(monkeypatch: pytest.MonkeyPatch) -> FakeSuite:
     return s
 
 
-def test_the_registry_holds_exactly_the_five_older_suites_and_the_six_m6_suites() -> None:
+def test_the_registry_holds_exactly_the_five_older_suites_the_six_m6_suites_and_the_demo() -> None:
     older = {"classifier", "bitext-dev", "bitext-test", "sop-dev", "sop-test"}
     m6 = {"reply-dev", "reply-test", "guard-dev", "guard-test", "kb-e2e-dev", "kb-e2e-test"}
-    assert set(run.SUITES) == older | m6
+    assert set(run.SUITES) == older | m6 | {"demo"}
 
 
 def test_suite_report_fields() -> None:
