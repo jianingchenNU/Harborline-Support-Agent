@@ -743,6 +743,9 @@ a second failing pass holds the draft (`guard_failed`); a failed Haiku call hold
 goes to `human_review` without an approval request. The approval detail shows the findings of
 the shown version; the Haiku check of an approver's text is advisory (stored with source
 `guard`, never blocking; one `guard_unavailable` finding when it cannot be made).
+An amount, percentage or date in a sentence with commitment wording must be authorised by the
+verdict or an executed action whatever else it traces to (§8 "Commitment wording"); the drafter
+prompt `draft_reply` v2 keeps information and commitments in separate sentences.
 Decisions recorded at M6.1 (lead rulings, 2026-12-20):
 - Escalated, taken-over or flagged tickets never enter the drafter: `identify_sender` records
   `ticket_actionable` (`common.tickets.actionable.agent_actionable` under the ticket lock) and
@@ -1434,6 +1437,21 @@ promise) and tone. It can only hold (change C): `combine` never drops a code fin
 timeout (`GraphDeps.guard_timeout_s`) or invalid answer holds with `guard_unavailable`. Details
 name a kind and minor units, never the text found. The same code checks block an approver's
 edited text at the decision API (422); the Haiku check on it is advisory (change F).
+Commitment wording (owner ruling on the M6.2b commitments check, 2026-12-20): the body is cut
+into sentences (`split_sentences`: ".", "!", "?", ";" and a newline; never inside a decimal
+number, after an abbreviation such as "e.g." or "incl." or a German ordinal day). A sentence
+with a term of `COMMITMENT_TERMS` (a public code lexicon in en/de/fr/es/it/nl/pt: refund,
+credit, reimburse, compensate, pay back, waive, deduct, discount, "<number>% off" and their
+equivalents; matched case-insensitively at a word start; `is_commitment_sentence`) is a
+promise: an amount in it that is not authorised is `amount_mismatch` whatever else it traces to,
+a percentage in it is `unauthorized_discount` whatever it traces to, and a date in it must be one
+of the verdicts' dates (`Evidence.authorised_dates`) or it is `untraced_commitment`. An
+information sentence is judged as before ("Your order total is EUR 1,150.00." stays clean). The
+drafter prompt (`draft_reply` v2) keeps information and commitments in separate sentences. A
+false positive of the lexicon only holds a reply. Known limit (recorded): a promise worded
+without any lexicon term is not caught by code; the Haiku check and, for money actions, the
+approver are the layers behind it (the guard-alone set of change D holds one such pair in dev
+and one in test).
 
 ## 9. Security
 - Prompts: system prompt fixed; untrusted content wrapped in `<untrusted_email>` /

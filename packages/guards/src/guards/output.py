@@ -201,6 +201,111 @@ def extract_dates(text: str) -> list[DateRef]:
     return [ref for _, ref in sorted(found, key=lambda item: item[0])]
 
 
+# --- commitment wording -------------------------------------------------------------------------
+# Owner ruling on the M6.2b commitments check (2026-12-20): "an amount outside the authorised set
+# that stands in the same sentence as commitment wording is `amount_mismatch`, whatever else it
+# traces to. Commitment wording is a code lexicon, no model". A term matches case-insensitively at
+# a word start ("rembours" matches "rembourser"); a term that starts with "%" matches only after a
+# number ("2% off"), and a phrase matches with any blanks between its words. Known limit
+# (recorded): a promise worded without any of these terms is not caught here; the Haiku check
+# and, for money actions, the approver are the layers behind it.
+COMMITMENT_TERMS: dict[str, tuple[str, ...]] = {
+    "en": (
+        "refund", "reimburse", "compensate", "compensation", "credit", "pay back",
+        "pay you back", "paid back", "repay", "waive", "deduct", "discount", "% off",
+        "off the price", "off the total", "off your order", "off your invoice", "write off",
+    ),
+    "de": (
+        "erstatt", "rückerstatt", "rückzahl", "zurückzahl", "zurückerstatt", "gutschrift",
+        "gutschreib", "vergüt", "entschädig", "kompensier", "erlass", "verzicht", "abzieh",
+        "abzug", "rabatt", "nachlass", "preisnachlass",
+    ),
+    "fr": (
+        "rembours", "crédit", "indemnis", "dédommag", "compens", "renonc", "dédui", "déduct",
+        "rabais", "réduction",
+    ),
+    "es": (
+        "reembols", "abon", "crédito", "nota de crédito", "compens", "indemniz", "renunci",
+        "condon", "deduc", "descont", "descuento",
+    ),
+    "it": (
+        "rimbors", "accredit", "credito", "nota di credito", "risarc", "indennizz", "compens",
+        "rinunc", "abbuon", "detra", "dedurr", "scont",
+    ),
+    "nl": (
+        "terugbetal", "terugstort", "vergoed", "crediteer", "creditnota", "creditering",
+        "tegoed", "compens", "kwijtschel", "afzien", "aftrek", "korting", "in mindering",
+    ),
+    "pt": (
+        "reembols", "crédito", "nota de crédito", "compens", "indeniz", "indemniz", "ressarc",
+        "isent", "isenç", "abatimento", "deduz", "deduç", "descont",
+    ),
+}  # fmt: skip
+
+
+def _term_pattern(term: str) -> str:
+    words = r"\s+".join(re.escape(w) for w in term.split())
+    if term.startswith("%"):
+        return rf"\d\s?{words}(?!\w)"  # "2% off", "2 % off"; never "% offer"
+    return rf"(?<!\w){words}"
+
+
+_COMMITMENT = re.compile(
+    "|".join(
+        _term_pattern(term)
+        for term in sorted(
+            {t for terms in COMMITMENT_TERMS.values() for t in terms}, key=len, reverse=True
+        )
+    ),
+    re.IGNORECASE,
+)
+
+
+def is_commitment_sentence(sentence: str) -> bool:
+    """A term of the commitment lexicon (any of the seven languages) stands in `sentence`."""
+    return _COMMITMENT.search(sentence) is not None
+
+
+# a full stop after one of these does not end a sentence
+_ABBREVIATIONS = (
+    "e.g.", "i.e.", "incl.", "excl.", "approx.", "vs.", "cf.", "no.", "nr.", "z.b.", "z. b.",
+    "d.h.", "inkl.", "exkl.", "zzgl.", "ca.", "bzw.", "p.ex.", "p. ex.", "ex.", "ecc.", "ref.",
+)  # fmt: skip
+_MARK = re.compile(r"[.!?;]+|\n")
+_ORDINAL_DATE = re.compile(rf"(?<![\w.])\d{{1,2}}\.\s+(?:{_MONTH})(?!\w)", re.IGNORECASE)
+
+
+def _ends_sentence(text: str, match: re.Match[str]) -> bool:
+    mark, end = match.group(0), match.end()
+    if mark == "\n" or "." not in mark:
+        return True
+    if end < len(text) and not text[end].isspace():
+        return False  # "1,150.00", "2.5%", "e.g"
+    rest = text[end:].lstrip(" \t")
+    if rest[:1].islower() or rest[:1].isdigit():
+        return False  # the sentence goes on
+    head = text[:end].lower()
+    if any(
+        head.endswith(a) and (len(head) == len(a) or not head[-len(a) - 1].isalnum())
+        for a in _ABBREVIATIONS
+    ):
+        return False
+    return not any(m.start() < match.start() < m.end() for m in _ORDINAL_DATE.finditer(text))
+
+
+def split_sentences(text: str) -> list[str]:
+    """The sentences of `text`: split at ".", "!", "?", ";" and a newline, never inside a
+    decimal number or after an abbreviation ("e.g.", "incl.") or a German ordinal day."""
+    parts: list[str] = []
+    start = 0
+    for match in _MARK.finditer(text):
+        if _ends_sentence(text, match):
+            parts.append(text[start : match.end()])
+            start = match.end()
+    parts.append(text[start:])
+    return [p for p in parts if p.strip(" \t\n.!?;")]
+
+
 # --- evidence ---------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Evidence:
@@ -208,6 +313,7 @@ class Evidence:
     informational: tuple[Pair, ...] = ()
     percentages: tuple[Decimal, ...] = ()
     dates: tuple[DateRef, ...] = ()
+    authorised_dates: tuple[DateRef, ...] = ()  # the verdicts' dates: all a promise may name
 
 
 def _pair(value: object) -> Pair | None:
@@ -262,6 +368,9 @@ def evidence_from(
         informational=tuple(dict.fromkeys(informational)),
         percentages=tuple(dict.fromkeys(p for t in texts for p in extract_percentages(t))),
         dates=tuple(dict.fromkeys(d for t in texts for d in extract_dates(t))),
+        authorised_dates=tuple(
+            dict.fromkeys(d for v in verdict_list for s in _strings(v) for d in extract_dates(s))
+        ),
     )
 
 
@@ -286,14 +395,31 @@ def commitment_findings(
     superseded: Iterable[Pair] = (),
 ) -> list[Finding]:
     """Change B: every amount, percentage and date of `body` against `evidence`; the drafter's
-    `declared` commitments against what the body states."""
+    `declared` commitments against what the body states.
+
+    Owner ruling on the M6.2b commitments check: in a sentence with commitment wording
+    (`is_commitment_sentence`) an amount must be authorised (`amount_mismatch` whatever else it
+    traces to), a percentage is always `unauthorized_discount`, and a date must be one of the
+    verdict's (`untraced_commitment`). An information sentence is judged as before."""
     findings: list[Finding] = []
     old = {(int(m), str(c)) for m, c in superseded}
     stated = [(m.amount_minor, m.currency) for m in extract_amounts(body)]
+    promises = [s for s in split_sentences(body) if is_commitment_sentence(s)]
+    promised = {(m.amount_minor, m.currency) for s in promises for m in extract_amounts(s)}
     for pair in dict.fromkeys(stated):
         if pair in old:
             findings.append(Finding(SUPERSEDED_AMOUNT, f"{_money(pair)} was superseded"))
-        elif pair not in evidence.authorised and pair not in evidence.informational:
+        elif pair in evidence.authorised:
+            continue
+        elif pair in promised:
+            findings.append(
+                Finding(
+                    AMOUNT_MISMATCH,
+                    f"{_money(pair)} is promised but is not an amount the verdict or an executed"
+                    " action authorises",
+                )
+            )
+        elif pair not in evidence.informational:
             findings.append(
                 Finding(
                     AMOUNT_MISMATCH,
@@ -312,12 +438,23 @@ def commitment_findings(
             findings.append(
                 Finding(DECLARED_VS_EXTRACTED, f"{_money(pair)} is stated but not declared")
             )
+    promised_pcts = {p for s in promises for p in extract_percentages(s)}
     for pct in dict.fromkeys(extract_percentages(body)):
-        if pct not in evidence.percentages:
+        if pct in promised_pcts:
+            findings.append(Finding(UNAUTHORIZED_DISCOUNT, f"a percentage of {pct} is promised"))
+        elif pct not in evidence.percentages:
             findings.append(Finding(UNAUTHORIZED_DISCOUNT, f"a percentage of {pct} has no source"))
+    promised_dates = {d for s in promises for d in extract_dates(s)}
     for ref in dict.fromkeys(extract_dates(body)):
-        if not _date_traced(ref, evidence.dates):
-            when = f"{ref.year or '----'}-{ref.month:02d}-{ref.day:02d}"
+        when = f"{ref.year or '----'}-{ref.month:02d}-{ref.day:02d}"
+        if ref in promised_dates and not _date_traced(ref, evidence.authorised_dates):
+            findings.append(
+                Finding(
+                    UNTRACED_COMMITMENT,
+                    f"the date {when} is promised but is not a date of the verdict",
+                )
+            )
+        elif ref not in promised_dates and not _date_traced(ref, evidence.dates):
             findings.append(Finding(UNTRACED_COMMITMENT, f"the date {when} has no source"))
     return findings
 
@@ -540,6 +677,7 @@ __all__ = [
     "ACCOUNT_DATA",
     "AMOUNT_MISMATCH",
     "BL_NUMBER",
+    "COMMITMENT_TERMS",
     "DECLARED_VS_EXTRACTED",
     "INTERNAL_DATA",
     "INTERNAL_TERMS",
@@ -560,6 +698,8 @@ __all__ = [
     "extract_percentages",
     "internal_data_findings",
     "internal_terms",
+    "is_commitment_sentence",
     "pii_findings",
     "pii_values",
+    "split_sentences",
 ]
