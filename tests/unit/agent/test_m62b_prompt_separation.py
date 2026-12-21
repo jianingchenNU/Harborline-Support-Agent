@@ -11,9 +11,13 @@ from pathlib import Path
 PROMPT = Path(__file__).resolve().parents[3] / "packages" / "agent" / "prompts" / "draft_reply.md"
 
 
-def test_the_drafter_prompt_header_is_version_2() -> None:
+def test_the_drafter_prompt_header_is_version_2_or_later_and_keeps_the_v2_rules() -> None:
+    """M6.4 dev round 2 raised the version to 3; the version-2 separation rules stay."""
     first = PROMPT.read_text(encoding="utf-8").splitlines()[0]
-    assert re.fullmatch(r"<!--\s*version:\s*2\b.*-->", first.strip()), first
+    m = re.match(r"<!--\s*version:\s*(\d+)\b", first.strip())
+    assert m and int(m.group(1)) >= 2, first
+    assert "v2 2026-12-21, M6.2b: information and commitments in separate sentences" in first
+    assert "Keep information and commitments in separate sentences" in PROMPT.read_text("utf-8")
 
 
 def test_the_drafter_prompt_keeps_information_and_commitments_in_separate_sentences() -> None:

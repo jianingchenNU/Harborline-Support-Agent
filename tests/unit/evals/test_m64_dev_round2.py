@@ -62,7 +62,7 @@ def legacy_body(delivered_at: str | None) -> dict[str, Any]:
                 "eventType": "EQUIPMENT",
                 "eventCode": "GTOT",
                 "classifier": "ACT",
-                "location": "NLRTM",
+                "location": "DKAAR",
                 "at": delivered_at,
             }
         )
@@ -72,7 +72,7 @@ def legacy_body(delivered_at: str | None) -> dict[str, Any]:
         "bl_no": "HLBN26110457",
         "container_nos": ["MSKU1234567"],
         "pol": "CNSHA",
-        "pod": "NLRTM",
+        "pod": "DKAAR",
         "etd": "2026-10-01",
         "eta": "2026-12-01",
         "status": "DELIVERED",

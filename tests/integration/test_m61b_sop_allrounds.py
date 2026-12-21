@@ -140,12 +140,47 @@ M62B_ADDED_PROMPT = "packages/agent/src/agent/prompts/guard_output.md"  # M6.2b
 M61_SANCTIONED_EDITS = ("tests/integration/test_m54e_sop_replay.py",)
 
 
+M64_CASSETTE_SUITES = ("reply-", "guard-", "kb-e2e-", "demo")  # M6.4: tagged by the suite field
+
+
+def at_base(path: str) -> str | None:
+    done = subprocess.run(  # noqa: S603  (fixed arguments)
+        ["git", "show", f"{BASE}:{path}"],  # noqa: S607
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.stdout if done.returncode == 0 else None
+
+
+def m64_sanctioned(path: str) -> bool:
+    """What M6.4 adds to the pinned set and nothing else: a NEW cassette (absent at BASE) whose
+    suite tag is one of the M6.4 suites, and the ledger when BASE's lines are untouched and every
+    added line is an M6 line. SOP cassettes (existing or new), the registry and the SOP case files
+    stay pinned."""
+    full = REPO / path
+    if path.startswith("evals/cassettes/") and path.endswith(".json"):
+        if at_base(path) is not None or not full.is_file():
+            return False
+        suite = str(json.loads(full.read_text(encoding="utf-8")).get("suite", ""))
+        return suite.startswith(M64_CASSETTE_SUITES)
+    if path == "evals/ledger/ledger.jsonl":
+        old = (at_base(path) or "").splitlines()
+        now = full.read_text(encoding="utf-8").splitlines()
+        if now[: len(old)] != old:
+            return False
+        return all(json.loads(x).get("phase") == "M6" for x in now[len(old) :] if x.strip())
+    return False
+
+
 def pinned_changes(*args: str) -> list[str]:
-    """The lines of a git listing over the pinned set, minus the one allowed new file."""
+    """The lines of a git listing over the pinned set, minus the sanctioned new files."""
     return [
         line for line in git(*args, "--", *PINNED).splitlines()
         if line.strip()
         and not line.strip().endswith((M61_ADDED_PROMPT, M62B_ADDED_PROMPT, *M61_SANCTIONED_EDITS))
+        and not m64_sanctioned(line.split()[-1])
     ]  # fmt: skip
 
 

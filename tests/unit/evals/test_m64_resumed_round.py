@@ -16,6 +16,7 @@ Dev summary line (`evals.run.main` stdout): for the ungated M6.4 dev suites (`re
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -76,7 +77,12 @@ class Rig:
         return [json.loads(x) for x in self.ledger_path.read_text().splitlines() if x]
 
     def written(self) -> list[dict[str, Any]]:
-        return [json.loads(p.read_text()) for p in sorted(self.results.glob(f"*-{SUITE}*.json"))]
+        def round_of(path: Path) -> int:
+            m = re.search(r"-r(\d+)\.json$", path.name)
+            return int(m.group(1)) if m else 1
+
+        files = sorted(self.results.glob(f"*-{SUITE}*.json"), key=round_of)
+        return [json.loads(p.read_text()) for p in files]
 
 
 def spend(ledger: Any, cost_input: int = 4000) -> None:

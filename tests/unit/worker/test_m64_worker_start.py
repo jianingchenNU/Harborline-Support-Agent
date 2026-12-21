@@ -40,6 +40,9 @@ def worker_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None
     monkeypatch.setenv("VALKEY_URL", "redis://:secret@example.test:6390/2")
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/db")
     monkeypatch.setenv("CHECKPOINT_DATABASE_URL", "postgresql://u:p@127.0.0.1:1/db")
+    cassettes = tmp_path / "cassettes"  # the replay start-up guard needs the directory to exist
+    cassettes.mkdir()
+    monkeypatch.setenv("CASSETTE_DIR", str(cassettes))
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
