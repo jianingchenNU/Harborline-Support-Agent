@@ -359,4 +359,14 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    and `guard_output` v2 (findings list only claims the evidence contradicts or lacks; a
    supported claim is never a finding; a hold names its claim). The cassettes of the old prompts
    stay as recorded; the new versions miss until the next dev round is recorded.
+13. **Dev round 3 tuning, the last (lead ruling, d95378b).** `draft_reply` v4 adds rule 8 only: a
+   date, an amount or a percentage the customer proposes or asks for is never repeated unless the
+   context contains it (a tool result, a retrieved document, a verdict or an executed action);
+   the reply declines without restating the figure ("we cannot confirm that date"). Rules 1 to 7
+   and the header history are kept. A recording's report follows its round:
+   `evals.reporting.report_path(..., round_no)` mirrors `result_path`, and when `evals.run`
+   records an M6.4 suite with a dated `--report <date>-<suite>.md` (the `make test-live` name),
+   the report is written beside it under the stem of the results file of that round (round 2 ->
+   `-r2.md`); any other `--report` path is kept as given (decision of mine: the resumed-round test
+   writes `report.md`).
 

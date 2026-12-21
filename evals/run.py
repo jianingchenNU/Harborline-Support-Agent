@@ -796,11 +796,13 @@ def main(
         m64_docs[r.suite] = _m64_document(
             r, mode=mode, model_ids=(model_id, cfg.model_reasoning), run_ids=run_ids
         )
+    written: dict[str, Path] = {}  # suite -> the results file of this recording's round
     if record:  # the measurement of an M6.4 recording: the next round's results file
         for name, document in m64_docs.items():
             round_no = len(committed_results(SUITES[name], rdir)) + 1
             path = result_path(rdir, str(document["date"]), name, round_no)
             dump_m64_results(document, path)
+            written[name] = path
             print(f"{name}: results written to {path}")
 
     if report_path is not None:
@@ -818,7 +820,14 @@ def main(
         if m64_docs:  # rendered by code from the results document and the ledger
             lines = read_ledger(ledger_file)
             text = "\n".join(render_m64(doc, lines) for doc in m64_docs.values())
+        if len(written) == 1:  # a recording's report follows its round: never another's file
+            ((name, results_file),) = written.items()
+            round_name = re.compile(r"\d{4}-\d{2}-\d{2}-" + re.escape(name) + r"(-r\d+)?")
+            if round_name.fullmatch(report_path.stem):  # make test-live's dated name
+                report_path = report_path.parent / f"{results_file.stem}.md"
         report_path.write_text(text, encoding="utf-8")
+        if written:
+            print(f"report written to {report_path}")
 
     if results_path is not None:
         for document in m64_docs.values():

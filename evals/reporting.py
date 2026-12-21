@@ -28,8 +28,9 @@ def result_path(results_dir: Path, date: str, suite: str, round_no: int = 1) -> 
     return results_dir / f"{date}-{suite}{suffix}.json"
 
 
-def report_path(reports_dir: Path, date: str, suite: str) -> Path:
-    return reports_dir / f"{date}-{suite}.md"
+def report_path(reports_dir: Path, date: str, suite: str, round_no: int = 1) -> Path:
+    """`<reports_dir>/<date>-<suite>.md`; round n >= 2 gets `-r<n>` (as `result_path`)."""
+    return reports_dir / f"{result_path(reports_dir, date, suite, round_no).stem}.md"
 
 
 def results_document(
