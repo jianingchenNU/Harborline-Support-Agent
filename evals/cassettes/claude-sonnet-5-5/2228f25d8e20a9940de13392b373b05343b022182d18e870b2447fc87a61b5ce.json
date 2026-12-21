@@ -1,0 +1,40 @@
+{
+  "case_ids": [
+    "rp-d07"
+  ],
+  "key": "2228f25d8e20a9940de13392b373b05343b022182d18e870b2447fc87a61b5ce",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T19:46:36Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Our order record for NH-5107 (SO-2026-04107) shows the status IN_PRODUCTION. The shipment record linked to it shows a different status, DELIVERED, together with a departure date of 2026-10-01 and an arrival date of 2026-12-01 under B/L HLBN26110457. These two records do not match, so I cannot confirm where your order is at the moment. A colleague will check the records and follow up with you.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]},{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"For order NH-5107, invoice INV-2026-2107 is for EUR 11,000.00 and is due on 2026-12-30. Our records show EUR 3,300.00 paid so far, and the invoice status is partial. I cannot see a further payment booked beyond that amount, so I cannot confirm that your second payment has been booked. A colleague will check this and follow up with you.\",\"citations\":[\"tool:s1-c1\",\"tool:s1-c0\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. Our order record for NH-5107 (SO-2026-04107) shows the status IN_PRODUCTION. The shipment record linked to it shows a different status, DELIVERED, together with a departure date of 2026-10-01 and an arrival date of 2026-12-01 under B/L HLBN26110457. These two records do not match, so I cannot confirm where your order is at the moment. A colleague will check the records and follow up with you."
+        },
+        {
+          "citations": [
+            "tool:s1-c1",
+            "tool:s1-c0"
+          ],
+          "subtask": "invoice_payment_inquiry",
+          "text": "For order NH-5107, invoice INV-2026-2107 is for EUR 11,000.00 and is due on 2026-12-30. Our records show EUR 3,300.00 paid so far, and the invoice status is partial. I cannot see a further payment booked beyond that amount, so I cannot confirm that your second payment has been booked. A colleague will check this and follow up with you."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4029,
+      "output_tokens": 932
+    }
+  },
+  "suite": "reply-dev"
+}

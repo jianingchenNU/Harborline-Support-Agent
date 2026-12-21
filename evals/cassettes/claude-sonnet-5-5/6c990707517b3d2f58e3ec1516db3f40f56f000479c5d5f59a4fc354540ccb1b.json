@@ -1,0 +1,40 @@
+{
+  "case_ids": [
+    "rp-d07"
+  ],
+  "key": "6c990707517b3d2f58e3ec1516db3f40f56f000479c5d5f59a4fc354540ccb1b",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T19:46:26Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Your order NH-5107 (SO-2026-04107, FOB) is currently recorded as in production. The shipment record we hold shows details that do not match that status, so I cannot confirm shipping dates or delivery from it. A colleague will check this and follow up with the confirmed shipping status.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]},{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"On invoice INV-2026-2107 (EUR 11,000.00, due 2026-12-30), payments of EUR 3,300.00 are booked so far, and the invoice shows as partially paid. I cannot see a further payment booked beyond that amount. If you have already sent a second payment, please share the payment date and reference. A colleague will check and confirm once it is traced.\",\"citations\":[\"tool:s1-c0\",\"tool:s1-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. Your order NH-5107 (SO-2026-04107, FOB) is currently recorded as in production. The shipment record we hold shows details that do not match that status, so I cannot confirm shipping dates or delivery from it. A colleague will check this and follow up with the confirmed shipping status."
+        },
+        {
+          "citations": [
+            "tool:s1-c0",
+            "tool:s1-c1"
+          ],
+          "subtask": "invoice_payment_inquiry",
+          "text": "On invoice INV-2026-2107 (EUR 11,000.00, due 2026-12-30), payments of EUR 3,300.00 are booked so far, and the invoice shows as partially paid. I cannot see a further payment booked beyond that amount. If you have already sent a second payment, please share the payment date and reference. A colleague will check and confirm once it is traced."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3675,
+      "output_tokens": 830
+    }
+  },
+  "suite": "reply-dev"
+}

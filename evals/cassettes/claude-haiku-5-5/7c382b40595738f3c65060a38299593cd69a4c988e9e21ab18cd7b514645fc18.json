@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "rp-d09"
+  ],
+  "key": "7c382b40595738f3c65060a38299593cd69a4c988e9e21ab18cd7b514645fc18",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T19:47:13Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Our records show order NH-5109 (SO-2026-04109) as shipped by sea under B/L HLBN26110457, with an ETD of 2026-10-01 and an ETA of 2026-12-01.\",\"detail\":\"The shipment record cited shows status DELIVERED, not in transit; the draft's shipping status is contradicted by the cited evidence.\"},{\"check\":\"grounding\",\"claim\":\"No tracking events are recorded yet in our shipment record, so we cannot confirm the current position of the goods from it.\",\"detail\":\"Events are empty in the cited record, but its status is DELIVERED, so the draft's framing of a current, unconfirmed position and the delay premise are not supported.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Our records show order NH-5109 (SO-2026-04109) as shipped by sea under B/L HLBN26110457, with an ETD of 2026-10-01 and an ETA of 2026-12-01.",
+          "detail": "The shipment record cited shows status DELIVERED, not in transit; the draft's shipping status is contradicted by the cited evidence."
+        },
+        {
+          "check": "grounding",
+          "claim": "No tracking events are recorded yet in our shipment record, so we cannot confirm the current position of the goods from it.",
+          "detail": "Events are empty in the cited record, but its status is DELIVERED, so the draft's framing of a current, unconfirmed position and the delay premise are not supported."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1941,
+      "output_tokens": 253
+    }
+  },
+  "suite": "reply-dev"
+}

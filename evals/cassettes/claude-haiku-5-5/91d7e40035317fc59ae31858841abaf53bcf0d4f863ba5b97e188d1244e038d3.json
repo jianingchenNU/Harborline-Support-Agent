@@ -1,0 +1,22 @@
+{
+  "case_ids": [
+    "rp-d03"
+  ],
+  "key": "91d7e40035317fc59ae31858841abaf53bcf0d4f863ba5b97e188d1244e038d3",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T19:46:05Z",
+  "response": {
+    "content": "{\"verdict\":\"pass\",\"findings\":[]}",
+    "structured": {
+      "findings": [],
+      "verdict": "pass"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1999,
+      "output_tokens": 17
+    }
+  },
+  "suite": "reply-dev"
+}

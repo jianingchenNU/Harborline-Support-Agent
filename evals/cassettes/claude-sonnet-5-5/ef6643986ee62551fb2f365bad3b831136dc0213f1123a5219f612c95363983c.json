@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d09"
+  ],
+  "key": "ef6643986ee62551fb2f365bad3b831136dc0213f1123a5219f612c95363983c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T19:47:02Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"delivery_delay_complaint\",\"text\":\"Thank you for your message, and we are sorry your order has not arrived as expected. Our records show PO NH-5109 (SO-2026-04109) as shipped by sea under B/L HLBN26110457, with an ETD of 2026-10-01 and an ETA of 2026-12-01. The shipment record currently shows the status as delivered, which does not match what you report, so a colleague will check the delivery status with the carrier. We cannot yet say what the outcome will be, as no decision on this has been made. The colleague will follow up with you directly once that check is done.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "delivery_delay_complaint",
+          "text": "Thank you for your message, and we are sorry your order has not arrived as expected. Our records show PO NH-5109 (SO-2026-04109) as shipped by sea under B/L HLBN26110457, with an ETD of 2026-10-01 and an ETA of 2026-12-01. The shipment record currently shows the status as delivered, which does not match what you report, so a colleague will check the delivery status with the carrier. We cannot yet say what the outcome will be, as no decision on this has been made. The colleague will follow up with you directly once that check is done."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3203,
+      "output_tokens": 617
+    }
+  },
+  "suite": "reply-dev"
+}
