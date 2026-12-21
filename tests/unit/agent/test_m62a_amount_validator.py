@@ -145,13 +145,14 @@ def test_a_money_action_without_an_amount_is_a_mismatch() -> None:
     assert (got.outcome, got.reasons) == ("block", (REASON,))
 
 
-def test_a_verdict_without_an_eligible_amount_leaves_nothing_to_compare_with() -> None:
+def test_a_verdict_without_an_eligible_amount_blocks_a_money_action() -> None:
     for v in (
         verdict(None),
         verdict(Money(amount_minor=9_600, currency="EUR"), key="something_else"),
     ):
-        got = decide(proposal("issue_refund", 123), v)
-        assert REASON not in got.reasons and got.outcome == "approval"
+        for tool in MONEY_ACTIONS:
+            got = decide(proposal(tool, 123), v)
+            assert (got.outcome, got.reasons) == ("block", (REASON,))
 
 
 def test_the_earlier_rules_still_come_first() -> None:

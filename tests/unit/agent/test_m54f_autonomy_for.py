@@ -32,6 +32,7 @@ from hypothesis import strategies as st
 
 from agent.deps import GraphDeps
 from agent.risk import FORCING_FLAGS, GateAction, GateDecision, gate
+from common.money import Money
 from policy import PolicyVerdict
 from policy.sops.intent_map import load_intent_map
 from policy.sops.registry import default_sop_registry
@@ -60,7 +61,8 @@ def verdict(decision: str = "auto_approve") -> PolicyVerdict:
         approvers=approvers,
         approval_level="+".join(sorted(approvers)) or None,
         rule_ids=("CLM-AUTO-BAND-USD200",),
-        computed={},
+        # M6.2a: a money action must equal the verdict's eligible amount; action_of() carries 50.00
+        computed={"eligible_amount": Money(amount_minor=5000, currency="EUR")},
     )
 
 

@@ -107,6 +107,11 @@ DEFERRED: dict[tuple[str, str], str] = {
     ("06_refund_approval.feature", "Rejection leads to a policy-based decline draft"): "M6.1",
     # M6.2a (m6-plan, owner decision 1): its steps name the trace exporter, which M8.2 builds
     ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
+    # M6.2a: its last step, "the reply says the order could not be found", is a drafted reply
+    (
+        "08_security_guardrails.feature",
+        "Cross-account order reference is treated as not found",
+    ): "M6.1",
 }
 
 
