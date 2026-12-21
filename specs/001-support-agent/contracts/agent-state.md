@@ -180,6 +180,20 @@ feedback of the one redraft, details only), `guard_attempts` (int: passes of the
 reasons added: `guard_failed` (a second failing pass) and `guard_unavailable` (the Haiku check
 failed, timed out or answered outside its schema); an earlier review reason of the run is kept
 instead. Event added: `draft.held` {draft_id, reason} also with these two reasons.
+M6.3 (graph 1.3, field added; plan §4.1b, §4.6): `reply_hold` now holds a reason of
+`agent.send_policy.HOLD_PRECEDENCE` (`taken_over`, `escalated`, `human_requested`,
+`injection_suspected`, `unverified_sender`, `unverified_recipient`, `reply_rate_limited`,
+`decline_review`, `autonomy_review`) from `send_gate`, or `send_failed` / `reply_uncertain` from
+`send_reply`; None when the draft was sent. `reply_sent` (`{outbound_id}` of the reply
+`send_reply` sent in this run; None otherwise; reset by every fresh run). Every hold goes to
+`human_review`: the ticket's reason is the run's own when it names a human-needed condition
+(anything but none, `needs_info`, `reply_required`), else the hold reason; the state's
+`review_reason` is not changed by a hold. A SENT clarifying
+question ends `awaiting_customer` / `needs_info`; a sent reply or decline resolves the ticket
+where the status machine allows. Review reasons added: the hold reasons above, `send_failed`,
+`reply_uncertain` (+ ticket flag `reply_uncertain`), `human_requested` (the HUMAN latch in
+`identify_sender`: ticket flag `human_requested`, in `NOT_ACTIONABLE_FLAGS`). `send_not_enabled`
+is no longer written.
 
 ```python
 class Paragraph(BaseModel):          # agent.drafting.models, extra keys forbidden

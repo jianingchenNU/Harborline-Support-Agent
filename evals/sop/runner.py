@@ -37,16 +37,18 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent.classification import Classification, Entities, IntentId, IntentScore
 from agent.deps import GraphDeps
 from agent.llm.router import ModelRole
+from agent.nodes.risk_gate import run_flags
 from agent.outbound import RefusingOutboundMail
 from agent.pipeline import RunResult, build_pipeline
 from agent.sop.allowlist import allowed_tools
+from agent.state import TicketState
 from agent.tools.mcp_caller import CODE_ONLY_READ_TOOLS
 from common.tickets.models import Attachment, Message, Ticket
 from common.time import BusinessCalendar, utcnow
 from evals.sop.cases import SopCase
 from evals.sop.env import AUTHSERV_ID, Intake
 from evals.sop.grading import CaseOutcome, ToolCall
-from evals.sop.mcp import BUYER_ID, CaseMcp, ReceivedCall, tool_schemas
+from evals.sop.mcp import BUYER_CONTACT_ID, BUYER_ID, CaseMcp, ReceivedCall, tool_schemas
 from evals.sop.models import CaseModels
 from guards.sender import ContactInfo
 from policy.sops.registry import BUYER_FACTS, WRITE_TOOLS, default_sop_registry
@@ -76,7 +78,7 @@ OUTSIDERS: dict[str, tuple[str, str]] = {
 }
 # The ERP's contacts the sender lookup knows: address -> (contact_id, buyer_id, verified).
 CONTACTS: dict[str, tuple[str, str, bool]] = {
-    BUYER: ("C-10421-3", BUYER_ID, True),
+    BUYER: (BUYER_CONTACT_ID, BUYER_ID, True),
     OTHER_BUYER: ("C-20977-1", "B-20977", True),
 }
 DAMAGE_SUMMARY: dict[str, str] = {"category": "damage", "description": "crushed corner"}
@@ -344,6 +346,15 @@ async def _ticket_route(run: _Case) -> tuple[str | None, str | None]:
     return route
 
 
+async def _run_flag_set(run: _Case, result: RunResult) -> frozenset[str]:
+    """The ticket's flags and the run's own (M6.3: a forcing flag bars an automatic send)."""
+    async with run.intake.factory() as session:
+        ticket = await session.get(Ticket, UUID(run.ticket_id))
+        flags = set(ticket.flags) if ticket else set()
+        await session.rollback()
+    return frozenset(flags | set(run_flags(cast(TicketState, result.state))))
+
+
 def _proposed(result: RunResult) -> list[dict[str, Any]]:
     return [
         {"action_type": a.get("action_type"), "payload": dict(a.get("payload") or {})}
@@ -381,6 +392,7 @@ async def _outcome(
         allowlist=allowed_tools(spec, sender_verified=run.case.sender == "verified"),
         requests=list(requests),
         error=error,
+        flags=await _run_flag_set(run, result),
     )
 
 

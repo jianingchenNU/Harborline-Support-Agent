@@ -23,6 +23,11 @@ from agent.tools.mcp_caller import CODE_ONLY_READ_TOOLS
 from evals.sop.cases import ErpState, Order
 
 BUYER_ID = "B-10421"
+# M6.3: the verified contacts of BUYER_ID in the eval's ERP (`evals.sop.runner.CONTACTS`): the
+# only recipients an R1 `send_document` reaches, as commerce-mcp's own check
+BUYER_CONTACT_ID = "C-10421-3"
+R1_SEND = "send_document"
+VERIFIED_BUYER_CONTACTS: frozenset[str] = frozenset({BUYER_CONTACT_ID})
 POD = "DKAAR"
 NOT_BUYER_SCOPED: frozenset[str] = frozenset(
     {"find_contact_by_email", "get_product", "search_products", "get_fx_rate"}
@@ -171,6 +176,11 @@ class CaseMcp:
         if answer is None:
             if name in _write_tools() and self.execute_writes:
                 return self._write(name, arguments, meta)
+            if name == R1_SEND:
+                # M6.3 (owner ruling 2026-12-21): commerce-mcp runs this R1 write without a
+                # token; its own checks are the last line (an issued document of the acting
+                # buyer's order, to a verified contact of that buyer)
+                return self._send_document(arguments, meta)
             if name in _write_tools():
                 return error_result("Unauthorized", "write tools are never executed in M5a")
             return error_result("NotFound", "unknown tool")
@@ -180,7 +190,15 @@ class CaseMcp:
             return error_result("NotFound", "not found")
         return answer(arguments)
 
-    # --- writes (execute_writes only) ------------------------------------------------------
+    def _send_document(self, arguments: dict[str, Any], meta: Any) -> CallToolResult:
+        if arguments.get("to_contact_id") not in VERIFIED_BUYER_CONTACTS:
+            return error_result("NotFound", "not found")
+        doc_type = arguments.get("doc_type")
+        if not any(d.get("type") == doc_type and d.get("issued_at") for d in self.erp.documents):
+            return error_result("ValidationError", "no issued document of that type")
+        return self._write(R1_SEND, arguments, meta)
+
+    # --- writes (execute_writes, or the R1 send) ---------------------------------------------
     def _write(self, name: str, arguments: dict[str, Any], meta: Any) -> CallToolResult:
         key = arguments.get("idempotency_key")
         if not isinstance(key, str) or not key:

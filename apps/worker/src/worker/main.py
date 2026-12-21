@@ -4,8 +4,9 @@ The inbound job runs `agent.pipeline` (the ticket graph, durable since M5.1b) fo
 message. Models come from `build_runtime_router` (`MODEL_MODE`): none by default, replay of
 committed cassettes (`CASSETTE_DIR`; a missing directory stops the worker at start-up), or
 ledger-metered live models only with RUNTIME_LIVE_MODELS=true and RUNTIME_LEDGER_PATH (M5.0b).
-Until M6.3 binds the send adapter the outbound port refuses to send. The sender's contact is
-looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without them the lookup
+The outbound port is the SMTP adapter when SMTP_HOST is set (M6.3, `build_outbound`; compose
+points the worker at Mailpit) and refuses every send otherwise (fail closed). The sender's
+contact is looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without them the lookup
 is `Unavailable` and the message goes to a human. The same HTTP caller is given to the graph
 as `GraphDeps.mcp_call_tool` for `agent.tools.mcp_caller` (the only builder of `_meta`): the SOP
 subgraph sends its model-proposed read calls through it (M5.2). The tools' input schemas are
@@ -49,14 +50,15 @@ from agent.approvals import (
 from agent.contacts import McpContactLookup
 from agent.deps import GraphDeps, check_auto_execute_actions
 from agent.llm.router import build_runtime_router
-from agent.outbound import RefusingOutboundMail
+from agent.outbound import OutboundMail, RefusingOutboundMail
+from agent.outbound_smtp import SmtpOutboundMail
 from agent.pipeline import ThreadBusy, build_pipeline
 from agent.runs.effects import fenced_transaction
 from agent.runs.lease import LEASE_DURATION, Lease, LeaseLost, acquire, live_until, release
 from agent.runs.move import move_if_routed
 from agent.tools.mcp_http import McpHttpToolCaller
 from agent.tools.schemas import ToolSchemas
-from common.config import get_settings
+from common.config import Settings, get_settings
 from common.db import create_engine, make_session_factory
 from common.logging import get_logger
 from common.storage import S3ObjectStore
@@ -355,6 +357,14 @@ async def read_tool_schemas(caller: McpHttpToolCaller) -> dict[str, dict[str, An
         return None
 
 
+def build_outbound(settings: Settings) -> OutboundMail:
+    """M6.3: the one outbound port of the worker process: the SMTP adapter when SMTP_HOST is
+    set, else the refusing port (fail closed: nothing can send)."""
+    if settings.smtp_host:
+        return SmtpOutboundMail(settings.smtp_host, settings.smtp_port, settings.smtp_from)
+    return RefusingOutboundMail()
+
+
 async def on_startup(ctx: dict[str, Any]) -> None:
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from psycopg_pool import AsyncConnectionPool
@@ -397,8 +407,9 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     tool_schemas = ToolSchemas(fetch_tool_schemas)
     await tool_schemas.get()  # the start-up read; None when commerce-mcp does not answer now
     # The one outbound port of the process: the graph's and the approval SLA cron's (M5.6).
-    outbound = RefusingOutboundMail()
+    outbound = build_outbound(settings)
     ctx["outbound"] = outbound
+    _log.info("outbound_mail", adapter=type(outbound).__name__)
     # M5.6: the SLA cron is registered always, but runs only when enabled (default off).
     ctx["approval_sla_enabled"] = settings.approval_sla_cron_enabled
     _log.info("approval_sla_cron", enabled=settings.approval_sla_cron_enabled)
@@ -438,6 +449,8 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             own_domains=settings.own_mail_domains,
             kb_embedder=kb_embedder,
             kb_reranker=kb_reranker,
+            # M6.3: the From address recorded for a sent reply (the SMTP adapter's)
+            reply_from=settings.smtp_from,
         ),
         checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
     )

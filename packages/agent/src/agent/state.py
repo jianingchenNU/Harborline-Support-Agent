@@ -77,9 +77,12 @@ class TicketState(TypedDict, total=False):
     # M6.1 (graph 1.3): the reply draft `draft_reply` stored for THIS message in this run
     # ({draft_id, version, kind, language, status}); None when nothing was drafted.
     draft: dict[str, Any] | None
-    # M6.1: why `send_gate` held the draft ({reason}: `send_not_enabled` | `unverified_sender`);
-    # None when the gate did not run.
+    # M6.1/M6.3: why the draft was held ({reason}: a reason of `agent.send_policy.HOLD_PRECEDENCE`
+    # from `send_gate`, or `send_failed` / `reply_uncertain` from `send_reply`); None when the
+    # gate sent it or did not run.
     reply_hold: dict[str, Any] | None
+    # M6.3: the reply `send_reply` sent in this run ({outbound_id}); None when none was sent.
+    reply_sent: dict[str, Any] | None
     # M6.2b: the findings of the last `guard_output` pass ([{check, detail, source}], source
     # `code` | `guard`); [] after a clean pass. A pass with findings and no redraft yet sends the
     # run back to `draft_reply` with these findings as feedback (details only: no text).

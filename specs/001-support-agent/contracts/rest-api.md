@@ -167,13 +167,17 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `ticket.injection_suspected` | M6.2a: `classify` when the injection heuristic or the classifier fires (flag `injection_suspected`; status `human_review` / `injection_suspected`); actor `system` when the heuristic fired, else `agent` | `message_id`, `rules` (heuristic rule ids), `classifier` (bool) |
 | `ticket.lookalike_domain` | M6.2a: `identify_sender` when the sender's domain looks like a known contact domain or ours (flag `lookalike_domain`; the sender is unverified) | `message_id`, `rule` (`skeleton`, `token`, `edit_distance`, `punycode`), `against` (the imitated domain, null for `punycode`) |
 | `draft.created` | M6.1: `draft_reply` stored a draft (actor `agent`) | `message_id`, `draft_id`, `version`, `kind`, `language` |
-| `draft.held` | M6.1: `send_gate` held the draft | `draft_id`, `reason` (`unverified_sender`, `send_not_enabled`) |
+| `draft.held` | M6.1: `send_gate` held the draft; M6.3: also `send_reply` after a failing send | `draft_id`, `reason` (M6.3: a send-policy hold reason, `send_failed`; M6.1 rows may say `send_not_enabled`) |
+| `reply.sent` | M6.3: `send_reply` sent the reply (actor `system`) | `draft_id`, `outbound_id`, `message_id` (the sent mail's Message-ID) |
+| `reply.failed` | M6.3: the outbound port refused the reply (never retried) | `draft_id`, `outbound_id`, `reason` (exception class name) |
+| `message.reply_uncertain` | M6.3: a re-run found the draft's reply row still `sending` (flag `reply_uncertain`, once; never resent) | `draft_id`, `outbound_id` |
+| `ticket.human_requested` | M6.3: the buyer replied HUMAN (flag `human_requested`, notification `human_requested` to `pool:specialist`, status `human_review` / `human_requested`) | `pool` |
 | `ticket.followup_created` | M6.1: a document the order has not issued yet (notification `document_followup` to the documentation pool, once per message) | `pool`, `document_type`, `reason` |
 | `ticket.cross_account_reference` | M6.1: a reference that is another buyer's order (flag `cross_account_reference`, set once; actor `system`) | `message_id`, `sop_id` (never the reference or the other buyer) |
 | `approval.reminder_sent` | SLA cron at `remind_at` | `approval_id`, `assigned_to` |
 | `approval.reassigned` | SLA cron at `due_at` | `approval_id`, `from`, `to` (the missing roles' pools) |
 | `message.holding_reply_sent` | the holding reply was sent | `ticket_id`, `outbound_id`, `template_version` |
-| `message.holding_reply_failed` | the outbound port refused (always until M6.3) or the ticket became not actionable | `ticket_id`, `outbound_id`, `template_version`, `reason` |
+| `message.holding_reply_failed` | the outbound port refused (always until M6.3; since M6.3 the worker sends through SMTP when SMTP_HOST is set) or the ticket became not actionable | `ticket_id`, `outbound_id`, `template_version`, `reason` |
 | `message.holding_reply_uncertain` | a holding reply left in `sending` ≥ 10 min (flag `holding_reply_uncertain`; never resent) | `ticket_id`, `outbound_id` |
 | `ticket.processing_stuck` | the sweeper finds a message still unprocessed after its third round (flag `processing_stuck`, once) | `message_id` |
 

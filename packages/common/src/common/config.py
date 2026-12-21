@@ -120,6 +120,11 @@ class Settings(BaseSettings):
     # Stored with every chunk (kb_chunks.embedding_model): a different name re-embeds the KB.
     embedding_model: str = "BAAI/bge-m3"
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
+    # M6.3: the worker's SMTP relay (dev: Mailpit, `mailpit:1025` in compose). Unset → the worker's
+    # outbound port refuses every send (fail closed). No credentials: Mailpit needs none.
+    smtp_host: str | None = None
+    smtp_port: int = 1025
+    smtp_from: str = "support@harborline.example"
     otel_exporter: Literal["none", "console", "otlp"] = "none"
     otel_exporter_otlp_endpoint: str | None = None
     log_level: str = "INFO"
@@ -142,6 +147,13 @@ class Settings(BaseSettings):
     def _split_domains(cls, value: object) -> object:
         if isinstance(value, str):
             return frozenset(p.strip().lower() for p in value.split(",") if p.strip())
+        return value
+
+    @field_validator("smtp_host", mode="before")
+    @classmethod
+    def _blank_host_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
         return value
 
     @field_validator("valkey_url", mode="after")

@@ -66,6 +66,7 @@ is asked for: the settlement path stays human).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from decimal import ROUND_FLOOR, Decimal, InvalidOperation
@@ -753,6 +754,30 @@ def document_type_of(value: object) -> str | None:
     return code if code in DOCUMENT_TYPES else None
 
 
+_DOCUMENT_LIST_SEPARATORS = re.compile(r"\s*(?:,|&|\band\b)\s*", re.IGNORECASE)
+
+
+def document_types_of(value: object) -> list[str]:
+    """M6.3: the document codes the buyer's `document_type` names (one code, or several
+    separated by commas, `and`, `&` or whitespace), in order, once each; unknown tokens are
+    dropped (features/05 L2: "BL_COPY" and "PL"). A whole value or a part that is one name
+    (`packing list`, `Commercial invoice`) counts as that code. The SOP proposes one
+    `send_document` per code."""
+    if not isinstance(value, str) or not value.strip():
+        return []
+    whole = document_type_of(value)
+    if whole is not None:
+        return [whole]
+    found: list[str] = []
+    for part in _DOCUMENT_LIST_SEPARATORS.split(value):
+        code = document_type_of(part)
+        codes = [code] if code is not None else [document_type_of(t) for t in part.split()]
+        for c in codes:
+            if c is not None and c not in found:
+                found.append(c)
+    return found
+
+
 __all__ = [
     "CLAIM_TYPES",
     "DERIVED_POLICIES",
@@ -768,6 +793,7 @@ __all__ = [
     "claim_value",
     "delivered_on",
     "document_type_of",
+    "document_types_of",
     "documents_issued",
     "existing_claim",
     "fail_closed_auto_total",

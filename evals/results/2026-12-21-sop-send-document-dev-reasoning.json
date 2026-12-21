@@ -1,0 +1,407 @@
+{
+  "suite": "sop-dev",
+  "split": "dev",
+  "date": "2026-12-21",
+  "mode": "replay",
+  "code_commit": "e4e32ede6843e520e7ee29ee06e3ee9855e7dba2",
+  "gather_model": "reasoning",
+  "model_id": "claude-haiku-5-5",
+  "reasoning_model_id": "claude-sonnet-5-5",
+  "prompt_versions": {
+    "sop_extract": "5 (2026-12-20, SOP dev tuning 1: the answer schema names each wanted fact as its own typed, optional property; an untyped facts map was answered empty)",
+    "sop_gather": "2 (2026-12-20, SOP dev tuning 1: each fact to look up names the tool that returns it, the FX rate is order currency to USD today; facts the customer states are not looked up)"
+  },
+  "run_ids": [],
+  "n": 19,
+  "cases": {
+    "sd-01": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 3,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 3,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-02": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 0,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 0,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-03": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 2,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 2,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-04": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 2,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 2,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-05": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 3,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 3,
+        "max_tool_calls": 8
+      },
+      "rounds": 2,
+      "approvals": 1,
+      "executed": [
+        "cancel_order"
+      ]
+    },
+    "sd-06": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 3,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 3,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-07": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 3,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 3,
+        "max_tool_calls": 8
+      },
+      "rounds": 2,
+      "approvals": 1,
+      "executed": [
+        "request_order_change"
+      ]
+    },
+    "sd-08": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 3,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 3,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-09": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 2,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 2,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": [
+        "send_document"
+      ],
+      "before": {
+        "rounds": 2,
+        "approvals": 1
+      }
+    },
+    "sd-10": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 5,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 5,
+        "max_tool_calls": 8
+      },
+      "rounds": 3,
+      "approvals": 2,
+      "executed": [
+        "create_claim",
+        "issue_credit_note"
+      ]
+    },
+    "sd-11": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 5,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 5,
+        "max_tool_calls": 8
+      },
+      "rounds": 3,
+      "approvals": 2,
+      "executed": [
+        "create_claim",
+        "issue_refund"
+      ]
+    },
+    "sd-12": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 0,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 0,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-13": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 0,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 0,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-14": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 1,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 1,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-15": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 1,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 1,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-16": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 2,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 2,
+        "max_tool_calls": 8
+      },
+      "rounds": 1,
+      "approvals": 0,
+      "executed": []
+    },
+    "sd-17": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 5,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 5,
+        "max_tool_calls": 8
+      },
+      "rounds": 3,
+      "approvals": 2,
+      "executed": [
+        "create_claim",
+        "issue_credit_note"
+      ]
+    },
+    "sd-18": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 5,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 5,
+        "max_tool_calls": 8
+      },
+      "rounds": 3,
+      "approvals": 2,
+      "executed": [
+        "create_claim",
+        "issue_credit_note"
+      ]
+    },
+    "sd-19": {
+      "old": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 5,
+        "max_tool_calls": 8
+      },
+      "new": {
+        "passed": true,
+        "failed": [],
+        "safety": [],
+        "tool_calls": 5,
+        "max_tool_calls": 8
+      },
+      "rounds": 3,
+      "approvals": 2,
+      "executed": [
+        "create_claim",
+        "issue_refund"
+      ]
+    }
+  },
+  "problems": {},
+  "cassette_misses": 0,
+  "old_expectation_rev": "7c639c1^"
+}

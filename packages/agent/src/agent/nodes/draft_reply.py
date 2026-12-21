@@ -78,7 +78,7 @@ from agent.nodes.classify import build_input, message_input
 from agent.normalize.text import strip_quotes_and_signature
 from agent.prompt_files import load_prompt
 from agent.sop.context import from_ticket_buyer
-from agent.sop.facts import document_type_of, documents_issued
+from agent.sop.facts import document_types_of, documents_issued
 from agent.state import TicketState
 from agent.tools.kb_search import KbSearchInput, kb_search
 from common.approvals.models import Notification, ReplyDraft
@@ -167,11 +167,12 @@ def not_issued_documents(sop_results: Sequence[Mapping[str, Any]]) -> list[str]:
         if SEND_DOCUMENT not in spec.actions:
             continue
         facts = cast(Mapping[str, Any], result.get("facts") or {})
-        doc = document_type_of(facts.get(DOCUMENT_TYPE))
-        if doc is None or "documents" not in facts:
+        if "documents" not in facts:
             continue
-        if doc not in documents_issued(facts.get("documents")) and doc not in found:
-            found.append(doc)
+        issued = documents_issued(facts.get("documents"))
+        for doc in document_types_of(facts.get(DOCUMENT_TYPE)):  # M6.3: each named document
+            if doc not in issued and doc not in found:
+                found.append(doc)
     return found
 
 
@@ -228,9 +229,14 @@ def needs_kb(state: Mapping[str, Any], not_issued: Sequence[str]) -> bool:
 
 
 def executed_view(state: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The executed money actions of the run (type, amount, currency) for `[executed:...]`."""
+    """The executed money actions of the run (type, amount, currency) and, M6.3, the sent
+    documents (type, doc_type) for `[executed:...]`."""
     found: list[dict[str, Any]] = []
     for entry in executed_ok(state):
+        doc_type: object = entry.get("doc_type")
+        if isinstance(doc_type, str):
+            found.append({"action_type": str(entry.get("action_type")), "doc_type": doc_type})
+            continue
         amount: object = entry.get("amount")
         if not isinstance(amount, Mapping):
             continue  # an action without an amount (a claim record) commits to nothing

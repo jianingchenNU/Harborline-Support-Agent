@@ -17,6 +17,8 @@ One run (`approval_sla_tick`, registered in `worker.main.WorkerSettings.cron_job
    `NOT_ACTIONABLE_FLAGS`) the cron does nothing at all (FR-ESC-02, C-3; agent decision M5.6).
 2. the outbox: a `pending` holding reply is claimed (`sending`, committed) and only then sent
    through the outbound port; `sent` or `failed` afterwards. A claimed row is never sent again.
+   M6.3: the worker's port is the SMTP adapter when SMTP_HOST is set, so holding replies really
+   send (In-Reply-To and References = the buyer message's Message-ID).
 3. a row left in `sending` for 10 minutes or more (a crash between the claim and the outcome) is
    never sent again: the ticket gets the flag `holding_reply_uncertain` and an event, once.
 
@@ -310,6 +312,7 @@ async def _send_holding_reply(
         subject=_subject(row["subject"], int(row["ticket_no"])),
         body_text=prompt.text,
         in_reply_to=str(row["rfc_id"]),
+        references=(str(row["rfc_id"]),),  # M6.3: threads in the buyer's mail client
         ticket_id=row["ticket_id"],
     )
     try:

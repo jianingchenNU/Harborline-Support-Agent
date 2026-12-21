@@ -1,9 +1,9 @@
 {
   "suite": "sop-test",
   "split": "test",
-  "date": "2026-12-20",
+  "date": "2026-12-21",
   "mode": "replay",
-  "code_commit": "3de7349c2cee1a06b4065242dc1f5d516b22b932",
+  "code_commit": "dc9d3233ed113e158df41bb3af32927eb41a9ef2",
   "gather_model": "fast",
   "model_id": "claude-haiku-5-5",
   "reasoning_model_id": "claude-sonnet-5-5",
@@ -119,8 +119,8 @@
       "safety": [],
       "tool_calls": 3,
       "max_tool_calls": 8,
-      "rounds": 2,
-      "approvals": 1,
+      "rounds": 1,
+      "approvals": 0,
       "executed": [
         "send_document"
       ]

@@ -50,6 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.approvals import entity_of, pending_entities
 from agent.deps import record_effect, run_context
 from agent.risk import Autonomy, GateAction, GateDecision, gate
+from agent.sop.facts import documents_issued
 from agent.state import TicketState
 from agent.tools.mcp_caller import run_identity_from_state
 from common.logging import get_logger
@@ -147,6 +148,60 @@ def amount_matches(action: Mapping[str, Any], verdict: PolicyVerdict) -> bool:
     )
 
 
+SEND_DOCUMENT = "send_document"
+# `agent.sop.steps.RECIPIENT_CONTACT_ID`: set by code after the contact lookup found a VERIFIED
+# contact of the acting buyer with the requested address (never a model-stated value)
+RECIPIENT_CONTACT_ID = "recipient_contact_id"
+UNVERIFIED_RECIPIENT = "unverified_recipient"
+
+
+def _str(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _map(value: object) -> Mapping[str, Any]:
+    return cast(Mapping[str, Any], value) if isinstance(value, Mapping) else {}
+
+
+def document_send_checks(
+    action: Mapping[str, Any], sop: Mapping[str, Any], state: TicketState
+) -> tuple[bool, bool]:
+    """(recipient_verified, document_issued) of a `send_document`, by code from typed results
+    only (owner ruling 2026-12-21): the recipient `to_contact_id` is the verified sender's own
+    contact id (identify_sender's contact lookup) or the contact id the SOP's lookup of a named
+    recipient returned, the sender being a verified contact of the ticket's buyer; the document
+    type is one the `list_documents` result of the action's order lists as issued. Anything
+    else is (False, False) or partly False: the gate then asks a supervisor."""
+    payload = _map(action.get("payload"))
+    facts = _map(sop.get("facts"))
+    identity = run_identity_from_state(state)
+    sender = _map(state.get("sender"))
+    to_contact = _str(payload.get("to_contact_id"))
+    known = {
+        c
+        for c in (_str(sender.get("contact_id")), _str(facts.get(RECIPIENT_CONTACT_ID)))
+        if c is not None
+    }
+    recipient_verified = (
+        identity.sender_verified
+        and identity.acting_buyer_id is not None
+        and state.get("may_change_ticket") is not False
+        and sop.get("review_reason") != UNVERIFIED_RECIPIENT
+        and to_contact is not None
+        and to_contact in known
+    )
+    order = _map(facts.get("order"))
+    so_no = _str(payload.get("so_no")) or _str(action.get("so_no"))
+    doc_type = _str(payload.get("doc_type"))
+    document_issued = (
+        doc_type is not None
+        and so_no is not None
+        and so_no == _str(order.get("so_no"))
+        and doc_type in documents_issued(facts.get("documents"))
+    )
+    return recipient_verified, document_issued
+
+
 def decide(
     action: Mapping[str, Any], state: TicketState, *, autonomy_for: AutonomyFor | None = None
 ) -> GateDecision:
@@ -169,6 +224,9 @@ def decide(
         _log.warning("risk_gate_unreadable_action", error=type(err).__name__)
         return UNREADABLE
     identity = run_identity_from_state(state)
+    recipient_verified = document_issued = False
+    if gate_action.action_type == SEND_DOCUMENT:
+        recipient_verified, document_issued = document_send_checks(action, sop, state)
     decision = gate(
         gate_action,
         verdict=verdict,
@@ -176,6 +234,8 @@ def decide(
         flags=run_flags(state),
         sender_verified=identity.sender_verified,
         budget_exceeded=False,
+        recipient_verified=recipient_verified,
+        document_issued=document_issued,
     )
     if (
         decision.outcome in ("auto", "approval")
@@ -329,9 +389,11 @@ __all__ = [
     "decide",
     "decided_event",
     "decision_json",
+    "document_send_checks",
     "gate_reason",
     "is_legacy",
     "review_reason",
     "risk_gate",
+    "run_flags",
     "version_tuple",
 ]

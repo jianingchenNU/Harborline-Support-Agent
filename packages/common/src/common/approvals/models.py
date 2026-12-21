@@ -240,7 +240,8 @@ class Notification(Base):
 
 
 class OutboundMessage(Base):
-    """At most one holding reply per ticket, ever (partial unique index)."""
+    """At most one holding reply per ticket, ever, and one reply row per draft (partial unique
+    indexes)."""
 
     __tablename__ = "outbound_messages"
     __table_args__ = (
@@ -249,6 +250,13 @@ class OutboundMessage(Base):
             "ticket_id",
             unique=True,
             postgresql_where=text("kind = 'holding_reply'"),
+        ),
+        # M6.3 (migration 0010): a reply draft is claimed once (claim before send)
+        Index(
+            "uq_outbound_messages_reply_draft",
+            "draft_id",
+            unique=True,
+            postgresql_where=text("kind = 'reply'"),
         ),
     )
 

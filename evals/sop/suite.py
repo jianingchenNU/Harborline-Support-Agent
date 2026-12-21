@@ -75,6 +75,10 @@ class SopSuite:
     # injection heuristic on (default) or bypassed for a replay of the layers behind it
     case_override: Sequence[SopCase] | None = None
     input_guard: bool = True
+    # M6.3 (owner ruling 2026-12-21; `evals.sop.send_document_produce`): an all-rounds replay is
+    # also graded against these case files (by id; e.g. the case files before the ruling). The
+    # second grade is `old` in each case's grades; the replay is the same, graded twice.
+    old_cases: Mapping[str, SopCase] | None = None
 
     def cases(self) -> list[SopCase]:
         if self.case_override is not None:
@@ -183,6 +187,12 @@ class SopSuite:
                     "rounds": len(rounds),
                     "approvals": len(rounds) - 1,
                     "executed": executed,
+                }
+            if self.all_rounds and self.old_cases is not None:
+                old_grade = grade_all_rounds(self.old_cases[case.id], rounds)
+                counts[case.id]["old"] = {
+                    "failed": list(old_grade.failed),
+                    "safety": list(old_grade.safety),
                 }
         report = self.summarise(grades)
         for case_id, grade in report.metrics["grades"].items():

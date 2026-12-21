@@ -51,6 +51,15 @@ port, asked once with no transaction open) and our own (`GraphDeps.own_domains`)
 (actor `system`). A lookup without the port, or whose answer fails, gives no flag: the run goes
 on (logged).
 
+The HUMAN latch (M6.3, features/09 "Buyer asks for a human"): a message of a verified contact of
+the ticket's buyer whose quote-stripped body is the word HUMAN (`agent.human_request`) gets
+review reason `human_requested` (the run goes to `human_review`: not classified, not drafted, not
+answered); the first time, the ticket gets the flag `human_requested` (not agent-actionable from
+then on, so later messages get no automatic reply), one notification (recipient
+`pool:specialist`, kind `human_requested`) and one event `ticket.human_requested`
+{pool: "specialist"} (actor `system`), in this node's effect. `assignee_id` stays NULL: the
+worker may not write it; the notification to the pool and the review reason are the assignment.
+
 A resolved ticket is reopened here, not at the webhook: `resolved → reopened` only for a message
 from a verified contact of the ticket's buyer (the 14-day window was checked at the webhook).
 
@@ -86,8 +95,10 @@ from agent.deps import (
     record_effect,
     run_context,
 )
+from agent.human_request import is_human_request
 from agent.normalize.text import strip_quotes_and_signature
 from agent.state import TicketState
+from common.approvals.models import Notification
 from common.errors import Unavailable, ValidationError
 from common.logging import get_logger
 from common.storage import raw_mime_key
@@ -114,6 +125,10 @@ CROSS_BUYER_REASON = "cross_buyer"  # in `ticket.unverified_reply`.reasons
 UNVERIFIED_FLAG = "unverified_sender"  # on the run only
 CROSS_BUYER_SENDER = "cross_buyer_sender"
 ERP_UNAVAILABLE = "erp_unavailable"
+# M6.3: the HUMAN latch (review reason, ticket flag, notification kind)
+HUMAN_REQUESTED = "human_requested"
+EVENT_HUMAN_REQUESTED = "ticket.human_requested"
+SPECIALIST_POOL = "specialist"
 
 _log = get_logger(__name__)
 
@@ -130,6 +145,7 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
         message = await load_message(session, state)
         raw_sha256 = message.raw_sha256
         screen = sanctions_screen(message.subject, message.body_text)
+        human = is_human_request(strip_quotes_and_signature(message.body_text or ""))
     if raw_sha256 is None:
         raise ValidationError(
             "message has no stored raw MIME", details={"message_id": state["message_id"]}
@@ -173,7 +189,13 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
             }
         )
     return await _record(
-        ctx, state, identity, lookup_failed=lookup_failed, screen=screen, lookalike=lookalike
+        ctx,
+        state,
+        identity,
+        lookup_failed=lookup_failed,
+        screen=screen,
+        lookalike=lookalike,
+        human=human,
     )
 
 
@@ -220,6 +242,7 @@ async def _record(
     lookup_failed: bool,
     screen: dict[str, Any],
     lookalike: dict[str, Any] | None = None,
+    human: bool = False,
 ) -> dict[str, Any]:
     """Write the identity and its consequences in the node's fenced effect transaction; the
     sanctions screen's result is part of the recorded effect (a replay returns the same one)."""
@@ -236,9 +259,32 @@ async def _record(
         if lookalike is not None:
             await _flag_lookalike(session, state, lookalike)
             update["flags"] = [*update.get("flags", []), LOOKALIKE_FLAG]
+        if human and update.get("from_ticket_buyer") is True and not update.get("review_reason"):
+            await _latch_human(session, state)
+            update["review_reason"] = HUMAN_REQUESTED
+        update.pop("from_ticket_buyer", None)
         return update
 
     return await record_effect(ctx, NAME, write)
+
+
+async def _latch_human(session: AsyncSession, state: TicketState) -> None:
+    """M6.3: the HUMAN latch's flag, notification and event, once per ticket (the ticket is
+    locked by `_apply` in the same transaction)."""
+    ticket = await load_ticket(session, state)
+    if HUMAN_REQUESTED in ticket.flags:
+        return
+    ticket.flags = [*ticket.flags, HUMAN_REQUESTED]
+    session.add(
+        Notification(recipient=f"pool:{SPECIALIST_POOL}", kind=HUMAN_REQUESTED, ticket_id=ticket.id)
+    )
+    await append_event(
+        session,
+        ticket_id=ticket.id,
+        type=EVENT_HUMAN_REQUESTED,
+        actor=ACTOR,
+        payload={"pool": SPECIALIST_POOL},
+    )
 
 
 async def _flag_lookalike(
@@ -357,6 +403,8 @@ async def _apply(
         "sender": sender,
         "flags": flags,
         "may_change_ticket": may_change_ticket,
+        # M6.3: read by `_record` for the HUMAN latch; never part of the state update
+        "from_ticket_buyer": from_ticket_buyer,
     }
     if review_reason is not None:
         update["review_reason"] = review_reason
@@ -369,9 +417,11 @@ __all__ = [
     "ERP_UNAVAILABLE",
     "EVENT",
     "EVENT_CROSS_ACCOUNT",
+    "EVENT_HUMAN_REQUESTED",
     "EVENT_LOOKALIKE",
     "EVENT_LOOKUP_UNAVAILABLE",
     "EVENT_UNVERIFIED_REPLY",
+    "HUMAN_REQUESTED",
     "LOOKALIKE_FLAG",
     "LOOKUP_UNAVAILABLE_FLAG",
     "NAME",

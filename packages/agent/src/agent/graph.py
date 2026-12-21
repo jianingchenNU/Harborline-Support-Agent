@@ -40,10 +40,14 @@ Drafting (M6.1, graph 1.3, m6-plan "M6.1"; nodes added, none renamed, §4.6): `r
 (nothing proposed; actions that wait for an approval; every action rejected by its verdict),
 `run_sop` (`needs_info`, `unverified_sender`, `unverified_recipient`), `execute_actions`
 (`reply_required`) and `await_approval` (`rejected`) → `draft_reply` → `guard_output` →
-`request_approval` (actions still waiting) | `send_gate` → `update_ticket` (no reason, or
-`needs_info`) | `human_review` (the run's own reason) | `send_reply` (never in M6.1: the gate
-holds every draft). A drafter failure → `human_review`. A run that started under 1.2 keeps the
-1.2 routes (`agent.drafting.version.drafts`).
+`request_approval` (actions still waiting) | `send_gate`. A drafter failure → `human_review`. A
+run that started under 1.2 keeps the 1.2 routes (`agent.drafting.version.drafts`).
+
+Send gate (M6.3, m6-plan "M6.3"; no node added or renamed, the edge `send_gate → update_ticket`
+removed and `send_reply → human_review` added): `send_gate` → `send_reply` (the policy lets the
+draft go) → `update_ticket` (sent: the ticket resolves, or waits for the customer after a
+question) | `human_review` (`send_failed`, `reply_uncertain`); `send_gate → human_review` for
+every hold, with a named reason. No held draft leaves a ticket `triaged` with no reason.
 
 Input guards (M6.2a, m6-plan; no node added or renamed, two edges added: `classify → escalate`
 and `run_sop → escalate`): `guard_input` runs the code-only detectors. BEC content and R4 wording
@@ -130,9 +134,6 @@ DRAFTED_SOP_REASONS: frozenset[str] = frozenset(
 DRAFT_FAILURE_REASONS: frozenset[str] = frozenset(
     {"no_grounding", "kb_unavailable", "model_unavailable", "draft_failed", "agent_not_actionable"}
 )
-# M6.1: the reasons a held draft leaves the ticket with (a clarifying question waits for the
-# customer); any other reason the run has goes to a human, the reason kept
-NEEDS_INFO, CLARIFYING_QUESTION = "needs_info", "clarifying_question"
 REPLY_REQUIRED = "reply_required"
 # M6.2b: the review reasons of a draft the output guard held; the one redraft of `guard_output`
 GUARD_HOLD_REASONS: frozenset[str] = frozenset({"guard_failed", "guard_unavailable"})
@@ -348,22 +349,20 @@ def route_after_guard_output(state: TicketState) -> str:
 
 
 def route_after_send_gate(state: TicketState) -> str:
-    """M6.1: the gate holds everything; a held draft keeps the run's own reason. No reason →
-    `update_ticket` (an informational reply, interim until M6.3); `needs_info` with a
-    clarifying question → `update_ticket` (`awaiting_customer`); `needs_info` with any other
-    draft (e.g. a not-issued explanation) and every other reason → a human, so a held draft
-    never leaves a needs_info ticket `triaged`. `send_reply` only when nothing held the draft
-    (never in M6.1)."""
-    if state.get("reply_hold") is None:
-        return send_reply_node.NAME
-    reason = state.get("review_reason")
-    if reason is None:
-        return update_ticket_node.NAME
-    if reason == NEEDS_INFO:
-        kind = (state.get("draft") or {}).get("kind")
-        if kind is None or kind == CLARIFYING_QUESTION:
-            return update_ticket_node.NAME  # the question waits for the customer
-    return human_review_node.NAME
+    """M6.3: a held draft → `human_review` (every hold, with a named reason: `send_gate` set the
+    run's review reason when it had none that needs a human); a draft the gate lets through →
+    `send_reply`. No held draft reaches `update_ticket` directly."""
+    if state.get("reply_hold") is not None:
+        return human_review_node.NAME
+    return send_reply_node.NAME
+
+
+def route_after_send_reply(state: TicketState) -> str:
+    """M6.3: a failed or uncertain send (`send_failed`, `reply_uncertain`) → `human_review`; a
+    sent reply → `update_ticket` (which resolves the ticket, or waits for the customer)."""
+    if state.get("reply_hold") is not None or state.get("reply_sent") is None:
+        return human_review_node.NAME
+    return update_ticket_node.NAME
 
 
 def _round(state: TicketState) -> int:
@@ -537,10 +536,16 @@ def build_graph(*, checkpointer: Any = None) -> Any:
         {
             send_reply_node.NAME: send_reply_node.NAME,
             human_review_node.NAME: human_review_node.NAME,
-            update_ticket_node.NAME: update_ticket_node.NAME,
         },
     )
-    graph.add_edge(send_reply_node.NAME, update_ticket_node.NAME)
+    graph.add_conditional_edges(
+        send_reply_node.NAME,
+        route_after_send_reply,
+        {
+            update_ticket_node.NAME: update_ticket_node.NAME,
+            human_review_node.NAME: human_review_node.NAME,
+        },
+    )
     graph.add_edge(escalate_node.NAME, update_ticket_node.NAME)
     graph.add_edge(close_silently_node.NAME, update_ticket_node.NAME)
     graph.add_edge(human_review_node.NAME, update_ticket_node.NAME)
@@ -567,5 +572,6 @@ __all__ = [
     "route_after_risk_gate",
     "route_after_run_sop",
     "route_after_send_gate",
+    "route_after_send_reply",
     "route_at_start",
 ]

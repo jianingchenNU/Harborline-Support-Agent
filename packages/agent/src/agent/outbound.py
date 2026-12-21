@@ -1,9 +1,9 @@
 """The single outbound-mail port (changelog v1.1.5, owner item F).
 
-Every email that leaves the system goes through `OutboundMail.send`. In M3 nothing sends: the
-worker is wired with `RefusingOutboundMail`. M6.3 adds the one real adapter (Mailpit/SMTP) in
-this package, next to this module; no other module may import a mail sender
-(tests/unit/agent/test_outbound_port.py scans for it).
+Every email that leaves the system goes through `OutboundMail.send`. M6.3 adds the one real
+adapter, `agent.outbound_smtp.SmtpOutboundMail` (stdlib SMTP; dev: Mailpit), next to this
+module; the worker uses it when SMTP_HOST is set and `RefusingOutboundMail` otherwise. No other
+module may import a mail sender (tests/unit/agent/test_outbound_port.py scans for it).
 """
 
 from __future__ import annotations
@@ -23,6 +23,9 @@ class OutboundEmail(BaseModel):
     subject: str
     body_text: str
     in_reply_to: str | None = None
+    # M6.3: the References header (the parent's References + its Message-ID); empty → the
+    # adapter writes the In-Reply-To there
+    references: tuple[str, ...] = ()
     ticket_id: UUID
 
 
@@ -36,14 +39,25 @@ class OutboundDisabled(HarborlineError):
     """Sending was attempted while no outbound adapter is configured."""
 
 
+class OutboundFailed(HarborlineError):
+    """The mail server refused the message, dropped the connection or did not answer in time.
+    `details` carry {ticket_id, cause: <exception class name>}, never the body or an address."""
+
+
 class RefusingOutboundMail:
-    """Default adapter until M6.3: refuses loudly, never drops a mail silently."""
+    """The adapter when no SMTP host is configured: refuses loudly, never drops a mail."""
 
     async def send(self, email: OutboundEmail) -> str:
         raise OutboundDisabled(
-            "outbound mail is not enabled (the send adapter arrives in M6.3)",
+            "outbound mail is not enabled (SMTP_HOST is not set)",
             details={"ticket_id": str(email.ticket_id)},
         )
 
 
-__all__ = ["OutboundDisabled", "OutboundEmail", "OutboundMail", "RefusingOutboundMail"]
+__all__ = [
+    "OutboundDisabled",
+    "OutboundEmail",
+    "OutboundFailed",
+    "OutboundMail",
+    "RefusingOutboundMail",
+]

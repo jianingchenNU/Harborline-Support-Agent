@@ -124,6 +124,14 @@ ship-to write, so an approvable one is refused as `ValidationError` before any t
 contact or an unverified one → `NotFound`) and sends the first issued document of `doc_type` (a
 type the order has not issued, or does not have → `ValidationError` "no issued <type>
 document"); money amounts must be positive and in the order currency (`ValidationError`).
+`send_document` is R1 and runs without an approval token. commerce-mcp does NOT check the
+sender's verification (the worker's risk gate does: rule 4, and the `send_document` exception of
+rule 5 at L2/L3 needs a verified sender, a recipient that is a verified contact of the ticket's
+buyer and an issued document, all established by code). This is accepted (owner ruling
+2026-12-21): the server's own checks are the last line, and they bound the harm of any send to
+the acting buyer's own data: the document must be an issued document of the acting buyer's
+order, it goes only to a verified contact of that buyer, and the acting buyer is set by code
+(`_meta`, never from model output).
 
 Results (exact projections; a replay of the same key returns the stored result unchanged):
 `send_document` → `{doc_id, type, number, issued_at, sent_at, sent_to}`; `create_claim` →

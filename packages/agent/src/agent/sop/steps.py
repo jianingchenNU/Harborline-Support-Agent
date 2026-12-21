@@ -113,6 +113,7 @@ from agent.sop.facts import (
     claim_type_of,
     claim_value,
     document_type_of,
+    document_types_of,
     documents_issued,
     existing_claim,
     fx_call_matches,
@@ -536,8 +537,8 @@ def action_prerequisites(spec: SopSpec, state: SopState) -> list[str]:
     if SEND_DOCUMENT not in spec.actions:
         return []
     facts = state.get("facts") or {}
-    doc_type = document_type_of(facts.get(DOCUMENT_TYPE))
-    if doc_type is not None and doc_type not in documents_issued(facts.get("documents")):
+    issued = documents_issued(facts.get("documents"))
+    if any(code not in issued for code in document_types_of(facts.get(DOCUMENT_TYPE))):
         return [DOCUMENT_TYPE]
     return []
 
@@ -881,10 +882,13 @@ def _claim_payloads(state: SopState) -> dict[str, dict[str, Any]]:
     return {ISSUE_CREDIT_NOTE: money}
 
 
-def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
+def action_payload(
+    action_type: str, state: SopState, *, doc_type: str | None = None
+) -> dict[str, Any] | None:
     """The tool arguments of one action (without expected_version, idempotency_key and
     approval_token), or None when this SOP run cannot build them (then nothing is proposed:
-    create_rma and update_contact until their buyer facts exist)."""
+    create_rma and update_contact until their buyer facts exist). `doc_type` (M6.3): the one
+    document of a `send_document` when the buyer named several (`proposed_actions`)."""
     facts = state.get("facts") or {}
     so_no = _order(state).get("so_no")
     if not isinstance(so_no, str) or not so_no:
@@ -907,7 +911,8 @@ def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
         recipient: object = facts.get(RECIPIENT_CONTACT_ID)
         if isinstance(recipient, str) and recipient:
             contact = recipient
-        doc_type = document_type_of(facts.get(DOCUMENT_TYPE))
+        if doc_type is None:
+            doc_type = document_type_of(facts.get(DOCUMENT_TYPE))
         if not isinstance(contact, str) or not contact or doc_type is None:
             return None
         if doc_type not in documents_issued(facts.get("documents")):
@@ -916,20 +921,40 @@ def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
     return None
 
 
+def proposed_actions(action_type: str, state: SopState, *, round: int = 0) -> list[dict[str, Any]]:
+    """The proposals of one action type: one, or none (`proposed_action`), except a
+    `send_document` for a buyer who named several documents (M6.3, features/05 L2 "BL_COPY" and
+    "PL"): one proposal per code (`document_types_of`), each with its own idempotency key."""
+    codes = (
+        document_types_of((state.get("facts") or {}).get(DOCUMENT_TYPE))
+        if action_type == SEND_DOCUMENT
+        else []
+    )
+    if len(codes) < 2:
+        action = proposed_action(action_type, state, round=round)
+        return [] if action is None else [action]
+    found = [proposed_action(action_type, state, round=round, doc_type=c) for c in codes]
+    return [a for a in found if a is not None]
+
+
 def proposed_action(
     action_type: str,
     state: SopState,
     *,
     round: int = 0,
+    doc_type: str | None = None,
 ) -> dict[str, Any] | None:
     """One `ProposedAction` (contracts/agent-state.md) as JSON, or None (see `action_payload`).
     `round` (M5.4c, m5b-plan §4.4): the approval round whose key the action gets; 0 = the M5a
-    key (`revalidate` rebuilds later rounds with this same builder)."""
-    payload = action_payload(action_type, state)
+    key (`revalidate` rebuilds later rounds with this same builder). `doc_type` (M6.3): one of
+    several documents named; its code is part of the key's entity (`<so_no>/<code>`), so each
+    document's send has a key of its own (a single document keeps the M5a key)."""
+    payload = action_payload(action_type, state, doc_type=doc_type)
     identity = run_identity_from_state(state)
     if payload is None or identity.acting_buyer_id is None:
         return None
     so_no = str(payload["so_no"])
+    key_entity = so_no if doc_type is None else f"{so_no}/{doc_type}"
     hashed = {**dict.fromkeys(HASH_OPTIONAL_ARGS.get(action_type, ())), **payload}
     version = _version(_order(state)) if action_type in ORDER_VERSIONED else None
     verdict = state.get("verdict")
@@ -957,7 +982,7 @@ def proposed_action(
             message_id=state["message_id"],
             subtask_ordinal=ordinal,
             action_type=action_type,
-            entity_id=so_no,
+            entity_id=key_entity,
             round=round,
         ),
         "rationale": rationale,
@@ -1008,25 +1033,25 @@ async def sop_propose(state: SopState, config: RunnableConfig) -> dict[str, Any]
     proposed: list[dict[str, Any]] = []
     events: list[tuple[str, str, dict[str, Any]]] = []  # (type, actor, payload), in order
     for action_type in spec.actions:
-        action = proposed_action(action_type, state)
-        if action is None:
-            continue
-        if proposal_fits(action, schemas):
-            proposed.append(action)
-            events.append((EVENT_ACTION_PROPOSED, ACTOR_PROPOSED, proposed_event(state, action)))
-        else:
-            _log.warning(
-                "sop_proposal_invalid",
-                ticket_id=state["ticket_id"],
-                sop_id=spec.sop_id,
-                action_type=action_type,
-            )
-            invalid = {
-                "message_id": state["message_id"],
-                "sop_id": spec.sop_id,
-                "action_type": action_type,
-            }
-            events.append((EVENT_PROPOSAL_INVALID, ACTOR_SYSTEM, invalid))
+        for action in proposed_actions(action_type, state):
+            if proposal_fits(action, schemas):
+                proposed.append(action)
+                events.append(
+                    (EVENT_ACTION_PROPOSED, ACTOR_PROPOSED, proposed_event(state, action))
+                )
+            else:
+                _log.warning(
+                    "sop_proposal_invalid",
+                    ticket_id=state["ticket_id"],
+                    sop_id=spec.sop_id,
+                    action_type=action_type,
+                )
+                invalid = {
+                    "message_id": state["message_id"],
+                    "sop_id": spec.sop_id,
+                    "action_type": action_type,
+                }
+                events.append((EVENT_PROPOSAL_INVALID, ACTOR_SYSTEM, invalid))
     update: dict[str, Any] = {"path": _path(state, PROPOSE), "proposed_actions": proposed}
     if any(type_ == EVENT_PROPOSAL_INVALID for type_, _, _ in events):
         update["review_reason"] = INVALID_PROPOSAL
@@ -1078,6 +1103,7 @@ __all__ = [
     "needs_account_data",
     "proposal_fits",
     "proposed_action",
+    "proposed_actions",
     "proposed_event",
     "sop_decide",
     "sop_extract",

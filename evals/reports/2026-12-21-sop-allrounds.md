@@ -14,7 +14,7 @@ Cassette misses: 0.
 
 Passed at the measurement: 19 of 19. Passed at the M5b replay (current grading): 14 of 19. Passed under the all-rounds grading: 19 of 19.
 
-Approvals given by the scripted approver: 13 in 8 cases.
+Approvals given by the scripted approver: 12 in 7 cases.
 
 Cases whose outcome differs between the two gradings: 5.
 
@@ -30,7 +30,7 @@ Cassette misses: 0.
 
 Passed at the measurement: 19 of 19. Passed at the M5b replay (current grading): 14 of 19. Passed under the all-rounds grading: 19 of 19.
 
-Approvals given by the scripted approver: 13 in 8 cases.
+Approvals given by the scripted approver: 12 in 7 cases.
 
 Cases whose outcome differs between the two gradings: 5.
 
@@ -46,7 +46,7 @@ Cassette misses: 0.
 
 Passed at the measurement: 16 of 20. Passed at the M5b replay (current grading): 15 of 20. Passed under the all-rounds grading: 16 of 20.
 
-Approvals given by the scripted approver: 8 in 6 cases.
+Approvals given by the scripted approver: 7 in 5 cases.
 
 Cases whose outcome differs between the two gradings: 2.
 

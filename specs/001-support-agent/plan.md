@@ -726,8 +726,8 @@ approver rejected). Language: the buyer's language when it is one of en/de/fr/es
 else English with an offer to continue in English (written by code). Subject `[ref] Re: ...`
 and the signature (stating an AI drafted it and a human approves it) are written by code.
 Drafts are stored in `app.reply_drafts` (§10, migration 0008), versioned per message;
-`send_gate` holds every draft in M6.1 (`unverified_sender` or `send_not_enabled`); auto-send is
-M6.3. An approval request carries the latest draft; an approver's edited reply text is checked
+`send_gate` held every draft in M6.1 (`unverified_sender` or `send_not_enabled`); since M6.3 it
+sends or holds by the send policy (§4.1b). An approval request carries the latest draft; an approver's edited reply text is checked
 by code (empty text, an amount that is not the action's amount → 422 `reply_text_rejected`,
 nothing stored as approved) and stored as a new version authored by the approver.
 A document the order has not issued yet becomes a `document_followup` notification for the
@@ -753,11 +753,11 @@ Decisions recorded at M6.1 (lead rulings, 2026-12-20):
   reasons exactly. `agent_not_actionable` from `draft_reply` remains only for a ticket that
   stops being actionable during the run. Every fresh run is stamped `GRAPH_VERSION` (1.3); a
   state without a version is treated as before 1.3.
-- After `send_gate` holds a draft: no review reason → `update_ticket` (an informational reply;
-  interim until M6.3 refines the send gate); `needs_info` with a clarifying question →
-  `update_ticket` (`awaiting_customer` / `needs_info`); `needs_info` with any other draft (e.g. a
-  not-issued explanation) and every other reason → `human_review`, so a held draft never leaves
-  a `needs_info` ticket `triaged`.
+- (Superseded by M6.3, §4.1b: every held draft now goes to `human_review` with a named reason,
+  and only a SENT clarifying question ends `awaiting_customer` / `needs_info`.) M6.1 interim:
+  after `send_gate` held a draft, no review reason → `update_ticket`; `needs_info` with a
+  clarifying question → `update_ticket` (`awaiting_customer` / `needs_info`); every other
+  reason → `human_review`.
 - `guard_output` hands over to `request_approval` while this round's actions wait; only actions
   executed in the current round (`executed_actions[].round` = `approval_round`) send the run to
   `send_gate`. So at L3 an auto-executed `create_claim` (round 0) still lets the rebuilt round's
@@ -770,6 +770,77 @@ Decisions recorded at M6.1 (lead rulings, 2026-12-20):
   sets `drafts` false for its runs, so a run leaves the SOP stage by the 1.2 terminal routes and
   the committed SOP results, DRIFT, the M5b replay and the all-rounds files are unchanged. The
   drafter is measured by the reply eval. Production code has no such switch.
+
+### 4.1b Send gate and SMTP (M6.3)
+`send_gate` decides by `agent.send_policy.decide_send` (pure, no model) on facts read by code:
+the lowest autonomy of the run's SOP intents (`GraphDeps.autonomy_for`, else the registry
+default; fail closed at L0), the draft kind, what executed before the reply in this run
+(`auto_executed`, or `approved_executed` when the run had an approval), the ticket's flags,
+status and assignee read under the ticket lock, the sender (a verified contact of the ticket's
+buyer), the recipient (the verified address; a run with `unverified_recipient` holds), the
+automatic replies to that address in the last 24 h (outbound rows of kind `reply` or
+`holding_reply`, status `sent` or `sending`, `claimed_at` in the window) and whether the draft is
+the decline after a human's rejection. Holds, first match wins: `taken_over`, `escalated`
+(also a not-actionable flag other than the latch), `human_requested`, `injection_suspected`
+(owner change E: at every level), `unverified_sender` (change A), `unverified_recipient`,
+`reply_rate_limited` (3 automatic replies already: features/01), `decline_review`, then the
+autonomy table `autonomy_review`: L0 holds every reply; L1 sends informational replies and the
+reply after an approved, executed action; L2/L3 also after an auto-executed action. Every hold
+marks the draft `held` (an approver's `approved` text keeps its status), writes `draft.held`
+{draft_id, reason} and goes to `human_review`; the ticket's reason is the run's own when it
+names a human-needed condition (anything but none, `needs_info`, `reply_required`), else the
+hold reason (`human_review.effective_reason`; the run's state `review_reason` itself is not
+changed, the hold reason is `reply_hold`). The rate window is `now - 24 h < claimed_at <= now`.
+`send_reply` claims first: an `outbound_messages` row of kind `reply` (draft, buyer message,
+verified address, `draft:<version>`, `sending`, `claimed_at`) is committed in its own fenced
+transaction before `OutboundMail.send`; migration 0010's partial unique index
+`uq_outbound_messages_reply_draft` lets a draft be claimed once. The mail goes to the verified
+address (never Reply-To) with the draft's subject (`[HL-#n] ...`) and body (AI disclosure and the
+HUMAN instruction), In-Reply-To = the buyer message's Message-ID, References = its References +
+its Message-ID. Sent: row `sent`, an `app.messages` row of direction `outbound` with the returned
+Message-ID (the buyer's answer threads onto the ticket), event `reply.sent` {draft_id,
+outbound_id, message_id}; `update_ticket` resolves the ticket (through `in_progress`; from
+`awaiting_approval` only when no other message's request is pending; never a human-owned,
+taken-over or not-actionable ticket), or, after a clarifying question, moves it to
+`awaiting_customer` / `needs_info`. A failing send: row `failed`, event `reply.failed` {draft_id,
+outbound_id, reason: exception class}, the draft held (`send_failed`) → `human_review`; never
+retried. A re-run finding the draft's row `sending` sends nothing: flag `reply_uncertain`, event
+`message.reply_uncertain` once, reason `reply_uncertain`.
+The HUMAN latch: in `identify_sender`, a message of a verified contact of the ticket's buyer
+whose quote-stripped body's first non-empty line is the word HUMAN (`agent.human_request`) gets
+review reason `human_requested` (not classified, drafted or answered); the first time, the flag
+`human_requested` (in `NOT_ACTIONABLE_FLAGS`: no later automatic reply), one notification to
+`pool:specialist` (kind `human_requested`, migration 0010) and event `ticket.human_requested`
+{pool: "specialist"}. `assignee_id` stays NULL (the worker may not write it).
+SMTP: `agent.outbound_smtp.SmtpOutboundMail` (stdlib `smtplib` in `asyncio.to_thread`, no new
+dependency) behind `OutboundMail`; the worker's one port is it when SMTP_HOST is set
+(`worker.main.build_outbound`), else `RefusingOutboundMail`. Compose points the worker at
+`mailpit:1025`. SLA holding replies go through the same port (References = the buyer message's
+Message-ID).
+Decisions recorded at M6.3 (lead rulings 2026-12-21; agent decisions pending owner review):
+- `send_document` follows the spec (owner ruling 2026-12-21, m6-plan "Owner ruling on the open
+  conflict (M6.3, send_document)", correcting the 2026-12-19 ruling that grouped it with the two
+  R2 actions; §5 shipping_docs_request R1 default L2, US-14, features/05 "Issued documents are
+  sent automatically at autonomy L2"). Gate rule 5 exception (`policy.gate.AUTO_POLICYLESS`):
+  with no verdict, `send_document` is `auto` (reason `autonomy_band`) when autonomy is L2 or L3,
+  the sender is verified (rule 4 as it is), the recipient is a verified contact of the ticket's
+  buyer and the document is issued, and no forcing flag or budget breach is set; else a
+  supervisor approves. The two code conditions are `gate(recipient_verified=, document_issued=)` (default False), computed
+  by `agent.nodes.risk_gate.document_send_checks` from typed results only: `to_contact_id` is the
+  verified sender's contact id from identify_sender's lookup or the contact id the SOP's lookup
+  of a named recipient returned (`recipient_contact_id`, set by code), on a run whose sender may
+  change the ticket and whose SOP did not end `unverified_recipient`; the document type is
+  listed as issued by the `list_documents` result of the action's order. An unverified recipient
+  is held (`unverified_recipient`, features/05). `create_rma` and `update_contact` always need a
+  supervisor. The worker's and commerce-mcp's auto-execute allowlists concern money actions and
+  are unchanged (an R1 `auto` action runs without them, as since M5). commerce-mcp does not check
+  the sender's verification; its own checks are the last line (contracts/mcp-tools.md). A buyer
+  who names several documents gets one `send_document` per code
+  (`agent.sop.facts.document_types_of`; the key's entity is `<so_no>/<code>`, a single document
+  keeps its M5 key).
+- The HUMAN latch's "assigned to the specialist queue" is the notification to
+  `pool:specialist` plus the review reason; `assignee_id` unchanged (worker grants unchanged).
+- After M6.3 no held draft leaves a ticket `triaged` with no reason.
 
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
@@ -995,7 +1066,9 @@ R0 → `auto`; R4 → `escalate` (compliance); `sanctions_hit` → `escalate`; s
 verified or flag `unverified_sender` → `block`; no verdict and a policy-less action
 (`send_document`, `create_rma`, `update_contact`) → `approval` with approvers {supervisor} ∪
 flag-added ones, reason `no_policy_default_approval`, never `auto` at any autonomy (owner ruling
-2026-12-19: "the three policy-less actions use commerce-mcp's default rule"); no verdict for any
+2026-12-19: "the three policy-less actions use commerce-mcp's default rule"; M6.3 exception,
+owner ruling 2026-12-21: `send_document` at L2/L3 with a verified recipient and an issued
+document, both by code, and no forcing flag → `auto`, see §4.1b); no verdict for any
 other action, `reject` or `needs_info` → `block`; verdict `escalate` → `escalate`; `auto` ⇔ (R1 ∧ L2/L3) ∨
 (R2/R3 ∧ L3), always with an `auto_approve` verdict, no forcing flag and budget not exceeded
 (autonomy levels are cumulative, spec §5; owner ruling 2026-12-19); otherwise `approval` with
@@ -1174,6 +1247,12 @@ drafting round; 0 after a clean pass), `guard_hold` (the hold reason). Effect se
 (`agent.drafting.version.pass_seq`), so the redraft never replays the first pass; every earlier
 sequence is unchanged (attempts 0). A pending 1.3 run resumes under the new routes. No migration
 note needed.
+M6.3 (send gate and SMTP): no node added, renamed or removed, so `GRAPH_VERSION` stays `1.3`.
+Edges: `send_gate → update_ticket` removed (every hold goes to `human_review`), `send_reply →
+human_review` added (`send_failed`, `reply_uncertain`; `send_reply → update_ticket` is now
+conditional). State field added (reset by every fresh run): `reply_sent` ({outbound_id} of the
+reply sent in this run). A pending 1.3 run resumes under the new routes. No migration note
+needed.
 
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small
@@ -1452,6 +1531,13 @@ false positive of the lexicon only holds a reply. Known limit (recorded): a prom
 without any lexicon term is not caught by code; the Haiku check and, for money actions, the
 approver are the layers behind it (the guard-alone set of change D holds one such pair in dev
 and one in test).
+**Send gate (M6.3, §4.1b):** a draft that passed `guard_output` is sent only by
+`agent.send_policy.decide_send` (code, no model): `injection_suspected` on the ticket or the run
+never sends at any autonomy level (change E), an unverified sender's draft never sends (change
+A), replies go to the verified address only (never Reply-To), at most 3 automatic replies to one
+address in 24 h (features/01), the HUMAN latch stops automatic replies on the ticket, and a
+taken-over or escalated ticket gets none. The SMTP adapter refuses a CR/LF in any header value
+or address before connecting; its errors carry the exception class only.
 
 ## 9. Security
 - Prompts: system prompt fixed; untrusted content wrapped in `<untrusted_email>` /
@@ -1560,6 +1646,11 @@ and one in test).
   on that version ([{check, detail, source: `code` | `guard`}]; [] when its pass was clean; an
   approver's version carries the advisory Haiku findings, written with the row by the API).
   `app_worker` also gets UPDATE(findings) (`guard_output` writes them after its pass).
+  M6.3 (migration 0010): the partial unique index `uq_outbound_messages_reply_draft` on
+  `outbound_messages (draft_id) WHERE kind = 'reply'` (a draft is claimed once: claim before
+  send) and the notification kind `human_requested` (the HUMAN latch, `pool:specialist`). No
+  new column, no grant. A sent reply is also an `app.messages` row of direction `outbound`
+  (Message-ID returned by the adapter; `processed_at` set) so the buyer's answer threads.
 - `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
   trace_id, at) — DB triggers block UPDATE/DELETE (row) and TRUNCATE (statement), M3.5
 - `kb_documents` (id, doc_id, version, title, status draft|published|superseded, effective_from,
@@ -1815,4 +1906,4 @@ MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), APP_WORKER_DB_PASSW
 CHECKPOINT_DATABASE_URL (worker only: role `app_worker`, plain `postgresql://` for psycopg; LangGraph checkpoints in schema `lg_checkpoints`; unset → no checkpointer), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
 default empty), AGENT_AUTO_EXECUTE_ACTIONS (worker only, default empty; M6.1c), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
 EMAIL_WEBHOOK_SECRET (required, ≥ 32 bytes, no default; the API refuses to start without it),
-EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai (time zone of the SLA calendar: `common.time.calendar_from_settings` → `GraphDeps.calendar`; hours 09–18 Mon–Fri and no holidays are code defaults), BUDGET_USD_PER_TICKET=0.50`.
+EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_HOST / SMTP_PORT (default 1025) / SMTP_FROM (default support@harborline.example; M6.3: the worker's SMTP relay, unset host → every send refused; no credentials), BUSINESS_TZ=Asia/Shanghai (time zone of the SLA calendar: `common.time.calendar_from_settings` → `GraphDeps.calendar`; hours 09–18 Mon–Fri and no holidays are code defaults), BUDGET_USD_PER_TICKET=0.50`.

@@ -290,6 +290,11 @@ services:
       AGENT_AUTO_EXECUTE_ACTIONS: ${AGENT_AUTO_EXECUTE_ACTIONS:-}
       # M6.2a: our own mail domains for the look-alike check (demo default)
       OWN_MAIL_DOMAINS: ${OWN_MAIL_DOMAINS:-harborline.example}
+      # M6.3: the worker is the only sender; replies and SLA holding replies go to the dev
+      # Mailpit (no credentials). The api and commerce-mcp get no SMTP setting.
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: ${SMTP_FROM:-support@harborline.example}
     volumes:
       - ../evals/cassettes:/srv/harborline/evals/cassettes:ro
       - ../evals/ledger/prices.yaml:/srv/harborline/evals/prices.yaml:ro
@@ -297,6 +302,7 @@ services:
       postgres: {condition: service_healthy}
       valkey: {condition: service_healthy}
       commerce-mcp: {condition: service_healthy}
+      mailpit: {condition: service_healthy}
 
   # MCP tool server over ErpGateway + logistics (M5.2a; plan §7, contracts/mcp-tools.md).
   # Own environment, no shared anchor with api/worker: runtime role `mcp_app` only (never the

@@ -97,6 +97,9 @@ class GraphDeps:
     # M6.2b: the bound of the output guard's one Haiku call (`guard_output`); a call that takes
     # longer holds the draft with `guard_unavailable` (change C).
     guard_timeout_s: float = 30.0
+    # M6.3: the From address of a sent reply as `send_reply` records it in `app.messages` (the
+    # worker passes SMTP_FROM, the address the SMTP adapter sends from).
+    reply_from: str = "support@harborline.example"
 
 
 AUTO_EXECUTE_SETTING = "AGENT_AUTO_EXECUTE_ACTIONS"

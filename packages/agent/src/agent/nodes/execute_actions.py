@@ -326,6 +326,14 @@ async def execute_actions(state: TicketState, config: RunnableConfig) -> dict[st
     )
     if isinstance(amount, Mapping):
         entry["amount"] = dict(cast(Mapping[str, Any], amount))
+    # M6.3: the document code of a `send_document`, for the drafter's `[executed:...]` block
+    doc_type: object = (
+        cast(Mapping[str, Any], action_payload).get("doc_type")
+        if isinstance(action_payload, Mapping)
+        else None
+    )
+    if isinstance(doc_type, str):
+        entry["doc_type"] = doc_type
 
     async def write(session: AsyncSession) -> dict[str, Any]:
         update: dict[str, Any] = {

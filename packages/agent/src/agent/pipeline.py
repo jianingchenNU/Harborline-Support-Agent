@@ -148,6 +148,7 @@ def initial_state(ticket_id: UUID, message_id: UUID, *, graph_version: str) -> d
         "escalation": None,
         "draft": None,
         "reply_hold": None,
+        "reply_sent": None,
         "guard_findings": [],
         "guard_attempts": 0,
         "guard_hold": None,

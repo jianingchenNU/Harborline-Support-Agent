@@ -68,7 +68,7 @@ from agent.sop.facts import (
     is_overpayment,
     policy_facts,
 )
-from agent.sop.steps import proposal_fits, proposed_action
+from agent.sop.steps import proposal_fits, proposed_actions
 from agent.state import TicketState
 from agent.tools.mcp_caller import (
     READ_ONLY_TOOLS,
@@ -288,11 +288,12 @@ async def _decide(
             "verdict": None if f.verdict is None else f.verdict.model_dump(mode="json"),
         }
         for action_type in default_sop_registry().get(f.sop_id).actions:
-            action = proposed_action(action_type, sop_state, round=next_round)  # type: ignore[arg-type]
-            if action is None or (action_type, action.get("so_no")) in executed:
-                continue
-            if proposal_fits(action, ctx.deps.mcp_tool_schemas):
-                f.actions.append(action)
+            # M6.3: one proposal per named document of a `send_document`
+            for action in proposed_actions(action_type, sop_state, round=next_round):  # type: ignore[arg-type]
+                if (action_type, action.get("so_no")) in executed:
+                    continue
+                if proposal_fits(action, ctx.deps.mcp_tool_schemas):
+                    f.actions.append(action)
 
 
 def _typed_json(f: Fresh) -> dict[str, Any] | None:
