@@ -7,6 +7,7 @@ implementation exists.
 from __future__ import annotations
 
 import importlib
+import uuid
 from collections.abc import Mapping
 from typing import Any
 
@@ -23,6 +24,20 @@ DEFAULT_CONTACTS: dict[str, tuple[str, str, bool]] = {
     UNVERIFIED: ("C-10421-2", BUYER_A, False),
     OTHER_BUYER_CONTACT: ("C-20977-1", BUYER_B, True),
 }
+
+
+def fresh_address() -> str:
+    """M6.3: a verified-contact address of buyer B-10421 that belongs to ONE test (the reply rate
+    limit counts per recipient over 24 hours of committed rows: a shared address would let one
+    test's replies hold another's). Same domain as Anna, so every domain rule is unchanged."""
+    return f"anna.berg.{uuid.uuid4().hex[:10]}@nordhavn.example"
+
+
+def contacts_for(address: str) -> dict[str, tuple[str, str, bool]]:
+    """`DEFAULT_CONTACTS` with Anna's entry (same contact id, buyer and verification) moved to
+    `address`."""
+    rest = {k: v for k, v in DEFAULT_CONTACTS.items() if k != ANNA}
+    return {address: DEFAULT_CONTACTS[ANNA], **rest}
 
 
 class FakeContactLookup:

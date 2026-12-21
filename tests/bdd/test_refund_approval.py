@@ -44,7 +44,7 @@ from fakes.m52b_claims_env import buyer_facts, claim_script
 from fakes.m54b_env import Env, Req, SigningKeys, Spec, User, claim_facts
 from fakes.m54b_fixtures import signing_keys  # noqa: F401  (pytest fixture)
 from fakes.m54c_env import PhotosOnEveryTicket, World
-from fakes.m56_env import CAL, REQUESTED_AT, SENDER, SlaWorld
+from fakes.m56_env import CAL, REQUESTED_AT, SlaWorld
 from fakes.m56_env import Req as SlaReq
 from fakes.mcp_write_env import WriteEnv, eur, fail_write, money_json
 from fakes.sop_env import SopScriptModel, classification_for
@@ -794,7 +794,7 @@ def _at_most_one_holding_reply(
     run(sla_world.tick())  # a later run adds nothing
     sent = sla_world.outbound.to(sla_request.ticket_id)
     assert len(sent) == 1
-    assert sent[0].to == SENDER
+    assert sent[0].to == sla_world.address
     (row,) = run(sla_world.outbound_rows(sla_request.ticket_id))
     assert (row["kind"], row["status"]) == ("holding_reply", "sent")
     assert row["template_version"] == template().version

@@ -53,7 +53,7 @@ from common.tickets.models import Message, Ticket, TicketEvent
 from common.time import BusinessCalendar, utcnow
 from fakes import deployed
 from fakes.classify_env import DEFAULT_CLASSIFICATION
-from fakes.contacts import FakeContactLookup
+from fakes.contacts import DEFAULT_CONTACTS, FakeContactLookup, contacts_for, fresh_address
 from fakes.eml import build_eml
 from fakes.fake_chat_model import FakeChatModel
 from fakes.intake_env import (
@@ -67,7 +67,6 @@ from fakes.intake_env import (
     post_raw,
     signed_headers,
 )
-from fakes.mail_cleanup import forget_mail
 from fakes.outbound import RecordingOutboundMail
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -302,6 +301,9 @@ class DurableEnv:
     app: Any
     probes: list[LockProbe] = field(default_factory=list[LockProbe])
     delivered: list[UUID] = field(default_factory=list[UUID])  # tickets of the mails it delivered
+    # M6.3: this env's own verified contact of B-10421; its mail comes from here and its replies
+    # go here, so the 24 h reply rate limit never sees another test's rows
+    address: str = field(default_factory=fresh_address)
 
     @classmethod
     async def open(cls, root: Path) -> DurableEnv:
@@ -337,8 +339,6 @@ class DurableEnv:
         )
 
     async def close(self) -> None:
-        # M6.3: a committed run sends mail; remove this env's own outbound rows (its tickets only)
-        await forget_mail(self.app_engine, self.delivered)
         await self.app_engine.dispose()
         await self.worker_engine.dispose()
 
@@ -355,6 +355,7 @@ class DurableEnv:
         rfc_id = f"<{uuid4().hex}@nordhavn.example>"
         raw = build_eml(
             message_id=rfc_id,
+            sender=self.address,
             subject="Order question",
             body=body,
             in_reply_to=in_reply_to,
@@ -385,11 +386,15 @@ class DurableEnv:
         clock: Callable[[], datetime] = utcnow,
         sleep: Any = None,
     ) -> Any:
+        if contacts is None:
+            contacts = FakeContactLookup(contacts_for(self.address))
+        elif isinstance(contacts, FakeContactLookup) and contacts.contacts == DEFAULT_CONTACTS:
+            contacts.contacts = contacts_for(self.address)  # an untouched default: this env's own
         return make_deps(
             store=self.store,
             session_factory=self.factory,
             fast=fast,
-            contacts=contacts if contacts is not None else FakeContactLookup(),
+            contacts=contacts,
             clock=clock,
             sleep=sleep,
         )

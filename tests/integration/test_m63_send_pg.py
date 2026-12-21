@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from fakes.contacts import ANNA
+from fakes.contacts import ANNA, FakeContactLookup, contacts_for, fresh_address
 from fakes.eml import FAILING_AUTH_RESULTS
 from fakes.intake_env import IntakeEnv
 from fakes.m54b_env import SigningKeys
@@ -56,6 +56,14 @@ def _cleanup() -> Any:
 
 def status_of(row: dict[str, Any]) -> tuple[str, str | None]:
     return row["status"], row["status_reason"]
+
+
+SELF = "<the test's own address>"  # in a parametrisation: replaced by the test's `fresh_address()`
+
+
+def as_contact(address: str) -> dict[str, Any]:
+    """`drive(...)` arguments: the mail comes from `address`, a verified contact of B-10421."""
+    return {"sender": address, "contacts": FakeContactLookup(contacts_for(address))}
 
 
 # --- a reply that sends -------------------------------------------------------------------------------
@@ -275,8 +283,9 @@ async def test_a_document_for_an_unregistered_recipient_is_held_for_a_human(
 
 # --- the rate limit (features/01) -----------------------------------------------------------------------------------
 async def test_three_automatic_replies_in_24_hours_hold_the_next_one(intake: IntakeEnv) -> None:
-    await seed_automatic_replies(intake, ANNA, 3, hours_ago=1)
-    d = await drive(intake, BODY, mid="rate-1", autonomy="L1")
+    own = fresh_address()  # this test's own recipient: no other test's rows can count
+    await seed_automatic_replies(intake, own, 3, hours_ago=1)
+    d = await drive(intake, BODY, mid="rate-1", autonomy="L1", **as_contact(own))
     assert sent_mail(intake) == []
     assert status_of(await ticket_row(intake, d.ids["ticket_id"])) == (
         "human_review",
@@ -290,27 +299,31 @@ async def test_three_automatic_replies_in_24_hours_hold_the_next_one(intake: Int
 @pytest.mark.parametrize(
     ("count", "hours_ago", "status", "to", "sends"),
     [
-        (2, 1, "sent", ANNA, True),  # under the limit
-        (3, 25, "sent", ANNA, True),  # outside the window
+        (2, 1, "sent", SELF, True),  # under the limit
+        (3, 25, "sent", SELF, True),  # outside the window
         (3, 1, "sent", "other.person@nordhavn.example", True),  # another recipient
-        (3, 1, "failed", ANNA, True),  # a failed send is no reply
-        (3, 1, "sending", ANNA, False),  # a claimed one may have gone out
-        (4, 23.5, "sent", ANNA, False),  # inside the window
+        (3, 1, "failed", SELF, True),  # a failed send is no reply
+        (3, 1, "sending", SELF, False),  # a claimed one may have gone out
+        (4, 23.5, "sent", SELF, False),  # inside the window
     ],
 )
 async def test_the_rate_limit_counts_sent_and_sending_replies_to_this_recipient_in_the_window(
     intake: IntakeEnv, count: int, hours_ago: float, status: str, to: str, sends: bool
 ) -> None:
-    await seed_automatic_replies(intake, to, count, hours_ago=hours_ago, status=status)
-    await drive(intake, BODY, mid=f"rate-{count}-{status}", autonomy="L1")
+    own = fresh_address()  # the mail comes from, and the replies are counted for, this address
+    await seed_automatic_replies(
+        intake, own if to == SELF else to, count, hours_ago=hours_ago, status=status
+    )
+    await drive(intake, BODY, mid=f"rate-{count}-{status}", autonomy="L1", **as_contact(own))
     assert (len(sent_mail(intake)) == 1) is sends
 
 
 async def test_four_runs_in_a_row_send_three_and_hold_the_fourth(intake: IntakeEnv) -> None:
     sent: list[int] = []
     last = None
+    own = fresh_address()
     for i in range(4):
-        last = await drive(intake, BODY, mid=f"loop-{i}", autonomy="L1")
+        last = await drive(intake, BODY, mid=f"loop-{i}", autonomy="L1", **as_contact(own))
         sent.append(len(sent_mail(intake)))
     assert sent == [1, 1, 1, 0]
     assert last is not None
@@ -478,7 +491,7 @@ async def test_the_claim_is_committed_before_the_mail_leaves(world: World) -> No
     assert await worker.inbound(ids["message_id"]) == "processed"
     (rows,) = seen  # one send, one look: the claim was already visible to ANOTHER connection
     (claim,) = rows
-    assert claim["status"] == "sending" and claim["to_addr"] == ANNA
+    assert claim["status"] == "sending" and claim["to_addr"] == world.durable.address
     assert claim["claimed_at"] is not None and claim["sent_at"] is None
     (final,) = await owner_rows(world, CLAIMS, t=uuid.UUID(ids["ticket_id"]))
     assert final["status"] == "sent" and final["draft_id"] == claim["draft_id"]
@@ -596,7 +609,7 @@ async def test_after_an_approved_action_the_reply_sends_once_it_executed_and_the
         p, _ = await approved_and_resumed(world, probe)
         assert len(await world.mcp.credit_notes()) == 1
         (email,) = probe.sent
-        assert email.to == ANNA and "1,150.00" in email.body_text
+        assert email.to == world.durable.address and "1,150.00" in email.body_text
         (row,) = await owner_rows(world, CLAIMS, t=p.ticket_id)
         assert row["status"] == "sent"
         ticket = await world.durable.ticket(str(p.ticket_id))

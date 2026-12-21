@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from fakes.classify_env import DEFAULT_CLASSIFICATION
+from fakes.contacts import contacts_for
 from fakes.durable_env import (
     DirObjectStore,
     HookedChatModel,
@@ -46,7 +47,9 @@ def _append(path: Path, text: str) -> None:
         os.fsync(fh.fileno())
 
 
-async def run(root: Path, message_id: str, mode: str, lease_seconds: float) -> dict[str, Any]:
+async def run(
+    root: Path, message_id: str, mode: str, lease_seconds: float, address: str
+) -> dict[str, Any]:
     engine = make_worker_engine()
     factory: Any = importlib.import_module("common.db").make_session_factory(engine)
 
@@ -64,7 +67,7 @@ async def run(root: Path, message_id: str, mode: str, lease_seconds: float) -> d
         store=DirObjectStore(root / "store"),
         session_factory=factory,
         fast=model,
-        contacts=HookedContacts(on_lookup),
+        contacts=HookedContacts(on_lookup, contacts=contacts_for(address)),
     )
     build_pipeline: Any = importlib.import_module("agent.pipeline").build_pipeline
     job: Any = importlib.import_module("worker.main").process_inbound_message
@@ -90,8 +93,9 @@ def main() -> None:
     parser.add_argument("--message-id", required=True)
     parser.add_argument("--mode", required=True, choices=["crash", "resume"])
     parser.add_argument("--lease-seconds", required=True, type=float)
+    parser.add_argument("--address", required=True)  # the test's own verified contact
     args = parser.parse_args()
-    out = asyncio.run(run(args.root, args.message_id, args.mode, args.lease_seconds))
+    out = asyncio.run(run(args.root, args.message_id, args.mode, args.lease_seconds, args.address))
     print(json.dumps(out), flush=True)
 
 

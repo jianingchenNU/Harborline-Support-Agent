@@ -55,8 +55,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from common.time import BusinessCalendar
 from fakes import m54a_pg as pg
+from fakes.contacts import fresh_address
 from fakes.durable_env import make_worker_engine
-from fakes.mail_cleanup import forget_mail
 from fakes.outbound import RecordingOutboundMail
 
 BUYER = "B-10421"
@@ -111,6 +111,8 @@ class SlaWorld:
     outbound: SlaOutbound = field(default_factory=SlaOutbound)
     now: datetime = REQUESTED_AT
     requests: list[Req] = field(default_factory=list[Req])
+    # M6.3: this world's own verified address: holding replies go here, never to a shared one
+    address: str = field(default_factory=fresh_address)
 
     @classmethod
     def open(cls) -> SlaWorld:
@@ -126,7 +128,6 @@ class SlaWorld:
                     ),
                     {"i": r.id},
                 )
-        await forget_mail(self.owner, [r.ticket_id for r in self.requests])
         await self.owner.dispose()
         await self.worker.dispose()
 
@@ -190,7 +191,7 @@ class SlaWorld:
         verified: bool = True,
         buyer: str | None = BUYER,
         auto: bool = False,
-        address: str = SENDER,
+        address: str | None = None,
     ) -> tuple[uuid.UUID, str]:
         mid, rfc = uuid.uuid4(), f"<{uuid.uuid4().hex}@m56.example>"
         headers = {"Auto-Submitted": "auto-replied"} if auto else {}
@@ -211,7 +212,7 @@ class SlaWorld:
                     "at": REQUESTED_AT,
                     "v": verified,
                     "b": buyer if verified else None,
-                    "ar": json.dumps({"address": address, "verified": verified}),
+                    "ar": json.dumps({"address": address or self.address, "verified": verified}),
                     "h": json.dumps(headers),
                 },
             )

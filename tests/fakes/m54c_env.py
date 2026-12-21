@@ -69,6 +69,7 @@ from commerce_mcp.store import InMemoryMcpStore
 from common.errors import Unavailable
 from common.money import Money
 from common.time import utcnow
+from fakes.contacts import FakeContactLookup, contacts_for
 from fakes.durable_env import (
     SCHEMA,
     DurableEnv,
@@ -79,7 +80,6 @@ from fakes.durable_env import (
 from fakes.m52b_claims_env import add_photos, buyer_facts, claim_script, damage_photos
 from fakes.m54b_env import Env as ApiEnv
 from fakes.m54b_env import ResumeRecorder, SigningKeys, User
-from fakes.mail_cleanup import forget_mail
 from fakes.mcp_write_env import TestClock, WriteEnv, eur
 from fakes.sop_env import (
     WRITE_TOOLS,
@@ -567,17 +567,9 @@ class World:
                     {"i": approval_id},
                 )
         await self.stack.aclose()
-        await self.forget_own_mail()
         if self.own_api:
             await self.api.close()
         await self.durable.close()
-
-    async def forget_own_mail(self) -> None:
-        """M6.3: remove this world's own outbound rows (see `fakes.mail_cleanup`)."""
-        await forget_mail(
-            self.api.owner,
-            [*self.tickets, *self.durable.delivered, *getattr(self.api, "tickets", [])],
-        )
 
     # --- people -------------------------------------------------------------------------------
     async def person(self, name: str) -> User:
@@ -614,6 +606,7 @@ class World:
             autonomy_for=self.autonomy_for,
             auto_execute_actions=self.agent_auto_execute,
             outbound=outbound,  # M6.3: a probing outbound; None = the recording fake
+            contacts=FakeContactLookup(contacts_for(self.durable.address)),
         )
         build_pipeline = importlib.import_module("agent.pipeline").build_pipeline
         pipeline = build_pipeline(deps, checkpointer=saver)

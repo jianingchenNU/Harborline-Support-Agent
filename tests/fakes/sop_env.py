@@ -53,7 +53,7 @@ from pydantic import ConfigDict, Field, PrivateAttr
 
 from fakes.agent_api import lookup
 from fakes.classify_env import classification_response, is_classification_call
-from fakes.contacts import FakeContactLookup
+from fakes.contacts import FakeContactLookup, contacts_for
 from fakes.eml import FAILING_AUTH_RESULTS, build_eml
 from fakes.erp_backends import make_fake
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
@@ -319,6 +319,15 @@ def sleep_kwargs(deps_cls: Any, sleep: Any) -> dict[str, Any]:
     return {}
 
 
+def default_contacts(env: Any) -> Any:
+    """M6.3: an environment that has its own verified address (`DurableEnv.address`) gets a lookup
+    that knows it; the others keep Anna."""
+    address = getattr(env, "address", None)
+    if isinstance(address, str):
+        return FakeContactLookup(contacts_for(address))
+    return FakeContactLookup()
+
+
 def make_sop_deps(
     env: IntakeEnv,
     *,
@@ -366,7 +375,7 @@ def make_sop_deps(
         models=router if router is not None else router_cls({"fast": model, "reasoning": model}),
         outbound=outbound if outbound is not None else RecordingOutboundMail(),  # M6.3
         clock=clock if clock is not None else (lambda: env.now),
-        contacts=contacts if contacts is not None else FakeContactLookup(),
+        contacts=contacts if contacts is not None else default_contacts(env),
         authserv_id=AUTHSERV_ID,
         calendar=calendar,
         session_factory=factory if factory is not None else env.factory,

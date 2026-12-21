@@ -36,6 +36,12 @@ Owner rulings (quoted):
 - "a process statement is never a promise; replies go to the verified address only; no reply
   drafted on an escalated or taken-over ticket."
 The interface the steps fix is documented in `fakes/m61_env.py`.
+
+OPEN POINT (agent decision, flagged to the owner, 2026-12-21): features/03 "Missing required facts
+trigger a clarifying question" expects the ticket status "awaiting_customer", i.e. the question is
+SENT; but the damage_claim SOP defaults to autonomy L0 and features/09 holds every L0 reply for
+review (`human_review/autonomy_review`). The scenario is run at L1 so that both scenarios keep
+their text; the owner decides whether the default or the scenario changes.
 """
 
 from __future__ import annotations

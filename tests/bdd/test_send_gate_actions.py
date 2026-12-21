@@ -203,7 +203,7 @@ def _idempotency_keys(graph: Holder) -> None:
 @then("the reply confirms both documents were sent")
 def _reply_confirms(graph: Holder, run: Callable[[Any], Any], run_: Any) -> None:
     (email,) = graph.outbound.sent
-    assert email.to == ANNA
+    assert email.to == graph.get().durable.address  # this scenario's own verified address
     assert "BL_COPY" in email.body_text and "PL" in email.body_text
     (row,) = run(
         owner_rows(
@@ -284,7 +284,7 @@ def _succeeds(graph: Holder, tool: str, version: str) -> None:
 @then(parsers.parse('the reply is sent and the ticket status becomes "{status}"'))
 def _reply_sent(graph: Holder, run: Callable[[Any], Any], approval: Any, status: str) -> None:
     (email,) = graph.outbound.sent
-    assert email.to == ANNA and "1,150.00" in email.body_text
+    assert email.to == graph.get().durable.address and "1,150.00" in email.body_text
     assert email.in_reply_to and email.subject.startswith("[HL-#")
     ticket = run(graph.get().durable.ticket(str(approval.ticket_id)))
     assert (ticket.status, ticket.status_reason) == (status, None)

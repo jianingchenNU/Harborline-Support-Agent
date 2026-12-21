@@ -163,7 +163,7 @@ async def test_the_sla_holding_reply_goes_through_the_adapter_into_mailpit(
         (found,) = mailpit.of_ticket(ref)
         detail = mailpit.message(found["ID"])
         headers = mailpit.headers(found["ID"])
-        assert [a["Address"] for a in detail["To"]] == [SENDER]
+        assert [a["Address"] for a in detail["To"]] == [sla.address]
         assert headers["In-Reply-To"] == [req.rfc_id]
         assert headers["References"] == [req.rfc_id]
         (outbound_row,) = await sla.outbound_rows(req.ticket_id)
