@@ -252,7 +252,11 @@ async def test_get_order_by_so_or_po(env: Env, ref: str) -> None:
         "refunded",
         "version",
         "milestones",
+        "ship_to_country",  # M6.2a: destination screening reads them in `sop_decide`
+        "consignee",
     }
+    # the M1 fixture seed holds no ship-to partner: both are null (str | None)
+    assert out["ship_to_country"] is None and out["consignee"] is None
     assert (out["so_no"], out["po_no"], out["status"], out["incoterm"]) == (
         SO,
         PO,

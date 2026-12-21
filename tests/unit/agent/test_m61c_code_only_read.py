@@ -109,7 +109,8 @@ async def read(stub: Any, *, schemas: dict[str, Any] | None = None, verified: bo
 # --- never offered to a model ------------------------------------------------------------------
 def test_the_tool_is_code_only_and_a_caller_read_tool() -> None:
     caller = mod("agent.tools.mcp_caller")
-    assert frozenset({TOOL}) == caller.CODE_ONLY_READ_TOOLS
+    # M6.2a adds the code-only read of the look-alike check's known contact domains
+    assert frozenset({TOOL, "get_known_contact_domains"}) == caller.CODE_ONLY_READ_TOOLS
     assert caller.CODE_ONLY_READ_TOOLS <= caller.READ_ONLY_TOOLS
     assert TOOL not in mod("policy.sops.registry").READ_TOOLS
     assert TOOL not in mod("policy.sops.registry").WRITE_TOOLS

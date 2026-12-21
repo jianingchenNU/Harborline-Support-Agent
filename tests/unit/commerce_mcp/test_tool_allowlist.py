@@ -35,6 +35,7 @@ READ_TOOLS = frozenset(
         "get_refund_history",
         "get_fx_rate",
         "get_auto_approved_total",  # M6.1c
+        "get_known_contact_domains",  # M6.2a: code-only read of the look-alike check
     }
 )
 WRITE_TOOLS = frozenset(
@@ -75,8 +76,8 @@ def _server() -> Any:
     return importlib.import_module("commerce_mcp.server")
 
 
-def test_contract_has_twenty_one_tools() -> None:
-    assert len(READ_TOOLS) == 13
+def test_contract_has_twenty_two_tools() -> None:
+    assert len(READ_TOOLS) == 14
     assert len(WRITE_TOOLS) == 8
     assert not READ_TOOLS & WRITE_TOOLS
     assert not CONTRACT_TOOLS & FORBIDDEN
@@ -85,7 +86,7 @@ def test_contract_has_twenty_one_tools() -> None:
 async def test_tools_list_is_exactly_the_contract(env: WriteEnv) -> None:
     tools = await env.list_tools()
     assert set(tools) == CONTRACT_TOOLS
-    assert len(tools) == 21
+    assert len(tools) == 22
 
 
 async def test_no_forbidden_tool_is_listed(env: WriteEnv) -> None:
