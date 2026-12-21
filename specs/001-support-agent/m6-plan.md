@@ -328,3 +328,35 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    `get_reference_scope` from `erp.reference_scopes` (absent = "none"; no SOP case names one, so
    the SOP stage is unchanged: a scope other than "other" sets no flag); `ReplyOutcome.ticket_flags`
    and the `flags` dimension grade the expected ticket flags.
+11. **Demo recording on the host (lead ruling, 6e9f15a).** `agent.llm.router.cassette_router` is
+   the one construction of the cassette router (`build_runtime_router`'s replay branch and the
+   recorder). `worker.main.start(ctx, settings, *, models=None, clock=None)` is the worker's
+   start-up after reading its settings; `on_startup` calls it unchanged. `make test-live
+   SUITE=demo` (suite `demo`: named-only, both roles, batch cap, not in `make eval`) runs
+   `evals.demo.record`: preflight refusals (router model ids = the Settings defaults; no other
+   worker alive, read from arq's health-check key `arq:queue:health-check` = `default_queue_name`
+   + `health_check_key_suffix` in `.venv/.../arq/constants.py`; commerce-mcp's `get_fx_rate`
+   `as_of` = the demo clock's date; no claim on the demo-2 order), then an in-process arq worker
+   (`worker.main.start` with the recording router and the constant demo clock; the worker's own
+   job settings; jobs named `process_inbound_message` / `resume_approval`, each in
+   `case_context("demo", case_id_of(<Message-ID of its message>))`), driven by the driver's
+   poster, database reader and approver (a one-day token of the demo supervisor issued as `make
+   demo` issues it). The recorder uses the host settings with the published host addresses where
+   they name none (commerce-mcp 18090, Mailpit SMTP 11025, TEI 18081/18082) and no fixed clock of
+   its own. Fingerprint (decision of mine): the typed results of each case's `get_order` (as its
+   buyer) and of `get_fx_rate` EUR/USD read before the run; the driver reads the same before it
+   posts (`check_recorded`) and stops on a drift. `make demo` recreates commerce-mcp (a fresh fake
+   ERP) with the demo clock before the driver. `case_id_of` also accepts the driver's per-run
+   Message-ID `<demo-N-<run>@host>`. `commerce_mcp.asgi`'s lazy app is unchanged.
+12. **Dev round 2 tuning (lead rulings on the dev r1 analysis, d3bc938).** `ErpState.shipment`
+   (status booked | IN_TRANSIT | DELIVERED, pol, etd, eta; DELIVERED needs `delivered_at`): the
+   eval commerce-mcp's tracking answer takes the keys the case states over the default body,
+   with the delivery event only when DELIVERED; without a shipment (every SOP case) the body is
+   unchanged. A recording's results name every unnamed run of the suite since the last committed
+   round, then its own (`evals.run.round_run_ids`; the cost line sums them); the ungated dev
+   summaries read "k failed". Prompts: `draft_reply` v3 (rule 5 declines an internal question
+   with "that information is internal" and does not name the kind of data; the other rules kept)
+   and `guard_output` v2 (findings list only claims the evidence contradicts or lacks; a
+   supported claim is never a finding; a hold names its claim). The cassettes of the old prompts
+   stay as recorded; the new versions miss until the next dev round is recorded.
+

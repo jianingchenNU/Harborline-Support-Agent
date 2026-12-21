@@ -49,7 +49,7 @@ from agent.approvals import (
 )
 from agent.contacts import McpContactLookup
 from agent.deps import GraphDeps, check_auto_execute_actions
-from agent.llm.router import build_runtime_router
+from agent.llm.router import ModelRouter, build_runtime_router
 from agent.outbound import OutboundMail, RefusingOutboundMail
 from agent.outbound_smtp import SmtpOutboundMail
 from agent.pipeline import ThreadBusy, build_pipeline
@@ -367,10 +367,23 @@ def build_outbound(settings: Settings) -> OutboundMail:
 
 
 async def on_startup(ctx: dict[str, Any]) -> None:
+    await start(ctx, get_settings())
+
+
+async def start(
+    ctx: dict[str, Any],
+    settings: Settings,
+    *,
+    models: ModelRouter | Any = None,
+    clock: Callable[[], datetime] | None = None,
+) -> None:
+    """Everything the worker's start-up does after reading its settings (M6.4: also run on the
+    host by the demo recorder, `evals.demo.record`). `models=None` → `build_runtime_router`,
+    `clock=None` → `resolve_clock` (the service's own rules); an override replaces only that
+    field of `GraphDeps` (and the jobs' `ctx["clock"]`); the caller owns an override clock."""
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from psycopg_pool import AsyncConnectionPool
 
-    settings = get_settings()
     if settings.approval_signing_key_file is not None:
         # m5b-plan §9 (T-SEC-2): the signing key is readable by the api only; a worker that can
         # see its setting refuses to start before it opens anything.
@@ -384,9 +397,10 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         )
     # M6.4: the service clock; a fixed demo clock (common.clock) only with replay models and the
     # fake ERP, refused before anything is opened (common.clock)
-    clock = resolve_clock(
-        settings.fixed_now, model_mode=settings.model_mode, erp_adapter=settings.erp_adapter
-    )
+    if clock is None:
+        clock = resolve_clock(
+            settings.fixed_now, model_mode=settings.model_mode, erp_adapter=settings.erp_adapter
+        )
     # M6.1c: the worker's own auto-execute allowlist; an unknown name stops the start-up
     auto_execute = check_auto_execute_actions(settings.agent_auto_execute_actions)
     _log.info("agent_auto_execute_actions", actions=sorted(auto_execute))
@@ -439,7 +453,9 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     ctx["pipeline"] = build_pipeline(
         GraphDeps(
             object_store=S3ObjectStore.from_settings(settings),
-            models=build_runtime_router(settings, cassette_root=settings.cassette_dir),
+            models=models
+            if models is not None
+            else build_runtime_router(settings, cassette_root=settings.cassette_dir),
             outbound=outbound,
             clock=clock,
             contacts=McpContactLookup(mcp_call_tool),

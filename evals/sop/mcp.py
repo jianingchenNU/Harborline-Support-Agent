@@ -134,6 +134,21 @@ def tracking_body(delivered_at: str | None) -> dict[str, Any]:
     }
 
 
+def shipment_body(erp: ErpState) -> dict[str, Any]:
+    """The tracking answer of the case: `tracking_body(delivered_at)` unchanged without a
+    shipment (every SOP case); with one, the keys it states replace the default's and the
+    delivery event is there only when it is DELIVERED (M6.4, dev round 2)."""
+    body = tracking_body(erp.delivered_at)
+    shipment = erp.shipment
+    if shipment is None:
+        return body
+    stated = shipment.model_dump(include=shipment.model_fields_set | {"status"})
+    body.update(stated)
+    if shipment.status != "DELIVERED":
+        body["events"] = []
+    return body
+
+
 class CaseMcp:
     """`call_tool(name, arguments, *, meta)` for `GraphDeps.mcp_call_tool`, answered from one
     case's ERP state. `calls` lists every call received, in order."""
@@ -156,7 +171,7 @@ class CaseMcp:
             "get_fx_rate": self._get_fx_rate,
             "get_claims": self._per_order(lambda: {"claims": [dict(c) for c in self._claims]}),
             "get_refund_history": self._per_order(lambda: {"refunds": list(erp.refunds)}),
-            "get_shipment_tracking": self._per_order(lambda: tracking_body(erp.delivered_at)),
+            "get_shipment_tracking": self._per_order(lambda: shipment_body(erp)),
             "list_documents": self._per_order(lambda: {"documents": list(erp.documents)}),
             "get_invoice": self._get_invoice,
             "get_product": self._get_product,

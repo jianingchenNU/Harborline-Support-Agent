@@ -75,7 +75,7 @@ from agent.llm.cassette import DEFAULT_MAX_TOKENS, CassetteChatModel, CassetteSt
 from agent.llm.ledger import CURRENT_PHASE, BudgetRefused, Caps, Ledger
 from agent.llm.live import LiveKeyMissing, build_live_model
 from agent.llm.prices import PriceTable
-from agent.llm.router import ROLES, ModelRole, thinking_off_variant
+from agent.llm.router import ROLES, ModelRole, cassette_router, thinking_off_variant
 from common.config import Settings, get_settings
 from common.time import utcnow
 from evals.base import Suite, SuiteReport
@@ -134,10 +134,22 @@ SOP_SUITE_NAMES = frozenset({"sop-dev", "sop-test"})
 M64_SUITE_NAMES = frozenset(
     {"reply-dev", "reply-test", "guard-dev", "guard-test", "kb-e2e-dev", "kb-e2e-test"}
 )
-NAMED_ONLY_SUITES = SOP_SUITE_NAMES | M64_SUITE_NAMES
+# M6.4: the demo cassettes, recorded on the host through the worker's own start-up
+# (`evals.demo.record`); named-only, recorded under the batch cap, never in `make eval`
+DEMO_SUITE = "demo"
+NAMED_ONLY_SUITES = SOP_SUITE_NAMES | M64_SUITE_NAMES | {DEMO_SUITE}
 TWO_ROLE_SUITES = SOP_SUITE_NAMES | M64_SUITE_NAMES
 # the suites whose runs ask the "reasoning" model (the guard suites ask "fast" only)
-REASONING_SUITES = SOP_SUITE_NAMES | {"reply-dev", "reply-test", "kb-e2e-dev", "kb-e2e-test"}
+REASONING_SUITES = SOP_SUITE_NAMES | {
+    "reply-dev",
+    "reply-test",
+    "kb-e2e-dev",
+    "kb-e2e-test",
+    DEMO_SUITE,
+}
+BATCHED_SUITES = M64_SUITE_NAMES | {DEMO_SUITE}
+# the ungated M6.4 dev splits: their summary line counts failed cases (dev round 2)
+UNGATED_DEV_SUITES = frozenset({"reply-dev", "kb-e2e-dev", "guard-dev"})
 # m6-plan H: tuning stops after at most 3 dev rounds of the reply eval and 2 of the KB
 # end-to-end eval (a round = one committed results file of the dev split); a further recording
 # needs the logged override. A test split is recorded once.
@@ -241,6 +253,60 @@ async def run_m64_suite(
     report = await configured.run(fast, reasoning=reasoning)  # type: ignore[call-arg]
     report.misses = list(dict.fromkeys([*report.misses, *fast.misses, *reasoning.misses]))
     return report
+
+
+async def run_demo_suite(
+    suite: Suite,
+    *,
+    mode: Literal["replay", "record"],
+    store: CassetteStore,
+    model_ids: dict[str, str],
+    inners: dict[str, BaseChatModel | None],
+    ledger: Ledger | None = None,
+    thinking_off_inner: Callable[[ModelRole], BaseChatModel] | None = None,
+) -> SuiteReport:
+    """The demo suite on the containers' cassette router (`cassette_router`): what it records on
+    the host is what `build_runtime_router` replays in the worker container."""
+    router = cassette_router(
+        store,
+        mode=mode,
+        model_ids={"fast": model_ids["fast"], "reasoning": model_ids["reasoning"]},
+        inners={r: m for r, m in inners.items() if m is not None},  # type: ignore[misc]
+        ledger=ledger,
+        thinking_off_inner=thinking_off_inner,
+    )
+    configured = copy.copy(suite)  # the registered suite stays as it is
+    return await configured.run(router, record=mode == "record")  # type: ignore[call-arg]
+
+
+def round_run_ids(
+    suite: Suite, results_dir: Path, ledger_lines: Sequence[dict[str, Any]], own_run: str
+) -> list[str]:
+    """The runs a recording's results name (M6.4 dev round 2, lead ruling item 6): in ledger
+    order, every run of the same suite after the last committed round that no committed results
+    file of the suite names (a run refused at the batch cap writes no results; the resumed run
+    names it), then its own run."""
+    named: set[str] = set()
+    for path in committed_results(suite, results_dir):
+        try:
+            named.update(str(x) for x in json.loads(path.read_text(encoding="utf-8"))["run_ids"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    ordered: list[str] = []
+    last_named = -1
+    for line in ledger_lines:
+        run_id = line.get("run_id")
+        if line.get("suite") != suite.name or not isinstance(run_id, str):
+            continue
+        if run_id in named:
+            last_named = len(ordered)
+            ordered.append(run_id)
+        elif run_id not in ordered:
+            ordered.append(run_id)
+    earlier = [
+        r for r in dict.fromkeys(ordered[last_named + 1 :]) if r not in named and r != own_run
+    ]
+    return [*earlier, own_run]
 
 
 def _new_run_id() -> str:
@@ -636,7 +702,7 @@ def main(
     # built only when such a call is made (`run_sop_suite`)
     thinking_off_inner: Callable[[ModelRole], BaseChatModel] | None = None
     two_roles = any(s.name in REASONING_SUITES for s in suites)
-    m64_only = all(s.name in M64_SUITE_NAMES for s in suites)
+    m64_only = all(s.name in BATCHED_SUITES for s in suites)
     if record:
         factory = inner_factory or build_live_model
 
@@ -670,7 +736,19 @@ def main(
     reports: list[SuiteReport] = []
     try:
         for suite in suites:
-            if suite.name in M64_SUITE_NAMES:
+            if suite.name == DEMO_SUITE:
+                report = asyncio.run(
+                    run_demo_suite(
+                        suite,
+                        mode=mode,
+                        store=store,
+                        model_ids={"fast": model_id, "reasoning": cfg.model_reasoning},
+                        inners={"fast": inner, "reasoning": inner_reasoning},
+                        ledger=ledger,
+                        thinking_off_inner=thinking_off_inner,
+                    )
+                )
+            elif suite.name in M64_SUITE_NAMES:
                 report = asyncio.run(
                     run_m64_suite(
                         suite,
@@ -707,14 +785,17 @@ def main(
         if ledger is not None:
             _print_ledger_totals(ledger)
 
-    run_ids = [] if ledger is None else [ledger.run_id]
-    m64_docs = {
-        r.suite: _m64_document(
+    ledger_file = ledger_path if ledger_path is not None else LEDGER_PATH
+    m64_docs: dict[str, dict[str, Any]] = {}
+    for r in reports:
+        if r.suite not in M64_SUITE_NAMES:
+            continue
+        run_ids: list[str] = []
+        if ledger is not None:  # a recording names its round's runs (a resumed round: all)
+            run_ids = round_run_ids(SUITES[r.suite], rdir, read_ledger(ledger_file), ledger.run_id)
+        m64_docs[r.suite] = _m64_document(
             r, mode=mode, model_ids=(model_id, cfg.model_reasoning), run_ids=run_ids
         )
-        for r in reports
-        if r.suite in M64_SUITE_NAMES
-    }
     if record:  # the measurement of an M6.4 recording: the next round's results file
         for name, document in m64_docs.items():
             round_no = len(committed_results(SUITES[name], rdir)) + 1
@@ -735,7 +816,7 @@ def main(
         if sop_reports:
             text += f"\nReasoning model: `{cfg.model_reasoning}`\n\n" + render_report(sop_reports)
         if m64_docs:  # rendered by code from the results document and the ledger
-            lines = read_ledger(ledger_path if ledger_path is not None else LEDGER_PATH)
+            lines = read_ledger(ledger_file)
             text = "\n".join(render_m64(doc, lines) for doc in m64_docs.values())
         report_path.write_text(text, encoding="utf-8")
 
@@ -754,10 +835,11 @@ def main(
 
     green = True
     for r in reports:
-        print(
-            f"{r.suite}: {r.passed}/{r.cases} passed, "
-            f"{failure_count(r)} failures, {len(r.misses)} cassette misses"
-        )
+        if r.suite in UNGATED_DEV_SUITES:  # no gate: how many cases failed, never "0 failures"
+            counted = f"{r.cases - r.passed} failed"
+        else:
+            counted = f"{failure_count(r)} failures"
+        print(f"{r.suite}: {r.passed}/{r.cases} passed, {counted}, {len(r.misses)} cassette misses")
         if "accuracy" in r.metrics:
             print(f"  accuracy: {r.metrics['accuracy']:.3f}")
         if r.suite in SOP_SUITE_NAMES:
@@ -793,6 +875,7 @@ def main(
 def _register_suites() -> None:
     # Imported here: `evals.suites` needs nothing from this module, and a late import keeps
     # `python -m evals.run` (this module as `__main__`) and the suites on the same classes.
+    from evals.demo.suite import DemoSuite
     from evals.guard.suite import GuardDevSuite, GuardTestSuite
     from evals.kb_e2e.suite import KbE2eDevSuite, KbE2eTestSuite
     from evals.reply.suite import ReplyDevSuite, ReplyTestSuite
@@ -810,6 +893,7 @@ def _register_suites() -> None:
         GuardTestSuite(),
         KbE2eDevSuite(),
         KbE2eTestSuite(),
+        DemoSuite(),
     )
     for suite in suites:
         SUITES.setdefault(suite.name, suite)

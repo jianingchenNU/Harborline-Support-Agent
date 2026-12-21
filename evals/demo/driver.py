@@ -38,6 +38,9 @@ PAT_ENV = "HARBORLINE_DEMO_PAT"
 MAX_APPROVALS = 10  # in all, over the four emails: a bound, never an endless loop
 ENDPOINT = "/v1/inbound/email/generic"
 REDACTED = "[redacted]"
+RECORDED_PATH = DEMO_DIR / "recorded.json"
+RERECORD = "make test-live SUITE=demo"
+MISS_TEXT = f"cassette miss in replay: re-record with {RERECORD}"
 _PAT = re.compile(r"hlpat_[A-Za-z0-9_\-]+")
 _JWT = re.compile(r"eyJ[A-Za-z0-9_\-]*(?:\.[A-Za-z0-9_\-]*)*")
 _BEARER = re.compile(r"(?i)(bearer\s+)\S+")
@@ -160,6 +163,8 @@ def outcome_lines(
             lines.append(f"{n}. {case['title']}: not run [FAIL: no observation]")
             continue
         problems = verify(case, obs)
+        if obs.review_reason == "model_unavailable":  # the container's replay found no cassette
+            problems = [*problems, MISS_TEXT]
         mark = "[ok]" if not problems else f"[FAIL: {'; '.join(problems)}]"
         lines.append(redact(f"{n}. {case['title']}: {_describe(case, obs)} {mark}"))
     return lines
@@ -198,6 +203,37 @@ def preflight(cases: Sequence[Mapping[str, Any]], seed_dir: Path) -> list[str]:
                 f"expected {seed['status']}"
             )
     return problems
+
+
+# --- the recording -------------------------------------------------------------------------
+def check_recorded(path: Path, current_fingerprint: str) -> list[str]:
+    """The problems of the committed recording against what the stack answers now (empty: ok).
+    `evals/demo/recorded.json` is written by `make test-live SUITE=demo`
+    (`evals.demo.record`)."""
+    if not path.is_file():
+        return [
+            f"recorded.json ({path}) is missing: the demo cassettes are not recorded ({RERECORD})"
+        ]
+    try:
+        recorded = str(json.loads(path.read_text(encoding="utf-8"))["fingerprint"])
+    except (ValueError, KeyError, TypeError):
+        return [f"{path.name} is unreadable: record the demo again ({RERECORD})"]
+    if recorded != current_fingerprint:
+        return [
+            "the tool results the containers answer now differ from the recording (fingerprint "
+            f"drift; seed, clock or tools changed): the cassettes would miss; {RERECORD}"
+        ]
+    return []
+
+
+def current_fingerprint() -> str:
+    """The fingerprint of what the running stack answers now (`evals.demo.record`)."""
+    from common.config import get_settings
+    from evals.demo.record import fingerprint, fingerprint_reads, mcp_caller
+
+    cases = load_cases()
+    call = mcp_caller(get_settings())
+    return fingerprint(asyncio.run(fingerprint_reads(call, cases)))
 
 
 # --- the run -------------------------------------------------------------------------------
@@ -429,6 +465,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     from common.config import get_settings
 
+    try:
+        now = current_fingerprint()
+    except Exception as exc:  # the stack cannot be read: reported, never a pass
+        print(f"could not read commerce-mcp for the fingerprint ({type(exc).__name__})")
+        now = ""
+    recorded = check_recorded(RECORDED_PATH, now)
+    if recorded:
+        for problem in recorded:
+            print(redact(f"recording: {problem}"), file=sys.stderr)
+        return 2
     settings = get_settings()
     secret = settings.email_webhook_secret
     credential = os.environ.get(PAT_ENV, "")
@@ -450,8 +496,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 __all__ = [
     "MAX_APPROVALS",
+    "MISS_TEXT",
     "Observation",
     "Snapshot",
+    "check_recorded",
     "load_cases",
     "main",
     "outcome_lines",

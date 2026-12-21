@@ -137,9 +137,10 @@ eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed
 # prints one outcome line per email from the database and Mailpit. Creates tickets; deletes nothing.
 DEMO_SUPERVISOR ?= demo-supervisor@harborline.example
 demo: env ## Demo set: post the four demo emails to the containers (MODEL_MODE=replay, fake ERP, fixed clock 2026-12-08, TEI profile rag) and print each outcome from the DB and Mailpit
-	@echo "make demo: starting the stack with MODEL_MODE=replay, the fake ERP, the fixed demo clock and the TEI services (profile rag; a first start downloads the models); make up afterwards restores the real clock"
+	@echo "make demo: starting the stack with MODEL_MODE=replay, the fake ERP, the fixed demo clock and the TEI services (profile rag; a first start downloads the models), then recreating commerce-mcp (a fresh fake ERP); make up afterwards restores the real clock"
 	HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --wait --wait-timeout 1800
 	@$(UV) run --frozen python scripts/users.py list-tokens --email $(DEMO_SUPERVISOR) >/dev/null 2>&1 || $(UV) run --frozen python scripts/users.py create --email $(DEMO_SUPERVISOR) --name "Demo supervisor" --roles supervisor,finance
+	HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --no-deps --force-recreate --wait commerce-mcp
 	@set -o pipefail; demo_cred=$$($(UV) run --frozen python scripts/users.py issue-token --email $(DEMO_SUPERVISOR) --label demo --days 1 | tail -n 1) && HARBORLINE_DEMO_PAT="$$demo_cred" MODEL_MODE=replay $(UV) run --frozen python -m evals.demo.driver
 
 kb-ingest: ## Chunk, embed (TEI, needs make up-rag) and store kb/*.md in app.kb_documents / kb_chunks; unchanged versions are skipped
@@ -171,6 +172,6 @@ kb-rerank-compare: ## Drift alarm: the gap of the CPU (ONNX) reranker to the off
 # sop-dev is recorded once per sop_gather model: GATHER_MODEL=fast and GATHER_MODEL=reasoning
 # (owner ruling 3); sop-test takes no GATHER_MODEL (the registry's value). The SOP suites need
 # make up and make migrate. A run stopped by the ledger (exit 4) is resumed by the same command.
-test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test|sop-dev|sop-test|reply-dev|reply-test|guard-dev|guard-test|kb-e2e-dev|kb-e2e-test> [GATHER_MODEL=<fast|reasoning>, sop-dev only] [ALLOW_RERECORD=1 RERECORD_REASON='...': record a split with a committed result, logged in the ledger]
+test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test|sop-dev|sop-test|reply-dev|reply-test|guard-dev|guard-test|kb-e2e-dev|kb-e2e-test|demo> [GATHER_MODEL=<fast|reasoning>, sop-dev only] [ALLOW_RERECORD=1 RERECORD_REASON='...': record a split with a committed result, logged in the ledger]
 	@test -n "$(SUITE)" || { echo "make test-live needs a suite: make test-live SUITE=<suite>" >&2; exit 2; }
 	$(UV) run --frozen python -m evals.run --suite '$(SUITE)' $(if $(GATHER_MODEL),--gather-model '$(GATHER_MODEL)') --record $(if $(ALLOW_RERECORD),--allow-rerecord --rerecord-reason '$(RERECORD_REASON)') --report 'evals/reports/'$$(date -u +%F)'-$(SUITE)$(if $(GATHER_MODEL),-$(GATHER_MODEL)).md'
