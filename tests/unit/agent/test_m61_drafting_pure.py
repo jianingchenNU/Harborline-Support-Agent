@@ -38,8 +38,11 @@ def output(*paragraphs: tuple[str, str, list[str]], language: str = "en") -> Any
     models = mod("models")
     return models.DraftOutput(
         language=language,
-        paragraphs=[models.Paragraph(subtask=s, text=t, citations=c) for s, t, c in paragraphs],
+        paragraphs=[
+            models.Paragraph(subtask=s, text=t, citations=c, decline=None) for s, t, c in paragraphs
+        ],
         commitments=[],
+        handoff=None,
     )
 
 
@@ -49,8 +52,16 @@ def test_the_output_model_accepts_the_documented_shape() -> None:
     out = models.DraftOutput.model_validate(
         {
             "language": "de",
-            "paragraphs": [{"subtask": "order_status", "text": "Hallo", "citations": ["tool:a"]}],
+            "paragraphs": [
+                {
+                    "subtask": "order_status",
+                    "text": "Hallo",
+                    "citations": ["tool:a"],
+                    "decline": None,
+                }
+            ],
             "commitments": [{"kind": "credit_note", "amount_minor": 9600, "currency": "EUR"}],
+            "handoff": None,
         }
     )
     assert out.paragraphs[0].citations == ["tool:a"]

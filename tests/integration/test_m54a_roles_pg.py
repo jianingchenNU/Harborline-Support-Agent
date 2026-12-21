@@ -166,34 +166,37 @@ def _alembic(*args: str) -> subprocess.CompletedProcess[str]:
     )  # fmt: skip
 
 
-def test_t_mig_1_the_database_is_at_revision_0010_and_alembic_check_is_clean() -> None:
-    """Head is 0010 (M6.3: one claim per reply draft, notifications kind `human_requested`; no new
+def test_t_mig_1_the_database_is_at_revision_0011_and_alembic_check_is_clean() -> None:
+    """Head is 0011 (M6.5a: notifications kind `handoff`; no new column, table or grant). 0010 was (M6.3: one claim per reply draft, notifications kind `human_requested`; no new
     column or grant). 0009 was M6.2b: reply_drafts.findings; the worker may update `status` and `findings`.
     0008 was M6.1 (was 0007, M6.1: app.reply_drafts, outbound_messages kind 'reply' and
     draft_id). 0007 was m5b-plan §2.5 + agent decision, a replacement key after an invalidation
     (approval_decisions.replaces_decision_id; no new table)."""
     cur = _alembic("current")
-    assert "0010 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
+    assert "0011 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
     check = _alembic("check")
     assert check.returncode == 0, check.stdout + check.stderr
 
 
-async def test_t_mig_1_migration_0006_goes_down_and_up_again() -> None:
-    try:
-        down = _alembic("downgrade", "0005")
-        assert down.returncode == 0, down.stdout + down.stderr
-        async with rolled_back("owner") as c:
-            gone = (
-                await c.execute(
-                    text("SELECT to_regclass('app.users'), to_regclass('app.pat_audit')")
-                )
-            ).one()
-            assert tuple(gone) == (None, None)
-    finally:
-        up = _alembic("upgrade", "head")
-    assert up.returncode == 0, up.stdout + up.stderr
-    async with rolled_back("owner") as c:
-        assert (await c.execute(text("SELECT to_regclass('app.users')"))).scalar() is not None
+def test_t_mig_1_migration_0006_has_a_downgrade_that_drops_what_it_created() -> None:
+    """M6.5 (older test changed): the run of `alembic downgrade 0005` and `upgrade head` on the
+    dev database is gone. It dropped `users` and `pat_audit` with their rows and, through 0010
+    and 0011, deleted notification rows (owner rule 2026-12-21: no test alters the dev database;
+    a scratch database cannot be created by the dev role). The chain and the downgrade are
+    checked from the files; 0011's downgrade runs in a rolled-back transaction
+    (tests/integration/test_m65_migration_0011_pg.py)."""
+    from fakes import migrations_txn as mig
+
+    chain = [str(m.revision) for m in mig.chain_down("0005")]
+    assert chain[-1] == "0006" and chain == sorted(chain, reverse=True)
+    module = mig.revisions()["0006"]
+    assert {"users", "pat_audit"} <= set(module.NEW_TABLES)
+    assert (
+        "NEW_TABLES"
+        in next(mig.VERSIONS.glob("*_0006_*.py"))
+        .read_text(encoding="utf-8")
+        .split("def downgrade")[1]
+    )
 
 
 # --- T-ROLE-1 ---------------------------------------------------------------------------------

@@ -1252,7 +1252,8 @@ def _coverage(ctx: dict[str, Any]) -> None:
     stored = draft_of(run)
     output = models.DraftOutput(
         language=stored["language"],
-        paragraphs=[models.Paragraph(**p) for p in _paragraphs(stored)],
+        paragraphs=[models.Paragraph(**{"decline": None, **p}) for p in _paragraphs(stored)],
         commitments=[],
+        handoff=None,
     )
     assert checks.uncovered_subtasks(output, list(ctx["subtasks"])) == []

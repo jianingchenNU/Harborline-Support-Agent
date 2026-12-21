@@ -193,17 +193,20 @@ async def test_the_runtime_roles_have_the_grants_of_the_other_app_tables() -> No
             # text never changes; a new version is a new row
 
 
-def test_alembic_check_is_clean_and_the_migration_goes_down_and_up_again() -> None:
+def test_alembic_check_is_clean_and_the_migration_has_a_downgrade() -> None:
+    """M6.5 (older test changed): `alembic check` and the head are read-only. The run of
+    `alembic downgrade 0007` and `upgrade head` on the dev database is gone: through 0010 and 0011
+    it deleted notification rows (owner rule 2026-12-21: no test alters the dev database; a
+    scratch database cannot be created by the dev role). The downgrade is checked from the file;
+    0011's own downgrade runs in a rolled-back transaction (test_m65_migration_0011_pg.py)."""
+    from fakes import migrations_txn as mig
+
     check = _alembic("check")
     assert check.returncode == 0, check.stdout + check.stderr
-    try:
-        down = _alembic("downgrade", "0007")
-        assert down.returncode == 0, down.stdout + down.stderr
-    finally:
-        up = _alembic("upgrade", "head")
-    assert up.returncode == 0, up.stdout + up.stderr
     cur = _alembic("current")
-    assert "0010 (head)" in cur.stdout + cur.stderr  # M6.3 added 0010 (one claim per reply draft)
+    assert "0011 (head)" in cur.stdout + cur.stderr  # M6.5a added 0011 (notification kind handoff)
+    source = next(mig.VERSIONS.glob("*_0008_*.py")).read_text(encoding="utf-8")
+    assert "def downgrade" in source
 
 
 async def test_notifications_accept_the_document_followup_kind_and_still_refuse_others() -> None:

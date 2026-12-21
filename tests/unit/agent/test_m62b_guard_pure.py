@@ -102,8 +102,11 @@ def build(
     models = mod("agent.drafting.models")
     return models.DraftOutput(
         language="en",
-        paragraphs=[models.Paragraph(subtask=subtask, text=text, citations=list(cites))],
+        paragraphs=[
+            models.Paragraph(subtask=subtask, text=text, citations=list(cites), decline=None)
+        ],
         commitments=[],
+        handoff=None,
     )
 
 

@@ -372,11 +372,13 @@ def drafting_mcp(
     eta: str | None = "2026-12-21",
     second_order: tuple[str, str] | None = None,
     sku: str | None = None,
+    delivered: bool = True,
 ) -> RecordingMcp:
     """A recording commerce-mcp over a fake ERP where SO-2026-01842 (PO NH-4471, B/L
     HLBN26110457) has ETA `eta` at its POD and the issued documents `documents` (features/05
     Background). `second_order=(so_no, po_no)` adds another open order of the buyer;
-    `sku` adds a product with that SKU (HS 691200)."""
+    `sku` adds a product with that SKU (HS 691200). `delivered=False` leaves SO-2026-01842 open
+    (the default adds the delivery milestone the claim windows read: then it is DELIVERED)."""
     from erp_gateway.fake import FakeErpAdapter
     from erp_gateway.tracking import FakeLogisticsGateway
 
@@ -438,7 +440,8 @@ def drafting_mcp(
     logistics = FakeLogisticsGateway.from_seed_dir(seed)
     erp = FakeErpAdapter.from_seed_dir(seed, logistics)
     mcp = RecordingMcp(tmp_path, erp=erp, logistics=logistics)
-    default_delivery(mcp)
+    if delivered:
+        default_delivery(mcp)
     return mcp
 
 

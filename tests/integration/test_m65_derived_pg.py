@@ -150,7 +150,7 @@ async def test_one_open_order_is_answered_and_named(intake: IntakeEnv) -> None:
         NO_REF_BODY,
         script=[call("list_orders"), call("get_order", ref=PO), FINISH],
         facts={},
-        mcp=drafting_mcp(env_tmp(intake)),
+        mcp=drafting_mcp(env_tmp(intake), delivered=False),
         answers=[draft_payload([paragraph("order_status", f"Your order {PO} is in production.")])],
     )
     assert "list_orders" in run.mcp.names
@@ -174,7 +174,7 @@ async def test_two_open_orders_and_no_reference_end_as_a_clarifying_question_wit
             FINISH,
         ],  # the model picks one anyway
         facts={},
-        mcp=drafting_mcp(env_tmp(intake), second_order=SECOND),
+        mcp=drafting_mcp(env_tmp(intake), second_order=SECOND, delivered=False),
         answers=[draft_payload([paragraph("order_status", "Which order do you mean?")])],
     )
     assert run.result.review_reason == "needs_info"
@@ -196,7 +196,7 @@ async def test_two_open_orders_and_a_named_reference_are_answered_as_before(
         f"Hello,\n\nWhere is order {PO}?\n",
         script=[call("list_orders"), call("get_order", ref=PO), FINISH],
         facts={},
-        mcp=drafting_mcp(env_tmp(intake), second_order=SECOND),
+        mcp=drafting_mcp(env_tmp(intake), second_order=SECOND, delivered=False),
         answers=[draft_payload([paragraph("order_status", f"Order {PO} is in production.")])],
     )
     assert run.result.review_reason != "needs_info"
