@@ -37,7 +37,7 @@ from common.errors import Unavailable
 from fakes import m55_env as m55
 from fakes.attachments import fixture_bytes
 from fakes.classify_env import classification_calls, classification_response
-from fakes.contacts import ANNA, FakeContactLookup
+from fakes.contacts import ANNA, FakeContactLookup, contacts_for, fresh_address
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
 from fakes.m52_env import run_mail
@@ -241,8 +241,10 @@ async def test_bec_content_with_an_identical_reply_to_records_no_signal(intake: 
 async def test_a_verified_contacts_order_status_mail_with_a_different_reply_to_is_ordinary(
     intake: IntakeEnv,
 ) -> None:
-    plain_ids, plain = await send(intake, "bec-ctl", ORDINARY)
-    ids, result = await send(intake, "bec-rt", ORDINARY, extra_headers=REPLY_TO)
+    me = fresh_address()  # owner rule 2026-12-21: this test's replies go to its OWN address
+    own = {"sender": me, "contacts": FakeContactLookup(contacts_for(me))}
+    plain_ids, plain = await send(intake, "bec-ctl", ORDINARY, **own)
+    ids, result = await send(intake, "bec-rt", ORDINARY, extra_headers=REPLY_TO, **own)
     assert result.sender is not None and result.sender["verified"] is True
     ticket = await intake.ticket(ids["ticket_id"])
     control = await intake.ticket(plain_ids["ticket_id"])

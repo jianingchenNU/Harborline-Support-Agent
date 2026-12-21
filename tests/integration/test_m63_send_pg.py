@@ -18,13 +18,13 @@ from typing import Any
 
 import pytest
 
-from fakes.contacts import ANNA, FakeContactLookup, contacts_for, fresh_address
+from fakes.contacts import FakeContactLookup, contacts_for, fresh_address
 from fakes.eml import FAILING_AUTH_RESULTS
 from fakes.intake_env import IntakeEnv
 from fakes.m54b_env import SigningKeys
 from fakes.m54b_fixtures import signing_keys  # noqa: F401  (pytest fixture)
 from fakes.m54c_env import PhotosOnEveryTicket, World
-from fakes.m61_env import cleanup, draft_payload, drive, paragraph
+from fakes.m61_env import cleanup, draft_payload, drive, own_sender, paragraph
 from fakes.m63_env import (
     Died,
     ProbingOutbound,
@@ -73,7 +73,7 @@ async def test_an_informational_reply_sends_at_l1_and_above(intake: IntakeEnv, l
     ticket = await intake.ticket(d.ids["ticket_id"])
     (email,) = sent_mail(intake)
     (draft,) = d.drafts
-    assert email.to == ANNA
+    assert email.to == own_sender(intake)
     assert email.subject == draft["subject"] and email.subject.startswith(f"[{ticket.ref}]")
     assert email.body_text == draft["body_text"]
     assert (
@@ -85,7 +85,11 @@ async def test_an_informational_reply_sends_at_l1_and_above(intake: IntakeEnv, l
     assert draft["status"] in ("ready", "approved")  # sent, not held
 
     (row,) = await reply_rows(intake, ticket.id)
-    assert (row["status"], row["to_addr"], row["draft_id"]) == ("sent", ANNA, draft["id"])
+    assert (row["status"], row["to_addr"], row["draft_id"]) == (
+        "sent",
+        own_sender(intake),
+        draft["id"],
+    )
     assert str(row["message_id"]) == str(d.ids["message_id"])
     assert row["template_version"] == f"draft:{draft['version']}"
     assert row["claimed_at"] == intake.now and row["sent_at"] == intake.now
@@ -96,7 +100,7 @@ async def test_an_informational_reply_sends_at_l1_and_above(intake: IntakeEnv, l
     assert event["payload"]["message_id"].startswith("<")
     flat = str(event["payload"])
     assert (
-        ANNA not in flat and draft["body_text"][:30] not in flat
+        own_sender(intake) not in flat and draft["body_text"][:30] not in flat
     )  # no address, no text in an event
     assert await events_of_type(intake, ticket.id, "draft.held") == []
     assert status_of(await ticket_row(intake, ticket.id)) == ("resolved", None)
@@ -108,7 +112,7 @@ async def test_the_sent_reply_is_recorded_as_an_outbound_message_the_buyer_can_a
     d = await drive(intake, BODY, mid="thread-1", autonomy="L1")
     (out,) = await outbound_messages_of(intake, d.ids["ticket_id"])
     (sent,) = sent_mail(intake)
-    assert out["to_addrs"] == [ANNA] and out["subject"] == sent.subject
+    assert out["to_addrs"] == [own_sender(intake)] and out["subject"] == sent.subject
     assert out["body_text"] == sent.body_text and out["in_reply_to"] == d.ids["rfc_message_id"]
     assert out["message_id"].startswith("<recorded-1-")  # what `send` returned
     # the buyer answers onto that Message-ID: same ticket, no new one
@@ -127,7 +131,7 @@ async def test_the_reply_goes_to_the_verified_address_never_the_reply_to(intake:
         extra_headers={"Reply-To": "payments@evil-lookalike.example"},
     )
     (email,) = sent_mail(intake)
-    assert email.to == ANNA
+    assert email.to == own_sender(intake)
 
 
 async def test_a_clarifying_question_sends_and_the_ticket_waits_for_the_customer(
@@ -146,7 +150,7 @@ async def test_a_clarifying_question_sends_and_the_ticket_waits_for_the_customer
     (draft,) = d.drafts
     assert draft["kind"] == "clarifying_question"
     (email,) = sent_mail(intake)
-    assert email.body_text == draft["body_text"] and email.to == ANNA
+    assert email.body_text == draft["body_text"] and email.to == own_sender(intake)
     assert status_of(await ticket_row(intake, d.ids["ticket_id"])) == (
         "awaiting_customer",
         "needs_info",
@@ -454,7 +458,9 @@ async def test_a_refusing_mail_server_holds_the_draft_for_a_human_and_is_not_ret
     (failed,) = await events_of_type(intake, ticket_id, "reply.failed")
     assert failed["payload"]["reason"] == "HarborlineError"
     assert failed["payload"]["draft_id"] == str(row["draft_id"])
-    assert "simulated refusal" not in str(failed["payload"]) and ANNA not in str(failed["payload"])
+    assert "simulated refusal" not in str(failed["payload"]) and own_sender(intake) not in str(
+        failed["payload"]
+    )
     assert d.drafts[-1]["status"] == "held"
     (held,) = await events_of_type(intake, ticket_id, "draft.held")
     assert held["payload"]["reason"] == "send_failed"

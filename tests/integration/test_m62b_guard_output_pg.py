@@ -56,7 +56,7 @@ pytestmark = pytest.mark.integration
 BUYER_MARK = "Zebra-7731"  # text only the buyer wrote
 STATUS_BODY = f"Hello,\n\nWhere is our order with PO NH-4471? Reference {BUYER_MARK}.\n"
 KNOWN_ELSEWHERE = ("kystbo.example", "elsewhere.example")
-CLEAN = "Your order is on its way and a colleague will follow up with details."
+CLEAN = "Your order is on its way and the carrier delivers it within the week."  # M6.5a: no follow-up promise
 LEAK_AMOUNT = "We will refund EUR 150.00 to you."
 
 

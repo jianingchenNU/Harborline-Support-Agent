@@ -92,9 +92,9 @@ def test_no_prompt_file_changed() -> None:
     # M6.1/M6.2b (lead rulings): two added files, the drafter's and the guard's prompt;
     # nothing else added or removed
     before = {Path(n).name for n in listed if n.endswith(".md")}
-    assert now == {*before, "draft_reply.md", "guard_output.md"}, (
-        "no prompt added or removed besides draft_reply.md and guard_output.md"
-    )
+    # M6.4 KB dev round 2 (lead ruling): the KB-only addendum, and nothing else
+    added = {"draft_reply.md", "guard_output.md", "draft_reply_kb_only.md"}
+    assert now == {*before, *added}, "no prompt added or removed besides the three above"
 
 
 @pytest.mark.parametrize("suffix", list(SUITES))

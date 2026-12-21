@@ -49,12 +49,26 @@ from common.tickets.models import Ticket
 from common.tickets.service import set_status
 from common.tickets.status import TicketStatus
 from fakes.classify_env import classification_response, invalid_json_response
-from fakes.contacts import ANNA, ANNA_CONTACT, BUYER_A, OTHER_BUYER_CONTACT, FakeContactLookup
-from fakes.eml import FAILING_AUTH_RESULTS, build_eml
+from fakes.contacts import (
+    ANNA,
+    ANNA_CONTACT,
+    BUYER_A,
+    OTHER_BUYER_CONTACT,
+    FakeContactLookup,
+)
+from fakes.eml import FAILING_AUTH_RESULTS
 from fakes.fake_chat_model import FakeResponse
 from fakes.intake_env import FIXED_NOW, IntakeEnv
+from fakes.own_address import build_eml, use
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _own_address(intake: IntakeEnv) -> None:
+    """Owner rule 2026-12-21: this test sends from and to its OWN verified address."""
+    use(intake)
+
 
 OUT = "<out-unv-1@harborline.example>"
 KYSTBO_AUTH = (

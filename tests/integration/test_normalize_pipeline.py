@@ -14,10 +14,10 @@ from typing import Any
 
 import pytest
 
+from fakes import own_address
 from fakes.agent_api import agent_module
 from fakes.attachments import fixture_bytes
 from fakes.classify_env import enrichment_calls
-from fakes.contacts import ANNA
 from fakes.eml import FAILING_AUTH_RESULTS, build_eml, build_eml_with_attachments, load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
@@ -232,7 +232,10 @@ async def test_a_ticket_buyer_set_earlier_is_not_inherited_by_an_unverifiable_re
 
 # --- the guard ----------------------------------------------------------------------------------
 async def test_auto_submitted_no_is_not_noise_and_the_ticket_is_triaged(intake: IntakeEnv) -> None:
-    raw = build_eml(message_id="<asno-1@nordhavn.example>", extra_headers={"Auto-Submitted": "no"})
+    me = own_address.use(intake)  # owner rule 2026-12-21: this test sends to its OWN address
+    raw = build_eml(
+        message_id="<asno-1@nordhavn.example>", sender=me, extra_headers={"Auto-Submitted": "no"}
+    )
     ids = await _ingest(intake, raw)
     result = await intake.process(ids["message_id"])
     assert result.path == [
@@ -252,7 +255,7 @@ async def test_auto_submitted_no_is_not_noise_and_the_ticket_is_triaged(intake: 
     ticket = await intake.ticket(ids["ticket_id"])
     assert (ticket.status, ticket.status_reason) == ("resolved", None)  # M6.3: reply sent
     # ordinary mail gets its reply (to the verified address); only noise gets none
-    assert intake.outbound is not None and [e.to for e in intake.outbound.sent] == [ANNA]
+    assert intake.outbound is not None and [e.to for e in intake.outbound.sent] == [me]
 
 
 async def test_auto_reply_with_german_text_and_an_image_makes_no_model_call(

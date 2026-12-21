@@ -13,10 +13,18 @@ from typing import Any
 import pytest
 
 from fakes.classify_env import classification_response
-from fakes.eml import FAILING_AUTH_RESULTS, build_eml
+from fakes.eml import FAILING_AUTH_RESULTS
 from fakes.intake_env import IntakeEnv
+from fakes.own_address import build_eml, use
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _own_address(intake: IntakeEnv) -> None:
+    """Owner rule 2026-12-21: a test that sends uses its OWN verified address."""
+    use(intake)
+
 
 MARKERS = {
     "auto_submitted": {"Auto-Submitted": "auto-replied"},

@@ -25,6 +25,7 @@ import pytest
 from sqlalchemy import text
 
 from agent.outbound import RefusingOutboundMail
+from fakes.contacts import fresh_address
 from fakes.m56_env import (
     AMOUNT_MARK,
     DUE_AT,
@@ -439,12 +440,15 @@ async def test_the_buyer_gets_no_holding_reply_when_the_ticket_is_not_eligible(
 async def test_the_holding_reply_goes_to_the_verified_address_of_the_message(
     sla: SlaWorld,
 ) -> None:
-    req = await sla.request(address="anna.berg@nordhavn.example")
-    other = await sla.request(address="peter.holm@nordhavn.example")
+    # each test's own addresses (owner rule 2026-12-21): the reply rate limit counts committed rows
+    # per recipient, a shared address would carry another run's holding reply
+    mine, theirs = fresh_address(), fresh_address()
+    req = await sla.request(address=mine)
+    other = await sla.request(address=theirs)
     sla.at(DUE_AT)
     await sla.tick()
-    assert [e.to for e in sla.outbound.to(req.ticket_id)] == ["anna.berg@nordhavn.example"]
-    assert [e.to for e in sla.outbound.to(other.ticket_id)] == ["peter.holm@nordhavn.example"]
+    assert [e.to for e in sla.outbound.to(req.ticket_id)] == [mine]
+    assert [e.to for e in sla.outbound.to(other.ticket_id)] == [theirs]
 
 
 # --- T-SLA-3: claim, then send ------------------------------------------------------------------

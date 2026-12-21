@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from fakes.contacts import ANNA, OTHER_BUYER_CONTACT
+from fakes.contacts import OTHER_BUYER_CONTACT
 from fakes.eml import FAILING_AUTH_RESULTS
 from fakes.fake_chat_model import FakeResponse
 from fakes.intake_env import IntakeEnv
@@ -42,6 +42,7 @@ from fakes.m61_env import (
     glossary_terms,
     ingest_kb,
     outside_wrappers,
+    own_sender,
     paragraph,
     structured_requests,
     system_text,
@@ -92,7 +93,9 @@ async def test_a_verified_order_status_run_drafts_guards_and_sends_at_l1(
     # one claimed outbound row of kind reply, one mail to the verified address
     (out,) = await any_outbound(intake, run.ids["ticket_id"])
     assert (out["kind"], out["status"], out["draft_id"]) == ("reply", "sent", draft["id"])
-    assert intake.outbound is not None and [e.to for e in intake.outbound.sent] == [ANNA]
+    assert intake.outbound is not None and [e.to for e in intake.outbound.sent] == [
+        own_sender(intake)
+    ]
     assert (run.ticket.status, run.ticket.status_reason) == ("resolved", None)
     assert run.result.review_reason is None
 

@@ -70,7 +70,7 @@ def test_the_kb_draft_output_is_the_draft_output_plus_a_required_coverage() -> N
 def payload(**over: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         "language": "en",
-        "paragraphs": [{"subtask": "other", "text": "x", "citations": []}],
+        "paragraphs": [{"subtask": "other", "text": "x", "citations": [], "decline": None}],
         "commitments": [],
         "handoff": None,
         "coverage": "answered",

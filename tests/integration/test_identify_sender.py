@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from common.errors import Unavailable
+from fakes import own_address
 from fakes.classify_env import classification_calls, enrichment_calls
 from fakes.contacts import (
     ANNA,
@@ -23,6 +24,7 @@ from fakes.contacts import (
     OTHER_BUYER_CONTACT,
     UNVERIFIED,
     FakeContactLookup,
+    contacts_for,
 )
 from fakes.eml import FAILING_AUTH_RESULTS, build_eml, load_eml
 from fakes.intake_env import IntakeEnv
@@ -139,14 +141,15 @@ async def test_verified_first_message_sets_message_and_ticket(intake: IntakeEnv)
 
 
 async def test_identify_sender_makes_no_model_call_and_one_lookup(intake: IntakeEnv) -> None:
-    lookup = FakeContactLookup()
-    await _run(intake, load_eml("sender_verified.eml"), lookup)
+    me = own_address.use(intake)  # owner rule 2026-12-21: this test sends to its OWN address
+    lookup = FakeContactLookup(contacts_for(me))
+    await _run(intake, own_address.load_eml("sender_verified.eml"), lookup)
     assert intake.fast_model is not None
     assert enrichment_calls(intake.fast_model) == []  # M3.4: only the classifier uses a model
     assert len(classification_calls(intake.fast_model)) == 1
-    assert lookup.calls == [ANNA]  # once, with the lower-cased address
+    assert lookup.calls == [me]  # once, with the lower-cased address
     # M6.3: the verified sender's reply is sent, once, to the verified address only
-    assert intake.outbound is not None and [e.to for e in intake.outbound.sent] == [ANNA]
+    assert intake.outbound is not None and [e.to for e in intake.outbound.sent] == [me]
 
 
 async def test_the_lookup_gets_the_lower_cased_address(intake: IntakeEnv) -> None:

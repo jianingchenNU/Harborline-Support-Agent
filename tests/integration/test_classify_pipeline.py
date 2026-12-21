@@ -26,11 +26,19 @@ from fakes.classify_env import (
     invalid_json_response,
 )
 from fakes.contacts import ANNA, FakeContactLookup
-from fakes.eml import build_eml, load_eml
+from fakes.eml import load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import FIXED_NOW, IntakeEnv
+from fakes.own_address import build_eml, use
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _own_address(intake: IntakeEnv) -> None:
+    """Owner rule 2026-12-21: a test that sends uses its OWN verified address."""
+    use(intake)
+
 
 FRIDAY_16_CST = datetime(2026, 12, 18, 8, 0, tzinfo=UTC)  # Fri 16:00 Asia/Shanghai
 PATH_TRIAGED = [

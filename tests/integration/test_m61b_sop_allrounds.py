@@ -133,6 +133,8 @@ def test_the_dev_case_file_differs_from_the_m61b_base_in_the_expected_route_of_s
 # pre-existing prompt stays byte-pinned and nothing else may be added or removed
 M61_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_reply.md"
 M62B_ADDED_PROMPT = "packages/agent/src/agent/prompts/guard_output.md"  # M6.2b
+# M6.4 KB dev round 2 (lead ruling): the KB-only addendum; every SOP prompt stays pinned
+M64_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_reply_kb_only.md"
 
 
 # the one older replay test the lead ordered changed in M6.1: its prompt-dir assertion allows
@@ -179,7 +181,9 @@ def pinned_changes(*args: str) -> list[str]:
     return [
         line for line in git(*args, "--", *PINNED).splitlines()
         if line.strip()
-        and not line.strip().endswith((M61_ADDED_PROMPT, M62B_ADDED_PROMPT, *M61_SANCTIONED_EDITS))
+        and not line.strip().endswith(
+            (M61_ADDED_PROMPT, M62B_ADDED_PROMPT, M64_ADDED_PROMPT, *M61_SANCTIONED_EDITS)
+        )
         and not m64_sanctioned(line.split()[-1])
     ]  # fmt: skip
 

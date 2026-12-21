@@ -194,6 +194,9 @@ class IntakeEnv:
     fast_model: FakeChatModel | None = field(default=None, repr=False)  # of the last process()
     outbound: RecordingOutboundMail | None = field(default=None, repr=False)
     contacts: Any = field(default=None, repr=False)  # of the last process()
+    # owner rule 2026-12-21: a test that sends sets its OWN verified-contact address here; the
+    # default lookup of `process` then knows it as Anna (the reply rate limit counts per recipient)
+    own_address: str | None = field(default=None, repr=False)
     mcp: Any = field(default=None, repr=False)  # RecordingMcp of the last process()
     reasoning_model: Any = field(default=None, repr=False)  # of the last process()
     sleeps: Any = field(default=None, repr=False)  # SleepRecorder of the last process() (M5.2)
@@ -456,6 +459,10 @@ class IntakeEnv:
             reasoning if reasoning is not None else sop_env.AutoGatherModel(responses=[])
         )
         self.outbound = outbound if outbound is not None else RecordingOutboundMail()
+        if contacts is None and self.own_address is not None:
+            from fakes.contacts import contacts_for
+
+            contacts = FakeContactLookup(contacts_for(self.own_address))
         self.contacts = contacts if contacts is not None else FakeContactLookup()
         models = (
             router

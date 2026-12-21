@@ -126,7 +126,7 @@ from sqlalchemy import text
 
 from fakes import fake_chat_model as fcm
 from fakes.classify_env import classification_response
-from fakes.contacts import ANNA
+from fakes.contacts import FakeContactLookup, contacts_for, fresh_address
 from fakes.erp_backends import copy_fixture_dir
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
@@ -596,6 +596,13 @@ def cleanup() -> None:
     _TMP.clear()
 
 
+def own_sender(env: Any) -> str:
+    """The verified-contact address of THIS test (Anna's contact, a fresh local part)."""
+    if getattr(env, "_own_sender", None) is None:
+        env._own_sender = fresh_address()
+    return str(env._own_sender)
+
+
 async def drive(
     env: IntakeEnv,
     body: str,
@@ -604,7 +611,7 @@ async def drive(
     intent: str = "order_status",
     secondary: tuple[tuple[str, float], ...] = (),
     language: str = "en",
-    sender: str = ANNA,
+    sender: str | None = None,
     auth: tuple[str, ...] | None = None,
     ticket: Any = None,
     in_reply_to: str | None = None,
@@ -628,6 +635,12 @@ async def drive(
     script `script`, buyer facts `facts`) or, without a script, the `AutoGatherModel`; its
     drafter answers are `answers` (none = the automatic draft). The classifier (fast) answers
     `intent` (+ `secondary`), then the SOP extraction."""
+    if sender is None:
+        # owner rule 2026-12-21: a test that sends uses its OWN address (the reply rate limit
+        # counts committed rows per recipient over 24 h): one per test, kept across its drives
+        sender = own_sender(env)
+        if contacts is None:
+            contacts = FakeContactLookup(contacts_for(sender))
     if files:  # attachments (filename, mime, bytes) on the message
         from fakes.m62a_env import deliver_files
 
