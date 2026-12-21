@@ -29,6 +29,11 @@ M = TypeVar("M", bound=BaseModel)
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "llm"
 
+# M6.1: every `with_structured_output(schema, **kwargs)` request, per model instance (`id(model)`):
+# `{"schema": <the schema's name>, **kwargs}`, so a test can pin HOW a call site asked for the
+# structured output (the drafter: `method="json_schema"`, reasoning role).
+STRUCTURED_REQUESTS: dict[int, list[dict[str, Any]]] = {}
+
 
 class FakeModelError(Exception):
     """Base for simulated provider failures."""
@@ -184,6 +189,9 @@ class FakeChatModel(BaseChatModel):
     def with_structured_output(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
         self, schema: type[M], *, include_raw: bool = False, **kwargs: Any
     ) -> Runnable[LanguageModelInput, M]:
+        STRUCTURED_REQUESTS.setdefault(id(self), []).append(
+            {"schema": getattr(schema, "__name__", str(schema)), **kwargs}
+        )
         return _structured_runnable(self, schema, include_raw)
 
 

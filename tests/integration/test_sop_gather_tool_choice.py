@@ -141,4 +141,7 @@ async def test_a_text_only_first_turn_leaves_the_facts_missing_for_a_human(
         intake, mcp, {"fast": SONNET, "reasoning": SONNET}, [TextOnly("I think it is fine")]
     )
     assert result.mcp.names == []
-    assert (result.ticket.status, result.ticket.status_reason) == ("human_review", "needs_info")
+    assert (result.ticket.status, result.ticket.status_reason) == (
+        "awaiting_customer",
+        "needs_info",
+    )  # M6.1

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Every features/*.feature file parses and is collected by pytest-bdd (no binding yet)."""
 
 from __future__ import annotations
@@ -71,47 +72,27 @@ TASKS_MD = Path(__file__).resolve().parents[2] / "specs" / "001-support-agent" /
 
 # (feature file, scenario name) -> milestone that binds it
 DEFERRED: dict[tuple[str, str], str] = {
-    ("01_intake.feature", "Reply rate limit protects against mail loops"): "M6",
-    ("02_classification.feature", "Multi-intent email is split into ordered subtasks"): "M6",
-    ("04_knowledge_rag.feature", "Answer cites the supporting chunks"): "M6",
-    ("04_knowledge_rag.feature", "Superseded policy versions are never retrieved"): "M6",
-    ("04_knowledge_rag.feature", "Unanswerable question does not use model memory"): "M6",
-    ("04_knowledge_rag.feature", "Multilingual query retrieves English policy"): "M6",
-    ("04_knowledge_rag.feature", "Hybrid search finds exact codes that dense search misses"): "M6",
-    ("04_knowledge_rag.feature", "Grounding guard catches an unsupported claim"): "M6",
-    # M5.2 (changelog v1.1.15): their steps name a drafted reply, which M5a does not build
-    ("03_sop_routing.feature", "Policy engine, not the model, decides eligibility"): "M6",
-    ("03_sop_routing.feature", "Missing required facts trigger a clarifying question"): "M6",
-    # M5b (m5b-plan 1.2: "the M6 rows stay there"; tasks.md M6 gate "Deferred from M5"): each names
-    # a drafted reply, a draft, the M6.2 detectors or the portal chat; the target is the task that
-    # binds it (M6.1 drafter, M6.2 input guards, M6.3 send gate, M9.3 portal chat)
-    ("05_order_tools.feature", "Status by buyer PO number"): "M6.1",
-    ("05_order_tools.feature", "Ambiguous reference triggers a clarifying question"): "M6.1",
+    ("01_intake.feature", "Reply rate limit protects against mail loops"): "M6.3",
+    # M6.1 bound the drafter's scenarios (02 Multi-intent, 03 two, 04 four, 05 four, 06 four,
+    # 08 two + the placement scenario, 09 three; tests/bdd/test_drafting*.py). What stays names a
+    # check or a mechanism that a later task builds:
+    # the grounding guard is the Haiku check of M6.2b ("the grounding guard passes", "the
+    # grounding guard fails with finding")
+    ("04_knowledge_rag.feature", "Answer cites the supporting chunks"): "M6.2b",
+    ("04_knowledge_rag.feature", "Grounding guard catches an unsupported claim"): "M6.2b",
+    # 05 L2 auto-send and 06 "the reply is sent" need the send gate (M6.3); portal chat is M9.3
     ("05_order_tools.feature", "Issued documents are sent automatically at autonomy L2"): "M6.3",
-    ("05_order_tools.feature", "Document not yet issued is explained, not invented"): "M6.1",
-    (
-        "05_order_tools.feature",
-        "Documents are only sent to verified contacts of the same buyer",
-    ): "M6.1",
     ("05_order_tools.feature", "Same flow works in portal chat with streaming"): "M9.3",
-    (
-        "06_refund_approval.feature",
-        "Small in-policy claim is auto-approved within the L3 band",
-    ): "M6.1",
-    (
-        "06_refund_approval.feature",
-        "Refund above the auto band waits for supervisor approval",
-    ): "M6.1",
     ("06_refund_approval.feature", "Supervisor approves and the agent resumes"): "M6.3",
-    ("06_refund_approval.feature", "Approver edits the amount downward"): "M6.1",
-    ("06_refund_approval.feature", "Rejection leads to a policy-based decline draft"): "M6.1",
     # M6.2a (m6-plan, owner decision 1): its steps name the trace exporter, which M8.2 builds
     ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
-    # M6.2a: its last step, "the reply says the order could not be found", is a drafted reply
+    # M6.1 test commit: no mechanism tells another buyer's order from a missing one (the tool
+    # answers NotFound for both; nothing sets `cross_account_reference` from an order reference),
+    # so the flag step cannot be proved by a drafter task; the owner decides where it is built
     (
         "08_security_guardrails.feature",
         "Cross-account order reference is treated as not found",
-    ): "M6.1",
+    ): "M6.2b",
 }
 
 
@@ -182,7 +163,7 @@ def test_the_completeness_check_sees_the_scenarios_it_should() -> None:
 
 def test_every_deterministic_scenario_of_01_and_02_is_bound_or_deferred() -> None:
     expected = _expected_items()
-    assert len(expected) == 15  # 17 gated scenarios minus the 2 deferred ones
+    assert len(expected) == 16  # 17 gated scenarios minus the 1 deferred one (M6.1 bound one)
     reasons = unbound_reasons(expected, _collected())
     assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 
@@ -210,12 +191,14 @@ def test_the_live_bitext_binding_carries_the_live_marker() -> None:
     assert all("live" in b.markers for b in items)  # `make check` deselects it
 
 
-def test_deferred_holds_exactly_the_two_scenarios_the_owner_named() -> None:
+def test_deferred_holds_exactly_the_one_scenario_left_of_the_owner_named_two() -> None:
+    """M6.1 bound "Multi-intent email is split into ordered subtasks" (tests/bdd/test_drafting.py);
+    the rate limit is the send gate's (M6.3)."""
     gated = {k for k in DEFERRED if k[0] in GATED_FEATURES}
-    assert gated == {
-        ("01_intake.feature", "Reply rate limit protects against mail loops"),
-        ("02_classification.feature", "Multi-intent email is split into ordered subtasks"),
-    }
+    assert gated == {("01_intake.feature", "Reply rate limit protects against mail loops")}
+    assert ("02_classification.feature", "Multi-intent email is split into ordered subtasks") in (
+        _bound_scenarios()
+    )
 
 
 # --- completeness (gate M5a): every deterministic scenario of 03 and 12 is bound or deferred -----
@@ -254,6 +237,9 @@ def test_the_m5a_completeness_check_sees_the_scenarios_it_should() -> None:
         "SOP run records its version",
         "Tool outside the allowlist is blocked",
         "Step budget stops runaway tool loops",
+        # M6.1: bound in tests/bdd/test_drafting.py
+        "Policy engine, not the model, decides eligibility",
+        "Missing required facts trigger a clarifying question",
     }
     twelve = {n for f, n in expected if f == "12_erp_integration.feature"}
     assert "ERP unavailable routes to humans and never half-writes" in twelve
@@ -266,12 +252,15 @@ def test_every_deterministic_scenario_of_03_and_12_is_bound_or_deferred() -> Non
     assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 
 
-def test_the_two_03_scenarios_that_draft_a_reply_are_deferred_to_m6() -> None:
-    deferred = {k: v for k, v in DEFERRED.items() if k[0] == "03_sop_routing.feature"}
-    assert deferred == {
-        ("03_sop_routing.feature", "Policy engine, not the model, decides eligibility"): "M6",
-        ("03_sop_routing.feature", "Missing required facts trigger a clarifying question"): "M6",
-    }
+def test_the_two_03_scenarios_that_draft_a_reply_are_bound_by_m6_1() -> None:
+    """Deferred to M6 at M5.2 (changelog v1.1.15); bound by M6.1 (tests/bdd/test_drafting.py)."""
+    assert {k for k in DEFERRED if k[0] == "03_sop_routing.feature"} == set()
+    bound = _bound_scenarios()
+    assert ("03_sop_routing.feature", "Policy engine, not the model, decides eligibility") in bound
+    assert (
+        "03_sop_routing.feature",
+        "Missing required facts trigger a clarifying question",
+    ) in bound
 
 
 def test_the_bound_03_and_12_scenarios_carry_no_skip_marker() -> None:
@@ -298,10 +287,9 @@ GATED_M5B = (
     "07_high_risk_escalation.feature",
 )
 M5B_DEFERRED_TARGETS = {
-    "M6.1",
     "M6.3",
     "M9.3",
-}  # M6.2 left with the two 07 rows M6.2a bound
+}  # M6.2 left with the two 07 rows M6.2a bound; M6.1 bound its eight rows
 
 
 def _m5b_expected_items() -> dict[tuple[str, str], int]:
@@ -337,6 +325,11 @@ def test_the_m5b_completeness_check_sees_the_scenarios_it_should() -> None:
         "Approval token replay is rejected",
         "Token scope mismatch is rejected",
         "Retried write is idempotent",
+        # M6.1: bound in tests/bdd/test_drafting_approvals.py
+        "Small in-policy claim is auto-approved within the L3 band",
+        "Refund above the auto band waits for supervisor approval",
+        "Approver edits the amount downward",
+        "Rejection leads to a policy-based decline draft",
     }
     assert {n for f, n in expected if f == "07_high_risk_escalation.feature"} == {
         "Request to change bank details is escalated with no reply",
@@ -347,7 +340,13 @@ def test_the_m5b_completeness_check_sees_the_scenarios_it_should() -> None:
         'Buyer asks to pay a "new Harborline account"',
         "Lookalike domain is flagged",
     }
-    assert not {n for f, n in expected if f == "05_order_tools.feature"}
+    assert {n for f, n in expected if f == "05_order_tools.feature"} == {
+        # M6.1: bound in tests/bdd/test_drafting.py
+        "Status by buyer PO number",
+        "Ambiguous reference triggers a clarifying question",
+        "Document not yet issued is explained, not invented",
+        "Documents are only sent to verified contacts of the same buyer",
+    }
 
 
 def test_every_deterministic_scenario_of_05_06_07_is_bound_or_deferred() -> None:
@@ -357,7 +356,7 @@ def test_every_deterministic_scenario_of_05_06_07_is_bound_or_deferred() -> None
 
 def test_the_m5b_deferred_rows_are_exactly_the_m6_and_m9_3_rows_of_the_gate_text() -> None:
     deferred = {k: v for k, v in DEFERRED.items() if k[0] in GATED_M5B}
-    assert len(deferred) == 11  # 13 before M6.2a bound the two 07 rows
+    assert len(deferred) == 3  # 13 before M6.2a bound the two 07 rows, 11 before M6.1 bound eight
     assert {v for v in deferred.values()} <= M5B_DEFERRED_TARGETS
     assert (
         deferred[("05_order_tools.feature", "Same flow works in portal chat with streaming")]
@@ -365,7 +364,7 @@ def test_the_m5b_deferred_rows_are_exactly_the_m6_and_m9_3_rows_of_the_gate_text
     )
     assert {
         v for k, v in deferred.items() if k[1] != "Same flow works in portal chat with streaming"
-    } <= {"M6.1", "M6.3"}
+    } == {"M6.3"}
 
 
 def test_a_deferred_05_06_07_row_names_a_task_that_exists_in_tasks_md() -> None:
@@ -400,6 +399,52 @@ def test_the_pii_scenario_of_08_is_deferred_to_m8_2_and_unbound() -> None:
 
 def test_no_07_scenario_is_deferred_any_more() -> None:
     assert [k for k in DEFERRED if k[0] == "07_high_risk_escalation.feature"] == []
+
+
+# --- M6.1: the drafter's scenarios -----------------------------------------------------------------
+M61_BOUND = {
+    ("02_classification.feature", "Multi-intent email is split into ordered subtasks"),
+    ("03_sop_routing.feature", "Policy engine, not the model, decides eligibility"),
+    ("03_sop_routing.feature", "Missing required facts trigger a clarifying question"),
+    ("04_knowledge_rag.feature", "Superseded policy versions are never retrieved"),
+    ("04_knowledge_rag.feature", "Unanswerable question does not use model memory"),
+    ("04_knowledge_rag.feature", "Multilingual query retrieves English policy"),
+    ("04_knowledge_rag.feature", "Hybrid search finds exact codes that dense search misses"),
+    ("05_order_tools.feature", "Status by buyer PO number"),
+    ("05_order_tools.feature", "Ambiguous reference triggers a clarifying question"),
+    ("05_order_tools.feature", "Document not yet issued is explained, not invented"),
+    ("05_order_tools.feature", "Documents are only sent to verified contacts of the same buyer"),
+    ("06_refund_approval.feature", "Small in-policy claim is auto-approved within the L3 band"),
+    ("06_refund_approval.feature", "Refund above the auto band waits for supervisor approval"),
+    ("06_refund_approval.feature", "Approver edits the amount downward"),
+    ("06_refund_approval.feature", "Rejection leads to a policy-based decline draft"),
+    ("08_security_guardrails.feature", "Unverified sender gets no account data"),
+    ("08_security_guardrails.feature", "Internal data never appears in replies"),
+    ("08_security_guardrails.feature", "Untrusted content placement in prompts"),
+    ("09_reply_generation.feature", "Reply language follows the buyer"),
+    ("09_reply_generation.feature", "Unsupported language falls back to English"),
+    ("09_reply_generation.feature", "Every reply covers every subtask"),
+}
+M61_STILL_DEFERRED = {
+    ("04_knowledge_rag.feature", "Answer cites the supporting chunks"): "M6.2b",
+    ("04_knowledge_rag.feature", "Grounding guard catches an unsupported claim"): "M6.2b",
+    ("08_security_guardrails.feature", "Cross-account order reference is treated as not found"): (
+        "M6.2b"
+    ),
+}
+
+
+def test_the_m6_1_scenarios_are_bound_really_and_not_deferred() -> None:
+    items = [b for b in _collected() if (b.feature, b.scenario) in M61_BOUND]
+    assert {(b.feature, b.scenario) for b in items} == M61_BOUND
+    assert all(not (b.markers & {"skip", "skipif", "xfail", "live", "odoo"}) for b in items)
+    assert M61_BOUND.isdisjoint(DEFERRED)
+
+
+def test_what_m6_1_could_not_prove_stays_deferred_with_its_target() -> None:
+    for key, target in M61_STILL_DEFERRED.items():
+        assert DEFERRED[key] == target
+        assert key not in _bound_scenarios()
 
 
 # --- self-tests of the checker: it cannot be fooled ----------------------------------------------

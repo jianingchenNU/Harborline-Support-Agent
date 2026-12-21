@@ -128,7 +128,7 @@ async def test_a_cancelled_order_needs_info_and_the_settlement_stays_human(over:
     assert await over.requests_of(ids["message_id"]) == []
     assert over.mcp.write_calls == []
     ticket = await over.durable.ticket(ids["ticket_id"])
-    assert (ticket.status, ticket.status_reason) == ("human_review", "needs_info")
+    assert (ticket.status, ticket.status_reason) == ("awaiting_customer", "needs_info")  # M6.1
 
 
 # --- get_invoice is read for REF-01 overpayment ONLY ------------------------------------------

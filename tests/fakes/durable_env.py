@@ -125,6 +125,11 @@ class HookedChatModel(FakeChatModel):
         run_manager: AsyncCallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        from fakes import m61_env  # M6.1: answers the drafter's request; None for any other
+
+        drafted = m61_env.draft_result(self, messages)
+        if drafted is not None:
+            return drafted  # not counted in `entered`: a crash hook never sees a draft call
         index = self.entered
         self.entered += 1
         if self.hook is not None:

@@ -415,6 +415,7 @@ class IntakeEnv:
         reasoning: Any = None,
         sleep: Any = None,
         expect: str | tuple[str, ...] = "processed",
+        deps_extra: dict[str, Any] | None = None,
     ) -> Any:
         """Run the worker job with the real pipeline (`build_pipeline`) and return its RunResult.
 
@@ -467,6 +468,7 @@ class IntakeEnv:
         }
         self.sleeps = sleep if sleep is not None else sop_env.SleepRecorder()
         extra.update(sop_env.sleep_kwargs(deps_cls, self.sleeps))
+        extra.update(deps_extra or {})  # M6.1: e.g. the KB embedder and reranker of the drafter
         if calendar is not None or "calendar" in getattr(deps_cls, "__dataclass_fields__", {}):
             extra["calendar"] = calendar if calendar is not None else BusinessCalendar()
         pipeline = build_pipeline(

@@ -335,7 +335,10 @@ async def test_a_damage_claim_without_a_photo_asks_for_photos_and_proposes_nothi
     )
     assert run.proposed_actions == []
     assert run.result.review_reason == "needs_info"
-    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "needs_info")
+    assert (run.ticket.status, run.ticket.status_reason) == (
+        "awaiting_customer",
+        "needs_info",
+    )  # M6.1
     assert_nothing_executed(run)
 
 

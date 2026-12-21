@@ -65,7 +65,7 @@ async def test_missing_facts_keep_intent_priority_and_sla(
 ) -> None:
     run = await process_ticket(intake, mcp, script=[FINISH], body="Where is our order?\n")
     t = run.ticket
-    assert (t.status, t.status_reason) == ("human_review", "needs_info")
+    assert (t.status, t.status_reason) == ("awaiting_customer", "needs_info")  # M6.1
     assert (t.primary_intent, t.priority, t.sla_due_at) == ("order_status", "normal", NORMAL_SLA)
 
 

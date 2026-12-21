@@ -348,7 +348,10 @@ async def test_a_run_that_finishes_without_its_required_facts_asks_a_human(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
     run = await go(intake, mcp, script=[FINISH], body="Hello,\n\nWhere is our order?\n")
-    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "needs_info")
+    assert (run.ticket.status, run.ticket.status_reason) == (
+        "awaiting_customer",
+        "needs_info",
+    )  # M6.1
     assert run.mcp.calls == []
     assert run.proposed_actions == []
 

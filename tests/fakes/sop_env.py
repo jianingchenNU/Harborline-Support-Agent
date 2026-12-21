@@ -235,6 +235,11 @@ class SopScriptModel(FakeChatModel):
         run_manager: AsyncCallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        from fakes import m61_env  # M6.1: answers the drafter's request; None for any other
+
+        drafted = m61_env.draft_result(self, messages)
+        if drafted is not None:
+            return drafted
         if is_classification_call(messages):
             self.responses = [self.classification]
             self.cursor = 0
@@ -523,6 +528,11 @@ class AutoGatherModel(FakeChatModel):
         run_manager: AsyncCallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        from fakes import m61_env  # M6.1: answers the drafter's request; None for any other
+
+        drafted = m61_env.draft_result(self, messages)
+        if drafted is not None:
+            return drafted
         self.gather_calls.append(list(messages))
         if len(messages) <= 2:  # system + email only: the first turn of a new SOP run
             self.done.clear()

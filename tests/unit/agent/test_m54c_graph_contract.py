@@ -75,11 +75,16 @@ def mod(name: str) -> Any:
 
 
 # --- T-GRAPH-2 ---
+M61_NODES = ("draft_reply", "guard_output", "send_gate", "send_reply")  # M6.1, graph 1.3
+
+
 def test_node_names_keep_every_m5a_name_in_order_and_add_the_five_new_ones() -> None:
+    """M6.1 (graph 1.3) added four more (tests/unit/agent/test_m61_drafting_contract.py); the
+    M5.4c five and the M5a names are unchanged."""
     names = tuple(mod("agent.graph").NODE_NAMES)
     assert tuple(n for n in names if n in M5A_NODES) == M5A_NODES  # none removed or renamed
-    assert set(names) - set(M5A_NODES) == set(NEW_NODES)
-    assert len(names) == len(M5A_NODES) + len(NEW_NODES) == len(set(names))
+    assert set(names) - set(M5A_NODES) == set(NEW_NODES) | set(M61_NODES)
+    assert len(names) == len(M5A_NODES) + len(NEW_NODES) + len(M61_NODES) == len(set(names))
 
 
 @pytest.mark.parametrize("name", NEW_NODES)
@@ -87,8 +92,9 @@ def test_each_new_node_module_names_itself(name: str) -> None:
     assert name == mod(f"agent.nodes.{name}").NAME
 
 
-def test_graph_version_is_1_2() -> None:
-    assert mod("agent.pipeline").GRAPH_VERSION == "1.2"
+def test_graph_version_is_1_3() -> None:
+    """1.2 until M6.1 (the drafter's four nodes); a 1.2 run keeps its routes under 1.3."""
+    assert mod("agent.pipeline").GRAPH_VERSION == "1.3"
 
 
 def test_the_compiled_graph_has_exactly_these_nodes() -> None:
