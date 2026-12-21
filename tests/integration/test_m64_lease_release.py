@@ -103,11 +103,12 @@ async def test_holds_is_false_after_release_whatever_the_clock(intake: IntakeEnv
     first = await acquire(intake, ids, "A")
     released_at = FIXED_NOW + timedelta(seconds=30)
     await LEASE.release(intake.factory, first, now=released_at)
+    offsets = (-5, -1, 0, 1, 5, 60)
     async with intake.factory() as session:
         row = await LEASE.locked_row(session, ids[0])
+        held = {o: LEASE.holds(row, first, now=released_at + timedelta(seconds=o)) for o in offsets}
         await session.rollback()
-    for offset in (-5, -1, 0, 1, 5, 60):
-        assert not LEASE.holds(row, first, now=released_at + timedelta(seconds=offset)), offset
+    assert held == dict.fromkeys(offsets, False), held
 
 
 async def test_renew_after_release_is_lost_even_after_a_backward_step(intake: IntakeEnv) -> None:
