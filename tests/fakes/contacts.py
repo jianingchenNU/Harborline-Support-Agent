@@ -37,6 +37,8 @@ class FakeContactLookup:
         self.contacts = dict(DEFAULT_CONTACTS if contacts is None else contacts)
         self.error = error
         self.calls: list[str] = []
+        self.domain_calls = 0
+        self.domain_error: Exception | None = None  # M6.2a: `known_domains` raises it
 
     async def find_by_email(self, address: str) -> Any:
         self.calls.append(address)
@@ -48,3 +50,14 @@ class FakeContactLookup:
         contact_id, buyer_id, verified = found
         info_cls: Any = importlib.import_module("guards.sender").ContactInfo
         return info_cls(contact_id=contact_id, buyer_id=buyer_id, email=address, verified=verified)
+
+    async def known_domains(self) -> frozenset[str]:
+        """M6.2a: the registrable domains of every contact known, verified or not (the
+        `ContactLookup.known_domains()` port method the lookalike check reads). The fakes use
+        plain `name.example` hosts, so the registrable domain is the last two labels."""
+        self.domain_calls += 1
+        if self.domain_error is not None:
+            raise self.domain_error
+        return frozenset(
+            ".".join(a.rsplit("@", 1)[-1].lower().split(".")[-2:]) for a in self.contacts
+        )

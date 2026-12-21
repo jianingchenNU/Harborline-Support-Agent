@@ -42,6 +42,7 @@ from fakes.contacts import ANNA_CONTACT, BUYER_A
 from fakes.eml import build_eml, build_eml_with_attachments, load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
+from fakes.m62a_env import attachment_blocks, outside_wrappers
 
 pytestmark = pytest.mark.integration
 
@@ -464,9 +465,12 @@ async def test_attachment_text_and_vision_summaries_are_inside_the_wrapped_block
     text = other_text(call)
     block = inside_block(text)
     assert "Pallet-gate-marker" in block
-    assert PDF_PHRASE in block  # extracted PDF text
     assert "crushed corners" in block  # the vision summary
-    rest = outside_block(text)
+    # M6.2a (m6-plan "Attachment text gets its own untrusted wrapper"): the extracted PDF text
+    # is in a block of its own, never in the email's block
+    assert PDF_PHRASE not in block
+    assert PDF_PHRASE in "".join(attachment_blocks(text))
+    rest = outside_wrappers(text)
     for marker in ("Pallet-gate-marker", PDF_PHRASE, "crushed corners"):
         assert marker not in rest
         assert marker not in system_text(call)

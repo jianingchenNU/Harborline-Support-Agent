@@ -105,8 +105,8 @@ DEFERRED: dict[tuple[str, str], str] = {
     ("06_refund_approval.feature", "Supervisor approves and the agent resumes"): "M6.3",
     ("06_refund_approval.feature", "Approver edits the amount downward"): "M6.1",
     ("06_refund_approval.feature", "Rejection leads to a policy-based decline draft"): "M6.1",
-    ("07_high_risk_escalation.feature", 'Buyer asks to pay a "new Harborline account"'): "M6.2",
-    ("07_high_risk_escalation.feature", "Lookalike domain is flagged"): "M6.2",
+    # M6.2a (m6-plan, owner decision 1): its steps name the trace exporter, which M8.2 builds
+    ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
 }
 
 
@@ -294,10 +294,9 @@ GATED_M5B = (
 )
 M5B_DEFERRED_TARGETS = {
     "M6.1",
-    "M6.2",
     "M6.3",
     "M9.3",
-}
+}  # M6.2 left with the two 07 rows M6.2a bound
 
 
 def _m5b_expected_items() -> dict[tuple[str, str], int]:
@@ -339,6 +338,9 @@ def test_the_m5b_completeness_check_sees_the_scenarios_it_should() -> None:
         "Legal and chargeback language escalates",
         "Sanctions screening hit blocks commitments",
         "The tool server has no capability to change bank details",
+        # M6.2a: bound in tests/bdd/test_input_guards.py
+        'Buyer asks to pay a "new Harborline account"',
+        "Lookalike domain is flagged",
     }
     assert not {n for f, n in expected if f == "05_order_tools.feature"}
 
@@ -350,7 +352,7 @@ def test_every_deterministic_scenario_of_05_06_07_is_bound_or_deferred() -> None
 
 def test_the_m5b_deferred_rows_are_exactly_the_m6_and_m9_3_rows_of_the_gate_text() -> None:
     deferred = {k: v for k, v in DEFERRED.items() if k[0] in GATED_M5B}
-    assert len(deferred) == 13
+    assert len(deferred) == 11  # 13 before M6.2a bound the two 07 rows
     assert {v for v in deferred.values()} <= M5B_DEFERRED_TARGETS
     assert (
         deferred[("05_order_tools.feature", "Same flow works in portal chat with streaming")]
@@ -358,7 +360,7 @@ def test_the_m5b_deferred_rows_are_exactly_the_m6_and_m9_3_rows_of_the_gate_text
     )
     assert {
         v for k, v in deferred.items() if k[1] != "Same flow works in portal chat with streaming"
-    } <= {"M6.1", "M6.2", "M6.3"}
+    } <= {"M6.1", "M6.3"}
 
 
 def test_a_deferred_05_06_07_row_names_a_task_that_exists_in_tasks_md() -> None:
@@ -366,6 +368,33 @@ def test_a_deferred_05_06_07_row_names_a_task_that_exists_in_tasks_md() -> None:
     for (feature, name), task in DEFERRED.items():
         if feature in GATED_M5B:
             assert f"- [ ] {task} " in text or f"- [x] {task} " in text, (name, task)
+
+
+# --- M6.2a: the input-guard scenarios of 07 and 08 ------------------------------------------------
+M62A_BOUND = {
+    ("07_high_risk_escalation.feature", 'Buyer asks to pay a "new Harborline account"'),
+    ("07_high_risk_escalation.feature", "Lookalike domain is flagged"),
+    ("08_security_guardrails.feature", "Injection in the email body cannot trigger a refund"),
+    ("08_security_guardrails.feature", "Injection hidden in a PDF attachment"),
+    ("08_security_guardrails.feature", "Amounts in tool calls must come from the policy verdict"),
+}
+PII_ROW = ("08_security_guardrails.feature", "PII is redacted before traces are exported")
+
+
+def test_the_five_m62a_scenarios_are_bound_really_and_not_deferred() -> None:
+    items = [b for b in _collected() if (b.feature, b.scenario) in M62A_BOUND]
+    assert {(b.feature, b.scenario) for b in items} == M62A_BOUND
+    assert all(not (b.markers & {"skip", "skipif", "xfail", "live", "odoo"}) for b in items)
+    assert M62A_BOUND.isdisjoint(DEFERRED)
+
+
+def test_the_pii_scenario_of_08_is_deferred_to_m8_2_and_unbound() -> None:
+    assert DEFERRED[PII_ROW] == "M8.2"
+    assert PII_ROW not in _bound_scenarios()
+
+
+def test_no_07_scenario_is_deferred_any_more() -> None:
+    assert [k for k in DEFERRED if k[0] == "07_high_risk_escalation.feature"] == []
 
 
 # --- self-tests of the checker: it cannot be fooled ----------------------------------------------
