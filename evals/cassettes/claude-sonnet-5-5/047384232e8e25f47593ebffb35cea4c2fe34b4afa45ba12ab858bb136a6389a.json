@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d09"
+  ],
+  "key": "047384232e8e25f47593ebffb35cea4c2fe34b4afa45ba12ab858bb136a6389a",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:28:12Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"delivery_delay_complaint\",\"text\":\"Thank you for your message, and I am sorry that order NH-5109 has not arrived yet. Our records show that the order (SO-2026-04109) has shipped and is in transit by sea under B/L HLBN26110457 with Maersk. The shipment left on 2026-12-12 and its current estimated arrival at DKAAR is 2027-01-08; this is an estimate and may change. I cannot confirm any compensation or other measure at this stage, so a colleague will review the delay and follow up with you on next steps.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "delivery_delay_complaint",
+          "text": "Thank you for your message, and I am sorry that order NH-5109 has not arrived yet. Our records show that the order (SO-2026-04109) has shipped and is in transit by sea under B/L HLBN26110457 with Maersk. The shipment left on 2026-12-12 and its current estimated arrival at DKAAR is 2027-01-08; this is an estimate and may change. I cannot confirm any compensation or other measure at this stage, so a colleague will review the delay and follow up with you on next steps."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3363,
+      "output_tokens": 537
+    }
+  },
+  "suite": "reply-dev"
+}

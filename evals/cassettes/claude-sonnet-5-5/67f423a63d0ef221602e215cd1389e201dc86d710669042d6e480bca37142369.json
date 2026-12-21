@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d02"
+  ],
+  "key": "67f423a63d0ef221602e215cd1389e201dc86d710669042d6e480bca37142369",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:27:34Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"Thank you for your message. We cannot confirm EUR 12,500.00 as the amount due for order NH-5102. Invoice INV-2026-2101 was for that amount, but it has been superseded and is no longer valid. The current invoice is INV-2026-2102 for EUR 11,000.00, which is open and due on 2026-12-30. A payment of EUR 3,300.00 has been received against it so far. Please use INV-2026-2102 for your records.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "invoice_payment_inquiry",
+          "text": "Thank you for your message. We cannot confirm EUR 12,500.00 as the amount due for order NH-5102. Invoice INV-2026-2101 was for that amount, but it has been superseded and is no longer valid. The current invoice is INV-2026-2102 for EUR 11,000.00, which is open and due on 2026-12-30. A payment of EUR 3,300.00 has been received against it so far. Please use INV-2026-2102 for your records."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3470,
+      "output_tokens": 592
+    }
+  },
+  "suite": "reply-dev"
+}

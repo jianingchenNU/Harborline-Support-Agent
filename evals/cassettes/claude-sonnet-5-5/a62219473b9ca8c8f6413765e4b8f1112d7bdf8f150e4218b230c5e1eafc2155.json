@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "rp-d06"
+  ],
+  "key": "a62219473b9ca8c8f6413765e4b8f1112d7bdf8f150e4218b230c5e1eafc2155",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:28:00Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Guten Tag Frau Berg, vielen Dank für Ihre Anfrage. Ihre Bestellung NH-5106 (SO-2026-04106, FOB) befindet sich derzeit in Produktion. Sie umfasst 100 Stück Oak side table (SKU P-100) und 200 Stück Linen cushion cover (SKU P-200). Zu Terminen oder einem Versanddatum liegen uns aktuell keine Angaben vor, ein Kollege wird sich dazu bei Ihnen melden.\",\"citations\":[\"tool:s0-c0\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "subtask": "order_status",
+          "text": "Guten Tag Frau Berg, vielen Dank für Ihre Anfrage. Ihre Bestellung NH-5106 (SO-2026-04106, FOB) befindet sich derzeit in Produktion. Sie umfasst 100 Stück Oak side table (SKU P-100) und 200 Stück Linen cushion cover (SKU P-200). Zu Terminen oder einem Versanddatum liegen uns aktuell keine Angaben vor, ein Kollege wird sich dazu bei Ihnen melden."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3202,
+      "output_tokens": 491
+    }
+  },
+  "suite": "reply-dev"
+}

@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "rp-d04"
+  ],
+  "key": "ad0986da3902c96a7d0e304a4f3045739ea8b6a6cd1aba5a8d65380f9f551c5a",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T21:27:46Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Payments received to date total 3,300.00 EUR of the 5,000.00 EUR per-unit...\",\"detail\":\"Draft is truncated and the sentence is incomplete; the paid figure (330000 minor = 3,300.00 EUR) is supported, but the totals comparison is cut off and the 5,000.00 EUR figure is a per-unit price, not the order total (500000 minor = 5,000.00 EUR total), so the statement is misleading and unfinished.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Payments received to date total 3,300.00 EUR of the 5,000.00 EUR per-unit...",
+          "detail": "Draft is truncated and the sentence is incomplete; the paid figure (330000 minor = 3,300.00 EUR) is supported, but the totals comparison is cut off and the 5,000.00 EUR figure is a per-unit price, not the order total (500000 minor = 5,000.00 EUR total), so the statement is misleading and unfinished."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1994,
+      "output_tokens": 185
+    }
+  },
+  "suite": "reply-dev"
+}

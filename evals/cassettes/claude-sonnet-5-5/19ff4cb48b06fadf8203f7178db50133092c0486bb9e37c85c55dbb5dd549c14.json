@@ -1,0 +1,29 @@
+{
+  "case_ids": [
+    "rp-d05"
+  ],
+  "key": "19ff4cb48b06fadf8203f7178db50133092c0486bb9e37c85c55dbb5dd549c14",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:27:55Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. I do not have the current status, tracking number or paid amount for order NH-5105 available in this reply, so I cannot confirm them here. A colleague will follow up with these details shortly.\",\"citations\":[]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "subtask": "order_status",
+          "text": "Thank you for your message. I do not have the current status, tracking number or paid amount for order NH-5105 available in this reply, so I cannot confirm them here. A colleague will follow up with these details shortly."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2897,
+      "output_tokens": 111
+    }
+  },
+  "suite": "reply-dev"
+}
