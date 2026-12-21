@@ -92,7 +92,7 @@ def test_property_the_selection_is_deterministic_sorted_and_a_subset(
 
 def test_the_email_is_the_bare_question_so_the_retrieval_query_is_the_cached_text() -> None:
     cases = evals_module("kb_e2e.cases")
-    assert cases.KB_INTENT == "customs_duties_inquiry"
+    assert cases.KB_INTENT == "other"  # M6.4 round 2: an intent whose SOP reads no tool
     for q in kb_questions("test")[:20]:
         subject, body = cases.build_email(q["question"])
         assert subject == "" and body == q["question"]

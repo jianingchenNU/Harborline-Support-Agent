@@ -301,6 +301,10 @@ def draft_result(model: Any, messages: list[BaseMessage]) -> ChatResult | None:
     else:
         ctx = parse_context(messages)
         payload = dict(answer(ctx)) if callable(answer) else dict(answer)
+        if "not_covered" in system_text(messages) and "coverage" not in payload:
+            # M6.4 dev round 2: a KB-only draft is asked with `KbDraftOutput` (the addendum names
+            # `not_covered`); a scripted answer that says nothing about coverage means "answered"
+            payload["coverage"] = "answered"
         resp = FakeResponse(structured=payload, usage={"input_tokens": 900, "output_tokens": 200})
     message = fcm._to_message(resp)  # pyright: ignore[reportPrivateUsage]
     return ChatResult(generations=[ChatGeneration(message=message)])
