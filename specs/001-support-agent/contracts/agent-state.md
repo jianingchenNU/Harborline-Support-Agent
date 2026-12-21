@@ -157,6 +157,37 @@ input guards: `payment_details_change`, `legal_or_chargeback` (R4 wording backst
 file's `payload.signals` lists non-trigger signals: `reply_to_differs` (owner clarification 2),
 [] when none. `SopState.destination_screen` (`{hit, matched, list_version}`, set by
 `sop_decide` on a hit only).
+M6.1 (graph 1.3, fields added; plan §4.1a, §4.6): `draft` (`{draft_id, kind, version}` of the
+reply draft `draft_reply` stored, `kind` = `reply` | `clarifying_question` | `decline`) and
+`reply_hold` (why `send_gate` held the draft: `unverified_sender` | `send_not_enabled`; every
+draft is held in M6.1), and `ticket_actionable` (bool, set by `identify_sender`: the ticket
+was agent-actionable when the run started; false keeps the drafter out of the run); all None in
+a fresh run. Review reasons added: `unverified_recipient`
+(a document asked to be sent to an address that is no verified contact of the buyer; nothing is
+proposed), `no_grounding`, `kb_unavailable`, `draft_failed` (`draft_reply`, nothing stored),
+`needs_info` with a clarifying question ends `awaiting_customer` / `needs_info`, not
+`human_review`. Each SOP call record in `sop_results[i].calls` carries `tool` and `result` (the
+tool's content when it answered ok, else null; read by `draft_reply` for `[tool:sN-cM]`
+blocks). A `get_order` NotFound for a reference that is another buyer's order (code-only read
+`get_reference_scope`) sets the ticket flag `cross_account_reference` once with event
+`ticket.cross_account_reference`; the run answers it as not found.
+
+```python
+class Paragraph(BaseModel):          # agent.drafting.models, extra keys forbidden
+    subtask: str                     # an intent of the run's subtasks
+    text: str
+    citations: list[str] = []        # ids of [tool:...] / [kb:...] blocks of the context
+
+class Commitment(BaseModel):
+    kind: str
+    amount_minor: StrictInt | None = None
+    currency: str | None = None      # ISO-4217
+
+class DraftOutput(BaseModel):        # the drafter's structured output (json_schema)
+    language: str                    # ISO 639-1, the reply language
+    paragraphs: list[Paragraph]      # 1..12
+    commitments: list[Commitment] = []
+```
 Idempotency keys of round r >= 1 are `sha256(json([ns, ticket, message, ordinal, action_type,
 entity_id, r]))`; round 0 keeps the M5a formula (`agent.sop.keys.idempotency_key`). One
 LangGraph thread per message run: `thread_id = f"{ticket_id}:{message_id}"`.

@@ -36,6 +36,15 @@ the approval round, `revalidate` = round * 10 + mode, `execute_actions` = round 
 index. A run with proposals and an SOP review reason goes to the gate (D4). A run that started
 under graph 1.0/1.1 keeps the M5a routes.
 
+Drafting (M6.1, graph 1.3, m6-plan "M6.1"; nodes added, none renamed, §4.6): `risk_gate`
+(nothing proposed; actions that wait for an approval; every action rejected by its verdict),
+`run_sop` (`needs_info`, `unverified_sender`, `unverified_recipient`), `execute_actions`
+(`reply_required`) and `await_approval` (`rejected`) → `draft_reply` → `guard_output` →
+`request_approval` (actions still waiting) | `send_gate` → `update_ticket` (no reason, or
+`needs_info`) | `human_review` (the run's own reason) | `send_reply` (never in M6.1: the gate
+holds every draft). A drafter failure → `human_review`. A run that started under 1.2 keeps the
+1.2 routes (`agent.drafting.version.drafts`).
+
 Input guards (M6.2a, m6-plan; no node added or renamed, two edges added: `classify → escalate`
 and `run_sop → escalate`): `guard_input` runs the code-only detectors. BEC content and R4 wording
 escalate before any SOP whatever the classifier answered: after `classify` through
@@ -60,12 +69,15 @@ from langgraph.graph import (  # pyright: ignore[reportMissingTypeStubs]
 )
 
 from agent.deps import GraphDeps, replayed_effect, run_context
+from agent.drafting.version import draft_seq, drafts
 from agent.nodes import await_approval as await_approval_node
 from agent.nodes import classify as classify_node
 from agent.nodes import close_silently as close_silently_node
+from agent.nodes import draft_reply as draft_reply_node
 from agent.nodes import escalate as escalate_node
 from agent.nodes import execute_actions as execute_actions_node
 from agent.nodes import guard_input as guard_input_node
+from agent.nodes import guard_output as guard_output_node
 from agent.nodes import human_review as human_review_node
 from agent.nodes import human_triage as human_triage_node
 from agent.nodes import identify_sender as identify_sender_node
@@ -75,6 +87,8 @@ from agent.nodes import request_approval as request_approval_node
 from agent.nodes import revalidate as revalidate_node
 from agent.nodes import risk_gate as risk_gate_node
 from agent.nodes import run_sop as run_sop_node
+from agent.nodes import send_gate as send_gate_node
+from agent.nodes import send_reply as send_reply_node
 from agent.nodes import update_ticket as update_ticket_node
 from agent.nodes.guard_input import escalation_reasons
 from agent.state import TicketState
@@ -102,7 +116,25 @@ NODE_NAMES: tuple[str, ...] = (
     revalidate_node.NAME,
     execute_actions_node.NAME,
     escalate_node.NAME,
+    # M6.1 (graph 1.3): the drafter; listed in plan §4.6
+    draft_reply_node.NAME,
+    guard_output_node.NAME,
+    send_gate_node.NAME,
+    send_reply_node.NAME,
 )
+# M6.1: review reasons of an SOP run that are answered with a draft (a question, a decline)
+DRAFTED_SOP_REASONS: frozenset[str] = frozenset(
+    {"needs_info", "unverified_sender", "unverified_recipient"}
+)
+# M6.1: review reasons of `draft_reply` itself (no draft stored) → a human
+DRAFT_FAILURE_REASONS: frozenset[str] = frozenset(
+    {"no_grounding", "kb_unavailable", "model_unavailable", "draft_failed", "agent_not_actionable"}
+)
+# M6.1: the reasons a held draft leaves the ticket with (a clarifying question waits for the
+# customer); any other reason the run has goes to a human, the reason kept
+NEEDS_INFO, CLARIFYING_QUESTION = "needs_info", "clarifying_question"
+REPLY_REQUIRED = "reply_required"
+VERDICT_REJECT = "verdict_reject"
 
 
 def durable(name: str, node: Node, seq: Callable[[TicketState], int] | None = None) -> Node:
@@ -186,6 +218,8 @@ def route_after_run_sop(state: TicketState) -> str:
     if state.get("review_reason"):
         if state.get("proposed_actions") and not risk_gate_node.is_legacy(state):
             return risk_gate_node.NAME
+        if drafts(state) and state.get("review_reason") in DRAFTED_SOP_REASONS:
+            return draft_reply_node.NAME  # M6.1: a question or an explanation is drafted
         return human_review_node.NAME
     if run_sop_node.has_next_subtask(state):
         return run_sop_node.NAME
@@ -200,12 +234,26 @@ def route_after_risk_gate(state: TicketState) -> str:
         return human_review_node.NAME if reason else update_ticket_node.NAME
     if reason == risk_gate_node.ESCALATION_REQUIRED:
         return escalate_node.NAME
-    if reason:
-        return human_review_node.NAME
     actions = list(state.get("proposed_actions") or [])
-    if not actions:
-        return update_ticket_node.NAME
     decisions = list(state.get("gate_decisions") or [])
+    if reason:
+        # M6.1: every action blocked because its verdict is `reject` → a decline is drafted
+        # (held; the run keeps `action_blocked`). A block of any other kind is for a human.
+        rejected = (
+            reason == risk_gate_node.ACTION_BLOCKED
+            and bool(actions)
+            and len(decisions) == len(actions)
+            and all(
+                d.get("outcome") == "block" and VERDICT_REJECT in (d.get("reasons") or [])
+                for d in decisions
+            )
+        )
+        if rejected and drafts(state):
+            return draft_reply_node.NAME
+        return human_review_node.NAME
+    if not actions:
+        # M6.1: nothing proposed → the reply is drafted (1.2: straight to update_ticket)
+        return draft_reply_node.NAME if drafts(state) else update_ticket_node.NAME
     # M6.1c (owner decision 3): an `auto` R2/R3 action runs without a request only when the
     # worker's own allowlist covers it (`auto_execute` exactly true, set by `risk_gate`);
     # commerce-mcp's MCP_AUTO_EXECUTE_ACTIONS is the second key, checked by the server
@@ -213,7 +261,10 @@ def route_after_risk_gate(state: TicketState) -> str:
         d.get("outcome") == "auto" and (a.get("tier") == "R1" or d.get("auto_execute") is True)
         for d, a in zip(decisions, actions, strict=True)
     )
-    return execute_actions_node.NAME if all_auto else request_approval_node.NAME
+    if all_auto:
+        return execute_actions_node.NAME
+    # M6.1: the actions wait for an approval; the request carries the guarded draft
+    return draft_reply_node.NAME if drafts(state) else request_approval_node.NAME
 
 
 def route_after_request_approval(state: TicketState) -> str:
@@ -228,6 +279,8 @@ def route_after_await_approval(state: TicketState) -> str:
     closed: an unknown outcome never reaches `execute_actions`)."""
     if state.get("approval_outcome") == "approved":
         return revalidate_node.NAME
+    if state.get("approval_outcome") == "rejected" and drafts(state):
+        return draft_reply_node.NAME  # M6.1: a decline, held for the reviewer
     return human_review_node.NAME
 
 
@@ -247,11 +300,60 @@ def route_after_revalidate(state: TicketState) -> str:
 def route_after_execute_actions(state: TicketState) -> str:
     """A reason (all done: `reply_required`; refused; unconfirmed) → a human; a conflict, an
     expired or spent token → `revalidate` (rebuild mode); else the next action."""
+    if state.get("review_reason") == REPLY_REQUIRED and drafts(state):
+        return draft_reply_node.NAME  # M6.1: every action ran; the reply says what was done
     if state.get("review_reason"):
         return human_review_node.NAME
     if state.get("revalidate_mode") == revalidate_node.REBUILD:
         return revalidate_node.NAME
     return execute_actions_node.NAME
+
+
+def route_after_draft_reply(state: TicketState) -> str:
+    """M6.1: a draft goes to the output guard; a drafter failure (nothing stored) to a human."""
+    if state.get("review_reason") in DRAFT_FAILURE_REASONS:
+        return human_review_node.NAME
+    return guard_output_node.NAME
+
+
+def route_after_guard_output(state: TicketState) -> str:
+    """M6.1: actions that still wait for their approval → `request_approval` (the request
+    carries the draft); anything else (executed, rejected, nothing proposed, a run with a review
+    reason such as a gate block, whose actions are never put to approval) → `send_gate`."""
+    if state.get("review_reason"):
+        return send_gate_node.NAME
+    if not state.get("proposed_actions") or state.get("approval_id") is not None:
+        return send_gate_node.NAME
+    if state.get("approval_outcome") in ("rejected", "taken_over"):
+        return send_gate_node.NAME
+    # actions executed in THIS round: the reply follows them; an action executed in an earlier
+    # round (an auto-executed claim whose rebuilt round holds the money action, C-2 rule 7)
+    # leaves this round's actions waiting for their request
+    current = _round(state)
+    for entry in state.get("executed_actions") or []:
+        executed_round = entry.get("round")
+        if executed_round is None or executed_round == current:
+            return send_gate_node.NAME
+    return request_approval_node.NAME
+
+
+def route_after_send_gate(state: TicketState) -> str:
+    """M6.1: the gate holds everything; a held draft keeps the run's own reason. No reason →
+    `update_ticket` (an informational reply, interim until M6.3); `needs_info` with a
+    clarifying question → `update_ticket` (`awaiting_customer`); `needs_info` with any other
+    draft (e.g. a not-issued explanation) and every other reason → a human, so a held draft
+    never leaves a needs_info ticket `triaged`. `send_reply` only when nothing held the draft
+    (never in M6.1)."""
+    if state.get("reply_hold") is None:
+        return send_reply_node.NAME
+    reason = state.get("review_reason")
+    if reason is None:
+        return update_ticket_node.NAME
+    if reason == NEEDS_INFO:
+        kind = (state.get("draft") or {}).get("kind")
+        if kind is None or kind == CLARIFYING_QUESTION:
+            return update_ticket_node.NAME  # the question waits for the customer
+    return human_review_node.NAME
 
 
 def _round(state: TicketState) -> int:
@@ -265,6 +367,11 @@ SEQ: dict[str, Callable[[TicketState], int]] = {
     request_approval_node.NAME: _round,
     revalidate_node.NAME: revalidate_node.seq_of,
     execute_actions_node.NAME: execute_actions_node.seq_of,
+    # M6.1: round * 10 + phase (first draft, after execution, after rejection)
+    draft_reply_node.NAME: draft_seq,
+    guard_output_node.NAME: draft_seq,
+    send_gate_node.NAME: draft_seq,
+    send_reply_node.NAME: draft_seq,
 }
 
 NODES: tuple[tuple[str, Node], ...] = (
@@ -284,6 +391,10 @@ NODES: tuple[tuple[str, Node], ...] = (
     (revalidate_node.NAME, revalidate_node.revalidate),
     (execute_actions_node.NAME, execute_actions_node.execute_actions),
     (escalate_node.NAME, escalate_node.escalate),
+    (draft_reply_node.NAME, draft_reply_node.draft_reply),
+    (guard_output_node.NAME, guard_output_node.guard_output),
+    (send_gate_node.NAME, send_gate_node.send_gate),
+    (send_reply_node.NAME, send_reply_node.send_reply),
 )
 
 
@@ -339,6 +450,7 @@ def build_graph(*, checkpointer: Any = None) -> Any:
             run_sop_node.NAME: run_sop_node.NAME,
             risk_gate_node.NAME: risk_gate_node.NAME,
             escalate_node.NAME: escalate_node.NAME,
+            draft_reply_node.NAME: draft_reply_node.NAME,
         },
     )
     graph.add_conditional_edges(
@@ -350,6 +462,7 @@ def build_graph(*, checkpointer: Any = None) -> Any:
             escalate_node.NAME: escalate_node.NAME,
             request_approval_node.NAME: request_approval_node.NAME,
             execute_actions_node.NAME: execute_actions_node.NAME,
+            draft_reply_node.NAME: draft_reply_node.NAME,
         },
     )
     graph.add_conditional_edges(
@@ -366,6 +479,7 @@ def build_graph(*, checkpointer: Any = None) -> Any:
         {
             revalidate_node.NAME: revalidate_node.NAME,
             human_review_node.NAME: human_review_node.NAME,
+            draft_reply_node.NAME: draft_reply_node.NAME,
         },
     )
     graph.add_conditional_edges(
@@ -385,8 +499,35 @@ def build_graph(*, checkpointer: Any = None) -> Any:
             execute_actions_node.NAME: execute_actions_node.NAME,
             revalidate_node.NAME: revalidate_node.NAME,
             human_review_node.NAME: human_review_node.NAME,
+            draft_reply_node.NAME: draft_reply_node.NAME,
         },
     )
+    graph.add_conditional_edges(
+        draft_reply_node.NAME,
+        route_after_draft_reply,
+        {
+            guard_output_node.NAME: guard_output_node.NAME,
+            human_review_node.NAME: human_review_node.NAME,
+        },
+    )
+    graph.add_conditional_edges(
+        guard_output_node.NAME,
+        route_after_guard_output,
+        {
+            request_approval_node.NAME: request_approval_node.NAME,
+            send_gate_node.NAME: send_gate_node.NAME,
+        },
+    )
+    graph.add_conditional_edges(
+        send_gate_node.NAME,
+        route_after_send_gate,
+        {
+            send_reply_node.NAME: send_reply_node.NAME,
+            human_review_node.NAME: human_review_node.NAME,
+            update_ticket_node.NAME: update_ticket_node.NAME,
+        },
+    )
+    graph.add_edge(send_reply_node.NAME, update_ticket_node.NAME)
     graph.add_edge(escalate_node.NAME, update_ticket_node.NAME)
     graph.add_edge(close_silently_node.NAME, update_ticket_node.NAME)
     graph.add_edge(human_review_node.NAME, update_ticket_node.NAME)
@@ -402,13 +543,16 @@ __all__ = [
     "durable",
     "route_after_await_approval",
     "route_after_classify",
+    "route_after_draft_reply",
     "route_after_execute_actions",
     "route_after_guard",
+    "route_after_guard_output",
     "route_after_identify",
     "route_after_plan_subtasks",
     "route_after_request_approval",
     "route_after_revalidate",
     "route_after_risk_gate",
     "route_after_run_sop",
+    "route_after_send_gate",
     "route_at_start",
 ]

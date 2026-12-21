@@ -26,6 +26,9 @@ class TicketState(TypedDict, total=False):
     # text and the attachment texts, bec: `guards.bec.detect_bec` of the working text, r4: reason
     # codes of `guards.r4.detect_r4` of the working text}. None before guard_input ran.
     input_guards: dict[str, Any] | None
+    # M6.1: the ticket was agent-actionable when the run started (identify_sender); False
+    # keeps the drafter out of the run (an escalated or taken-over ticket: 1.2 routes)
+    ticket_actionable: bool | None
     # `guards.sender.SenderIdentity` (as a plain dict) of the message processed in THIS run; set
     # by identify_sender, never read from an earlier message or from the ticket (owner item A).
     sender: dict[str, Any] | None
@@ -71,6 +74,12 @@ class TicketState(TypedDict, total=False):
     # M5.5 (m5b-plan §6.3): what `escalate` recorded ({reasons, status_reason, case_file_id,
     # ticket_changed}); None when the run did not escalate.
     escalation: dict[str, Any] | None
+    # M6.1 (graph 1.3): the reply draft `draft_reply` stored for THIS message in this run
+    # ({draft_id, version, kind, language, status}); None when nothing was drafted.
+    draft: dict[str, Any] | None
+    # M6.1: why `send_gate` held the draft ({reason}: `send_not_enabled` | `unverified_sender`);
+    # None when the gate did not run.
+    reply_hold: dict[str, Any] | None
     # True once request_approval applied the run's classification (update_ticket skips it).
     classification_applied: bool
     flags: Annotated[list[str], operator.add]  # per-run flags (not `tickets.flags`)

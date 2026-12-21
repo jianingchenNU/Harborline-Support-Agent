@@ -370,7 +370,7 @@ flowchart TD
   DR --> OG[guard_output]
   OG -->|fail once| DR
   OG -->|fail twice| HR[human_review]
-  OG -->|pass| SG{send gate: autonomy}
+  OG -->|pass| SG[send_gate  autonomy; M6.1 holds every draft]
   SG -->|auto| SEND[send_reply]
   SG -->|review| HR
   SEND --> UPD[update_ticket]
@@ -705,6 +705,60 @@ notifications to `pool:compliance` (+ `pool:supervisor` for legal or chargeback)
 `escalate` outcome now ends in `escalated` with reason `verdict_escalate` / `tier_r4`.
 `human_review` never moves an `escalated` ticket (e.g. `agent_not_actionable`). Takeover of an
 escalated ticket: compliance or admin only, status kept (API, M5.4b).
+### 4.1a Drafting (M6.1)
+One consolidated reply per message run, drafted at the end of the run by `draft_reply` on the
+"reasoning" role (prompt `packages/agent/prompts/draft_reply.md`, structured output
+`agent.drafting.models.DraftOutput`: paragraphs per subtask with typed citations, and the
+commitments the text makes). Context (decision-38 rule, owner Change A): the message being
+processed is always in context as untrusted content, whoever sent it; earlier messages of the
+ticket only from verified contacts of the ticket's buyer (at most 5); tool results
+(`[tool:sN-cM]`, from the SOP calls that answered ok) only for a sender who is a verified contact
+of the ticket's buyer, so an unverified sender's draft cannot hold account data by construction
+(and is never sent automatically). Knowledge-base chunks (`[kb:<chunk>]`) come from code-run
+retrieval (`rag.kb_search`, the frozen M4 parameters; worker: TEI from `TEI_EMBED_URL` /
+`TEI_RERANK_URL`), never from the model; no chunk over the gate → `no_grounding`, retrieval down
+→ `kb_unavailable` (both to a human when the knowledge base was the only ground). Code checks
+before storing: every citation names a block of the context, every subtask has a paragraph,
+no internal data (`agent.drafting.checks`); one repair request, then `draft_failed`. Kinds:
+`reply`, `clarifying_question` (review reason `needs_info`: the ticket waits for the customer,
+`awaiting_customer`/`needs_info`), `decline` (every proposal rejected by its verdict, or the
+approver rejected). Language: the buyer's language when it is one of en/de/fr/es/it/nl/pt,
+else English with an offer to continue in English (written by code). Subject `[ref] Re: ...`
+and the signature (stating an AI drafted it and a human approves it) are written by code.
+Drafts are stored in `app.reply_drafts` (§10, migration 0008), versioned per message;
+`send_gate` holds every draft in M6.1 (`unverified_sender` or `send_not_enabled`); auto-send is
+M6.3. An approval request carries the latest draft; an approver's edited reply text is checked
+by code (empty text, an amount that is not the action's amount → 422 `reply_text_rejected`,
+nothing stored as approved) and stored as a new version authored by the approver.
+A document the order has not issued yet becomes a `document_followup` notification for the
+documentation pool (once per message) and the reply says it is not issued yet. A reference to
+an order of another buyer is flagged by code (`cross_account_reference`, read through the
+code-only tool `get_reference_scope`) and answered as not found.
+Decisions recorded at M6.1 (lead rulings, 2026-12-20):
+- Escalated, taken-over or flagged tickets never enter the drafter: `identify_sender` records
+  `ticket_actionable` (`common.tickets.actionable.agent_actionable` under the ticket lock) and
+  `agent.drafting.version.drafts` is false for such a run, which keeps the 1.2 routes and
+  reasons exactly. `agent_not_actionable` from `draft_reply` remains only for a ticket that
+  stops being actionable during the run. Every fresh run is stamped `GRAPH_VERSION` (1.3); a
+  state without a version is treated as before 1.3.
+- After `send_gate` holds a draft: no review reason → `update_ticket` (an informational reply;
+  interim until M6.3 refines the send gate); `needs_info` with a clarifying question →
+  `update_ticket` (`awaiting_customer` / `needs_info`); `needs_info` with any other draft (e.g. a
+  not-issued explanation) and every other reason → `human_review`, so a held draft never leaves
+  a `needs_info` ticket `triaged`.
+- `guard_output` hands over to `request_approval` while this round's actions wait; only actions
+  executed in the current round (`executed_actions[].round` = `approval_round`) send the run to
+  `send_gate`. So at L3 an auto-executed `create_claim` (round 0) still lets the rebuilt round's
+  money action park for its approval (C-2 rule 7); at L0/L1 the claim parks first as before.
+- The recipient of `send_document` is read BY CODE from the text of the message being processed
+  (the first address, lower case) for an SOP that sends documents, and checked against the
+  verified contacts of the ticket's buyer (`unverified_recipient`, nothing proposed); the model
+  states no address. No committed SOP eval case changes.
+- The SOP eval grades the SOP stage only: the harness (`evals.sop.runner._sop_stage_routes`)
+  sets `drafts` false for its runs, so a run leaves the SOP stage by the 1.2 terminal routes and
+  the committed SOP results, DRIFT, the M5b replay and the all-rounds files are unchanged. The
+  drafter is measured by the reply eval. Production code has no such switch.
+
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
 language, text_en, attachments[], classification, subtasks[], current_subtask,
@@ -1081,6 +1135,21 @@ added: `classify → escalate` (BEC content or R4 wording when the classificatio
 and `run_sop → escalate` (a destination screen hit, review reason `sanctions_hit`). State field
 added (reset by every fresh run): `input_guards`; SOP subgraph field `destination_screen`. A
 pending run resumes under the new routes. No migration note needed.
+M6.1 (drafter): `GRAPH_VERSION` = `1.3` (MINOR: nodes and state fields added, nothing renamed or
+removed, so a pending 1.2 run resumes). Public node names added — main graph: `draft_reply`,
+`guard_output` (path only in M6.1; the output checks are M6.2b), `send_gate`, `send_reply`.
+Each runs once per phase of a run; its effect sequence is `approval_round * 10 + phase` (0 the
+first draft, 1 after execution, 2 after a rejection). State fields added (reset by every fresh
+run): `draft` (the stored draft's id, kind, version), `reply_hold` (why `send_gate` held it).
+A run whose state says `1.2` or older keeps the 1.2 routes (`agent.drafting.version.drafts`) and
+never enters the four nodes. Edges added in 1.3: `run_sop → draft_reply` (review reason
+`needs_info`, `unverified_recipient`, `agent_not_actionable`), `risk_gate → draft_reply`
+(nothing proposed, or every proposal blocked by a `reject` verdict; a gate-blocked proposal is
+never put to execution or approval), `await_approval → draft_reply` (rejected),
+`execute_actions → draft_reply` (after the last action), `draft_reply → guard_output |
+human_review`, `guard_output → request_approval | send_gate`, `send_gate → send_reply |
+update_ticket | human_review`, `send_reply → update_ticket`. No migration note needed (no node
+renamed or removed).
 
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small
@@ -1423,6 +1492,15 @@ supplier names), tone/rubric check, language check.
   logging (compose): `log_error_verbosity=terse`, `log_min_error_statement=panic`,
   `log_parameter_max_length(_on_error)=0`, `log_statement=none`, `log_min_duration_statement=-1`
   — no row value or bind parameter (e.g. a token) reaches the server log.
+- `reply_drafts` (M6.1, migration 0008): id, ticket_id → tickets, message_id → messages,
+  version ≥ 1 (unique per message), kind (`reply` | `clarifying_question` | `decline`), status
+  (`ready` | `held` | `approved` | `superseded` | `sent`), language, subject, body_text,
+  paragraphs (JSON, the model's paragraphs with their citations), commitments (JSON), author
+  (`agent` or `user:<uuid>`), edited_by → users (null for the agent), created_at. Written by
+  the worker (`draft_reply`, `send_gate`) and by the API (an approver's edited text); grants
+  SELECT, INSERT and UPDATE(status) to `app_api` and `app_worker`, nothing to PUBLIC. 0008 also
+  adds `outbound_messages.draft_id` → reply_drafts and kind `reply` (beside `holding_reply`),
+  and the notification kind `document_followup`.
 - `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
   trace_id, at) — DB triggers block UPDATE/DELETE (row) and TRUNCATE (statement), M3.5
 - `kb_documents` (id, doc_id, version, title, status draft|published|superseded, effective_from,

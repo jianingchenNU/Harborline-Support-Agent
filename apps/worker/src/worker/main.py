@@ -62,6 +62,8 @@ from common.logging import get_logger
 from common.storage import S3ObjectStore
 from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
+from rag.embedding import TeiEmbedder
+from rag.rerank import TeiReranker
 from worker.sla import approval_sla_tick
 from worker.sweeper import sweep
 
@@ -403,6 +405,19 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     # M5.7: the sweeper is registered always, but runs only when enabled (default off).
     ctx["sweeper_enabled"] = settings.sweeper_enabled
     _log.info("sweeper_cron", enabled=settings.sweeper_enabled)
+    # M6.1: the drafter's code-run retrieval (TEI, the M4 models); none when unset, and then a
+    # draft that needs the knowledge base goes to a human (`kb_unavailable`)
+    kb_embedder = (
+        TeiEmbedder(settings.tei_embed_url, settings.embedding_model)
+        if settings.tei_embed_url
+        else None
+    )
+    kb_reranker = (
+        TeiReranker(settings.tei_rerank_url, settings.rerank_model)
+        if settings.tei_rerank_url
+        else None
+    )
+    _log.info("drafter_retrieval", enabled=kb_embedder is not None and kb_reranker is not None)
     ctx["pipeline"] = build_pipeline(
         GraphDeps(
             object_store=S3ObjectStore.from_settings(settings),
@@ -421,6 +436,8 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             auto_execute_actions=auto_execute,
             # M6.2a: our own mail domains, protected by the look-alike check (OWN_MAIL_DOMAINS)
             own_domains=settings.own_mail_domains,
+            kb_embedder=kb_embedder,
+            kb_reranker=kb_reranker,
         ),
         checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
     )

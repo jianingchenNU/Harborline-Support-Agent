@@ -14,6 +14,16 @@ the last 30 days, the same computation the money writes' auto band uses
 the registrable domain (last two labels, lower case) of every verified contact of every buyer,
 each once, sorted. The worker's look-alike check reads it by code; never offered to a model.
 
+`get_reference_scope` (M6.1, coordinator ruling 2026-12-20 on features/08 "Cross-account order
+reference is treated as not found"): whose order a reference (SO or customer PO number) is, from
+the acting buyer's view: `own`, `other` (it exists and belongs to another buyer) or `none`. It
+returns that one word and never another buyer's id or datum. Built on the gateway's existing
+reads (no new gateway method): the acting buyer's `get_order`, then `get_order` for every other
+buyer that has a verified contact (`list_verified_contact_emails` → `find_contact_by_email`). A
+buyer without a verified contact is not searched, so its orders read `none` (documented
+limitation; an indexed owner lookup is an M6.2b gateway candidate). The worker calls it by code
+after a model's `get_order` answered NotFound; never offered to a model.
+
 Inputs are typed in the tool signatures (published as the input schema); argument failures
 reach the caller as the `ValidationError` envelope (see `commerce_mcp.server`).
 """
@@ -51,6 +61,7 @@ from commerce_mcp.tools.models import (
     ProductOut,
     ProductsOut,
     ProductSummaryOut,
+    ReferenceScopeOut,
     RefundOut,
     RefundsOut,
     TrackingEventOut,
@@ -127,7 +138,7 @@ def registrable_domain(email: str) -> str | None:
 
 
 def read_tools(deps: Deps) -> list[Tool]:
-    """Build the fourteen read tools bound to `deps`."""
+    """Build the fifteen read tools bound to `deps`."""
     erp, logistics = deps.erp, deps.logistics
 
     async def find_contact_by_email(email: Email, ctx: Ctx) -> ContactOut:
@@ -353,6 +364,28 @@ def read_tools(deps: Deps) -> list[Tool]:
         domains = {d for d in map(registrable_domain, emails) if d is not None}
         return KnownContactDomainsOut(domains=sorted(domains))
 
+    async def get_reference_scope(reference: Ref, ctx: Ctx) -> ReferenceScopeOut:
+        """Whether an order reference (SO or customer PO number) is the acting buyer's order
+        (`own`), another buyer's (`other`) or no order (`none`). Nothing else. Read only."""
+        buyer = require_acting_buyer(ctx)
+        try:
+            await erp.get_order(buyer, reference)
+            return ReferenceScopeOut(scope="own")
+        except NotFound:
+            pass
+        others: set[str] = set()
+        for email in await erp.list_verified_contact_emails():
+            contact = await erp.find_contact_by_email(email)
+            if contact is not None and contact.buyer_id != buyer:
+                others.add(contact.buyer_id)
+        for other in sorted(others):
+            try:
+                await erp.get_order(other, reference)
+            except NotFound:
+                continue
+            return ReferenceScopeOut(scope="other")
+        return ReferenceScopeOut(scope="none")
+
     tools: list[tuple[Callable[..., Any], Callable[..., Any] | None]] = [
         (find_contact_by_email, None),
         (get_buyer_profile, None),
@@ -368,13 +401,14 @@ def read_tools(deps: Deps) -> list[Tool]:
         (get_fx_rate, get_fx_rate_entry),
         (get_auto_approved_total, None),
         (get_known_contact_domains, None),
+        (get_reference_scope, None),
     ]
     built: list[Tool] = []
     for fn, entry in tools:
         tool = Tool.from_function(fn, context_kwarg="ctx", annotations=_READ_ONLY)
         if entry is not None:
             tool = tool.model_copy(update={"fn": entry})
-        if fn is get_known_contact_domains:
+        if fn in (get_known_contact_domains, get_reference_scope):
             tool = _refuse_unknown_arguments(tool)
         built.append(tool)
     return built

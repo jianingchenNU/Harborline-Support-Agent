@@ -103,6 +103,11 @@ SOP_REVIEW_REASONS: frozenset[str] = frozenset(
         "execution_refused",
         "execution_unconfirmed",
         "approval_rounds_exceeded",
+        # M6.1: the drafter's reasons and the document recipient check arise after it too
+        "unverified_recipient",
+        "no_grounding",
+        "kb_unavailable",
+        "draft_failed",
     }
 )
 
@@ -212,6 +217,36 @@ async def apply_classification(
         )
 
 
+# M6.1 (m6-plan "on `needs_info`, as a clarifying question, with status `awaiting_customer`"):
+# the statuses a held clarifying question moves to `awaiting_customer` from (through
+# `in_progress` where the status machine needs it). A human-owned, escalated, waiting-for-approval
+# or closed ticket keeps its status.
+_AWAIT_FROM = frozenset({TicketStatus.TRIAGED, TicketStatus.REOPENED, TicketStatus.IN_PROGRESS})
+NEEDS_INFO = "needs_info"
+ACTOR_SYSTEM = "system"
+
+
+def asks_customer(state: TicketState) -> bool:
+    """A 1.3 run that ends with `needs_info` and a held clarifying question."""
+    draft = state.get("draft") or {}
+    return (
+        state.get("review_reason") == NEEDS_INFO
+        and draft.get("kind") == "clarifying_question"
+        and state.get("reply_hold") is not None
+    )
+
+
+async def await_customer(session: AsyncSession, ticket: Ticket) -> None:
+    status = TicketStatus(ticket.status)
+    if status not in _AWAIT_FROM:
+        return
+    if status is not TicketStatus.IN_PROGRESS:
+        await set_status(session, ticket, TicketStatus.IN_PROGRESS, actor=ACTOR_SYSTEM)
+    await set_status(
+        session, ticket, TicketStatus.AWAITING_CUSTOMER, reason=NEEDS_INFO, actor=ACTOR_SYSTEM
+    )
+
+
 async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
 
@@ -227,6 +262,8 @@ async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str,
         # `request_approval` applies it before the run parks (M5.4c): never twice
         if may_change and accepted and not state.get("classification_applied"):
             await apply_classification(session, state, ticket, ctx.deps.calendar)
+        if may_change and asks_customer(state):
+            await await_customer(session, ticket)
         if may_change and not state.get("auto_reply"):
             ticket.updated_at = ctx.deps.clock()
         return {"path": [NAME]}

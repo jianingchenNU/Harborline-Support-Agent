@@ -61,10 +61,12 @@ from common.tickets.models import Message
 # "MAJOR.MINOR" of `ticket_graph` (plan §4.6). Raise MAJOR when a checkpoint of the old graph
 # cannot be resumed by the new code (a node removed or renamed, a state field changed in
 # meaning); MINOR for compatible changes. Read at each run, never cached.
-GRAPH_VERSION = "1.2"  # 1.1 (M5.2): nodes run_sop and risk_gate, fields sop_results and
+GRAPH_VERSION = "1.3"  # 1.1 (M5.2): nodes run_sop and risk_gate, fields sop_results and
 # proposed_actions added; nothing renamed or removed, so a 1.0 checkpoint resumes (plan §4.6).
 # 1.2 (M5.4c): nodes request_approval, await_approval, revalidate, execute_actions, escalate and
 # the approval fields added (m5b-plan §4.1); a 1.1 run resumed under 1.2 keeps the M5a routes.
+# 1.3 (M6.1): nodes draft_reply, guard_output, send_gate, send_reply and the fields draft and
+# reply_hold added (default None); a 1.2 run resumed under 1.3 keeps the 1.2 routes.
 PROCESSED, PARKED = "processed", "parked"
 SUPERSEDED, ALREADY_RESUMED = "superseded", "already_resumed"
 MAX_ROUNDS_PER_JOB = 4  # resumes of one job: the request's round and re-parks on decided ones
@@ -128,6 +130,7 @@ def initial_state(ticket_id: UUID, message_id: UUID, *, graph_version: str) -> d
         "language": None,
         "auto_reply": False,
         "input_guards": None,
+        "ticket_actionable": None,
         "sender": None,
         "may_change_ticket": None,  # not decided: same as absent (automatic mail)
         "classification": None,
@@ -143,6 +146,8 @@ def initial_state(ticket_id: UUID, message_id: UUID, *, graph_version: str) -> d
         "classification_applied": False,
         "sanctions_screen": None,
         "escalation": None,
+        "draft": None,
+        "reply_hold": None,
         "review_reason": None,
         "flags": Overwrite([]),
         "path": Overwrite([]),

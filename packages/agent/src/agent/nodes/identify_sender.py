@@ -91,6 +91,7 @@ from agent.state import TicketState
 from common.errors import Unavailable, ValidationError
 from common.logging import get_logger
 from common.storage import raw_mime_key
+from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
 from common.tickets.service import set_status
 from common.tickets.status import TicketStatus
@@ -226,6 +227,12 @@ async def _record(
     async def write(session: AsyncSession) -> dict[str, Any]:
         update = await _apply(session, state, identity, lookup_failed=lookup_failed)
         update["sanctions_screen"] = screen
+        # M6.1: whether the ticket was agent-actionable when the run started (read under the
+        # lock `_apply` took); an escalated or taken-over ticket never enters the drafter
+        ticket = await load_ticket(session, state)
+        update["ticket_actionable"] = agent_actionable(
+            ticket.status, ticket.assignee_id, ticket.flags or []
+        )
         if lookalike is not None:
             await _flag_lookalike(session, state, lookalike)
             update["flags"] = [*update.get("flags", []), LOOKALIKE_FLAG]

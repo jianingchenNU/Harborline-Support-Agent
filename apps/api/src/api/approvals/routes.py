@@ -63,6 +63,16 @@ _DECISIONS = text(
     " ORDER BY at, id"
 )
 
+# M6.1: the latest non-superseded draft of the request's message, and its stored photos
+_DRAFT = text(
+    "SELECT id, version, kind, language, subject, body_text, status FROM app.reply_drafts"
+    " WHERE message_id = :m AND status <> 'superseded' ORDER BY version DESC LIMIT 1"
+)
+_PHOTOS = text(
+    "SELECT id, filename, vision_summary FROM app.attachments WHERE message_id = :m"
+    " AND lower(mime) LIKE 'image/%' AND NOT quarantined ORDER BY filename, id"
+)
+
 
 class ResumeEnqueuer(Protocol):
     async def enqueue_resume(self, approval_id: UUID) -> None: ...
@@ -190,6 +200,8 @@ def build_router(
                 now=clock(),
             )
             decisions = (await session.execute(_DECISIONS, {"id": approval_id})).mappings().all()
+            draft = (await session.execute(_DRAFT, {"m": r["message_id"]})).mappings().first()
+            photos = (await session.execute(_PHOTOS, {"m": r["message_id"]})).mappings().all()
         actions = r["approved_actions"] if r["approved_actions"] is not None else r["actions"]
         return JSONResponse(
             {
@@ -228,6 +240,25 @@ def build_router(
                         ),
                     }
                     for d in decisions
+                ],
+                "draft_reply": None
+                if draft is None
+                else {
+                    "draft_id": str(draft["id"]),
+                    "version": draft["version"],
+                    "kind": draft["kind"],
+                    "language": draft["language"],
+                    "subject": draft["subject"],
+                    "body_text": draft["body_text"],
+                    "status": draft["status"],
+                },
+                "photos": [
+                    {
+                        "attachment_id": str(p["id"]),
+                        "filename": p["filename"],
+                        "summary": p["vision_summary"],
+                    }
+                    for p in photos
                 ],
             }
         )

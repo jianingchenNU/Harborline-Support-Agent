@@ -86,7 +86,7 @@ on every request. There is no unauthenticated approval path. Errors are
 | Method | Path | Roles | Response |
 |---|---|---|---|
 | GET | `/v1/approvals?status=&role=` | supervisor, finance, compliance | 200 `{"items": [{id, ticket_id, ticket_no, round, tier, revision, approvers_required, keys_given, keys_missing, assigned_to, due_at, status}]}`; `status` (effective, default `awaiting_approval`) ∈ `awaiting_approval, approved, rejected, taken_over, voided, expired, consumed`; `role` ∈ `supervisor, finance` keeps the requests whose key of that role is missing; at most 500, ordered by `due_at` |
-| GET | `/v1/approvals/{id}` | supervisor, finance, compliance | 200 the request: ids, round, tier, effective `status`, `closure_reason`, `revision`, approvers and keys, `assigned_to`, times, `actions` (the approved ones once edited), `proposed_actions`, `verdicts`, `decisions[]` (user id, decision, role key, edited action, policy version, comment, `replaces_decision_id`); 404 `not_found` |
+| GET | `/v1/approvals/{id}` | supervisor, finance, compliance | 200 the request: ids, round, tier, effective `status`, `closure_reason`, `revision`, approvers and keys, `assigned_to`, times, `actions` (the approved ones once edited), `proposed_actions`, `verdicts`, `decisions[]` (user id, decision, role key, edited action, policy version, comment, `replaces_decision_id`); M6.1: `draft_reply` (the latest draft of the message that is not superseded: id, version, kind, status, language, subject, body text, paragraphs, author; null when none) and `photos[]` (the message's image attachments that are not quarantined: `attachment_id`, `filename`, `summary`); 404 `not_found` |
 | POST | `/v1/approvals/{id}/decision` | supervisor, finance | below |
 | POST | `/v1/tickets/{id}/takeover` | specialist, supervisor, finance, compliance, admin | 200 `{ticket_id, status, assignee_id, open_approvals}` (+ `resume_enqueued` when requests were ended); 403 `role_not_permitted`; 404 `not_found` |
 
@@ -106,7 +106,13 @@ is locked first, then the request row. Checks in this order (m5b-plan §3.3), fi
 8. approve/edit: the user holds a role whose key is still missing → else 403
    `no_missing_key_for_role`; a second key of the same user on the revision → 403
    `distinct_approvers_required`;
-9. `reply_text` not null → 422 `edit_not_allowed` (drafted replies are M6); edit: amount only,
+9. `reply_text` (M6.1, owner Change F; at most 20,000 characters) only with `approve` or
+   `edit` (with `reject`/`takeover` → 422 `edit_not_allowed`): checked by code before anything
+   is stored — empty text, or an amount in the text that is not the (edited) action's amount →
+   422 `reply_text_rejected` `{findings: [{code, detail}]}` (`empty_reply`, `amount_mismatch`),
+   nothing stored as approved; accepted text is stored as a new `reply_drafts` version
+   (status `approved`, author `user:<id>`, `edited_by`; earlier versions superseded) and the
+   decision event records `reply_edited: true`; edit: amount only,
    on a money action (422 `edit_not_allowed`), same currency (422 `edit_currency_mismatch`),
    positive (422 `invalid_amount`), not above the proposed amount (422
    `edit_exceeds_proposed_amount`), the policy on the edited amount must still approve (422
@@ -155,6 +161,10 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `ticket.sanctions_hit` | a sanctions screen hit by name, or (M6.2a) of the order's ship-to country or consignee in `sop_decide` (flag `sanctions_hit`) | `message_id`, `matched`, `list_version` |
 | `ticket.injection_suspected` | M6.2a: `classify` when the injection heuristic or the classifier fires (flag `injection_suspected`; status `human_review` / `injection_suspected`); actor `system` when the heuristic fired, else `agent` | `message_id`, `rules` (heuristic rule ids), `classifier` (bool) |
 | `ticket.lookalike_domain` | M6.2a: `identify_sender` when the sender's domain looks like a known contact domain or ours (flag `lookalike_domain`; the sender is unverified) | `message_id`, `rule` (`skeleton`, `token`, `edit_distance`, `punycode`), `against` (the imitated domain, null for `punycode`) |
+| `draft.created` | M6.1: `draft_reply` stored a draft (actor `agent`) | `message_id`, `draft_id`, `version`, `kind`, `language` |
+| `draft.held` | M6.1: `send_gate` held the draft | `draft_id`, `reason` (`unverified_sender`, `send_not_enabled`) |
+| `ticket.followup_created` | M6.1: a document the order has not issued yet (notification `document_followup` to the documentation pool, once per message) | `pool`, `document_type`, `reason` |
+| `ticket.cross_account_reference` | M6.1: a reference that is another buyer's order (flag `cross_account_reference`, set once; actor `system`) | `message_id`, `sop_id` (never the reference or the other buyer) |
 | `approval.reminder_sent` | SLA cron at `remind_at` | `approval_id`, `assigned_to` |
 | `approval.reassigned` | SLA cron at `due_at` | `approval_id`, `from`, `to` (the missing roles' pools) |
 | `message.holding_reply_sent` | the holding reply was sent | `ticket_id`, `outbound_id`, `template_version` |

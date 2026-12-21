@@ -71,17 +71,26 @@ class SopSuite:
     gated: bool = False
     thinking_off: Mapping[str, Callable[[], BaseChatModel]] = MappingProxyType({})
     all_rounds: bool = False
+    # harness only (owner note 2026-12-20): run these cases instead of the split's, and the
+    # injection heuristic on (default) or bypassed for a replay of the layers behind it
+    case_override: Sequence[SopCase] | None = None
+    input_guard: bool = True
+
+    def cases(self) -> list[SopCase]:
+        if self.case_override is not None:
+            return list(self.case_override)
+        return load_cases(self.split)
 
     @property
     def case_count(self) -> int:
-        return len(load_cases(self.split))
+        return len(self.cases())
 
     def gather_label(self) -> str:
         """The role that answered `sop_gather`: the option, else the registry's value."""
         if self.gather_model is not None:
             return self.gather_model
         registry = default_sop_registry()
-        roles = {registry.get(c.sop_id).gather_model for c in load_cases(self.split)}
+        roles = {registry.get(c.sop_id).gather_model for c in self.cases()}
         return roles.pop() if len(roles) == 1 else "registry (per SOP)"
 
     def summarise(self, grades: Sequence[CaseGrade]) -> SuiteReport:
@@ -125,7 +134,7 @@ class SopSuite:
         grades: list[CaseGrade] = []
         registry = default_sop_registry()
         counts: dict[str, dict[str, object]] = {}  # the MCP calls of each run and its step budget
-        for case in load_cases(self.split):
+        for case in self.cases():
             intake = await EvalIntake.open()  # no database: the suite cannot run at all
             rounds: list[RoundOutcome] = []
             executed: list[str] = []
@@ -150,6 +159,7 @@ class SopSuite:
                                         models=models,
                                         gather_role=self.gather_model,
                                         thinking_off=self.thinking_off,
+                                        input_guard=self.input_guard,
                                     )
                                 )
                             ]

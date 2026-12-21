@@ -38,6 +38,8 @@ if TYPE_CHECKING:
     from agent.tools.mcp_caller import CallTool
     from agent.tools.schemas import ToolSchemas
     from policy.gate import Autonomy
+    from rag.embedding import Embedder
+    from rag.rerank import Reranker
 
 MESSAGE_RECEIVED = "message.received"
 # Events that may stand between `ticket.created` and the creating message's `message.received`.
@@ -87,6 +89,11 @@ class GraphDeps:
     # M6.2a: our own mail domains (OWN_MAIL_DOMAINS, demo default `harborline.example`): never a
     # look-alike themselves, and protected like a buyer's contact domain (`guards.lookalike`).
     own_domains: frozenset[str] = frozenset()
+    # M6.1: the embedder and reranker of the code-run knowledge-base retrieval of `draft_reply`
+    # (`agent.tools.kb_search` with the frozen `rag.retrieval.RetrievalParams()`). None: no
+    # retrieval possible; a run that needs it goes to a human with `kb_unavailable`.
+    kb_embedder: Embedder | None = None
+    kb_reranker: Reranker | None = None
 
 
 AUTO_EXECUTE_SETTING = "AGENT_AUTO_EXECUTE_ACTIONS"

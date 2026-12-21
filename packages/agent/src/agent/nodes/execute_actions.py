@@ -316,6 +316,16 @@ async def execute_actions(state: TicketState, config: RunnableConfig) -> dict[st
     }
     if reason is not None:
         payload["reason"] = reason
+    # M6.1: the amount of a money action, for the drafter's `[executed:...]` block (state only;
+    # the event keeps its M5b payload)
+    action_payload: object = action.get("payload")
+    amount: object = (
+        cast(Mapping[str, Any], action_payload).get("amount")
+        if isinstance(action_payload, Mapping)
+        else None
+    )
+    if isinstance(amount, Mapping):
+        entry["amount"] = dict(cast(Mapping[str, Any], amount))
 
     async def write(session: AsyncSession) -> dict[str, Any]:
         update: dict[str, Any] = {

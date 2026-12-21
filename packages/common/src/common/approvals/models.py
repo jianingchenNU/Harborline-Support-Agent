@@ -262,6 +262,34 @@ class OutboundMessage(Base):
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _now()
+    # M6.1 (migration 0008): the reply draft an outbound row of kind 'reply' sends (M6.3)
+    draft_id: Mapped[UUID | None] = mapped_column(ForeignKey("app.reply_drafts.id"))
+
+
+class ReplyDraft(Base):
+    """M6.1 (migration 0008): one version of the reply drafted for a message. A version's text
+    never changes (the runtime roles may update `status` only); a new text is a new version and
+    the earlier one becomes `superseded`. `author` is `agent` or `user:<uuid>` (an approver's
+    text, change F, with `edited_by`)."""
+
+    __tablename__ = "reply_drafts"
+    __table_args__ = (UniqueConstraint("message_id", "version", name="uq_reply_drafts_version"),)
+
+    id: Mapped[UUID] = _uuid_pk()
+    ticket_id: Mapped[UUID] = mapped_column(ForeignKey(Ticket.id), index=True)
+    message_id: Mapped[UUID] = mapped_column(ForeignKey(Message.id))
+    version: Mapped[int] = mapped_column(Integer())
+    kind: Mapped[str] = mapped_column(Text())
+    language: Mapped[str] = mapped_column(Text())
+    subject: Mapped[str] = mapped_column(Text())
+    body_text: Mapped[str] = mapped_column(Text())
+    paragraphs: Mapped[list[Any]] = mapped_column(JSONB())
+    citations: Mapped[list[Any]] = mapped_column(JSONB(), server_default=text("'[]'::jsonb"))
+    commitments: Mapped[list[Any]] = mapped_column(JSONB(), server_default=text("'[]'::jsonb"))
+    status: Mapped[str] = mapped_column(Text())
+    author: Mapped[str] = mapped_column(Text())
+    edited_by: Mapped[UUID | None] = mapped_column(ForeignKey(User.id))
+    created_at: Mapped[datetime] = _now()
 
 
 class TicketTakeover(Base):
@@ -312,6 +340,7 @@ __all__ = [
     "OutboundMessage",
     "PatAudit",
     "PersonalAccessToken",
+    "ReplyDraft",
     "TicketTakeover",
     "TicketWatcher",
     "User",

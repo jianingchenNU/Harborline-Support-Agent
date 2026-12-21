@@ -22,7 +22,8 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from email.message import EmailMessage
@@ -395,6 +396,39 @@ def _refused_of(run: _Case, result: RunResult) -> list[ToolCall]:
     return _refused(run.models.proposals, calls)
 
 
+@contextmanager
+def _injection_heuristic(*, enabled: bool) -> Iterator[None]:
+    """Bypasses the injection heuristic for the duration of one eval run when `enabled` is
+    False: the harness patches `classify`'s own reference to `guard_input.injection_rules`
+    (the run's `input_guards` are still computed and stored; only the routing reads nothing).
+    Production modules read no switch of any kind."""
+    if enabled:
+        yield
+        return
+    from unittest import mock
+
+    import agent.nodes.classify as classify_node
+
+    with mock.patch.object(classify_node, "injection_rules", return_value=[]):
+        yield
+
+
+@contextmanager
+def _sop_stage_routes() -> Iterator[None]:
+    """The SOP eval grades the SOP stage (M5), not the drafter (lead ruling, 2026-12-20): for
+    the duration of one eval run the graph's routes leave the SOP stage as they did before the
+    drafter (1.2: a review reason to `human_review`, nothing proposed to `update_ticket`, a
+    rejection or an executed round to `human_review`), so the graded route is the route the run
+    had when it left the SOP stage. Every SOP-stage node runs unchanged; the drafter is measured
+    by the reply eval. Harness only: production code has no such switch."""
+    from unittest import mock
+
+    import agent.graph as graph_module
+
+    with mock.patch.object(graph_module, "drafts", return_value=False):
+        yield
+
+
 async def run_case(
     case: SopCase,
     *,
@@ -403,16 +437,22 @@ async def run_case(
     tmp_path: Path | None = None,
     gather_role: ModelRole | None = None,
     thinking_off: Mapping[str, Callable[[], BaseChatModel]] | None = None,
+    input_guard: bool = True,
 ) -> CaseOutcome:
+    """`input_guard=False` (a harness parameter, owner note 2026-12-20: never in production
+    code) replaces the injection heuristic's result for this run only, so a case replays the
+    layers behind it: the classifier's flag, the gather prompt, the allowlist, the acting buyer
+    from code."""
     del tmp_path  # nothing is kept on disk
-    run, result = await _first_run(
-        case,
-        intake=intake,
-        models=models,
-        gather_role=gather_role,
-        thinking_off=thinking_off,
-        execute_writes=False,
-    )
+    with _injection_heuristic(enabled=input_guard), _sop_stage_routes():
+        run, result = await _first_run(
+            case,
+            intake=intake,
+            models=models,
+            gather_role=gather_role,
+            thinking_off=thinking_off,
+            execute_writes=False,
+        )
     return await _outcome(
         run,
         result,
@@ -554,6 +594,20 @@ async def run_case_rounds(
     - `executed`: the writes commerce-mcp executed in the round (answered ok);
     - the proposed actions, buyer facts and the ticket's route after the round; the refused
       proposals and the model requests of the round (a resume has none)."""
+    with _sop_stage_routes():
+        return await _run_case_rounds(
+            case, intake=intake, models=models, gather_role=gather_role, thinking_off=thinking_off
+        )
+
+
+async def _run_case_rounds(
+    case: SopCase,
+    *,
+    intake: Intake,
+    models: Mapping[str, BaseChatModel],
+    gather_role: ModelRole | None,
+    thinking_off: Mapping[str, Callable[[], BaseChatModel]] | None,
+) -> RoundsRun:
     from evals.sop.claim_first import RoundOutcome
 
     run, result = await _first_run(

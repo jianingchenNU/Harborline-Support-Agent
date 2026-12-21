@@ -33,7 +33,8 @@ class SopState(TypedDict, total=False):
     transcript: list[dict[str, Any]]
     pending: dict[str, Any] | None  # the proposal of the last gather turn
     turns: int  # gather turns so far
-    # One per proposed call, sent or refused: {"call_id", "name", "outcome", "error_type"}.
+    # One per proposed call, sent or refused: {"call_id", "name", "tool" (= name), "outcome",
+    # "error_type", "result" (M6.1: the typed result of an OK call, else None)}.
     calls: list[dict[str, Any]]
     digests: list[str]  # hashes of the successful results so far ("new facts")
     facts: dict[str, Any]  # fact name -> typed tool result, or a statement of the buyer

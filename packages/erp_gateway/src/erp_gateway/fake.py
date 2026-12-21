@@ -148,8 +148,12 @@ def _read(path: Path, name: str) -> list[dict[str, Any]]:
 
 
 class FakeErpAdapter:
-    def __init__(self, logistics: LogisticsGateway) -> None:
+    def __init__(
+        self, logistics: LogisticsGateway, *, clock: Callable[[], datetime] | None = None
+    ) -> None:
         self._logistics = logistics
+        # M6.1: the time a created claim is opened at (default: the real UTC now)
+        self._clock: Callable[[], datetime] = clock or (lambda: datetime.now(UTC))
         self._fx: dict[str, Decimal] = {"USD": Decimal(1)}
         self._products: dict[str, seed.Product] = {}
         self._buyers: dict[str, seed.Buyer] = {}
@@ -164,8 +168,14 @@ class FakeErpAdapter:
 
     # --- loading -----------------------------------------------------------------------------
     @classmethod
-    def from_seed_dir(cls, path: Path, logistics: LogisticsGateway) -> FakeErpAdapter:
-        erp = cls(logistics)
+    def from_seed_dir(
+        cls,
+        path: Path,
+        logistics: LogisticsGateway,
+        *,
+        clock: Callable[[], datetime] | None = None,
+    ) -> FakeErpAdapter:
+        erp = cls(logistics, clock=clock)
         for r in _read(path, "fx_rates"):
             fx = seed.FxRate.model_validate(r)
             erp._fx[fx.currency] = Decimal(fx.units_per_usd)
@@ -669,13 +679,14 @@ class FakeErpAdapter:
                 )
                 if claimed + qty > self._line_for(order, sku).qty:
                     raise ValidationError(CLAIM_QTY_MESSAGE)
+            opened_at = self._clock()
             claim = ClaimView(
-                claim_id=self._next_id(f"CLM-{datetime.now(UTC).year}"),
+                claim_id=self._next_id(f"CLM-{opened_at.year}"),
                 so_no=order.so_no,
                 claim_type=claim_type,
                 status="submitted",
                 amount=self._money(total, order.currency),
-                opened_at=datetime.now(UTC),
+                opened_at=opened_at,
                 lines=list(lines),
                 credited=self._money(0, order.currency),
             )

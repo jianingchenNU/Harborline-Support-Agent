@@ -76,6 +76,14 @@ OK, ERROR, REFUSED = "ok", "error", "refused"
 _log = get_logger(__name__)
 
 
+# M6.1: the code-only scope read after a model's `get_order` NotFound (CODE_ONLY_READ_TOOLS)
+ORDER_TOOL = "get_order"
+SCOPE_TOOL = "get_reference_scope"
+CROSS_ACCOUNT_REFERENCE = "cross_account_reference"  # ticket flag, scope "other" only
+EVENT_CROSS_ACCOUNT = "ticket.cross_account_reference"
+ACTOR_SYSTEM = "system"
+
+
 @dataclass(frozen=True)
 class CallOutcome:
     outcome: str  # ok | error | refused
@@ -138,6 +146,32 @@ async def execute(
     return _read_result(result)
 
 
+async def other_buyers_reference(
+    deps: GraphDeps,
+    state: SopState,
+    name: str,
+    pending: Mapping[str, Any],
+    outcome: CallOutcome,
+) -> bool:
+    """True when the model's `get_order` answered NotFound and the code-only read
+    `get_reference_scope` says the reference is ANOTHER buyer's order. Any failure of the read
+    is False (no flag; the run goes on). The answer never reaches the model."""
+    if name != ORDER_TOOL or outcome.outcome != ERROR or outcome.error_type != "NotFound":
+        return False
+    arguments: object = pending.get("arguments")
+    ref = cast(Mapping[str, Any], arguments).get("ref") if isinstance(arguments, Mapping) else None
+    if not isinstance(ref, str) or not ref.strip():
+        return False
+    from agent.sop.code_reads import CodeReadFailed, read_tool  # import cycle: code_reads uses us
+
+    try:
+        content = await read_tool(deps, state, SCOPE_TOOL, {"reference": ref})
+    except CodeReadFailed:
+        return False
+    scope = cast(Mapping[str, Any], content).get("scope") if isinstance(content, Mapping) else None
+    return scope == "other"
+
+
 def digest(content: Any) -> str:
     text = json.dumps(content, sort_keys=True, ensure_ascii=True, default=str)
     return hashlib.sha256(text.encode("ascii")).hexdigest()
@@ -164,6 +198,10 @@ async def sop_call_tool(state: SopState, config: RunnableConfig) -> dict[str, An
     outcome = await execute(ctx.deps, identity, allowed, pending)  # no transaction is open
 
     name = str(pending.get("name"))
+    # M6.1 (features/08 cross-account reference, pinned mechanism): after the model's
+    # `get_order` answered NotFound, CODE reads the reference's scope; the model's transcript
+    # keeps the plain NotFound and never sees the scope
+    cross_account = await other_buyers_reference(ctx.deps, state, name, pending, outcome)
     digests = list(state.get("digests") or [])
     facts = dict(state.get("facts") or {})
     new_facts = False
@@ -185,8 +223,11 @@ async def sop_call_tool(state: SopState, config: RunnableConfig) -> dict[str, An
             {
                 "call_id": call_id,
                 "name": name,
+                "tool": name,
                 "outcome": outcome.outcome,
                 "error_type": outcome.error_type,
+                # M6.1: the typed result of an OK call (the drafter's `[tool:<id>]` block)
+                "result": outcome.content if outcome.outcome == OK else None,
             },
         ],
         "transcript": [
@@ -213,6 +254,17 @@ async def sop_call_tool(state: SopState, config: RunnableConfig) -> dict[str, An
     )
 
     async def write(session: AsyncSession) -> dict[str, Any]:
+        if cross_account:
+            ticket = await load_ticket(session, cast(TicketState, state))
+            if CROSS_ACCOUNT_REFERENCE not in ticket.flags:
+                ticket.flags = [*ticket.flags, CROSS_ACCOUNT_REFERENCE]
+            await append_event(
+                session,
+                ticket_id=ticket.id,
+                type=EVENT_CROSS_ACCOUNT,
+                actor=ACTOR_SYSTEM,
+                payload={"message_id": state["message_id"], "sop_id": spec.sop_id},
+            )
         if not_allowed:
             ticket = await load_ticket(session, cast(TicketState, state))
             if TOOL_NOT_ALLOWED not in ticket.flags:
@@ -230,7 +282,9 @@ async def sop_call_tool(state: SopState, config: RunnableConfig) -> dict[str, An
 
 
 __all__ = [
+    "CROSS_ACCOUNT_REFERENCE",
     "ERP_UNAVAILABLE",
+    "EVENT_CROSS_ACCOUNT",
     "EVENT_TOOL_NOT_ALLOWED",
     "NAME",
     "STEP_BUDGET_EXCEEDED",

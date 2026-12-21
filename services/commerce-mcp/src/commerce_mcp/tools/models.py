@@ -190,6 +190,12 @@ class KnownContactDomainsOut(_Out):
     domains: list[str]
 
 
+class ReferenceScopeOut(_Out):
+    """M6.1: whose order a reference names, from the acting buyer's view; nothing else."""
+
+    scope: Literal["own", "other", "none"]
+
+
 __all__ = [
     "AutoApprovedTotalOut",
     "BuyerProfileOut",
@@ -210,6 +216,7 @@ __all__ = [
     "ProductOut",
     "ProductSummaryOut",
     "ProductsOut",
+    "ReferenceScopeOut",
     "RefundOut",
     "RefundsOut",
     "TrackingEventOut",

@@ -92,6 +92,7 @@ Outputs are exact projections (no extra keys). List results are wrapped in an ob
 | `get_fx_rate` | `from, to` (ISO-4217), `date?` | `rate` (exact decimal string, never a float), `as_of`; unknown currency → `ValidationError` |
 | `get_auto_approved_total` | `currency?` (ISO-4217; default the buyer's profile currency); no buyer argument (uses acting buyer) | `{total: Money, window_days: 30}` — the sum of the acting buyer's automatically executed money actions of the last 30 days from commerce-mcp's own records (`McpStore.auto_approved_total`, the same computation as the auto band's cap check of the money writes), other currencies converted at the ERP's rate of the day; a store or FX failure → `Unavailable`; writes nothing. M6.1c (owner decision 3, 2026-12-20): called by the worker's CODE to fill `auto_approved_last_30d` (`agent.tools.mcp_caller.CODE_ONLY_READ_TOOLS`), never offered to a model (not in the SOP registry's read vocabulary) |
 | `get_known_contact_domains` | — (no arguments, rejected as `ValidationError`; no acting buyer needed) | `{domains: [...]}` — the registrable domain (the last two labels, lower case) of every VERIFIED contact of every buyer, each once, sorted ascending; an unverified contact's domain is not listed; the answer does not depend on who asks; writes nothing (ErpGateway `list_verified_contact_emails`). M6.2a (lead ruling 2026-12-20): called by the worker's CODE for the look-alike check (`McpContactLookup.known_domains()`, one call with `{}`; anything malformed → `Unavailable`, the run goes on without the flag), in `agent.tools.mcp_caller.CODE_ONLY_READ_TOOLS`, never offered to a model (not in the SOP registry's read vocabulary) |
+| `get_reference_scope` | `reference` (an SO or PO number; strict arguments); no buyer argument (uses acting buyer) | `{scope: "own" \| "other" \| "none"}` — `own` when the acting buyer's `get_order` finds it; `other` when it is an order of another buyer (read through the buyers of the verified contacts, `list_verified_contact_emails` → `find_contact_by_email`; a buyer without a verified contact reads `none`, a documented limit); else `none`. Never names the other buyer or returns any field of the order; writes nothing. M6.1 (lead ruling 2026-12-20): called by the worker's CODE after a `get_order` NotFound to set the flag `cross_account_reference` (`agent.sop.call_tool`), in `agent.tools.mcp_caller.CODE_ONLY_READ_TOOLS`, never offered to a model (not in the SOP registry's read vocabulary); the run answers the reference as not found |
 
 ## Write tools
 
@@ -403,14 +404,14 @@ mcp_app is missing: run make up" otherwise — the role is created before any mi
 `apply_discount` — these must not exist. A BDD scenario asserts the tool list.
 
 Enforcement (M2.4): `commerce_mcp.server` holds `FORBIDDEN_TOOLS` (the five above) and
-`ALLOWED_TOOLS` (exactly the 14 read + 8 write tools of this contract; M6.1c added
-`get_auto_approved_total`, M6.2a `get_known_contact_domains`). `build_server` runs the
-startup guard `check_tool_names` over the registered tool names and raises (the server refuses
-to start) if any tool is forbidden or outside the allow-list; the error names every offending
-tool. `update_contact.fields` admits only `name`, `phone`, `role` (`additionalProperties:
-false`), so an email change is a `ValidationError`. Adding a tool requires updating
-`ALLOWED_TOOLS` and this contract in the same change; a write tool must also meet the AGENTS.md
-write-tool rules (risk tier, `idempotency_key`, SOP allowlist, approval-path scenario).
+`ALLOWED_TOOLS` (exactly the 15 read + 8 write tools of this contract; M6.1c added
+`get_auto_approved_total`, M6.2a `get_known_contact_domains`, M6.1 `get_reference_scope`).
+`build_server` runs the startup guard `check_tool_names` over the registered tool names and raises
+(the server refuses to start) if any tool is forbidden or outside the allow-list; the error names
+every offending tool. `update_contact.fields` admits only `name`, `phone`, `role`
+(`additionalProperties: false`), so an email change is a `ValidationError`. Adding a tool requires
+updating `ALLOWED_TOOLS` and this contract in the same change; a write tool must also meet the
+AGENTS.md write-tool rules (risk tier, `idempotency_key`, SOP allowlist, approval-path scenario).
 
 ## Internal (non-MCP) agent tools
 `kb_search` (`agent.tools.kb_search`, M4.3) — read-only, no approval, no `idempotency_key`.

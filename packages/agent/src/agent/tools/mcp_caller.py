@@ -65,13 +65,16 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "get_fx_rate",
         "get_auto_approved_total",
         "get_known_contact_domains",
+        "get_reference_scope",
     }
 )
 # M6.1c (owner decision 3): read tools the worker's CODE calls and a model is never offered:
 # not in the SOP registry's read vocabulary, never in a run's allowlist (`agent.sop.allowlist`).
 # M6.2a: `get_known_contact_domains`, the look-alike check's known contact domains.
+# M6.1: `get_reference_scope`, read after a model's `get_order` answered NotFound (the scope never
+# reaches the model; `cross_account_reference` flag for another buyer's order).
 CODE_ONLY_READ_TOOLS: frozenset[str] = frozenset(
-    {"get_auto_approved_total", "get_known_contact_domains"}
+    {"get_auto_approved_total", "get_known_contact_domains", "get_reference_scope"}
 )
 
 _log = get_logger(__name__)

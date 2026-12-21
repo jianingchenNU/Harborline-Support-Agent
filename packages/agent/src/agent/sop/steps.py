@@ -68,7 +68,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC
 from functools import lru_cache
 from typing import Any, cast
@@ -79,7 +81,14 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import keep_lease, record_effect, record_update, replayed_effect, run_context
+from agent.deps import (
+    RunContext,
+    keep_lease,
+    record_effect,
+    record_update,
+    replayed_effect,
+    run_context,
+)
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.auto_total import read_auto_approved_total
@@ -161,6 +170,13 @@ UNSUPPORTED_CHANGE_KINDS: frozenset[str] = frozenset({"ship_to"})  # commerce-mc
 _TOOL_FACT_NAMES: frozenset[str] = frozenset(TOOL_FACTS.values())
 FX_TOOL = "get_fx_rate"
 DOCUMENT_TYPE = "document_type"  # a buyer fact (BUYER_FACTS)
+# M6.1 (features/05 "replies go to the verified address only"): the address a buyer asks a
+# document to be sent to (read by code from the message text, kept as a fact) and the review
+# reason when it is no verified contact of the buyer
+RECIPIENT_EMAIL = "recipient_email"
+RECIPIENT_CONTACT_ID = "recipient_contact_id"  # set by code after the contact lookup
+UNVERIFIED_RECIPIENT = "unverified_recipient"
+_ADDRESS = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 CANCEL_ORDER, REQUEST_ORDER_CHANGE, SEND_DOCUMENT = (
     "cancel_order",
     "request_order_change",
@@ -349,6 +365,19 @@ def default_unstated(spec: SopSpec, wanted: Sequence[str], kept: dict[str, Any])
 
 def buyer_facts_needed(spec: SopSpec, facts: Mapping[str, Any]) -> list[str]:
     return [f for f in spec.required_facts if f in BUYER_FACTS and f not in facts]
+
+
+async def recipient_of(ctx: RunContext, state: SopState) -> str | None:
+    """M6.1: the address the buyer asks a document to be sent to, read BY CODE from the text of
+    THIS message (the first address in it, lower case; never a model's statement) for an SOP
+    that sends documents and a message of the ticket's buyer; None when it names none."""
+    if SEND_DOCUMENT not in _spec(state).actions:
+        return None
+    email = await buyer_email(ctx, state)  # short read, closed at once
+    if email is None:
+        return None
+    found = _ADDRESS.search(email)
+    return None if found is None else found.group(0).lower()
 
 
 def keep_statements(answer: Mapping[str, object], wanted: list[str]) -> dict[str, Any]:
@@ -540,6 +569,7 @@ async def decide_update(
     invoices: object = None,
     invoices_failed: bool = False,
     auto_total: Money | None = None,
+    recipient: RecipientCheck | None = None,
 ) -> dict[str, Any]:
     """The update of `sop_decide` (see the module doc); `session` is its effect transaction.
     `invoices`: the `get_invoice` result `sop_decide` read by code (D-OVERPAY), or None.
@@ -573,6 +603,19 @@ async def decide_update(
         prerequisites = action_prerequisites(spec, state)
         if prerequisites:
             update.update(review_reason=NEEDS_INFO, ask_for=prerequisites)
+        elif recipient is not None:
+            if recipient.failed:
+                update["review_reason"] = ERP_UNAVAILABLE
+            elif recipient.contact_id is None:
+                # nothing is proposed; the address stays a fact for the drafter's explanation
+                update["review_reason"] = UNVERIFIED_RECIPIENT
+                update["facts"] = {**facts, RECIPIENT_EMAIL: recipient.address}
+            else:
+                update["facts"] = {
+                    **facts,
+                    RECIPIENT_EMAIL: recipient.address,
+                    RECIPIENT_CONTACT_ID: recipient.contact_id,
+                }
         return update
     tool_facts, buyer_facts = split_facts(state)
     identity = run_identity_from_state(state)
@@ -671,6 +714,39 @@ def destination_screen(state: SopState) -> dict[str, Any] | None:
     return {"hit": True, "matched": list(screen.matched), "list_version": screen.list_version}
 
 
+@dataclass(frozen=True)
+class RecipientCheck:
+    """The contact lookup of a requested document recipient: `contact_id` of a VERIFIED contact
+    of the acting buyer with exactly that address, else None; `failed` when the lookup could
+    not be answered."""
+
+    address: str
+    contact_id: str | None
+    failed: bool = False
+
+
+async def check_recipient(state: SopState, config: RunnableConfig, address: str) -> RecipientCheck:
+    """One contact lookup (`deps.contacts`, the worker's own `find_contact_by_email`) after a
+    lease renewal and with no transaction open."""
+    ctx = run_context(config)
+    await keep_lease(ctx)  # LeaseLost propagates
+    buyer = run_identity_from_state(state).acting_buyer_id
+    try:
+        contact = await ctx.deps.contacts.find_by_email(address)
+    except Exception as err:  # Unavailable or a transport failure: fail closed
+        _log.warning("sop_recipient_lookup_failed", error=type(err).__name__)
+        return RecipientCheck(address, None, failed=True)
+    if (
+        contact is None
+        or buyer is None
+        or not contact.verified
+        or contact.buyer_id != buyer
+        or contact.email.strip().lower() != address
+    ):
+        return RecipientCheck(address, None)
+    return RecipientCheck(address, contact.contact_id)
+
+
 async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
     seq = seq_of(state)
@@ -689,14 +765,17 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     invoices_failed = False
     auto_total: Money | None = None
     total_currency = auto_total_currency(state)
-    if reads_invoices(state) or total_currency is not None:
+    sends_documents = SEND_DOCUMENT in _spec(state).actions
+    if reads_invoices(state) or total_currency is not None or sends_documents:
         stored = await replayed_effect(ctx, DECIDE, seq=seq)
         if stored is not None:  # recorded: nothing is read again
             return stored
+    address = await recipient_of(ctx, state) if sends_documents else None
     if reads_invoices(state):
         invoices, invoices_failed = await read_invoices(state, config)
     if total_currency is not None:
         auto_total = await read_auto_total(state, config, total_currency)
+    recipient = None if address is None else await check_recipient(state, config, address)
 
     async def write(session: AsyncSession) -> dict[str, Any]:
         update = await decide_update(
@@ -706,6 +785,7 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
             invoices=invoices,
             invoices_failed=invoices_failed,
             auto_total=auto_total,
+            recipient=recipient,
         )
         verdict = update.get("verdict")
         if verdict is not None:
@@ -823,6 +903,10 @@ def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
             if isinstance(sender, Mapping)
             else None
         )
+        # M6.1: a recipient the buyer named, once code verified it as the buyer's contact
+        recipient: object = facts.get(RECIPIENT_CONTACT_ID)
+        if isinstance(recipient, str) and recipient:
+            contact = recipient
         doc_type = document_type_of(facts.get(DOCUMENT_TYPE))
         if not isinstance(contact, str) or not contact or doc_type is None:
             return None
@@ -974,8 +1058,10 @@ __all__ = [
     "INVALID_PROPOSAL",
     "NEEDS_INFO",
     "PROPOSE",
+    "RECIPIENT_EMAIL",
     "START",
     "UNSUPPORTED_CHANGE",
+    "UNVERIFIED_RECIPIENT",
     "UNVERIFIED_SENDER",
     "ChangeLine",
     "ClaimLine",

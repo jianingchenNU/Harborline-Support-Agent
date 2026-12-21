@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, StrictInt, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,10 +26,12 @@ from api.approvals import minting
 from api.approvals.errors import ApiError
 from api.approvals.keys import KEY_INVALIDATED, KeyState, key_state, key_to_give
 from api.auth import AuthenticatedUser
-from common.approvals.models import ApprovalDecision, ApprovalRequest, TicketTakeover
+from common.approvals.models import ApprovalDecision, ApprovalRequest, ReplyDraft, TicketTakeover
 from common.logging import get_logger
 from common.money import Money
+from common.money_text import amounts_in_text
 from common.tickets import Ticket, TicketStatus, agent_actionable, append_event, set_status
+from common.tickets.models import Message
 from policy import PolicyError, PolicyVerdict, evaluate
 from policy.actions import payload_hash
 from policy.facts import FACTS_BY_POLICY
@@ -38,6 +40,8 @@ from policy.gate import KEY_ROLES, GateAction, approvers_for
 _log = get_logger(__name__)
 
 AWAITING = "awaiting_approval"
+MAX_REPLY_TEXT_CHARS = 20_000
+REPLY_TEXT_REJECTED = "reply_text_rejected"
 MONEY_TOOLS = frozenset({"issue_credit_note", "issue_refund"})
 TAKEOVER_ROLES = frozenset({"specialist", "supervisor", "finance", "compliance", "admin"})
 ESCALATED_TAKEOVER_ROLES = frozenset({"compliance", "admin"})
@@ -73,7 +77,8 @@ class DecisionBody(BaseModel):
     decision: Literal["approve", "edit", "reject", "takeover"]
     revision: StrictInt
     edited_action: EditedAction | None = None
-    reply_text: str | None = None  # rest-api.md lists it; a value is M6 (§3.3, S14)
+    # M6.1 change F: the approver's text of the reply, checked by code (`reply_text_findings`)
+    reply_text: str | None = Field(default=None, max_length=MAX_REPLY_TEXT_CHARS)
     comment: str = ""
 
 
@@ -236,6 +241,93 @@ def _edit(req: ApprovalRequest, edited: EditedAction | None, flags: frozenset[st
         amount_from=int(current_amount["amount_minor"]),
         amount_to=new_amount.amount_minor,
     )
+
+
+# --- the approver's reply text (M6.1 change F) ------------------------------------------------
+def _action_amounts(actions: Sequence[Mapping[str, Any]]) -> set[tuple[int, str]]:
+    found: set[tuple[int, str]] = set()
+    for action in actions:
+        payload = action.get("payload")
+        amount = payload.get("amount") if isinstance(payload, Mapping) else None
+        if isinstance(amount, Mapping):
+            fields = cast(Mapping[str, Any], amount)
+            minor, currency = fields.get("amount_minor"), fields.get("currency")
+            if isinstance(minor, int) and isinstance(currency, str):
+                found.add((minor, currency))
+    return found
+
+
+def reply_text_findings(
+    reply_text: str, actions: Sequence[Mapping[str, Any]]
+) -> list[dict[str, str]]:
+    """The code checks of an approver's reply text (change F: they block): a blank text is
+    `empty_reply`; every money amount of the text must be the amount of one of the actions the
+    decision approves (after an edit, the edited amount; the superseded one is refused) else
+    `amount_mismatch`. A detail names the amount in minor units, never the text."""
+    if not reply_text.strip():
+        return [{"check": "empty_reply", "detail": "the reply text is empty"}]
+    allowed = _action_amounts(actions)
+    findings: list[dict[str, str]] = []
+    for money in amounts_in_text(reply_text):
+        if (money.amount_minor, money.currency) not in allowed:
+            findings.append(
+                {
+                    "check": "amount_mismatch",
+                    "detail": f"{money.currency} {money.amount_minor} (minor units) is not an"
+                    " amount of the approved actions",
+                }
+            )
+    return findings
+
+
+async def _store_reply_text(
+    session: AsyncSession, req: ApprovalRequest, user: AuthenticatedUser, reply_text: str
+) -> None:
+    """The approver's text as the next draft version of the request's message (status
+    `approved`, author and `edited_by` the user); the earlier versions become `superseded`."""
+    rows = (
+        (
+            await session.execute(
+                select(ReplyDraft)
+                .where(ReplyDraft.message_id == req.message_id)
+                .order_by(ReplyDraft.version)
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    latest = next((r for r in reversed(rows) if r.status != "superseded"), None)
+    for row in rows:
+        if row.status != "superseded":
+            row.status = "superseded"
+    if latest is not None:
+        kind, language, subject = latest.kind, latest.language, latest.subject
+    else:
+        ticket = await session.get(Ticket, req.ticket_id)
+        message = await session.get(Message, req.message_id)
+        original = " ".join(((message.subject if message else None) or "").split())
+        ref = ticket.ref if ticket is not None else ""
+        kind, language, subject = "reply", "en", f"[{ref}] Re: {original}".strip()
+    session.add(
+        ReplyDraft(
+            id=uuid4(),
+            ticket_id=req.ticket_id,
+            message_id=req.message_id,
+            version=(rows[-1].version if rows else 0) + 1,
+            kind=kind,
+            language=language,
+            subject=subject,
+            body_text=reply_text,
+            paragraphs=[],
+            citations=[],
+            commitments=[],
+            status="approved",
+            author=_actor(user),
+            edited_by=user.user_id,
+        )
+    )
+    await session.flush()
 
 
 # --- takeover (§6.4) -----------------------------------------------------------------------------
@@ -467,15 +559,21 @@ async def _give_key(
         role = key_to_give(user.roles, req.approvers_required, state)
     if role is None:
         raise ApiError(403, "no_missing_key_for_role")
-    # 9. reply text is M6; edit checks (§3.4)
-    if body.reply_text is not None:
+    # 9. edit checks (§3.4); then the code checks of the reply text (M6.1 change F) against
+    # the actions this decision approves; a finding refuses the decision, nothing is written
+    if body.decision != "edit" and body.edited_action is not None:
         raise ApiError(422, "edit_not_allowed")
+    edit = _edit(req, body.edited_action, flags) if body.decision == "edit" else None
+    if body.reply_text is not None:
+        approved = edit.actions if edit is not None else _current_actions(req)
+        findings = reply_text_findings(body.reply_text, approved)
+        if findings:
+            raise ApiError(422, REPLY_TEXT_REJECTED, {"findings": findings})
     before = set(req.approvers_required)
     required = set(before)
     extra: dict[str, Any] = {}
     policy_version: str | None = None
-    if body.decision == "edit":
-        edit = _edit(req, body.edited_action, flags)
+    if edit is not None:
         required |= edit.approvers
         req.revision = req.revision + 1
         req.approved_actions = edit.actions
@@ -496,8 +594,6 @@ async def _give_key(
             policy_version=policy_version,
         )
     else:
-        if body.edited_action is not None:
-            raise ApiError(422, "edit_not_allowed")
         head = state.heads.get(role)
         await _decision_row(
             session,
@@ -509,6 +605,9 @@ async def _give_key(
             role_key=role,
             replaces=head.decision_id if head is not None else None,
         )
+    if body.reply_text is not None:
+        await _store_reply_text(session, req, user, body.reply_text)
+        extra = {**extra, "reply_edited": True}
     # S11: approvers recomputed from the stored facts; widen only
     required |= _recomputed_approvers(req, _current_actions(req), flags)
     if required != before:
@@ -610,6 +709,7 @@ __all__ = [
     "Outcome",
     "SessionFactory",
     "decide",
+    "reply_text_findings",
     "take_over",
     "takeover_ticket",
 ]

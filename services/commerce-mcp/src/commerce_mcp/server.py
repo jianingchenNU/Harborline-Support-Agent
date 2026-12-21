@@ -44,7 +44,7 @@ FORBIDDEN_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-# The contract's 14 read (R0) + 8 write tools. Adding a tool means updating this set,
+# The contract's 15 read (R0) + 8 write tools. Adding a tool means updating this set,
 # contracts/mcp-tools.md and, for a write, the AGENTS.md write-tool rules.
 ALLOWED_TOOLS: frozenset[str] = frozenset(
     {
@@ -63,6 +63,7 @@ ALLOWED_TOOLS: frozenset[str] = frozenset(
         "get_fx_rate",
         "get_auto_approved_total",  # M6.1c: called by the worker's code, never offered to a model
         "get_known_contact_domains",  # M6.2a: code-only too (the look-alike check's known domains)
+        "get_reference_scope",  # M6.1: code-only (own / other / none of an order reference)
         # write (R1-R3)
         "send_document",
         "create_claim",
