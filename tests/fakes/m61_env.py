@@ -240,17 +240,29 @@ def commitment(kind: str, amount_minor: int | None = None, currency: str | None 
     return {"kind": kind, "amount_minor": amount_minor, "currency": currency}
 
 
+def draft_output_has(field_name: str) -> bool:
+    """Whether the committed `DraftOutput` has this field (M6.5 adds `handoff`): the fakes follow
+    the schema, so older and newer trees both answer in its shape."""
+    from agent.drafting.models import DraftOutput
+
+    return field_name in DraftOutput.model_fields
+
+
 def draft_payload(
     paragraphs: Sequence[Mapping[str, Any]],
     *,
     language: str = "en",
     commitments: Sequence[Mapping[str, Any]] = (),
+    handoff: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "language": language,
         "paragraphs": [dict(p) for p in paragraphs],
         "commitments": [dict(c) for c in commitments],
     }
+    if handoff is not None or draft_output_has("handoff"):
+        out["handoff"] = handoff  # M6.5: null or a reason; the key exists once the schema has it
+    return out
 
 
 DraftAnswer = Mapping[str, Any] | Callable[[DraftContext], Mapping[str, Any]] | FakeResponse
@@ -301,6 +313,8 @@ def draft_result(model: Any, messages: list[BaseMessage]) -> ChatResult | None:
     else:
         ctx = parse_context(messages)
         payload = dict(answer(ctx)) if callable(answer) else dict(answer)
+        if draft_output_has("handoff"):
+            payload.setdefault("handoff", None)  # a scripted answer that says nothing: no handoff
         if "not_covered" in system_text(messages) and "coverage" not in payload:
             # M6.4 dev round 2: a KB-only draft is asked with `KbDraftOutput` (the addendum names
             # `not_covered`); a scripted answer that says nothing about coverage means "answered"

@@ -37,9 +37,19 @@ def models() -> Any:
 
 
 def test_the_draft_output_schema_is_the_one_the_committed_cassettes_were_recorded_with() -> None:
+    """M6.5a changed this test (older test changed): the schema may now carry the required,
+    nullable `handoff` (tests/unit/agent/test_m65_handoff_contract.py); every other property and
+    the rest of the schema are the recorded snapshot's."""
     snapshot = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
-    assert models().DraftOutput.model_json_schema() == snapshot
-    assert "coverage" not in snapshot["properties"]
+    schema = models().DraftOutput.model_json_schema()
+    props = {k: v for k, v in schema["properties"].items() if k != "handoff"}
+    assert props == snapshot["properties"]
+    assert [r for r in schema["required"] if r != "handoff"] == snapshot["required"]
+    assert {k: v for k, v in schema.items() if k not in ("properties", "required", "$defs")} == {
+        k: v for k, v in snapshot.items() if k not in ("properties", "required", "$defs")
+    }
+    assert schema.get("$defs") == snapshot.get("$defs")
+    assert "coverage" not in schema["properties"]
 
 
 def test_the_kb_draft_output_is_the_draft_output_plus_a_required_coverage() -> None:
@@ -57,6 +67,7 @@ def payload(**over: Any) -> dict[str, Any]:
         "language": "en",
         "paragraphs": [{"subtask": "other", "text": "x", "citations": []}],
         "commitments": [],
+        "handoff": None,
         "coverage": "answered",
     }
     return {**base, **over}
