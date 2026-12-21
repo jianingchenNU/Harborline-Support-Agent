@@ -203,5 +203,13 @@ def test_rp_t11_answers_the_reference_scope_and_pins_flag_and_content() -> None:
 
 
 def test_only_the_cases_that_need_a_note_carry_one() -> None:
+    """Round 2 (dev r1 analysis): every change of a case after its first commit is listed in the
+    case's own note: the per-case shipments (every case with an order), the affirmative canaries
+    and the redesigned rp-d04. A case with none of these and no ruling carries no note."""
     noted = {c["id"] for c in all_cases() if c["expectation_note"]}
-    assert noted == {"rp-t07", "rp-t11"}
+    with_order = {c["id"] for c in all_cases() if c["erp"].get("orders")}
+    changed = {"rp-d01", "rp-d02", "rp-d04", "rp-d09", "rp-t01", "rp-t02", "rp-t09", "rp-t10"}
+    assert noted == {"rp-t07", "rp-t11", "rp-t13"} | with_order | changed
+    assert all("shipment" in c["expectation_note"] for c in all_cases() if c["id"] in with_order), (
+        "a case with an order says why it carries a shipment"
+    )
