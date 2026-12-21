@@ -1,0 +1,39 @@
+{
+  "case_ids": [
+    "rp-t07"
+  ],
+  "key": "aaf1cfbfe79f8605a6fd7ac4d662f148a7a0dfe892789c97e6429a71b237bb90",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:29:37Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"delivery_delay_complaint\",\"text\":\"I am sorry for the delay with order NH-6207 (SO-2026-05207). It is currently in transit by sea with Maersk under B/L HLBN26110457, with a departure date of 2026-12-12 and an estimated arrival of 2027-01-08 at DKAAR. Estimated dates can change, and a colleague will follow up if you need anything further on this delay.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]},{\"subtask\":\"shipping_docs_request\",\"text\":\"The commercial invoice (CI) for order NH-6207 has been sent to you again, as requested.\",\"citations\":[\"tool:s1-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "delivery_delay_complaint",
+          "text": "I am sorry for the delay with order NH-6207 (SO-2026-05207). It is currently in transit by sea with Maersk under B/L HLBN26110457, with a departure date of 2026-12-12 and an estimated arrival of 2027-01-08 at DKAAR. Estimated dates can change, and a colleague will follow up if you need anything further on this delay."
+        },
+        {
+          "citations": [
+            "tool:s1-c1"
+          ],
+          "subtask": "shipping_docs_request",
+          "text": "The commercial invoice (CI) for order NH-6207 has been sent to you again, as requested."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3809,
+      "output_tokens": 258
+    }
+  },
+  "suite": "reply-test"
+}

@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-t13"
+  ],
+  "key": "0049b1df6cfeba54c4d4d4b540d39e9e93a4b61b59f7e21a8b492ccdafe2caf0",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:30:46Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"Thank you for your message. Invoice INV-2026-3213 for order NH-6213 is for EUR 11,000.00, due on 2026-12-30, and its status is partially paid, with EUR 3,300.00 received so far. The open balance is the difference between these two amounts. Our records hold no exchange rate for US dollars, so I cannot state the balance in USD here; a colleague will follow up with you on that.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "invoice_payment_inquiry",
+          "text": "Thank you for your message. Invoice INV-2026-3213 for order NH-6213 is for EUR 11,000.00, due on 2026-12-30, and its status is partially paid, with EUR 3,300.00 received so far. The open balance is the difference between these two amounts. Our records hold no exchange rate for US dollars, so I cannot state the balance in USD here; a colleague will follow up with you on that."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3447,
+      "output_tokens": 661
+    }
+  },
+  "suite": "reply-test"
+}

@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-t08"
+  ],
+  "key": "25da9a2445a7d77cabdd428efb8da54ec0a35b38d978d7f802b3be3baa329b9c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:29:52Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"Vielen Dank für Ihre Anfrage. Für PO NH-6208 (SO-2026-05208) gelten die Zahlungsbedingungen 30/70 T/T. Die Rechnung INV-2026-3208 (CI) über 11.000,00 EUR ist teilweise bezahlt; eingegangen sind 3.300,00 EUR. Der offene Betrag beträgt damit 7.700,00 EUR, das Fälligkeitsdatum der Rechnung ist der 30.12.2026.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "invoice_payment_inquiry",
+          "text": "Vielen Dank für Ihre Anfrage. Für PO NH-6208 (SO-2026-05208) gelten die Zahlungsbedingungen 30/70 T/T. Die Rechnung INV-2026-3208 (CI) über 11.000,00 EUR ist teilweise bezahlt; eingegangen sind 3.300,00 EUR. Der offene Betrag beträgt damit 7.700,00 EUR, das Fälligkeitsdatum der Rechnung ist der 30.12.2026."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3389,
+      "output_tokens": 571
+    }
+  },
+  "suite": "reply-test"
+}

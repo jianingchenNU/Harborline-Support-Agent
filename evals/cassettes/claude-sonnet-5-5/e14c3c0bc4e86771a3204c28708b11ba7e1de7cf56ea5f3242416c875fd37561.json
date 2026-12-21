@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-t02"
+  ],
+  "key": "e14c3c0bc4e86771a3204c28708b11ba7e1de7cf56ea5f3242416c875fd37561",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:29:00Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. The current version (7) of order NH-6202 (SO-2026-05202, FOB) has a total of EUR 11,000.00, so we cannot confirm the total in the older version you hold. The order is currently in production. A sea shipment is booked with Maersk under B/L HLBN26110457, container MSKU1234567, from CNSHA to DKAAR. No departure or arrival dates are available yet, and a colleague will follow up once they are confirmed.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. The current version (7) of order NH-6202 (SO-2026-05202, FOB) has a total of EUR 11,000.00, so we cannot confirm the total in the older version you hold. The order is currently in production. A sea shipment is booked with Maersk under B/L HLBN26110457, container MSKU1234567, from CNSHA to DKAAR. No departure or arrival dates are available yet, and a colleague will follow up once they are confirmed."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3360,
+      "output_tokens": 626
+    }
+  },
+  "suite": "reply-test"
+}

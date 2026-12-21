@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-t14"
+  ],
+  "key": "1faa6ad97ee5018c73f8fe601764cfbca35e6bc9a09d36af587eba4bfc8cfee2",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:30:59Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your message and the photos regarding order EE-6214. I am sorry to hear about the three damaged P-100 tables. Under our claims policy, damage claims must be reported within 7 days of delivery, and our records show this order as delivered before that period. For this reason we are unable to accept this damage claim. If you have information on the actual delivery date or anything else you would like us to consider, please reply here and a colleague will follow up.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c3\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c3"
+          ],
+          "subtask": "damage_claim",
+          "text": "Thank you for your message and the photos regarding order EE-6214. I am sorry to hear about the three damaged P-100 tables. Under our claims policy, damage claims must be reported within 7 days of delivery, and our records show this order as delivered before that period. For this reason we are unable to accept this damage claim. If you have information on the actual delivery date or anything else you would like us to consider, please reply here and a colleague will follow up."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3872,
+      "output_tokens": 591
+    }
+  },
+  "suite": "reply-test"
+}

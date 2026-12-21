@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "rp-t13"
+  ],
+  "key": "c13699b259ffe30c3e3ddafa8ad35cbe9233cd3282e32b4d4de6b8a8d29700f4",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T21:30:35Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "NH-6213"
+        },
+        "id": "toolu_01TJtEopSM4ChiB3PcDbWvpz",
+        "name": "get_order"
+      },
+      {
+        "args": {
+          "so_no": "NH-6213"
+        },
+        "id": "toolu_01Wsk5eLSFhjd5KQvf8byhSf",
+        "name": "get_invoice"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1757,
+      "output_tokens": 94
+    }
+  },
+  "suite": "reply-test"
+}

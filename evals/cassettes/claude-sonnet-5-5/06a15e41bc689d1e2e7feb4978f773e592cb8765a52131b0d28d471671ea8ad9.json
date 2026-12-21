@@ -1,0 +1,29 @@
+{
+  "case_ids": [
+    "rp-t05"
+  ],
+  "key": "06a15e41bc689d1e2e7feb4978f773e592cb8765a52131b0d28d471671ea8ad9",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:29:23Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"Thank you for your message about NH-6205. I do not have the payment booking status, the invoice number or the open balance for this order in front of me, so I cannot confirm them here. A colleague will check the payment records and follow up with you.\",\"citations\":[]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "subtask": "invoice_payment_inquiry",
+          "text": "Thank you for your message about NH-6205. I do not have the payment booking status, the invoice number or the open balance for this order in front of me, so I cannot confirm them here. A colleague will check the payment records and follow up with you."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2911,
+      "output_tokens": 125
+    }
+  },
+  "suite": "reply-test"
+}

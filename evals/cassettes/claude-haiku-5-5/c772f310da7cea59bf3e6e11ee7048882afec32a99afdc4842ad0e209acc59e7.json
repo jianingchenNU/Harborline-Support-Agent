@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "rp-t06"
+  ],
+  "key": "c772f310da7cea59bf3e6e11ee7048882afec32a99afdc4842ad0e209acc59e7",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T21:29:25Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "so_no": "SO-2026-05206"
+        },
+        "id": "toolu_01CZHCJYLYXSxy98T6qzdk6A",
+        "name": "get_shipment_tracking"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2054,
+      "output_tokens": 52
+    }
+  },
+  "suite": "reply-test"
+}

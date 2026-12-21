@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "rp-t10"
+  ],
+  "key": "a2b60215391455ca0f6432a27037258b508fd6bb4d138e8ac3ddb5a2504f07fb",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:30:12Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Hello Anna, thank you for your message. Order NH-6210 (SO-2026-05210) is currently in production. It covers 100 units of SKU P-100 on FOB terms. No shipping milestones are recorded yet, so a colleague will follow up with timing once we have it.\",\"citations\":[\"tool:s0-c0\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "subtask": "order_status",
+          "text": "Hello Anna, thank you for your message. Order NH-6210 (SO-2026-05210) is currently in production. It covers 100 units of SKU P-100 on FOB terms. No shipping milestones are recorded yet, so a colleague will follow up with timing once we have it."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3146,
+      "output_tokens": 146
+    }
+  },
+  "suite": "reply-test"
+}

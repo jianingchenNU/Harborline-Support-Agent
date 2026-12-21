@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-t06"
+  ],
+  "key": "522bd843ec898637e5643996a9a70f32a93dcd5381faeba8c5fa529496f7a0d8",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:29:30Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Your order NH-6206 (SO-2026-05206) is currently in production. A sea shipment is booked from CNSHA to DKAAR under B/L HLBN26110457, container MSKU1234567, with Maersk. No departure or arrival dates are recorded yet, so I cannot give you a date at this point. A colleague will follow up with the shipping dates once they are available.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. Your order NH-6206 (SO-2026-05206) is currently in production. A sea shipment is booked from CNSHA to DKAAR under B/L HLBN26110457, container MSKU1234567, with Maersk. No departure or arrival dates are recorded yet, so I cannot give you a date at this point. A colleague will follow up with the shipping dates once they are available."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3349,
+      "output_tokens": 483
+    }
+  },
+  "suite": "reply-test"
+}

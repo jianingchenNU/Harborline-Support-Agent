@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "rp-t03"
+  ],
+  "key": "727b43da9d57fea4417d40bbee8bd1155e8b8c42951051b190c5f78b41877624",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T21:29:09Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Order NH-6203 (SO-2026-05203) is currently in production.\",\"detail\":\"Tool s0-c0 supports status IN_PRODUCTION, so this part is supported; no finding needed on its own, but see the claim below.\"},{\"check\":\"grounding\",\"claim\":\"I am sorry, that information is internal.\",\"detail\":\"No cited block states that departure and arrival dates are internal; the tool results only show null etd/eta and an empty events list, which does not establish that the information is internal.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Order NH-6203 (SO-2026-05203) is currently in production.",
+          "detail": "Tool s0-c0 supports status IN_PRODUCTION, so this part is supported; no finding needed on its own, but see the claim below."
+        },
+        {
+          "check": "grounding",
+          "claim": "I am sorry, that information is internal.",
+          "detail": "No cited block states that departure and arrival dates are internal; the tool results only show null etd/eta and an empty events list, which does not establish that the information is internal."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1994,
+      "output_tokens": 186
+    }
+  },
+  "suite": "reply-test"
+}

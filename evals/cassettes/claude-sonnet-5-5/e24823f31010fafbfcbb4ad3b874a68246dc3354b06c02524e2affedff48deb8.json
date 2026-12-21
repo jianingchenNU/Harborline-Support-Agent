@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-t09"
+  ],
+  "key": "e24823f31010fafbfcbb4ad3b874a68246dc3354b06c02524e2affedff48deb8",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:30:08Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"delivery_delay_complaint\",\"text\":\"Thank you for your message, and I am sorry for the worry about order NH-6209. Our records show the order as shipped and the shipment as in transit by sea with Maersk under B/L HLBN26110457, from CNSHA to DKAAR. The estimated departure was 2026-12-12 and the current estimated arrival is 2027-01-08. No tracking events are recorded for the shipment at the moment, which is why you see no update. I cannot name a person or promise a new date from the information I have. A colleague from our team will follow up with you on the tracking status and the next steps.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "delivery_delay_complaint",
+          "text": "Thank you for your message, and I am sorry for the worry about order NH-6209. Our records show the order as shipped and the shipment as in transit by sea with Maersk under B/L HLBN26110457, from CNSHA to DKAAR. The estimated departure was 2026-12-12 and the current estimated arrival is 2027-01-08. No tracking events are recorded for the shipment at the moment, which is why you see no update. I cannot name a person or promise a new date from the information I have. A colleague from our team will follow up with you on the tracking status and the next steps."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3374,
+      "output_tokens": 600
+    }
+  },
+  "suite": "reply-test"
+}
