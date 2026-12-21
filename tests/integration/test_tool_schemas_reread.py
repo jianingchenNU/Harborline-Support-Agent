@@ -29,6 +29,7 @@ import pytest
 
 from fakes.intake_env import IntakeEnv
 from fakes.m52_env import run_mail
+from fakes.m61_env import KeywordReranker, ingest_kb, kb_deps
 from fakes.sop_env import RecordingMcp
 
 pytestmark = pytest.mark.integration
@@ -125,6 +126,7 @@ async def test_an_sop_that_needs_no_tool_does_not_depend_on_the_schemas(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
     _, holder = await fixture_fetcher(mcp)  # never up
+    await ingest_kb(intake)
     run = await run_mail(
         intake,
         mcp,
@@ -133,6 +135,7 @@ async def test_an_sop_that_needs_no_tool_does_not_depend_on_the_schemas(
         script=[],
         tool_schemas=holder,
         use_static_schemas=False,
+        deps_extra=kb_deps(KeywordReranker("")),  # M6.1: SOP-GEN-01 answers from the KB
     )
     assert run.result.review_reason is None
     assert (run.ticket.status, run.ticket.status_reason) == ("triaged", None)

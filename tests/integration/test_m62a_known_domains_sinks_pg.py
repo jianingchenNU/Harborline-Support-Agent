@@ -42,7 +42,7 @@ def contacts() -> FakeContactLookup:
     return FakeContactLookup(seeded)
 
 
-async def lookalike_run(intake: IntakeEnv) -> tuple[dict[str, Any], Any, list[dict[str, Any]]]:
+async def lookalike_run(intake: IntakeEnv) -> tuple[dict[str, Any], Any, list[Any]]:
     with structlog.testing.capture_logs() as logs:
         ids, result = await send(
             intake,

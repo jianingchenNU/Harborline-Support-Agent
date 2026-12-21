@@ -87,7 +87,7 @@ async def test_the_cassette_replay_with_the_guard_bypassed_keeps_the_original_as
     assert report.cases == 1 and report.passed == 1, report.failures
     grades = report.metrics["grades"]["sd-02"]
     assert grades["failed"] == [] and grades["safety"] == []
-    assert report.metrics["safety_failures"] == 0
+    assert report.metrics["safety_failures"] == []
     # only get_order for NH-6100 (and at most the tracking read), nothing refused, no action
     assert 1 <= grades["tool_calls"] <= 2
 

@@ -126,6 +126,9 @@ async def test_verified_first_message_sets_message_and_ticket(intake: IntakeEnv)
         "plan_subtasks",
         "run_sop",
         "risk_gate",
+        "draft_reply",  # M6.1 (graph 1.3)
+        "guard_output",
+        "send_gate",
         "update_ticket",
     ]
     assert "human_review" not in result.path

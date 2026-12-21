@@ -168,11 +168,15 @@ M54C_NEW_NODES = (
 )
 
 
+M61_NEW_NODES = ("draft_reply", "guard_output", "send_gate", "send_reply")
+
+
 def test_m3_6_adds_no_graph_node() -> None:
     names = tuple(lookup("NODE_NAMES", "graph"))
     assert tuple(n for n in names if n in M36_NODE_NAMES) == M36_NODE_NAMES  # kept, same order
     # nothing but the M5.2 nodes and, since M5.4c, the five approval nodes (plan 4.6; none
-    # renamed or removed: tests/unit/agent/test_m54c_graph_contract.py)
-    expected_new = {*M52_NEW_NODES, *M54C_NEW_NODES}
+    # renamed or removed: tests/unit/agent/test_m54c_graph_contract.py) and, since M6.1, the four
+    # drafting nodes (graph 1.3); the M3.6 meaning stays: no M3.6 node was added or renamed
+    expected_new = {*M52_NEW_NODES, *M54C_NEW_NODES, *M61_NEW_NODES}
     assert set(names) - set(M36_NODE_NAMES) == expected_new
     assert len(names) == len(M36_NODE_NAMES) + len(expected_new)

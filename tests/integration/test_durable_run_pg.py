@@ -67,6 +67,9 @@ PATH_TRIAGED = [
     "plan_subtasks",
     "run_sop",
     "risk_gate",
+    "draft_reply",  # M6.1 (graph 1.3)
+    "guard_output",
+    "send_gate",
     "update_ticket",
 ]
 

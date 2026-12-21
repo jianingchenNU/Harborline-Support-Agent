@@ -41,6 +41,9 @@ PATH_TRIAGED = [
     "plan_subtasks",
     "run_sop",
     "risk_gate",
+    "draft_reply",  # M6.1 (graph 1.3)
+    "guard_output",
+    "send_gate",
     "update_ticket",
 ]
 
@@ -265,7 +268,16 @@ async def test_an_unverified_sender_is_still_classified_and_triaged(intake: Inta
     # M5.2: it is classified and planned as before; the SOP has no account data to gather for
     # an unverified sender and hands the ticket to a human with its own reason (owner ruling
     # 2026-12-19: "unverified sender gets its own reason and flag"), classification applied
-    assert result.path == [*PATH_TRIAGED[:5], "run_sop", "human_review", "update_ticket"]
+    # M6.1 (1.3): a held explanation is drafted and guarded first; the reason keeps it with a human
+    assert result.path == [
+        *PATH_TRIAGED[:5],
+        "run_sop",
+        "draft_reply",
+        "guard_output",
+        "send_gate",
+        "human_review",
+        "update_ticket",
+    ]
     assert len(classifier_calls(intake)) == 1
     ticket = await intake.ticket(ids["ticket_id"])
     assert result.review_reason == "unverified_sender"

@@ -334,6 +334,7 @@ def make_sop_deps(
     router: Any = None,
     autonomy_for: Any = None,
     auto_execute_actions: Any = None,
+    deps_extra: dict[str, Any] | None = None,
 ) -> Any:
     deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
     fields = getattr(deps_cls, "__dataclass_fields__", {})
@@ -356,6 +357,7 @@ def make_sop_deps(
         if "auto_execute_actions" not in fields:
             pytest.fail("agent.deps.GraphDeps has no `auto_execute_actions` field yet (M6.1c)")
         extra["auto_execute_actions"] = frozenset(auto_execute_actions)
+    extra.update(deps_extra or {})  # M6.1: e.g. the KB embedder and reranker
     return deps_cls(
         object_store=store if store is not None else env.store,
         # the role is a registry setting; `router` (a prebuilt one) lets a test choose the model
@@ -385,6 +387,7 @@ async def run_sop_pipeline(
     tool_schemas: Any = None,
     use_static_schemas: bool = True,
     router: Any = None,
+    deps_extra: dict[str, Any] | None = None,
 ) -> Any:
     """The worker job with the real pipeline over `env`; returns the `RunResult`.
 
@@ -402,6 +405,7 @@ async def run_sop_pipeline(
         sleep=sleep,
         tool_schemas=tool_schemas,
         router=router,
+        deps_extra=deps_extra,
     )
     pipeline = build_pipeline(deps, checkpointer=InMemorySaver())
     results: list[Any] = []
@@ -426,9 +430,10 @@ async def run_sop_pipeline(
 def assert_parked(run: Any) -> None:
     """M5.4c (m5b-plan 4.2): a gated action no longer ends in `human_review` / `action_proposed`
     (M5a); the run asks for an approval and PARKS at the interrupt: no review reason, the ticket
-    `awaiting_approval`, the path ends `risk_gate`, `request_approval`; nothing executed."""
+    `awaiting_approval`, the path ends `risk_gate`, `request_approval`; nothing executed.
+    M6.1 (graph 1.3): the draft is made and guarded between the gate and the request."""
     assert run.result.review_reason is None
-    assert run.result.path[-2:] == ["risk_gate", "request_approval"]
+    assert run.result.path[-4:] == ["risk_gate", "draft_reply", "guard_output", "request_approval"]
     assert run.ticket.status == "awaiting_approval"
     assert run.mcp.write_calls == []
 

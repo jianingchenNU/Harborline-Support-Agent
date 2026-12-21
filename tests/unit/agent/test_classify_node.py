@@ -42,6 +42,7 @@ from fakes.contacts import ANNA_CONTACT, BUYER_A
 from fakes.eml import build_eml, build_eml_with_attachments, load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
+from fakes.m61_env import KeywordReranker, ingest_kb, kb_deps
 from fakes.m62a_env import attachment_blocks, outside_wrappers
 
 pytestmark = pytest.mark.integration
@@ -104,11 +105,14 @@ async def test_a_valid_answer_is_accepted_with_one_model_call(intake: IntakeEnv)
     assert len(calls_of(intake)) == 1
     assert result.classification["primary"]["intent"] == "order_status"
     assert result.review_reason is None
-    assert result.path[-5:] == [
+    assert result.path[-8:] == [
         "classify",
         "plan_subtasks",
         "run_sop",
         "risk_gate",
+        "draft_reply",  # M6.1 (graph 1.3)
+        "guard_output",
+        "send_gate",
         "update_ticket",
     ]
     assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
@@ -296,7 +300,12 @@ async def test_a_low_secondary_confidence_does_not_trigger_human_triage(
 
 
 async def test_the_intent_other_with_high_confidence_is_still_triaged(intake: IntakeEnv) -> None:
-    ids, result = await run(intake, mail("other-1"), [valid("other", 0.95)])
+    # M6.1: SOP-GEN-01 is answered from the knowledge base; this test is about the
+    # classification, so the retrieval finds a hit
+    await ingest_kb(intake)
+    ids, result = await run(
+        intake, mail("other-1"), [valid("other", 0.95)], deps_extra=kb_deps(KeywordReranker(""))
+    )
     assert (await intake.ticket(ids["ticket_id"])).status == "triaged"
     assert [s["sop_id"] for s in result.subtasks] == ["SOP-GEN-01"]
 
@@ -410,11 +419,14 @@ async def test_an_empty_body_with_the_question_in_the_subject_is_classified_norm
     )
     assert len(calls_of(intake)) == 1
     assert "Where is PO NH-4471?" in inside_block(other_text(calls_of(intake)[0]))
-    assert result.path[-5:] == [
+    assert result.path[-8:] == [
         "classify",
         "plan_subtasks",
         "run_sop",
         "risk_gate",
+        "draft_reply",  # M6.1 (graph 1.3)
+        "guard_output",
+        "send_gate",
         "update_ticket",
     ]
     assert (await intake.ticket(ids["ticket_id"])).status == "triaged"

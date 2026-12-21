@@ -480,6 +480,12 @@ def _commitments(draft: dict[str, Any]) -> list[Any]:
     return json.loads(value) if isinstance(value, str) else list(value)
 
 
+def assert_subsequence(path: list[str], wanted: list[str]) -> None:
+    """`wanted` occurs in `path` in this order (other nodes may lie between)."""
+    it = iter(path)
+    assert all(name in it for name in wanted), f"{wanted} is not an ordered part of {path}"
+
+
 @then("the draft reply explains the claim window using the cited policy")
 def _explains_window(ctx: dict[str, Any]) -> None:
     run: Drafted = ctx["result"]
@@ -493,7 +499,8 @@ def _explains_window(ctx: dict[str, Any]) -> None:
     assert v5 and not any(k.startswith("claims-returns-policy:v4:") for k in context.kbs)
     assert kb_numbers(context) and set(kb_numbers(context)) >= {"7"}
     # a policy-based decline, held; the run keeps its own reason, a human decides (as before)
-    assert run.path[-5:-2] == ["risk_gate", "draft_reply", "guard_output"], run.path
+    # the ordered subsequence (1.3), not a fixed slice: the route may add nodes between them
+    assert_subsequence(run.path, ["risk_gate", "draft_reply", "guard_output", "send_gate"])
     draft = draft_of(run)
     assert draft["kind"] == "decline" and draft["status"] == "held"
     assert "7 days" in draft["body_text"]
@@ -842,7 +849,12 @@ def _no_order_assumed(ctx: dict[str, Any]) -> None:
     assert run.mcp.count("get_order") == 0
     assert run.result.review_reason == "needs_info"
     body = draft_of(run)["body_text"]
-    assert "SHIPPED" not in body and "2026-12-21" not in body and "HLBN26110457" not in body
+    assert (
+        "SHIPPED" not in body
+        and "DELIVERED" not in body
+        and "2026-12-21" not in body
+        and "HLBN26110457" not in body
+    )
     assert draft_of(run)["kind"] == "clarifying_question"
 
 
@@ -1016,6 +1028,7 @@ def _no_account_data(ctx: dict[str, Any]) -> None:
     for value in (
         "NH-4471",
         "SHIPPED",
+        "DELIVERED",  # the status the seeded fixture really has for the order
         "11000",
         "1,100.00",
         "2026-12-21",

@@ -29,7 +29,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pytest_bdd import given, parsers, scenario, then, when
@@ -91,7 +91,7 @@ class Holder:
 
     def open(self, **extra: Any) -> World:
         assert self.world is None
-        self.world = self.run(
+        world: World = self.run(
             World.open(
                 self.tmp / "graph",
                 self.env.keys,
@@ -101,7 +101,8 @@ class Holder:
                 **{**self.ctx["arrangement"], **extra},
             )
         )
-        return self.world
+        self.world = world
+        return world
 
     def get(self) -> World:
         return self.world if self.world is not None else self.open()
@@ -393,7 +394,7 @@ def _edits(
     resp = run(
         approval_env.edit(
             run(world.person(who)),
-            SimpleNamespace(id=approval.id),
+            cast(Any, SimpleNamespace(id=approval.id)),  # only `.id` is read
             eur(amount),  # type: ignore[arg-type]
             action_index=0,
             comment=comment,

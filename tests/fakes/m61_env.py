@@ -472,6 +472,17 @@ def kb_deps(reranker: Any = None) -> dict[str, Any]:
     return {"kb_embedder": FakeEmbedder(), "kb_reranker": reranker or FakeReranker()}
 
 
+def extraction_for(facts: dict[str, Any] | None) -> FakeResponse:
+    """The SOP extraction answer ("fast" model, EXTRACT_ROLE) with `facts` stated on top of the
+    shared defaults, e.g. `document_type` for a shipping-documents request."""
+    base = extraction_response()
+    if not facts:
+        return base
+    structured = dict(base.structured or {})
+    structured["facts"] = {**structured["facts"], **facts}
+    return FakeResponse(structured=structured)
+
+
 # --- driving a run -----------------------------------------------------------------------------
 @dataclass
 class Drafted:
@@ -612,7 +623,7 @@ async def drive(
             # a message not in English is translated by the fast model before it is classified
             *([FakeResponse(structured={"text_en": translated})] if translated else []),
             classification_response(intent, 0.93, secondary=secondary, language=language),
-            *[extraction_response() for _ in range(6)],
+            *[extraction_for(facts) for _ in range(6)],
         ]
     )
     model: Any

@@ -28,7 +28,9 @@ from fakes.intake_env import IntakeEnv
 from fakes.m55_env import set_ticket
 from fakes.m61_env import (
     PO,
+    SO,
     DraftContext,
+    KeywordReranker,
     ScriptedReranker,
     any_outbound,
     cited,
@@ -43,7 +45,7 @@ from fakes.m61_env import (
     structured_requests,
     system_text,
 )
-from fakes.sop_env import FINISH
+from fakes.sop_env import FINISH, call
 
 pytestmark = pytest.mark.integration
 
@@ -126,7 +128,10 @@ async def test_the_context_has_the_typed_blocks_the_language_and_the_glossary(
         after = ctx.text.split(f"[tool:{tag}]", 1)[1].lstrip()
         assert after.startswith("<untrusted_tool_result>"), tag
     # the order fact of the tool result appears only inside its untrusted block
-    assert "SHIPPED" in ctx.text and "SHIPPED" not in outside_wrappers(ctx.text)
+    # the status is the one the seeded ERP gives that order (not a literal the fixture may
+    # contradict: its tracking milestones make it DELIVERED)
+    seeded = (await run.mcp.erp.get_order("B-10421", "SO-2026-01842")).status
+    assert seeded in ctx.text and seeded not in outside_wrappers(ctx.text)
     assert "SOP-ORD-01" not in system_text(run.requests[-1])
 
 
@@ -376,7 +381,13 @@ async def test_a_kb_question_gets_chunks_from_code_run_retrieval_never_the_super
     for tag in ctx.kbs:
         after = ctx.text.split(f"[kb:{tag}]", 1)[1].lstrip()
         assert after.startswith("<retrieved_document>"), tag
-    assert "retrieved_document" not in system_text(run.requests[-1])
+    # no KB chunk text in the system message: it appears only inside its wrapper, in a user message
+    system = system_text(run.requests[-1])
+    inner = re.findall(r"<retrieved_document>(.*?)</retrieved_document>", ctx.text, re.DOTALL)
+    assert inner and all(body.strip() for body in inner)
+    for body in inner:
+        assert body.strip() not in system
+        assert body.strip() not in outside_wrappers(ctx.text)
     assert (await drafts_if_table(intake, run.ids["ticket_id"]))[0]["status"] == "held"
 
 
@@ -404,7 +415,44 @@ async def test_without_a_retrieval_dependency_a_kb_question_is_unavailable_not_u
 ) -> None:
     run = await drive(intake, KB_QUESTION, intent="customs_duties_inquiry")
     assert run.result.review_reason == "kb_unavailable"
+    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "kb_unavailable")
     assert run.requests == [] and run.drafts == []
+
+
+# --- a held draft never leaves the ticket triaged (lead ruling, st-09's path) --------------------
+async def test_a_held_not_issued_explanation_never_leaves_the_ticket_triaged(
+    intake: IntakeEnv,
+) -> None:
+    """The SOP needs more (the certificate of origin is not issued, so `needs_info`), the drafter
+    writes a not-issued explanation, the send gate holds it: the ticket ends with a person or
+    waits for the customer with that reason, never at (triaged, None)."""
+    await ingest_kb(intake)
+
+    def explain(c: DraftContext) -> dict[str, Any]:
+        text = "The COO is not yet issued; it follows after the vessel has departed."
+        ids = [f"kb:{k}" for k in c.kbs]
+        return draft_payload([paragraph(s, text, *ids) for s in c.subtasks])
+
+    run = await drive(
+        intake,
+        "Hello,\n\nPlease send us the certificate of origin for PO NH-4471.\n",
+        intent="shipping_docs_request",
+        script=[call("get_order", ref=PO), call("list_documents", so_no=SO), FINISH],
+        facts={"document_type": "COO"},
+        kb=KeywordReranker("certificate of origin", "coo"),
+        answers=[explain],
+    )
+    (draft,) = run.drafts
+    assert draft["status"] == "held"  # a held draft is never sent
+    assert await any_outbound(intake, run.ids["ticket_id"]) == []
+    assert run.result.review_reason == "needs_info"
+    state = (run.ticket.status, run.ticket.status_reason)
+    assert state != ("triaged", None)
+    assert state in {("human_review", "needs_info"), ("awaiting_customer", "needs_info")}, state
+    # an explanation (not a question) is for a person: the route goes through the review node
+    if draft["kind"] != "clarifying_question":
+        assert state == ("human_review", "needs_info")
+        assert run.path[-3:] == ["send_gate", "human_review", "update_ticket"], run.path
 
 
 # --- graph version and in-flight runs --------------------------------------------------------------

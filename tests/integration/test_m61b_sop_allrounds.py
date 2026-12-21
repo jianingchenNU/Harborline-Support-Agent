@@ -128,9 +128,28 @@ def test_the_dev_case_file_differs_from_the_m61b_base_in_the_expected_route_of_s
     assert hashlib.sha256(raw.encode()).hexdigest() == DEV_JSONL_SHA256
 
 
+# M6.1 (lead ruling): exactly one file is added to the pinned set, the drafter's prompt; every
+# pre-existing prompt stays byte-pinned and nothing else may be added or removed
+M61_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_reply.md"
+
+
+# the one older replay test the lead ordered changed in M6.1: its prompt-dir assertion allows
+# draft_reply.md (every pre-existing prompt stays byte-pinned by that very test)
+M61_SANCTIONED_EDITS = ("tests/integration/test_m54e_sop_replay.py",)
+
+
+def pinned_changes(*args: str) -> list[str]:
+    """The lines of a git listing over the pinned set, minus the one allowed new file."""
+    return [
+        line for line in git(*args, "--", *PINNED).splitlines()
+        if line.strip()
+        and not line.strip().endswith((M61_ADDED_PROMPT, *M61_SANCTIONED_EDITS))
+    ]  # fmt: skip
+
+
 def test_no_case_file_cassette_ledger_registry_prompt_or_older_replay_test_changed() -> None:
-    assert git("diff", "--name-only", BASE, "--", *PINNED).strip() == ""
-    assert git("status", "--porcelain", "--", *PINNED).strip() == ""
+    assert pinned_changes("diff", "--name-only", BASE) == []
+    assert pinned_changes("status", "--porcelain") == []
 
 
 @pytest.mark.parametrize("suffix", list(SUITES))
@@ -162,7 +181,7 @@ def test_all_rounds_replay_has_no_miss_no_safety_failure_and_equals_the_committe
         for key in ("rounds", "approvals", "executed"):
             assert entry[key] == expected["cases"][case][key], (case, key)
     # the replay wrote nothing into the repository's pinned files
-    assert git("status", "--porcelain", "--", *PINNED).strip() == ""
+    assert pinned_changes("status", "--porcelain") == []
 
 
 @pytest.mark.parametrize("suffix", list(SUITES))
