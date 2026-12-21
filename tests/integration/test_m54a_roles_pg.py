@@ -35,6 +35,7 @@ from fakes.m54a_pg import (
     refused,
     rolled_back,
 )
+from fakes.migration_db import MigrationDb
 
 pytestmark = pytest.mark.integration
 
@@ -178,25 +179,27 @@ def test_t_mig_1_the_database_is_at_revision_0011_and_alembic_check_is_clean() -
     assert check.returncode == 0, check.stdout + check.stderr
 
 
-def test_t_mig_1_migration_0006_has_a_downgrade_that_drops_what_it_created() -> None:
-    """M6.5 (older test changed): the run of `alembic downgrade 0005` and `upgrade head` on the
-    dev database is gone. It dropped `users` and `pat_audit` with their rows and, through 0010
-    and 0011, deleted notification rows (owner rule 2026-12-21: no test alters the dev database;
-    a scratch database cannot be created by the dev role). The chain and the downgrade are
-    checked from the files; 0011's downgrade runs in a rolled-back transaction
-    (tests/integration/test_m65_migration_0011_pg.py)."""
-    from fakes import migrations_txn as mig
-
-    chain = [str(m.revision) for m in mig.chain_down("0005")]
-    assert chain[-1] == "0006" and chain == sorted(chain, reverse=True)
-    module = mig.revisions()["0006"]
-    assert {"users", "pat_audit"} <= set(module.NEW_TABLES)
-    assert (
-        "NEW_TABLES"
-        in next(mig.VERSIONS.glob("*_0006_*.py"))
-        .read_text(encoding="utf-8")
-        .split("def downgrade")[1]
-    )
+def test_t_mig_1_migration_0006_goes_down_and_up_again(migration_db: MigrationDb) -> None:
+    """The original round trip (M5.4a), as it was before M6.5, run on its OWN database
+    `harborline_migrations_test` (owner ruling 2026-12-21: a downgrade deletes real rows, so it
+    never runs on the dev database): upgrade head, `alembic check` clean, downgrade to 0005
+    (exit 0; `users` and `pat_audit` gone), upgrade head (exit 0; `users` back), check clean."""
+    up0 = migration_db.alembic("upgrade", "head")
+    assert up0.returncode == 0, up0.stdout + up0.stderr
+    assert migration_db.alembic("check").returncode == 0
+    try:
+        down = migration_db.alembic("downgrade", "0005")
+        assert down.returncode == 0, down.stdout + down.stderr
+        gone = migration_db.scalar(
+            "SELECT to_regclass('app.users') IS NULL AND to_regclass('app.pat_audit') IS NULL"
+        )
+        assert gone is True  # the original: (to_regclass users, pat_audit) == (None, None)
+    finally:
+        up = migration_db.alembic("upgrade", "head")
+    assert up.returncode == 0, up.stdout + up.stderr
+    assert migration_db.scalar("SELECT to_regclass('app.users') IS NOT NULL") is True
+    check = migration_db.alembic("check")
+    assert check.returncode == 0, check.stdout + check.stderr
 
 
 # --- T-ROLE-1 ---------------------------------------------------------------------------------

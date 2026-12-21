@@ -1,12 +1,11 @@
 """Run a migration's `downgrade()` / `upgrade()` INSIDE a transaction that the test rolls back.
 
 Owner rule 2026-12-21: no test changes or deletes rows of the dev database, and a downgrade does
-(0010 and 0011 discard their notification kinds' rows; 0006 drops tables). `alembic downgrade`
-against the dev database is therefore not run by any test. PostgreSQL DDL is transactional: the
-revision modules' own `downgrade()` functions are called through alembic operations bound to the
-connection of `fakes.m54a_pg.rolled_back`, and the transaction is rolled back at the end, so the
-dev database is never altered. (A scratch database cannot be created: the dev role has no
-CREATEDB.)
+(0010 and 0011 discard their notification kinds' rows; 0006 drops tables). Round trips with the
+alembic command line run on their own database (`fakes.migration_db`). PostgreSQL DDL is
+transactional: the revision modules' own `downgrade()` functions are called through alembic
+operations bound to the connection of `fakes.m54a_pg.rolled_back`, and the transaction is rolled
+back at the end, so the dev database is never altered.
 """
 
 from __future__ import annotations

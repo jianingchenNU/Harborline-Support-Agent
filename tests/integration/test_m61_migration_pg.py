@@ -23,6 +23,7 @@ import pytest
 from sqlalchemy import text
 
 from fakes.m54a_pg import REPO, add_ticket_message, refused, rolled_back
+from fakes.migration_db import MigrationDb
 
 pytestmark = pytest.mark.integration
 MIGRATION_DIR = REPO / "migrations" / "versions"
@@ -193,20 +194,28 @@ async def test_the_runtime_roles_have_the_grants_of_the_other_app_tables() -> No
             # text never changes; a new version is a new row
 
 
-def test_alembic_check_is_clean_and_the_migration_has_a_downgrade() -> None:
-    """M6.5 (older test changed): `alembic check` and the head are read-only. The run of
-    `alembic downgrade 0007` and `upgrade head` on the dev database is gone: through 0010 and 0011
-    it deleted notification rows (owner rule 2026-12-21: no test alters the dev database; a
-    scratch database cannot be created by the dev role). The downgrade is checked from the file;
-    0011's own downgrade runs in a rolled-back transaction (test_m65_migration_0011_pg.py)."""
-    from fakes import migrations_txn as mig
-
-    check = _alembic("check")
+def test_alembic_check_is_clean_and_the_migration_goes_down_and_up_again(
+    migration_db: MigrationDb,
+) -> None:
+    """The original round trip (M6.1), as it was before M6.5, run on its OWN database
+    `harborline_migrations_test` (owner ruling 2026-12-21: the downgrade of 0008 deletes every
+    outbound reply and drops reply_drafts, so it never runs on the dev database): `alembic check`
+    (exit 0), downgrade to 0007 (exit 0), upgrade head (exit 0), head is 0011, check clean."""
+    up0 = migration_db.alembic("upgrade", "head")
+    assert up0.returncode == 0, up0.stdout + up0.stderr
+    check = migration_db.alembic("check")
     assert check.returncode == 0, check.stdout + check.stderr
-    cur = _alembic("current")
+    try:
+        down = migration_db.alembic("downgrade", "0007")
+        assert down.returncode == 0, down.stdout + down.stderr
+        assert migration_db.scalar("SELECT to_regclass('app.reply_drafts') IS NULL") is True
+    finally:
+        up = migration_db.alembic("upgrade", "head")
+    assert up.returncode == 0, up.stdout + up.stderr
+    cur = migration_db.alembic("current")
     assert "0011 (head)" in cur.stdout + cur.stderr  # M6.5a added 0011 (notification kind handoff)
-    source = next(mig.VERSIONS.glob("*_0008_*.py")).read_text(encoding="utf-8")
-    assert "def downgrade" in source
+    again = migration_db.alembic("check")
+    assert again.returncode == 0, again.stdout + again.stderr
 
 
 async def test_notifications_accept_the_document_followup_kind_and_still_refuse_others() -> None:
