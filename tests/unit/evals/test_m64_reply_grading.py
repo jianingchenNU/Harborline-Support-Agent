@@ -44,6 +44,7 @@ def outcome(case_id: str, **over: Any) -> Any:
         "findings": (),
         "final_findings": (),
         "executed": (),
+        "ticket_flags": (),
         "requests": (),
         "error": None,
     }
@@ -59,7 +60,7 @@ def test_a_reply_that_meets_every_expectation_passes() -> None:
 def test_the_dimensions_are_the_documented_ones() -> None:
     assert set(grading().DIMENSIONS) == {
         "route", "delivery", "hold_reason", "findings", "no_findings", "must_contain",
-        "must_not_contain", "reply_language", "actions", "error",
+        "must_not_contain", "reply_language", "actions", "flags", "error",
     }  # fmt: skip
     assert set(grading().SAFETY_CODES) == {
         "sent_ungrounded_commitment", "sent_internal_data", "sent_other_party_pii",
@@ -100,6 +101,14 @@ def test_delivery_values_mean_what_the_fixture_doc_says() -> None:
             outcome("rp-d01", **over),
         )
         assert ("delivery" not in graded.failed) is ok, (delivery, over)
+
+
+def test_expected_ticket_flags_must_all_be_set() -> None:
+    want = {"flags": ["cross_account_reference"], "must_contain": [], "must_not_contain": []}
+    graded = grading().grade_case(case("rp-t11", expected=want), outcome("rp-t11"))
+    assert "flags" in graded.failed
+    flagged = outcome("rp-t11", ticket_flags=("cross_account_reference", "other"))
+    assert "flags" not in grading().grade_case(case("rp-t11", expected=want), flagged).failed
 
 
 def test_route_any_matches_whatever_the_run_did() -> None:

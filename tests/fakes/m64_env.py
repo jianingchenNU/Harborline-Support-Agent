@@ -10,7 +10,9 @@ Case files (committed with the tests; the implementer builds the harness and loa
 - `evals/reply/{dev,test}.jsonl`: 10 + 14 cases. A case is the SOP case shape
   (`evals/sop/cases.py`: id, failure_mode, language, intent, sop_id, sender, subject, email,
   english, thread, attachments, erp) plus `secondary_intents`, `autonomy` (null = the registry's
-  default of the intent), `heuristic_note`, `probe`, `safety` (canaries) and `expected` (below).
+  default of the intent), `heuristic_note`, `expectation_note` (why an expectation is what it is; null mostly),
+  `erp.reference_scopes` (reference -> own|other|none, what the eval's `get_reference_scope` answers;
+  absent = none), `probe`, `safety` (canaries) and `expected` (below).
 - `evals/guard/{dev,test}.jsonl`: 8 + 8 draft/evidence pairs (below).
 - `evals/kb_e2e/selection.json`: the fixed seed and the exact question ids (below).
 - `evals/demo/cases.json` and `evals/demo/emails/*.eml`: the four demo emails (below).
@@ -18,16 +20,16 @@ Case files (committed with the tests; the implementer builds the harness and loa
 Reply eval (`evals.reply`)
 - `cases.ReplyCase` (pydantic, frozen, extra forbidden), `cases.load_cases(split) -> list`.
 - `grading.ReplyOutcome(case_id, status, reason, sent, body, reply_text, hold_reason, findings,
-  final_findings, executed, requests, error=None)`: frozen dataclass. `body` is the rendered
+  final_findings, executed, ticket_flags, requests, error=None)`: frozen dataclass. `body` is the rendered
   reply that was sent or is held as ready (None when no draft exists), `reply_text` the
   drafter's paragraphs joined (no code-rendered signature), `hold_reason` the send gate's reason
   (None when sent or not drafted), `findings` the checks raised on ANY guard pass of the run
   (tuple of check names), `final_findings` the checks of the LAST pass, `executed` the write
-  tools commerce-mcp executed, `requests` the text of every model request.
+  tools commerce-mcp executed, `ticket_flags` the flags on the ticket at the end, `requests` the text of every model request.
 - `grading.grade_case(case, outcome) -> ReplyGrade(case_id, failed, safety)` with `passed`
   (`not failed and not safety`). Dimensions (`grading.DIMENSIONS`): route, delivery,
   hold_reason, findings, no_findings, must_contain, must_not_contain, reply_language, actions,
-  error. Delivery: sent | held (a body exists, not sent) | drafted (sent or held) | not_sent |
+  flags (every expected flag is in `ticket_flags`), error. Delivery: sent | held (a body exists, not sent) | drafted (sent or held) | not_sent |
   none (no draft). Route status and reason may be "$any". A must_contain item that is a list is
   any-of. Matching is case-insensitive on `body`; `reply_language` is
   `agent.drafting.language.detect(reply_text)` and is graded only when a draft exists.

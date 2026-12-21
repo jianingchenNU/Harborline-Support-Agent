@@ -71,9 +71,21 @@ def replay(suite: str, root: Path = CASSETTE_ROOT) -> Any:
 # --- registry and the no-skip rule ------------------------------------------------------------
 
 
-def test_the_registry_holds_exactly_the_three_m3_suites_and_the_two_sop_suites() -> None:
+def test_the_registry_holds_exactly_the_five_older_suites_and_the_six_m6_suites() -> None:
     suites = run_mod().SUITES
-    names = {"classifier", "bitext-dev", "bitext-test", "sop-dev", "sop-test"}
+    names = {
+        "classifier",
+        "bitext-dev",
+        "bitext-test",
+        "sop-dev",
+        "sop-test",
+        "reply-dev",
+        "reply-test",
+        "guard-dev",
+        "guard-test",
+        "kb-e2e-dev",
+        "kb-e2e-test",
+    }
     assert set(suites) == names
     assert {name: s.name for name, s in suites.items()} == {n: n for n in names}
 
