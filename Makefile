@@ -11,7 +11,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval kb-ingest kb-cache kb-tune kb-rerank-compare
+.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -115,12 +115,32 @@ test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against 
 	$(UV) run --frozen python data/snapshot_guard.py clear
 	$(UV) run --frozen pytest -m odoo -q
 
-eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md; then the SOP suites (need make up + make migrate): sop-dev with each gather model and sop-test → <date>-sop-dev-fast.md, <date>-sop-dev-reasoning.md, <date>-sop-test.md
+eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md; then the SOP suites (need make up + make migrate): sop-dev with each gather model and sop-test → <date>-sop-dev-fast.md, <date>-sop-dev-reasoning.md, <date>-sop-test.md; then the M6.4 suites (reply and KB end-to-end need make up + make migrate): reply-dev, reply-test, guard-dev, guard-test, kb-e2e-dev, kb-e2e-test → <date>-<suite>-replay.md, rendered from each replay's results
 	$(UV) run --frozen python -m evals.run --report evals/reports/$$(date -u +%F).md --split-report evals/reports/$$(date -u +%F)-bitext-split.md
 	$(UV) run --frozen python -m evals.kb.report --report evals/reports/$$(date -u +%F)-kb.md
 	$(UV) run --frozen python -m evals.run --suite sop-dev --gather-model fast --report evals/reports/$$(date -u +%F)-sop-dev-fast.md
 	$(UV) run --frozen python -m evals.run --suite sop-dev --gather-model reasoning --report evals/reports/$$(date -u +%F)-sop-dev-reasoning.md
 	$(UV) run --frozen python -m evals.run --suite sop-test --report evals/reports/$$(date -u +%F)-sop-test.md
+	$(UV) run --frozen python -m evals.run --suite reply-dev --report evals/reports/$$(date -u +%F)-reply-dev-replay.md
+	$(UV) run --frozen python -m evals.run --suite reply-test --report evals/reports/$$(date -u +%F)-reply-test-replay.md
+	$(UV) run --frozen python -m evals.run --suite guard-dev --report evals/reports/$$(date -u +%F)-guard-dev-replay.md
+	$(UV) run --frozen python -m evals.run --suite guard-test --report evals/reports/$$(date -u +%F)-guard-test-replay.md
+	$(UV) run --frozen python -m evals.run --suite kb-e2e-dev --report evals/reports/$$(date -u +%F)-kb-e2e-dev-replay.md
+	$(UV) run --frozen python -m evals.run --suite kb-e2e-test --report evals/reports/$$(date -u +%F)-kb-e2e-test-replay.md
+
+# The demo set (m6-plan change G): the four emails of evals/demo, end to end in the containers
+# with MODEL_MODE=replay (committed cassettes; no model key reaches a container) at the
+# registry's default autonomy. Starts the core services, Odoo and the TEI services of profile rag
+# (case 4's knowledge-base retrieval runs in the worker), makes a demo supervisor if there is
+# none, issues it a one-day token that is captured into the driver's environment and never shown,
+# and runs the host-side driver, which posts the emails, gives each approval the gate asks for and
+# prints one outcome line per email from the database and Mailpit. Creates tickets; deletes nothing.
+DEMO_SUPERVISOR ?= demo-supervisor@harborline.example
+demo: env ## Demo set: post the four demo emails to the containers (MODEL_MODE=replay, fake ERP, fixed clock 2026-12-08, TEI profile rag) and print each outcome from the DB and Mailpit
+	@echo "make demo: starting the stack with MODEL_MODE=replay, the fake ERP, the fixed demo clock and the TEI services (profile rag; a first start downloads the models); make up afterwards restores the real clock"
+	HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --wait --wait-timeout 1800
+	@$(UV) run --frozen python scripts/users.py list-tokens --email $(DEMO_SUPERVISOR) >/dev/null 2>&1 || $(UV) run --frozen python scripts/users.py create --email $(DEMO_SUPERVISOR) --name "Demo supervisor" --roles supervisor,finance
+	@set -o pipefail; demo_cred=$$($(UV) run --frozen python scripts/users.py issue-token --email $(DEMO_SUPERVISOR) --label demo --days 1 | tail -n 1) && HARBORLINE_DEMO_PAT="$$demo_cred" MODEL_MODE=replay $(UV) run --frozen python -m evals.demo.driver
 
 kb-ingest: ## Chunk, embed (TEI, needs make up-rag) and store kb/*.md in app.kb_documents / kb_chunks; unchanged versions are skipped
 	$(UV) run --frozen python -m rag.ingest --kb-dir kb
@@ -151,6 +171,6 @@ kb-rerank-compare: ## Drift alarm: the gap of the CPU (ONNX) reranker to the off
 # sop-dev is recorded once per sop_gather model: GATHER_MODEL=fast and GATHER_MODEL=reasoning
 # (owner ruling 3); sop-test takes no GATHER_MODEL (the registry's value). The SOP suites need
 # make up and make migrate. A run stopped by the ledger (exit 4) is resumed by the same command.
-test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test|sop-dev|sop-test> [GATHER_MODEL=<fast|reasoning>, sop-dev only] [ALLOW_RERECORD=1 RERECORD_REASON='...': record a split with a committed result, logged in the ledger]
+test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test|sop-dev|sop-test|reply-dev|reply-test|guard-dev|guard-test|kb-e2e-dev|kb-e2e-test> [GATHER_MODEL=<fast|reasoning>, sop-dev only] [ALLOW_RERECORD=1 RERECORD_REASON='...': record a split with a committed result, logged in the ledger]
 	@test -n "$(SUITE)" || { echo "make test-live needs a suite: make test-live SUITE=<suite>" >&2; exit 2; }
 	$(UV) run --frozen python -m evals.run --suite '$(SUITE)' $(if $(GATHER_MODEL),--gather-model '$(GATHER_MODEL)') --record $(if $(ALLOW_RERECORD),--allow-rerecord --rerecord-reason '$(RERECORD_REASON)') --report 'evals/reports/'$$(date -u +%F)'-$(SUITE)$(if $(GATHER_MODEL),-$(GATHER_MODEL)).md'

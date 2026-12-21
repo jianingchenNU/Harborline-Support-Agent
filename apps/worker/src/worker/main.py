@@ -58,6 +58,7 @@ from agent.runs.lease import LEASE_DURATION, Lease, LeaseLost, acquire, live_unt
 from agent.runs.move import move_if_routed
 from agent.tools.mcp_http import McpHttpToolCaller
 from agent.tools.schemas import ToolSchemas
+from common.clock import resolve_clock
 from common.config import Settings, get_settings
 from common.db import create_engine, make_session_factory
 from common.logging import get_logger
@@ -381,6 +382,11 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         raise RuntimeError(
             "CHECKPOINT_DATABASE_URL is not set: the worker needs the checkpointer (M5.1)"
         )
+    # M6.4: the service clock; a fixed demo clock (common.clock) only with replay models and the
+    # fake ERP, refused before anything is opened (common.clock)
+    clock = resolve_clock(
+        settings.fixed_now, model_mode=settings.model_mode, erp_adapter=settings.erp_adapter
+    )
     # M6.1c: the worker's own auto-execute allowlist; an unknown name stops the start-up
     auto_execute = check_auto_execute_actions(settings.agent_auto_execute_actions)
     _log.info("agent_auto_execute_actions", actions=sorted(auto_execute))
@@ -395,6 +401,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     )
     await pool.open()
     ctx["checkpoint_pool"] = pool
+    ctx["clock"] = clock  # the jobs' clock (leases, processed_at)
     engine = create_engine(settings.database_url.get_secret_value())
     ctx["engine"] = engine
     session_factory = make_session_factory(engine)
@@ -434,7 +441,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             object_store=S3ObjectStore.from_settings(settings),
             models=build_runtime_router(settings, cassette_root=settings.cassette_dir),
             outbound=outbound,
-            clock=utcnow,
+            clock=clock,
             contacts=McpContactLookup(mcp_call_tool),
             authserv_id=settings.email_authserv_id,
             calendar=calendar_from_settings(settings),

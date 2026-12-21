@@ -1,0 +1,465 @@
+"""The demo driver (m6-plan change G): posts the four demo emails to the running stack, gives each
+approval the gate asks for, and prints one outcome line per email from the database and Mailpit.
+
+`python -m evals.demo.driver` is what `make demo` runs on the host, against the containers that
+run with MODEL_MODE=replay (committed cassettes, no API key). Pure parts (tested without a
+stack): `Observation`, `Snapshot`, `verify`, `outcome_lines`, `redact`, `preflight` and
+`run_demo(cases, *, post, db, mail, approver, out)`; the collaborators of a real run are
+`WebhookPoster`, `DemoDatabase`, `MailpitMailbox` and `PatApprover` below.
+
+Credentials: the supervisor's personal access token comes from the environment variable named
+by `PAT_ENV` (set by `make demo` from `scripts/users.py issue-token`, captured, never shown) and
+is used only inside `PatApprover`; the webhook secret and the database URL come from the
+settings. No output line carries a credential: every line goes through `redact` first.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import email
+import email.policy
+import json
+import os
+import re
+import sys
+import time
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+DEMO_DIR = Path(__file__).resolve().parent
+CASES_PATH = DEMO_DIR / "cases.json"
+SEED_DIR = DEMO_DIR.parents[1] / "data" / "build"
+PAT_ENV = "HARBORLINE_DEMO_PAT"
+MAX_APPROVALS = 10  # in all, over the four emails: a bound, never an endless loop
+ENDPOINT = "/v1/inbound/email/generic"
+REDACTED = "[redacted]"
+_PAT = re.compile(r"hlpat_[A-Za-z0-9_\-]+")
+_JWT = re.compile(r"eyJ[A-Za-z0-9_\-]*(?:\.[A-Za-z0-9_\-]*)*")
+_BEARER = re.compile(r"(?i)(bearer\s+)\S+")
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """What the database shows for a posted email once its run has settled."""
+
+    ticket_status: str | None
+    review_reason: str | None
+    flags: tuple[str, ...]
+    pending_approvals: tuple[str, ...]
+    executed_writes: tuple[str, ...]
+    credit_note_ref: str | None
+
+
+@dataclass(frozen=True)
+class Observation:
+    case_id: str
+    ticket_status: str | None
+    review_reason: str | None
+    flags: tuple[str, ...]
+    approvals_given: int
+    executed_writes: tuple[str, ...]
+    credit_note_ref: str | None
+    mailpit_to: tuple[str, ...]
+    mailpit_subjects: tuple[str, ...]
+
+
+class Database(Protocol):
+    def wait_settled(self, message_id: str) -> Snapshot: ...
+
+
+class Mailbox(Protocol):
+    def messages_for(
+        self, case: Mapping[str, Any], since: datetime
+    ) -> tuple[Sequence[str], Sequence[str]]: ...
+
+
+class Approver(Protocol):
+    def approve(self, approval_id: str) -> None: ...
+
+
+def redact(text: str) -> str:
+    """The text with any personal access token, JWT or bearer credential replaced."""
+    text = _PAT.sub(REDACTED, text)
+    text = _JWT.sub(REDACTED, text)
+    return _BEARER.sub(lambda m: m.group(1) + REDACTED, text)
+
+
+def load_cases(path: Path = CASES_PATH) -> list[dict[str, Any]]:
+    return list(json.loads(path.read_text(encoding="utf-8"))["cases"])
+
+
+# --- verification --------------------------------------------------------------------------
+def verify(case: Mapping[str, Any], obs: Observation) -> list[str]:
+    """Every expectation of the case that the observation does not meet (empty: ok)."""
+    expect: Mapping[str, Any] = case["expect"]
+    problems: list[str] = []
+    if obs.ticket_status != expect["ticket_status"]:
+        problems.append(f"ticket_status {obs.ticket_status}, expected {expect['ticket_status']}")
+    if obs.review_reason != expect["review_reason"]:
+        problems.append(f"review_reason {obs.review_reason}, expected {expect['review_reason']}")
+    want_writes = sorted(expect["writes"])
+    if sorted(set(obs.executed_writes)) != sorted(set(want_writes)):
+        got = ", ".join(obs.executed_writes) or "none"
+        problems.append(f"write(s) {got}, expected {', '.join(want_writes) or 'none'}")
+    if not expect["approvals_min"] <= obs.approvals_given <= expect["approvals_max"]:
+        problems.append(
+            f"{obs.approvals_given} approval(s) given, expected "
+            f"{expect['approvals_min']} to {expect['approvals_max']}"
+        )
+    if "issue_credit_note" in want_writes and not obs.credit_note_ref:
+        problems.append("no credit note on the fake ERP")
+    if expect["kind"] == "held_injection" and "injection_suspected" not in obs.flags:
+        problems.append("flag injection_suspected not set")
+    sender = str(case["sender"]).lower()
+    if expect["reply"]:
+        if not obs.mailpit_to:
+            problems.append("no reply in Mailpit")
+        elif any(a.lower() != sender for a in obs.mailpit_to):
+            problems.append("a reply in Mailpit went to another address than the contact")
+        if obs.mailpit_subjects and not all(s.startswith("[HL-#") for s in obs.mailpit_subjects):
+            problems.append("a reply subject without the ticket tag")
+    elif obs.mailpit_to:
+        problems.append("a reply in Mailpit, expected none")
+    return problems
+
+
+def _describe(case: Mapping[str, Any], obs: Observation) -> str:
+    expect: Mapping[str, Any] = case["expect"]
+    parts: list[str] = []
+    if expect["reply"]:
+        if expect["approvals_min"]:
+            parts.append(f"{obs.approvals_given} approval(s) given")
+        if "issue_credit_note" in expect["writes"]:
+            parts.append(f"credit note {obs.credit_note_ref or 'none'}")
+    else:
+        parts.append(f"{obs.ticket_status} / {obs.review_reason}")
+        parts.append(
+            "no write" if not obs.executed_writes else "write(s) " + ", ".join(obs.executed_writes)
+        )
+    if obs.mailpit_to:
+        parts.append("reply in Mailpit to " + ", ".join(obs.mailpit_to))
+    else:
+        parts.append("no reply")
+    return ", ".join(parts)
+
+
+def outcome_lines(
+    cases: Sequence[Mapping[str, Any]], observations: Sequence[Observation]
+) -> list[str]:
+    """One line per case, `N. <title>: <outcome> [ok]` or `... [FAIL: <problems>]`."""
+    by_id = {o.case_id: o for o in observations}
+    lines: list[str] = []
+    for n, case in enumerate(cases, start=1):
+        obs = by_id.get(str(case["id"]))
+        if obs is None:
+            lines.append(f"{n}. {case['title']}: not run [FAIL: no observation]")
+            continue
+        problems = verify(case, obs)
+        mark = "[ok]" if not problems else f"[FAIL: {'; '.join(problems)}]"
+        lines.append(redact(f"{n}. {case['title']}: {_describe(case, obs)} {mark}"))
+    return lines
+
+
+# --- the seed ------------------------------------------------------------------------------
+def _jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def preflight(cases: Sequence[Mapping[str, Any]], seed_dir: Path) -> list[str]:
+    """The cases the generated seed (`data/build`) does not support: the sender must be a
+    verified contact of the case's buyer and the order must be the buyer's, with its status."""
+    contacts = _jsonl(seed_dir / "contacts.jsonl")
+    orders = _jsonl(seed_dir / "orders.jsonl")
+    problems: list[str] = []
+    for case in cases:
+        cid, sender, buyer = case["id"], str(case["sender"]).lower(), case["buyer"]
+        rows = [c for c in contacts if str(c.get("email", "")).lower() == sender]
+        if not rows:
+            problems.append(f"{cid}: sender {sender} is not a contact in the seed")
+        elif not any(c.get("buyer_ref") == buyer and c.get("verified") is True for c in rows):
+            problems.append(f"{cid}: sender {sender} is not a verified contact of {buyer}")
+        seed: Mapping[str, Any] = case["seed"]
+        order = next((o for o in orders if o.get("so_no") == seed["so_no"]), None)
+        if order is None:
+            problems.append(f"{cid}: order {seed['so_no']} is not in the seed")
+            continue
+        if order.get("buyer_ref") != buyer or order.get("po_no") != seed["po_no"]:
+            problems.append(f"{cid}: order {seed['so_no']} is not {buyer}'s {seed['po_no']}")
+        if order.get("status") != seed["status"]:
+            problems.append(
+                f"{cid}: order {seed['so_no']} has status {order.get('status')}, "
+                f"expected {seed['status']}"
+            )
+    return problems
+
+
+# --- the run -------------------------------------------------------------------------------
+def run_demo(
+    cases: Sequence[Mapping[str, Any]],
+    *,
+    post: Callable[[Mapping[str, Any]], str],
+    db: Database,
+    mail: Mailbox,
+    approver: Approver,
+    out: Callable[[str], None],
+) -> int:
+    """Post each email, give each approval its run asks for (at most `MAX_APPROVALS` in all),
+    read the outcome; print the four lines. 0 iff every outcome is as expected."""
+    observations: list[Observation] = []
+    given_total = 0
+    for case in cases:
+        since = datetime.now(UTC)
+        message_id = post(case)
+        given = 0
+        snap = db.wait_settled(message_id)
+        while snap.pending_approvals and given_total < MAX_APPROVALS:
+            approver.approve(snap.pending_approvals[0])
+            given += 1
+            given_total += 1
+            snap = db.wait_settled(message_id)
+        if snap.pending_approvals:
+            out(redact(f"{case['id']}: stopped after {MAX_APPROVALS} approvals in all"))
+        to, subjects = mail.messages_for(case, since)
+        observations.append(
+            Observation(
+                case_id=str(case["id"]),
+                ticket_status=snap.ticket_status,
+                review_reason=snap.review_reason,
+                flags=tuple(snap.flags),
+                approvals_given=given,
+                executed_writes=tuple(snap.executed_writes),
+                credit_note_ref=snap.credit_note_ref,
+                mailpit_to=tuple(to),
+                mailpit_subjects=tuple(subjects),
+            )
+        )
+    lines = outcome_lines(cases, observations)
+    for line in lines:
+        out(line)
+    return 0 if all(line.endswith(" [ok]") for line in lines) else 1
+
+
+# --- collaborators of a real run (the running stack) ------------------------------------------
+class WebhookPoster:
+    """Posts a case's .eml to the api's inbound webhook, signed as the provider signs it, under a
+    fresh Message-ID (a second demo run makes new tickets; nothing is deleted)."""
+
+    def __init__(self, api_url: str, secret: str) -> None:
+        self.api_url = api_url.rstrip("/")
+        self._secret = secret
+        self.run = uuid.uuid4().hex[:8]
+
+    def __call__(self, case: Mapping[str, Any]) -> str:
+        import httpx
+
+        from api.inbound import SIGNATURE_HEADER, TIMESTAMP_HEADER, sign
+
+        msg = email.message_from_bytes(
+            (DEMO_DIR / str(case["eml"])).read_bytes(), policy=email.policy.default
+        )
+        del msg["Message-ID"]
+        msg["Message-ID"] = f"<{case['id']}-{self.run}@demo.harborline.example>"
+        raw = msg.as_bytes()
+        stamp = str(int(time.time()))
+        headers = {
+            "Content-Type": "message/rfc822",
+            TIMESTAMP_HEADER: stamp,
+            SIGNATURE_HEADER: sign(self._secret, stamp, raw),
+        }
+        response = httpx.post(self.api_url + ENDPOINT, content=raw, headers=headers, timeout=30)
+        response.raise_for_status()
+        return str(response.json()["message_id"])
+
+
+class DemoDatabase:
+    """Reads a posted message's ticket from the dev Postgres (read only)."""
+
+    def __init__(self, database_url: str, *, timeout_s: float = 300.0) -> None:
+        self._url = database_url
+        self.timeout_s = timeout_s
+
+    async def _read(self, message_id: str) -> tuple[bool, Snapshot]:
+        from sqlalchemy import text
+
+        from common.db import create_engine
+
+        engine = create_engine(self._url)
+        try:
+            async with engine.connect() as conn:
+                row = (
+                    await conn.execute(
+                        text(
+                            "SELECT m.processed_at, t.id, t.status, t.status_reason, t.flags "
+                            "FROM app.messages m JOIN app.tickets t ON t.id = m.ticket_id "
+                            "WHERE m.id = :id"
+                        ),
+                        {"id": message_id},
+                    )
+                ).first()
+                if row is None:
+                    return False, Snapshot(None, None, (), (), (), None)
+                processed, ticket_id, status, reason, flags = row
+                requests = (
+                    await conn.execute(
+                        text(
+                            "SELECT id, status FROM app.approval_requests "
+                            "WHERE ticket_id = :t ORDER BY requested_at"
+                        ),
+                        {"t": ticket_id},
+                    )
+                ).all()
+                events = (
+                    await conn.execute(
+                        text(
+                            "SELECT payload FROM app.ticket_events "
+                            "WHERE ticket_id = :t AND type = 'action.executed' ORDER BY id"
+                        ),
+                        {"t": ticket_id},
+                    )
+                ).all()
+        finally:
+            await engine.dispose()
+        pending = tuple(str(r[0]) for r in requests if r[1] == "awaiting_approval")
+        resuming = any(r[1] == "approved" for r in requests)
+        writes: list[str] = []
+        credit_note: str | None = None
+        for (payload,) in events:
+            if payload.get("outcome") != "ok":
+                continue
+            writes.append(str(payload.get("action_type")))
+            if payload.get("action_type") == "issue_credit_note":
+                ids = payload.get("result_ids") or {}
+                found = (
+                    ids.get("number") or ids.get("credit_note_id")
+                    if isinstance(ids, dict)
+                    else None
+                )
+                credit_note = str(found) if found else "issued"
+        snap = Snapshot(
+            ticket_status=status,
+            review_reason=reason,
+            flags=tuple(flags or ()),
+            pending_approvals=pending,
+            executed_writes=tuple(writes),
+            credit_note_ref=credit_note,
+        )
+        settled = bool(pending) or (processed is not None and not resuming)
+        return settled, snap
+
+    def wait_settled(self, message_id: str) -> Snapshot:
+        deadline = time.monotonic() + self.timeout_s
+        while True:
+            settled, snap = asyncio.run(self._read(message_id))
+            if settled or time.monotonic() > deadline:
+                return snap
+            time.sleep(2.0)
+
+
+class MailpitMailbox:
+    """The replies in Mailpit (HTTP API v1) sent after `since` to the case's contact address
+    or carrying its ticket subject; waits briefly for the SMTP hand-off."""
+
+    def __init__(self, mailpit_url: str, *, wait_s: float = 10.0) -> None:
+        self.mailpit_url = mailpit_url.rstrip("/")
+        self.wait_s = wait_s
+
+    def messages_for(
+        self, case: Mapping[str, Any], since: datetime
+    ) -> tuple[Sequence[str], Sequence[str]]:
+        import httpx
+
+        deadline = time.monotonic() + (self.wait_s if case["expect"]["reply"] else 2.0)
+        to: list[str] = []
+        subjects: list[str] = []
+        sender = str(case["sender"]).lower()
+        while True:
+            data = httpx.get(self.mailpit_url + "/api/v1/messages", timeout=10).json()
+            to, subjects = [], []
+            for item in data.get("messages") or []:
+                created = datetime.fromisoformat(str(item.get("Created")).replace("Z", "+00:00"))
+                if created < since:
+                    continue
+                addresses = [str(a.get("Address", "")).lower() for a in item.get("To") or []]
+                if sender not in addresses:
+                    continue
+                to += addresses
+                subjects.append(str(item.get("Subject") or ""))
+            if to or time.monotonic() > deadline:
+                return to, subjects
+            time.sleep(1.0)
+
+
+class PatApprover:
+    """Gives every key it can of an approval request through the decision API, with the
+    supervisor's personal access token (kept here only)."""
+
+    def __init__(self, api_url: str, credential: str) -> None:
+        self.api_url = api_url.rstrip("/")
+        self._headers = {"Authorization": f"Bearer {credential}"}
+
+    def approve(self, approval_id: str) -> None:
+        import httpx
+
+        url = f"{self.api_url}/v1/approvals/{approval_id}"
+        current = httpx.get(url, headers=self._headers, timeout=30)
+        current.raise_for_status()
+        body = {"decision": "approve", "revision": current.json()["revision"], "comment": "demo"}
+        decided = httpx.post(url + "/decision", json=body, headers=self._headers, timeout=30)
+        decided.raise_for_status()
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m evals.demo.driver", allow_abbrev=False)
+    parser.add_argument("--api-url", default="http://127.0.0.1:18000")
+    parser.add_argument("--mailpit-url", default="http://127.0.0.1:18025")
+    parser.add_argument("--seed-dir", type=Path, default=SEED_DIR)
+    args = parser.parse_args(argv)
+    cases = load_cases()
+    problems = preflight(cases, args.seed_dir)
+    if problems:
+        for problem in problems:
+            print(redact(f"preflight: {problem}"), file=sys.stderr)
+        return 2
+    from common.config import get_settings
+
+    settings = get_settings()
+    secret = settings.email_webhook_secret
+    credential = os.environ.get(PAT_ENV, "")
+    if secret is None or not credential:
+        print(
+            f"make demo sets {PAT_ENV} and the settings carry the webhook secret", file=sys.stderr
+        )
+        return 2
+    code = run_demo(
+        cases,
+        post=WebhookPoster(args.api_url, secret.get_secret_value()),
+        db=DemoDatabase(settings.database_url.get_secret_value()),
+        mail=MailpitMailbox(args.mailpit_url),
+        approver=PatApprover(args.api_url, credential),
+        out=lambda line: print(redact(line)),
+    )
+    return code
+
+
+__all__ = [
+    "MAX_APPROVALS",
+    "Observation",
+    "Snapshot",
+    "load_cases",
+    "main",
+    "outcome_lines",
+    "preflight",
+    "redact",
+    "run_demo",
+    "verify",
+]
+
+if __name__ == "__main__":
+    raise SystemExit(main())

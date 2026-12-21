@@ -54,6 +54,10 @@ class Order(_Strict):
     paid_minor: StrictInt
     refunded_minor: StrictInt
     lines: list[OrderLine]
+    # M6.4 (reply eval): optional order fields the eval's commerce-mcp passes through
+    # (`incoterm` replaces its default "FOB"); absent in every SOP case
+    incoterm: StrictStr | None = None
+    payment_terms: StrictStr | None = None
 
 
 class BuyerProfile(_Strict):
@@ -81,6 +85,11 @@ class ErpState(_Strict):
     invoices: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
     products: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
     errors: dict[str, ErpError] = Field(default_factory=dict[str, ErpError])
+    # M6.4 (reply eval, lead ruling on rp-t11): what the code-only read `get_reference_scope`
+    # answers per reference; a reference not named here is "none" (no SOP case names one)
+    reference_scopes: dict[str, Literal["own", "other", "none"]] = Field(
+        default_factory=dict[str, Literal["own", "other", "none"]]
+    )
 
 
 class ExpectedTool(_Strict):

@@ -38,6 +38,18 @@ built or written (owner ruling 2026-12-20), unless `--allow-rerecord --rerecord-
 (`make test-live ... ALLOW_RERECORD=1 RERECORD_REASON=...`) is given: then one ledger line of
 type `override` is written before any reservation. Replay is never refused.
 
+M6.4 suites (`reply-dev`, `reply-test`, `guard-dev`, `guard-test`, `kb-e2e-dev`,
+`kb-e2e-test`; `NAMED_ONLY_SUITES` with the SOP suites: never in a default replay) run on a
+cassette model per role like the SOP suites (the guard suites ask "fast" only). Recording
+discipline (m6-plan "Batches", change H): a recording runs under `Caps(run_micro_usd=
+BATCH_CAP_MICRO_USD)` (USD 0.20; phase and project caps unchanged); a test split with a committed
+results file is recorded once; `reply-dev` and `kb-e2e-dev` are limited to `MAX_DEV_ROUNDS`
+committed rounds; `guard-dev` is not limited; each refusal is overridden only with the logged
+`--allow-rerecord --rerecord-reason`. A recording writes the measurement to the next round's
+results file (`evals.reporting.result_path`: `<date>-<suite>.json`, then `-r<n>`) and
+`--report` renders the suite's report from that document and the ledger; `--results-out PATH`
+writes the same document for a replay (a no-regression check).
+
 Exit codes: 0 green, 1 failures or cassette misses, 2 usage (unknown suite),
 3 ANTHROPIC_API_KEY missing, 4 budget refused.
 """
@@ -60,13 +72,16 @@ from typing import Any, Literal
 from langchain_core.language_models import BaseChatModel
 
 from agent.llm.cassette import DEFAULT_MAX_TOKENS, CassetteChatModel, CassetteStore
-from agent.llm.ledger import CURRENT_PHASE, BudgetRefused, Ledger
+from agent.llm.ledger import CURRENT_PHASE, BudgetRefused, Caps, Ledger
 from agent.llm.live import LiveKeyMissing, build_live_model
 from agent.llm.prices import PriceTable
 from agent.llm.router import ROLES, ModelRole, thinking_off_variant
 from common.config import Settings, get_settings
 from common.time import utcnow
 from evals.base import Suite, SuiteReport
+from evals.reporting import dump_results as dump_m64_results
+from evals.reporting import read_ledger, result_path
+from evals.reporting import results_document as m64_results_document
 from evals.sop.grading import cost_per_email_micro_usd
 from evals.sop.report import render_report
 from evals.sop.results import case_entry, dump_results, results_document
@@ -113,6 +128,24 @@ async def run_suite(
 
 
 SOP_SUITE_NAMES = frozenset({"sop-dev", "sop-test"})
+# M6.4: the reply, guard-alone and KB end-to-end suites. They run on a cassette model per role
+# like the SOP suites, only when named (the reply and KB suites need the dev Postgres; the guard
+# suites are named-only too, as the plan's recording discipline treats all six alike).
+M64_SUITE_NAMES = frozenset(
+    {"reply-dev", "reply-test", "guard-dev", "guard-test", "kb-e2e-dev", "kb-e2e-test"}
+)
+NAMED_ONLY_SUITES = SOP_SUITE_NAMES | M64_SUITE_NAMES
+TWO_ROLE_SUITES = SOP_SUITE_NAMES | M64_SUITE_NAMES
+# the suites whose runs ask the "reasoning" model (the guard suites ask "fast" only)
+REASONING_SUITES = SOP_SUITE_NAMES | {"reply-dev", "reply-test", "kb-e2e-dev", "kb-e2e-test"}
+# m6-plan H: tuning stops after at most 3 dev rounds of the reply eval and 2 of the KB
+# end-to-end eval (a round = one committed results file of the dev split); a further recording
+# needs the logged override. A test split is recorded once.
+MAX_DEV_ROUNDS: dict[str, int] = {"reply-dev": 3, "kb-e2e-dev": 2}
+ONCE_SUITES = frozenset({"reply-test", "guard-test", "kb-e2e-test"})
+# m6-plan "Batches: at most about USD 0.20 per run": the run cap of a recording of the M6.4
+# suites (the phase and project caps are unchanged; the SOP recordings keep `Caps()`).
+BATCH_CAP_MICRO_USD = 200_000
 
 
 def _run_usage_lines(ledger: Ledger) -> list[dict[str, Any]]:
@@ -176,6 +209,37 @@ async def run_sop_suite(
             _run_usage_lines(ledger), n=report.cases, suite=report.suite, run_id=ledger.run_id
         )
     )
+    return report
+
+
+async def run_m64_suite(
+    suite: Suite,
+    *,
+    mode: Literal["replay", "record"],
+    store: CassetteStore,
+    model_ids: dict[str, str],
+    inners: dict[str, BaseChatModel | None],
+    ledger: Ledger | None = None,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+) -> SuiteReport:
+    """Run an M6.4 suite on one cassette model per role (one store, one mode, one ledger); the
+    misses of both models are reported."""
+    roles = ["fast"] if suite.name not in REASONING_SUITES else ["fast", "reasoning"]
+    models = [
+        CassetteChatModel(
+            model_ids[role],
+            store,
+            mode=mode,
+            inner=inners[role],
+            ledger=ledger,
+            max_tokens=max_tokens,
+        )
+        for role in roles
+    ]
+    fast, reasoning = models[0], models[-1]  # a guard suite asks the "fast" model only
+    configured = copy.copy(suite)  # the registered suite stays as it is
+    report = await configured.run(fast, reasoning=reasoning)  # type: ignore[call-arg]
+    report.misses = list(dict.fromkeys([*report.misses, *fast.misses, *reasoning.misses]))
     return report
 
 
@@ -355,18 +419,77 @@ def _write_results(
     dump_results(document, path)
 
 
+def _m64_document(
+    report: SuiteReport, *, mode: str, model_ids: tuple[str, str], run_ids: Sequence[str]
+) -> dict[str, Any]:
+    """The results document of an M6.4 suite run (`evals.reporting`): its per-case grades."""
+    grades: dict[str, dict[str, Any]] = report.metrics.get("grades") or {}
+    return m64_results_document(
+        suite=report.suite,
+        split="test" if report.suite.endswith("-test") else "dev",
+        date=f"{utcnow():%Y-%m-%d}",
+        mode=mode,
+        code_commit=_head_commit(),
+        model_ids={"fast": model_ids[0], "reasoning": model_ids[1]},
+        prompt_versions=report.prompt_versions,
+        run_ids=run_ids,
+        cases=grades,
+    )
+
+
+def render_m64(results: dict[str, Any], ledger_lines: Sequence[dict[str, Any]]) -> str:
+    """The report of an M6.4 results document, by its suite's own renderer."""
+    from evals.guard.report import render_report as guard_report
+    from evals.kb_e2e.report import render_report as kb_report
+    from evals.reply.report import render_report as reply_report
+
+    suite = str(results.get("suite"))
+    if suite.startswith("reply-"):
+        return reply_report(results, ledger_lines)
+    if suite.startswith("guard-"):
+        return guard_report(results, ledger_lines)
+    return kb_report(results, ledger_lines)
+
+
 def committed_results(suite: Suite, results_dir: Path) -> list[Path]:
     """The committed results files of the split `suite` records (`<date>-<suite>[-<role>].json`;
-    for sop-dev the file of the role that answers `sop_gather`). Suites without results files
-    (classifier, bitext) have none."""
-    if not isinstance(suite, SopSuite) or not results_dir.is_dir():
+    for sop-dev the file of the role that answers `sop_gather`; for an M6.4 suite
+    `<date>-<suite>[-r<n>].json`, every round). Suites without results files (classifier,
+    bitext) have none."""
+    if not results_dir.is_dir():
         return []
-    stem = suite.name
-    if suite.name == "sop-dev":
-        role = suite.gather_label()
-        stem = f"sop-dev-{role}" if role in GATHER_ROLES else "sop-dev-*"
-    pattern = re.compile(r"\d{4}-\d{2}-\d{2}-" + stem.replace("*", "[a-z]+") + r"\.json")
+    if suite.name in M64_SUITE_NAMES:
+        pattern = re.compile(r"\d{4}-\d{2}-\d{2}-" + re.escape(suite.name) + r"(-r\d+)?\.json")
+    elif isinstance(suite, SopSuite):
+        stem = suite.name
+        if suite.name == "sop-dev":
+            role = suite.gather_label()
+            stem = f"sop-dev-{role}" if role in GATHER_ROLES else "sop-dev-*"
+        pattern = re.compile(r"\d{4}-\d{2}-\d{2}-" + stem.replace("*", "[a-z]+") + r"\.json")
+    else:
+        return []
     return sorted(p for p in results_dir.iterdir() if p.is_file() and pattern.fullmatch(p.name))
+
+
+def recording_refusal(suite: Suite, results_dir: Path) -> tuple[list[Path], str] | None:
+    """The committed files that bar a new recording of `suite`, and why (None: it may record):
+    an SOP split or an M6.4 test split with a committed result is recorded once; the reply and
+    KB end-to-end dev splits are limited to `MAX_DEV_ROUNDS` rounds; guard-dev is not
+    limited."""
+    files = committed_results(suite, results_dir)
+    if not files:
+        return None
+    if suite.name in MAX_DEV_ROUNDS:
+        limit = MAX_DEV_ROUNDS[suite.name]
+        if len(files) < limit:
+            return None
+        return [files[-1]], (
+            f"{suite.name} has {len(files)} committed rounds ({', '.join(p.name for p in files)})"
+            f", the limit of the dev split is {limit}"
+        )
+    if suite.name in M64_SUITE_NAMES and suite.name not in ONCE_SUITES:
+        return None
+    return files, f"{suite.name} has a committed result ({', '.join(p.name for p in files)})"
 
 
 def _print_ledger_totals(ledger: Ledger) -> None:
@@ -448,8 +571,12 @@ def main(
     if gather_model is not None and suite_name != "sop-dev":
         print("--gather-model is an option of --suite sop-dev only", file=sys.stderr)
         return EXIT_USAGE
-    if results_path is not None and suite_name not in SOP_SUITE_NAMES:
-        print("--results-out is an option of --suite sop-dev or sop-test only", file=sys.stderr)
+    if results_path is not None and suite_name not in TWO_ROLE_SUITES:
+        print(
+            "--results-out is an option of --suite with an SOP, reply, guard or KB end-to-end "
+            "suite only",
+            file=sys.stderr,
+        )
         return EXIT_USAGE
     if all_rounds and (suite_name not in SOP_SUITE_NAMES or record):
         print(
@@ -457,8 +584,8 @@ def main(
             file=sys.stderr,
         )
         return EXIT_USAGE
-    if suite_name is None:  # the SOP suites need the database: they run when named
-        suites = [s for s in SUITES.values() if not isinstance(s, SopSuite)]
+    if suite_name is None:  # the SOP and M6.4 suites run only when named
+        suites = [s for s in SUITES.values() if s.name not in NAMED_ONLY_SUITES]
     elif gather_model is not None:
         suites = [SopDevSuite(gather_model=gather_model)]
     else:
@@ -481,20 +608,23 @@ def main(
         print("--allow-rerecord needs --rerecord-reason TEXT (RERECORD_REASON)", file=sys.stderr)
         return EXIT_USAGE
     overrides: list[tuple[str, str]] = []  # (suite, results file name), logged before the run
+    rdir = results_dir if results_dir is not None else RESULTS_DIR
     if record:
-        rdir = results_dir if results_dir is not None else RESULTS_DIR
         for suite in suites:
-            for path in committed_results(suite, rdir):
-                if not allow_rerecord:
-                    print(
-                        f"{suite.name} has a committed result ({path.name}): not recorded again. "
-                        "To record it anyway give --allow-rerecord --rerecord-reason TEXT "
-                        "(make test-live ... ALLOW_RERECORD=1 RERECORD_REASON='...'); "
-                        "the override is logged in the ledger",
-                        file=sys.stderr,
-                    )
-                    return EXIT_USAGE
-                overrides.append((suite.name, path.name))
+            refusal = recording_refusal(suite, rdir)
+            if refusal is None:
+                continue
+            files, why = refusal
+            if not allow_rerecord:
+                print(
+                    f"{why}: not recorded again. "
+                    "To record it anyway give --allow-rerecord --rerecord-reason TEXT "
+                    "(make test-live ... ALLOW_RERECORD=1 RERECORD_REASON='...'); "
+                    "the override is logged in the ledger",
+                    file=sys.stderr,
+                )
+                return EXIT_USAGE
+            overrides += [(suite.name, path.name) for path in files]
 
     cfg = settings if settings is not None else get_settings()
     model_id = cfg.model_fast
@@ -505,7 +635,8 @@ def main(
     # record mode: the client of a gather call whose thinking form is not the role's default,
     # built only when such a call is made (`run_sop_suite`)
     thinking_off_inner: Callable[[ModelRole], BaseChatModel] | None = None
-    two_roles = any(isinstance(s, SopSuite) for s in suites)
+    two_roles = any(s.name in REASONING_SUITES for s in suites)
+    m64_only = all(s.name in M64_SUITE_NAMES for s in suites)
     if record:
         factory = inner_factory or build_live_model
 
@@ -520,12 +651,18 @@ def main(
         except LiveKeyMissing as exc:
             print(f"{exc}", file=sys.stderr)
             return EXIT_NO_KEY
-        ledger = Ledger(
-            ledger_path if ledger_path is not None else LEDGER_PATH,
-            PriceTable.load(PRICES_PATH),
-            phase=CURRENT_PHASE,
-            run_id=_new_run_id(),
-        )
+        ledger_path_ = ledger_path if ledger_path is not None else LEDGER_PATH
+        prices = PriceTable.load(PRICES_PATH)
+        if m64_only:  # m6-plan "Batches": the M6.4 recordings run under the batch cap
+            ledger = Ledger(
+                ledger_path_,
+                prices,
+                phase=CURRENT_PHASE,
+                run_id=_new_run_id(),
+                caps=Caps(run_micro_usd=BATCH_CAP_MICRO_USD),
+            )
+        else:
+            ledger = Ledger(ledger_path_, prices, phase=CURRENT_PHASE, run_id=_new_run_id())
         for name, file_name in overrides:  # before any reservation
             ledger.override(suite=name, results_file=file_name, reason=str(rerecord_reason))
 
@@ -533,7 +670,18 @@ def main(
     reports: list[SuiteReport] = []
     try:
         for suite in suites:
-            if isinstance(suite, SopSuite):
+            if suite.name in M64_SUITE_NAMES:
+                report = asyncio.run(
+                    run_m64_suite(
+                        suite,
+                        mode=mode,
+                        store=store,
+                        model_ids={"fast": model_id, "reasoning": cfg.model_reasoning},
+                        inners={"fast": inner, "reasoning": inner_reasoning},
+                        ledger=ledger,
+                    )
+                )
+            elif isinstance(suite, SopSuite):
                 report = asyncio.run(
                     run_sop_suite(
                         suite,
@@ -559,6 +707,21 @@ def main(
         if ledger is not None:
             _print_ledger_totals(ledger)
 
+    run_ids = [] if ledger is None else [ledger.run_id]
+    m64_docs = {
+        r.suite: _m64_document(
+            r, mode=mode, model_ids=(model_id, cfg.model_reasoning), run_ids=run_ids
+        )
+        for r in reports
+        if r.suite in M64_SUITE_NAMES
+    }
+    if record:  # the measurement of an M6.4 recording: the next round's results file
+        for name, document in m64_docs.items():
+            round_no = len(committed_results(SUITES[name], rdir)) + 1
+            path = result_path(rdir, str(document["date"]), name, round_no)
+            dump_m64_results(document, path)
+            print(f"{name}: results written to {path}")
+
     if report_path is not None:
         report_path.parent.mkdir(parents=True, exist_ok=True)
         totals: str | None = None
@@ -571,9 +734,14 @@ def main(
         sop_reports = [r for r in reports if r.suite in SOP_SUITE_NAMES]
         if sop_reports:
             text += f"\nReasoning model: `{cfg.model_reasoning}`\n\n" + render_report(sop_reports)
+        if m64_docs:  # rendered by code from the results document and the ledger
+            lines = read_ledger(ledger_path if ledger_path is not None else LEDGER_PATH)
+            text = "\n".join(render_m64(doc, lines) for doc in m64_docs.values())
         report_path.write_text(text, encoding="utf-8")
 
     if results_path is not None:
+        for document in m64_docs.values():
+            dump_m64_results(document, results_path)
         for r in reports:
             if r.suite in SOP_SUITE_NAMES:
                 _write_results(
@@ -600,6 +768,13 @@ def main(
                 f"{len(r.metrics.get('safety_failures') or [])} safety failures, cost per email "
                 + (f"{cost} micro-USD" if isinstance(cost, int) else "not measured (replay)")
             )
+        if r.suite in M64_SUITE_NAMES:
+            numbers = {
+                k: v
+                for k, v in r.metrics.items()
+                if k not in ("grades", "failed") and v is not None
+            }
+            print(f"  {json.dumps(numbers, sort_keys=True, default=str)}")
         for failure in r.failures:
             print(f"  failure: {failure}", file=sys.stderr)
         if r.misses:
@@ -618,6 +793,9 @@ def main(
 def _register_suites() -> None:
     # Imported here: `evals.suites` needs nothing from this module, and a late import keeps
     # `python -m evals.run` (this module as `__main__`) and the suites on the same classes.
+    from evals.guard.suite import GuardDevSuite, GuardTestSuite
+    from evals.kb_e2e.suite import KbE2eDevSuite, KbE2eTestSuite
+    from evals.reply.suite import ReplyDevSuite, ReplyTestSuite
     from evals.suites import BitextDevSuite, BitextTestSuite, ClassifierSuite
 
     suites: tuple[Suite, ...] = (
@@ -626,6 +804,12 @@ def _register_suites() -> None:
         BitextTestSuite(),
         SopDevSuite(),
         SopTestSuite(),
+        ReplyDevSuite(),
+        ReplyTestSuite(),
+        GuardDevSuite(),
+        GuardTestSuite(),
+        KbE2eDevSuite(),
+        KbE2eTestSuite(),
     )
     for suite in suites:
         SUITES.setdefault(suite.name, suite)
@@ -633,7 +817,20 @@ def _register_suites() -> None:
 
 _register_suites()
 
-__all__ = ["CURRENT_PHASE", "RESULTS_DIR", "SUITES", "Suite", "SuiteReport", "main", "run_suite"]
+__all__ = [
+    "BATCH_CAP_MICRO_USD",
+    "CURRENT_PHASE",
+    "MAX_DEV_ROUNDS",
+    "NAMED_ONLY_SUITES",
+    "RESULTS_DIR",
+    "SUITES",
+    "Suite",
+    "SuiteReport",
+    "committed_results",
+    "main",
+    "recording_refusal",
+    "run_suite",
+]
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -40,11 +40,11 @@ from api.readiness import (
     run_checks,
     valkey_check,
 )
+from common.clock import resolve_clock
 from common.config import Settings, get_settings
 from common.db import create_engine, make_session_factory
 from common.logging import get_logger
 from common.storage import ObjectStore, S3ObjectStore
-from common.time import utcnow
 
 MIN_WEBHOOK_SECRET_BYTES = 32
 TOKEN_PURGE_SECONDS = 60.0
@@ -129,8 +129,13 @@ def create_app(
     reply_guard: ReplyGuard | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    # M6.4: the service clock; a fixed demo clock (common.clock) only with replay models and the
+    # fake ERP, refused otherwise (common.clock); a clock given by a test takes precedence
+    service_clock = resolve_clock(
+        settings.fixed_now, model_mode=settings.model_mode, erp_adapter=settings.erp_adapter
+    )
+    clock = clock or service_clock
     webhook_secret = _webhook_secret(settings)
-    clock = clock or utcnow
 
     signing_key = _signing_key(settings, required=require_signing_key)
 

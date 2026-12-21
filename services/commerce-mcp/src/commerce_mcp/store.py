@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import random
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -227,7 +227,8 @@ def _reserves(record: IdemRecord, buyer_id: str, since: datetime) -> bool:
 class InMemoryMcpStore:
     """Same semantics as `PgMcpStore`, in process (one event loop)."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, clock: Callable[[], datetime] | None = None) -> None:
+        self._clock: Callable[[], datetime] = clock or _now  # the service clock (asgi)
         self._idem: dict[str, IdemRecord] = {}
         self._jtis: dict[str, tuple[str | None, str]] = {}
         self.audit: list[AuditEntry] = []
@@ -270,7 +271,7 @@ class InMemoryMcpStore:
         now: datetime | None = None,
     ) -> None:
         # No await between the checks and the inserts: atomic within the event loop.
-        stamp = now if now is not None else _now()
+        stamp = now if now is not None else self._clock()
         existing = self._idem.get(key)
         if existing is not None and not _rearmable(
             existing, payload_hash, rearm_pending_before, rearm_failed=rearm_failed
@@ -384,8 +385,10 @@ class PgMcpStore:
         *,
         lock_engine: AsyncEngine | None = None,
         lock_wait: float = LOCK_WAIT_SECONDS,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._engine = engine
+        self._clock: Callable[[], datetime] = clock or _now  # the service clock (asgi)
         self._own_lock_engine = lock_engine is None
         self._lock_engine = lock_engine or create_async_engine(
             engine.url,
@@ -579,7 +582,7 @@ class PgMcpStore:
         rearm_failed: bool = False,
         now: datetime | None = None,
     ) -> None:
-        now = now if now is not None else _now()
+        now = now if now is not None else self._clock()
         money = {
             "buyer_id": buyer_id,
             "amount_minor": None if amount is None else amount.amount_minor,
@@ -653,7 +656,7 @@ class PgMcpStore:
                 await conn.execute(
                     update(idempotency_keys)
                     .where(idempotency_keys.c.key == key, idempotency_keys.c.status == "pending")
-                    .values(status="completed", result=result, completed_at=_now())
+                    .values(status="completed", result=result, completed_at=self._clock())
                     .returning(idempotency_keys.c.key)
                 )
             ).first()
@@ -725,7 +728,7 @@ class PgMcpStore:
         unique = sorted(set(uris))
         if not unique:
             return
-        now = _now()
+        now = self._clock()
         async with self._engine.begin() as conn:
             await conn.execute(
                 insert(claim_evidence)

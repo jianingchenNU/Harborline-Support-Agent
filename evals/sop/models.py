@@ -13,6 +13,8 @@ reaches a model"). Every other call goes to a real model of the case:
 - M6.1: the drafter's structured call (`DraftOutput`) is answered here too, by a stub (one
   paragraph per subtask of the context, no citation, in the context's language): the SOP eval
   grades the SOP steps, never the reply, so the drafter needs no cassette and is no request.
+  M6.4: with `stub_drafter=False` (the reply and KB end-to-end evals) the drafter's call goes to
+  the "reasoning" model like any other structured call, and is recorded as a request.
 
 Each request that reaches a model is recorded as text (message contents and tool-call
 arguments), and so is each gather proposal (the first tool call of the answer, the one
@@ -101,8 +103,12 @@ class CaseModels:
         english: str,
         gather_role: ModelRole | None = None,
         thinking_off: Mapping[str, Callable[[], BaseChatModel]] | None = None,
+        stub_drafter: bool = True,
     ) -> None:
         self.models = dict(models)
+        # M6.4: the reply and KB end-to-end evals send the drafter's call to the "reasoning"
+        # model (`stub_drafter=False`); the SOP eval keeps the stub
+        self.stub_drafter = stub_drafter
         self._thinking_off_factories = dict(thinking_off or {})
         self._thinking_off_models: dict[str, BaseChatModel] = {}
         self.classification = classification
@@ -243,7 +249,7 @@ class RoleView(BaseChatModel):
             return _given(lambda: Translation(text_en=owner.english))
         from agent.drafting.models import DraftOutput
 
-        if schema is DraftOutput and not include_raw:
+        if schema is DraftOutput and not include_raw and owner.stub_drafter:
             return RunnableLambda(stub_draft, afunc=_async(stub_draft))
         inner = owner.model(self.role, thinking_off=self.thinking_off).with_structured_output(
             schema, include_raw=include_raw, **kwargs

@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import parse_qs, urlsplit
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, AwareDatetime, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from common.clock import fixed_clock_allowed, refusal_message
 from common.money import Money
 
 
@@ -128,6 +129,27 @@ class Settings(BaseSettings):
     otel_exporter: Literal["none", "console", "otlp"] = "none"
     otel_exporter_otlp_endpoint: str | None = None
     log_level: str = "INFO"
+    # M6.4 demo clock (common.clock): a constant "now" for api and worker, env
+    # HARBORLINE_FIXED_NOW (ISO-8601 with offset; empty = unset). Allowed only with
+    # MODEL_MODE=replay and ERP_ADAPTER=fake; set by `make demo` only.
+    fixed_now: AwareDatetime | None = Field(
+        default=None, validation_alias=AliasChoices("HARBORLINE_FIXED_NOW")
+    )
+
+    @field_validator("fixed_now", mode="before")
+    @classmethod
+    def _blank_fixed_now_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @model_validator(mode="after")
+    def _fixed_now_only_in_the_demo(self) -> Self:
+        if self.fixed_now is not None and not fixed_clock_allowed(
+            self.model_mode, self.erp_adapter
+        ):
+            raise ValueError(refusal_message(self.model_mode, self.erp_adapter))
+        return self
 
     @model_validator(mode="after")
     def _otlp_needs_endpoint(self) -> Self:

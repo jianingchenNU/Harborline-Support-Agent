@@ -23,10 +23,12 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import SecretStr, field_validator
+from pydantic import AliasChoices, AwareDatetime, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from common.clock import fixed_clock_allowed, refusal_message
 
 
 class McpSettings(BaseSettings):
@@ -67,6 +69,25 @@ class McpSettings(BaseSettings):
     odoo_db: str = "odoo"
     odoo_api_key_file: Path = Path(".secrets/odoo_api_key")
     log_level: str = "INFO"
+    # M6.4 demo clock (common.clock): HARBORLINE_FIXED_NOW, honoured only with ERP_ADAPTER=fake.
+    # commerce-mcp has no model, so it has no MODEL_MODE; the replay condition is enforced by
+    # api and worker on the same `make demo` command. Set by `make demo` only.
+    fixed_now: AwareDatetime | None = Field(
+        default=None, validation_alias=AliasChoices("HARBORLINE_FIXED_NOW")
+    )
+
+    @field_validator("fixed_now", mode="before")
+    @classmethod
+    def _blank_fixed_now_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @model_validator(mode="after")
+    def _fixed_now_only_in_the_demo(self) -> Self:
+        if self.fixed_now is not None and not fixed_clock_allowed(None, self.erp_adapter):
+            raise ValueError(refusal_message(None, self.erp_adapter))
+        return self
 
     @field_validator("mcp_auto_execute_actions", mode="before")
     @classmethod

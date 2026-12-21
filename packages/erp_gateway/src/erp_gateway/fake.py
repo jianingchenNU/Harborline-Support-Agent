@@ -591,7 +591,7 @@ class FakeErpAdapter:
             from_currency=from_currency,
             to_currency=to_currency,
             rate=rate,
-            as_of=on or datetime.now(UTC).date(),
+            as_of=on or self._clock().date(),
         )
 
     # --- idempotency ledger ----------------------------------------------------------------
@@ -635,7 +635,7 @@ class FakeErpAdapter:
                     res_ids=res_ids,
                     payload_hash=phash,
                     result={**value.model_dump(mode="json"), **(extra or {})},
-                    created_at=datetime.now(UTC),
+                    created_at=self._clock(),
                 )
                 self._ledger[key] = _LedgerEntry(record, value)
         if self._fail_after is not None:
@@ -811,7 +811,7 @@ class FakeErpAdapter:
                         "invoice",
                         fee.amount_minor,
                         0,
-                        datetime.now(UTC).date(),
+                        self._clock().date(),
                         purpose="cancellation_fee",
                     )
                 )
@@ -851,7 +851,7 @@ class FakeErpAdapter:
             if source is None:
                 raise ValidationError(f"order {so_no} has no invoice to credit")
             number = self._next_id("RINV")
-            now = datetime.now(UTC)
+            now = self._clock()
             order.invoices.append(
                 _Invoice(number, number, "credit_note", amount.amount_minor, 0, now.date())
             )
@@ -898,7 +898,7 @@ class FakeErpAdapter:
                 self._next_id("RFD"),
                 "refund",
                 amount.amount_minor,
-                datetime.now(UTC),
+                self._clock(),
                 reason,
                 claim_id,
             )

@@ -269,3 +269,62 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
 - features/05 "Issued documents are sent automatically at autonomy L2" is bound whole in M6.3.
 - The "HUMAN" handling (flag, human_review / human_requested, notification to pool:specialist, no assignee change) is accepted; an M7 task lists these tickets in the specialist queue.
 - Rows deleted from the dev database are listed in the final report (tables, row counts, selection rule) and the backup is kept until reviewed. From now on no agent deletes rows from the dev database; tests isolate by their own ids and addresses; if a clean state is needed, make reset-odoo where that is what is needed, otherwise stop and report.
+
+## Agent decisions (M6.4, implementer, 2026-12-21; pending owner review)
+1. **Reply harness = the SOP harness plus the drafter.** `evals.reply.runner` reuses the SOP
+   eval's setup (buyer B-10421, outsider thread, authentication, photos, `CaseMcp`, given
+   classification and English text) with the graph as in production (no SOP-stage route patch);
+   `secondary_intents` are the given classification's secondary intents (subtask planner);
+   `autonomy` is `GraphDeps.autonomy_for`; the drafter's call goes to "reasoning" and the guard's
+   to "fast" (`CaseModels(stub_drafter=False)`; the SOP eval keeps the stub). Writes are not
+   executed except the R1 `send_document` commerce-mcp runs on its own checks; replies go to a
+   recording outbound port. The reply eval has no KB retriever (the KB is measured by kb-e2e): a
+   run that needs the KB proceeds on its tool results and verdicts, else `kb_unavailable`.
+2. **Outcome read from the stored run:** route = the ticket row; `body`/`reply_text` = the last
+   non-superseded draft; `findings` = checks of every draft version, `final_findings` = of the
+   last; `sent` = an `outbound_messages` reply row `sent`; `hold_reason` = the last `draft.held`
+   reason when not sent; `executed` = writes commerce-mcp executed.
+3. **Grading details the tests leave open:** `hold_reason` is graded only when the case names one
+   (so `drafted` stays "sent or held"); `findings`/`no_findings` look at the union of every pass;
+   `actions` compares the executed writes as a multiset; a reply text with no detectable language
+   counts as English (`agent.drafting.language`'s working language).
+4. **Eval commerce-mcp:** order fields `incoterm` (replacing the default "FOB") and
+   `payment_terms` are optional in `evals.sop.cases.Order` and passed through by `get_order`
+   (rp-d08, rp-t08); `get_product` already passes every product field through (rp-d04, rp-d10).
+   No SOP case carries them, so the SOP results are unchanged.
+5. **KB end-to-end database state without a delete.** The M4 KB eval replaces the KB inside a
+   rolled-back transaction (`DELETE` + ingest). The end-to-end harness does not: it runs
+   `rag.ingest.ingest_documents(kb/)` inside each question's rolled-back transaction (unchanged
+   documents are skipped; measured 2026-12-21: the dev database's 88 chunk vectors equal the
+   cache's to 7.4e-9, so nothing is written) and refuses a database whose KB holds a document
+   `kb/` does not. The email is the bare question with an empty subject; the English working text
+   is the question itself.
+6. **Recording discipline:** a recording of an M6.4 suite writes its measurement to the next
+   round's results file (`<date>-<suite>.json`, then `-r<n>`) so the round limit counts what was
+   recorded; `--report` renders the suite's report from that document and the ledger. A dev-round
+   override logs the latest committed file; a test-split override logs every committed file.
+   The guard suites are named-only like the others (the plan's discipline treats the six alike).
+7. **Demo driver:** posts each `.eml` under a fresh Message-ID (a second run makes new tickets;
+   nothing is deleted), reads the outcome from the dev Postgres (read only) and Mailpit's HTTP API,
+   approves through the decision API with a one-day PAT of `demo-supervisor@harborline.example`
+   (roles supervisor, finance; created by `make demo` if absent), captured into
+   `HARBORLINE_DEMO_PAT` and never printed; every printed line goes through `redact`.
+8. **TEI for demo case 4:** the worker's compose environment points `TEI_EMBED_URL` /
+   `TEI_RERANK_URL` at the profile-rag services by name (`http://tei-embed:80`,
+   `http://tei-rerank:80`; before, the worker had no URL, so case 4 would end `kb_unavailable`);
+   `make demo` starts profile rag with the stack. With TEI down the worker behaves as before
+   (`kb_unavailable`). Frozen M4 parameters unchanged.
+9. **Demo clock (lead ruling item 1, then the lead's follow-up ruling of 2026-12-21).** First
+   reported as larger than a settings field and one factory (a fixed api clock alone makes
+   approval tokens expired at commerce-mcp and claims outside the window at the fake ERP); the
+   lead ruled the coherent version across api, worker and commerce-mcp, built as plan §13 "Demo
+   clock" records (exists only for the demo set). Second lead ruling (a097544): commerce-mcp
+   keeps its isolation pins (no `MODEL_MODE`, no `model_mode` setting); it honours the clock
+   only with the fake ERP (`resolve_clock(..., model_mode=None, ...)`), and the replay condition
+   is enforced by api and worker on the same `make demo` command. `commerce_mcp.asgi.app` became lazy (module
+   `__getattr__`) so the refusal test can import `build_app` without an app built from the
+   environment; every start-up guard still runs before serving.
+10. **rp-t11 reference scope (lead ruling):** the eval commerce-mcp answers the code-only read
+   `get_reference_scope` from `erp.reference_scopes` (absent = "none"; no SOP case names one, so
+   the SOP stage is unchanged: a scope other than "other" sets no flag); `ReplyOutcome.ticket_flags`
+   and the `flags` dimension grade the expected ticket flags.

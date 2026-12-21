@@ -242,6 +242,9 @@ services:
       # M5.4d (m5b-plan §3.5, §9, T-SEC-1): the approval signing key, in the api's own block
       # (never the shared anchor the worker merges); the api refuses to start without it.
       APPROVAL_SIGNING_KEY_FILE: /run/harborline/approval_signing_key.pem
+      # M6.4 demo clock (common.clock): passed through only; `make demo` alone sets it, and the
+      # service refuses it unless MODEL_MODE=replay and ERP_ADAPTER=fake.
+      HARBORLINE_FIXED_NOW: ${HARBORLINE_FIXED_NOW:-}
     volumes:
       # The Ed25519 signing key (0600, host uid, the only copy): this one file, read-only; never
       # the whole .secrets directory. A missing file is an error, not a root-owned directory.
@@ -295,6 +298,15 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_FROM: ${SMTP_FROM:-support@harborline.example}
+      # M6.4 demo clock (common.clock): passed through only; `make demo` alone sets it, and the
+      # service refuses it unless MODEL_MODE=replay and ERP_ADAPTER=fake.
+      HARBORLINE_FIXED_NOW: ${HARBORLINE_FIXED_NOW:-}
+      # M6.4 (demo case 4): the drafter's code-run KB retrieval reaches the TEI services of
+      # profile rag by their service names (make up-rag or make demo start them). Without them
+      # the calls fail and a draft that needs the KB goes to a human with `kb_unavailable`, as
+      # with no URL. Never the host-side TEI_EMBED_URL / TEI_RERANK_URL of .env (127.0.0.1).
+      TEI_EMBED_URL: http://tei-embed:80
+      TEI_RERANK_URL: http://tei-rerank:80
     volumes:
       - ../evals/cassettes:/srv/harborline/evals/cassettes:ro
       - ../evals/ledger/prices.yaml:/srv/harborline/evals/prices.yaml:ro
@@ -337,6 +349,9 @@ services:
       LOGISTICS_URL: http://logistics-mock:8070
       ERP_ADAPTER: ${ERP_ADAPTER:-fake}
       ERP_FAKE_SEED_DIR: /srv/commerce-mcp/seed
+      # M6.4 demo clock (common.clock): passed through only; `make demo` alone sets it, and
+      # commerce-mcp (no model, no MODEL_MODE) refuses it unless ERP_ADAPTER=fake.
+      HARBORLINE_FIXED_NOW: ${HARBORLINE_FIXED_NOW:-}
       APPROVAL_VERIFY_KEYS_FILE: /run/harborline/approval_verify_keys.json
       # ERP_ADAPTER=odoo: the in-network Odoo address (the host-side ODOO_URL is not passed),
       # the database and the mounted key file.

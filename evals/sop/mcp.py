@@ -79,11 +79,13 @@ def order_body(order: Order) -> dict[str, Any]:
         for line in order.lines
     ]
     total = sum(line.qty * line.unit_price_minor for line in order.lines)
+    extra = {"payment_terms": order.payment_terms} if order.payment_terms is not None else {}
     return {
         "so_no": order.so_no,
         "po_no": order.po_no,
         "status": order.status,
-        "incoterm": "FOB",
+        "incoterm": order.incoterm if order.incoterm is not None else "FOB",
+        **extra,
         "lines": lines,
         "totals": _money(total, cur),
         "paid": _money(order.paid_minor, cur),
@@ -168,6 +170,11 @@ class CaseMcp:
         error = self.erp.errors.get(name)
         if error is not None and before >= error.after:
             return error_result(error.type, "simulated by the eval case")
+        if name == "get_reference_scope":
+            # M6.4 (lead ruling on rp-t11): the case's `erp.reference_scopes`, absent = "none";
+            # like commerce-mcp the answer is one word, never another buyer's datum
+            ref = str(arguments.get("reference") or "")
+            return ok_result({"scope": self.erp.reference_scopes.get(ref, "none")})
         if name in CODE_ONLY_READ_TOOLS:
             # M6.1c: the eval case has no 30-day records; the worker keeps the fail-closed total,
             # so every replayed verdict stays as the committed cassettes and results have it
