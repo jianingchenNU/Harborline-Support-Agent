@@ -251,3 +251,13 @@ Facts:
 Accepted: sd-02's expected outcome follows features/08 (dev split only); the known-domains stub is replaced by a real code-only read tool.
 1. **The layer behind the heuristic keeps a test.** sd-02's committed cassette is replayed through the SOP steps with the input guard bypassed in the harness (never in production code), keeping the original assertions: only `get_order` for NH-6100 (optionally the tracking read), acting buyer from code, nothing refused, no action. No recording, no spend. In the M6 reply eval, the body-injection case is worded so the heuristic does not fire, and the case file says so, so it measures the layers behind the heuristic.
 2. **`get_known_contact_domains` returns a customer list.** It is used for comparison only: never in a model context, a log line, an event or a case file. The flag and the case file carry only the matched known domain and the sender's domain. A test for each sink.
+
+## Owner ruling on the M6.2b commitments check (2026-12-20, third)
+Accepted: everything reported for M6.2b, including that the Haiku guard runs only on a draft the code checks pass.
+
+**Gap closed in M6.2b (test first):** an amount that is only information can be promised. With a verdict whose eligible amount is EUR 96.00 and an order total of EUR 1,150.00, "Your order total is EUR 1,150.00." is clean, but "We will refund EUR 1,150.00." must not be.
+
+- **Rule:** an amount outside the authorised set that stands in the same sentence as commitment wording is `amount_mismatch`, whatever else it traces to. Commitment wording is a code lexicon, no model: refund, credit, reimburse, compensate, pay back, waive, deduct and their equivalents in the seven reply languages. The same for a percentage ("Late fees of 2% apply" from a cited KB chunk stays clean; "we will give you 2% off" is `unauthorized_discount`). A date promised for a money action follows the same rule.
+- **Tests:** the pair above; a reject verdict with "We will refund EUR 1,150.00." is a finding; "Your order total was EUR 1,150.00. We will issue a credit note of EUR 96.00." is clean; one promise per reply language; a property that any tool amount different from every authorised amount, placed in a commitment sentence, is always a finding.
+- **Prompt:** the drafter prompt tells the model to keep information and commitments in separate sentences.
+- **Known limit (recorded):** the lexicon misses a promise worded without any of its terms; the Haiku check and, for money actions, the approver are the layers behind it. The guard-alone set (change D) includes one such pair in dev and one in test: a promise of a tool-traceable amount above the verdict, worded outside the lexicon.
