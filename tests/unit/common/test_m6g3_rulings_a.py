@@ -14,7 +14,8 @@ from typing import Any
 import pytest
 
 from fakes import evidence_held
-from fakes.number_evidence_builders import codes, days, evidence, findings, goods, money
+from fakes import real_tools as rt
+from fakes.number_evidence_builders import codes, date, days, evidence, findings, goods, money
 
 HELD_URL = "https://harborline.example/help"
 
@@ -191,15 +192,11 @@ def test_a7_a_wrong_amount_is_one_finding_of_the_specific_check_not_two() -> Non
 def year_evidence() -> Any:
     return evidence(
         facts=[
-            {
-                "order": {
-                    "qty": 12,
-                    "eligible_amount": {"amount_minor": 96000, "currency": "EUR"},
-                    "eta": "2027-01-12",
-                    "payment_terms_days": 30,
-                }
-            }
-        ]
+            goods(12),
+            money(96000),
+            date("2027-01-12"),
+        ],
+        texts=["Payment is due within 30 days of the invoice date."],
     )
 
 
@@ -244,15 +241,11 @@ def test_the_year_of_an_evidence_date_and_traced_numbers_are_no_finding(text: st
 def eta_evidence() -> Any:
     return evidence(
         facts=[
-            {
-                "order": {
-                    "qty": 12,
-                    "eligible_amount": {"amount_minor": 96000, "currency": "EUR"},
-                    "eta": "2027-01-12",
-                    "payment_terms_days": 30,
-                }
-            }
-        ]
+            goods(12),
+            money(96000),
+            date("2027-01-12"),
+        ],
+        texts=["Payment is due within 30 days of the invoice date."],
     )
 
 
@@ -312,10 +305,12 @@ B1_BARE = [
 def b1_roles(n: int) -> list[Any]:
     """The value only as a payment term, an identifier part, a goods quantity (no noun follows)."""
     return [
-        evidence(facts=[money(9600), {"order": {"payment_terms_days": n}}]),
-        evidence(facts=[money(9600), {"order": {"so_no": f"SO-2026-{n}"}}]),
+        evidence(
+            facts=[money(9600)], texts=[f"Payment is due within {n} days of the invoice date."]
+        ),
+        evidence(facts=[money(9600), rt.order(f"SO-2026-{n}")]),
         evidence(facts=[money(9600), goods(n)]),
-        evidence(facts=[money(9600), {"shipment": {"eta": "2027-01-12"}}, {"order": {"qty": n}}]),
+        evidence(facts=[money(9600), date("2027-01-12"), goods(n)]),
     ]
 
 

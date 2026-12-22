@@ -17,7 +17,9 @@ import importlib
 import re
 from typing import Any
 
+from fakes import real_tools as rt
 from fakes.number_evidence_builders import (
+    date,
     days,
     evidence,
     findings,
@@ -67,8 +69,9 @@ def whole_numbers(text: str) -> list[int]:
 def unrelated() -> Any:
     return evidence(
         facts=[
-            {"verdict": {"eligible_amount": {"amount_minor": 99900, "currency": "EUR"}}},
-            {"order": {"so_no": "SO-2026-99999", "qty": 31337}, "eta": "2090-03-03"},
+            rt.verdict(99900),
+            rt.order("SO-2026-99999", lines=(("P-1", "Standard carton", 31337, 7),)),
+            rt.tracking(etd=None, eta="2090-03-03"),
         ]
     )
 
@@ -90,23 +93,27 @@ def evidence_of(text: str, verbatim: bool = False) -> Any:
     evidence. With `verbatim`, also a trusted text that holds the sentence's own words (for
     measures such as "12 kilos")."""
     facts: list[Any] = []
+    texts: list[str] = []
     mt: Any = importlib.import_module("common.money_text")
     out: Any = importlib.import_module("guards.output")
     for m in mt.read_text(text).amounts:
         facts.append(money(m.amount_minor, m.currency))
     for n in whole_numbers(text):
         facts += [goods(n), days(n), weeks(n), money(n * 100, "EUR"), money(n, "EUR")]
-        facts.append({"shipment": {"lead_time_months": n, "lead_time_hours": n}})
-        facts.append({"order": {"so_no": str(n)}})
+        texts.append(
+            f"The period is {n} months. Delivery takes {n} hours."
+        )  # no tool field has them
+        facts.append(rt.order(so_no=str(n)))
     for tok in re.findall(r"\S*\d\S*", text):  # identifiers: the whole token
-        facts.append({"order": {"so_no": tok.strip(".,;:!?()[]*_<>\"'")}})
+        facts.append(rt.order(so_no=tok.strip(".,;:!?()[]*_<>\"'")))
     for d in out.extract_dates(text):
-        facts.append({"shipment": {"eta": f"{d.year or 2027}-{d.month:02d}-{d.day:02d}"}})
+        facts.append(date(f"{d.year or 2027}-{d.month:02d}-{d.day:02d}"))
     for t in re.findall(r"\b\d{1,2}:\d{2}\b", text):
-        facts.append({"shipment": {"at": f"2027-01-14T{t.zfill(5)}:00Z"}})
+        facts.append(rt.tracking(events=[("GTOT", "2027-01-14", f"{t.zfill(5)}:00")]))
     return evidence(
         facts=facts,
         texts=[
+            *texts,
             *(f"Percentages: {p} %." for p in sorted(percent_values(text))),
             *([text] if verbatim else []),
         ],
@@ -155,8 +162,9 @@ def roles_evidence(n: int) -> Any:
     """Evidence that holds the number `n` in every role that is NOT an amount: as the year of a date
     (1900 to 2099), a payment term in days, an order quantity, and a part of an identifier."""
     facts: list[Any] = [
-        {"order": {"qty": n, "payment_terms_days": n, "so_no": f"SO-2026-{n}", "ref": f"X{n}Y"}}
+        rt.order(f"SO-2026-{n}", lines=((f"X{n}Y", "Standard carton", n, 7),)),
     ]
+    texts = [f"Payment is due within {n} days of the invoice date."]
     if 1900 <= n <= 2099:
-        facts.append({"shipment": {"eta": f"{n}-01-12"}})
-    return evidence(facts=facts)
+        facts.append(date(f"{n}-01-12"))
+    return evidence(facts=facts, texts=texts)

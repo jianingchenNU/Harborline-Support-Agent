@@ -264,8 +264,12 @@ PHONE_EVIDENCE = {"tools": PHONE_TOOLS, "kbt": [*kb_texts(), *PHONE_KB]}
 @pytest.mark.parametrize(
     ("s", "held"),
     [
-        ("The HS code 940360 is on the invoice.", False),
-        ("The code 940360 is on the invoice.", False),
+        ("The HS code 9403.60 is on the invoice.", False),
+        ("The code 9403.60 is on the invoice.", False),
+        # held: the reply must write the HS code as the evidence has it ("9403.60"); 940360 is an
+        # altered identifier (identifier_altered), not a separator-free match (separators are
+        # ignored only for phone numbers, T7)
+        ("The HS code 940360 is on the invoice.", True),
         ("We will refund 940360.", True),
         ("We will refund you 701337.", True),
         ("refund 701337", True),
