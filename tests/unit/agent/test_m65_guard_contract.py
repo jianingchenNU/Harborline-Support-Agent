@@ -106,7 +106,12 @@ def test_apply_declines_replaces_the_text_and_drops_the_citations() -> None:
 
 @given(
     lang=st.sampled_from(LANGUAGES),
-    texts=st.lists(st.text(min_size=1, max_size=60), min_size=1, max_size=5),
+    # the schema refuses a NUL and a lone surrogate (not storable): the strategy leaves both out
+    texts=st.lists(
+        st.text(st.characters(codec="utf-8", exclude_characters="\x00"), min_size=1, max_size=60),
+        min_size=1,
+        max_size=5,
+    ),
     flags=st.lists(st.booleans(), min_size=5, max_size=5),
 )
 def test_property_only_flagged_paragraphs_change_and_never_carry_model_text(
@@ -176,3 +181,21 @@ def test_the_guard_prompt_names_the_run_date_and_the_verdict_and_stays_hold_only
     assert re.search(r"(only|can only)[^.]*hold|never[^.]*(rewrite|edit)", flat), (
         "hold-only stays stated"
     )
+
+
+@pytest.mark.parametrize("bad", ["a\x00b", "\udc80"])
+def test_a_draft_paragraph_with_a_nul_or_a_lone_surrogate_is_refused(bad: str) -> None:
+    with pytest.raises(ValidationError):
+        output(para(text=bad))
+
+
+def test_a_guard_detail_with_a_nul_is_stored_with_a_blank() -> None:
+    from agent.drafting.guard_model import GuardFinding, GuardVerdict, model_findings
+
+    verdict = GuardVerdict(
+        verdict="hold",
+        findings=[GuardFinding(check="grounding", claim="c", detail="bad\x00detail")],
+    )
+    (finding,) = model_findings(verdict)
+    assert "\x00" not in finding.detail
+    assert finding.detail == "bad detail"
