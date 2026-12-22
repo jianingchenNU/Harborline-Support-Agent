@@ -135,8 +135,10 @@ def test_a_number_word_that_is_no_count_in_a_money_sentence_is_a_finding(
 def test_the_same_number_word_in_a_sentence_without_money_is_no_finding(
     lang: str, word: str
 ) -> None:
+    # CHANGED (evidence rule 2, S1/R3a): "N of them" has no role (no count noun), and a number
+    # with no role is a finding in every sentence, money or not. The sentence is kept.
     text = f"The parcel left the depot {word} of them yesterday."
-    assert clean(text), text
+    assert held(text), text
 
 
 def test_the_hand_written_table_is_consistent_enough_to_trust() -> None:
@@ -487,7 +489,9 @@ def test_property_the_same_bare_number_in_a_sentence_without_money_is_no_finding
     case: tuple[Built, Any],
 ) -> None:
     b, _ = case
-    assert clean(b.text), b.text  # A5: a grouped number traces by value and type
+    # CHANGED (S1): the bare number of this sentence has no role, so it is a finding whatever the
+    # evidence holds; it is still read as no amount. The inserted forms are kept.
+    assert held(b.text), b.text
     assert read(b.text) == [], b.text
 
 
@@ -749,12 +753,20 @@ def test_ruling_iv_a_money_context_is_inherited_by_rows_list_lines_and_bare_numb
     [
         "| Item | Qty |\n| --- | --- |\n| Carton | 960 |",
         "Parts we ship:\n- 12 cartons\n- 3 pallets",
-        "The parcel left the depot.\n960",
-        "Measurements:\n- 960",
     ],
 )
 def test_ruling_iv_without_a_money_context_nothing_is_inherited(text: str) -> None:
     assert clean(text), text
+
+
+@pytest.mark.parametrize("text", ["The parcel left the depot.\n960", "Measurements:\n- 960"])
+def test_ruling_iv_a_bare_number_without_a_money_context_has_no_role_and_is_a_finding(
+    text: str,
+) -> None:
+    # CHANGED (S1): these two used to be clean ("nothing is inherited" from a money context);
+    # a number with no role is a finding. They are still read as no amount.
+    assert held(text), text
+    assert read(text) == [], text
 
 
 def test_ruling_iv_a_count_line_in_a_money_table_is_a_count() -> None:

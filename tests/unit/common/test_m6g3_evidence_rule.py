@@ -470,7 +470,6 @@ R1_CLEAN = [
         [],
         ["status of SO-2026-14903?"],
     ),
-    ("We have your claim for the 3 damaged cartons on file.", [], [], ["3 damaged cartons"]),
     ("We will refund EUR 960.00 for the 3 damaged cartons.", [money(96000), damaged(3)], [], []),
     ("We will refund EUR 960.00 for the 12 cartons.", [money(96000), goods(12)], [], []),
     ("The refund is made within 7 days.", [days(7)], [], []),
@@ -494,7 +493,9 @@ def test_r1_c_traced_or_buyer_repeated_numbers_outside_commitments_are_clean(
 def test_ruling_c_a_buyer_named_goods_quantity_is_repeatable_but_not_beside_a_commitment_term() -> (
     None
 ):
-    ev = evidence(buyer=["we ordered 20 cartons"])
+    # CHANGED (T1b replaces ruling c): the buyer's quantity is accepted only as the buyer's own
+    # contiguous phrase ("order of 20 cartons"), never beside a commitment term.
+    ev = evidence(buyer=["we need an order of 20 cartons"])
     assert not findings("Thank you for your order of 20 cartons.", ev)
     assert findings("We will refund all 20 cartons.", ev)
     assert findings("We will replace the 20 cartons.", ev)
@@ -512,7 +513,9 @@ R2 = [
     ("The photos are due within 7 days.", [goods(7)], True),
     ("The 12 cartons left the depot yesterday.", [goods(12)], False),
     ("The 12 cartons left the depot yesterday.", [days(12)], True),
-    ("Section 7 explains the process.", [days(7)], False),
+    # CHANGED (S1f): "Section 7" is no duration and no identifier of the evidence; the days(7) fact
+    # is a duration of another role, so the number is a finding (it was clean under the old rule)
+    ("Section 7 explains the process.", [days(7)], True),
     ("Section 7 explains the process.", [], True),
 ]
 
@@ -680,7 +683,9 @@ def test_e5_a_fraction_or_multiple_in_words_beside_a_commitment_term_is_a_findin
 
 
 def test_e5_a_fraction_word_in_a_sentence_without_commitment_or_amount_is_not_a_finding() -> None:
-    assert not findings("Half of our customers prefer pallets.", evidence())
+    # CHANGED (S1i): a fraction word is a finding in every sentence unless it stands verbatim in a
+    # trusted text; the sentence is kept.
+    assert findings("Half of our customers prefer pallets.", evidence())
 
 
 # ---------------------------------------------------------------------------------------------
@@ -804,3 +809,14 @@ def test_the_cost_grows_linearly_on_the_red_teams_shapes(shape: str) -> None:
     small, large = run(6000), run(24000)
     assert large < 1.0, (shape, large)
     assert large <= max(9 * small, 0.25), (shape, small, large)
+
+
+def test_t1b_the_buyers_quantity_is_clean_only_as_the_buyers_contiguous_phrase() -> None:
+    # CHANGED (T1b): this sentence was in the clean list of r1_c with the buyer text "3 damaged
+    # cartons" (a quantity repeated anywhere). Now only the contiguous phrase counts.
+    sentence = "We have your claim for the 3 damaged cartons on file."
+    assert findings(sentence, evidence(buyer=["3 damaged cartons"]))
+    assert not findings(
+        "We have your claim of 3 damaged cartons on file.",
+        evidence(buyer=["Please see our claim of 3 damaged cartons"]),
+    )
