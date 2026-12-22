@@ -132,9 +132,10 @@ eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed
 # with MODEL_MODE=replay (committed cassettes; no model key reaches a container) at the
 # registry's default autonomy. M6.4 (owner ruling 2026-12-21): the demo runs on its own database,
 # harborline_demo, never the dev one, so it does not depend on how often it ran before. In order:
-# start the shared services and TEI (profile rag); stop api, worker, commerce-mcp and
-# logistics-mock; build the template harborline_demo_template when it is missing or stale
-# (scripts/demo_db.py: migrations, checkpoint tables, KB ingest, the demo supervisor, the
+# start the shared services and TEI (profile rag); run the one-shot pg-bootstrap on its own
+# (`up --wait` counts a one-shot's exit 0 as a failure; as in ci.yml); stop api, worker,
+# commerce-mcp and logistics-mock; build the template harborline_demo_template when it is
+# missing or stale (scripts/demo_db.py: migrations, checkpoint tables, KB ingest, the demo supervisor, the
 # logistics rows of the demo buyers); recreate harborline_demo from it; start the stack on it
 # (HARBORLINE_DB_NAME, Valkey DB 2 via HARBORLINE_VALKEY_DB; fake ERP, fixed clock 2026-12-08);
 # recreate commerce-mcp (a fresh fake ERP); issue the demo supervisor a one-day token that is
@@ -144,7 +145,8 @@ eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed
 DEMO_SUPERVISOR ?= demo-supervisor@harborline.example
 demo: env ## Demo set on its own database harborline_demo (recreated from a template each run): post the four demo emails to the containers (MODEL_MODE=replay, fake ERP, fixed clock 2026-12-08, TEI profile rag) and print each outcome
 	@echo "make demo: the demo runs on its own database harborline_demo, recreated from its template on every run (the dev database is not touched); make up afterwards is the dev stack again"
-	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1800 postgres pg-bootstrap valkey minio mailpit tei-embed tei-rerank
+	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1800 postgres valkey minio mailpit tei-embed tei-rerank
+	$(COMPOSE) run --rm pg-bootstrap
 	$(COMPOSE) --profile erp --profile rag stop api worker commerce-mcp logistics-mock
 	$(UV) run --frozen python scripts/demo_db.py template
 	$(UV) run --frozen python scripts/demo_db.py reset

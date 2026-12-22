@@ -443,6 +443,9 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    /bootstrap/bootstrap.sql`), not one file: a replaced bootstrap.sql left a stale inode that
    Docker Desktop could not mount, so the exited container could not restart (lead, after two
    failed `make demo` starts).
+   (g) `make demo` runs pg-bootstrap as its own step (`$(COMPOSE) run --rm pg-bootstrap`,
+   as in ci.yml) directly after the `up --wait` of the six shared services: Compose v5.0.1's
+   `--wait` counts the one-shot's exit 0 as a failure when it is named in the `up` (lead).
 
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 
