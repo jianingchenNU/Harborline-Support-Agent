@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from agent.llm.cassette import case_context
 from common.config import Settings, get_settings
-from evals.demo.driver import CASES_PATH, DEMO_DIR, load_cases, redact
+from evals.demo.driver import CASES_PATH, DEMO_DIR, SEED_DIR, load_cases, preflight, redact
 
 if TYPE_CHECKING:
     from agent.llm.router import ModelRouter
@@ -47,6 +47,8 @@ SUITE = "demo"
 RECORDED_PATH = DEMO_DIR / "recorded.json"
 REPO_ROOT = DEMO_DIR.parents[1]
 EXIT_OK, EXIT_MISSES, EXIT_REFUSED, EXIT_NO_KEY = 0, 1, 2, 3
+EXIT_FAILED_OUTCOMES = 1  # M6.4: a demo outcome not as expected (like a miss: the run failed)
+OK_MARK = " [ok]"
 HINT = "re-record with make test-live SUITE=demo"
 # arq: `Worker.health_check_key` = queue name + `arq.constants.health_check_key_suffix`
 # (".venv/.../arq/constants.py: default_queue_name 'arq:queue', suffix ':health-check'"); a
@@ -128,6 +130,20 @@ class Probes(Protocol):
 class RunResult:
     misses: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
     tool_results: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    # M6.4: case id -> the driver's outcome line of the case (`outcome_lines`; ends " [ok]" when
+    # the outcome is as expected). A case with no line did not report an outcome: a failure.
+    outcomes: dict[str, str] = field(default_factory=dict[str, str])
+
+    def failed_outcomes(self, case_ids: Sequence[str]) -> dict[str, str]:
+        """case id -> why its outcome failed (its line, or "no outcome"), in case order."""
+        failed: dict[str, str] = {}
+        for case_id in case_ids:
+            line = self.outcomes.get(case_id)
+            if line is None:
+                failed[case_id] = f"{case_id}: no outcome reported"
+            elif not line.endswith(OK_MARK):
+                failed[case_id] = f"{case_id}: {line}"
+        return failed
 
 
 def _default(name: str) -> str:
@@ -147,12 +163,14 @@ def refusals(
     model_ids: Mapping[str, str],
     probes: Probes,
     cases: Sequence[Mapping[str, Any]] | None = None,
+    seed_dir: Path = SEED_DIR,
 ) -> list[str]:
-    """Every reason the recording must not start (empty: go). Ids, dates and order numbers
-    only: never a credential."""
+    """Every reason the recording must not start (empty: go), before the first post. Ids,
+    dates and order numbers only: never a credential. The driver's `preflight` against the
+    seed comes first (M6.4: as `make demo` refuses)."""
     del settings  # the model ids are compared with the Settings defaults the containers use
     cases = list(cases) if cases is not None else load_cases()
-    out: list[str] = []
+    out: list[str] = list(preflight(cases, seed_dir))
     for role, name in (("fast", "model_fast"), ("reasoning", "model_reasoning")):
         want = _default(name)
         if model_ids.get(role) != want:
@@ -203,11 +221,14 @@ async def execute(
     runner: Runner,
     recorded_path: Path,
     out: Callable[[str], None],
+    seed_dir: Path = SEED_DIR,
 ) -> tuple[int, RunResult | None]:
     """Preflight, run, report: the code and the run's result (None when refused)."""
     cases = load_cases()
     model_ids = {"fast": settings.model_fast, "reasoning": settings.model_reasoning}
-    problems = refusals(settings, model_ids=model_ids, probes=probes, cases=cases)
+    problems = refusals(
+        settings, model_ids=model_ids, probes=probes, cases=cases, seed_dir=seed_dir
+    )
     if problems:
         for problem in problems:
             out(f"refused: {problem}")
@@ -218,6 +239,12 @@ async def execute(
         for case_id, what in result.misses.items():
             out(redact(f"{case_id}: cassette miss in replay ({', '.join(what)}); {HINT}"))
         return EXIT_MISSES, result
+    failed = result.failed_outcomes([str(c["id"]) for c in cases])
+    if failed:  # the ledger and the cassettes stay; recorded.json is not written
+        for line in failed.values():
+            out(redact(f"outcome failed: {line}"))
+        out(f"demo: {len(failed)} of {len(cases)} outcomes not as expected; nothing accepted")
+        return EXIT_FAILED_OUTCOMES, result
     if record:
         case_ids = [str(c["id"]) for c in cases]
         write_recorded(
@@ -240,6 +267,7 @@ def main(
     runner: Runner | None = None,
     recorded_path: Path | None = None,
     out: Callable[[str], None] = print,
+    seed_dir: Path | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals.demo.record", allow_abbrev=False)
     parser.add_argument("--record", action="store_true", help="record (needs the API key)")
@@ -266,6 +294,7 @@ def main(
             runner=runner,
             recorded_path=recorded_path if recorded_path is not None else RECORDED_PATH,
             out=out,
+            seed_dir=seed_dir if seed_dir is not None else SEED_DIR,
         )
     )
     return code
@@ -514,10 +543,21 @@ class StackRunner:
         worker = self._worker(clock)
         task = asyncio.create_task(worker.async_run())
 
+        outcomes: dict[str, str] = {}
+
         async def job(case: Mapping[str, Any]) -> None:
+            lines: list[str] = []
+
+            def out(line: str) -> None:
+                lines.append(line)
+                self._out(line)
+
             await asyncio.to_thread(
-                run_demo, [case], post=poster, db=db, mail=mail, approver=approver, out=self._out
+                run_demo, [case], post=poster, db=db, mail=mail, approver=approver, out=out
             )
+            # the case's outcome line (`outcome_lines`: the last line run_demo prints)
+            if lines:
+                outcomes[str(case["id"])] = lines[-1]
 
         try:
             await run_cases(cases, job)
@@ -532,7 +572,7 @@ class StackRunner:
         for model in models:
             for case_id in getattr(model, "misses", []) or []:
                 misses.setdefault(str(case_id), []).append(str(getattr(model, "model_id", "?")))
-        return RunResult(misses=misses, tool_results=tool_results)
+        return RunResult(misses=misses, tool_results=tool_results, outcomes=outcomes)
 
 
 __all__ = [

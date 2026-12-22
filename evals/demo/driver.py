@@ -177,9 +177,37 @@ def _jsonl(path: Path) -> list[dict[str, Any]]:
     return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
+def claim_line_problems(
+    cid: str, so_no: str, claim_lines: Sequence[Mapping[str, Any]], seed_dir: Path
+) -> list[str]:
+    """M6.4: each claimed article (`seed.claim_lines`: sku, qty_ordered, price_unit_minor) is a
+    line of the order in the seed (`order_lines.jsonl`, its `product_ref` mapped to the ERP
+    `sku` through `products.jsonl`) with that quantity and unit price."""
+    sku_of = {str(p.get("ref")): str(p.get("sku")) for p in _jsonl(seed_dir / "products.jsonl")}
+    lines = [
+        line for line in _jsonl(seed_dir / "order_lines.jsonl") if line.get("order_ref") == so_no
+    ]
+    problems: list[str] = []
+    for claim in claim_lines:
+        sku = str(claim.get("sku"))
+        rows = [line for line in lines if sku_of.get(str(line.get("product_ref"))) == sku]
+        if not rows:
+            problems.append(f"{cid}: order {so_no} has no line with sku {sku} in the seed")
+            continue
+        want = (claim.get("qty_ordered"), claim.get("price_unit_minor"))
+        if not any((r.get("qty"), r.get("price_unit_minor")) == want for r in rows):
+            found = ", ".join(f"qty {r.get('qty')} at {r.get('price_unit_minor')}" for r in rows)
+            problems.append(
+                f"{cid}: order {so_no} line sku {sku} is {found} in the seed, the case claims "
+                f"qty {want[0]} at {want[1]}"
+            )
+    return problems
+
+
 def preflight(cases: Sequence[Mapping[str, Any]], seed_dir: Path) -> list[str]:
     """The cases the generated seed (`data/build`) does not support: the sender must be a
-    verified contact of the case's buyer and the order must be the buyer's, with its status."""
+    verified contact of the case's buyer, the order must be the buyer's, with its status, and
+    every claimed article (`seed.claim_lines`) a line of that order (`claim_line_problems`)."""
     contacts = _jsonl(seed_dir / "contacts.jsonl")
     orders = _jsonl(seed_dir / "orders.jsonl")
     problems: list[str] = []
@@ -202,6 +230,9 @@ def preflight(cases: Sequence[Mapping[str, Any]], seed_dir: Path) -> list[str]:
                 f"{cid}: order {seed['so_no']} has status {order.get('status')}, "
                 f"expected {seed['status']}"
             )
+        claim_lines: Sequence[Mapping[str, Any]] = seed.get("claim_lines") or []
+        if claim_lines:
+            problems += claim_line_problems(cid, str(seed["so_no"]), claim_lines, seed_dir)
     return problems
 
 

@@ -33,10 +33,14 @@ class DemoSuite:
             recorded_path=RECORDED_PATH,
             out=out,
         )
-        cases = len(load_cases())
+        case_ids = [str(c["id"]) for c in load_cases()]
+        cases = len(case_ids)
         misses = sorted(result.misses) if result is not None else []
         failures = [x for x in lines if x.startswith("refused:")]
-        passed = cases - len(misses) if result is not None else 0
+        # M6.4: a failed outcome is a failure of the suite, not only a cassette miss
+        failed = result.failed_outcomes(case_ids) if result is not None else {}
+        failures += list(failed.values())
+        passed = cases - len(set(misses) | set(failed)) if result is not None else 0
         return SuiteReport(
             suite=self.name, cases=cases, passed=passed, failures=failures, misses=misses,
             metrics={"exit": code},
