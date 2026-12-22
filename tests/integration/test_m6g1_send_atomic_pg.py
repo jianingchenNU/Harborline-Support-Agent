@@ -191,7 +191,8 @@ async def write_human(world: World, ids: dict[str, Any]) -> None:
     async with world.api.owner.begin() as c:
         await c.execute(
             text(
-                "UPDATE app.tickets SET flags = array_append(flags, 'human_requested')"
+                "UPDATE app.tickets SET flags = CASE WHEN flags @> '[\"human_requested\"]'::jsonb THEN flags"
+                " ELSE flags || '[\"human_requested\"]'::jsonb END"
                 " WHERE id = :t"
             ),
             {"t": uuid.UUID(ids["ticket_id"])},

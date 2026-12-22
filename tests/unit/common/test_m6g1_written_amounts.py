@@ -258,6 +258,29 @@ def test_a_number_word_beside_no_currency_or_percent_word_is_not_unreadable(text
     assert mt().unreadable_amounts(text) == []
 
 
+# A number word AFTER a complete amount belongs to the sentence ("due" = owed in English, "sei" =
+# "you are" in Italian), not to the amount; a number word beside a currency word with no number
+# is unreadable.
+COMPLETE_THEN_WORD = [
+    ("11,000.00 EUR due on 2026-12-30", [(1_100_000, E)]),
+    ("EUR 50.00 sei", [(5000, E)]),
+]
+
+
+@pytest.mark.parametrize(("text", "expected"), COMPLETE_THEN_WORD)
+def test_a_number_word_after_a_complete_amount_leaves_it_read_and_unflagged(
+    text: str, expected: list[tuple[int, str]]
+) -> None:
+    assert read(text) == expected
+    assert mt().unreadable_amounts(text) == []
+
+
+@pytest.mark.parametrize("text", ["rimborseremo due euro", "euro due"])
+def test_a_number_word_beside_a_currency_word_with_no_number_is_unreadable(text: str) -> None:
+    assert mt().unreadable_amounts(text) != []
+    assert read(text) == []
+
+
 # --- the property: every accepted rendering reads back as the same Money ----------------------------------------
 WORDS = {
     "EUR": ["euro", "euros", "Euro", "Euros", "EUR", "eur"],
