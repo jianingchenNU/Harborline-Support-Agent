@@ -12,7 +12,9 @@ Each table is one side of a rule; the property over the grammar is in test_m6g2_
   round 1 negatives: no amount and no finding.
 Rulings (scratchpad/gate2-fixes.md, "Rulings on G2"):
  (a) a number between a currency and a unit word belongs to the unit ONLY when the currency stands
-     directly after a currency-of-payment preposition (in, en, em); without it the text is a finding;
+     directly after a currency-of-payment preposition (in, en, em) AND a time noun follows; without it
+     the text is a finding (round 3: this is accounted kind (d), a count, and the neighbour rule that
+     implemented it is replaced by the money-sentence rule; the pins below are unchanged);
  (b) "A one dollar note", "Two pound samples" stay findings;
  line break = clause boundary: "in EUR\\nOne of our colleagues" is no finding, "960\\nEUR" is read or
  reported.
