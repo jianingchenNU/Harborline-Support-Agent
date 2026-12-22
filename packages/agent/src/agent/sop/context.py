@@ -93,7 +93,8 @@ async def buyer_thread_text(ctx: RunContext, state: SopState) -> str | None:
         earlier = (
             (
                 await session.execute(
-                    select(Message).where(
+                    select(Message)
+                    .where(
                         Message.ticket_id == ticket.id,
                         Message.id != message.id,
                         Message.direction == "inbound",
@@ -101,6 +102,8 @@ async def buyer_thread_text(ctx: RunContext, state: SopState) -> str | None:
                         Message.buyer_id == ticket.buyer_id,
                         Message.received_at <= message.received_at,
                     )
+                    # M6 gate 3: in the order received (id breaks a tie), never the plan's
+                    .order_by(Message.received_at, Message.id)
                 )
             )
             .scalars()

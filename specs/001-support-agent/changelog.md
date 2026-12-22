@@ -182,6 +182,14 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   (`created_at, id, ordinal`) 2 + 5 misses, `chunk_id` 0 misses everywhere. `ORDER BY
   c.chunk_id` is the order of the recordings; nothing was re-recorded and no cassette changed.
   The demo cassettes replay only under `make demo` (run by the lead).
+- **M6 gate round 3, earlier buyer messages in the order received** (lead ruling 2026-12-22):
+  `agent.sop.context.buyer_thread_text` (the text owner ruling 4 reads for an order the buyer
+  named; code only, never shown to a model) read the earlier inbound messages with no ORDER BY.
+  Now this message first, then the earlier ones by `received_at`, then `id`. The SOP replays
+  (m54e, sop-dev, send_document, eval consistency) keep 0 misses. Audit of the other queries
+  whose rows reach a model request (drafter, gather, classifier, guard): the drafter's earlier
+  messages and drafts, the attachments and the KB candidates already have a fixed order; the rest
+  read single rows.
 - **Approval-token purge** (since M5b): each decision deletes every expired or closed approval
   token. Kept as designed; it also applies to rows left by tests in the dev database.
 
