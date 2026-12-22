@@ -44,7 +44,14 @@ CLEAN = "Hello Anna, we issue a credit note of EUR 1,150.00 for the damaged good
 EDITED_CLEAN = "Hello Anna, we credit EUR 900.00 because two cartons were repairable."
 
 
-async def add_draft(env: Env, req: Req, *, version: int = 1, body: str = "Dear buyer, ...") -> Any:
+async def add_draft(
+    env: Env,
+    req: Req,
+    *,
+    version: int = 1,
+    body: str = "Dear buyer, ...",
+    snapshot: dict[str, Any] | None = None,
+) -> Any:
     async with env.owner.begin() as c:
         from sqlalchemy import text
 
@@ -64,7 +71,7 @@ async def add_draft(env: Env, req: Req, *, version: int = 1, body: str = "Dear b
                 "b": body,
                 "p": json.dumps([{"subtask": "damage_claim", "text": body, "citations": []}]),
                 "snap": json.dumps(
-                    run_evidence()
+                    run_evidence() if snapshot is None else snapshot
                 ),  # M6 gate 3 test: a draft carries the evidence of its run
             },
         )

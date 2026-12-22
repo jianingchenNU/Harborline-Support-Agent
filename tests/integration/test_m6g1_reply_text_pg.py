@@ -1,3 +1,4 @@
+# ruff: noqa: PT018
 # ruff: noqa: F811
 """M6 gate round 1, finding F1: an approver's reply text in an ordinary written form, at the
 decision API (real Postgres). The api uses the same extractor as the output guard
@@ -71,10 +72,32 @@ async def test_the_approved_amount_written_in_words_is_accepted(env: Env) -> Non
     assert resp.status_code == 200, resp.text
 
 
+ORDINARY = "Hello Anna, we invoice in euros and 12 out of 15 cartons are fine. Kind regards"
+
+
 async def test_ordinary_text_with_currency_words_is_accepted(env: Env) -> None:
+    """The quantities of the text come from the evidence of the run (M6 gate 3): the draft's
+    snapshot holds goods quantities 12 and 15."""
+    from fakes.number_evidence_builders import evidence, goods, money
+
     sam = await env.user(["supervisor"])
     req = await env.request()
-    await add_draft(env, req)
-    text = "Hello Anna, we invoice in euros and 12 out of 15 cartons are fine. Kind regards"
-    resp = await env.decide(sam, req.id, "approve", reply_text=text)
+    snap = evidence(facts=[money(115000), goods(12), goods(15)]).to_json()
+    await add_draft(env, req, snapshot=snap)
+    resp = await env.decide(sam, req.id, "approve", reply_text=ORDINARY)
     assert resp.status_code == 200, resp.text
+
+
+async def test_the_same_text_without_those_quantities_in_the_evidence_is_a_422(env: Env) -> None:
+    """The other direction: with the run's ordinary evidence (neither quantity) the numbers are
+    untraced; the 422 names them and nothing is stored."""
+    sam = await env.user(["supervisor"])
+    req = await env.request()
+    await add_draft(env, req)  # run_evidence(): holds neither 12 nor 15
+    resp = await env.decide(sam, req.id, "approve", reply_text=ORDINARY)
+    assert resp.status_code == 422, resp.text
+    body = resp.json()
+    assert body["error"] == "reply_text_rejected"
+    untraced = [f for f in body["findings"] if f["check"] == "untraced_number"]
+    assert untraced and any("12" in f["detail"] or "15" in f["detail"] for f in untraced), body
+    await untouched(env, req)
