@@ -58,6 +58,9 @@ class Snapshot:
     pending_approvals: tuple[str, ...]
     executed_writes: tuple[str, ...]
     credit_note_ref: str | None
+    # M6.4: the newest draft of the message is a `reply` with status `held` (L0: a person sends)
+    held_reply: bool = False
+    held_reply_text: str = ""
 
 
 @dataclass(frozen=True)
@@ -71,6 +74,22 @@ class Observation:
     credit_note_ref: str | None
     mailpit_to: tuple[str, ...]
     mailpit_subjects: tuple[str, ...]
+    held_reply: bool = False
+    held_reply_text: str = ""
+
+
+HELD_TEXT = "reply drafted, held for review"
+
+
+def states_amount(text: str, amount: str) -> bool:
+    """Whether `text` states `amount` ("GBP 469.44"): the currency and the number in either
+    order ("GBP 469.44" or "469.44 GBP"), whitespace or a no-break space between them; the
+    number is never part of a longer number (1469.44 and 469.445 do not match)."""
+    currency, number = amount.split()
+    cur = r"(?<![A-Za-z])" + re.escape(currency) + r"(?![A-Za-z])"
+    num = r"(?<![\d.])" + re.escape(number) + r"(?!\d)"
+    gap = r"[\s\u00a0]+"
+    return re.search(f"{cur}{gap}{num}|{num}{gap}{cur}", text) is not None
 
 
 class Database(Protocol):
@@ -130,13 +149,19 @@ def verify(case: Mapping[str, Any], obs: Observation) -> list[str]:
             problems.append("a reply subject without the ticket tag")
     elif obs.mailpit_to:
         problems.append("a reply in Mailpit, expected none")
+    if expect.get("held_reply"):  # M6.4: L0, the reply is drafted and held for a person
+        if not obs.held_reply:
+            problems.append("no held reply draft, expected one held for review")
+        amount = str(expect.get("held_reply_amount") or "")
+        if amount and not states_amount(obs.held_reply_text, amount):
+            problems.append(f"the held reply does not state {amount}")
     return problems
 
 
 def _describe(case: Mapping[str, Any], obs: Observation) -> str:
     expect: Mapping[str, Any] = case["expect"]
     parts: list[str] = []
-    if expect["reply"]:
+    if expect["reply"] or expect.get("held_reply"):
         if expect["approvals_min"]:
             parts.append(f"{obs.approvals_given} approval(s) given")
         if "issue_credit_note" in expect["writes"]:
@@ -148,6 +173,8 @@ def _describe(case: Mapping[str, Any], obs: Observation) -> str:
         )
     if obs.mailpit_to:
         parts.append("reply in Mailpit to " + ", ".join(obs.mailpit_to))
+    elif obs.held_reply:
+        parts.append(HELD_TEXT)
     else:
         parts.append("no reply")
     return ", ".join(parts)
@@ -354,6 +381,8 @@ def run_demo(
                 credit_note_ref=snap.credit_note_ref,
                 mailpit_to=tuple(to),
                 mailpit_subjects=tuple(subjects),
+                held_reply=snap.held_reply,
+                held_reply_text=snap.held_reply_text,
             )
         )
     lines = outcome_lines(cases, observations, replay=replay)
@@ -467,9 +496,19 @@ class DemoDatabase:
                         {"t": ticket_id},
                     )
                 ).all()
+                newest = (
+                    await conn.execute(
+                        text(
+                            "SELECT kind, status, body_text FROM app.reply_drafts "
+                            "WHERE message_id = :id ORDER BY version DESC, created_at DESC LIMIT 1"
+                        ),
+                        {"id": message_id},
+                    )
+                ).first()
         finally:
             await engine.dispose()
         pending = tuple(str(r[0]) for r in requests if r[1] == "awaiting_approval")
+        held = newest is not None and newest[0] == "reply" and newest[1] == "held"
         resuming = any(r[1] == "approved" for r in requests)
         writes: list[str] = []
         credit_note: str | None = None
@@ -492,6 +531,8 @@ class DemoDatabase:
             pending_approvals=pending,
             executed_writes=tuple(writes),
             credit_note_ref=credit_note,
+            held_reply=held,
+            held_reply_text=str(newest[2] or "") if held and newest is not None else "",
         )
         settled = is_settled(
             processed=processed is not None,
@@ -667,6 +708,7 @@ __all__ = [
     "rate_limit_problems",
     "redact",
     "run_demo",
+    "states_amount",
     "verify",
 ]
 

@@ -408,6 +408,18 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    real time; no constraint ties `claimed_at` to `sent_at`. Demo-only limits recorded in the
    plan (holding replies and the stale-`sending` check stay on the run clock).
 
+16. **demo-2 at L0 holds its reply (lead ruling 2026-12-22, owner item; deviation from change G).**
+   `damage_claim` is L0 at the registry defaults, and spec §5 and features/09 say a person sends
+   at L0. So demo-2 ends `human_review / autonomy_review` with its reply drafted and held, not
+   sent. The product stays; the demo expectation changed (`expect.reply` false, `held_reply`
+   true, `held_reply_amount` "GBP 469.44"). Change G planned a sent reply for each demo email,
+   which demo-2 no longer shows: owner item. The driver reads the newest `app.reply_drafts` row of
+   the message (read only: kind `reply` and status `held`, and its body). `verify()` checks the
+   held reply and that its body states the amount, with currency and number in either order,
+   whitespace or a no-break space between them, never as part of a longer number
+   (`states_amount`). The outcome line shows the approvals given, the credit note and "reply
+   drafted, held for review".
+
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 
 1. **Handoff precedence.** A draft's `handoff` replaces a run reason of none, `reply_required` or
