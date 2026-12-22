@@ -170,6 +170,18 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   new count-noun tests.
   Recorded texts and the published KB: 0 findings. Known limits and accepted false alarms in plan
   §8; plan §4.1b gains the far-ahead-clock limit of the rate window (m6-plan agent decision 21).
+- **M6 gate round 3, the guard reads the cited chunks in a fixed order** (lead ruling
+  2026-12-22): `guard_output._CHUNKS` had no ORDER BY, so the KB blocks of the guard request came
+  in the planner's order. A rolled-back KB ingest of a test (`fakes.m61_env.ingest_kb`) leaves
+  dead tuples; `kb_documents` stays below its autovacuum threshold after one ingest, the plan
+  changes to a hash join over a sequential scan and the order of the cited chunks changes, so the
+  kb-e2e replay missed its guard cassettes when it ran after that test (the unexplained batch
+  failure). Candidates replayed with the dead tuples present (kb-e2e-dev, kb-e2e-test, reply-dev,
+  guard-dev; the reply and guard test splits are dated measurements and not replayed):
+  citation order (`array_position`) 6 + 13 misses, document insertion order
+  (`created_at, id, ordinal`) 2 + 5 misses, `chunk_id` 0 misses everywhere. `ORDER BY
+  c.chunk_id` is the order of the recordings; nothing was re-recorded and no cassette changed.
+  The demo cassettes replay only under `make demo` (run by the lead).
 - **Approval-token purge** (since M5b): each decision deletes every expired or closed approval
   token. Kept as designed; it also applies to rows left by tests in the dev database.
 

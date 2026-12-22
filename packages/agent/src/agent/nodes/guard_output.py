@@ -85,10 +85,14 @@ SOURCE_CODE, SOURCE_GUARD = "code", "guard"
 UNAVAILABLE_DETAIL = "the output guard gave no valid answer in time"
 
 _log = get_logger(__name__)
+# M6 gate 3: a fixed order (chunk_id), so the guard request does not depend on the query plan
+# (a rolled-back ingest's dead tuples changed the plan and with it the order); chunk_id is the
+# order the committed cassettes were recorded in (measured against all replays).
 _CHUNKS = text(
     "SELECT c.chunk_id, d.doc_id, d.version, d.title, c.section_path, c.content"
     " FROM app.kb_chunks c JOIN app.kb_documents d ON d.id = c.document_id"
     " WHERE c.chunk_id = ANY(CAST(:ids AS text[]))"
+    " ORDER BY c.chunk_id"
 )
 
 
