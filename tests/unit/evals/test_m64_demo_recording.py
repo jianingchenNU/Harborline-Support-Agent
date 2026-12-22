@@ -256,7 +256,9 @@ class FakeProbes:
         alive: bool = False,
         as_of: date = date(2026, 12, 8),
         claims: dict[str, int] | None = None,
+        database: str = "harborline_demo",
     ) -> None:
+        self.database = database
         self.alive = alive
         self.as_of = as_of
         self.claims = claims or {}
@@ -266,6 +268,9 @@ class FakeProbes:
 
     def fx_as_of(self) -> date:
         return self.as_of
+
+    def current_database(self) -> str:
+        return self.database
 
     def claims_for_order(self, so_no: str) -> int:
         return self.claims.get(so_no, 0)

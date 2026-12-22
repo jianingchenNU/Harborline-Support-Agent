@@ -171,6 +171,10 @@ def test_driver_main_posts_with_the_demo_clock(
     monkeypatch.setattr(driver, "check_recorded", lambda path, fp: [])
     monkeypatch.setattr(driver, "run_demo", lambda cases, **kw: 0)
     monkeypatch.setattr(config, "get_settings", lambda: FakeSettings())
+    # M6.4 (own database): main reads `select current_database()` first; the demo one passes
+    monkeypatch.setattr(
+        driver.DemoDatabase, "current_database", lambda self: "harborline_demo", raising=False
+    )
     monkeypatch.setenv(driver.PAT_ENV, "hlpat_" + "A" * 43)
     assert driver.main([]) == 0
     capsys.readouterr()
@@ -179,14 +183,19 @@ def test_driver_main_posts_with_the_demo_clock(
 
 
 # --- 2. make demo builds the images ---------------------------------------------------------------
-def test_the_first_up_of_make_demo_builds_the_images() -> None:
+def test_the_up_that_starts_the_stack_builds_the_images() -> None:
+    """M6.4 (own database): the first `up` now starts only the shared services (no image of
+    ours); the `up` that starts api and worker on the demo database is the one that builds."""
     lines = expand("demo", makefile_recipes())
     ups = [x for x in lines if " up -d" in x]
-    assert len(ups) >= 2, ups
-    first, recreate = ups[0], ups[1]
-    assert "--build" in first.split(), "an image older than the checkout must not run"
-    assert "--no-deps" in recreate and "--force-recreate" in recreate and "commerce-mcp" in recreate
-    assert "--wait" in first
+    assert len(ups) >= 3, ups
+    stack = next(
+        x for x in ups if "HARBORLINE_DB_NAME=harborline_demo" in x and "--no-deps" not in x
+    )
+    recreate = next(x for x in ups if "--no-deps" in x)
+    assert "--build" in stack.split(), "an image older than the checkout must not run"
+    assert "--force-recreate" in recreate and "commerce-mcp" in recreate
+    assert "--wait" in stack
 
 
 # --- 3. a second and third demo run: the rate limit meets the fixed clock --------------------------
