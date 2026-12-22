@@ -41,6 +41,8 @@ REDACTED = "[redacted]"
 RECORDED_PATH = DEMO_DIR / "recorded.json"
 RERECORD = "make test-live SUITE=demo"
 MISS_TEXT = f"cassette miss in replay: re-record with {RERECORD}"
+# a recording's model_unavailable is not a cassette miss (a provider error, a ledger limit)
+RECORDING_UNAVAILABLE_TEXT = "model unavailable during the recording: see the ledger and the log"
 _PAT = re.compile(r"hlpat_[A-Za-z0-9_\-]+")
 _JWT = re.compile(r"eyJ[A-Za-z0-9_\-]*(?:\.[A-Za-z0-9_\-]*)*")
 _BEARER = re.compile(r"(?i)(bearer\s+)\S+")
@@ -152,9 +154,14 @@ def _describe(case: Mapping[str, Any], obs: Observation) -> str:
 
 
 def outcome_lines(
-    cases: Sequence[Mapping[str, Any]], observations: Sequence[Observation]
+    cases: Sequence[Mapping[str, Any]],
+    observations: Sequence[Observation],
+    *,
+    replay: bool = True,
 ) -> list[str]:
-    """One line per case, `N. <title>: <outcome> [ok]` or `... [FAIL: <problems>]`."""
+    """One line per case, `N. <title>: <outcome> [ok]` or `... [FAIL: <problems>]`. A run that
+    ended `model_unavailable` is a cassette miss in replay; in a recording it is named as such
+    (`replay=False`)."""
     by_id = {o.case_id: o for o in observations}
     lines: list[str] = []
     for n, case in enumerate(cases, start=1):
@@ -164,7 +171,7 @@ def outcome_lines(
             continue
         problems = verify(case, obs)
         if obs.review_reason == "model_unavailable":  # the container's replay found no cassette
-            problems = [*problems, MISS_TEXT]
+            problems = [*problems, MISS_TEXT if replay else RECORDING_UNAVAILABLE_TEXT]
         mark = "[ok]" if not problems else f"[FAIL: {'; '.join(problems)}]"
         lines.append(redact(f"{n}. {case['title']}: {_describe(case, obs)} {mark}"))
     return lines
@@ -303,11 +310,13 @@ def run_demo(
     approver: Approver,
     out: Callable[[str], None],
     recent: Callable[[Sequence[str]], Mapping[str, int]] | None = None,
+    replay: bool = True,
 ) -> int:
     """Post each email, give each approval its run asks for (at most `MAX_APPROVALS` in all),
     read the outcome; print the four lines. 0 iff every outcome is as expected. `recent` (the
     driver's `DemoDatabase.recent_reply_counts`): read before anything is posted; a sender at
-    the reply rate limit (`rate_limit_problems`) or a failed read → 2, nothing posted."""
+    the reply rate limit (`rate_limit_problems`) or a failed read → 2, nothing posted.
+    `replay=False` (the recorder): a model-unavailable run is not called a cassette miss."""
     if recent is not None:
         try:
             counts = recent(sorted({sender_of(c) for c in cases}))
@@ -347,7 +356,7 @@ def run_demo(
                 mailpit_subjects=tuple(subjects),
             )
         )
-    lines = outcome_lines(cases, observations)
+    lines = outcome_lines(cases, observations, replay=replay)
     for line in lines:
         out(line)
     return 0 if all(line.endswith(" [ok]") for line in lines) else 1
@@ -616,6 +625,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 __all__ = [
     "MAX_APPROVALS",
     "MISS_TEXT",
+    "RECORDING_UNAVAILABLE_TEXT",
     "Observation",
     "Snapshot",
     "check_recorded",

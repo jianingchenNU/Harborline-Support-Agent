@@ -325,9 +325,19 @@ async def _read(call: Any, name: str, arguments: dict[str, Any], buyer: str) -> 
     return dict(content or {})
 
 
+FX_TO = "USD"
+
+
+def claim_fx(cases: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """The FX pair the claim case (demo-2) reads: its order's currency (the case seed's
+    `currency`) to USD."""
+    seed: Mapping[str, Any] = next(c for c in cases if c["id"] == "demo-2")["seed"]
+    return {"from": str(seed["currency"]), "to": FX_TO}
+
+
 async def fingerprint_reads(call: Any, cases: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The typed tool results the demo depends on, as the stack answers them now: each case's
-    order (as its buyer) and the EUR/USD rate (as the demo-2 buyer)."""
+    order (as its buyer) and the rate of demo-2's order currency to USD (as the demo-2 buyer)."""
     results: list[dict[str, Any]] = []
     for case in cases:
         buyer, po_no = str(case["buyer"]), str(case["seed"]["po_no"])
@@ -340,7 +350,7 @@ async def fingerprint_reads(call: Any, cases: Sequence[Mapping[str, Any]]) -> li
             }
         )
     buyer = str(next(c for c in cases if c["id"] == "demo-2")["buyer"])
-    fx = {"from": "EUR", "to": "USD"}
+    fx = claim_fx(cases)
     results.append(
         {
             "tool": "get_fx_rate",
@@ -385,7 +395,7 @@ class HostProbes:
 
     def fx_as_of(self) -> date:
         call = mcp_caller(self._settings)
-        fx = {"from": "EUR", "to": "USD"}
+        fx = claim_fx(self._cases)
         content = _sync(lambda: _read(call, "get_fx_rate", fx, self._buyer_of()))
         return date.fromisoformat(str(content["as_of"])[:10])
 
@@ -530,7 +540,8 @@ class StackRunner:
             run_demo,
         )
 
-        del record  # the router decides (record or replay); the run is the same
+        # the router decides (record or replay); the run is the same, only a model-unavailable
+        # outcome is described differently (a cassette miss is a replay notion)
         tool_results = await fingerprint_reads(mcp_caller(self._settings), cases)
         secret = self._settings.email_webhook_secret
         if secret is None:
@@ -553,7 +564,14 @@ class StackRunner:
                 self._out(line)
 
             await asyncio.to_thread(
-                run_demo, [case], post=poster, db=db, mail=mail, approver=approver, out=out
+                run_demo,
+                [case],
+                post=poster,
+                db=db,
+                mail=mail,
+                approver=approver,
+                out=out,
+                replay=not record,
             )
             # the case's outcome line (`outcome_lines`: the last line run_demo prints)
             if lines:
