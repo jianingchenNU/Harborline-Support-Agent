@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q009"
+  ],
+  "key": "adfe047939230707185001dbabd5f28ae91c82d134cadc093faf6edd6ef41e88",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:32:43Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your question. With a telex release, the original B/Ls are surrendered to the carrier at the port of loading, and the carrier then releases the goods at destination to the consignee named on the B/L without the originals being presented there. Original B/Ls or a telex release are normally provided once the balance has been received, after the carrier has issued the B/L following the vessel's departure.\",\"citations\":[\"kb:documents-guide:v2:003\",\"kb:payment-terms:v3:004\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:documents-guide:v2:003",
+            "kb:payment-terms:v3:004"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your question. With a telex release, the original B/Ls are surrendered to the carrier at the port of loading, and the carrier then releases the goods at destination to the consignee named on the B/L without the originals being presented there. Original B/Ls or a telex release are normally provided once the balance has been received, after the carrier has issued the B/L following the vessel's departure."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5073,
+      "output_tokens": 211
+    }
+  },
+  "suite": "kb-e2e-test"
+}

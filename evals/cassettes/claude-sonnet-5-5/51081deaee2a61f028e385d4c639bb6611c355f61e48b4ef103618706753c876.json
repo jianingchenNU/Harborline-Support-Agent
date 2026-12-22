@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q274"
+  ],
+  "key": "51081deaee2a61f028e385d4c639bb6611c355f61e48b4ef103618706753c876",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:36:29Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. The retrieved documents do not state whether we can invoice in euros instead of US dollars. They only say that the proforma invoice (PI) shows the payment terms of each order, with the amounts and the currency, and that a credit note is issued in the currency of the order it relates to.\",\"citations\":[\"kb:payment-terms:v3:000\",\"kb:refund-policy:v2:001\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:payment-terms:v3:000",
+            "kb:refund-policy:v2:001"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. The retrieved documents do not state whether we can invoice in euros instead of US dollars. They only say that the proforma invoice (PI) shows the payment terms of each order, with the amounts and the currency, and that a credit note is issued in the currency of the order it relates to."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5100,
+      "output_tokens": 188
+    }
+  },
+  "suite": "kb-e2e-test"
+}

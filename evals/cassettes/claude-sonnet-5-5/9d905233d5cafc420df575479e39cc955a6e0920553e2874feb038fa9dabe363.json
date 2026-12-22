@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "q142"
+  ],
+  "key": "9d905233d5cafc420df575479e39cc955a6e0920553e2874feb038fa9dabe363",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:36:08Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Unfortunately, general knowledge questions such as this one are outside what I can answer here, and our documents do not cover it. If you have a question about your shipments, Incoterms or documents, please let us know.\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Unfortunately, general knowledge questions such as this one are outside what I can answer here, and our documents do not cover it. If you have a question about your shipments, Incoterms or documents, please let us know."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5631,
+      "output_tokens": 138
+    }
+  },
+  "suite": "kb-e2e-test"
+}

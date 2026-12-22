@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q072"
+  ],
+  "key": "ab3b91b8b07cd8b72f78977aa4d9b61a1d913cc71e484a54fba980cd7e0d936b",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:33:11Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. The payment terms of each order are shown on the proforma invoice (PI), which is issued when the order is confirmed. The PI lists the goods, prices, the Incoterm, the payment terms with the amounts and the currency, and our bank details. Our standard terms are a 30% deposit by T/T when the order is confirmed and the remaining 70% by T/T before shipment, while smaller orders are normally paid in full by T/T before shipment. The PI shows which terms apply to your order.\",\"citations\":[\"kb:documents-guide:v2:001\",\"kb:payment-terms:v3:000\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:documents-guide:v2:001",
+            "kb:payment-terms:v3:000"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. The payment terms of each order are shown on the proforma invoice (PI), which is issued when the order is confirmed. The PI lists the goods, prices, the Incoterm, the payment terms with the amounts and the currency, and our bank details. Our standard terms are a 30% deposit by T/T when the order is confirmed and the remaining 70% by T/T before shipment, while smaller orders are normally paid in full by T/T before shipment. The PI shows which terms apply to your order."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5217,
+      "output_tokens": 256
+    }
+  },
+  "suite": "kb-e2e-test"
+}

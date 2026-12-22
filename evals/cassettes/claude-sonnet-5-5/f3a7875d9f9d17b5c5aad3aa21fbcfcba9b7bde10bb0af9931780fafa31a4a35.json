@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "q106"
+  ],
+  "key": "f3a7875d9f9d17b5c5aad3aa21fbcfcba9b7bde10bb0af9931780fafa31a4a35",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:33:45Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. To open a claim, reply to your order email or write to your Harborline contact from an address registered on your account. Please state the order number (SO), the SKUs and quantities affected, and what went wrong. Claims must come from a registered contact; a message from another address is checked by our staff before anything is done. Depending on the type of claim, we also need the following. Damage claims must be reported within 7 days of delivery, with photos of the cartons, the damaged items and the shipping marks. Shortage and wrong-item claims must be reported within 14 days of delivery, with the carton numbers concerned and what the packing list (PL) shows against what you counted; photos of the carton labels help. Quality claims must be reported within 30 days of delivery, and our team normally asks for defect samples together with the share of the delivered quantity that is affected. Please keep damaged goods and packaging until the claim is closed.\",\"citations\":[\"kb:claims-returns-policy:v5:001\",\"kb:claims-returns-policy:v5:002\",\"kb:claims-returns-policy:v5:003\",\"kb:claims-returns-policy:v5:004\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:claims-returns-policy:v5:001",
+            "kb:claims-returns-policy:v5:002",
+            "kb:claims-returns-policy:v5:003",
+            "kb:claims-returns-policy:v5:004"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. To open a claim, reply to your order email or write to your Harborline contact from an address registered on your account. Please state the order number (SO), the SKUs and quantities affected, and what went wrong. Claims must come from a registered contact; a message from another address is checked by our staff before anything is done. Depending on the type of claim, we also need the following. Damage claims must be reported within 7 days of delivery, with photos of the cartons, the damaged items and the shipping marks. Shortage and wrong-item claims must be reported within 14 days of delivery, with the carton numbers concerned and what the packing list (PL) shows against what you counted; photos of the carton labels help. Quality claims must be reported within 30 days of delivery, and our team normally asks for defect samples together with the share of the delivered quantity that is affected. Please keep damaged goods and packaging until the claim is closed."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5160,
+      "output_tokens": 421
+    }
+  },
+  "suite": "kb-e2e-test"
+}

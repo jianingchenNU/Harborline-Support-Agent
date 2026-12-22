@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "q133"
+  ],
+  "key": "569d9c343cce599c127030e6baf1b86a0ef963b5d17f5376f157525cb3879062",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:33:59Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Vielen Dank für Ihre Anfrage. Ja, gemischte Container sind möglich: Sie können verschiedene SKUs in einem Container kombinieren, sofern jede SKU ihre MOQ erreicht. Unser Vertrieb kann Ihnen helfen, die Verladung so zu planen, dass der Container gut ausgelastet ist.\",\"citations\":[\"kb:faq-general:v2:001\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:faq-general:v2:001"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Vielen Dank für Ihre Anfrage. Ja, gemischte Container sind möglich: Sie können verschiedene SKUs in einem Container kombinieren, sofern jede SKU ihre MOQ erreicht. Unser Vertrieb kann Ihnen helfen, die Verladung so zu planen, dass der Container gut ausgelastet ist."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5295,
+      "output_tokens": 203
+    }
+  },
+  "suite": "kb-e2e-test"
+}

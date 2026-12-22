@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q114"
+  ],
+  "key": "0b59c1c1ebe2be3ca49c112559b2e26c4483dfd1a79734898e706c2607dc0b57",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:33:49Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. A B/L copy is sent once the carrier has issued it after the vessel has departed, so we cannot give a fixed date in advance. Original B/Ls or a telex release are provided once the balance has been received. We also send the vessel name, the B/L number and the estimated arrival once the goods are on board, and you can use the B/L number on the carrier's website to follow the shipment.\",\"citations\":[\"kb:documents-guide:v2:003\",\"kb:shipping-guide:v2:004\",\"kb:shipping-guide:v2:003\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:documents-guide:v2:003",
+            "kb:shipping-guide:v2:004",
+            "kb:shipping-guide:v2:003"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. A B/L copy is sent once the carrier has issued it after the vessel has departed, so we cannot give a fixed date in advance. Original B/Ls or a telex release are provided once the balance has been received. We also send the vessel name, the B/L number and the estimated arrival once the goods are on board, and you can use the B/L number on the carrier's website to follow the shipment."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5094,
+      "output_tokens": 236
+    }
+  },
+  "suite": "kb-e2e-test"
+}
