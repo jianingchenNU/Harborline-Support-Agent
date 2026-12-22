@@ -255,3 +255,41 @@ def test_the_mounted_directory_holds_no_secret_looking_file() -> None:
     for path in root.rglob("*"):
         if path.is_file():
             assert not bad.search(path.name), f"{path} looks like a secret"
+
+
+# --- pg-bootstrap is its own step: `up --wait` fails on a one-shot container that exits 0 --------
+def service_names_in(line: str) -> set[str]:
+    return {t for t in line.split() if t in SERVICES}
+
+
+def test_the_infrastructure_up_names_exactly_six_services_and_not_pg_bootstrap() -> None:
+    lines = demo_lines()
+    line = lines[first(r"\bup -d\b.*\bpostgres\b", lines)]
+    assert service_names_in(line) == {
+        "postgres",
+        "valkey",
+        "minio",
+        "mailpit",
+        "tei-embed",
+        "tei-rerank",
+    }, line
+    assert "--wait" in line
+
+
+def test_pg_bootstrap_runs_directly_after_the_infrastructure_up() -> None:
+    lines = demo_lines()
+    infra = first(r"\bup -d\b.*\bpostgres\b", lines)
+    bootstrap = first(r"\brun\b.*--rm\b.*\bpg-bootstrap\b", lines)
+    assert bootstrap == infra + 1, "nothing between the up and the one-shot run"
+    assert "$(COMPOSE)" in lines[bootstrap]
+    assert not re.search(r"\bup\b", lines[bootstrap])
+    assert bootstrap < first(r"\bstop\b.*\bapi\b", lines)
+    assert bootstrap < first(r"scripts/demo_db\.py template\b", lines), (
+        "the template needs the roles"
+    )
+
+
+def test_no_up_wait_line_of_the_demo_recipe_names_pg_bootstrap() -> None:
+    for line in demo_lines():
+        if re.search(r"\bup\b", line):
+            assert "pg-bootstrap" not in line, line
