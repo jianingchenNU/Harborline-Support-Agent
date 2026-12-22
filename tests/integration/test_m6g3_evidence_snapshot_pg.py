@@ -1,4 +1,4 @@
-# ruff: noqa: E501, PT018
+# ruff: noqa: E501, PT018, F811
 """M6 gate round 3, R4: the evidence snapshot of a draft.
 
 - migration 0012: nullable JSONB column `app.reply_drafts.evidence_snapshot`; round trip on the
@@ -24,6 +24,7 @@ from sqlalchemy import text
 from fakes.intake_env import IntakeEnv
 from fakes.m54a_pg import rolled_back
 from fakes.m54b_env import Env, Req, SigningKeys
+from fakes.m54b_fixtures import signing_keys  # noqa: F401  (the fixture genv uses)
 from fakes.m61_env import PO, drafts_if_table, drive, system_text
 from fakes.m62b_env import guard_requests, reset_guard
 from fakes.migration_db import MigrationDb

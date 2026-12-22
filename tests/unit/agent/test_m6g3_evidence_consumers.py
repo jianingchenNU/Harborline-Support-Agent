@@ -152,7 +152,9 @@ def test_r6_the_decline_sentence_is_not_checked() -> None:
     out = models.DraftOutput(
         language="en",
         paragraphs=[
-            models.Paragraph(subtask="order_status", text="x", citations=[], decline="internal")
+            models.Paragraph(
+                subtask="order_status", text="x", citations=[], decline="internal_data"
+            )
         ],
         commitments=[],
         handoff=None,
