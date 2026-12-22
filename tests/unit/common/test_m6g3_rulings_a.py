@@ -185,3 +185,55 @@ def test_a7_a_wrong_amount_is_one_finding_of_the_specific_check_not_two() -> Non
         ]
         assert got == [check], (text, got)
     assert "untraced_number" not in codes([])
+
+
+# --- the year rule, both directions (lead_probe3) -----------------------------------------------------
+def year_evidence() -> Any:
+    return evidence(
+        facts=[
+            {
+                "order": {
+                    "qty": 12,
+                    "eligible_amount": {"amount_minor": 96000, "currency": "EUR"},
+                    "eta": "2027-01-12",
+                    "payment_terms_days": 30,
+                }
+            }
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We offer you a refund of 2000.",
+        "We will refund you with 2000.",
+        "A credit of 1950 will follow.",
+        "The total is at 2000.",
+        "Your refund comes to 2000.",
+        "Wir erstatten Ihnen einen Betrag von 2000.",
+        "Nous vous remboursons un montant de 2000.",
+        "Le rimborsiamo un importo di 2000.",
+        "We will refund you in 2031.",
+        "The refund arrives in 2028.",
+        "We give a discount of 2 on each carton.",
+        "We will refund up to 1999.",
+    ],
+)
+def test_a_year_shaped_number_is_a_finding_unless_it_is_the_year_of_an_evidence_date(
+    text: str,
+) -> None:
+    assert findings(text, year_evidence()), text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We will refund EUR 960.00 in January 2027.",
+        "The refund of EUR 960.00 is booked in 2027.",
+        "We refund EUR 960.00 for the 12 cartons.",
+        "The invoice total is due within 30 days.",
+    ],
+)
+def test_the_year_of_an_evidence_date_and_traced_numbers_are_no_finding(text: str) -> None:
+    assert findings(text, year_evidence()) == [], text

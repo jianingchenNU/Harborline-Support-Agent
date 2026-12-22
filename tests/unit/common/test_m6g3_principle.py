@@ -228,6 +228,7 @@ BARE_DIGITS = [
     "1 150",
 ]
 BARE_WORDS = [w for _, w in CHECKED_WORDS]
+MID_WORDS = {w for words in NUMBER_WORDS.values() for w, v in words if 2 <= v <= 12}
 
 AMOUNTS = [
     ("EUR 37.00", (3700, E)),
@@ -360,6 +361,12 @@ def built(draw: st.DrawFn, kind: str, *, money: bool = True) -> tuple[Built, Any
     expected: Any = None
     if kind == "bare":
         piece = draw(st.sampled_from([*BARE_DIGITS, *BARE_WORDS]))
+        if piece in MID_WORDS and layout != "table" and not after and at < len(segments):
+            # R3a: a number word two to twelve before a noun is a count word ("the two photos"), so
+            # it is not inserted directly before a noun or verb of the base sentence ("We will two
+            # refund", "Your two credit note"). Digits and the words above twelve stay at EVERY
+            # position; these words stay at all positions that put a function word after them.
+            after = ["and"]
         left, right = draw(st.sampled_from(WRAPS))
         piece = f"{left}{piece}{right}"
         if draw(st.booleans()):

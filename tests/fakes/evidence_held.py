@@ -48,7 +48,7 @@ def word_values(text: str) -> list[int]:
     out: list[int] = []
     for w in re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", text):
         v = nw.number_word_value(w.lower())
-        if isinstance(v, int) and v > 0:
+        if isinstance(v, int) and v >= 0:
             out.append(v)
     return out
 
