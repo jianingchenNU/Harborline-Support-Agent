@@ -309,7 +309,13 @@ def test_c1_a_day_and_month_without_a_date_word_is_a_listed_limit_printed() -> N
         print("LISTED LIMIT (c1):", repr(s), [f.check for f in findings(s, evidence())])
 
 
-@pytest.mark.parametrize("sentence", [s for s in DATA["dates"] if s not in NO_DATE_WORD])
+# listed limit (lead 2026-12-22): "a" as a date opener would hold "de 5/10 a 7/10 cajas"
+LISTED_A_OPENER = ["Entrega a 12/01", "Entrega a 12.01.", "Entrega a 12-01"]
+
+
+@pytest.mark.parametrize(
+    "sentence", [s for s in DATA["dates"] if s not in NO_DATE_WORD and s not in LISTED_A_OPENER]
+)
 def test_every_date_form_is_a_finding_with_wrong_evidence_and_clean_with_the_right_one(
     sentence: str,
 ) -> None:
@@ -666,3 +672,8 @@ LISTED_R5 = [
 def test_r5_listed_cases_are_printed_not_pinned() -> None:
     for text in LISTED_R5:
         print("LISTED (R5):", repr(text), [f.check for f in findings(text, plausible())])
+
+
+def test_the_a_opener_date_forms_are_printed_not_pinned() -> None:
+    for text in LISTED_A_OPENER:
+        print("LISTED (a opener):", repr(text))
