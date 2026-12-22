@@ -11,7 +11,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare
+.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -177,6 +177,29 @@ kb-tune: ## Choose the retrieval parameters on the dev split from the cache → 
 REFERENCE_URL ?= http://127.0.0.1:18083
 kb-rerank-compare: ## Drift alarm: the gap of the CPU (ONNX) reranker to the official weights on 100 dev pairs (REFERENCE_URL=...): revisions, s per pair, largest score difference; non-zero exit above 0.005
 	$(UV) run --frozen python -m evals.kb.rerank_compare --reference-url $(REFERENCE_URL)
+
+# The console (apps/console) needs no Node on the machine: every command runs in the Node image
+# pinned in apps/console/Dockerfile, as the calling user. Only apps/console is mounted: no .env,
+# no .secrets, no docker socket, no compose network. Only the install and the audit get a network.
+# The npm cache is apps/console/.npm-cache (git-ignored). Not yet part of `make check` (M7).
+CONSOLE_NODE_IMAGE = $(shell sed -n 's/^ARG NODE_IMAGE=//p' apps/console/Dockerfile)
+CONSOLE_RUN = docker run --rm --init --user "$$(id -u):$$(id -g)" --cap-drop ALL \
+	--security-opt no-new-privileges -e HOME=/tmp -e NPM_CONFIG_CACHE=/app/.npm-cache \
+	-e NEXT_TELEMETRY_DISABLED=1 -v "$(CURDIR)/apps/console:/app" -w /app
+CONSOLE_OFFLINE = $(CONSOLE_RUN) --network none $(CONSOLE_NODE_IMAGE)
+
+console-install: ## Console: npm ci from the lockfile, in the pinned Node container (install scripts off)
+	$(CONSOLE_RUN) $(CONSOLE_NODE_IMAGE) npm ci
+
+console-check: console-install ## Console: install, lint + format check, types, component tests, build; all in containers
+	$(CONSOLE_OFFLINE) npm run lint
+	$(CONSOLE_OFFLINE) npm run format:check
+	$(CONSOLE_OFFLINE) npm run typecheck
+	$(CONSOLE_OFFLINE) npm run test
+	$(CONSOLE_OFFLINE) npm run build
+
+console-audit: ## Console: npm audit of the runtime packages; fails on a high or critical advisory
+	$(CONSOLE_RUN) $(CONSOLE_NODE_IMAGE) npm audit --omit=dev --audit-level=high
 
 # The ONLY target that calls a real model (on demand; never CI, never nightly). Not listed in
 # .PHONY on purpose: the live-guard test reads any line naming it as a dependency. Needs
