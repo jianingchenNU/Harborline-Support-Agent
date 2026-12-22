@@ -34,10 +34,10 @@ pytestmark = pytest.mark.integration
 
 
 def run_evidence() -> dict[str, Any]:
-    """The snapshot these drafts carry (M6 gate 3 test): the amounts the tests approve."""
+    """The snapshot of these drafts: the run proposed EUR 1,150.00, no approver amount (S3)."""
     from fakes.number_evidence_builders import evidence, goods, money
 
-    return evidence(facts=[*(money(m) for m in (115000, 90000, 150000)), goods(2)]).to_json()
+    return evidence(facts=[*(money(m) for m in (115000,)), goods(2)]).to_json()
 
 
 CLEAN = "Hello Anna, we issue a credit note of EUR 1,150.00 for the damaged goods. Kind regards"
@@ -156,7 +156,9 @@ async def test_a_text_with_an_amount_nobody_approved_is_refused_with_findings(en
     assert resp.status_code == 422, resp.text
     body = resp.json()
     assert body["error"] == "reply_text_rejected"
-    assert [f["check"] for f in body["findings"]] == ["amount_mismatch"]
+    assert "amount_mismatch" in [
+        f["check"] for f in body["findings"]
+    ]  # S3: an untraced_number may join it
     assert "1,500.00" in body["findings"][0]["detail"] or "150000" in body["findings"][0]["detail"]
     await untouched(env, req)
 

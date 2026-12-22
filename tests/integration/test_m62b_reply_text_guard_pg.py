@@ -32,10 +32,10 @@ pytestmark = pytest.mark.integration
 
 
 def run_evidence() -> dict[str, Any]:
-    """The snapshot these drafts carry (M6 gate 3 test): the amounts the tests approve."""
+    """The snapshot of these drafts: the run proposed EUR 1,150.00, no approver amount (S3)."""
     from fakes.number_evidence_builders import evidence, goods, money
 
-    return evidence(facts=[*(money(m) for m in (115000, 90000, 150000)), goods(2)]).to_json()
+    return evidence(facts=[*(money(m) for m in (115000,)), goods(2)]).to_json()
 
 
 CLEAN = "Hello Anna, we issue a credit note of EUR 1,150.00 for the damaged goods. Kind regards"
