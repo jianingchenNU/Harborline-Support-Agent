@@ -8,6 +8,17 @@ buyer message answered, the verified address, `template_version` `draft:<version
 (never the message's Reply-To) with the draft's subject and body, In-Reply-To = the buyer
 message's Message-ID and References = its References + its Message-ID.
 
+The decision is taken again at the claim (M6 gate round 1, finding 4): inside the claim
+transaction and before the row is added, the run locks the ticket (`with_for_update`), then the
+recipient (`pg_advisory_xact_lock` on `address_lock_key` of the lower-cased address; both locks
+end with the transaction; the order is ticket first, then address, everywhere), rebuilds the facts
+with `send_gate.send_facts` / `recent_replies` / `run_autonomy` and decides with the same
+`decide_send`. A draft that may no longer be sent (another run's reply to the same recipient, a
+takeover, an escalation, HUMAN, ... between the two nodes or while the run was dead) is held with
+that reason by `send_gate.hold_draft` in the node's effect: nothing claimed, nothing sent, the run
+goes to `human_review`. Two runs to one recipient serialise on the address lock, so the count the
+second one reads includes the first one's claim.
+
 Then, in the node's effect:
 - sent: the row `sent` (`sent_at` = the run clock), an `app.messages` row of direction
   `outbound` (the Message-ID `send` returned) so the buyer's answer threads onto the ticket,
@@ -24,21 +35,36 @@ A re-run of the message (a crash after the claim): a row `sent` completes as aft
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import RunContext, load_message, load_ticket, record_effect, run_context
+from agent.deps import (
+    RunContext,
+    load_message,
+    load_ticket,
+    record_effect,
+    replayed_effect,
+    run_context,
+)
 from agent.drafting.version import draft_seq
-from agent.nodes.send_gate import hold_draft, reply_address
+from agent.nodes.send_gate import (
+    hold_draft,
+    recent_replies,
+    reply_address,
+    run_autonomy,
+    send_facts,
+)
 from agent.outbound import OutboundEmail
 from agent.runs.effects import fenced_transaction
+from agent.send_policy import decide_send
 from agent.state import TicketState
 from common.approvals.models import OutboundMessage, ReplyDraft
 from common.logging import get_logger
@@ -54,6 +80,9 @@ REPLY_UNCERTAIN = "reply_uncertain"  # review reason and ticket flag
 EVENT_SENT = "reply.sent"
 EVENT_FAILED = "reply.failed"
 EVENT_UNCERTAIN = "message.reply_uncertain"
+# the first key of the two-key advisory lock family is not used: one bigint key per address,
+# derived from a namespace so it cannot meet another feature's keys by chance
+ADDRESS_LOCK_NAMESPACE = b"harborline:reply-recipient:"
 
 _log = get_logger(__name__)
 
@@ -67,20 +96,28 @@ async def send_reply(state: TicketState, config: RunnableConfig) -> dict[str, An
     if to_addr is None:  # pragma: no cover - send_gate holds a reply without a verified address
         raise RuntimeError("send_reply reached without a verified address")
 
+    stored = await replayed_effect(ctx, NAME, seq=seq)
+    if stored is not None:  # the node's effect (a hold, a send, a failure) is recorded already
+        return stored
     async with ctx.session() as session:  # a short read
         existing = await _reply_row(session, draft_id)
         await session.rollback()
     if existing is not None:
         return await _after_rerun(ctx, state, draft, existing, seq)
 
+    autonomy = run_autonomy(state, ctx.deps.autonomy_for)
     try:
         async with fenced_transaction(
             ctx.deps.session_factory, ctx.lease, clock=ctx.deps.clock
         ) as session:
             # the rate window's time: the wall clock (M6.4 demo clock; the run clock otherwise)
-            row = await _claim(session, state, draft, to_addr, ctx.deps.wall_now())
+            now = ctx.deps.wall_now()
+            await _decide_again(session, state, to_addr, autonomy, now)
+            row = await _claim(session, state, draft, to_addr, now)
             email = await _email(session, state, row, to_addr)
             outbound_id = row.id
+    except _NotSendable as held:  # rolled back: nothing claimed
+        return await _record_hold(ctx, state, draft, held.reason, seq)
     except IntegrityError:  # another run claimed the draft meanwhile: it may have gone out
         async with ctx.session() as session:
             existing = await _reply_row(session, draft_id)
@@ -95,6 +132,53 @@ async def send_reply(state: TicketState, config: RunnableConfig) -> dict[str, An
         _log.warning("reply_send_failed", ticket_id=state["ticket_id"], error=type(err).__name__)
         return await _record_failed(ctx, state, draft, outbound_id, type(err).__name__, seq)
     return await _record_sent(ctx, state, draft, outbound_id, email, returned_id, seq)
+
+
+def address_lock_key(address: str) -> int:
+    """The advisory lock key of a recipient: a signed 64-bit integer (`pg_advisory_xact_lock`
+    takes a bigint), the same for any casing or surrounding blanks of the address."""
+    digest = hashlib.sha256(ADDRESS_LOCK_NAMESPACE + address.strip().lower().encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
+
+
+class _NotSendable(Exception):
+    """Raised inside the claim transaction to roll it back: the draft is held with `reason`."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+async def _decide_again(
+    session: AsyncSession, state: TicketState, to_addr: str, autonomy: str, now: datetime
+) -> None:
+    """Lock the ticket, then the recipient, and take `send_gate`'s decision again on facts read
+    now; raise `_NotSendable` when the draft may no longer go out."""
+    ticket = await load_ticket(session, state)
+    await session.refresh(ticket, with_for_update=True)  # the ticket lock, first
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"), {"key": address_lock_key(to_addr)}
+    )  # then the recipient's lock, held until the claim commits
+    message = await load_message(session, state)
+    recent = await recent_replies(session, to_addr, now)
+    decision = decide_send(send_facts(state, ticket, message, autonomy=autonomy, recent=recent))
+    if not decision.send:
+        _log.info("send_reply_held", ticket_id=state["ticket_id"], reason=decision.reason)
+        raise _NotSendable(decision.reason or "autonomy_review")
+
+
+async def _record_hold(
+    ctx: RunContext, state: TicketState, draft: dict[str, Any], reason: str, seq: int
+) -> dict[str, Any]:
+    """The route of `send_gate`'s hold: the draft held, `draft.held` {draft_id, reason},
+    `reply_hold` {reason} → `human_review`."""
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        held = dict(draft)
+        await hold_draft(session, UUID(state["ticket_id"]), held, reason)
+        return {"path": [NAME], "draft": held, "reply_hold": {"reason": reason}}
+
+    return await record_effect(ctx, NAME, write, seq=seq)
 
 
 async def _reply_row(session: AsyncSession, draft_id: UUID) -> tuple[UUID, str] | None:
@@ -287,11 +371,13 @@ def _returning(update_: dict[str, Any]) -> Any:
 
 
 __all__ = [
+    "ADDRESS_LOCK_NAMESPACE",
     "EVENT_FAILED",
     "EVENT_SENT",
     "EVENT_UNCERTAIN",
     "NAME",
     "REPLY_UNCERTAIN",
     "SEND_FAILED",
+    "address_lock_key",
     "send_reply",
 ]

@@ -121,6 +121,15 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   (m6-plan agent decision 17).
 - **Lease release** writes a fixed past expiry, so a host clock stepping back cannot make a
   released lease look live (4928bd1).
+- **M6 gate round 1 (findings 1, 4, 6):** one reader of written amounts for the drafter, the
+  unverified sender, the evidence and the decision API (currency words in seven languages, "US$",
+  "150,-", "960 eur"); a number beside a currency or percent word that cannot be read is
+  `unreadable_amount`, never guessed; written dates and percentages in the seven languages; every
+  recorded body reads as before (a currency code ending an amount does not start a number word:
+  "11,000.00 EUR due"). `send_reply` decides again at the claim under the ticket lock and the
+  recipient's advisory lock, and holds a draft that may no longer go out. `demo_db.py run`
+  verifies all six connection strings (m6-plan agent decision 18). Known limits: relative dates
+  are not read; the SLA holding reply claims without the address lock.
 - **Approval-token purge** (since M5b): each decision deletes every expired or closed approval
   token. Kept as designed; it also applies to rows left by tests in the dev database.
 

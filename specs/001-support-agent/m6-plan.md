@@ -447,6 +447,31 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    as in ci.yml) directly after the `up --wait` of the six shared services: Compose v5.0.1's
    `--wait` counts the one-shot's exit 0 as a failure when it is named in the `up` (lead).
 
+18. **M6 gate round 1, findings 1, 4 and 6 (implementer, 2026-12-22; brief by the lead).**
+   (a) F1: one reader of written amounts, `common.money_text.amounts_in_text` /
+   `unreadable_amounts`, for the drafter's checks, the unverified-sender check, the evidence side
+   and the decision API (plan §8 "Written amounts, dates and percentages"). Decisions within the
+   brief: a number-word reading needs a currency or percent word beside it, and a currency code
+   that ends an amount ("11,000.00 EUR due on ...", a recorded body of rp-d/t on INV-2026-2107)
+   does not start one, because "due" is the Italian two (the recorded-bodies golden test found
+   it; no recorded text reads differently after the guard); the ambiguous abbreviations are out,
+   set, ago, mar and dec, while "may" and "mai", whole month names read today, keep their reading
+   (the brief listed them as ambiguous; reading them only with a year would drop a reading of
+   today); `reply_text_findings` also takes an action's amount when it stands beside
+   `action_type` instead of inside `payload` (the shape of the gate test; the stored actions
+   carry it in `payload`, which is read first). Known limit: relative dates are not read.
+   (b) F4: `send_reply` decides again at the claim (plan §4.1b), ticket lock then the recipient's
+   transaction advisory lock (one bigint key, SHA-256 over a namespace and the lower-cased
+   address); a draft no longer sendable is held in the node's effect (`send_gate.hold_draft`);
+   a node effect recorded earlier is returned before anything is read, so a recorded hold is not
+   overtaken by a later decision. Known limit: the SLA holding reply claims without the address
+   lock (it is counted, not limited).
+   (c) F6: `scripts/demo_db.py verify_databases` checks all six connection strings `run` hands to
+   the child (the checkpointer's plain URL through `postgresql+asyncpg`); the template
+   fingerprint changes with the script, so the next `make demo` rebuilds the template. Checked on
+   the existing demo database (2026-12-22): all six reach `harborline_demo`, and the check
+   refuses when the expected name is `harborline`.
+
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 
 1. **Handoff precedence.** A draft's `handoff` replaces a run reason of none, `reply_required` or

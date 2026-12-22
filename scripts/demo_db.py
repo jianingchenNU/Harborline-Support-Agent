@@ -286,14 +286,32 @@ async def _current_database(url: str) -> str:
         await engine.dispose()
 
 
+def async_url(url: str) -> str:
+    """`url` with an async driver for the check: a plain `postgresql://` string (the
+    checkpointer's, for psycopg) or a psycopg driver becomes `postgresql+asyncpg`; the host,
+    role and database stay."""
+    from sqlalchemy.engine import make_url
+
+    try:
+        parsed = make_url(url)
+    except Exception:
+        raise ValueError("a connection string cannot be parsed") from None
+    if parsed.drivername in ("postgresql", "postgres", "postgresql+psycopg", "postgresql+psycopg2"):
+        parsed = parsed.set(drivername="postgresql+asyncpg")
+    return parsed.render_as_string(hide_password=False)
+
+
 def verify_databases(env: Mapping[str, str], database: str) -> None:
-    """Every async connection string of `env` reaches `database` (`select current_database()`)."""
-    for key in ("DATABASE_URL", "LOGISTICS_DATABASE_URL", "MCP_MIGRATE_DATABASE_URL"):
+    """Every connection string `run` hands to the child (`URL_SETTINGS`: DATABASE_URL,
+    API_DATABASE_URL, MCP_DATABASE_URL, MCP_MIGRATE_DATABASE_URL, CHECKPOINT_DATABASE_URL,
+    LOGISTICS_DATABASE_URL; each that is set) reaches `database` (`select current_database()`
+    over it, the checkpointer's plain URL through an async driver)."""
+    for key in URL_SETTINGS:
         if key not in env:
             continue
 
         def check(key: str = key) -> None:
-            found = asyncio.run(_current_database(env[key]))
+            found = asyncio.run(_current_database(async_url(env[key])))
             if found != database:
                 raise RuntimeError(f"{key} reaches {found!r}, not {database!r}")
 

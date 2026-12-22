@@ -30,7 +30,7 @@ from api.auth import AuthenticatedUser
 from common.approvals.models import ApprovalDecision, ApprovalRequest, ReplyDraft, TicketTakeover
 from common.logging import get_logger
 from common.money import Money
-from common.money_text import amounts_in_text
+from common.money_text import amounts_in_text, unreadable_amounts
 from common.tickets import Ticket, TicketStatus, agent_actionable, append_event, set_status
 from common.tickets.models import Message
 from guards.output import (
@@ -262,6 +262,9 @@ def _action_amounts(actions: Sequence[Mapping[str, Any]]) -> set[tuple[int, str]
     for action in actions:
         payload = action.get("payload")
         amount = payload.get("amount") if isinstance(payload, Mapping) else None
+        if amount is None:
+            # an action given in the flat shape (amount beside action_type) carries it too
+            amount = action.get("amount")
         if isinstance(amount, Mapping):
             fields = cast(Mapping[str, Any], amount)
             minor, currency = fields.get("amount_minor"), fields.get("currency")
@@ -285,7 +288,9 @@ def reply_text_findings(
     percentage no verdict carries (`unauthorized_discount`), internal data (`internal_data`),
     another party's email, phone, IBAN or street address (`other_party_pii`; the ticket's sender
     and our own domains are not other parties). A detail names a kind or the amount in minor
-    units, never the text."""
+    units, never the text. M6 gate round 1: amounts in ordinary written forms are read by the one
+    shared reader (`common.money_text`), and a number beside a currency or percent word that
+    cannot be read is `unreadable_amount`."""
     if not reply_text.strip():
         return [{"check": "empty_reply", "detail": "the reply text is empty"}]
     allowed = _action_amounts(actions)
@@ -299,6 +304,14 @@ def reply_text_findings(
                     " amount of the approved actions",
                 }
             )
+    findings += [
+        {
+            "check": "unreadable_amount",
+            "detail": "a number beside a currency or percent word cannot be read (a number word"
+            " or a multiplier); write it in digits",
+        }
+        for _ in unreadable_amounts(reply_text)
+    ]
     allowed_percentages = evidence_from(verdicts=verdicts).percentages
     for pct in dict.fromkeys(extract_percentages(reply_text)):
         if pct not in allowed_percentages:

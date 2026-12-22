@@ -28,6 +28,7 @@ from guards.output import (
     commitment_findings,
     internal_data_findings,
     pii_findings,
+    unreadable_amount_findings,
 )
 
 UNCOVERED_SUBTASK = "uncovered_subtask"
@@ -61,6 +62,7 @@ def code_findings(
         )
     declared = [c.model_dump() for c in output.commitments]
     findings += commitment_findings(body, declared, evidence, superseded=superseded)
+    findings += unreadable_amount_findings(body)  # M6 gate round 1: never guessed
     findings += internal_data_findings(body, supplier_names=supplier_names)
     findings += pii_findings(
         body, recipient=recipient, own_domains=own_domains, allowed=allowed_pii

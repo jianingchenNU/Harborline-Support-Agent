@@ -28,10 +28,10 @@ import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, cast
 
-from common.money import Money, minor_units
+from common.money_text import SIGNS, amounts_in_text, unreadable_amounts
 
 AMOUNT_MISMATCH = "amount_mismatch"
 UNAUTHORIZED_DISCOUNT = "unauthorized_discount"
@@ -62,57 +62,26 @@ class DateRef:
 Pair = tuple[int, str]  # (amount_minor, currency)
 
 
-# --- amounts ----------------------------------------------------------------------------------
-SIGNS: dict[str, str] = {"€": "EUR", "$": "USD", "£": "GBP"}
-_CUR = r"(?:[A-Z]{3}|[€$£])"
-# grouped thousands (",", ".", "'", blanks) with an optional decimal part, or plain digits
-_NUM = r"(?:\d{1,3}(?:[.,'\u00a0\u202f ]\d{3})+(?:[.,]\d{1,3})?|\d+(?:[.,]\d{1,3})?)"
-_AMOUNT = re.compile(
-    rf"(?<![\w.,/-])(?:(?P<c1>{_CUR})\s?(?P<n1>{_NUM})(?![\d.,]\d)"
-    rf"|(?P<n2>{_NUM})\s?(?P<c2>{_CUR}))(?![A-Za-z0-9])"
-)
+# --- amounts ---------------------------------------------------------------------------------
+# M6 gate round 1, finding 1: ONE reader of written amounts, shared with the decision API
+# (`common.money_text`); the old forms ("EUR 960.00", "960 €") read as before, and currency
+# words, "US$", "150,-" and lower-case codes are read too. A number beside a currency or percent
+# word that cannot be read is `unreadable_amount`, never guessed.
+extract_amounts = amounts_in_text
+UNREADABLE_AMOUNT = "unreadable_amount"
 
 
-def _number(raw: str, decimals: int) -> Decimal | None:
-    text = re.sub(r"['\u00a0\u202f ]", "", raw)
-    commas, dots = text.count(","), text.count(".")
-    if commas and dots:
-        mark = "," if text.rfind(",") > text.rfind(".") else "."
-    elif commas + dots == 1:
-        sep = "," if commas else "."
-        tail = text.rsplit(sep, 1)[1]
-        mark = sep if 0 < len(tail) <= max(decimals, 2) and len(tail) != 3 else ""
-    else:
-        mark = ""
-    if mark:
-        whole, _, frac = text.rpartition(mark)
-        text = f"{whole.replace(',', '').replace('.', '')}.{frac}"
-    else:
-        text = text.replace(",", "").replace(".", "")
-    try:
-        return Decimal(text)
-    except InvalidOperation:
-        return None
-
-
-def extract_amounts(text: str) -> list[Money]:
-    """Every money amount of `text`, in order (an unknown currency code is no amount)."""
-    found: list[Money] = []
-    for match in _AMOUNT.finditer(text):
-        sign = match.group("c1") or match.group("c2") or ""
-        currency = SIGNS.get(sign, sign)
-        try:
-            decimals = minor_units(currency)
-        except ValueError:
-            continue
-        value = _number(match.group("n1") or match.group("n2") or "", decimals)
-        if value is None:
-            continue
-        try:
-            found.append(Money.from_decimal(value, currency))
-        except ValueError:
-            continue
-    return found
+def unreadable_amount_findings(text: str) -> list[Finding]:
+    """One `unreadable_amount` per number that cannot be read beside a currency or percent word
+    (the detail names the kind, never the text)."""
+    return [
+        Finding(
+            UNREADABLE_AMOUNT,
+            "a number beside a currency or percent word cannot be read (a number word or a"
+            " multiplier); write it in digits",
+        )
+        for _ in unreadable_amounts(text)
+    ]
 
 
 # --- percentages ------------------------------------------------------------------------------
@@ -154,19 +123,54 @@ MONTH_NAMES: dict[int, tuple[str, ...]] = {
     11: ("november", "novembre", "noviembre", "novembro"),
     12: ("december", "dezember", "décembre", "decembre", "diciembre", "dicembre", "dezembro"),
 }  # fmt: skip
+# M6 gate round 1, finding 1: abbreviated months (a dot optional) in en/de/fr/es/it/nl/pt
+MONTH_ABBREVIATIONS: dict[int, tuple[str, ...]] = {
+    1: ("jan", "janv", "ene", "gen"),
+    2: ("feb", "févr", "fevr", "fév", "fev"),
+    3: ("mar", "mär", "mrz", "mrt"),
+    4: ("apr", "avr", "abr"),
+    5: ("mag",),
+    6: ("jun", "giu"),
+    7: ("jul", "juil", "lug"),
+    8: ("aug", "ago"),
+    9: ("sep", "sept", "set", "sett"),
+    10: ("oct", "okt", "ott", "out"),
+    11: ("nov",),
+    12: ("dec", "dez", "déc", "dic"),
+}  # fmt: skip
+# an abbreviation that is also an ordinary word counts only with a year or a trailing dot
+# ("12 out of 15 cartons" is no date; "12 out 2026" and "12 out." are)
+AMBIGUOUS_ABBREVIATIONS = frozenset({"out", "set", "ago", "mar", "dec"})
 _MONTH_OF = {name: month for month, names in MONTH_NAMES.items() for name in names}
-_MONTH = "|".join(sorted((re.escape(n) for n in _MONTH_OF), key=len, reverse=True))
+_ABBR_OF = {
+    name: month
+    for month, names in MONTH_ABBREVIATIONS.items()
+    for name in names
+    if name not in _MONTH_OF
+}
+_MONTH = "|".join(sorted((re.escape(n) for n in (*_MONTH_OF, *_ABBR_OF)), key=len, reverse=True))
 _ISO = re.compile(r"(?<![\d-])(?P<y>\d{4})-(?P<m>\d{1,2})-(?P<d>\d{1,2})(?![\d-])")
-_NUMERIC = re.compile(r"(?<![\d./])(?P<d>\d{1,2})[./](?P<m>\d{1,2})[./](?P<y>\d{4})(?![\d./]\d)")
+# day first with "/", "." or "-" (the same separator twice), a four- or two-digit year
+_NUMERIC = re.compile(
+    r"(?<![\w./-])(?P<d>\d{1,2})(?P<sep>[./-])(?P<m>\d{1,2})(?P=sep)(?P<y>\d{4}|\d{2})"
+    r"(?![\d./-]?\d)(?!-\w)"
+)
 _DAY_MONTH = re.compile(
-    rf"(?<![\w.])(?P<d>\d{{1,2}})(?:\.|er|º|ª)?\s+(?:de\s+)?(?P<mon>{_MONTH})(?!\w)"
-    rf"(?:\s+(?:de\s+)?(?P<y>\d{{4}})(?!\d))?",
+    rf"(?<![\w.])(?P<d>\d{{1,2}})(?:\.|er|º|ª|st|nd|rd|th)?\s+(?:(?:de|of)\s+)?"
+    rf"(?P<mon>{_MONTH})(?P<dot>\.)?(?!\w)"
+    rf"(?:,?\s+(?:de\s+)?(?P<y>\d{{4}})(?!\d))?",
     re.IGNORECASE,
 )
 _MONTH_DAY = re.compile(
-    rf"(?<!\w)(?P<mon>{_MONTH})\s+(?P<d>\d{{1,2}})(?:st|nd|rd|th)?(?!\d)(?:,?\s+(?P<y>\d{{4}})(?!\d))?",
+    rf"(?<!\w)(?P<mon>{_MONTH})(?P<dot>\.)?\s+(?P<d>\d{{1,2}})(?:st|nd|rd|th)?(?!\d)"
+    rf"(?:,?\s+(?P<y>\d{{4}})(?!\d))?",
     re.IGNORECASE,
 )
+
+
+def _month_of(name: str) -> int:
+    lower = name.lower()
+    return _MONTH_OF[lower] if lower in _MONTH_OF else _ABBR_OF[lower]
 
 
 def _valid(year: int | None, month: int, day: int) -> bool:
@@ -191,13 +195,16 @@ def extract_dates(text: str) -> list[DateRef]:
     for m in _ISO.finditer(text):
         add(m.start(), m.end(), int(m["y"]), int(m["m"]), int(m["d"]))
     for m in _NUMERIC.finditer(text):
-        add(m.start(), m.end(), int(m["y"]), int(m["m"]), int(m["d"]))
+        year = int(m["y"]) if len(m["y"]) == 4 else 2000 + int(m["y"])  # "12.12.26" is 2026
+        add(m.start(), m.end(), year, int(m["m"]), int(m["d"]))
     for pattern in (_DAY_MONTH, _MONTH_DAY):
         for m in pattern.finditer(text):
             if pattern is _MONTH_DAY and m["mon"] == "may":
                 continue  # "may 5" in running English text is the verb, not a date
+            if m["mon"].lower() in AMBIGUOUS_ABBREVIATIONS and not (m["y"] or m["dot"]):
+                continue  # "12 out of 15 cartons"
             year = int(m["y"]) if m["y"] else None
-            add(m.start(), m.end(), year, _MONTH_OF[m["mon"].lower()], int(m["d"]))
+            add(m.start(), m.end(), year, _month_of(m["mon"]), int(m["d"]))
     return [ref for _, ref in sorted(found, key=lambda item: item[0])]
 
 
@@ -596,7 +603,7 @@ def account_data_findings(body: str, *, known_refs: Iterable[str] = ()) -> list[
     return [
         Finding(ACCOUNT_DATA, f"{kind} in a reply to a sender who is not verified")
         for kind in kinds
-    ]
+    ] + unreadable_amount_findings(body)
 
 
 # --- internal data ----------------------------------------------------------------------------
@@ -686,9 +693,11 @@ __all__ = [
     "INTERNAL_DATA",
     "INTERNAL_TERMS",
     "OTHER_PARTY_PII",
+    "SIGNS",
     "SO_NUMBER",
     "SUPERSEDED_AMOUNT",
     "UNAUTHORIZED_DISCOUNT",
+    "UNREADABLE_AMOUNT",
     "UNTRACED_COMMITMENT",
     "DateRef",
     "Evidence",
@@ -706,4 +715,6 @@ __all__ = [
     "pii_findings",
     "pii_values",
     "split_sentences",
+    "unreadable_amount_findings",
+    "unreadable_amounts",
 ]
