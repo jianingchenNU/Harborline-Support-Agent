@@ -204,8 +204,8 @@ def test_a_demo_run_reports_senders_already_at_the_reply_rate_limit() -> None:
 
     cases = load_cases()
     assert rate_limit_problems(cases, {}) == []
-    nicholas = str(cases[0]["sender"]).lower()
-    problems = rate_limit_problems(cases, {nicholas: RATE_LIMIT})
-    assert problems and all(nicholas in p for p in problems)
+    sender = str(cases[0]["sender"]).lower()
+    problems = rate_limit_problems(cases, {sender: RATE_LIMIT})
+    assert problems and all(sender in p for p in problems)
     assert any("demo-1" in p for p in problems)
-    assert rate_limit_problems(cases, {nicholas: RATE_LIMIT - 1}) == []
+    assert rate_limit_problems(cases, {sender: RATE_LIMIT - 1}) == []

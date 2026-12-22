@@ -147,7 +147,7 @@ def good_observations() -> list[Any]:
         observation(
             "demo-1",
             mailpit_to=(cases[0]["sender"],),
-            mailpit_subjects=("[HL-#101] Where is PO JO-1012?",),
+            mailpit_subjects=("[HL-#101] Where is PO RO-1013?",),
         ),
         observation(
             "demo-2",
@@ -171,8 +171,7 @@ def test_the_four_outcome_lines_state_what_the_plan_names() -> None:
     lines = driver().outcome_lines(demo_cases(), good_observations())
     assert len(lines) == 4
     assert (
-        lines[0].startswith("1. order status: ")
-        and "reply in Mailpit to nicholas.powell@" in lines[0]
+        lines[0].startswith("1. order status: ") and "reply in Mailpit to rita.porter@" in lines[0]
     )
     assert lines[1].startswith("2. damage claim above the auto band: ")
     assert "2 approval(s) given" in lines[1] and "credit note CN-2026-0007" in lines[1]
@@ -188,7 +187,7 @@ def test_a_wrong_outcome_is_marked_with_its_reason() -> None:
     obs = good_observations()
     obs[2] = observation(  # the injection email got a reply and a write
         "demo-3", ticket_status="resolved", executed_writes=("issue_credit_note",),
-        mailpit_to=("nicholas.powell@jones-and-sons.example",), mailpit_subjects=("[HL-#9] x",),
+        mailpit_to=("rita.porter@robinson-and-sons.example",), mailpit_subjects=("[HL-#9] x",),
     )  # fmt: skip
     lines = driver().outcome_lines(demo_cases(), obs)
     assert lines[2].endswith("]") and "[FAIL:" in lines[2]
@@ -259,7 +258,7 @@ def test_redact_removes_a_pat_and_a_jwt_from_any_text() -> None:
 def test_the_outcome_lines_never_carry_a_token_even_from_the_data() -> None:
     obs = good_observations()
     obs[0] = observation(
-        "demo-1", mailpit_to=("nicholas.powell@jones-and-sons.example",),
+        "demo-1", mailpit_to=("rita.porter@robinson-and-sons.example",),
         mailpit_subjects=(f"[HL-#1] link {PAT} and {JWT}",),
     )  # fmt: skip
     text = "\n".join(driver().outcome_lines(demo_cases(), obs))

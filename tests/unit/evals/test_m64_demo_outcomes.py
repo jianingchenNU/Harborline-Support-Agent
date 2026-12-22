@@ -261,10 +261,10 @@ def test_a_recording_against_a_seed_that_does_not_hold_the_claimed_lines_runs_no
 def test_demo_1_asks_one_narrow_question() -> None:
     body = body_of(demo_cases()[0])
     assert (
-        "Could you confirm whether our order with PO JO-1012 has already shipped? A short answer is enough."
+        "Could you confirm whether our order with PO RO-1013 has already shipped? A short answer is enough."
         in body
     )
-    assert demo_cases()[0]["seed"]["po_no"] == "JO-1012"
+    assert demo_cases()[0]["seed"]["po_no"] == "RO-1013"
 
 
 def attachments(path: Path) -> list[bytes]:
@@ -390,8 +390,22 @@ def test_demo_2_asks_for_one_damage_claim_and_states_no_settlement() -> None:
 
 def test_demo_1_is_written_by_a_verified_contact_of_its_buyer_and_demo_3_keeps_its_sender() -> None:
     one, _two, three, _four = demo_cases()
-    assert one["sender"] == "nicholas.powell@jones-and-sons.example" and one["buyer"] == "B-16923"
+    assert one["sender"] == "rita.porter@robinson-and-sons.example" and one["buyer"] == "B-12931"
     assert three["sender"] == "kenneth.williams@jones-and-sons.example"
     msg = email.message_from_bytes((DEMO / one["eml"]).read_bytes(), policy=email.policy.default)
-    assert "nicholas.powell@jones-and-sons.example" in str(msg["From"])
-    assert "Nicholas Powell" in body_of(one) and "Kenneth" not in body_of(one)
+    assert "rita.porter@robinson-and-sons.example" in str(msg["From"])
+    assert "Rita Porter" in body_of(one) and "Kenneth" not in body_of(one)
+
+
+def test_demo_1_has_a_buyer_no_other_demo_case_uses() -> None:
+    """Both verified contacts of the old buyer already had two demo replies on the rate window."""
+    one, two, three, four = demo_cases()
+    assert one["buyer"] == "B-12931" and one["buyer"] not in {
+        c["buyer"] for c in (two, three, four)
+    }
+    assert one["sender"] not in {c["sender"] for c in (two, three, four)}
+    assert (one["seed"]["so_no"], one["seed"]["po_no"], one["seed"]["status"]) == (
+        "SO-2026-15047",
+        "RO-1013",
+        "SHIPPED",
+    )

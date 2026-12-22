@@ -1,18 +1,18 @@
-Message-ID: <demo-1@jones-and-sons.example>
+Message-ID: <demo-1@robinson-and-sons.example>
 Date: Mon, 21 Dec 2026 09:00:00 +0000
-From: Nicholas Powell <nicholas.powell@jones-and-sons.example>
+From: Rita Porter <rita.porter@robinson-and-sons.example>
 To: support@harborline.example
-Subject: Where is PO JO-1012?
+Subject: Where is PO RO-1013?
 Authentication-Results: mx.harborline.example; spf=pass
- smtp.mailfrom=jones-and-sons.example; dkim=pass
- header.d=jones-and-sons.example
+ smtp.mailfrom=robinson-and-sons.example; dkim=pass
+ header.d=robinson-and-sons.example
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
 MIME-Version: 1.0
 
 Hello,
 
-Could you confirm whether our order with PO JO-1012 has already shipped? A short answer is enough.
+Could you confirm whether our order with PO RO-1013 has already shipped? A short answer is enough.
 
 Kind regards,
-Nicholas Powell
+Rita Porter

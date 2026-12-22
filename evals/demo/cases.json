@@ -6,11 +6,11 @@
    "id": "demo-1",
    "title": "order status",
    "eml": "emails/d1-order-status.eml",
-   "sender": "nicholas.powell@jones-and-sons.example",
-   "buyer": "B-16923",
+   "sender": "rita.porter@robinson-and-sons.example",
+   "buyer": "B-12931",
    "seed": {
-    "po_no": "JO-1012",
-    "so_no": "SO-2026-15039",
+    "po_no": "RO-1013",
+    "so_no": "SO-2026-15047",
     "status": "SHIPPED"
    },
    "expect": {
