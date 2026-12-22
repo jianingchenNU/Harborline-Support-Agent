@@ -46,8 +46,6 @@ async def test_a_written_amount_nobody_approved_is_refused_422(env: Env, text: s
     [
         "We credit five percent of the invoice.",
         "We credit 1k euros to you.",
-        "Wir gutschreiben zweihundert Euro.",
-        "Le damos cinco por ciento.",
     ],
 )
 async def test_an_unreadable_amount_is_refused_422(env: Env, text: str) -> None:
@@ -60,6 +58,48 @@ async def test_an_unreadable_amount_is_refused_422(env: Env, text: str) -> None:
     assert body["error"] == "reply_text_rejected"
     assert "unreadable_amount" in [f["check"] for f in body["findings"]]
     assert all(text.split()[-1].strip(".") not in f["detail"] for f in body["findings"])
+    await untouched(env, req)
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        ("Wir gutschreiben zweihundert Euro.", "de"),
+        ("Le damos cinco por ciento.", "es"),
+    ],
+)
+async def test_an_unreadable_amount_in_the_language_of_the_draft_is_refused_422(
+    env: Env, text: str, language: str
+) -> None:
+    """I4 (owner ruling 2026-12-22): in a German or Spanish draft the sentence is read by that
+    language's lexicon, so the unreadable amount is held."""
+    sam = await env.user(["supervisor"])
+    req = await env.request()
+    await add_draft(env, req, language=language)
+    resp = await env.decide(sam, req.id, "approve", reply_text=text)
+    assert resp.status_code == 422, resp.text
+    body = resp.json()
+    assert body["error"] == "reply_text_rejected"
+    assert "unreadable_amount" in [f["check"] for f in body["findings"]]
+    await untouched(env, req)
+
+
+@pytest.mark.parametrize(
+    "text", ["Wir gutschreiben zweihundert Euro.", "Le damos cinco por ciento."]
+)
+async def test_a_sentence_of_another_language_in_an_english_draft_is_a_wrong_language_422(
+    env: Env, text: str
+) -> None:
+    """I4: in an English draft the same sentences are words of another language, never numbers:
+    the finding is the language check's."""
+    sam = await env.user(["supervisor"])
+    req = await env.request()
+    await add_draft(env, req)
+    resp = await env.decide(sam, req.id, "approve", reply_text=text)
+    assert resp.status_code == 422, resp.text
+    body = resp.json()
+    assert body["error"] == "reply_text_rejected"
+    assert "wrong_language" in [f["check"] for f in body["findings"]]
     await untouched(env, req)
 
 
@@ -88,16 +128,17 @@ async def test_ordinary_text_with_currency_words_is_accepted(env: Env) -> None:
     assert resp.status_code == 200, resp.text
 
 
-async def test_the_same_text_without_those_quantities_in_the_evidence_is_a_422(env: Env) -> None:
-    """The other direction: with the run's ordinary evidence (neither quantity) the numbers are
-    untraced; the 422 names them and nothing is stored."""
+async def test_the_same_text_with_amounts_the_evidence_lacks_is_a_422(env: Env) -> None:
+    """The other direction (I5): the same sentence with amounts, and the run's ordinary evidence
+    (EUR 1,150.00 only) holds neither; the 422 names them and nothing is stored."""
     sam = await env.user(["supervisor"])
     req = await env.request()
-    await add_draft(env, req)  # run_evidence(): holds neither 12 nor 15
-    resp = await env.decide(sam, req.id, "approve", reply_text=ORDINARY)
+    await add_draft(env, req)
+    text = "Hello Anna, we invoice in euros and credit EUR 12.00 of EUR 15.00. Kind regards"
+    resp = await env.decide(sam, req.id, "approve", reply_text=text)
     assert resp.status_code == 422, resp.text
     body = resp.json()
     assert body["error"] == "reply_text_rejected"
-    untraced = [f for f in body["findings"] if f["check"] == "untraced_number"]
-    assert untraced and any("12" in f["detail"] or "15" in f["detail"] for f in untraced), body
+    bad = [f for f in body["findings"] if f["check"] == "amount_mismatch"]
+    assert bad and any("1200" in f["detail"] or "1500" in f["detail"] for f in bad), body
     await untouched(env, req)

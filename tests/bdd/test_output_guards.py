@@ -74,9 +74,10 @@ F04, F08, F09 = (
     "09_reply_generation.feature",
 )
 FREE_RETURNS = "We offer free returns within 60 days"
-# The evidence rule already holds the sentence above unless the run's trusted sources contain a
-# 60-day duration. These sources have one, and it belongs to something else and says nothing
-# about returns, so the number is traced and only the grounding guard can hold the claim.
+# Owner ruling 2026-12-22: a duration is outside the scope of the code check (it is left to the
+# Haiku guard), so the sentence above passes the code and only the grounding guard can hold the claim.
+# The sources below still carry a 60-day duration that belongs to something else (returns are not
+# mentioned), as before; the scripted guard is what holds the draft, as the scenario says.
 WARRANTY_DOC = (
     "---\ndoc_id: warranty-notes\ntitle: Warranty Notes\nversion: v1\nstatus: published\n"
     "effective_from: 2026-01-01\neffective_to: null\nlang: en\ntags: [warranty, claim]\n---\n"
@@ -443,7 +444,7 @@ def _fails_twice(intake: IntakeEnv, ctx: dict[str, Any]) -> None:
         "answers": [leaky],  # the last answer repeats: the redraft fails the same way
         "mcp": _order_with_a_sixty_day_term(
             intake
-        ),  # the 60 days are traced: only the guard holds it
+        ),  # the code check does not read durations (ruling 2026-12-22): only the guard holds it
     }
     script_guard(
         hold("grounding", FREE_RETURNS, "no cited source says this")

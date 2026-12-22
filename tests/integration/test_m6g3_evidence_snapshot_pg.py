@@ -28,7 +28,7 @@ from fakes.m54b_fixtures import signing_keys  # noqa: F401  (the fixture genv us
 from fakes.m61_env import PO, drafts_if_table, drive, system_text
 from fakes.m62b_env import guard_requests, reset_guard
 from fakes.migration_db import MigrationDb
-from fakes.number_evidence_builders import CODE, evidence, money, stamped
+from fakes.number_evidence_builders import evidence, money, stamped
 
 pytestmark = pytest.mark.integration
 REPO = Path(__file__).resolve().parents[2]
@@ -222,7 +222,37 @@ async def test_the_api_refuses_a_number_the_snapshot_lacks_with_a_422_and_stores
     assert resp.status_code == 422, resp.text
     body = resp.json()
     assert body["error"] == "reply_text_rejected"
-    assert CODE in {f["check"] for f in body["findings"]}
+    assert "amount_mismatch" in {f["check"] for f in body["findings"]}  # I6: EUR 14.00 is an amount
+    await untouched(genv, req)
+
+
+async def test_the_api_refuses_a_date_the_snapshot_lacks_with_a_422_and_stores_nothing(
+    genv: Env,
+) -> None:
+    sam = await genv.user(["supervisor"])
+    req = await genv.request()
+    await add_draft(genv, req, evidence(facts=[money(115000)]).to_json())
+    edited = CLEAN.replace("Kind regards", "We will deliver on 20 January 2027. Kind regards")
+    resp = await genv.decide(sam, req.id, "approve", reply_text=edited)
+    assert resp.status_code == 422, resp.text
+    body = resp.json()
+    assert body["error"] == "reply_text_rejected"
+    assert "untraced_commitment" in {f["check"] for f in body["findings"]}  # I6
+    await untouched(genv, req)
+
+
+@pytest.mark.parametrize("field", ["reply_text", "comment"])
+async def test_a_nul_in_the_reply_text_or_the_comment_is_a_422_and_stores_nothing(
+    genv: Env, field: str
+) -> None:
+    """I8: a NUL (U+0000) is refused before anything is stored, in both free-text fields."""
+    sam = await genv.user(["supervisor"])
+    req = await genv.request()
+    await add_draft(genv, req, evidence(facts=[money(115000)]).to_json())
+    extra: dict[str, Any] = {"reply_text": CLEAN, "comment": "fine"}
+    extra[field] = extra[field] + "\x00 tail"
+    resp = await genv.decide(sam, req.id, "approve", **extra)
+    assert resp.status_code == 422, resp.text
     await untouched(genv, req)
 
 

@@ -52,6 +52,7 @@ async def add_draft(
     version: int = 1,
     body: str = "Dear buyer, ...",
     snapshot: dict[str, Any] | None = None,
+    language: str = "en",
 ) -> Any:
     async with env.owner.begin() as c:
         from sqlalchemy import text
@@ -61,7 +62,7 @@ async def add_draft(
                 "INSERT INTO app.reply_drafts (id, ticket_id, message_id, version, kind, language,"
                 " subject, body_text, paragraphs, citations, commitments, status, author,"
                 " evidence_snapshot)"
-                " VALUES (gen_random_uuid(), :t, :m, :v, 'reply', 'en', '[HL-#1] Re: x', :b,"
+                " VALUES (gen_random_uuid(), :t, :m, :v, 'reply', :lang, '[HL-#1] Re: x', :b,"
                 " CAST(:p AS jsonb), '[]'::jsonb, '[]'::jsonb, 'ready', 'agent',"
                 " CAST(:snap AS jsonb))"
             ),
@@ -69,6 +70,7 @@ async def add_draft(
                 "t": req.ticket_id,
                 "m": req.message_id,
                 "v": version,
+                "lang": language,
                 "b": body,
                 "p": json.dumps([{"subtask": "damage_claim", "text": body, "citations": []}]),
                 "snap": json.dumps(

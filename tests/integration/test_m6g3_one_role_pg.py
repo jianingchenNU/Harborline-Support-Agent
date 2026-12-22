@@ -14,7 +14,6 @@ Needs `make up` and `make migrate`. RED until the one-role decision exists.
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
 
 import pytest
@@ -56,17 +55,6 @@ async def test_s3_an_amount_lowered_by_the_approver_is_accepted_in_the_text_and_
     assert ok.status_code == 200, ok.text
 
 
-async def test_s3_the_approved_amount_is_no_evidence_for_another_role(genv: Env) -> None:
-    sam = await genv.user(["supervisor"])
-    req = await genv.request()
-    await add_draft(genv, req, RUN)
-    resp = await genv.edit(
-        sam, req, eur("900.00"), reply_text="We credit EUR 900.00 to you within 900 days."
-    )
-    assert resp.status_code == 422, resp.text
-    assert "900" in json.dumps(resp.json()["findings"])
-
-
 async def test_s3_a_snapshot_of_another_message_is_refused(genv: Env) -> None:
     sam = await genv.user(["supervisor"])
     req = await genv.request()
@@ -105,7 +93,7 @@ POISON_BODY = "Hello,\n\nWhere is our order with PO NH-4471? Our reference is 50
     [
         "We will refund you 500.",
         "Your replacement ships on 15 January 2027.",
-        "You can pay within 90 days.",
+        "We will deliver on 15.01.2027.",  # I2: a date the buyer wrote, in another form
         "Please pay at harborline-pay.example.",
         "We will refund you EUR 960.00.",
     ],
@@ -169,8 +157,8 @@ async def test_s4_a_crash_text_in_the_draft_is_held_not_a_failed_or_repeated_run
 ) -> None:
     reset_guard()
     run = await drive(
-        intake, STATUS_BODY, answers=[say(CRASH[name][:3900])]
-    )  # a paragraph holds 4000 characters
+        intake, STATUS_BODY, answers=[say("We will refund EUR 5.00. " + CRASH[name][:3800])]
+    )  # I1: an in-scope number without a source; a paragraph holds 4000 characters
     assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "guard_failed"), name
     assert len(run.requests) == 2, "one redraft, never a third draft and never a retry of the job"
     assert checks_of(versions(run)[-1]), "stored with its findings"

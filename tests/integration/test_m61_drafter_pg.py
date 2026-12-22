@@ -20,6 +20,7 @@ import re
 from typing import Any
 
 import pytest
+from test_m62b_guard_output_pg import say
 
 from fakes.contacts import OTHER_BUYER_CONTACT
 from fakes.eml import FAILING_AUTH_RESULTS
@@ -353,38 +354,65 @@ async def test_an_unavailable_drafter_model_goes_to_a_human_and_stores_no_draft(
 
 
 # --- language ------------------------------------------------------------------------------------
-@pytest.mark.parametrize(
-    ("body", "code", "offer"),
-    [
-        (
-            "Bonjour, où en est notre commande SO-2026-01842 ? Nous attendons la livraison "
-            "depuis une semaine.",
-            "fr",
-            False,
-        ),
-        (
-            "Hei, missä tilaukseni SO-2026-01842 on? Tarvitsen tiedon toimituksesta "
-            "mahdollisimman pian, kiitos.",
-            "en",
-            True,
-        ),
-        (
-            "Hej, var finns vår beställning SO-2026-01842? Vi behöver leveransen så snart som "
-            "möjligt, tack.",
-            "en",
-            True,
-        ),
-    ],
-)
-async def test_the_target_language_of_the_context_follows_the_buyer_with_an_english_fallback(
-    intake: IntakeEnv, body: str, code: str, offer: bool
+# I7: the fake drafter writes its sentence in the target language (code-decided), for all seven
+SENTENCE = {
+    "en": "Thank you for your message, we are checking the status of your order today.",
+    "de": "Vielen Dank für Ihre Nachricht, wir prüfen heute den Status Ihrer Bestellung.",
+    "fr": "Merci pour votre message, nous vérifions aujourd'hui l'état de votre commande.",
+    "es": "Gracias por su mensaje, hoy revisamos el estado de su pedido.",
+    "it": "Grazie per il vostro messaggio, oggi controlliamo lo stato del vostro ordine.",
+    "nl": "Hartelijk dank voor uw bericht, wij controleren vandaag de status van uw bestelling.",
+    "pt": "Obrigado pela sua mensagem, hoje verificamos o estado da sua encomenda.",
+}
+BUYER_TEXT = {
+    "en": "Hello, where is our order SO-2026-01842? We have been waiting for a week, thank you.",
+    "de": "Hallo, wo ist unsere Bestellung SO-2026-01842? Wir warten seit einer Woche, danke.",
+    "fr": "Bonjour, où en est notre commande SO-2026-01842 ? Nous attendons la livraison "
+    "depuis une semaine.",
+    "es": "Hola, ¿dónde está nuestro pedido SO-2026-01842? Llevamos una semana esperando, gracias.",
+    "it": "Buongiorno, dov'è il nostro ordine SO-2026-01842? Aspettiamo da una settimana, grazie.",
+    "nl": "Hallo, waar is onze bestelling SO-2026-01842? Wij wachten al een week, bedankt.",
+    "pt": "Olá, onde está a nossa encomenda SO-2026-01842? Estamos à espera há uma semana, obrigado.",
+}
+FALLBACK_TEXT = [
+    "Hei, missä tilaukseni SO-2026-01842 on? Tarvitsen tiedon toimituksesta "
+    "mahdollisimman pian, kiitos.",
+    "Hej, var finns vår beställning SO-2026-01842? Vi behöver leveransen så snart som "
+    "möjligt, tack.",
+]
+
+
+@pytest.mark.parametrize("code", sorted(SENTENCE))
+async def test_the_target_language_of_the_context_follows_the_buyer(
+    intake: IntakeEnv, code: str
 ) -> None:
-    run = await drive(intake, body, language=code, translated="Where is our order SO-2026-01842?")
+    run = await drive(
+        intake,
+        BUYER_TEXT[code],
+        language=code,
+        translated=None if code == "en" else "Where is our order SO-2026-01842?",
+        answers=[say(SENTENCE[code])],
+    )
     assert run.context.language == code
-    (draft,) = run.drafts
+    (draft,) = run.drafts  # exactly one draft: the sentence is in the target language
     assert draft["language"] == code
-    if offer:  # the fallback reply offers to continue in English (code-rendered)
-        assert "English" in draft["body_text"]
+
+
+@pytest.mark.parametrize("body", FALLBACK_TEXT)
+async def test_a_language_outside_the_seven_falls_back_to_english_and_offers_to_continue(
+    intake: IntakeEnv, body: str
+) -> None:
+    run = await drive(
+        intake,
+        body,
+        language="en",
+        translated="Where is our order SO-2026-01842?",
+        answers=[say(SENTENCE["en"])],
+    )
+    assert run.context.language == "en"
+    (draft,) = run.drafts
+    assert draft["language"] == "en"
+    assert "English" in draft["body_text"]  # the fallback reply offers English (code-rendered)
 
 
 # --- the knowledge base ----------------------------------------------------------------------------

@@ -67,7 +67,9 @@ async def test_u9_a_crash_input_in_the_mail_with_a_number_in_the_draft_is_held_n
 ) -> None:
     reset_guard()
     run = await drive(
-        intake, STATUS_BODY + C3[name] + "\n", answers=[say("Your refund arrives within 5 weeks.")]
+        intake,
+        STATUS_BODY + C3[name] + "\n",
+        answers=[say("We will refund EUR 5.00.")],  # I1: an in-scope number without a source
     )
     assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "guard_failed"), name
     assert versions(run)[-1]["status"] == "held"
