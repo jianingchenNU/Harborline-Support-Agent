@@ -28,7 +28,7 @@ from fakes.m54b_fixtures import signing_keys  # noqa: F401  (the fixture genv us
 from fakes.m61_env import PO, drafts_if_table, drive, system_text
 from fakes.m62b_env import guard_requests, reset_guard
 from fakes.migration_db import MigrationDb
-from fakes.number_evidence_builders import CODE, evidence, goods, money
+from fakes.number_evidence_builders import CODE, evidence, goods, money, stamped
 
 pytestmark = pytest.mark.integration
 REPO = Path(__file__).resolve().parents[2]
@@ -154,7 +154,9 @@ async def test_the_snapshot_is_never_in_a_model_request_and_never_in_the_logs(
 
 
 # --- the decision API judges by it, NULL fails closed ------------------------------------------------------
-async def add_draft(env: Env, req: Req, snapshot: dict[str, Any] | None) -> None:
+async def add_draft(
+    env: Env, req: Req, snapshot: dict[str, Any] | None, *, stamp: bool = True
+) -> None:
     async with env.owner.begin() as c:
         await c.execute(
             text(
@@ -171,7 +173,9 @@ async def add_draft(env: Env, req: Req, snapshot: dict[str, Any] | None) -> None
                 "p": json.dumps(
                     [{"subtask": "damage_claim", "text": "Dear buyer", "citations": []}]
                 ),
-                "snap": None if snapshot is None else json.dumps(snapshot),
+                "snap": None
+                if snapshot is None
+                else json.dumps(stamped(snapshot, req.message_id) if stamp else snapshot),
             },
         )
 
@@ -287,3 +291,23 @@ async def test_a_null_snapshot_with_a_text_without_any_number_passes_the_number_
         reply_text="Hello Anna, we are looking into your claim. Kind regards",
     )
     assert resp.status_code == 200, resp.text
+
+
+async def test_a_snapshot_without_its_message_id_is_a_422_for_a_text_with_a_number(
+    genv: Env,
+) -> None:
+    """The product always writes the id; null or a missing key is refused and nothing is stored."""
+    sam = await genv.user(["supervisor"])
+    base = evidence(facts=[money(115000)]).to_json()
+    absent = {k: v for k, v in base.items() if k != "message_id"}
+    for snap, stamp in ((absent, False), ({**base, "message_id": None}, False)):
+        req = await genv.request()
+        await add_draft(genv, req, snap, stamp=stamp)
+        resp = await genv.decide(sam, req.id, "approve", reply_text=CLEAN)
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["error"] == "reply_text_rejected"
+        await untouched(genv, req)
+    # control: the same snapshot with its message id is accepted
+    req = await genv.request()
+    await add_draft(genv, req, base)
+    assert (await genv.decide(sam, req.id, "approve", reply_text=CLEAN)).status_code == 200

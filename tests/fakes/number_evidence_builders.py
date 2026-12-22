@@ -140,3 +140,9 @@ def plausible() -> Any:
         ],
     )
     return ev
+
+
+def stamped(snapshot: dict[str, Any], message_id: Any) -> dict[str, Any]:
+    """The snapshot as the product writes it, with the id of its message. An id the test set
+    (another message's) is kept; a missing or null one is filled (null tests use stamp=False)."""
+    return snapshot if snapshot.get("message_id") else {**snapshot, "message_id": str(message_id)}

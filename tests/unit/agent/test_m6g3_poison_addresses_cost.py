@@ -258,9 +258,11 @@ def test_s5_document_extensions_and_the_own_domain_stay_clean(s: str) -> None:
 
 
 def test_s5_an_address_the_evidence_holds_is_clean() -> None:
-    kw = {"kbt": ["Track your shipment at https://track.maersk.example/ at any time."]}
-    assert clean_in_both("You can follow the shipment at https://track.maersk.example/.", **kw)
-    assert held_by_both("You can follow the shipment at https://track.maersk.evil/.", **kw)
+    kbt = ["Track your shipment at https://track.maersk.example/ at any time."]
+    assert clean_in_both("You can follow the shipment at https://track.maersk.example/.", kbt=kbt)
+    assert held_by_both("You can follow the shipment at https://track.maersk.evil/.", kbt=kbt)
+    # control: without that KB text the evidence address is a finding too
+    assert held_by_both("You can follow the shipment at https://track.maersk.example/.", kbt=[])
 
 
 # --- S6: cost is linear -----------------------------------------------------------------------------------------

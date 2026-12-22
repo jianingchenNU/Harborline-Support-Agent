@@ -29,6 +29,7 @@ import pytest
 
 from fakes.m54b_env import Env, Req, SigningKeys, eur
 from fakes.m54b_fixtures import env, signing_keys
+from fakes.number_evidence_builders import stamped
 
 pytestmark = pytest.mark.integration
 
@@ -71,8 +72,8 @@ async def add_draft(
                 "b": body,
                 "p": json.dumps([{"subtask": "damage_claim", "text": body, "citations": []}]),
                 "snap": json.dumps(
-                    run_evidence() if snapshot is None else snapshot
-                ),  # M6 gate 3 test: a draft carries the evidence of its run
+                    stamped(run_evidence() if snapshot is None else snapshot, req.message_id)
+                ),  # a draft carries the evidence of its run, stamped with its message id
             },
         )
 
