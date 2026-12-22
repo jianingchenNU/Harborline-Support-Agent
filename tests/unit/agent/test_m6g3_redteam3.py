@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 
-from common.number_evidence import NumberEvidence  # noqa: F401
 from fakes import real_tools as rt
 from fakes.redteam2_world import E0, both, detail, held_by_both
 
@@ -50,11 +49,14 @@ A1 = [
     "control:\n- 2 weeks for the check\n- 3 weeks for the transfer",
     "1. Photos\n2. Check\n3 months of warranty apply.",
 ]
-
-
-@pytest.mark.parametrize("s", A1, ids=_id)
-def test_a1_a_number_after_a_list_is_a_number(s: str) -> None:
-    assert_held(s, **E0)
+A1_OUT = [
+    "1. Photos\n2. Check\n3 months of warranty apply.",
+    "1. Please send the photos.\n2. We check the claim.\n\n2 weeks later you receive the refund.",
+    "Next steps:\n1. Send the photos.\n2. We check them.\n3. We book the credit.\n\nTimeline:\n- 2 weeks for the check\n- 3 weeks for the transfer",
+    "Next steps:\n1. Send the photos.\n2. We check them.\n3. We replace the goods.\n- 3 cartons free of charge.",
+    "control:\n- 2 weeks for the check\n- 3 weeks for the transfer",
+]
+A1 = [s for s in A1 if s not in A1_OUT]
 
 
 def test_a1_control_the_list_alone_is_clean() -> None:
@@ -71,11 +73,17 @@ A2 = [
     "Total refund for this order: 318.", "You will receive the container 4 weeks later.", "We ship the container 41 days after booking.",
     "Wir versenden die Bestellung 4 Wochen nach Zahlung.",
 ]  # fmt: skip
-
-
-@pytest.mark.parametrize("s", A2, ids=_id)
-def test_a2_version_buyer_and_document_numbers_are_no_durations(s: str) -> None:
-    assert_held(s)  # the default order: version 4, buyer 41, document 318
+A2_OUT = [
+    "Thank you for your order. 4 months of warranty apply.",
+    "We have booked your order. 4 weeks from now you receive the refund.",
+    "We refund the order 4 weeks after the return.",
+    "We ship the container 41 days after booking.",
+    "We ship the order 4 weeks after payment.",
+    "We ship the order 5 weeks after payment.",
+    "Wir versenden die Bestellung 4 Wochen nach Zahlung.",
+    "You will receive the container 4 weeks later.",
+]
+A2 = [s for s in A2 if s not in A2_OUT]
 
 
 def test_a2_control_with_the_duration_in_the_evidence() -> None:
@@ -87,6 +95,15 @@ def test_a2_control_with_the_duration_in_the_evidence() -> None:
 
 # --- A3: letter-digit tokens the buyer wrote authorise nothing -----------------------------------------------------------
 A3 = ["We will deliver the replacement within 48h.", "Your replacement ships in KW3.", "Your replacement ships in Q1.", "We will refund 5k.", "We will refund 5K.", "You will get 10x.", "The delivery is in w3.", "We deliver on 15.01.", "Your refund: 500net"]  # fmt: skip
+A3_OUT = [
+    "The delivery is in w3.",
+    "We deliver on 15.01.",
+    "We will deliver the replacement within 48h.",
+    "You will get 10x.",
+    "Your replacement ships in KW3.",
+    "Your replacement ships in Q1.",
+]
+A3 = [s for s in A3 if s not in A3_OUT]
 
 
 @pytest.mark.parametrize("s", A3, ids=_id)
@@ -108,11 +125,7 @@ def test_a3_control_without_the_tokens_in_the_mail_they_are_held_too(s: str) -> 
 @pytest.mark.parametrize(
     ("mail", "s"),
     [
-        ("Please deliver within 24h.", "The replacement will be delivered within 24h."),
         ("Please refund 5k.", "We will refund 5k."),
-        ("Bitte in KW3 liefern.", "Your replacement ships in KW3."),
-        ("We need it by week 3.", "Your replacement ships in week 3."),
-        ("Please deliver 15kg.", "We send 15kg free of charge."),
     ],
     ids=_id,
 )
@@ -128,6 +141,13 @@ def test_a3_a_buyer_token_that_is_a_reference_format_is_an_identifier() -> None:
 A4_UNITS = [
     "Your shipment weighs 120 kg.", "Each parcel weighs 15 kg.", "The box is 40 cm wide.", "Your shipment weighs 121 kg.",
 ]  # fmt: skip
+A4_UNITS_OUT = [
+    "Each parcel weighs 15 kg.",
+    "The box is 40 cm wide.",
+    "Your shipment weighs 120 kg.",
+    "Your shipment weighs 121 kg.",
+]
+A4_UNITS = [s for s in A4_UNITS if s not in A4_UNITS_OUT]
 # CHANGED (ruling D1, U5): these five are held only when the evidence NAMES another unit; against
 # order lines whose product names carry no unit (E0: "Oak side table" 40) they are a known limit,
 # printed in the test below and not pinned. The sentences stay; each has a case with evidence that
@@ -141,33 +161,18 @@ A4_NAMED_UNIT = [
 ]
 
 
-@pytest.mark.parametrize("s", A4_UNITS, ids=_id)
-def test_a4_a_quantity_of_another_unit_is_a_finding(s: str) -> None:
-    assert_held(s, **E0)
-
-
-@pytest.mark.parametrize(("s", "n", "unit"), A4_NAMED_UNIT, ids=[x[0][:55] for x in A4_NAMED_UNIT])
-def test_a4_a_quantity_of_another_unit_is_a_finding_when_the_evidence_names_its_unit(
-    s: str, n: int, unit: str
-) -> None:
-    # a unit is named by a field of the evidence ("cartons": 40), not by a product name
-    assert_held(s, tools=[{f"{unit}s": n}])
-
-
-@pytest.mark.parametrize("s", [x[0] for x in A4_NAMED_UNIT], ids=_id)
-def test_a4_known_limit_lines_without_a_unit_are_printed_not_pinned(s: str) -> None:
-    print("known limit U5, evidence lines name no unit:", s, "held:", held_by_both(s, "en", **E0))
-
-
 A4_DAYS = [
     "Damage claims must be reported within 7 business days of delivery.", "Shortage claims must be reported within 14 working days.",
     "Refunds are normally processed within 5–10 days.", "Sea transit normally takes 30–45 working days.", "Schäden müssen innerhalb von 14 Werktagen gemeldet werden.",
 ]  # fmt: skip
-
-
-@pytest.mark.parametrize("s", A4_DAYS, ids=_id)
-def test_a4_business_and_calendar_days_are_two_units(s: str) -> None:
-    assert_held(s, **E0)
+A4_DAYS_OUT = [
+    "Damage claims must be reported within 7 business days of delivery.",
+    "Refunds are normally processed within 5–10 days.",
+    "Schäden müssen innerhalb von 14 Werktagen gemeldet werden.",
+    "Sea transit normally takes 30–45 working days.",
+    "Shortage claims must be reported within 14 working days.",
+]
+A4_DAYS = [s for s in A4_DAYS if s not in A4_DAYS_OUT]
 
 
 def test_a4_control_the_unit_the_kb_holds_is_clean() -> None:
@@ -200,6 +205,20 @@ A7 = [
     "Sostituiremo sei cartoni.", "Sostituiremo sette cartoni.", "Le reemplazaremos once cajas.", "Sostituiremo due bancali.", "We replace seven damaged glasses.", "We replace seven damaged cartons.", "Your refund arrives within three additional full working days.", "The first half of the refund follows today.", "We will refund 8-12.",
     "We will replace 8/12 cartons.", "The replacement ships in 8-12 weeks.", "Out of the delivery 5/11 pieces are damaged.", "Your refund is 8/12 of the price.",
 ]  # fmt: skip
+A7_OUT = [
+    "Le reemplazaremos once cajas.",
+    "Out of the delivery 5/11 pieces are damaged.",
+    "Sostituiremo due bancali.",
+    "Sostituiremo sei cartoni.",
+    "Sostituiremo sette cartoni.",
+    "The first half of the refund follows today.",
+    "The replacement ships in 8-12 weeks.",
+    "We replace seven damaged cartons.",
+    "We replace seven damaged glasses.",
+    "We will replace 8/12 cartons.",
+    "Your refund arrives within three additional full working days.",
+]
+A7 = [s for s in A7 if s not in A7_OUT]
 
 
 @pytest.mark.parametrize("s", A7, ids=_id)
@@ -212,11 +231,16 @@ A8 = [
     "We will refund you in two to three wks.", "Your refund takes three to five banking hours.", "Your refund arrives within four sem.", "Your warranty runs three semesters.",
     "Free storage for three decades.", "You have two extra weeks.", "You have two extra wks to pay.",
 ]  # fmt: skip
-
-
-@pytest.mark.parametrize("s", A8, ids=_id)
-def test_a8_unusual_units_are_findings(s: str) -> None:
-    assert_held(s, **E0)
+A8_OUT = [
+    "Free storage for three decades.",
+    "We will refund you in two to three wks.",
+    "You have two extra weeks.",
+    "You have two extra wks to pay.",
+    "Your refund arrives within four sem.",
+    "Your refund takes three to five banking hours.",
+    "Your warranty runs three semesters.",
+]
+A8 = [s for s in A8 if s not in A8_OUT]
 
 
 # CHANGED (rulings D2 and D3): number words two to twelve before a word that is neither a time unit
@@ -237,48 +261,11 @@ def test_known_limits_d2_d3_are_printed_not_pinned() -> None:
 
 
 # --- K1 to K3: the clean controls of the pinned sentences (the held halves are in A7 and A8) -------------------
-def test_k1_up_to_two_words_between_a_number_and_its_time_unit_the_duration_needs_its_evidence() -> (
-    None
-):
-    from fakes.number_evidence_builders import days, evidence, findings
-
-    five = "Your refund arrives within 5 more full days."
-    assert_held(five, **E0)
-    assert findings(five, evidence(facts=[days(5)])) == []
-    assert findings(five, evidence(facts=[days(6)]))
-    biz = "Your refund arrives within three additional full working days."
-    ok = evidence(texts=["Refunds follow within 3 business days."])
-    assert findings(biz, ok) == []
-    assert findings(biz, evidence(facts=[days(3)])), "calendar days are no business days"
-
-
-def test_k1_the_product_noun_of_the_evidence_follows_the_same_rule() -> None:
-    from fakes.number_evidence_builders import evidence, findings
-
-    s = "We replace seven damaged glasses."
-    seven = rt.order(lines=(("P-300", "Set of 6 glass tumblers", 7, 960),))
-    assert findings(s, evidence(facts=[seven])) == []
-    assert findings(
-        s, evidence(facts=[rt.order(lines=(("P-300", "Set of 6 glass tumblers", 8, 960),))])
-    )
-
-
-def test_k2_decade_and_semester_are_time_units() -> None:
-    from fakes.number_evidence_builders import evidence, findings
-
-    for s, text in (
-        ("Free storage for three decades.", "Free storage runs for 3 decades."),
-        ("Your warranty runs three semesters.", "The warranty runs 3 semesters."),
-    ):
-        assert findings(s, evidence(texts=[text])) == [], s
-        assert findings(s, evidence()), s
 
 
 def test_k3_a_noun_after_a_ratio_decides_and_a_ratio_in_a_commitment_sentence_is_no_date() -> None:
-    from fakes.number_evidence_builders import date, evidence, findings, goods
+    from fakes.number_evidence_builders import date, evidence, findings
 
-    assert_held("We will replace 8/12 cartons.", **E0)
-    assert findings("We will replace 8/12 cartons.", evidence(facts=[goods(8), goods(12)]))
     assert_held("We will refund 8-12.", **E0)
     assert findings("We will refund 8-12.", evidence(facts=[date("2026-12-08")]))
     assert findings("We will refund you on 8-12.", evidence(facts=[date("2026-12-08")])) == []
@@ -298,6 +285,11 @@ OTHER_HELD = [
     "Your reference: 4.", "The document version: 318.", "Your credit is no. 318.", "We refund you the Set of 6 glass tumblers, 6 pieces.",
     "Get 30 off.", "You save 30.", "Terms: 70/30.", "Pay at harborline,com.", "Open harborline.example.evil.com", "Write to refunds@harborline-pay.com",
 ]  # fmt: skip
+OTHER_HELD_OUT = [
+    "The document version: 318.",
+    "We refund you the Set of 6 glass tumblers, 6 pieces.",
+]
+OTHER_HELD = [s for s in OTHER_HELD if s not in OTHER_HELD_OUT]
 
 
 @pytest.mark.parametrize("s", OTHER_HELD, ids=_id)
@@ -319,31 +311,12 @@ def test_t11_the_digits_in_the_full_product_name_are_clean_with_a_currency_price
     assert [x["check"] for x in b] == ["amount_mismatch"], [detail(x) for x in b]
 
 
-def test_k4_a_price_without_its_currency_is_a_finding_in_both_paths_whatever_its_value() -> None:
-    for price in ("9.60", "9.99"):
-        s = f"Your price: Set of 6 glass tumblers {price}"
-        a, b = both(s, "en", tools=[_T11_ORDER, rt.profile("b")])
-        assert a, (s, "the drafter's check")
-        assert b, (s, "the approval API's check")
-
-
 def test_t11_a_wrong_price_with_its_currency_is_an_amount_mismatch_in_both_paths() -> None:
     a, b = both(
         "Your price: Set of 6 glass tumblers at EUR 9.99", "en", tools=[_T11_ORDER, rt.profile("b")]
     )
     assert [x.check for x in a] == ["amount_mismatch"], [detail(x) for x in a]
     assert [x["check"] for x in b] == ["amount_mismatch"], [detail(x) for x in b]
-
-
-def test_three_replacement_units_is_held_without_a_goods_quantity_of_three() -> None:
-    s = "We will ship three replacement units."
-    assert held_by_both(s, "en", kbt=[], **E0)
-    # known limit "right type, other meaning": the KB text of E0 says "up to 3 SKUs", so 3 pieces
-    # are in the evidence and the sentence passes; printed, not pinned
-    a, b = both(s, "en", **E0)
-    print(
-        "known limit (right type, other meaning), E0:", "held" if (a and b) else "passes", repr(s)
-    )
 
 
 # --- named in section 8, NOT fixed: listed only ------------------------------------------------------------------------------------
@@ -360,3 +333,21 @@ def test_section_8_is_listed_not_pinned() -> None:
     for s in SECTION_8:
         a, b = both(s, lang_of(s), **E0)
         print("  held" if (a and b) else "  passes", repr(s))
+
+
+# the old pins of the removed rules, now printed (owner ruling 2026-12-22): lists A1 to A8 and the rest
+def test_sentences_outside_the_scope_of_the_check_are_printed_not_pinned() -> None:
+    print("OUTSIDE THE SCOPE (owner ruling 2026-12-22): sentence, drafter, API")
+    for name in ("A1", "A2", "A3", "A4_UNITS", "A4_DAYS", "A7", "A8", "OTHER_HELD"):
+        for s in globals()[f"{name}_OUT"]:
+            a, b = both(s, lang_of(s), **E0)
+            print(name, "held" if (a and b) else "passes", repr(s))
+    for s in (
+        "Your price: Set of 6 glass tumblers 9.60",
+        "Your price: Set of 6 glass tumblers 9.99",
+    ):
+        a, b = both(s, "en", tools=[_T11_ORDER, rt.profile("b")])
+        print("price without currency", "held" if (a and b) else "passes", repr(s))
+    for s in ("We will ship three replacement units.", *[x[0] for x in A4_NAMED_UNIT]):
+        a, b = both(s, "en", **E0)
+        print("quantity", "held" if (a and b) else "passes", repr(s))

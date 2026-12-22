@@ -24,13 +24,15 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from fakes.lang import lang_of
+
 
 def out() -> Any:
     return importlib.import_module("guards.output")
 
 
 def dates(text: str) -> list[tuple[int | None, int, int]]:
-    return [(d.year, d.month, d.day) for d in out().extract_dates(text)]
+    return [(d.year, d.month, d.day) for d in out().extract_dates(text, lang=lang_of(text))]
 
 
 # month abbreviations (a dot optional), per language, January to December
@@ -244,7 +246,7 @@ def test_property_a_numeric_date_is_read_day_first_in_every_separator(
     ],
 )
 def test_a_percentage_in_every_reply_language(text: str, expected: list[Decimal]) -> None:
-    assert out().extract_percentages(text) == expected
+    assert out().extract_percentages(text, lang=lang_of(text)) == expected
 
 
 @pytest.mark.parametrize(
@@ -258,4 +260,4 @@ def test_a_percentage_in_every_reply_language(text: str, expected: list[Decimal]
     ],
 )
 def test_ordinary_text_has_no_percentage(text: str) -> None:
-    assert out().extract_percentages(text) == []
+    assert out().extract_percentages(text, lang=lang_of(text)) == []

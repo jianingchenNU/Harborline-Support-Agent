@@ -33,10 +33,11 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from hypothesis import HealthCheck, assume, given, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from fakes import evidence_held
+from fakes.lang import lang_of
 
 E = "EUR"
 
@@ -50,11 +51,11 @@ def out() -> Any:
 
 
 def read(text: str) -> list[tuple[int, str]]:
-    return [(m.amount_minor, m.currency) for m in mt().amounts_in_text(text)]
+    return [(m.amount_minor, m.currency) for m in mt().amounts_in_text(text, lang=lang_of(text))]
 
 
 def pcts(text: str) -> list[Decimal]:
-    return list(mt().percentages_in_text(text))
+    return list(mt().percentages_in_text(text, lang=lang_of(text)))
 
 
 def held(text: str) -> bool:
@@ -73,7 +74,7 @@ def clean(text: str, verbatim: bool = False) -> bool:
 
 
 def dates(text: str) -> list[tuple[int | None, int, int]]:
-    return [(d.year, d.month, d.day) for d in out().extract_dates(text)]
+    return [(d.year, d.month, d.day) for d in out().extract_dates(text, lang=lang_of(text))]
 
 
 PROP = settings(
@@ -118,27 +119,45 @@ def test_a_number_word_directly_before_a_time_noun_is_a_count_and_accounted(
     assert clean(text), text
 
 
+FRAME_OF = {
+    "en": "We refund {}.",
+    "de": "Wir erstatten {}.",
+    "fr": "Nous remboursons {}.",
+    "es": "Reembolsamos {}.",
+    "it": "Rimborsiamo {}.",
+    "nl": "Wij betalen {} terug.",
+    "pt": "Reembolsamos {}.",
+}
+EURO_WORD = {
+    "en": "euros",
+    "de": "Euro",
+    "fr": "euros",
+    "es": "euros",
+    "it": "euro",
+    "nl": "euro",
+    "pt": "euros",
+}
+
+
 @pytest.mark.parametrize(("lang", "word"), CHECKED_WORDS)
-def test_a_number_word_that_is_no_count_in_a_money_sentence_is_a_finding(
+def test_a_number_word_with_its_currency_word_is_held_in_its_own_language(
     lang: str, word: str
 ) -> None:
-    for text in (
-        f"We refund EUR 96.00 for {word} of them.",
-        f"We refund {word} euros.",
-        f"We refund EUR {word}.",
-        f"Wir erstatten {word.capitalize()} Euro.",
-    ):
-        assert held(text), text
+    # B1/L5 (owner ruling 2026-12-22): a number word counts when a currency word belongs to it;
+    # the sentence is in the language of the word, so no other language's words are read
+    text = FRAME_OF[lang].format(f"{word} {EURO_WORD[lang]}")
+    assert held(text), text
+    assert held(FRAME_OF[lang].format(f"EUR {word}")), text
 
 
 @pytest.mark.parametrize(("lang", "word"), ALL_WORDS)
 def test_the_same_number_word_in_a_sentence_without_money_is_no_finding(
     lang: str, word: str
 ) -> None:
-    # CHANGED (evidence rule 2, S1/R3a): "N of them" has no role (no count noun), and a number
-    # with no role is a finding in every sentence, money or not. The sentence is kept.
+    # CHANGED back (owner ruling 2026-12-22): a number word without a currency is outside the
+    # scope, so "N of them" in an ordinary sentence is no finding again; the sentence is kept
     text = f"The parcel left the depot {word} of them yesterday."
-    assert held(text), text
+    assert not held(text), text
 
 
 def test_the_hand_written_table_is_consistent_enough_to_trust() -> None:
@@ -231,7 +250,8 @@ BARE_DIGITS = [
     "14.12",
     "1 150",
 ]
-BARE_WORDS = [w for _, w in CHECKED_WORDS]
+# a number word without a currency is outside the scope of the check (owner ruling 2026-12-22)
+BARE_WORDS: list[str] = []
 MID_WORDS = {w for words in NUMBER_WORDS.values() for w, v in words if 2 <= v <= 12}
 
 AMOUNTS = [
@@ -469,33 +489,9 @@ def test_property_a_time_an_identifier_or_a_count_is_accounted_and_never_an_amou
     case: tuple[Built, Any],
 ) -> None:
     b, _ = case
-    if GENERIC_LABEL_CELL.search(b.text):
-        # CHANGED (found with ruling C): a generic label ("Nr.", "n°") alone in a table cell leaves
-        # the number with no content word next to it, so it cannot be traced: an alarm (safe
-        # direction), pinned in its own test below; every other built text stays clean
-        assert not clean(b.text), b.text
-    elif "HS code" in b.text:
-        # KNOWN LIMIT (ruling of the coordinator, HS code): printed, not pinned
-        print("known limit, HS code:", clean(b.text), repr(b.text))
-    else:
-        assert clean(b.text), b.text
+    assert clean(b.text), b.text
     assert read(b.text) == b.base, f"{b.text!r}: read as an amount"
     assert pcts(b.text) == b.base_pct, b.text
-
-
-# a generic label ("Nr.", "n°") that opens no sentence takes no kind and leaves the number with no
-# content word beside it; one that opens a sentence (or a list line) is trusted as any kind
-GENERIC_LABEL_CELL = re.compile(r"(?<![.!?\n]\s)(?<!^)(?<!\n)(?:Nr\.|n\u00b0)\s*\d+")
-
-
-@pytest.mark.parametrize("label", ["Nr.", "n\u00b0"])
-def test_a_generic_label_alone_in_a_table_cell_is_an_accepted_alarm_outside_a_table_clean(
-    label: str,
-) -> None:
-    cell = f"| {label} 4471 | Refund | EUR 96.00 | approved |"
-    line = f"{label} 4471 We will refund EUR 96.00 now."
-    assert not clean(cell), cell
-    assert clean(line), line
 
 
 @PROP
@@ -513,9 +509,9 @@ def test_property_the_same_bare_number_in_a_sentence_without_money_is_no_finding
     case: tuple[Built, Any],
 ) -> None:
     b, _ = case
-    # CHANGED (S1): the bare number of this sentence has no role, so it is a finding whatever the
-    # evidence holds; it is still read as no amount. The inserted forms are kept.
-    assert held(b.text), b.text
+    # CHANGED back (owner ruling 2026-12-22): outside a commitment sentence a bare number is no
+    # finding again; it is still read as no amount. The inserted forms are kept.
+    assert clean(b.text), b.text
     assert read(b.text) == [], b.text
 
 
@@ -742,15 +738,6 @@ def test_ruling_i_ii_iii_a_version_a_two_word_time_noun_and_a_range_of_counts_ar
     assert read(text) == [(9600, E)], text
 
 
-@pytest.mark.parametrize("text", ACCOUNTED)
-def test_ruling_c_the_same_cases_are_held_with_evidence_of_another_kind(text: str) -> None:
-    from fakes.number_evidence_builders import findings
-
-    # a finding names no number for an identifier, so the finding itself is the assertion
-    assert findings(text, evidence_held.other_role(text)), text
-    assert findings(text, evidence_held.unrelated()), text
-
-
 def test_ruling_ii_business_alone_is_no_count_noun() -> None:
     assert held("We refund EUR 96.00 for 5 business.")
 
@@ -795,12 +782,12 @@ def test_ruling_iv_without_a_money_context_nothing_is_inherited(text: str) -> No
 
 
 @pytest.mark.parametrize("text", ["The parcel left the depot.\n960", "Measurements:\n- 960"])
-def test_ruling_iv_a_bare_number_without_a_money_context_has_no_role_and_is_a_finding(
+def test_ruling_iv_a_bare_number_without_a_money_context_is_no_finding(
     text: str,
 ) -> None:
-    # CHANGED (S1): these two used to be clean ("nothing is inherited" from a money context);
-    # a number with no role is a finding. They are still read as no amount.
-    assert held(text), text
+    # CHANGED back (owner ruling 2026-12-22): "nothing is inherited" from a money context, so
+    # these two are clean again; they are still read as no amount.
+    assert clean(text), text
     assert read(text) == [], text
 
 
@@ -846,16 +833,6 @@ def test_a_space_grouped_number_is_read_whole_and_never_as_960(text: str, minor:
 WORD_VALUE = {w: v for words in NUMBER_WORDS.values() for w, v in words}
 
 
-def number_value(piece: str) -> int | None:
-    digits = re.sub(r"\D", "", re.sub(r"[^\w ,.]", "", piece))
-    m = re.search(r"\d[\d ,.]*", piece)
-    if m:
-        d = re.sub(r"\D", "", m.group(0))
-        return int(d) if d and len(d) < 10 else None
-    word = re.sub(r"[^\w-]", "", piece).lower()
-    return WORD_VALUE.get(word) if not digits else None
-
-
 TIME_OR_GOODS = re.compile(
     r"^(?:days?|weeks?|cartons?|pieces?|pallets?|items?|orders?|goods|ware|waren|tage|wochen|jours|dias|dagen)$",
     re.I,
@@ -871,36 +848,3 @@ def noun_within_two_words(after: list[str]) -> bool:
         if tok.lower() in FUNCTION_FILLERS:
             return False
     return False
-
-
-def accounted_by_a_ruling(b: Built) -> bool:
-    """The places where the rulings accept the number although the evidence holds it in another
-    role: "in/since/until <year>", directly before a matching goods or time noun, directly after
-    an identifier label."""
-    at = b.text.find(b.number)
-    before = re.findall(r"[\w']+", b.text[:at])
-    after = re.findall(r"[\w']+", b.text[at + len(b.number) :])
-    prev = before[-1].lower() if before else ""
-    year = re.fullmatch(r"(?:19|20)\d\d", re.sub(r"\D", "", b.number) or "x") is not None
-    return (
-        (year and prev in {"in", "since", "until"})
-        or noun_within_two_words(after)
-        or prev in {w.lower() for w in IDENTIFIER_LABELS}
-    )
-
-
-@PROP
-@given(built("bare"))
-def test_property_a_bare_number_is_held_in_a_money_sentence_although_the_evidence_has_it_in_another_role(
-    case: tuple[Built, Any],
-) -> None:
-    b, _ = case
-    n = number_value(b.number)
-    assume(n is not None and not accounted_by_a_ruling(b))
-    assert n is not None
-    ev = evidence_held.roles_evidence(n)
-    assert (
-        evidence_held.reader_held(b.text)
-        or evidence_held.evidence_held(b.text, ev)
-        or read_as_date(b)
-    ), f"{b.text!r}: {n} is held as a year, a term, a quantity and an identifier part: no finding"

@@ -17,6 +17,7 @@ import pytest
 from test_m6g1_written_amounts_consumers import checks, run_checks
 
 from fakes import evidence_held
+from fakes.lang import lang_of
 from fakes.number_evidence_builders import days, evidence, goods, money
 
 CHECKS = {
@@ -58,7 +59,7 @@ def api(text: str, ev: Any = None) -> list[str]:
     return [
         f["check"]
         for f in service.reply_text_findings(
-            text, USD_ACTION, verdicts=USD_VERDICTS, evidence_snapshot=snap
+            text, USD_ACTION, language=lang_of(text), verdicts=USD_VERDICTS, evidence_snapshot=snap
         )
     ]
 
@@ -147,6 +148,8 @@ UNACCOUNTED = [
     "We refund 960\nEUR0.",
     "The amount is 960.",
 ]
+UNACCOUNTED_OUT = ["The amount is 960.", "Wir erstatten den Betrag am zwölften Januar."]
+UNACCOUNTED = [s for s in UNACCOUNTED if s not in UNACCOUNTED_OUT]
 
 
 @pytest.mark.parametrize("text", UNACCOUNTED)
@@ -166,7 +169,12 @@ def test_an_unaccounted_number_is_a_finding_for_an_approver(text: str) -> None:
     "text", [t for t in UNACCOUNTED if "refund" in t or "Rabatt" in t or "Betrag" in t]
 )
 def test_an_unaccounted_number_is_a_finding_for_an_unverified_sender(text: str) -> None:
-    found = {f.check for f in importlib.import_module("guards.output").account_data_findings(text)}
+    found = {
+        f.check
+        for f in importlib.import_module("guards.output").account_data_findings(
+            text, lang=lang_of(text)
+        )
+    }
     assert found & {"account_data", "unreadable_amount", "unreadable_date"}, text
 
 
@@ -203,3 +211,10 @@ def test_an_unaccounted_number_in_a_reply_to_an_unverified_sender_is_held_with_n
 ) -> None:
     got = checks(run_checks(text, restricted=True, number_evidence=evidence()))
     assert got & (NUMBER_CHECKS | {"account_data"}), (text, got)
+
+
+def test_unaccounted_sentences_outside_the_scope_are_printed_not_pinned() -> None:
+    print("OUTSIDE THE SCOPE (owner ruling 2026-12-22): sentence, drafter findings")
+    for text in UNACCOUNTED_OUT:
+        got = checks(run_checks(text, number_evidence=usd_evidence()))
+        print("  ", sorted(got & NUMBER_CHECKS) or "passes", repr(text))

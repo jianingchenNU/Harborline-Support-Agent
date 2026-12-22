@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from test_m6g1_written_amounts_consumers import checks, mod, run_checks
 
+from fakes.lang import lang_of
 from fakes.number_evidence_builders import evidence, goods, money
 
 LEAD = "We will refund EUR 960.00 for your claim."
@@ -148,6 +149,7 @@ def approver(text: str, which: int, **kw: Any) -> set[str]:
         for f in service.reply_text_findings(
             text,
             ACTIONS,
+            language=lang_of(text),
             verdicts=VERDICTS,
             evidence_snapshot=number_evidences()[which].to_json(),
             **kw,

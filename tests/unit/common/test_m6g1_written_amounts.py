@@ -32,6 +32,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from common.money import Money
+from fakes.lang import lang_of
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -41,7 +42,7 @@ def mt() -> Any:
 
 
 def read(text: str) -> list[tuple[int, str]]:
-    return [(m.amount_minor, m.currency) for m in mt().amounts_in_text(text)]
+    return [(m.amount_minor, m.currency) for m in mt().amounts_in_text(text, lang=lang_of(text))]
 
 
 E = "EUR"
@@ -163,7 +164,9 @@ def test_the_drafter_checks_read_the_same_amounts(
     text: str, expected: list[tuple[int, str]]
 ) -> None:
     out = importlib.import_module("guards.output")
-    assert [(m.amount_minor, m.currency) for m in out.extract_amounts(text)] == expected
+    assert [
+        (m.amount_minor, m.currency) for m in out.extract_amounts(text, lang=lang_of(text))
+    ] == expected
 
 
 # --- ordinary text is no amount ---------------------------------------------------------------------
@@ -197,7 +200,7 @@ def test_ordinary_text_has_no_amount(text: str) -> None:
 
 @pytest.mark.parametrize("text", NO_AMOUNT)
 def test_ordinary_text_has_no_unreadable_amount_either(text: str) -> None:
-    assert mt().unreadable_amounts(text) == []
+    assert mt().unreadable_amounts(text, lang=lang_of(text)) == []
 
 
 # --- fail closed: a number that cannot be read beside a currency or percent word ----------------------------
@@ -229,7 +232,7 @@ UNREADABLE = [
 
 @pytest.mark.parametrize("text", UNREADABLE)
 def test_a_number_that_cannot_be_read_beside_money_is_reported(text: str) -> None:
-    assert mt().unreadable_amounts(text) != [], text
+    assert mt().unreadable_amounts(text, lang=lang_of(text)) != [], text
 
 
 @pytest.mark.parametrize("text", UNREADABLE)
@@ -240,7 +243,7 @@ def test_an_unreadable_amount_is_no_amount(text: str) -> None:
 def test_a_readable_amount_next_to_an_unreadable_one_is_both() -> None:
     text = "We refund EUR 96.00 and give five percent off"
     assert read(text) == [(9600, E)]
-    assert mt().unreadable_amounts(text) != []
+    assert mt().unreadable_amounts(text, lang=lang_of(text)) != []
 
 
 @pytest.mark.parametrize(
@@ -255,7 +258,7 @@ def test_a_readable_amount_next_to_an_unreadable_one_is_both() -> None:
     ],
 )
 def test_a_number_word_beside_no_currency_or_percent_word_is_not_unreadable(text: str) -> None:
-    assert mt().unreadable_amounts(text) == []
+    assert mt().unreadable_amounts(text, lang=lang_of(text)) == []
 
 
 # A number word AFTER a complete amount belongs to the sentence ("due" = owed in English, "sei" =
@@ -272,12 +275,12 @@ def test_a_number_word_after_a_complete_amount_leaves_it_read_and_unflagged(
     text: str, expected: list[tuple[int, str]]
 ) -> None:
     assert read(text) == expected
-    assert mt().unreadable_amounts(text) == []
+    assert mt().unreadable_amounts(text, lang=lang_of(text)) == []
 
 
 @pytest.mark.parametrize("text", ["rimborseremo due euro", "euro due"])
 def test_a_number_word_beside_a_currency_word_with_no_number_is_unreadable(text: str) -> None:
-    assert mt().unreadable_amounts(text) != []
+    assert mt().unreadable_amounts(text, lang=lang_of(text)) != []
     assert read(text) == []
 
 
@@ -319,8 +322,10 @@ def test_property_every_accepted_rendering_reads_back_as_the_same_money(
     case: tuple[int, str, str],
 ) -> None:
     minor, currency, text = case
-    assert mt().amounts_in_text(text) == [Money(amount_minor=minor, currency=currency)], text
-    assert mt().unreadable_amounts(text) == [], text
+    assert mt().amounts_in_text(text, lang=lang_of(text)) == [
+        Money(amount_minor=minor, currency=currency)
+    ], text
+    assert mt().unreadable_amounts(text, lang=lang_of(text)) == [], text
 
 
 @settings(max_examples=200, deadline=None)

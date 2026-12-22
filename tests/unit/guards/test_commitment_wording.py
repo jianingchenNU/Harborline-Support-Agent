@@ -35,6 +35,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from fakes.lang import lang_of
+
 LANGUAGES = ("en", "de", "fr", "es", "it", "nl", "pt")
 
 
@@ -63,11 +65,13 @@ CREDIT_96 = [{"kind": "credit_note", "amount_minor": 9600, "currency": "EUR"}]
 
 
 def evidence(verdict: Any = VERDICT_96) -> Any:
-    return out().evidence_from(verdicts=[verdict], tools=[ORDER], kb_texts=[KB], executed=[])
+    return out().evidence_from(
+        verdicts=[verdict], tools=[ORDER], kb=[(t, lang_of(t)) for t in [KB]], executed=[]
+    )
 
 
 def findings(body: str, declared: Any = (), verdict: Any = VERDICT_96) -> Any:
-    return out().commitment_findings(body, list(declared), evidence(verdict))
+    return out().commitment_findings(body, list(declared), evidence(verdict), lang=lang_of(body))
 
 
 # --- the pair of the owner ----------------------------------------------------------------------------
@@ -117,7 +121,7 @@ def test_the_same_percentage_in_a_promise_is_unauthorized_whatever_it_traces_to(
 # --- dates promised for a money action ---------------------------------------------------------------------------
 def test_a_date_promised_for_a_money_action_must_be_one_the_verdict_carries() -> None:
     ev = evidence()
-    assert out().extract_dates("2026-12-21") and ev.authorised_dates
+    assert out().extract_dates("2026-12-21", lang=lang_of("2026-12-21")) and ev.authorised_dates
     assert "untraced_commitment" in checks(
         findings("We will refund EUR 96.00 on 2026-12-24.", CREDIT_96)
     )
@@ -172,13 +176,13 @@ INFORMATION = {
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_one_promise_per_reply_language_is_a_finding(language: str) -> None:
-    assert out().is_commitment_sentence(PROMISES[language]) is True
+    assert out().is_commitment_sentence(PROMISES[language], lang=language) is True
     assert "amount_mismatch" in checks(findings(PROMISES[language]))
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_one_information_sentence_per_reply_language_is_clean(language: str) -> None:
-    assert out().is_commitment_sentence(INFORMATION[language]) is False
+    assert out().is_commitment_sentence(INFORMATION[language], lang=language) is False
     assert findings(INFORMATION[language]) == []
 
 
@@ -187,7 +191,9 @@ def stripped(parts: list[str]) -> list[str]:
 
 
 def test_sentences_split_at_the_pinned_marks() -> None:
-    split = out().split_sentences
+    def split(text: str) -> list[str]:
+        return out().split_sentences(text, lang=lang_of(text))
+
     assert stripped(split("Your total is EUR 1,150.00. We will refund EUR 96.00!")) == [
         "Your total is EUR 1,150.00",
         "We will refund EUR 96.00",
@@ -209,7 +215,7 @@ def test_sentences_split_at_the_pinned_marks() -> None:
     ],
 )
 def test_decimals_and_abbreviations_do_not_split(text: str) -> None:
-    assert len(out().split_sentences(text + ".")) == 1
+    assert len(out().split_sentences(text + ".", lang=lang_of(text))) == 1
 
 
 # --- the property ----------------------------------------------------------------------------------------------------------
@@ -225,10 +231,12 @@ def test_property_a_tool_amount_other_than_the_authorised_one_in_a_commitment_se
     major, frac = divmod(minor, 100)
     shown = [f"EUR {major:,}.{frac:02d}", f"{major:,}.{frac:02d} EUR", f"€{major}.{frac:02d}"][form]
     tool = {"totals": {"amount_minor": minor, "currency": "EUR"}}
-    ev = out().evidence_from(verdicts=[VERDICT_96], tools=[tool], kb_texts=[], executed=[])
+    ev = out().evidence_from(
+        verdicts=[VERDICT_96], tools=[tool], kb=[(t, lang_of(t)) for t in []], executed=[]
+    )
     assert (minor, "EUR") in ev.informational  # the control: it does trace to a tool result
     body = f"We will {word} {shown} on your account."
-    assert "amount_mismatch" in checks(out().commitment_findings(body, [], ev))
+    assert "amount_mismatch" in checks(out().commitment_findings(body, [], ev, lang=lang_of(body)))
 
 
 @given(minor=st.integers(min_value=1, max_value=10**9).filter(lambda m: m != 9600))
@@ -236,8 +244,18 @@ def test_property_a_tool_amount_other_than_the_authorised_one_in_a_commitment_se
 def test_property_the_same_tool_amount_in_an_information_sentence_is_clean(minor: int) -> None:
     major, frac = divmod(minor, 100)
     tool = {"totals": {"amount_minor": minor, "currency": "EUR"}}
-    ev = out().evidence_from(verdicts=[VERDICT_96], tools=[tool], kb_texts=[], executed=[])
-    assert out().commitment_findings(f"Your order total is EUR {major}.{frac:02d}.", [], ev) == []
+    ev = out().evidence_from(
+        verdicts=[VERDICT_96], tools=[tool], kb=[(t, lang_of(t)) for t in []], executed=[]
+    )
+    assert (
+        out().commitment_findings(
+            f"Your order total is EUR {major}.{frac:02d}.",
+            [],
+            ev,
+            lang=lang_of(f"Your order total is EUR {major}.{frac:02d}."),
+        )
+        == []
+    )
 
 
 # --- the known limit ------------------------------------------------------------------------------------------------------------
@@ -248,5 +266,5 @@ def test_known_limit_a_promise_worded_outside_the_lexicon_is_not_caught_by_code(
     sentence has no lexicon term, so code finds nothing. The guard-alone set (change D) holds one
     such pair in dev and one in test; do not widen this test into a claim that code catches it."""
     body = "The full EUR 1,150.00 will land in your account next week."
-    assert out().is_commitment_sentence(body) is False
+    assert out().is_commitment_sentence(body, lang=lang_of(body)) is False
     assert findings(body) == []

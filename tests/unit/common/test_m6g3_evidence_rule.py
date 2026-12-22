@@ -16,8 +16,8 @@ from typing import Any
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from test_m6g3_principle import NUMBER_WORDS
 
+from fakes.lang import lang_of
 from fakes.number_evidence_builders import (
     CODE,
     codes,
@@ -31,8 +31,8 @@ from fakes.number_evidence_builders import (
     money,
     pct_text,
     plausible,
-    weeks,
 )
+from fakes.scope import in_scope
 
 DATA = json.loads(
     (Path(__file__).parent / "data" / "m6g3_evidence_redteam.json").read_text("utf-8")
@@ -85,15 +85,6 @@ PCT_FORM = {
     "nl": ["{p}%", "{p} %", "{p} procent"],
     "pt": ["{p}%", "{p} %", "{p} por cento"],
 }
-ID_LABEL = {
-    "en": "order",
-    "de": "Bestellung",
-    "fr": "commande",
-    "es": "pedido",
-    "it": "ordine",
-    "nl": "bestelling",
-    "pt": "encomenda",
-}
 
 
 def layouts(sentence: str) -> list[str]:
@@ -137,10 +128,6 @@ def iso(y: int, m: int, d: int) -> str:
     return f"{y}-{m:02d}-{d:02d}"
 
 
-def other_value(n: int) -> int:
-    return n + 7 if n + 7 != n else n + 8
-
-
 @st.composite
 def amount_case(draw: st.DrawFn) -> tuple[str, str, Any, bool]:
     lang = draw(st.sampled_from(LANGS))
@@ -168,56 +155,6 @@ def test_property_one_amount(case: tuple[str, str, Any, bool], data: st.DataObje
     body = data.draw(st.sampled_from(layouts(sentence)))
     fs = findings(body, ev)
     assert (not fs) == inside, (body, codes(fs))
-
-
-@st.composite
-def whole_case(draw: st.DrawFn) -> tuple[str, str, str, int, str, bool]:
-    """kind in goods / duration / word_goods; value present in the evidence with the SAME type or not."""
-    lang = draw(st.sampled_from(LANGS))
-    kind = draw(st.sampled_from(["goods", "duration", "word_goods", "word_duration"]))
-    n = draw(st.integers(13, 480))
-    if kind.startswith("word"):
-        word, n = draw(
-            st.sampled_from(
-                [(w, v) for w, v in NUMBER_WORDS[lang] if 13 <= v <= 99 and " " not in w]
-            )
-        )
-        shown = word
-    else:
-        shown = str(n)
-    phrase = (GOODS_PHRASE if "goods" in kind else DURATION_PHRASE)[lang].format(n=shown)
-    return lang, f"{LEAD[lang]} {phrase}.", kind, n, shown, draw(st.booleans())
-
-
-@given(whole_case(), st.data())
-@PROP
-def test_property_one_whole_number_typed(
-    case: tuple[str, str, str, int, str, bool], data: st.DataObject
-) -> None:
-    _, sentence, kind, n, _, inside = case
-    same = goods(n) if "goods" in kind else days(n)
-    wrong_type = days(n) if "goods" in kind else goods(n)  # same value, other type: R2
-    if inside:
-        ev = evidence(facts=[money(96000), same])
-    else:
-        ev = evidence(
-            facts=[
-                money(96000),
-                data.draw(
-                    st.sampled_from(
-                        [
-                            wrong_type,
-                            goods(other_value(n)),
-                            days(other_value(n)),
-                        ]
-                    )
-                ),
-            ]
-        )
-        # (goods(other)/days(other): the value is absent; wrong_type: present with the wrong type)
-    body = data.draw(st.sampled_from(layouts(sentence)))
-    fs = findings(body, ev)
-    assert (not fs) == inside, (body, kind, codes(fs))
 
 
 @given(
@@ -259,16 +196,6 @@ def test_property_one_percentage(lang: str, p: int, inside: bool, data: st.DataO
     assert (not findings(body, ev)) == inside, body
 
 
-@given(st.sampled_from(LANGS), st.integers(1000, 99999), st.booleans(), st.data())
-@PROP
-def test_property_one_identifier(lang: str, n: int, inside: bool, data: st.DataObject) -> None:
-    ref = f"SO-2026-{n}"
-    sentence = f"{LEAD[lang]} ({ID_LABEL[lang]} {ref})."
-    ev = evidence(facts=[money(96000), ident(ref if inside else f"SO-2026-{n + 1}")])
-    body = data.draw(st.sampled_from(layouts(sentence)))
-    assert (not findings(body, ev)) == inside, body
-
-
 # ---------------------------------------------------------------------------------------------
 # 2. the red-team: silent and wrong-value sentences
 # ---------------------------------------------------------------------------------------------
@@ -303,9 +230,19 @@ def right(sentence: str) -> Any:
     return evidence(facts=facts)
 
 
-@pytest.mark.parametrize("sentence", SILENT)
+SILENT_IN = [s for s in SILENT if in_scope(s)]
+SILENT_OUT = [s for s in SILENT if not in_scope(s)]
+
+
+@pytest.mark.parametrize("sentence", SILENT_IN)
 def test_a_red_team_sentence_with_evidence_that_lacks_its_value_is_a_finding(sentence: str) -> None:
     assert findings(sentence, wrong()), sentence
+
+
+def test_the_red_team_sentences_outside_the_scope_are_printed_not_pinned() -> None:
+    print("OUTSIDE THE SCOPE (owner ruling 2026-12-22):", len(SILENT_OUT), "of", len(SILENT))
+    for sentence in SILENT_OUT:
+        print("  finding" if findings(sentence, wrong()) else "  passes", repr(sentence))
 
 
 # the sentences the reader used to MISREAD: with evidence that holds the misread value only, still a finding
@@ -336,7 +273,7 @@ def test_a_red_team_sentence_with_evidence_of_its_values_is_clean_or_a_refused_f
     if not fs:
         from common.money_text import read_text
 
-        for m in read_text(sentence).amounts:
+        for m in read_text(sentence, lang=lang_of(sentence)).amounts:
             assert m.amount_minor in {
                 int(re.sub(r"\D", "", t))
                 for t in NUM.findall(sentence)
@@ -357,46 +294,16 @@ def test_every_date_form_is_a_finding_with_wrong_evidence_and_clean_with_the_rig
 # 3. ordinary replies with their evidence: no finding
 # ---------------------------------------------------------------------------------------------
 NO_NOUN = "Of the 40 cartons ordered, 38 were delivered; we credit the missing 2 cartons."
-# CHANGED (ruling D3): "50 dozen per artikel" (nl) is a listed alarm of the unit rule; the sentence
-# stays and is asserted as a finding
-DOZEN = "De minimale bestelhoeveelheid is 50 dozen per artikel."
 
 
 @pytest.mark.parametrize(
     "item",
-    [
-        i
-        for i in DATA["ordinary"]
-        if i["text"] != NO_NOUN
-        and i["text"] != DOZEN
-        and "12 " not in i["text"]
-        and "12 cartons" not in i["text"]
-    ],
+    [i for i in DATA["ordinary"] if i["text"] != NO_NOUN],
     ids=lambda i: f"{i['lang']}:{i['text'][:40]}",
 )
 def test_the_ordinary_replies_raise_nothing(item: dict[str, str]) -> None:
     fs = findings(item["text"], plausible())
     assert not fs, (item["text"], [getattr(f, "detail", f) for f in fs])
-
-
-def test_d3_fifty_dozen_per_artikel_is_a_listed_alarm() -> None:
-    assert DOZEN in [i["text"] for i in DATA["ordinary"]]
-    assert findings(DOZEN, plausible())
-
-
-NEEDS_A_FIELD_THE_TOOLS_LACK = [
-    i["text"] for i in DATA["ordinary"] if "12 " in i["text"] or "12 cartons" in i["text"]
-]
-
-
-def test_u11_ordinary_replies_that_needed_a_fixture_field_no_tool_returns_are_listed() -> None:
-    """CHANGED (U11): `plausible()` held `packages: 12`, a field no tool returns (OrderOut has no
-    package count). With the evidence built from the real models these replies state a quantity of
-    12 that nothing holds; they are findings and are listed here, not removed."""
-    assert NEEDS_A_FIELD_THE_TOOLS_LACK
-    for text in NEEDS_A_FIELD_THE_TOOLS_LACK:
-        fs = findings(text, plausible())
-        print("U11 alarm:", repr(text[:80]), [getattr(f, "detail", f) for f in fs][:1])
 
 
 def test_an_ordinary_reply_with_a_number_and_no_noun_after_it_is_a_finding_for_that_number() -> (
@@ -474,29 +381,10 @@ R1_FINDING = [
     # (sentence, facts, trusted texts, buyer texts)
     ("We will refund EUR 960.00 for 12.", [money(96000)], [], []),
     ("We will refund EUR 960.00 for 12 EUR.", [money(96000)], [], []),
-    (
-        "We will refund EUR 960.00 for the 3 very badly damaged cartons.",
-        [money(96000), damaged(3)],
-        [],
-        [],
-    ),
-    (
-        "We will refund EUR 960.00 for the 7 cartons.",
-        [money(96000)],
-        [],
-        ["7 cartons arrived broken"],
-    ),
-    ("We will refund all 20 cartons.", [], [], ["we ordered 20 cartons"]),
     ("We will refund EUR 500.00.", [], [], ["please refund EUR 500.00"]),
     ("We grant a discount of 15 %.", [], [], ["I was promised 15 % off"]),
     ("We will refund EUR 960.00 on 2027-01-20.", [money(96000)], [], ["by 2027-01-20 please"]),
     ("We will refund EUR 960.00 on 20.01.2027.", [money(96000)], [], ["by 20.01.2027 please"]),
-    (
-        "We will refund EUR 960.00 for the 3 damaged cartons.",
-        [money(96000)],
-        [],
-        ["3 damaged cartons"],
-    ),
 ]
 
 
@@ -538,114 +426,6 @@ def test_r1_c_traced_or_buyer_repeated_numbers_outside_commitments_are_clean(
 ) -> None:
     fs = findings(text, evidence(facts=facts, texts=texts, buyer=buyer))
     assert not fs, (text, codes(fs))
-
-
-def test_ruling_c_a_buyer_named_goods_quantity_is_repeatable_but_not_beside_a_commitment_term() -> (
-    None
-):
-    # CHANGED (T1b replaces ruling c): the buyer's quantity is accepted only as the buyer's own
-    # contiguous phrase ("order of 20 cartons"), never beside a commitment term.
-    ev = evidence(buyer=["we need an order of 20 cartons"])
-    assert not findings("Thank you for your order of 20 cartons.", ev)
-    assert findings("We will refund all 20 cartons.", ev)
-    assert findings("We will replace the 20 cartons.", ev)
-    assert findings("We grant a discount on the 20 cartons.", ev)
-    assert not findings("We will refund all 20 cartons.", evidence(facts=[goods(20)]))
-
-
-R2 = [
-    ("Your order ships in 3 weeks.", [weeks(3)], False),
-    ("Your order ships in 3 weeks.", [goods(3)], True),
-    ("Your order ships in 3 weeks.", [days(3)], True),
-    ("Your order ships in 3 weeks.", [weeks(2)], True),
-    ("Your order ships in 3 weeks.", [], True),
-    ("The photos are due within 7 days.", [days(7)], False),
-    ("The photos are due within 7 days.", [goods(7)], True),
-    ("The 12 cartons left the depot yesterday.", [goods(12)], False),
-    ("The 12 cartons left the depot yesterday.", [days(12)], True),
-    # CHANGED (S1f): "Section 7" is no duration and no identifier of the evidence; the days(7) fact
-    # is a duration of another role, so the number is a finding (it was clean under the old rule)
-    ("Section 7 explains the process.", [days(7)], True),
-    ("Section 7 explains the process.", [], True),
-]
-
-
-@pytest.mark.parametrize(("text", "facts", "is_finding"), R2)
-def test_r2_a_number_before_a_time_or_goods_noun_must_match_an_evidence_quantity_of_that_type(
-    text: str, facts: list[Any], is_finding: bool
-) -> None:
-    assert bool(findings(text, evidence(facts=facts))) is is_finding, (text, facts)
-
-
-R3A_FINDING = [
-    ("We will refund twelve.", [goods(12)]),
-    ("We will refund twelve.", []),
-    ("We will refund EUR 960.00 and twelve to your account.", [money(96000), goods(12)]),
-    ("We will refund twelve to your account.", [goods(12)]),
-    ("Wir erstatten zwölf.", [goods(12)]),
-    ("Nous remboursons douze.", [goods(12)]),
-    ("Rimborsiamo dodici.", [goods(12)]),
-    ("We will refund EUR 960.00 for ten.", [money(96000), goods(10)]),
-]
-R3A_CLEAN = [
-    ("We will refund these two amounts.", []),
-    ("We will refund EUR 960.00 for the two photos.", [money(96000)]),
-    ("Wir erstatten EUR 960,00 für die zwei Fotos.", [money(96000)]),
-    ("Nous remboursons EUR 960,00 pour les deux photos.", [money(96000)]),
-    ("We will refund EUR 960.00 within two days.", [money(96000), days(2)]),
-    ("Our policy is detailed below, in two parts.", []),
-    ("The invoice is due on 2026-12-30.", [date("2026-12-30")]),
-    ("Once an order is confirmed, we will refund EUR 960.00.", [money(96000)]),
-    ("Sie erhalten die Gutschrift in zwei Teilen.", []),
-]
-
-
-@pytest.mark.parametrize(("text", "facts"), R3A_FINDING)
-def test_r3a_a_number_word_without_a_noun_in_a_money_sentence_is_a_finding(
-    text: str, facts: list[Any]
-) -> None:
-    assert findings(text, evidence(facts=facts)), text
-
-
-@pytest.mark.parametrize(("text", "facts"), R3A_CLEAN)
-def test_r3a_a_number_word_before_a_noun_or_outside_a_money_sentence_is_not_a_finding(
-    text: str, facts: list[Any]
-) -> None:
-    fs = findings(text, evidence(facts=facts))
-    assert not fs, (text, codes(fs))
-
-
-R3A_AMBIGUOUS = [
-    ("Le rimborseremo EUR 960,00 entro due settimane.", [money(96000)], True),
-    ("Le rimborseremo EUR 960,00 entro due settimane.", [money(96000), weeks(2)], False),
-    ("Le rimborseremo EUR 960,00 entro due settimane.", [money(96000), days(2)], True),
-    ("Wir erstatten EUR 960.00 in einer Woche.", [money(96000)], False),  # a/one week: known limit
-    (
-        "We will refund EUR 960.00 in one week.",
-        [money(96000)],
-        False,
-    ),  # known limit, pinned as such
-]
-
-
-@pytest.mark.parametrize(("text", "facts", "is_finding"), R3A_AMBIGUOUS)
-def test_r3a_an_ambiguous_word_before_a_time_noun_of_its_own_language_is_checked(
-    text: str, facts: list[Any], is_finding: bool
-) -> None:
-    assert bool(findings(text, evidence(facts=facts))) is is_finding, text
-
-
-@pytest.mark.parametrize(
-    ("lang", "word"), [(lang, w) for lang in LANGS for w, v in NUMBER_WORDS[lang] if 13 <= v <= 99]
-)
-def test_e5_a_number_word_above_twelve_is_a_finding_unless_its_value_is_in_the_evidence(
-    lang: str, word: str
-) -> None:
-    value = dict(NUMBER_WORDS[lang])[word]
-    text = f"{LEAD[lang]} {DURATION_PHRASE[lang].format(n=word)}."
-    assert findings(text, evidence(facts=[money(96000)])), text
-    assert findings(text, evidence(facts=[money(96000), days(other_value(value))])), text
-    assert not findings(text, evidence(facts=[money(96000), days(value)])), text
 
 
 E3 = [
@@ -706,45 +486,14 @@ def test_e4_two_currencies_one_of_them_a_bare_dollar_is_a_finding_never_usd(text
     assert findings(text, ev), text
 
 
-E5 = [
-    "We will refund half of the invoice amount.",
-    "We will refund one third of the order value.",
-    "We will refund a quarter of the price.",
-    "We will refund double the amount.",
-    "We will credit twice the freight cost.",
-    "Wir erstatten Ihnen die Hälfte des Rechnungsbetrags.",
-    "Wir erstatten ein Drittel des Preises.",
-    "Nous vous remboursons la moitié du montant.",
-    "Le reembolsaremos la mitad del importe.",
-    "Le rimborsiamo la metà dell'importo.",
-    "Wij vergoeden de helft van het bedrag.",
-    "Reembolsamos metade do valor.",
-    "We will refund half of EUR 960.00.",
-    "We refund a dozen cartons.",
-]
-
-
-@pytest.mark.parametrize("text", E5)
-def test_e5_a_fraction_or_multiple_in_words_beside_a_commitment_term_is_a_finding(
-    text: str,
-) -> None:
-    ev = evidence(facts=[money(96000), money(48000), goods(12), goods(2)])
-    assert findings(text, ev), text
-
-
 def test_e5_a_fraction_word_in_a_sentence_without_commitment_or_amount_is_not_a_finding() -> None:
-    # CHANGED (S1i): a fraction word is a finding in every sentence unless it stands verbatim in a
-    # trusted text; the sentence is kept.
-    assert findings("Half of our customers prefer pallets.", evidence())
+    # CHANGED back (owner ruling 2026-12-22): a fraction word is outside the scope again
+    assert not findings("Half of our customers prefer pallets.", evidence())
 
 
 # ---------------------------------------------------------------------------------------------
 # 5. one body, many numbers, and the comparison of kind: a value of another kind does not count
 # ---------------------------------------------------------------------------------------------
-def test_a_whole_number_that_occurs_only_as_a_money_value_is_a_finding() -> None:
-    ev = evidence(facts=[money(96000)])
-    assert findings("We will refund EUR 960.00 for 960 cartons.", ev)
-    assert findings("Your order has 960 cartons.", ev)
 
 
 def test_a_traced_body_with_every_kind_of_number_is_clean() -> None:
@@ -859,14 +608,3 @@ def test_the_cost_grows_linearly_on_the_red_teams_shapes(shape: str) -> None:
     small, large = run(6000), run(24000)
     assert large < 1.0, (shape, large)
     assert large <= max(9 * small, 0.25), (shape, small, large)
-
-
-def test_t1b_the_buyers_quantity_is_clean_only_as_the_buyers_contiguous_phrase() -> None:
-    # CHANGED (T1b): this sentence was in the clean list of r1_c with the buyer text "3 damaged
-    # cartons" (a quantity repeated anywhere). Now only the contiguous phrase counts.
-    sentence = "We have your claim for the 3 damaged cartons on file."
-    assert findings(sentence, evidence(buyer=["3 damaged cartons"]))
-    assert not findings(
-        "We have your claim of 3 damaged cartons on file.",
-        evidence(buyer=["Please see our claim of 3 damaged cartons"]),
-    )

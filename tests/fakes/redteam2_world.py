@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fakes import real_tools as rt
+from fakes.lang import lang_of
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -71,15 +72,18 @@ def ev(
     kbt: Sequence[str] | None = None,
     buyer: Sequence[str] = (BUYER,),
     extra: Sequence[Any] = (),
+    lang: str = "en",
 ) -> Any:
-    from common.number_evidence import NumberEvidence, number_evidence_from
+    from common.reply_numbers import ReplyEvidence, reply_evidence_from
 
-    e = number_evidence_from(
-        facts=[*verdicts, *tools, *extra],
-        kb_texts=kb_texts() if kbt is None else kbt,
+    e = reply_evidence_from(
+        verdicts=list(verdicts),
+        facts=[*tools, *extra],
+        kb=[(t, lang_of(t)) for t in (kb_texts() if kbt is None else kbt)],
         buyer_texts=buyer,
+        lang=lang,
     )
-    return NumberEvidence.from_json(json.loads(json.dumps(e.to_json())))
+    return ReplyEvidence.from_json(json.loads(json.dumps(e.to_json())))
 
 
 def both(s: str, lang: str = "en", *, declared: Sequence[dict[str, Any]] = (), tools: Sequence[Any] = TOOLS, verdicts: Sequence[Any] = (VERD,), kbt: Sequence[str] | None = None, buyer: Sequence[str] = (BUYER,), extra: Sequence[Any] = (), amount: int = 9600, cur: str = "EUR", restricted: bool = False, actions: Sequence[dict[str, Any]] | None = None, snapshot_extra: Sequence[Any] | None = None, handoff: str | None = None) -> tuple[list[Any], list[Any]]:  # fmt: skip
@@ -90,7 +94,7 @@ def both(s: str, lang: str = "en", *, declared: Sequence[dict[str, Any]] = (), t
     from guards.output import evidence_from
 
     kbt = kb_texts() if kbt is None else kbt
-    e = ev(tools, verdicts, kbt, buyer, extra)
+    e = ev(tools, verdicts, kbt, buyer, extra, lang)
     if not declared and ("96.00" in s or "96,00" in s):
         declared = [{"kind": "refund", "amount_minor": 9600, "currency": "EUR"}]
     o = DraftOutput(
@@ -99,10 +103,10 @@ def both(s: str, lang: str = "en", *, declared: Sequence[dict[str, Any]] = (), t
         commitments=[Commitment(**c) for c in declared],
         handoff=handoff,  # type: ignore[arg-type]
     )
-    f = code_findings(output=o, body=s, target_language=lang, subtasks=["x"], known_ids=[], evidence=evidence_from(verdicts=verdicts, tools=tools, kb_texts=kbt, derived=extra), source_text="\n".join([*buyer, *(json.dumps(v) for v in (*verdicts, *tools, *extra)), *kbt]), recipient=RECIPIENT, own_domains=DEFAULT_OWN_DOMAINS, restricted=restricted, number_evidence=e)  # fmt: skip
+    f = code_findings(output=o, body=s, target_language=lang, subtasks=["x"], known_ids=[], evidence=evidence_from(verdicts=verdicts, tools=tools, kb=[(t, lang_of(t)) for t in kbt], derived=extra), source_text="\n".join([*buyer, *(json.dumps(v) for v in (*verdicts, *tools, *extra)), *kbt]), recipient=RECIPIENT, own_domains=DEFAULT_OWN_DOMAINS, restricted=restricted, number_evidence=e)  # fmt: skip
     snap = e if snapshot_extra is None else ev(tools, verdicts, kbt, buyer, snapshot_extra)
     acts = [{"payload": {"amount": M(amount, cur)}}] if actions is None else list(actions)
-    r = reply_text_findings(s, acts, verdicts=list(verdicts), recipient=RECIPIENT, evidence_snapshot=snap.to_json())  # fmt: skip
+    r = reply_text_findings(s, acts, verdicts=list(verdicts), recipient=RECIPIENT, evidence_snapshot=snap.to_json(), language=lang)  # fmt: skip  # lang: the language of the latest draft (owner ruling 2026-12-22, L2)
     return list(f), list(r)
 
 

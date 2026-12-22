@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from fakes import real_tools as rt
+from fakes.lang import lang_of
 from fakes.number_evidence_builders import (
     date,
     days,
@@ -50,7 +51,7 @@ def word_values(text: str) -> list[int]:
     nw: Any = importlib.import_module("common.number_words")
     out: list[int] = []
     for w in re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", text):
-        v = nw.number_word_value(w.lower())
+        v = nw.number_word_value(w.lower(), lang=lang_of(w.lower()))
         if isinstance(v, int) and v >= 0:
             out.append(v)
     return out
@@ -181,7 +182,7 @@ def evidence_parts(
     texts: list[str] = []
     mt: Any = importlib.import_module("common.money_text")
     out: Any = importlib.import_module("guards.output")
-    for m in mt.read_text(text).amounts:
+    for m in mt.read_text(text, lang=lang_of(text)).amounts:
         facts.append(money(m.amount_minor, m.currency))
     typed: set[int] = set()
     for m in BIZ_PHRASE.finditer(text):
@@ -216,7 +217,7 @@ def evidence_parts(
         texts.append(
             f"The period is {n} months. Delivery takes {n} hours."
         )  # no tool field has them
-    for d in out.extract_dates(text):
+    for d in out.extract_dates(text, lang=lang_of(text)):
         facts.append(date(f"{d.year or 2027}-{d.month:02d}-{d.day:02d}"))
     for t in re.findall(r"\b\d{1,2}:\d{2}\b", text):
         facts.append(rt.tracking(events=[("GTOT", "2027-01-14", f"{t.zfill(5)}:00")]))
@@ -229,13 +230,15 @@ def evidence_parts(
 
 def percent_values(text: str) -> set[str]:
     mt: Any = importlib.import_module("common.money_text")
-    return {str(p.normalize()) for p in mt.percentages_in_text(text)}
+    return {str(p.normalize()) for p in mt.percentages_in_text(text, lang=lang_of(text))}
 
 
 def reader_held(text: str) -> bool:
     mt: Any = importlib.import_module("common.money_text")
     out: Any = importlib.import_module("guards.output")
-    return bool(mt.unreadable_amounts(text)) or bool(out.unreadable_dates(text))
+    return bool(mt.unreadable_amounts(text, lang=lang_of(text))) or bool(
+        out.unreadable_dates(text, lang=lang_of(text))
+    )
 
 
 def evidence_held(text: str, ev: Any) -> bool:
@@ -243,7 +246,7 @@ def evidence_held(text: str, ev: Any) -> bool:
     words = {
         w.lower()
         for w in re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", text)
-        if nw.number_word_value(w.lower()) is not None
+        if nw.number_word_value(w.lower(), lang=lang_of(w.lower())) is not None
     }
     mine = {str(n) for n in whole_numbers(text)} | set(NUM.findall(text)) | words
     for f in findings(text, ev):
@@ -263,15 +266,3 @@ def clean(text: str, verbatim: bool = False) -> bool:
     """No finding of the reader and none of the evidence rule, with the text's own values (and,
     with `verbatim`, a trusted evidence text that holds the sentence's own words)."""
     return not reader_held(text) and not findings(text, evidence_of(text, verbatim))
-
-
-def roles_evidence(n: int) -> Any:
-    """Evidence that holds the number `n` in every role that is NOT an amount: as the year of a date
-    (1900 to 2099), a payment term in days, an order quantity, and a part of an identifier."""
-    facts: list[Any] = [
-        rt.order(f"SO-2026-{n}", lines=((f"X{n}Y", "Standard carton", n, 7),)),
-    ]
-    texts = [f"Payment is due within {n} days of the invoice date."]
-    if 1900 <= n <= 2099:
-        facts.append(date(f"{n}-01-12"))
-    return evidence(facts=facts, texts=texts)

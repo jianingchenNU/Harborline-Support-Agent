@@ -28,7 +28,7 @@ from fakes.m54b_fixtures import signing_keys  # noqa: F401  (the fixture genv us
 from fakes.m61_env import PO, drafts_if_table, drive, system_text
 from fakes.m62b_env import guard_requests, reset_guard
 from fakes.migration_db import MigrationDb
-from fakes.number_evidence_builders import CODE, evidence, goods, money, stamped
+from fakes.number_evidence_builders import CODE, evidence, money, stamped
 
 pytestmark = pytest.mark.integration
 REPO = Path(__file__).resolve().parents[2]
@@ -116,13 +116,13 @@ async def test_a_draft_is_stored_with_the_snapshot_of_its_run_and_it_round_trips
     )
     rows = await drafts_if_table(intake, run.ids["ticket_id"])
     assert rows, "the run drafted a reply"
-    from common.number_evidence import NumberEvidence
+    from common.reply_numbers import ReplyEvidence
 
     for d in rows:
         snap = d["evidence_snapshot"]
         snap = json.loads(snap) if isinstance(snap, str) else snap
         assert isinstance(snap, dict) and snap, "written in the insert of the draft"
-        assert NumberEvidence.from_json(snap).to_json() == snap
+        assert ReplyEvidence.from_json(snap).to_json() == snap
 
 
 async def test_the_snapshot_is_never_in_a_model_request_and_never_in_the_logs(
@@ -155,7 +155,12 @@ async def test_the_snapshot_is_never_in_a_model_request_and_never_in_the_logs(
 
 # --- the decision API judges by it, NULL fails closed ------------------------------------------------------
 async def add_draft(
-    env: Env, req: Req, snapshot: dict[str, Any] | None, *, stamp: bool = True
+    env: Env,
+    req: Req,
+    snapshot: dict[str, Any] | None,
+    *,
+    stamp: bool = True,
+    language: str = "en",
 ) -> None:
     async with env.owner.begin() as c:
         await c.execute(
@@ -163,13 +168,14 @@ async def add_draft(
                 "INSERT INTO app.reply_drafts (id, ticket_id, message_id, version, kind, language,"
                 " subject, body_text, paragraphs, citations, commitments, status, author,"
                 " evidence_snapshot)"
-                " VALUES (gen_random_uuid(), :t, :m, 1, 'reply', 'en', '[HL-#1] Re: x', 'Dear buyer',"
+                " VALUES (gen_random_uuid(), :t, :m, 1, 'reply', :lang, '[HL-#1] Re: x', 'Dear buyer',"
                 " CAST(:p AS jsonb), '[]'::jsonb, '[]'::jsonb, 'ready', 'agent',"
                 " CAST(:snap AS jsonb))"
             ),
             {
                 "t": req.ticket_id,
                 "m": req.message_id,
+                "lang": language,
                 "p": json.dumps(
                     [{"subtask": "damage_claim", "text": "Dear buyer", "citations": []}]
                 ),
@@ -209,24 +215,15 @@ async def test_the_api_refuses_a_number_the_snapshot_lacks_with_a_422_and_stores
     sam = await genv.user(["supervisor"])
     req = await genv.request()
     await add_draft(genv, req, evidence(facts=[money(115000)]).to_json())
-    edited = CLEAN.replace("the damaged goods", "the 14 damaged cartons")
+    # CHANGED (owner ruling 2026-12-22): a quantity needs no evidence any more; the number the
+    # snapshot lacks is an amount (the assertions are unchanged)
+    edited = CLEAN.replace("the damaged goods", "the damaged goods and EUR 14.00 of freight")
     resp = await genv.decide(sam, req.id, "approve", reply_text=edited)
     assert resp.status_code == 422, resp.text
     body = resp.json()
     assert body["error"] == "reply_text_rejected"
     assert CODE in {f["check"] for f in body["findings"]}
     await untouched(genv, req)
-
-
-async def test_the_api_accepts_the_edit_when_the_snapshot_holds_the_goods_quantity(
-    genv: Env,
-) -> None:
-    sam = await genv.user(["supervisor"])
-    req = await genv.request()
-    await add_draft(genv, req, evidence(facts=[money(115000), goods(14)]).to_json())
-    edited = CLEAN.replace("the damaged goods", "the 14 damaged cartons")
-    resp = await genv.decide(sam, req.id, "approve", reply_text=edited)
-    assert resp.status_code == 200, resp.text
 
 
 async def test_a_draft_without_a_snapshot_fails_closed_naming_the_missing_evidence(
@@ -311,3 +308,28 @@ async def test_a_snapshot_without_its_message_id_is_a_422_for_a_text_with_a_numb
     req = await genv.request()
     await add_draft(genv, req, base)
     assert (await genv.decide(sam, req.id, "approve", reply_text=CLEAN)).status_code == 200
+
+
+NO_NUMBER = "Hello Anna, we are looking into your claim. Kind regards"
+
+
+async def test_an_approval_whose_message_has_no_draft_is_checked_as_english_and_works(
+    genv: Env,
+) -> None:
+    """Owner ruling 2026-12-22 (L2): no draft at all means the language "en"."""
+    sam = await genv.user(["supervisor"])
+    req = await genv.request()
+    resp = await genv.decide(sam, req.id, "approve", reply_text=NO_NUMBER)
+    assert resp.status_code == 200, resp.text
+
+
+async def test_a_stored_draft_with_an_unknown_language_is_refused_even_without_a_number(
+    genv: Env,
+) -> None:
+    sam = await genv.user(["supervisor"])
+    req = await genv.request()
+    await add_draft(genv, req, evidence(facts=[money(115000)]).to_json(), language="xx")
+    resp = await genv.decide(sam, req.id, "approve", reply_text=NO_NUMBER)
+    assert resp.status_code == 422, resp.text
+    assert "unknown_language" in {f["check"] for f in resp.json()["findings"]}
+    await untouched(genv, req)

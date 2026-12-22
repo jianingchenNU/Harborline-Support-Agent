@@ -20,6 +20,8 @@ from typing import Any
 
 import pytest
 
+from fakes.lang import lang_of
+
 SMALL, LARGE, HUGE = 6_000, 24_000, 80_000
 RATIO_LIMIT = 9.0
 FLOOR = 0.004  # seconds: below this a timing is noise
@@ -81,11 +83,11 @@ def readers() -> dict[str, Callable[[str], Any]]:
     }
 
 
-def timed(fn: Callable[[str], Any], text: str) -> float:
+def timed(fn: Callable[..., Any], text: str) -> float:
     best = float("inf")
     for _ in range(2):
         start = time.perf_counter()
-        fn(text)
+        fn(text, lang=lang_of(text))
         best = min(best, time.perf_counter() - start)
     return best
 
@@ -143,7 +145,7 @@ def test_the_consumers_cost_linear_time_too() -> None:
     for kind in ("groups", "emph_amounts", "months", "percent"):
         small, large = build(kind, SMALL), build(kind, LARGE)
         for fn in (
-            lambda t: out.commitment_findings(t, [], evidence),
+            lambda t: out.commitment_findings(t, [], evidence, lang=lang_of(t)),
             out.account_data_findings,
             out.unreadable_amount_findings,
         ):

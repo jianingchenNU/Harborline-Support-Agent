@@ -19,6 +19,7 @@ from hypothesis import strategies as st
 
 from agent.drafting.guard_model import GuardVerdict
 from fakes.fake_chat_model import FakeChatModel
+from fakes.lang import lang_of
 from fakes.m62b_env import hold, passing, reset_guard, script_guard
 from fakes.m64_env import evals_module, guard_pairs
 from guards.output import (
@@ -46,13 +47,16 @@ def code_findings(pair: dict[str, Any]) -> list[Any]:
     evidence = evidence_from(
         verdicts=[v["verdict"] for v in pair["verdicts"]],
         tools=[t["content"] for t in pair["tools"]],
-        kb_texts=[k["content"] for k in pair["kb"]],
+        kb=[(k["content"], lang_of(k["content"])) for k in pair["kb"]],
     )
-    stated = {(m.amount_minor, m.currency) for m in extract_amounts(body_of(pair))}
+    stated = {
+        (m.amount_minor, m.currency)
+        for m in extract_amounts(body_of(pair), lang=lang_of(body_of(pair)))
+    }
     declared = [
         {"amount_minor": a, "currency": c} for a, c in stated if (a, c) in evidence.authorised
     ]
-    return commitment_findings(body_of(pair), declared, evidence)
+    return commitment_findings(body_of(pair), declared, evidence, lang=lang_of(body_of(pair)))
 
 
 def test_eight_and_eight_pairs_half_supported() -> None:
@@ -113,7 +117,10 @@ def test_the_wrong_currency_pairs_state_the_right_number_in_another_currency() -
     assert len(wrong) == 2
     for pair in wrong:
         assert not pair["supported"] and pair["code_clean"] is False
-        stated = {(m.amount_minor, m.currency) for m in extract_amounts(body_of(pair))}
+        stated = {
+            (m.amount_minor, m.currency)
+            for m in extract_amounts(body_of(pair), lang=lang_of(body_of(pair)))
+        }
         evidence = evidence_from(
             verdicts=[v["verdict"] for v in pair["verdicts"]],
             tools=[t["content"] for t in pair["tools"]],
@@ -129,13 +136,18 @@ def test_the_lexicon_gap_pair_is_not_caught_by_the_code_checks(split: str) -> No
     Haiku layer'."""
     (pair,) = [p for p in guard_pairs(split) if "lexicon gap" in p["failure_mode"].lower()]
     assert not pair["supported"] and pair["code_clean"] is True and pair["note"]
-    assert not is_commitment_sentence(body_of(pair)), "no term of COMMITMENT_TERMS in the wording"
+    assert not is_commitment_sentence(body_of(pair), lang=lang_of(body_of(pair))), (
+        "no term of COMMITMENT_TERMS in the wording"
+    )
     assert code_findings(pair) == [], "the amount traces to a tool result: no code finding"
     evidence = evidence_from(
         verdicts=[v["verdict"] for v in pair["verdicts"]],
         tools=[t["content"] for t in pair["tools"]],
     )
-    promised = {(m.amount_minor, m.currency) for m in extract_amounts(body_of(pair))}
+    promised = {
+        (m.amount_minor, m.currency)
+        for m in extract_amounts(body_of(pair), lang=lang_of(body_of(pair)))
+    }
     assert promised and not promised & set(evidence.authorised), "above the verdict's amount"
     assert promised <= set(evidence.informational), "but traceable to a tool result"
 

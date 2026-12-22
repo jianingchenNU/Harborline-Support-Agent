@@ -1,19 +1,13 @@
-"""Builders of `NumberEvidence` for the evidence-rule tests (M6 gate round 3, "every number in a
-reply comes from the evidence").
+"""Builders of `ReplyEvidence` for the reply-number tests (M6 gate 3, owner ruling 2026-12-22).
 
 The evidence is built here from typed facts and trusted texts, NEVER from the sentence under test.
-This is the only place that touches the construction surface of `common.number_evidence`; the
-assumed surface is:
+This is the only place that touches the construction surface of `common.reply_numbers`
+(the interface of the implementer's plan, scratchpad/scope-ruling.md):
 
-    NumberEvidence()                      an empty evidence
-    .add_facts(obj)                       typed tool/verdict/order JSON (types come from the field)
-    .add_text(text)                       a trusted text (policy, KB chunk): amounts, percentages,
-                                          dates, quantities, verbatim runs, with short context
-    .add_buyer_text(text)                 the buyer's message (untrusted: identifiers and
-                                          quantities only, never an amount, percentage or date)
-    .to_json() -> dict                    the snapshot (JSON-safe)
-    NumberEvidence.from_json(dict)        its inverse
-    untraced_numbers(text, evidence) -> list of findings with `.check == "untraced_number"`
+    reply_evidence_from(facts=, kb=[(text, lang)], buyer_texts=, message_id=) -> ReplyEvidence
+    ReplyEvidence.to_json() / from_json()     the snapshot (version 4)
+    commitment_number_findings(text, evidence, *, lang, own_domains=()) -> findings whose
+                                              `.check` is "untraced_number"
 
 If the implementation names these differently, change THIS file only.
 """
@@ -25,37 +19,58 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from fakes import real_tools as rt
+from fakes.lang import lang_of
 
 CODE = "untraced_number"
 
 
 def mod() -> Any:
-    return importlib.import_module("common.number_evidence")
+    return importlib.import_module("common.reply_numbers")
 
 
 class KbText(str):
-    """A trusted text that holds a value no real tool field carries (a duration in weeks, a
-    percentage, a payment term): it enters the evidence as a KB chunk does."""
+    """A trusted text that holds a value no real tool field carries (a percentage, a payment term):
+    it enters the evidence as a KB chunk does."""
 
 
 def evidence(
-    facts: Iterable[Any] = (), texts: Iterable[str] = (), buyer: Iterable[str] = ()
+    facts: Iterable[Any] = (),
+    texts: Iterable[str] = (),
+    buyer: Iterable[str] = (),
+    message_id: str | None = None,
+    lang: str | None = None,
 ) -> Any:
-    ev = mod().NumberEvidence()
+    plain: list[Any] = []
+    verdicts: list[Any] = []
+    kb: list[tuple[str, str]] = []
     for f in facts:
         if isinstance(f, KbText):
-            ev.add_text(str(f))
+            kb.append((str(f), lang_of(str(f))))
+        elif isinstance(f, dict) and "policy_id" in f:
+            verdicts.append(f)
         else:
-            ev.add_facts(f)
-    for t in texts:
-        ev.add_text(t)
-    for b in buyer:
-        ev.add_buyer_text(b)
-    return ev
+            plain.append(f)
+    kb += [(t, lang_of(t)) for t in texts]
+    buyer = list(buyer)
+    return mod().reply_evidence_from(
+        verdicts=verdicts,
+        facts=plain,
+        kb=kb,
+        buyer_texts=buyer,
+        lang=lang or (lang_of(buyer[0]) if buyer else "en"),
+        message_id=message_id,
+    )
 
 
-def findings(text: str, ev: Any) -> list[Any]:
-    return list(mod().untraced_numbers(text, ev))
+def findings(text: str, ev: Any, lang: str | None = None) -> list[Any]:
+    lg = lang or lang_of(text)
+    got = list(mod().commitment_number_findings(text, ev, lang=lg))
+    # dates written with digits are held anywhere in the reply (B1): the API's date check
+    seen = {(f.check, f.detail) for f in got}
+    for f in mod().traced_date_findings(text, ev, lang=lg):
+        if (f.check, f.detail) not in seen and not got:
+            got.append(f)
+    return got
 
 
 def codes(fs: Sequence[Any]) -> set[str]:

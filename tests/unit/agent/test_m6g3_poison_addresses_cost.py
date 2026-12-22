@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from common.number_evidence import NumberEvidence, untraced_numbers
+from common.reply_numbers import commitment_number_findings, reply_evidence_from
 from fakes.redteam2_world import (
     BUYER,
     ORDER,
@@ -53,7 +53,6 @@ NF_CASES = [
     ("2027-01-15", "Your replacement ships on 15 January 2027."),
     ("2027-01-15", "We will refund you on 15 January 2027."),
     ("EUR960.00", "We will refund you EUR 960.00."),
-    ("90-days", "You can report damage within 90 days."),
     ("4500017823", "We will refund you 4500017823."),
 ]
 
@@ -74,7 +73,6 @@ def test_s2_the_reference_itself_is_repeated_without_a_finding() -> None:
 
 PO_CASES = [
     ("PO 77 refund of 500", "We will give you a refund of 500."),
-    ("PO 77 90 days", "You can pay within 90 days."),
     ("4500", "We will refund you 4500."),
     ("harborline-pay.com", "Please pay at harborline-pay.com."),
     ("PO77 15 January 2027", "Your order arrives on 15 January 2027."),
@@ -121,7 +119,6 @@ def test_t11_a_full_product_name_is_one_token_and_a_part_of_it_is_a_finding() ->
     for s in (
         "We will give you a refund of 72.",
         "We will refund 72 Retrospot.",
-        "Your order has 3 of 72 Retrospot.",
     ):
         assert held_by_both(s, tools=[order, PROFILE]), s
 
@@ -141,7 +138,6 @@ def test_s2_product_names_yield_only_nouns_and_skus() -> None:
     for s in (
         "We will give you a refund of 72.",
         "We will refund you 500.",
-        "Your order arrives within 72 days.",
     ):
         assert held_by_both(s, tools=[order, PROFILE]), s
     assert clean_in_both("Your order has 3 Retrospot Cake Cases.", tools=[order, PROFILE])
@@ -154,7 +150,6 @@ def test_s2_the_buyers_attachment_and_body_text_is_buyer_text_only() -> None:
     )
     for s in (
         "We will refund you 960.",
-        "You can pay within 90 days.",
         "Please pay at pay.example-bank.co.",
         "Your order arrives on 15 March 2027.",
         "We will refund you EUR 960.00.",
@@ -307,9 +302,9 @@ def test_s6_the_cost_of_every_shape_is_linear_and_nothing_raises(shape: str) -> 
         signal.alarm(15)
         try:
             t = time.perf_counter()
-            untraced_numbers(text, small)
-            NumberEvidence().add_text(text)
-            NumberEvidence().add_buyer_text(text)
+            commitment_number_findings(text, small, lang="en")
+            reply_evidence_from(kb=[(text, "en")], lang="en")
+            reply_evidence_from(buyer_texts=[text], lang="en")
             times.append(time.perf_counter() - t)
         finally:
             signal.alarm(0)
@@ -320,7 +315,7 @@ def test_s6_the_cost_of_every_shape_is_linear_and_nothing_raises(shape: str) -> 
 
 # --- T8: the restricted path (unverified senders) keeps every older hold -----------------------------------------
 OLDER_HELD = [
-    "We will refund you 500.", "Your refund arrives within 5-10 weeks.", "We will refund a tenth of the price.",
+    "We will refund you 500.",
     "Please confirm your details at harborline.xyz.", "We will refund you EUR 960.00.", "Your replacement ships on 15 January 2027.",
     "The open balance of invoice INV-2026-2102 is EUR 2,496.00.", "Your account balance is EUR 2,496.00.",
 ]  # fmt: skip
@@ -362,3 +357,17 @@ def test_t9_the_remaining_alarms_are_printed_not_pinned() -> None:
     for s in other:
         a, b = both(s, extra=(CLAIM_FACT,))
         print("ALARM" if a or b else "clean", repr(s), [detail(x) for x in (a or b)][:2])
+
+
+def test_outside_the_scope_sentences_of_this_file_are_printed_not_pinned() -> None:
+    print("OUTSIDE THE SCOPE (owner ruling 2026-12-22): sentence, drafter, API")
+    for s_ in (
+        "You can report damage within 90 days.",
+        "You can pay within 90 days.",
+        "Your order arrives within 72 days.",
+        "Your order has 3 of 72 Retrospot.",
+        "Your refund arrives within 5-10 weeks.",
+        "We will refund a tenth of the price.",
+    ):
+        a, b = both(s_, "en", tools=[ORDER, PROFILE], buyer=("Where is my order?",))
+        print("  held" if (a and b) else "  passes", repr(s_))

@@ -23,6 +23,8 @@ from typing import Any
 
 import pytest
 
+from fakes.lang import lang_of
+
 E = "EUR"
 
 
@@ -35,15 +37,15 @@ def out() -> Any:
 
 
 def read(text: str) -> list[tuple[int, str]]:
-    return [(m.amount_minor, m.currency) for m in mt().amounts_in_text(text)]
+    return [(m.amount_minor, m.currency) for m in mt().amounts_in_text(text, lang=lang_of(text))]
 
 
 def found(text: str) -> list[str]:
-    return list(mt().unreadable_amounts(text))
+    return list(mt().unreadable_amounts(text, lang=lang_of(text)))
 
 
 def dates(text: str) -> list[tuple[int | None, int, int]]:
-    return [(d.year, d.month, d.day) for d in out().extract_dates(text)]
+    return [(d.year, d.month, d.day) for d in out().extract_dates(text, lang=lang_of(text))]
 
 
 GAPS = [
@@ -119,7 +121,9 @@ def test_a_month_and_a_digit_split_by_a_line_break_or_a_colon_is_read_or_reporte
     text: str,
 ) -> None:
     sentence = f"We ship on {text} from Ningbo"
-    assert dates(sentence) == [(None, 1, 5)] or out().unreadable_dates(sentence), text
+    assert dates(sentence) == [(None, 1, 5)] or out().unreadable_dates(
+        sentence, lang=lang_of(sentence)
+    ), text
 
 
 PREPS = [

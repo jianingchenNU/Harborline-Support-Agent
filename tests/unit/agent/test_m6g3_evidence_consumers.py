@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from test_m6g1_written_amounts_consumers import checks, run_checks
 
+from fakes.lang import lang_of
 from fakes.number_evidence_builders import CODE, damaged, date, evidence, goods, money
 
 MONEY = [
@@ -36,7 +37,7 @@ VERDICTS = [
 def api(text: str, snapshot: Any, **kw: Any) -> list[dict[str, str]]:
     service: Any = importlib.import_module("api.approvals.service")
     return service.reply_text_findings(
-        text, MONEY, verdicts=VERDICTS, evidence_snapshot=snapshot, **kw
+        text, MONEY, language=lang_of(text), verdicts=VERDICTS, evidence_snapshot=snapshot, **kw
     )
 
 
@@ -115,14 +116,11 @@ def test_r5_the_unverified_sender_rule_is_not_loosened_by_evidence() -> None:
 def test_r5_a_restricted_reply_with_a_traced_number_that_is_no_account_datum_is_not_flagged() -> (
     None
 ):
-    # CHANGED (ruling A, U12): a goods quantity from the order is account data on the restricted
-    # path even when traced; the same sentence with a number that is no account datum stays clean
+    # CHANGED back (owner ruling 2026-12-22, L8): U12 goes with the quantity rule; the sentence
+    # with the goods quantity is clean again, as before gate round 3
     ev = evidence(facts=[goods(3)])
-    assert "account_data" in checks(
-        drafter("Please send photos of the 3 cartons within the week.", ev, restricted=True)
-    )
     assert "account_data" not in checks(
-        drafter("Please send photos within the week.", ev, restricted=True)
+        drafter("Please send photos of the 3 cartons within the week.", ev, restricted=True)
     )
 
 

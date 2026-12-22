@@ -36,7 +36,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from common.money import Money, minor_units
-from fakes import evidence_held
+from fakes.lang import lang_of
 
 
 def mt() -> Any:
@@ -44,11 +44,11 @@ def mt() -> Any:
 
 
 def read(text: str) -> list[tuple[int, str]]:
-    return [(m.amount_minor, m.currency) for m in mt().amounts_in_text(text)]
+    return [(m.amount_minor, m.currency) for m in mt().amounts_in_text(text, lang=lang_of(text))]
 
 
 def found(text: str) -> list[str]:
-    return list(mt().unreadable_amounts(text))
+    return list(mt().unreadable_amounts(text, lang=lang_of(text)))
 
 
 PROP = settings(
@@ -141,11 +141,9 @@ def assert_no_regression(text: str) -> None:
     if not old or TWO_TOKENS.search(text):
         return
     new = read(text)
-    assert (
-        is_subsequence(old, new)
-        or found(text)
-        or evidence_held.held(text, evidence_held.LACKS)  # M6 gate 3: or the evidence rule holds it
-    ), f"{text!r}: 9ab8d4c read {old}, now {new} and no finding"
+    assert is_subsequence(old, new) or found(text), (
+        f"{text!r}: 9ab8d4c read {old}, now {new} and no finding"
+    )
 
 
 # --- the grammar ------------------------------------------------------------------------------------------------
@@ -383,7 +381,7 @@ FRAGMENTS = [
     "EUR", "eur", "USD", "usd", "GBP", "€", "$", "£", "US$", "A$", "euro", "euros", "dollars", "pounds",
     "960", "1,150.00", "1.150,00", "1 150,00", "12", "0.5", "5", "30", "1234",
     "-", "/", "(", ")", "**", "_", "~", "`", " ", "  ", "\u00a0", "\u202f", ".", ",", ":", ";", "\n", "'",
-    "five", "one", "due", "k", "M", "million", "and", "the", "of", "in", "on", "by",
+    "five", "one", "due", "k", "M", "million", "and", "the", "of", "in", "on", "by", "days", "weeks",
     "2027", "Jan", "%", "percent", "x", "a", "refund", "pay", "weighs", "cents", "pence",
 ]  # fmt: skip
 

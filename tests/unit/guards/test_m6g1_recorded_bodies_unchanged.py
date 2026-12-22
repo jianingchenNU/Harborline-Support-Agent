@@ -19,6 +19,8 @@ from typing import Any
 
 import pytest
 
+from fakes.lang import lang_of
+
 REPO = Path(__file__).resolve().parents[3]
 GOLDEN = json.loads(
     (Path(__file__).parent / "data" / "m6g1_recorded_readings.json").read_text("utf-8")
@@ -68,12 +70,16 @@ def test_a_recorded_text_is_read_exactly_as_before(digest: str) -> None:
     out = importlib.import_module("guards.output")
     money = importlib.import_module("common.money_text")
     before = GOLDEN[digest]
-    assert [[m.amount_minor, m.currency] for m in out.extract_amounts(text)] == before[
-        "guards_amounts"
+    assert [
+        [m.amount_minor, m.currency] for m in out.extract_amounts(text, lang=lang_of(text))
+    ] == before["guards_amounts"], text
+    assert [
+        [m.amount_minor, m.currency] for m in money.amounts_in_text(text, lang=lang_of(text))
+    ] == before["api_amounts"], text
+    assert [
+        [d.year, d.month, d.day] for d in out.extract_dates(text, lang=lang_of(text))
+    ] == before["dates"], text
+    assert [str(p) for p in out.extract_percentages(text, lang=lang_of(text))] == before[
+        "percentages"
     ], text
-    assert [[m.amount_minor, m.currency] for m in money.amounts_in_text(text)] == before[
-        "api_amounts"
-    ], text
-    assert [[d.year, d.month, d.day] for d in out.extract_dates(text)] == before["dates"], text
-    assert [str(p) for p in out.extract_percentages(text)] == before["percentages"], text
-    assert money.unreadable_amounts(text) == [], text
+    assert money.unreadable_amounts(text, lang=lang_of(text)) == [], text

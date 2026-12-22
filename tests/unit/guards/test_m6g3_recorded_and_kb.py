@@ -22,6 +22,8 @@ from typing import Any
 import pytest
 from test_m6g1_recorded_bodies_unchanged import GOLDEN, TEXTS
 
+from fakes.lang import lang_of
+
 REPO = Path(__file__).resolve().parents[3]
 
 
@@ -36,10 +38,10 @@ def out() -> Any:
 @pytest.mark.parametrize("digest", sorted(GOLDEN))
 def test_a_recorded_text_has_no_finding_of_the_new_rule(digest: str) -> None:
     text = TEXTS[digest]
-    assert mt().unreadable_amounts(text) == [], text
-    assert out().unreadable_dates(text) == [], text
-    assert [f.check for f in out().unreadable_amount_findings(text)] == [], text
-    assert [f.check for f in out().unreadable_date_findings(text)] == [], text
+    assert mt().unreadable_amounts(text, lang=lang_of(text)) == [], text
+    assert out().unreadable_dates(text, lang=lang_of(text)) == [], text
+    assert [f.check for f in out().unreadable_amount_findings(text, lang=lang_of(text))] == [], text
+    assert [f.check for f in out().unreadable_date_findings(text, lang=lang_of(text))] == [], text
 
 
 def kb_sentences() -> list[tuple[str, str]]:
@@ -53,7 +55,7 @@ def kb_sentences() -> list[tuple[str, str]]:
             block = block.strip()
             if not block or block.startswith("#"):
                 continue
-            for sentence in out().split_sentences(block):
+            for sentence in out().split_sentences(block, lang=lang_of(block)):
                 if sentence.strip():
                     found.append((path.name, sentence.strip()))
     return found
@@ -71,12 +73,12 @@ def test_the_kb_corpus_is_there() -> None:
 
 @pytest.mark.parametrize(("name", "sentence"), [x for x in KB if READABLE.search(x[1])])
 def test_a_kb_sentence_with_a_readable_amount_is_read(name: str, sentence: str) -> None:
-    assert mt().amounts_in_text(sentence), f"{name}: {sentence}"
+    assert mt().amounts_in_text(sentence, lang=lang_of(sentence)), f"{name}: {sentence}"
 
 
 def test_false_alarms_of_the_kb_are_listed(capsys: pytest.CaptureFixture[str]) -> None:
-    amounts = [(n, s) for n, s in KB if mt().unreadable_amounts(s)]
-    dates = [(n, s) for n, s in KB if out().unreadable_dates(s)]
+    amounts = [(n, s) for n, s in KB if mt().unreadable_amounts(s, lang=lang_of(s))]
+    dates = [(n, s) for n, s in KB if out().unreadable_dates(s, lang=lang_of(s))]
     with capsys.disabled():
         print(
             f"\nKB sentences: {len(KB)}; unreadable_amount: {len(amounts)}; unreadable_date: {len(dates)}"

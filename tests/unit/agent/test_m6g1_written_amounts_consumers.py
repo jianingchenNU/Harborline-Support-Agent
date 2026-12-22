@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from common.money import Money
+from fakes.lang import lang_of
 
 
 def mod(name: str) -> Any:
@@ -202,17 +203,19 @@ def test_an_unreadable_amount_blocks_the_draft_like_any_code_finding() -> None:
 # --- evidence side: a cited KB chunk's "30 euros" ------------------------------------------------------------
 def test_an_amount_written_in_words_in_a_kb_chunk_is_information_that_traces() -> None:
     out = mod("guards.output")
-    ev = out.evidence_from(kb_texts=["A handling fee of 30 euros applies to returned goods."])
+    ev = out.evidence_from(
+        kb=[(t, lang_of(t)) for t in ["A handling fee of 30 euros applies to returned goods."]]
+    )
     assert (3000, "EUR") in ev.informational
-    ev_words = out.evidence_from(kb_texts=["Die Gebühr beträgt 30 Euro."])
+    ev_words = out.evidence_from(kb=[(t, lang_of(t)) for t in ["Die Gebühr beträgt 30 Euro."]])
     assert (3000, "EUR") in ev_words.informational
-    ev_fr = out.evidence_from(kb_texts=["Des frais de 30 euros s'appliquent."])
+    ev_fr = out.evidence_from(kb=[(t, lang_of(t)) for t in ["Des frais de 30 euros s'appliquent."]])
     assert (3000, "EUR") in ev_fr.informational
 
 
 def test_the_kb_amount_traces_in_the_body_and_an_unsourced_one_does_not() -> None:
     kb = ["A handling fee of 30 euros applies to returned goods."]
-    ev = evidence(kb_texts=kb)
+    ev = evidence(kb=[(t, lang_of(t)) for t in kb])
     assert "amount_mismatch" not in checks(
         run_checks("A handling fee of 30 euros applies.", evidence=ev)
     )
@@ -225,7 +228,10 @@ def test_the_kb_amount_traces_in_the_body_and_an_unsourced_one_does_not() -> Non
 def test_percentages_and_dates_of_a_kb_chunk_trace_in_their_written_forms() -> None:
     out = mod("guards.output")
     ev = out.evidence_from(
-        kb_texts=["A restocking fee of 5 percent applies. Valid from 12 Jan 2027."]
+        kb=[
+            (t, lang_of(t))
+            for t in ["A restocking fee of 5 percent applies. Valid from 12 Jan 2027."]
+        ]
     )
     assert Decimal(5) in ev.percentages
     assert any((d.year, d.month, d.day) == (2027, 1, 12) for d in ev.dates)
@@ -244,7 +250,7 @@ def test_percentages_and_dates_of_a_kb_chunk_trace_in_their_written_forms() -> N
     ],
 )
 def test_a_written_amount_or_date_is_account_data_for_an_unverified_sender(body: str) -> None:
-    found = mod("guards.output").account_data_findings(body)
+    found = mod("guards.output").account_data_findings(body, lang=lang_of(body))
     assert {f.check for f in found} == {"account_data"}
 
 
@@ -253,24 +259,16 @@ def test_a_written_amount_or_date_is_account_data_for_an_unverified_sender(body:
     ["Your refund is five percent.", "Wir erstatten zweihundert Euro.", "A credit of 1k euros."],
 )
 def test_an_unreadable_amount_blocks_a_reply_to_an_unverified_sender_too(body: str) -> None:
-    found = mod("guards.output").account_data_findings(body)
+    found = mod("guards.output").account_data_findings(body, lang=lang_of(body))
     assert {f.check for f in found} & {"account_data", "unreadable_amount"}
     drafted = checks(run_checks(body, restricted=True))
     assert drafted & {"account_data", "unreadable_amount"}
 
 
 def test_ordinary_text_is_no_account_data() -> None:
-    # CHANGED (ruling A, U12): "12 out of 15 cartons" is a goods quantity, so account data for an
-    # unverified sender; the sentence stays, the text without a quantity is the clean half
-    body = "We invoice in euros. We cannot confirm details here."
-    assert mod("guards.output").account_data_findings(body) == []
-
-
-def test_ordinary_text_with_a_goods_quantity_is_an_accepted_alarm_for_an_unverified_sender() -> (
-    None
-):
+    # CHANGED back (owner ruling 2026-12-22, L8): U12 goes; the original sentence is clean again
     body = "We invoice in euros. 12 out of 15 cartons are standard. We cannot confirm details here."
-    assert mod("guards.output").account_data_findings(body), body
+    assert mod("guards.output").account_data_findings(body, lang=lang_of(body)) == []
 
 
 # --- 3. the api's reply text -----------------------------------------------------------------------------------------
@@ -301,7 +299,7 @@ def snapshot_of(actions: list[dict[str, Any]]) -> dict[str, Any]:
 
 def reply_findings(text: str) -> list[dict[str, str]]:
     return mod("api.approvals.service").reply_text_findings(
-        text, ACTIONS, evidence_snapshot=snapshot_of(ACTIONS)
+        text, ACTIONS, language=lang_of(text), evidence_snapshot=snapshot_of(ACTIONS)
     )
 
 
@@ -342,18 +340,12 @@ def test_an_approvers_written_percentage_is_checked_like_a_symbol() -> None:
 
 
 def test_an_approvers_ordinary_text_is_clean() -> None:
-    from fakes import evidence_held
-
-    text = "We invoice in euros. 12 out of 15 cartons were fine."
-    snap = evidence_held.evidence_of(text, verbatim=True).to_json()  # the run holds its numbers
-    assert (
-        mod("api.approvals.service").reply_text_findings(text, ACTIONS, evidence_snapshot=snap)
-        == []
-    )
+    # CHANGED back (owner ruling 2026-12-22): the quantity "12 out of 15 cartons" needs no evidence
+    assert reply_findings("We invoice in euros. 12 out of 15 cartons were fine.") == []
 
 
 def test_money_is_still_integer_minor_units() -> None:
-    (money,) = mod("common.money_text").amounts_in_text("960 euros")
+    (money,) = mod("common.money_text").amounts_in_text("960 euros", lang=lang_of("960 euros"))
     assert money == Money(amount_minor=96000, currency="EUR")
 
 

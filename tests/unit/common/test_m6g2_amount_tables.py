@@ -27,6 +27,8 @@ from typing import Any
 
 import pytest
 
+from fakes.lang import lang_of
+
 E = "EUR"
 
 
@@ -35,11 +37,11 @@ def mt() -> Any:
 
 
 def read(text: str) -> list[tuple[int, str]]:
-    return [(m.amount_minor, m.currency) for m in mt().amounts_in_text(text)]
+    return [(m.amount_minor, m.currency) for m in mt().amounts_in_text(text, lang=lang_of(text))]
 
 
 def found(text: str) -> list[str]:
-    return list(mt().unreadable_amounts(text))
+    return list(mt().unreadable_amounts(text, lang=lang_of(text)))
 
 
 MUST_READ = [

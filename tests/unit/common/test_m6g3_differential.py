@@ -22,12 +22,14 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from test_m6g2_amount_invariant import FRAGMENTS, assert_no_regression, old_reading
 
+from fakes.lang import lang_of
+
 EXTRA = [
     "in", "en", "em", "set", "case", "unit", "business", "against", "additional", "an", "results",
     "adjustment", "credit", "bonus", "price", "off", "SO-2026-1", "CLM-1", "INV/2026/0012", "cartons",
     "pallets", "version", "(", ")", "seven", "sieben", "-", "to", "x", "\n", "|",
 ]  # fmt: skip
-FRAGS = [f for f in (*FRAGMENTS, *EXTRA) if f not in {"days", "weeks"}]
+FRAGS = [*FRAGMENTS, *EXTRA]
 
 
 @settings(
@@ -108,8 +110,10 @@ def test_the_reviewers_in_eur_960_class_is_read_as_9ab8d4c_read_it_or_reported(t
 def test_the_accounted_count_after_in_currency_is_the_documented_exception(text: str) -> None:
     mt: Any = importlib.import_module("common.money_text")
     assert old_reading(text), "9ab8d4c read it as an amount"
-    assert mt.amounts_in_text(text) == [], "accounted kind (d): a count, not an amount"
-    assert mt.unreadable_amounts(text) == []
+    assert mt.amounts_in_text(text, lang=lang_of(text)) == [], (
+        "accounted kind (d): a count, not an amount"
+    )
+    assert mt.unreadable_amounts(text, lang=lang_of(text)) == []
 
 
 # --- rulings on the test conflicts (lead, gate3-fixes.md) ----------------------------------------------------------
@@ -128,8 +132,8 @@ def test_ruling_1_without_a_commitment_term_a_count_after_in_currency_is_account
     text: str,
 ) -> None:
     mt: Any = importlib.import_module("common.money_text")
-    assert mt.amounts_in_text(text) == [], text
-    assert mt.unreadable_amounts(text) == [], text
+    assert mt.amounts_in_text(text, lang=lang_of(text)) == [], text
+    assert mt.unreadable_amounts(text, lang=lang_of(text)) == [], text
 
 
 @pytest.mark.parametrize(
@@ -145,7 +149,7 @@ def test_ruling_1_without_a_commitment_term_a_count_after_in_currency_is_account
 )
 def test_ruling_1_with_a_commitment_term_the_same_count_is_a_finding(text: str) -> None:
     mt: Any = importlib.import_module("common.money_text")
-    assert mt.unreadable_amounts(text), text
+    assert mt.unreadable_amounts(text, lang=lang_of(text)), text
 
 
 def test_ruling_5_a_number_taken_from_inside_an_identifier_is_a_wrong_value_and_exempt() -> None:
@@ -153,5 +157,7 @@ def test_ruling_5_a_number_taken_from_inside_an_identifier_is_a_wrong_value_and_
     text = "SO-2026-1 EUR 960"
     assert old_reading(text) == [(100, "EUR")], "9ab8d4c read EUR 1.00 from inside SO-2026-1"
     assert old_reading(text, skip_identifiers=True) == []
-    assert [(m.amount_minor, m.currency) for m in mt.amounts_in_text(text)] == [(96000, "EUR")]
-    assert mt.unreadable_amounts(text) == []
+    assert [(m.amount_minor, m.currency) for m in mt.amounts_in_text(text, lang=lang_of(text))] == [
+        (96000, "EUR")
+    ]
+    assert mt.unreadable_amounts(text, lang=lang_of(text)) == []

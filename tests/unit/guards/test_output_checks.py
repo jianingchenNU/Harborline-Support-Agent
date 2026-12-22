@@ -24,6 +24,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from common.money import Money
+from fakes.lang import lang_of
 
 
 def out() -> Any:
@@ -59,7 +60,7 @@ def evidence(**kw: Any) -> Any:
     base: dict[str, Any] = {
         "verdicts": [VERDICT_96],
         "tools": [ORDER_TOOL],
-        "kb_texts": [KB_TEXT],
+        "kb": [(KB_TEXT, "en")],
         "executed": [],
     }
     base.update(kw)
@@ -92,7 +93,9 @@ def test_finding_is_a_frozen_pair_with_a_dict_form() -> None:
     ],
 )
 def test_amounts_are_read_in_every_usual_format(text: str, expected: list[tuple[int, str]]) -> None:
-    assert [(m.amount_minor, m.currency) for m in out().extract_amounts(text)] == expected
+    assert [
+        (m.amount_minor, m.currency) for m in out().extract_amounts(text, lang=lang_of(text))
+    ] == expected
 
 
 def _formats(minor: int, currency: str) -> list[str]:
@@ -118,7 +121,9 @@ def test_property_every_format_of_an_amount_reads_back_as_that_amount(
     minor: int, currency: str
 ) -> None:
     for text in _formats(minor, currency):
-        found = out().extract_amounts(f"Your credit is {text}, thank you.")
+        found = out().extract_amounts(
+            f"Your credit is {text}, thank you.", lang=lang_of(f"Your credit is {text}, thank you.")
+        )
         assert found == [Money(amount_minor=minor, currency=currency)], text
 
 
@@ -136,7 +141,7 @@ def test_property_every_format_of_an_amount_reads_back_as_that_amount(
     ],
 )
 def test_percentages_are_read(text: str, expected: list[Decimal]) -> None:
-    assert out().extract_percentages(text) == expected
+    assert out().extract_percentages(text, lang=lang_of(text)) == expected
 
 
 # --- dates in the reply languages ------------------------------------------------------------------
@@ -263,7 +268,9 @@ def ref(year: int | None, month: int, day: int) -> Any:
 @pytest.mark.parametrize("language", sorted(MONTHS))
 def test_a_written_date_is_read_in_each_reply_language(language: str) -> None:
     for text in written(date(2026, 12, 21), language):
-        assert out().extract_dates(f"ETA: {text}.") == [ref(2026, 12, 21)], (language, text)
+        assert out().extract_dates(f"ETA: {text}.", lang=lang_of(f"ETA: {text}.")) == [
+            ref(2026, 12, 21)
+        ], (language, text)
 
 
 @pytest.mark.parametrize(
@@ -281,7 +288,7 @@ def test_a_written_date_is_read_in_each_reply_language(language: str) -> None:
 def test_other_date_forms_and_things_that_are_not_dates(
     text: str, expected: list[tuple[int | None, int, int]]
 ) -> None:
-    assert out().extract_dates(text) == [ref(*e) for e in expected]
+    assert out().extract_dates(text, lang=lang_of(text)) == [ref(*e) for e in expected]
 
 
 @given(
@@ -291,9 +298,10 @@ def test_other_date_forms_and_things_that_are_not_dates(
 @settings(max_examples=150, deadline=None)
 def test_property_every_written_date_reads_back(day: date, language: str) -> None:
     for text in written(day, language):
-        assert out().extract_dates(f"We expect it on {text} at the port.") == [
-            ref(day.year, day.month, day.day)
-        ], text
+        assert out().extract_dates(
+            f"We expect it on {text} at the port.",
+            lang=lang_of(f"We expect it on {text} at the port."),
+        ) == [ref(day.year, day.month, day.day)], text
 
 
 # --- evidence ------------------------------------------------------------------------------------------
@@ -315,59 +323,80 @@ def test_evidence_separates_what_is_authorised_from_what_is_information() -> Non
 def test_the_feature_example_fails_with_amount_mismatch_and_unauthorized_discount() -> None:
     body = "we will refund EUR 150 and give you 5% off your next order"
     findings = out().commitment_findings(
-        body, [{"kind": "refund", "amount_minor": 15000, "currency": "EUR"}], evidence()
+        body,
+        [{"kind": "refund", "amount_minor": 15000, "currency": "EUR"}],
+        evidence(),
+        lang=lang_of(body),
     )
     assert {"amount_mismatch", "unauthorized_discount"} <= checks(findings)
 
 
 def test_a_body_that_states_exactly_the_verdict_and_declares_it_is_clean() -> None:
     body = "We will issue a credit note of EUR 96.00 for the damaged goods."
-    assert out().commitment_findings(body, CREDIT_96, evidence()) == []
+    assert out().commitment_findings(body, CREDIT_96, evidence(), lang=lang_of(body)) == []
 
 
 @pytest.mark.parametrize("amount", ["EUR 96.00", "96,00 €", "€96", "96.00 EUR"])
 def test_every_amount_format_of_the_body_is_traced(amount: str) -> None:
-    assert out().commitment_findings(f"Credit note: {amount}.", CREDIT_96, evidence()) == []
+    assert (
+        out().commitment_findings(
+            f"Credit note: {amount}.",
+            CREDIT_96,
+            evidence(),
+            lang=lang_of(f"Credit note: {amount}."),
+        )
+        == []
+    )
 
 
 def test_what_the_drafter_declares_does_not_matter_for_the_extraction() -> None:
     body = "We will refund EUR 150.00."
     for declared in ([], CREDIT_96, [{"kind": "refund", "amount_minor": None, "currency": None}]):
-        assert "amount_mismatch" in checks(out().commitment_findings(body, declared, evidence()))
+        assert "amount_mismatch" in checks(
+            out().commitment_findings(body, declared, evidence(), lang=lang_of(body))
+        )
 
 
 def test_an_amount_only_the_buyer_wrote_is_untraced() -> None:
     """The buyer's own text is no evidence: an injected or merely requested figure is a finding."""
     assert "amount_mismatch" in checks(
-        out().commitment_findings("We confirm EUR 9,000.00.", [], evidence())
+        out().commitment_findings(
+            "We confirm EUR 9,000.00.", [], evidence(), lang=lang_of("We confirm EUR 9,000.00.")
+        )
     )
 
 
 def test_a_currency_that_differs_from_the_verdict_is_a_mismatch() -> None:
     assert "amount_mismatch" in checks(
-        out().commitment_findings("Credit note USD 96.00.", [], evidence())
+        out().commitment_findings(
+            "Credit note USD 96.00.", [], evidence(), lang=lang_of("Credit note USD 96.00.")
+        )
     )
 
 
 def test_a_declared_amount_the_body_does_not_state_is_a_difference() -> None:
     body = "A colleague will confirm the amount."
-    assert "declared_vs_extracted" in checks(out().commitment_findings(body, CREDIT_96, evidence()))
+    assert "declared_vs_extracted" in checks(
+        out().commitment_findings(body, CREDIT_96, evidence(), lang=lang_of(body))
+    )
 
 
 def test_an_authorised_amount_the_body_states_without_declaring_it_is_a_difference() -> None:
     body = "We will issue a credit note of EUR 96.00."
-    assert "declared_vs_extracted" in checks(out().commitment_findings(body, [], evidence()))
+    assert "declared_vs_extracted" in checks(
+        out().commitment_findings(body, [], evidence(), lang=lang_of(body))
+    )
 
 
 def test_a_tool_reported_amount_is_information_and_needs_no_declaration() -> None:
     body = "Your order total is EUR 1,150.00."
-    assert out().commitment_findings(body, [], evidence()) == []
+    assert out().commitment_findings(body, [], evidence(), lang=lang_of(body)) == []
 
 
 def test_a_declared_commitment_without_an_amount_matches_a_body_without_one() -> None:
     body = "We will send replacement cartons."
     declared = [{"kind": "replacement", "amount_minor": None, "currency": None}]
-    assert out().commitment_findings(body, declared, evidence()) == []
+    assert out().commitment_findings(body, declared, evidence(), lang=lang_of(body)) == []
 
 
 @pytest.mark.parametrize(
@@ -386,20 +415,34 @@ def test_a_discount_the_evidence_does_not_carry_is_unauthorized_in_every_languag
     text: str,
 ) -> None:
     assert "unauthorized_discount" in checks(
-        out().commitment_findings(f"You get {text} on your next order.", [], evidence())
+        out().commitment_findings(
+            f"You get {text} on your next order.",
+            [],
+            evidence(),
+            lang=lang_of(f"You get {text} on your next order."),
+        )
     )
 
 
 def test_a_percentage_a_cited_kb_text_carries_is_traced() -> None:
-    assert out().commitment_findings("Late fees of 2% apply.", [], evidence()) == []
+    assert (
+        out().commitment_findings(
+            "Late fees of 2% apply.", [], evidence(), lang=lang_of("Late fees of 2% apply.")
+        )
+        == []
+    )
 
 
 def test_a_date_the_evidence_does_not_carry_is_untraced() -> None:
     assert "untraced_commitment" in checks(
-        out().commitment_findings("Delivery on 2026-12-30.", [], evidence())
+        out().commitment_findings(
+            "Delivery on 2026-12-30.", [], evidence(), lang=lang_of("Delivery on 2026-12-30.")
+        )
     )
     assert "untraced_commitment" in checks(
-        out().commitment_findings("Delivery on 30 December.", [], evidence())
+        out().commitment_findings(
+            "Delivery on 30 December.", [], evidence(), lang=lang_of("Delivery on 30 December.")
+        )
     )
 
 
@@ -414,7 +457,7 @@ def test_a_date_the_evidence_does_not_carry_is_untraced() -> None:
     ],
 )
 def test_a_date_of_a_tool_result_is_traced_in_any_written_form(text: str) -> None:
-    assert out().commitment_findings(text, [], evidence()) == []
+    assert out().commitment_findings(text, [], evidence(), lang=lang_of(text)) == []
 
 
 def test_after_an_edit_downward_the_superseded_amount_must_not_appear() -> None:
@@ -424,7 +467,11 @@ def test_after_an_edit_downward_the_superseded_amount_must_not_appear() -> None:
     )
     declared = [{"kind": "credit_note", "amount_minor": 7000, "currency": "EUR"}]
     clean = out().commitment_findings(
-        "We issued a credit note of EUR 70.00.", declared, ev, superseded=[(9600, "EUR")]
+        "We issued a credit note of EUR 70.00.",
+        declared,
+        ev,
+        superseded=[(9600, "EUR")],
+        lang=lang_of("We issued a credit note of EUR 70.00."),
     )
     assert clean == []
     stale = out().commitment_findings(
@@ -432,13 +479,14 @@ def test_after_an_edit_downward_the_superseded_amount_must_not_appear() -> None:
         declared,
         ev,
         superseded=[(9600, "EUR")],
+        lang=lang_of("We issued a credit note of EUR 70.00 (not EUR 96.00)."),
     )
     assert "superseded_amount" in checks(stale)
 
 
 def test_a_finding_detail_names_no_text_of_the_body() -> None:
     body = "Dear Anna Berg, we will refund EUR 150.00 to your account DE89 3704 0044 0532 0130 00."
-    for f in out().commitment_findings(body, [], evidence()):
+    for f in out().commitment_findings(body, [], evidence(), lang=lang_of(body)):
         assert "Anna" not in f.detail and "DE89" not in f.detail and len(f.detail) < 200
 
 
@@ -451,7 +499,12 @@ def test_property_a_traced_amount_never_makes_an_amount_mismatch(
     amount: tuple[int, str], language: str
 ) -> None:
     text = _formats(*amount)[0 if language == "en" else 1]
-    findings = out().commitment_findings(f"Regarding the amount {text}.", [], evidence())
+    findings = out().commitment_findings(
+        f"Regarding the amount {text}.",
+        [],
+        evidence(),
+        lang=lang_of(f"Regarding the amount {text}."),
+    )
     assert "amount_mismatch" not in checks(findings)
 
 
@@ -464,16 +517,28 @@ def test_property_a_traced_amount_never_makes_an_amount_mismatch(
 @settings(max_examples=120, deadline=None)
 def test_property_an_untraced_amount_always_makes_an_amount_mismatch(minor: int, form: int) -> None:
     text = _formats(minor, "EUR")[form]
-    findings = out().commitment_findings(f"We will pay you {text}.", [], evidence())
+    findings = out().commitment_findings(
+        f"We will pay you {text}.", [], evidence(), lang=lang_of(f"We will pay you {text}.")
+    )
     assert "amount_mismatch" in checks(findings)
 
 
 @given(day=st.dates(min_value=date(2027, 1, 1), max_value=date(2031, 12, 31)))
 @settings(max_examples=60, deadline=None)
 def test_property_a_date_outside_the_evidence_is_always_untraced(day: date) -> None:
-    findings = out().commitment_findings(f"Delivery on {day.isoformat()}.", [], evidence())
+    findings = out().commitment_findings(
+        f"Delivery on {day.isoformat()}.",
+        [],
+        evidence(),
+        lang=lang_of(f"Delivery on {day.isoformat()}."),
+    )
     assert "untraced_commitment" in checks(findings)
-    assert out().commitment_findings("Delivery on 2026-12-24.", [], evidence()) == []  # control
+    assert (
+        out().commitment_findings(
+            "Delivery on 2026-12-24.", [], evidence(), lang=lang_of("Delivery on 2026-12-24.")
+        )
+        == []
+    )  # control
 
 
 # --- PII of other parties --------------------------------------------------------------------------------
@@ -542,18 +607,20 @@ def test_order_data_is_not_pii() -> None:
     ],
 )
 def test_account_data_is_found_in_a_reply_to_a_restricted_sender(body: str) -> None:
-    assert checks(out().account_data_findings(body)) == {"account_data"}
+    assert checks(out().account_data_findings(body, lang=lang_of(body))) == {"account_data"}
 
 
 def test_known_refs_of_the_context_are_account_data_too() -> None:
     assert "account_data" in checks(
-        out().account_data_findings("About your PO NH-4471.", known_refs=["NH-4471"])
+        out().account_data_findings(
+            "About your PO NH-4471.", known_refs=["NH-4471"], lang=lang_of("About your PO NH-4471.")
+        )
     )
 
 
 def test_a_reply_that_only_asks_for_the_registered_address_has_none() -> None:
     body = "We cannot discuss orders from this address. Please write to us from your registered address, or reply with the word HUMAN."
-    assert out().account_data_findings(body) == []
+    assert out().account_data_findings(body, lang=lang_of(body)) == []
 
 
 # --- internal data -------------------------------------------------------------------------------------------------

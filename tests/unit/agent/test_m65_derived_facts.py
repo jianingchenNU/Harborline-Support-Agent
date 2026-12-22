@@ -38,6 +38,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from agent.drafting.context import DraftContextInput, ToolBlock, known_ids, render_context
+from fakes.lang import lang_of
 
 
 def derived() -> Any:
@@ -247,13 +248,13 @@ def test_the_open_balance_is_informational_evidence_for_the_commitments_check() 
     fact = {"kind": "open_balance", "invoice": "INV-1", "amount_minor": 770_000, "currency": "EUR"}
     without = evidence_from(tools=[{"invoices": [invoice(total=1_100_000, paid=330_000)]}])
     body = "The open balance of invoice INV-1 is EUR 7,700.00."
-    assert commitment_findings(body, [], without), (
+    assert commitment_findings(body, [], without, lang=lang_of(body)), (
         "the model-computed balance is an amount no record holds"
     )
     with_fact = evidence_from(
         tools=[{"invoices": [invoice(total=1_100_000, paid=330_000)]}], derived=[fact]
     )
-    assert commitment_findings(body, [], with_fact) == []
+    assert commitment_findings(body, [], with_fact, lang=lang_of(body)) == []
     assert (770_000, "EUR") in with_fact.informational and (
         770_000,
         "EUR",

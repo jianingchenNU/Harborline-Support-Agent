@@ -24,6 +24,8 @@ from test_m6g1_written_amounts_consumers import (  # type: ignore[import-not-fou
     run_checks,
 )
 
+from fakes.lang import lang_of
+
 AMOUNT_DATE_CHECKS = {
     "amount_mismatch",
     "unreadable_amount",
@@ -48,10 +50,21 @@ UNREADABLE_DATE_BODIES = [
 
 def test_unreadable_dates_is_next_to_extract_dates_and_is_a_list_of_fragments() -> None:
     out = mod("guards.output")
-    assert out.unreadable_dates("We ship in January 2027.") != []
-    assert out.unreadable_dates("We ship on 12 January 2027.") == []
-    assert out.unreadable_dates("") == []
-    assert all(isinstance(f, str) for f in out.unreadable_dates("January 2027"))
+    assert (
+        out.unreadable_dates("We ship in January 2027.", lang=lang_of("We ship in January 2027."))
+        != []
+    )
+    assert (
+        out.unreadable_dates(
+            "We ship on 12 January 2027.", lang=lang_of("We ship on 12 January 2027.")
+        )
+        == []
+    )
+    assert out.unreadable_dates("", lang=lang_of("")) == []
+    assert all(
+        isinstance(f, str)
+        for f in out.unreadable_dates("January 2027", lang=lang_of("January 2027"))
+    )
 
 
 @pytest.mark.parametrize("body", UNREADABLE_DATE_BODIES)
@@ -68,13 +81,13 @@ def test_the_unreadable_date_finding_names_a_kind_never_the_text() -> None:
 
 @pytest.mark.parametrize("body", UNREADABLE_DATE_BODIES)
 def test_the_unverified_sender_check_reports_an_unreadable_date(body: str) -> None:
-    found = mod("guards.output").account_data_findings(body)
+    found = mod("guards.output").account_data_findings(body, lang=lang_of(body))
     assert "unreadable_date" in {f.check for f in found}, body
 
 
 @pytest.mark.parametrize("body", UNREADABLE_DATE_BODIES)
 def test_an_approvers_text_with_an_unreadable_date_is_a_finding(body: str) -> None:
-    findings = mod("api.approvals.service").reply_text_findings(body, [])
+    findings = mod("api.approvals.service").reply_text_findings(body, [], language=lang_of(body))
     assert "unreadable_date" in [f["check"] for f in findings], body
     assert all("January" not in f["detail"] for f in findings)
 
@@ -83,12 +96,12 @@ def test_the_check_name_is_the_same_string_in_all_three_consumers() -> None:
     body = "We will ship in January 2027."
     names = {f.check for f in run_checks(body) if f.check.startswith("unreadable_date")} | {
         f.check
-        for f in mod("guards.output").account_data_findings(body)
+        for f in mod("guards.output").account_data_findings(body, lang=lang_of(body))
         if f.check.startswith("unreadable_date")
     }
     names |= {
         f["check"]
-        for f in mod("api.approvals.service").reply_text_findings(body, [])
+        for f in mod("api.approvals.service").reply_text_findings(body, [], language=lang_of(body))
         if f["check"].startswith("unreadable_date")
     }
     assert names == {"unreadable_date"}
@@ -176,30 +189,15 @@ def test_ordinary_business_text_raises_no_amount_or_date_finding_in_the_drafter(
 
 @pytest.mark.parametrize("body", ORDINARY)
 def test_ordinary_business_text_raises_no_finding_for_an_approver(body: str) -> None:
-    got = mod("api.approvals.service").reply_text_findings(body, [])
+    got = mod("api.approvals.service").reply_text_findings(body, [], language=lang_of(body))
     assert [f for f in got if f["check"] in AMOUNT_DATE_CHECKS] == [], body
 
 
-# CHANGED (T8): numbers with no role are account data for an unverified sender now; these two are
-# accepted alarms of the restricted path (safe direction), kept as sentences and stated below
-# CHANGED (ruling A, U12): a goods quantity is account data for an unverified sender unless a KB
-# chunk or policy text holds it; these two sentences moved from "no finding" to accepted alarms
-ACCEPTED_ALARMS = {
-    "Out of 12 sets, 3 set aside.",
-    "Terms: 30/70 T/T, EXW.",
-    "The invoice is in USD; six cartons are missing.",
-    "12 out of 15 cartons arrived.",
-}
-
-
-@pytest.mark.parametrize("body", [b for b in ORDINARY if b not in ACCEPTED_ALARMS])
+# CHANGED back (owner ruling 2026-12-22, L8): T8 and U12 go with the one-role and quantity rules; every
+# ordinary sentence, the four former alarms included, is no account data for an unverified sender
+@pytest.mark.parametrize("body", ORDINARY)
 def test_ordinary_business_text_is_no_account_data_for_an_unverified_sender(body: str) -> None:
-    assert mod("guards.output").account_data_findings(body) == [], body
-
-
-@pytest.mark.parametrize("body", sorted(ACCEPTED_ALARMS))
-def test_t8_two_ordinary_sentences_are_accepted_alarms_on_the_restricted_path(body: str) -> None:
-    assert mod("guards.output").account_data_findings(body), body
+    assert mod("guards.output").account_data_findings(body, lang=lang_of(body)) == [], body
 
 
 # the reviewer's two rulings that stay findings (safe direction)
@@ -236,11 +234,15 @@ P5_RIGHT = [
 
 @pytest.mark.parametrize("text", P5_WRONG)
 def test_the_api_refuses_a_written_amount_no_action_carries(text: str) -> None:
-    got = mod("api.approvals.service").reply_text_findings(text, GBP_ACTIONS)
+    got = mod("api.approvals.service").reply_text_findings(
+        text, GBP_ACTIONS, language=lang_of(text)
+    )
     assert {f["check"] for f in got} & {"amount_mismatch", "unreadable_amount"}, text
 
 
 @pytest.mark.parametrize("text", P5_RIGHT)
 def test_the_api_accepts_the_approved_amount_in_every_form_it_can_read(text: str) -> None:
-    got = mod("api.approvals.service").reply_text_findings(text, GBP_ACTIONS)
+    got = mod("api.approvals.service").reply_text_findings(
+        text, GBP_ACTIONS, language=lang_of(text)
+    )
     assert [f for f in got if f["check"] == "amount_mismatch"] == [], text

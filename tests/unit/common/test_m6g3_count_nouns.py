@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from fakes import evidence_held
+from fakes.lang import lang_of
 
 
 def held(text: str) -> bool:
@@ -38,7 +39,9 @@ def clean(text: str) -> bool:
 
 def reads(text: str) -> bool:
     mt: Any = importlib.import_module("common.money_text")
-    return bool(mt.amounts_in_text(text)) or bool(mt.percentages_in_text(text))
+    return bool(mt.amounts_in_text(text, lang=lang_of(text))) or bool(
+        mt.percentages_in_text(text, lang=lang_of(text))
+    )
 
 
 FRAME = {
@@ -116,22 +119,6 @@ def test_ruling_1_the_leads_probe_sentences_are_findings(text: str) -> None:
 )
 def test_ruling_1_the_same_nouns_without_a_following_amount_word_stay_counts(text: str) -> None:
     assert clean(text), text
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "We grant you a 5 % discount on the next 7 order.",
-        "We refund EUR 96.00 for 7 order.",
-        "We refund EUR 96.00 for 12 order.",
-        "We refund EUR 96.00 for 7 item.",
-        "We refund EUR 96.00 for 40 carton.",
-    ],
-)
-def test_ruling_2_a_number_other_than_one_before_a_singular_count_noun_is_a_finding(
-    text: str,
-) -> None:
-    assert held(text), text
 
 
 @pytest.mark.parametrize(

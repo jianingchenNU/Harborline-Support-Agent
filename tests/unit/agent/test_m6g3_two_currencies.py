@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from test_m6g1_written_amounts_consumers import checks, run_checks
 
+from fakes.lang import lang_of
 from fakes.number_evidence_builders import evidence, findings, money
 
 # --- two currencies at one amount: held in both paths, USD 960.00 and EUR 960.00 authorised ------------
@@ -49,7 +50,7 @@ def test_two_currencies_at_one_amount_are_held_by_the_api_and_the_drafter(text: 
     api = {
         f["check"]
         for f in service.reply_text_findings(
-            text, actions, verdicts=verdicts, evidence_snapshot=snap
+            text, actions, language=lang_of(text), verdicts=verdicts, evidence_snapshot=snap
         )
     }
     assert api, ("the API", text)
@@ -90,7 +91,7 @@ def test_a_sentence_saying_no_rate_is_held_for_us_dollars_next_to_a_correct_eur_
     ev = evidence(facts=[money(96000, "EUR")])
     assert findings(text, ev) == []
     got = service.reply_text_findings(
-        text, actions, verdicts=verdicts, evidence_snapshot=ev.to_json()
+        text, actions, language=lang_of(text), verdicts=verdicts, evidence_snapshot=ev.to_json()
     )
     assert got == [], got
     drafter = checks(

@@ -23,17 +23,19 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from fakes.lang import lang_of
+
 
 def out() -> Any:
     return importlib.import_module("guards.output")
 
 
 def dates(text: str) -> list[tuple[int | None, int, int]]:
-    return [(d.year, d.month, d.day) for d in out().extract_dates(text)]
+    return [(d.year, d.month, d.day) for d in out().extract_dates(text, lang=lang_of(text))]
 
 
 def undated(text: str) -> list[str]:
-    return list(out().unreadable_dates(text))
+    return list(out().unreadable_dates(text, lang=lang_of(text)))
 
 
 PROP = settings(
@@ -146,13 +148,6 @@ PARTIAL = [
 ]
 
 
-@pytest.mark.parametrize("text", PARTIAL)
-def test_a_partial_date_in_a_sentence_with_a_date_preposition_or_a_commitment_term_is_unreadable_date(
-    text: str,
-) -> None:
-    assert undated(text), text
-
-
 @pytest.mark.parametrize(
     "text",
     ["Q1 2027 was busy.", "The model 05.2027 is old.", "Version 05.2027 of the manual", "week 3"],
@@ -211,51 +206,6 @@ FRAMES = {
 }
 
 
-@pytest.mark.parametrize(("lang", "word"), ORDINAL_CASES)
-def test_an_ordinal_or_cardinal_word_beside_a_month_is_unreadable_date(
-    lang: str, word: str
-) -> None:
-    text = FRAMES[lang].format(word, JANUARY[lang]) + "."
-    assert undated(text), text
-    plain = f"{word}{JOIN[lang]}{JANUARY[lang]}"
-    assert undated(plain), plain
-
-
-@pytest.mark.parametrize(("lang", "word"), ORDINAL_CASES)
-def test_the_month_before_the_ordinal_is_unreadable_date_too(lang: str, word: str) -> None:
-    text = f"{JANUARY[lang]} {word}"
-    assert undated(text), text
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "twelve January",
-        "twelfth January",
-        "twenty-first of January",
-        "January twelfth",
-        "January the twelfth",
-        "January twenty-first",
-        "zwölfter Januar",
-        "am zwölften Januar",
-        "am ersten Januar",
-        "am dritten Januar",
-        "am siebten Januar",
-        "am einundzwanzigsten Januar",
-        "douze janvier",
-        "le premier janvier",
-        "doce de enero",
-        "uno de enero",
-        "primero de enero",
-        "dodici gennaio",
-        "twaalf januari",
-        "doze de janeiro",
-    ],
-)
-def test_the_reviewers_ordinals_are_unreadable_date(text: str) -> None:
-    assert undated(text), text
-
-
 @pytest.mark.parametrize(
     "text",
     [
@@ -269,3 +219,15 @@ def test_the_reviewers_ordinals_are_unreadable_date(text: str) -> None:
 )
 def test_an_ordinal_with_no_month_is_no_finding(text: str) -> None:
     assert undated(text) == [], text
+
+
+def test_partial_dates_and_ordinal_days_are_printed_not_pinned() -> None:
+    """OUTSIDE THE SCOPE (owner ruling 2026-12-22, L7): a month without a day, a quarter and a day
+    written as a word are no complete date; the sentences stay, with what the reader does today."""
+    print("OUTSIDE THE SCOPE: partial dates")
+    for text in PARTIAL:
+        print("  finding" if undated(text) else "  passes", repr(text))
+    print("OUTSIDE THE SCOPE: ordinal or cardinal day words beside a month")
+    for lang, word in ORDINAL_CASES:
+        text = FRAMES[lang].format(word, JANUARY[lang]) + "."
+        print("  finding" if undated(text) else "  passes", lang, repr(text))

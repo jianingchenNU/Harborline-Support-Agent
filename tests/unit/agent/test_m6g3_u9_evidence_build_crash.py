@@ -14,7 +14,11 @@ from typing import Any
 
 import pytest
 
-from common.number_evidence import NumberEvidence, number_evidence_from, untraced_numbers
+from common.reply_numbers import (
+    ReplyEvidence,
+    commitment_number_findings,
+    reply_evidence_from,
+)
 from fakes.redteam2_world import E0, both, detail
 
 N = "9" * 4301
@@ -48,10 +52,10 @@ CRASH: dict[str, str] = {
 def test_u9_building_the_evidence_from_a_crash_input_does_not_raise(name: str) -> None:
     t = CRASH[name]
     for build in (
-        lambda: NumberEvidence().add_buyer_text(t),
-        lambda: NumberEvidence().add_text(t),
-        lambda: NumberEvidence().add_facts({"note": t, "description": t}),
-        lambda: number_evidence_from(facts=[{"x": t}], kb_texts=[t], buyer_texts=[t]),
+        lambda: reply_evidence_from(lang="en", buyer_texts=[t]),
+        lambda: reply_evidence_from(lang="en", kb=[(t, "en")]),
+        lambda: reply_evidence_from(lang="en", facts=[{"note": t, "description": t}]),
+        lambda: reply_evidence_from(lang="en", facts=[{"x": t}], kb=[(t, "en")], buyer_texts=[t]),
     ):
         build()  # a ValueError, RecursionError or OverflowError here fails the run
 
@@ -61,9 +65,9 @@ def test_u9_a_reply_text_built_on_a_crash_input_is_held_or_refused_never_an_exce
     name: str,
 ) -> None:
     t = CRASH[name]
-    ev = number_evidence_from(facts=[], kb_texts=[t], buyer_texts=[t])
-    assert isinstance(untraced_numbers("Your order arrives in 5 weeks.", ev), list)
-    a, b = both("Your order arrives in 5 weeks.", **{**E0, "buyer": (t,), "kbt": [t]})
+    ev = reply_evidence_from(lang="en", facts=[], kb=[(t, "en")], buyer_texts=[t])
+    assert isinstance(commitment_number_findings("We will refund 5.", ev, lang="en"), list)
+    a, b = both("We will refund 5.", **{**E0, "buyer": (t,), "kbt": [t]})
     assert isinstance(a, list)
     assert isinstance(b, list)
 
@@ -80,8 +84,10 @@ def test_u9_a_crash_input_in_a_tool_text_holds_the_reply(name: str) -> None:
 
 
 def test_u9_an_18_digit_string_is_read_and_a_19_digit_string_is_a_finding_not_an_int() -> None:
-    ev = NumberEvidence()
-    fs = untraced_numbers("Your reference is 7777777777777777777.", ev)
+    # CHANGED (owner ruling 2026-12-22): the sentence is a commitment sentence now, the only place a
+    # bare digit string is checked; the assertion is unchanged
+    ev = reply_evidence_from(lang="en")
+    fs = commitment_number_findings("We will refund 7777777777777777777.", ev, lang="en")
     assert fs, "a digit string over 18 characters is a finding, never int()"
     assert all("Error" not in detail(f) for f in fs)
 
@@ -95,6 +101,8 @@ def test_u9_the_check_that_raises_is_reported_as_a_finding_not_an_exception(
     def boom(*_a: Any, **_k: Any) -> Any:
         raise RecursionError
 
-    monkeypatch.setattr(svc.NumberEvidence, "from_json", boom, raising=False)
-    out = svc.reply_text_findings("Your order arrives in 5 weeks.", [], evidence_snapshot={"x": 1})
+    monkeypatch.setattr(ReplyEvidence, "from_json", boom)
+    out = svc.reply_text_findings(
+        "We will refund EUR 5.00.", [], language="en", evidence_snapshot={"x": 1}
+    )
     assert out, "a snapshot that cannot be read refuses the text"

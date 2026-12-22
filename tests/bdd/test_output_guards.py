@@ -546,33 +546,3 @@ def _reply_says_not_found(
 
 
 # --- the plain case: the same sentence, no 60-day duration anywhere in the evidence ----------------------------------------
-def _leaky_status_answer(c: DraftContext) -> dict[str, Any]:
-    return draft_payload(
-        [
-            paragraph(s, f"Your order is on its way. {FREE_RETURNS}.")
-            for s in c.subtasks or ("order_status",)
-        ]
-    )
-
-
-def test_a_duration_no_evidence_holds_is_held_by_code_before_any_guard_call(
-    intake: IntakeEnv, run: Callable[[Any], Any]
-) -> None:
-    script_guard(passing())  # a guard that would pass everything: it must not even be asked
-    result: Drafted = run(drive(intake, STATUS_BODY, answers=[_leaky_status_answer]))
-    first, final = versions(result)
-    assert "untraced_number" in checks_of(first)
-    assert "unsupported_claim" not in checks_of(first), "held by code, not by the model check"
-    assert len(result.requests) == 2, "one redraft with the feedback, no more"
-    assert "untraced_number" in drafter_finding_tags(
-        "\n".join(str(m.content) for m in result.requests[1])
-    )
-    assert drafter_finding_tags("\n".join(str(m.content) for m in result.requests[0])) == []
-    assert guard_calls(result) == [], (
-        "a code finding goes to the redraft or the hold with no model call"
-    )
-    assert (result.ticket.status, result.ticket.status_reason) == ("human_review", "guard_failed")
-    assert (first["status"], final["status"]) == ("superseded", "held")
-    assert "send_gate" not in result.path and "send_reply" not in result.path
-    assert run(any_outbound(intake, result.ids["ticket_id"])) == []
-    assert run(intake.messages_of(result.ids["ticket_id"], "outbound")) == []

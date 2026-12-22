@@ -33,6 +33,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from fakes.lang import lang_of
+
 
 def out() -> Any:
     return importlib.import_module("guards.output")
@@ -43,19 +45,19 @@ def mt() -> Any:
 
 
 def dates(text: str) -> list[tuple[int | None, int, int]]:
-    return [(d.year, d.month, d.day) for d in out().extract_dates(text)]
+    return [(d.year, d.month, d.day) for d in out().extract_dates(text, lang=lang_of(text))]
 
 
 def undated(text: str) -> list[str]:
-    return list(out().unreadable_dates(text))
+    return list(out().unreadable_dates(text, lang=lang_of(text)))
 
 
 def pct(text: str) -> list[Decimal]:
-    return out().extract_percentages(text)
+    return out().extract_percentages(text, lang=lang_of(text))
 
 
 def pct_found(text: str) -> list[str]:
-    return list(mt().unreadable_amounts(text))
+    return list(mt().unreadable_amounts(text, lang=lang_of(text)))
 
 
 PROP = settings(
