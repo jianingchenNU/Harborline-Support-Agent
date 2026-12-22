@@ -278,8 +278,22 @@ FLAT_ACTIONS = [
 ]
 
 
+def snapshot_of(actions: list[dict[str, Any]]) -> dict[str, Any]:
+    """The evidence snapshot a draft carries (M6 gate 3): the amounts of the approved actions."""
+    from fakes.number_evidence_builders import evidence, money
+
+    facts = [
+        money(a["payload"]["amount"]["amount_minor"], a["payload"]["amount"]["currency"])
+        for a in actions
+        if isinstance(a.get("payload"), dict) and "amount" in a["payload"]
+    ]
+    return evidence(facts=facts).to_json()
+
+
 def reply_findings(text: str) -> list[dict[str, str]]:
-    return mod("api.approvals.service").reply_text_findings(text, ACTIONS)
+    return mod("api.approvals.service").reply_text_findings(
+        text, ACTIONS, evidence_snapshot=snapshot_of(ACTIONS)
+    )
 
 
 @pytest.mark.parametrize(
@@ -319,7 +333,14 @@ def test_an_approvers_written_percentage_is_checked_like_a_symbol() -> None:
 
 
 def test_an_approvers_ordinary_text_is_clean() -> None:
-    assert reply_findings("We invoice in euros. 12 out of 15 cartons were fine.") == []
+    from fakes import evidence_held
+
+    text = "We invoice in euros. 12 out of 15 cartons were fine."
+    snap = evidence_held.evidence_of(text, verbatim=True).to_json()  # the run holds its numbers
+    assert (
+        mod("api.approvals.service").reply_text_findings(text, ACTIONS, evidence_snapshot=snap)
+        == []
+    )
 
 
 def test_money_is_still_integer_minor_units() -> None:
@@ -329,7 +350,14 @@ def test_money_is_still_integer_minor_units() -> None:
 
 def test_an_amount_outside_the_payload_of_an_action_authorises_nothing() -> None:
     service = mod("api.approvals.service")
-    found = service.reply_text_findings("We credit EUR 96.00 and 96 euros.", FLAT_ACTIONS)
+    found = service.reply_text_findings(
+        "We credit EUR 96.00 and 96 euros.", FLAT_ACTIONS, evidence_snapshot=snapshot_of(ACTIONS)
+    )
     assert found, "the text amount is not authorised by an amount outside the payload"
     assert {f["check"] for f in found} == {"amount_mismatch"}
-    assert service.reply_text_findings("We credit EUR 96.00.", ACTIONS) == []
+    assert (
+        service.reply_text_findings(
+            "We credit EUR 96.00.", ACTIONS, evidence_snapshot=snapshot_of(ACTIONS)
+        )
+        == []
+    )

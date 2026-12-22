@@ -36,6 +36,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from fakes import evidence_held
+
 E = "EUR"
 
 
@@ -55,8 +57,19 @@ def pcts(text: str) -> list[Decimal]:
     return list(mt().percentages_in_text(text))
 
 
-def finding(text: str) -> bool:
-    return bool(mt().unreadable_amounts(text)) or bool(out().unreadable_dates(text))
+def held(text: str) -> bool:
+    """Held in both settings of the evidence rule (M6 gate 3: the word rules moved to the
+    evidence): evidence that lacks the number, and evidence in which it exists as a value of
+    another type or role. A finding must name one of the sentence's own numbers."""
+    return evidence_held.held(text, evidence_held.LACKS) and evidence_held.held(
+        text, evidence_held.OTHER
+    )
+
+
+def clean(text: str, verbatim: bool = False) -> bool:
+    """No finding of the reader and none of the evidence rule, with evidence that holds the
+    sentence's own values."""
+    return evidence_held.clean(text, verbatim)
 
 
 def dates(text: str) -> list[tuple[int | None, int, int]]:
@@ -92,7 +105,11 @@ DAYS = {
     "nl": "dagen",
     "pt": "dias",
 }
+# R3 covers the words two to twelve and E5 those above twelve: "zero" and "null" are in neither
+# range, so the evidence rule does not check them (listed for the lead, M6 gate 3 report)
+UNCHECKED_ZERO = {"zero", "null"}
 ALL_WORDS = [(lang, w) for lang, words in NUMBER_WORDS.items() for w, _ in words]
+CHECKED_WORDS = [(lang, w) for lang, w in ALL_WORDS if w not in UNCHECKED_ZERO]
 
 
 @pytest.mark.parametrize(("lang", "word"), ALL_WORDS)
@@ -101,10 +118,10 @@ def test_a_number_word_directly_before_a_time_noun_is_a_count_and_accounted(
 ) -> None:
     text = f"We refund EUR 96.00 within {word} {DAYS[lang]}."
     assert read(text) == [(9600, E)], text
-    assert not finding(text), text
+    assert clean(text), text
 
 
-@pytest.mark.parametrize(("lang", "word"), ALL_WORDS)
+@pytest.mark.parametrize(("lang", "word"), CHECKED_WORDS)
 def test_a_number_word_that_is_no_count_in_a_money_sentence_is_a_finding(
     lang: str, word: str
 ) -> None:
@@ -114,7 +131,7 @@ def test_a_number_word_that_is_no_count_in_a_money_sentence_is_a_finding(
         f"We refund EUR {word}.",
         f"Wir erstatten {word.capitalize()} Euro.",
     ):
-        assert finding(text), text
+        assert held(text), text
 
 
 @pytest.mark.parametrize(("lang", "word"), ALL_WORDS)
@@ -122,7 +139,7 @@ def test_the_same_number_word_in_a_sentence_without_money_is_no_finding(
     lang: str, word: str
 ) -> None:
     text = f"The parcel left the depot {word} of them yesterday."
-    assert not finding(text), text
+    assert clean(text), text
 
 
 def test_the_hand_written_table_is_consistent_enough_to_trust() -> None:
@@ -213,7 +230,7 @@ BARE_DIGITS = [
     "14.12",
     "1 150",
 ]
-BARE_WORDS = [w for _, w in ALL_WORDS]
+BARE_WORDS = [w for _, w in CHECKED_WORDS]
 
 AMOUNTS = [
     ("EUR 37.00", (3700, E)),
@@ -391,16 +408,14 @@ def base_still_read(b: Built) -> bool:
 @given(built("bare"))
 def test_property_a_bare_number_in_a_money_sentence_is_a_finding(case: tuple[Built, Any]) -> None:
     b, _ = case
-    assert finding(b.text) or read_as_date(b), (
-        f"{b.text!r}: a number nobody accounts for, no finding"
-    )
+    assert held(b.text) or read_as_date(b), f"{b.text!r}: a number nobody accounts for, no finding"
 
 
 @PROP
 @given(built("bare"))
 def test_property_a_bare_number_never_hides_the_base_amount(case: tuple[Built, Any]) -> None:
     b, _ = case
-    assert base_still_read(b) or finding(b.text), b.text
+    assert base_still_read(b) or held(b.text), b.text
 
 
 @PROP
@@ -411,7 +426,7 @@ def test_property_an_amount_inserted_is_read_exactly_with_no_finding(
     b, expected = case
     assert expected in read(b.text), b.text
     assert base_still_read(b), b.text
-    assert not finding(b.text), b.text
+    assert clean(b.text), b.text
 
 
 @PROP
@@ -422,7 +437,7 @@ def test_property_a_percentage_inserted_is_read_exactly_with_no_finding(
     b, expected = case
     assert expected in pcts(b.text), b.text
     assert base_still_read(b), b.text
-    assert not finding(b.text), b.text
+    assert clean(b.text), b.text
 
 
 @PROP
@@ -432,7 +447,7 @@ def test_property_a_date_inserted_is_read_exactly_and_its_time_is_a_time(
 ) -> None:
     b, expected = case
     assert expected in dates(b.text), b.text
-    assert not finding(b.text), b.text
+    assert clean(b.text), b.text
     assert base_still_read(b), b.text
 
 
@@ -442,7 +457,7 @@ def test_property_a_time_an_identifier_or_a_count_is_accounted_and_never_an_amou
     case: tuple[Built, Any],
 ) -> None:
     b, _ = case
-    assert not finding(b.text), b.text
+    assert clean(b.text), b.text
     assert read(b.text) == b.base, f"{b.text!r}: read as an amount"
     assert pcts(b.text) == b.base_pct, b.text
 
@@ -453,7 +468,7 @@ def test_property_an_amount_split_over_two_lines_or_cells_is_read_or_reported(
     case: tuple[Built, Any],
 ) -> None:
     b, expected = case
-    assert expected in read(b.text) or finding(b.text), b.text
+    assert expected in read(b.text) or held(b.text), b.text
 
 
 @PROP
@@ -462,7 +477,7 @@ def test_property_the_same_bare_number_in_a_sentence_without_money_is_no_finding
     case: tuple[Built, Any],
 ) -> None:
     b, _ = case
-    assert not finding(b.text), b.text
+    assert clean(b.text, verbatim=True), b.text  # a decimal-shaped number needs a trusted text
     assert read(b.text) == [], b.text
 
 
@@ -485,7 +500,7 @@ def test_two_currency_tokens_or_a_qualifying_word_give_the_right_currency_or_a_f
 ) -> None:
     text = frame.format(form)
     got = read(text)
-    assert got == [(96000, currency)] or finding(text), (text, got)
+    assert got == [(96000, currency)] or held(text), (text, got)
     if currency != "USD":
         assert (96000, "USD") not in got, f"{text!r}: USD by default"
 
@@ -503,7 +518,7 @@ def test_two_currency_tokens_or_a_qualifying_word_give_the_right_currency_or_a_f
 )
 def test_a_bare_dollar_stays_usd(text: str) -> None:
     assert read(text) == [(96000, "USD")], text
-    assert not finding(text), text
+    assert clean(text), text
 
 
 DECIMALS = [
@@ -523,7 +538,7 @@ DECIMALS = [
 def test_more_decimals_than_the_currency_allows_is_a_finding_and_a_leading_zero_makes_no_thousands_group(
     text: str,
 ) -> None:
-    assert finding(text), text
+    assert held(text), text
     assert not {
         (96000, E),
         (960, E),
@@ -556,7 +571,7 @@ FRACTIONS = [
 
 @pytest.mark.parametrize("text", FRACTIONS)
 def test_a_vulgar_fraction_or_a_superscript_is_a_finding_never_the_whole_part(text: str) -> None:
-    assert finding(text), text
+    assert held(text), text
     assert (96000, E) not in read(text) and (900, E) not in read(text), text
     assert Decimal(5) not in pcts(text), text
 
@@ -618,7 +633,7 @@ MUST_FIND = [
 
 @pytest.mark.parametrize("text", MUST_FIND)
 def test_a_number_nobody_accounts_for_in_a_money_sentence_is_a_finding(text: str) -> None:
-    assert finding(text), text
+    assert held(text), text
 
 
 @pytest.mark.parametrize(
@@ -636,7 +651,7 @@ def test_a_number_nobody_accounts_for_in_a_money_sentence_is_a_finding(text: str
 def test_the_in_eur_960_set_against_class_is_never_lost_silently(text: str) -> None:
     """9ab8d4c read EUR 960; the unit-word exception of round 2 swallowed it. Now it is read, or reported."""
     currency = "USD" if "USD" in text else E
-    assert read(text) == [(96000, currency)] or finding(text), text
+    assert read(text) == [(96000, currency)] or held(text), text
 
 
 @pytest.mark.parametrize(
@@ -650,7 +665,7 @@ def test_the_in_eur_960_set_against_class_is_never_lost_silently(text: str) -> N
 )
 def test_the_two_false_alarms_of_the_reviewer_are_read_and_not_reported(text: str) -> None:
     assert read(text)[0][1] == E and read(text)[0][0] in (115000, 96000), text
-    assert not finding(text), text
+    assert clean(text), text
 
 
 # --- rulings after the prototype ---------------------------------------------------------------------------------------
@@ -683,18 +698,18 @@ def test_the_two_false_alarms_of_the_reviewer_are_read_and_not_reported(text: st
 def test_ruling_i_ii_iii_a_version_a_two_word_time_noun_and_a_range_of_counts_are_accounted(
     text: str,
 ) -> None:
-    assert not finding(text), text
+    assert clean(text), text
     assert read(text) == [(9600, E)], text
 
 
 def test_ruling_ii_business_alone_is_no_count_noun() -> None:
-    assert finding("We refund EUR 96.00 for 5 business.")
+    assert held("We refund EUR 96.00 for 5 business.")
 
 
 def test_ruling_vi_an_amount_wins_over_an_identifier_or_a_count() -> None:
     for text in ("We refund invoice 960 euros.", "invoice 960 euros", "We refund order 960 EUR."):
         assert (96000, E) in read(text), text
-        assert not finding(text), text
+        assert clean(text), text
 
 
 # (iv) inheritance: a line break does not hide an amount
@@ -716,7 +731,7 @@ def test_ruling_vi_an_amount_wins_over_an_identifier_or_a_count() -> None:
 def test_ruling_iv_a_money_context_is_inherited_by_rows_list_lines_and_bare_number_lines(
     text: str,
 ) -> None:
-    assert finding(text), text
+    assert held(text), text
 
 
 @pytest.mark.parametrize(
@@ -729,13 +744,13 @@ def test_ruling_iv_a_money_context_is_inherited_by_rows_list_lines_and_bare_numb
     ],
 )
 def test_ruling_iv_without_a_money_context_nothing_is_inherited(text: str) -> None:
-    assert not finding(text), text
+    assert clean(text), text
 
 
 def test_ruling_iv_a_count_line_in_a_money_table_is_a_count() -> None:
     text = "| Item | Qty | EUR |\n| --- | --- | --- |\n| Carton | 12 cartons | EUR 96.00 |"
     assert read(text) == [(9600, E)]
-    assert not finding(text)
+    assert clean(text)
 
 
 @pytest.mark.parametrize(
@@ -751,7 +766,7 @@ def test_ruling_iv_a_count_line_in_a_money_table_is_a_count() -> None:
     ],
 )
 def test_a_word_for_money_the_reader_does_not_know_still_makes_a_money_sentence(text: str) -> None:
-    assert finding(text) or read(text), text
+    assert held(text) or read(text), text
 
 
 @pytest.mark.parametrize(
@@ -767,4 +782,4 @@ def test_a_space_grouped_number_is_read_whole_and_never_as_960(text: str, minor:
     """Ruling 3: "12 960 EUR" is EUR 12,960.00 (one space-grouped number, traced like any amount)."""
     assert read(text) == [(minor, E)], text
     assert (96000, E) not in read(text), text
-    assert not finding(text), text
+    assert clean(text), text

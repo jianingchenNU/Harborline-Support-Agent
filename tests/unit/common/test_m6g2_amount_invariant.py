@@ -36,6 +36,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from common.money import Money, minor_units
+from fakes import evidence_held
 
 
 def mt() -> Any:
@@ -140,9 +141,11 @@ def assert_no_regression(text: str) -> None:
     if not old or TWO_TOKENS.search(text):
         return
     new = read(text)
-    assert is_subsequence(old, new) or found(text), (
-        f"{text!r}: 9ab8d4c read {old}, now {new} and no finding"
-    )
+    assert (
+        is_subsequence(old, new)
+        or found(text)
+        or evidence_held.held(text, evidence_held.LACKS)  # M6 gate 3: or the evidence rule holds it
+    ), f"{text!r}: 9ab8d4c read {old}, now {new} and no finding"
 
 
 # --- the grammar ------------------------------------------------------------------------------------------------

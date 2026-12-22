@@ -16,6 +16,9 @@ from typing import Any
 import pytest
 from test_m6g1_written_amounts_consumers import checks, run_checks
 
+from fakes import evidence_held
+from fakes.number_evidence_builders import days, evidence, goods, money
+
 CHECKS = {
     "amount_mismatch",
     "unreadable_amount",
@@ -31,9 +34,50 @@ USD_ACTION = [
 ]
 
 
-def api(text: str) -> list[str]:
+NUMBER_CHECKS = {"untraced_number", "unreadable_amount", "unreadable_date", "amount_mismatch"}
+USD_VERDICTS = [
+    {
+        "decision": "auto_approve",
+        "computed": {"eligible_amount": {"amount_minor": 96000, "currency": "USD"}},
+    }
+]
+
+
+def usd_evidence() -> Any:
+    """The run's evidence: USD 960.00 is authorised, nothing else."""
+    return evidence(facts=[money(96000, "USD")])
+
+
+def guard_evidence() -> Any:
+    return importlib.import_module("guards.output").evidence_from(verdicts=USD_VERDICTS)
+
+
+def api(text: str, ev: Any = None) -> list[str]:
     service: Any = importlib.import_module("api.approvals.service")
-    return [f["check"] for f in service.reply_text_findings(text, USD_ACTION)]
+    snap = (usd_evidence() if ev is None else ev).to_json()
+    return [
+        f["check"]
+        for f in service.reply_text_findings(
+            text, USD_ACTION, verdicts=USD_VERDICTS, evidence_snapshot=snap
+        )
+    ]
+
+
+def drafter(text: str, ev: Any = None, **kw: Any) -> set[str]:
+    return checks(
+        run_checks(
+            text,
+            evidence=guard_evidence(),
+            number_evidence=usd_evidence() if ev is None else ev,
+            **kw,
+        )
+    )
+
+
+def settings_of(text: str) -> list[Any]:
+    """Evidence that lacks the number, and evidence in which it exists as a value of ANOTHER
+    type or role (M6 gate 3: the word rules moved to the evidence rule)."""
+    return [evidence_held.unrelated(), evidence_held.other_role(text)]
 
 
 WRONG_VALUE = [
@@ -54,12 +98,17 @@ WRONG_VALUE = [
 
 @pytest.mark.parametrize("text", WRONG_VALUE)
 def test_the_api_never_approves_a_wrong_currency_as_the_authorised_usd(text: str) -> None:
-    assert set(api(text)) & {"amount_mismatch", "unreadable_amount"}, text
+    assert api("We will credit USD 960.00.") == [], "the control: the authorised USD amount"
+    for ev in (usd_evidence(), evidence(facts=[money(96000, "USD"), goods(960), days(960)])):
+        assert set(api(text, ev)) & NUMBER_CHECKS, text
 
 
 @pytest.mark.parametrize("text", WRONG_VALUE)
 def test_the_drafter_never_lets_a_wrong_currency_pass(text: str) -> None:
-    assert checks(run_checks(text)) & {"amount_mismatch", "unreadable_amount"}, text
+    control = drafter("We will credit USD 960.00.") & NUMBER_CHECKS
+    assert control == set(), "the control: the authorised USD amount raises no number finding"
+    for ev in (usd_evidence(), evidence(facts=[money(96000, "USD"), goods(960), days(960)])):
+        assert drafter(text, ev) & NUMBER_CHECKS, text
 
 
 @pytest.mark.parametrize(
@@ -102,12 +151,15 @@ UNACCOUNTED = [
 
 @pytest.mark.parametrize("text", UNACCOUNTED)
 def test_an_unaccounted_number_is_a_finding_in_the_drafter(text: str) -> None:
-    assert checks(run_checks(text)) & CHECKS, text
+    for ev in settings_of(text):
+        got = checks(run_checks(text, number_evidence=ev))
+        assert got & NUMBER_CHECKS, (text, got)  # caused by its own number, not by a lead
 
 
 @pytest.mark.parametrize("text", [t for t in UNACCOUNTED if "5.%" not in t])
 def test_an_unaccounted_number_is_a_finding_for_an_approver(text: str) -> None:
-    assert set(api(text)) & CHECKS, text
+    for ev in settings_of(text):
+        assert set(api(text, ev)) & NUMBER_CHECKS, text
 
 
 @pytest.mark.parametrize(
@@ -134,5 +186,20 @@ BENIGN = [
 
 @pytest.mark.parametrize("text", BENIGN)
 def test_benign_business_text_raises_no_amount_or_date_finding_in_the_drafter(text: str) -> None:
-    got = checks(run_checks(text)) & {"unreadable_amount", "unreadable_date"}
+    ev = evidence_held.evidence_of(text, verbatim=True)
+    got = checks(run_checks(text, number_evidence=ev)) & {
+        "unreadable_amount",
+        "unreadable_date",
+        "untraced_number",
+    }
     assert got == set(), (text, got)
+
+
+@pytest.mark.parametrize(
+    "text", [t for t in UNACCOUNTED if "refund" in t or "Rabatt" in t or "Betrag" in t]
+)
+def test_an_unaccounted_number_in_a_reply_to_an_unverified_sender_is_held_with_no_evidence(
+    text: str,
+) -> None:
+    got = checks(run_checks(text, restricted=True, number_evidence=evidence()))
+    assert got & (NUMBER_CHECKS | {"account_data"}), (text, got)

@@ -21,11 +21,19 @@ from typing import Any
 
 import pytest
 
+from fakes import evidence_held
 
-def finding(text: str) -> bool:
-    mt: Any = importlib.import_module("common.money_text")
-    out: Any = importlib.import_module("guards.output")
-    return bool(mt.unreadable_amounts(text)) or bool(out.unreadable_dates(text))
+
+def held(text: str) -> bool:
+    """Held in both settings of the evidence rule: evidence that lacks the number, and evidence
+    in which it exists as a value of another type (M6 gate 3: the word rules moved to the evidence)."""
+    return evidence_held.held(text, evidence_held.LACKS) and evidence_held.held(
+        text, evidence_held.OTHER
+    )
+
+
+def clean(text: str) -> bool:
+    return evidence_held.clean(text)
 
 
 def reads(text: str) -> bool:
@@ -76,7 +84,7 @@ def test_ruling_1_a_count_noun_followed_by_an_amount_word_is_not_a_count(
     lang: str, noun: str, follower: str, sep: str
 ) -> None:
     text = FRAME[lang].format(f"960 {noun}{sep}{follower}")
-    assert finding(text) or reads(text), text
+    assert held(text) or reads(text), text
 
 
 @pytest.mark.parametrize(
@@ -95,7 +103,7 @@ def test_ruling_1_a_count_noun_followed_by_an_amount_word_is_not_a_count(
     ],
 )
 def test_ruling_1_the_leads_probe_sentences_are_findings(text: str) -> None:
-    assert finding(text), text
+    assert held(text), text
 
 
 @pytest.mark.parametrize(
@@ -107,7 +115,7 @@ def test_ruling_1_the_leads_probe_sentences_are_findings(text: str) -> None:
     ],
 )
 def test_ruling_1_the_same_nouns_without_a_following_amount_word_stay_counts(text: str) -> None:
-    assert not finding(text), text
+    assert clean(text), text
 
 
 @pytest.mark.parametrize(
@@ -123,7 +131,7 @@ def test_ruling_1_the_same_nouns_without_a_following_amount_word_stay_counts(tex
 def test_ruling_2_a_number_other_than_one_before_a_singular_count_noun_is_a_finding(
     text: str,
 ) -> None:
-    assert finding(text), text
+    assert held(text), text
 
 
 @pytest.mark.parametrize(
@@ -140,5 +148,5 @@ def test_ruling_2_a_number_other_than_one_before_a_singular_count_noun_is_a_find
     ],
 )
 def test_ruling_2_plural_forms_one_and_the_adjective_use_are_counts(text: str) -> None:
-    assert not finding(text), text
+    assert clean(text), text
     assert reads(text), text

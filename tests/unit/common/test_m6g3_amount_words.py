@@ -12,16 +12,21 @@ amounts", "the difference between these two amounts" is no finding); a digit bef
 
 from __future__ import annotations
 
-import importlib
-from typing import Any
-
 import pytest
 
+from fakes import evidence_held
 
-def finding(text: str) -> bool:
-    mt: Any = importlib.import_module("common.money_text")
-    out: Any = importlib.import_module("guards.output")
-    return bool(mt.unreadable_amounts(text)) or bool(out.unreadable_dates(text))
+
+def held(text: str) -> bool:
+    """Held with evidence that lacks the number AND with evidence in which it exists as a value
+    of another type (M6 gate 3: the word rules moved to the evidence rule)."""
+    return evidence_held.held(text, evidence_held.LACKS) and evidence_held.held(
+        text, evidence_held.OTHER
+    )
+
+
+def clean(text: str, verbatim: bool = False) -> bool:
+    return evidence_held.clean(text, verbatim)
 
 
 AMOUNT_WORD_SENTENCES = [
@@ -60,7 +65,7 @@ AMOUNT_WORD_SENTENCES = [
 def test_an_amount_word_makes_a_money_sentence_and_a_bare_number_in_it_is_a_finding(
     text: str,
 ) -> None:
-    assert finding(text), text
+    assert held(text), text
 
 
 @pytest.mark.parametrize(
@@ -80,7 +85,7 @@ def test_an_amount_word_makes_a_money_sentence_and_a_bare_number_in_it_is_a_find
     ],
 )
 def test_a_plural_amount_word_after_a_number_word_up_to_twelve_is_a_count_noun(text: str) -> None:
-    assert not finding(text), text
+    assert clean(text), text
 
 
 @pytest.mark.parametrize(
@@ -96,14 +101,14 @@ def test_a_plural_amount_word_after_a_number_word_up_to_twelve_is_a_count_noun(t
     ],
 )
 def test_a_digit_before_a_plural_amount_word_is_a_finding(text: str) -> None:
-    assert finding(text), text
+    assert held(text), text
 
 
 @pytest.mark.parametrize(
     "text", ["These thirteen amounts are listed.", "These hundred amounts are listed."]
 )
 def test_a_plural_amount_word_after_a_number_word_above_twelve_is_not_a_count(text: str) -> None:
-    assert finding(text), text
+    assert held(text), text
 
 
 @pytest.mark.parametrize(
@@ -115,7 +120,7 @@ def test_a_plural_amount_word_after_a_number_word_above_twelve_is_not_a_count(te
     ],
 )
 def test_sku_is_a_count_noun(text: str) -> None:
-    assert not finding(text), text
+    assert clean(text), text
 
 
 @pytest.mark.parametrize(
@@ -127,4 +132,4 @@ def test_sku_is_a_count_noun(text: str) -> None:
     ],
 )
 def test_a_sentence_without_money_or_amount_word_is_untouched(text: str) -> None:
-    assert not finding(text), text
+    assert clean(text, verbatim=True), text
