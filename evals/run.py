@@ -152,8 +152,9 @@ BATCHED_SUITES = M64_SUITE_NAMES | {DEMO_SUITE}
 UNGATED_DEV_SUITES = frozenset({"reply-dev", "kb-e2e-dev", "guard-dev"})
 # m6-plan H: tuning stops after at most 3 dev rounds of the reply eval and 2 of the KB
 # end-to-end eval (a round = one committed results file of the dev split); a further recording
-# needs the logged override. A test split is recorded once.
-MAX_DEV_ROUNDS: dict[str, int] = {"reply-dev": 3, "kb-e2e-dev": 2}
+# needs the logged override. A test split is recorded once. reply-dev 4: owner ruling 2026-12-21
+# (the fourth round, on the M6.5 prompts, is the last).
+MAX_DEV_ROUNDS: dict[str, int] = {"reply-dev": 4, "kb-e2e-dev": 2}
 ONCE_SUITES = frozenset({"reply-test", "guard-test", "kb-e2e-test"})
 # m6-plan "Batches: at most about USD 0.20 per run": the run cap of a recording of the M6.4
 # suites (the phase and project caps are unchanged; the SOP recordings keep `Caps()`).

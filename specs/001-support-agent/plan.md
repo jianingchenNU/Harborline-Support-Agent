@@ -743,8 +743,10 @@ fixed not-found statement per `get_order` NotFound reference the buyer wrote (`[
 the same whether the order does not exist or is another buyer's); both citable. Owner ruling 4
 (`sop_decide`, `agent.sop.steps.order_scope`): a run with order data whose buyer named no order
 (this message or an earlier one from a verified contact of the buyer) gets the open orders counted
-by code from one unfiltered `list_orders` read at the tool's limit (20): at most one open order
-stands; more, a possibly truncated list or a failed read → `needs_info` (ask_for ["order"],
+by code from one unfiltered `list_orders` read at the tool's limit (20): it stands only when the
+buyer has exactly one candidate order (the open orders, or, when none is open, the DELIVERED ones;
+never a cancelled one) and the order the run fetched (if any) is it; none, more, a fetched order
+that is not the candidate, a possibly truncated list or a failed read → `needs_info` (ask_for ["order"],
 `order_ambiguous`); a buyer who named only references that were not found keeps the SOP's route but is marked
 `order_withheld`; in both no tool result of that run reaches the drafter (the not-found
 statement does). (c) `Paragraph.decline`

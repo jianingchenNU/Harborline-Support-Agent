@@ -167,7 +167,8 @@ SANCTIONS_HIT = "sanctions_hit"  # M6.2a: the order's destination is on the (dem
 ORDER_FACT = "order"
 # M6.5b (owner ruling 4, 2026-12-21): the `list_orders` fact and the statuses of a closed order.
 ORDERS_FACT = "orders"
-CLOSED_ORDER_STATUSES = frozenset({"DELIVERED", "CANCELLED"})
+DELIVERED = "DELIVERED"
+CLOSED_ORDER_STATUSES = frozenset({DELIVERED, "CANCELLED"})
 ORDER_AMBIGUOUS = "order_ambiguous"
 ORDER_WITHHELD = "order_withheld"
 LIST_ORDERS_TOOL = "list_orders"
@@ -177,7 +178,7 @@ LIST_ORDERS_LIMIT = 20  # the tool's maximum (`commerce_mcp` OrderLimit)
 class OrderScope(StrEnum):
     """What M6.5b's rule says about the order data of an SOP run (owner ruling 4)."""
 
-    STANDS = "stands"  # the buyer named the order, or code proved at most one open order
+    STANDS = "stands"  # named by the buyer, or proved by code to be the one candidate order
     AMBIGUOUS = "ambiguous"  # ask which order: `needs_info`, no order data to the drafter
     WITHHELD = "withheld"  # every named reference was not found: no order data to the drafter
 
@@ -792,6 +793,13 @@ def open_orders(orders: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return [o for o in orders if str(o.get("status")) not in CLOSED_ORDER_STATUSES]
 
 
+def candidate_orders(orders: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The orders an unnamed-order email may be about (lead ruling 2026-12-21): the open ones,
+    or, when none is open, the DELIVERED ones (agent decision, pending owner review: a claim or
+    a refund concerns a delivered order). A cancelled order is never a candidate."""
+    return open_orders(orders) or [o for o in orders if str(o.get("status")) == DELIVERED]
+
+
 def has_order_data(state: SopState) -> bool:
     facts = state.get("facts") or {}
     return ORDER_FACT in facts or ORDERS_FACT in facts
@@ -827,10 +835,13 @@ def not_found_refs(state: SopState) -> list[str]:
     ]
 
 
-async def read_open_order_count(state: SopState, config: RunnableConfig) -> int | None:
-    """M6.5b: the buyer's open orders, counted by code from ONE unfiltered `list_orders` read at
-    the tool's maximum limit; None when the read fails or the list may be truncated (as many
-    rows as the limit), so completeness cannot be shown. Never offered to a model."""
+async def read_candidate_orders(
+    state: SopState, config: RunnableConfig
+) -> list[Mapping[str, Any]] | None:
+    """M6.5b: the buyer's candidate orders (`candidate_orders`), from ONE unfiltered
+    `list_orders` read at the tool's maximum limit; None when the read fails or the list may
+    be truncated (as many rows as the limit), so completeness cannot be shown. Never offered to
+    a model."""
     ctx = run_context(config)
     await keep_lease(ctx)  # LeaseLost propagates
     try:
@@ -840,7 +851,17 @@ async def read_open_order_count(state: SopState, config: RunnableConfig) -> int 
     orders = listed_orders({ORDERS_FACT: content})
     if len(orders) >= LIST_ORDERS_LIMIT:
         return None
-    return len(open_orders(orders))
+    return candidate_orders(orders)
+
+
+def is_the_one_candidate(state: SopState, candidates: Sequence[Mapping[str, Any]]) -> bool:
+    """Exactly one candidate order, and the order the run fetched (`get_order`), if any, is it."""
+    if len(candidates) != 1:
+        return False
+    fetched = _order(state)
+    if not fetched:
+        return True
+    return fetched.get("so_no") == candidates[0].get("so_no")
 
 
 async def order_scope(ctx: RunContext, state: SopState, config: RunnableConfig) -> OrderScope:
@@ -849,9 +870,10 @@ async def order_scope(ctx: RunContext, state: SopState, config: RunnableConfig) 
     - it names an order the run fetched: the data stands;
     - it names only references `get_order` did not find: the SOP's route stands, but no order
       data reaches the drafter (the not-found statement does);
-    - it names no order: code reads the buyer's complete, unfiltered order list; at most one
-      open order stands, else (more than one, a list that may be truncated, a failed read) the
-      run asks which order, with no order data."""
+    - it names no order: code reads the buyer's complete, unfiltered order list; it stands only
+      with exactly one candidate (`candidate_orders`) that is the fetched one (if any), else
+      (none, more than one, a fetched order that is not the candidate, a list that may be
+      truncated, a failed read) the run asks which order, with no order data."""
     if not has_order_data(state):
         return OrderScope.STANDS
     text = await buyer_thread_text(ctx, state)  # short read, closed at once
@@ -861,8 +883,10 @@ async def order_scope(ctx: RunContext, state: SopState, config: RunnableConfig) 
         return OrderScope.STANDS
     if any(_named(text, ref) for ref in not_found_refs(state)):
         return OrderScope.WITHHELD
-    count = await read_open_order_count(state, config)
-    return OrderScope.STANDS if count is not None and count <= 1 else OrderScope.AMBIGUOUS
+    candidates = await read_candidate_orders(state, config)
+    if candidates is not None and is_the_one_candidate(state, candidates):
+        return OrderScope.STANDS
+    return OrderScope.AMBIGUOUS
 
 
 async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:

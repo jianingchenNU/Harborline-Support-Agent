@@ -95,7 +95,7 @@ Facts:
     4. a KB question with no answer gives `human_review` / `no_grounding` and no reply.
   - `make demo` posts them and prints each outcome from the DB and Mailpit.
   - They are recorded together with the prompt-shape cassettes.
-- **H. Tuning stops after at most 3 dev rounds for the reply eval and 2 for the KB end-to-end eval.** Then the test split is recorded once and committed as measured.
+- **H. Tuning stops after at most 3 dev rounds for the reply eval and 2 for the KB end-to-end eval.** (Owner ruling 2026-12-21: the reply eval gets a fourth dev round, the last, on the M6.5 prompts; `evals.run.MAX_DEV_ROUNDS["reply-dev"] = 4`.) Then the test split is recorded once and committed as measured.
 
 ## Task order (branch `m6-drafting`, one PR; each task is a test commit, then an implementation commit)
 
@@ -194,7 +194,7 @@ Facts:
 
 **Recordings:**
 - Prompt-shape cassettes plus the demo set (change G).
-- Reply eval: dev ≤ 3 rounds, then test once.
+- Reply eval: dev ≤ 4 rounds (the fourth by owner ruling 2026-12-21, the last), then test once.
 - Guard pairs (change D): dev, then test once.
 - KB end-to-end: dev ≤ 2 rounds, then test once.
 
@@ -204,7 +204,7 @@ Facts:
 
 | Recording | Cases | Expected cost |
 |---|---|---|
-| Reply eval dev (≤3 rounds) | 10, one failure mode each | ≈ USD 0.15 a round, ≤ 0.45 |
+| Reply eval dev (≤4 rounds; the fourth by owner ruling 2026-12-21) | 10, one failure mode each | ≈ USD 0.15 a round, ≤ 0.45 (round 4 ≈ 0.20) |
 | Reply eval test (once) | 14 | ≈ 0.20 |
 | Guard alone (change D) dev / test once | 8 / 8 hand-written pairs, Haiku only | ≈ 0.02 |
 | KB end-to-end dev (≤2 rounds) | the dev unanswerables that pass retrieval (~15) plus 15 fixed-seed answerables | ≈ 0.33 a round, ≤ 0.66 |
@@ -359,7 +359,7 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    and `guard_output` v2 (findings list only claims the evidence contradicts or lacks; a
    supported claim is never a finding; a hold names its claim). The cassettes of the old prompts
    stay as recorded; the new versions miss until the next dev round is recorded.
-13. **Dev round 3 tuning, the last (lead ruling, d95378b).** `draft_reply` v4 adds rule 8 only: a
+13. **Dev round 3 tuning, then the last before M6.5 (lead ruling, d95378b; owner ruling 2026-12-21 adds round 4 on the M6.5 prompts).** `draft_reply` v4 adds rule 8 only: a
    date, an amount or a percentage the customer proposes or asks for is never repeated unless the
    context contains it (a tool result, a retrieved document, a verdict or an executed action);
    the reply declines without restating the figure ("we cannot confirm that date"). Rules 1 to 7
@@ -412,9 +412,14 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    contact of the ticket's buyer (an unverified sender's message never counts). When no fetched
    order is named, `sop_decide` reads the buyer's orders itself: one unfiltered `list_orders`
    at the tool's maximum limit (20), never offered to a model (no change to any model-visible
-   content: the SOP dev/test replays keep 0 misses). At most one open order (not DELIVERED or
-   CANCELLED) stands; more, a list of 20 rows (completeness not shown) or a failed read asks
-   which order (`needs_info`, no order data to the drafter). A model's own `list_orders` proves
+   content: the SOP dev/test replays keep 0 misses). It stands only when the buyer has exactly one
+   candidate order and the order the run fetched, if any, is it (lead ruling 2026-12-21, which
+   withdrew a zero-open-orders rule). Candidates are the open orders (not DELIVERED or
+   CANCELLED), or, when none is open, the DELIVERED orders; a cancelled order never is. The
+   delivered-order part is an agent decision pending owner review, beyond the owner's ruling 4
+   (a claim or a refund concerns a delivered order, so a buyer with one delivered order is
+   answered as before). None, more, a fetched order that is not the candidate, a list of 20 rows
+   (completeness not shown) or a failed read asks which order (`needs_info`, no order data to the drafter). A model's own `list_orders` proves
    nothing. A buyer who named only not-found references is not "no reference": the SOP route
    stands (sd-01, sd-04 keep their recorded routes), the drafter gets the not-found statement and
    no order data (`order_withheld`). The read is part of `sop_decide`'s recorded effect.
