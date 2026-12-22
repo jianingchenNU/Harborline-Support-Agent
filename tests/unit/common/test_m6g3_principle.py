@@ -208,6 +208,8 @@ ALL_FILLERS = [
     "each",
     "approximately",
 ]
+# preposition, article, conjunction: what R3a counts as a function word after a number word
+FUNCTION_FILLERS = {*SAFE_FILLERS, "in", "an", "against", "per"}
 WRAPS = [("", ""), ("**", "**"), ("_", "_"), ("<b>", "</b>"), ("(", ")"), ("`", "`"), ("~", "~")]
 
 BARE_DIGITS = [
@@ -367,6 +369,10 @@ def built(draw: st.DrawFn, kind: str, *, money: bool = True) -> tuple[Built, Any
             # refund", "Your two credit note"). Digits and the words above twelve stay at EVERY
             # position; these words stay at all positions that put a function word after them.
             after = ["and"]
+        if piece in MID_WORDS and after and after[0] not in FUNCTION_FILLERS:
+            # the word after a number word two to twelve must be a function word: a drawn filler
+            # such as "set" or "additional" is a noun or adjective, which R3a does not check
+            after = ["and", *after[1:]]
         left, right = draw(st.sampled_from(WRAPS))
         piece = f"{left}{piece}{right}"
         if draw(st.booleans()):
