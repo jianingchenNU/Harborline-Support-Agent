@@ -1,7 +1,7 @@
 """The commerce-mcp MCP server (contracts/mcp-tools.md).
 
 `build_server(Deps(erp, logistics, store, keys, policies, clock))` returns an `MCPServer`
-(mcp 2.3.0) with the fourteen read tools (R0) and the eight write tools (R1-R3, `writes.py`).
+(mcp 2.3.0) with the fifteen read tools (R0) and the eight write tools (R1-R3, `writes.py`).
 Before returning it runs the startup guards `check_tool_names` (a registered tool that is in
 `FORBIDDEN_TOOLS` or not in `ALLOWED_TOOLS`) and `check_auto_execute` (an auto-execution
 allowlist entry that is not a write tool): either makes it raise, so the server does not start.

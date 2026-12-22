@@ -45,7 +45,11 @@
   a result on older prompts is checked as a dated measurement tied to its commit, prompt versions
   and ledger runs. No assertion was removed for it.
 - **A run stopped by the USD 0.20 batch cap is resumed as the same recording** (committed
-  cassettes replay, the rest is recorded); the report names every run.
+  cassettes replay, the rest is recorded). The reports name every run of the recording, except
+  `evals/reports/2026-12-21-reply-dev.md` (reply dev round 1): it names only run `20261221T194750Z-61d6d8` (USD 0.0141) and omits run
+  `20261221T194528Z-a60e8f` (USD 0.1806), which recorded the round until the cap stopped it. The
+  round's USD 0.1947 in the table above is the sum of both (ledger). The report stays as recorded
+  (M6 gate round 1, finding 5).
 
 ### Demo set in the containers (`make demo`, replay, no API key, fake ERP, clock 2026-12-08)
 | Email | Outcome |
@@ -121,31 +125,61 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   token. Kept as designed; it also applies to rows left by tests in the dev database.
 
 ### Older tests changed, with the reason
+Every test file that exists on `main` and whose content changed on this branch is named below
+(checked by script against `git diff origin/main...HEAD -- tests`, M6 gate round 1, finding 9).
+Tests added in M6 (`test_m6*`, `test_drafting`, `test_send_gate` and the others) are not older
+tests; where they changed during M6 it is said separately.
 - **Ledger and suites:** `test_ledger`, `test_run`, `test_suites_replay`, `test_kb_report`: the M6
-  phase and cap, and the new suite names. `test_m61b_sop_allrounds` and `test_m54e_sop_replay` pins
-  admit the M6 cassettes, ledger lines and `draft_reply_kb_only.md` only.
-  `test_the_dev_rounds_are_limited_to_three_and_two` became `..._four_and_two` (owner ruling).
-- **C-2 and autonomy:** `test_m54f_autonomy_for`, `test_m54f_autonomy_pg` (rule 7; EUR 50 is
-  `auto_approve` once the 30-day total is known), `test_sop_claims` (five tests arrange a failed
-  total read to stay fail-closed).
-- **Tools and secrets:** `test_tool_allowlist`, `test_sop_registry`, `test_read_tools` and the tool
-  counts (new read tools), `test_m54d_secrets_static` (the new allowlist setting),
-  `test_commerce_mcp_compose_static` (`HARBORLINE_FIXED_NOW` only).
-- **Graph and routes:** `test_m54c_graph_contract`, `test_risk_gate_policyless`,
-  `test_event_actors`, `test_m54b_decision_pg`, `test_classify_node`, the path lists and about 190
-  tests whose runs now end sent and resolved, or held with a named reason, because drafting and
-  sending exist. `test_sop_proposals` and `test_m61c_send_document_revalidate` run at L1, and
-  `test_sop_cases` follows the send_document ruling.
-- **Schema and grants:** `test_m54a_roles_pg` and `test_m61_migration_pg` (migrations 0008 to
-  0011). Their `alembic downgrade` round trips moved to the scratch database
+  phase and cap, and the new suite names (`test_run` also: the demo recorder's wiring).
+  `test_m54e_sop_replay` pins (and the M6 `test_m61b_sop_allrounds`) admit the M6 cassettes,
+  ledger lines and `draft_reply_kb_only.md` only. `test_the_dev_rounds_are_limited_to_three_and_two`
+  became `..._four_and_two` (owner ruling).
+- **C-2 and autonomy:** `test_m54f_autonomy_for` (rule 7; a money action whose verdict has no
+  amount is blocked), `test_m54f_autonomy_pg` (EUR 50 is `auto_approve` once the 30-day total is
+  known), `test_sop_claims` (five tests arrange a failed total read to stay fail-closed; the runs
+  now draft), `test_sop_registry` (its property draws only code-free read tools; the new read
+  tool).
+- **Tools, contracts and secrets:** `test_tool_allowlist` and `test_read_tools` (new read tools,
+  `get_order` carries ship-to fields), `contract/test_erp_gateway`
+  (`list_verified_contact_emails` added to the contract suite), `test_m54d_secrets_static` (the
+  new allowlist setting), `test_commerce_mcp_compose_static` (`HARBORLINE_FIXED_NOW` only; the
+  database URL read resolved, see "Demo database" below), `test_checkpoint_storage_static` (the
+  same).
+- **Graph and routes:** `test_m54c_graph_contract` and `test_graph_nodes` (four new nodes, graph
+  1.3 order), `test_risk_gate_policyless` (the send_document ruling; the send gate's named holds),
+  `test_event_actors` and `test_m54b_decision_pg` (actors and order of the new nodes),
+  `test_classify_node` (code-only input guards; end states), `bdd/test_classification` and
+  `bdd/test_feature_collection` (path lists; scenarios bound in M6).
+- **Runs that now draft and send, or hold with a named reason** (the old assertion was the end
+  state before drafting and sending existed; the new one names the M6 end state, the reply sent
+  or the hold and its reason, so it is at least as strict): `test_auto_ignored_and_moved`,
+  `test_classify_priority`, `test_durable_run_pg`, `test_gate3_ordering` (now resolved with
+  exactly one reply), `test_inbound_webhook` (a reopened ticket's status moves are asserted in
+  order, resolved → reopened → triaged, instead of "not resolved"), `test_m54c_approval_graph_pg`,
+  `test_m54c_crash_table_pg`, `test_m54e_overpayment_pg`, `test_meta_from_code`,
+  `test_normalize_pipeline`, `test_sop_durable_pg`, `test_sop_gather_tool_choice`,
+  `test_sop_human_reasons` (the path now runs through draft_reply, guard_output and send_gate
+  to human_review), `test_sop_review_keeps_classification`, `test_sop_run`,
+  `test_tool_schemas_reread` (resolved, and `autonomy_review` where the SOP answers from the KB),
+  `test_sop_proposals` (runs at L1), and the M6 `test_m61c_send_document_revalidate`.
+- **Eval consistency:** `test_sop_eval_consistency` uses `sd-15` instead of `sd-02`, because
+  `sd-02` now expects the injection route (M6.2a); `test_sop_cases` follows the send_document
+  ruling and that route.
+- **Schema and grants:** `test_m54a_roles_pg` (and the M6 `test_m61_migration_pg`; migrations
+  0008 to 0011). Their `alembic downgrade` round trips moved to the scratch database
   `harborline_migrations_test`; they fail, never skip, if it is missing.
-- **Drafting contracts:** `test_m61_drafting_contract`, `test_m61_drafter_pg`,
+- **Isolation, assertions of equal strength:** tests that send mail use their own verified
+  addresses instead of deleting rows: `test_classify_pipeline` (which now also asserts the sender
+  is verified), `test_identify_sender`, `test_unverified_reply`, `test_m56_sla_cron_pg`,
+  `test_m54c_sigkill_pg`, `test_sigkill_resume_pg` and `bdd/test_refund_approval` (the sigkill
+  resumes now assert resolved), and the M6 `bdd/test_send_gate` and `test_m63_mailpit`; the SLA,
+  sweeper and lease worlds run on the scratch database; fakes no longer key state by `id()`.
+- **Fixtures only (no assertion):** `bdd/conftest.py`, `integration/conftest.py` and the fakes
+  `contacts`, `durable_env`, `durable_runner`, `fake_chat_model`, `intake_env`, `m52_env`,
+  `m54b_env`, `m54c_env`, `m54c_runner`, `m56_env`, `mcp_write_env`, `outbound`, `sop_env`.
+- **Drafting contracts of this milestone:** `test_m61_drafting_contract`, `test_m61_drafter_pg`,
   `test_m62b_guard_pure`, `test_m62b_prompt_separation`, `test_m61_drafting_pure`,
   `test_guards_are_pure_code`, `bdd/test_drafting` (new fields and prompt versions).
-- **Isolation, assertions of equal strength:** tests that send mail use their own addresses
-  (`bdd/test_send_gate`, `test_m63_mailpit`, `test_classify_pipeline`, which now also asserts the
-  sender is verified); the SLA, sweeper and lease worlds run on the scratch database; fakes no
-  longer key state by `id()`.
 - **Demo tests of this milestone** changed with the demo data and the outcome rule:
   `test_m64_demo`, `test_m64_demo_recording`, `test_m64_demo_clock`, `test_m64_demo_outcomes`.
 - **Demo database (owner ruling 2026-12-21):** `test_m64_demo_clock`: the `--build` pin moved
