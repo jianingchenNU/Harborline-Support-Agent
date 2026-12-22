@@ -1,11 +1,11 @@
-Message-ID: <demo-2@banco-inteligentes-s-l-l.example>
+Message-ID: <demo-2@fisher-llc.example>
 Date: Mon, 21 Dec 2026 09:00:00 +0000
-From: Iris Teruel <iris.teruel@banco-inteligentes-s-l-l.example>
+From: Kayleigh Smith <kayleigh.smith@fisher-llc.example>
 To: support@harborline.example
-Subject: Damaged goods on PO BA-1012
+Subject: Damaged goods on PO FI-1007
 Authentication-Results: mx.harborline.example; spf=pass
- smtp.mailfrom=banco-inteligentes-s-l-l.example; dkim=pass
- header.d=banco-inteligentes-s-l-l.example
+ smtp.mailfrom=fisher-llc.example; dkim=pass
+ header.d=fisher-llc.example
 MIME-Version: 1.0
 Content-Type: multipart/mixed; boundary="===============9077341021145464425=="
 
@@ -15,12 +15,12 @@ Content-Transfer-Encoding: quoted-printable
 
 Hello,
 
-When we unpacked PO BA-1012 we found that the 144 pieces of article 85123A =
-(EUR 5.35 each, EUR 770.40 in all) were damaged in transit. Photo attached. =
+When we unpacked PO FI-1007 we found that the 144 pieces of article 85152 =
+(GBP 3.26 each, GBP 469.44 in all) were damaged in transit. Photo attached. =
 Please issue a credit note for them.
 
 Best regards,
-Iris Teruel
+Kayleigh Smith
 
 --===============9077341021145464425==
 Content-Type: image/png

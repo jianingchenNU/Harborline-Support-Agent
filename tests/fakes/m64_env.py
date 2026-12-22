@@ -225,8 +225,8 @@ def write_demo_seed(
     seed: Path,
     cases: list[dict[str, Any]] | None = None,
     *,
-    product_ref: str = "P-85123A",
-    sku: str = "85123A",
+    product_ref: str = "P-85152",
+    sku: str = "85152",
     qty: int | None = None,
     price_minor: int | None = None,
 ) -> Path:

@@ -8,8 +8,8 @@ The first live demo run printed two failed outcome lines and the suite still sai
    " [ok]", or no line at all, is a failure. `execute` then exits non-zero, writes no
    `recorded.json`, and says which case; `DemoSuite` reports `passed = cases - failed`, the line in
    `failures`, a non-zero `metrics["exit"]`. Refusals and cassette misses stay as they are.
-2. demo-2 claims an article by the SKU `get_order` answers (the seed's `product_ref` `P-85123A` is
-   the product's ref, its `sku` is `85123A`), at most the ordered quantity, at the order's price.
+2. demo-2 claims an article by the SKU `get_order` answers (the seed's `product_ref` `P-85152` is
+   the product's ref, its `sku` is `85152`), at most the ordered quantity, at the order's price.
 3. demo-1 asks one narrow question; demo-2 has its own photo: no demo attachment equals any image
    fixture of the evals (the recorder keys vision cassettes by image bytes).
 """
@@ -19,6 +19,7 @@ from __future__ import annotations
 import email
 import email.policy
 import hashlib
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -170,10 +171,10 @@ def test_the_damage_claim_names_the_orders_own_sku_quantity_and_price() -> None:
     for sku, qty in claimed(body):
         assert sku in lines, f"{sku} is not a SKU of {case['seed']['so_no']}"
         assert qty <= lines[sku]["qty_ordered"]
-    only = lines["85123A"]
-    assert "P-85123A" not in body, "the seed's product_ref is not what get_order answers"
-    assert f"EUR {only['price_unit_minor'] / 100:.2f} each" in body
-    assert f"EUR {only['price_unit_minor'] * 144 / 100:.2f}" in body and "770.40" in body
+    only = lines["85152"]
+    assert "P-85152" not in body, "the seed's product_ref is not what get_order answers"
+    assert f"GBP {only['price_unit_minor'] / 100:.2f} each" in body
+    assert f"GBP {only['price_unit_minor'] * 144 / 100:.2f}" in body and "469.44" in body
 
 
 # `driver.preflight(cases, seed_dir)` checks every `seed.claim_lines` entry against the seed's
@@ -190,27 +191,27 @@ def test_preflight_reports_a_claimed_sku_that_is_the_product_ref_not_the_sku(
 ) -> None:
     seed = write_demo_seed(tmp_path / "build")
     cases = demo_cases()
-    cases[1]["seed"]["claim_lines"][0]["sku"] = "P-85123A"  # what the old email said
+    cases[1]["seed"]["claim_lines"][0]["sku"] = "P-85152"  # what the old email said
     problems = driver().preflight(cases, seed)
-    assert len(problems) == 1 and "demo-2" in problems[0] and "P-85123A" in problems[0]
+    assert len(problems) == 1 and "demo-2" in problems[0] and "P-85152" in problems[0]
     assert "sku" in problems[0].lower()
 
 
 def test_preflight_reports_a_claimed_sku_the_order_does_not_have(tmp_path: Path) -> None:
     seed = write_demo_seed(tmp_path / "build", sku="99999Z")
     problems = driver().preflight(demo_cases(), seed)
-    assert len(problems) == 1 and "demo-2" in problems[0] and "85123A" in problems[0]
+    assert len(problems) == 1 and "demo-2" in problems[0] and "85152" in problems[0]
 
 
 @pytest.mark.parametrize(
-    ("kwargs", "seen"), [({"qty": 72}, "qty 72 at 535"), ({"price_minor": 459}, "qty 144 at 459")]
+    ("kwargs", "seen"), [({"qty": 72}, "qty 72 at 326"), ({"price_minor": 459}, "qty 144 at 459")]
 )
 def test_preflight_reports_a_quantity_or_price_that_differs(
     tmp_path: Path, kwargs: dict[str, Any], seen: str
 ) -> None:
     seed = write_demo_seed(tmp_path / "build", **kwargs)
     problems = driver().preflight(demo_cases(), seed)
-    assert len(problems) == 1 and "demo-2" in problems[0] and "85123A" in problems[0]
+    assert len(problems) == 1 and "demo-2" in problems[0] and "85152" in problems[0]
     assert seen in problems[0].lower(), "the problem states the seed's qty and price"
 
 
@@ -232,7 +233,7 @@ def test_the_recorders_refusals_include_the_seed_preflight(tmp_path: Path) -> No
     assert rec.refusals(settings, model_ids=ids, probes=FakeProbes(), seed_dir=good) == []
     bad = write_demo_seed(tmp_path / "bad", sku="99999Z")
     out = rec.refusals(settings, model_ids=ids, probes=FakeProbes(), seed_dir=bad)
-    assert len(out) == 1 and "demo-2" in out[0] and "85123A" in out[0]
+    assert len(out) == 1 and "demo-2" in out[0] and "85152" in out[0]
 
 
 def test_a_recording_against_a_seed_that_does_not_hold_the_claimed_lines_runs_nothing(
@@ -300,3 +301,68 @@ def test_the_demo_photo_is_a_valid_png_and_the_one_the_email_carries() -> None:
     with Image.open(photo) as image:
         image.load()
         assert image.size[0] >= 320 and image.size[1] >= 240
+
+
+# --- demo-2's order is a six-line GBP order; the FX read follows its currency ------------------------
+def test_demo_2_names_the_six_line_gbp_order_of_fisher_llc() -> None:
+    case = demo_cases()[1]
+    assert (case["buyer"], case["sender"]) == ("B-17873", "kayleigh.smith@fisher-llc.example")
+    assert case["seed"] == {
+        "po_no": "FI-1007",
+        "so_no": "SO-2026-14903",
+        "status": "DELIVERED",
+        "currency": "GBP",
+        "claim_lines": [{"sku": "85152", "qty_ordered": 144, "price_unit_minor": 326}],
+    }
+    msg = email.message_from_bytes((DEMO / case["eml"]).read_bytes(), policy=email.policy.default)
+    assert "kayleigh.smith@fisher-llc.example" in str(msg["From"])
+    assert str(msg["Message-ID"]).endswith("@fisher-llc.example>")
+    assert "fisher-llc.example" in str(msg["Authentication-Results"])
+    assert "Kayleigh Smith" in body_of(case) and "FI-1007" in str(msg["Subject"])
+    assert "14890" not in json.dumps(json.loads((DEMO / "cases.json").read_text()))
+
+
+class FxCall:
+    """A commerce-mcp caller that records `get_fx_rate` arguments and answers typed content."""
+
+    def __init__(self) -> None:
+        self.fx: list[dict[str, Any]] = []
+
+    async def __call__(self, name: str, arguments: dict[str, Any], *, meta: Any) -> Any:
+        from types import SimpleNamespace
+
+        if name == "get_fx_rate":
+            self.fx.append(dict(arguments))
+            return SimpleNamespace(
+                structured_content={"as_of": "2026-12-08", "rate": "1.27"}, is_error=False
+            )
+        return SimpleNamespace(structured_content={"ref": arguments.get("ref")}, is_error=False)
+
+
+def test_the_fingerprint_reads_the_fx_rate_of_the_demo_2_orders_currency() -> None:
+    import asyncio
+
+    call = FxCall()
+    results = asyncio.run(record_module().fingerprint_reads(call, demo_cases()))
+    assert call.fx == [{"from": "GBP", "to": "USD"}], "not a fixed EUR"
+    (fx,) = [r for r in results if r["tool"] == "get_fx_rate"]
+    assert fx["arguments"] == {"from": "GBP", "to": "USD"}
+
+
+def test_the_fingerprint_follows_a_changed_currency(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    cases = demo_cases()
+    cases[1]["seed"]["currency"] = "EUR"
+    call = FxCall()
+    asyncio.run(record_module().fingerprint_reads(call, cases))
+    assert call.fx == [{"from": "EUR", "to": "USD"}]
+
+
+def test_the_host_probe_reads_the_same_currency(monkeypatch: pytest.MonkeyPatch) -> None:
+    rec = record_module()
+    call = FxCall()
+    monkeypatch.setattr(rec, "mcp_caller", lambda settings: call)
+    probes = rec.HostProbes(make_settings(), demo_cases())
+    assert str(probes.fx_as_of()) == "2026-12-08"
+    assert call.fx == [{"from": "GBP", "to": "USD"}]

@@ -324,7 +324,7 @@ def test_every_refusal_is_reported_not_only_the_first() -> None:
     [
         FakeProbes(alive=True),
         FakeProbes(as_of=date(2026, 1, 1)),
-        FakeProbes(claims={"SO-2026-14890": 1}),
+        FakeProbes(claims={"SO-2026-14903": 1}),
     ],
 )
 def test_no_refusal_message_holds_a_secret(probes: FakeProbes) -> None:
@@ -375,7 +375,7 @@ def run_main(
     [
         FakeProbes(alive=True),
         FakeProbes(as_of=date(2026, 1, 1)),
-        FakeProbes(claims={"SO-2026-14890": 1}),
+        FakeProbes(claims={"SO-2026-14903": 1}),
     ],
 )
 def test_a_refusal_exits_non_zero_runs_nothing_and_writes_nothing(

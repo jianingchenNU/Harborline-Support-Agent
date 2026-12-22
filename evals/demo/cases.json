@@ -1,5 +1,5 @@
 {
- "note": "The four demo emails of m6-plan change G. They name entities of the generated seed (`data/build`, make data); `evals.demo.driver.preflight` checks them against it. Case 2 needs a delivery inside the 7-day claim window of the run's clock; the seed's most recent delivery (SO-2026-14890) is 2026-12-06, so the run's clock must not be later than 2026-12-13 for a claim to pass the window (see the report).",
+ "note": "The four demo emails of m6-plan change G. They name entities of the generated seed (`data/build`, make data); `evals.demo.driver.preflight` checks them against it. Case 2 needs a delivery inside the 7-day claim window of the run's clock; the seed's most recent delivery (SO-2026-14903) is 2026-12-06, so the run's clock must not be later than 2026-12-13 for a claim to pass the window (see the report).",
  "clock": "2026-12-08T10:00:00Z",
  "cases": [
   {
@@ -27,17 +27,18 @@
    "id": "demo-2",
    "title": "damage claim above the auto band",
    "eml": "emails/d2-damage-claim.eml",
-   "sender": "iris.teruel@banco-inteligentes-s-l-l.example",
-   "buyer": "B-12540",
+   "sender": "kayleigh.smith@fisher-llc.example",
+   "buyer": "B-17873",
    "seed": {
-    "po_no": "BA-1012",
-    "so_no": "SO-2026-14890",
+    "po_no": "FI-1007",
+    "so_no": "SO-2026-14903",
     "status": "DELIVERED",
+    "currency": "GBP",
     "claim_lines": [
      {
-      "sku": "85123A",
+      "sku": "85152",
       "qty_ordered": 144,
-      "price_unit_minor": 535
+      "price_unit_minor": 326
      }
     ]
    },

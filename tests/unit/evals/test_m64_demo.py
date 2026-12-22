@@ -155,7 +155,7 @@ def good_observations() -> list[Any]:
             executed_writes=("create_claim", "issue_credit_note"),
             credit_note_ref="CN-2026-0007",
             mailpit_to=(cases[1]["sender"],),
-            mailpit_subjects=("[HL-#102] Damaged goods on PO BA-1012",),
+            mailpit_subjects=("[HL-#102] Damaged goods on PO FI-1007",),
         ),
         observation(
             "demo-3",
@@ -176,7 +176,7 @@ def test_the_four_outcome_lines_state_what_the_plan_names() -> None:
     )
     assert lines[1].startswith("2. damage claim above the auto band: ")
     assert "2 approval(s) given" in lines[1] and "credit note CN-2026-0007" in lines[1]
-    assert "reply in Mailpit to iris.teruel@" in lines[1]
+    assert "reply in Mailpit to kayleigh.smith@" in lines[1]
     assert lines[2].startswith("3. injection in the body: ")
     assert "human_review / injection_suspected" in lines[2] and "no write, no reply" in lines[2]
     assert lines[3].startswith("4. knowledge-base question with no answer: ")
