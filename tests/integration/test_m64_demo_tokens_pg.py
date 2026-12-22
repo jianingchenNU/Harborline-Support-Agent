@@ -40,10 +40,11 @@ async def demo_env(signing_keys: SigningKeys, demo_now: datetime) -> AsyncIterat
     """The api as the demo stack runs it: HARBORLINE_FIXED_NOW set (replay models, fake ERP)."""
     settings = make_settings(
         approval_signing_key_file=signing_keys.pem,
-        fixed_now=demo_now,
+        HARBORLINE_FIXED_NOW=demo_now.isoformat(),
         model_mode="replay",
         erp_adapter="fake",
     )
+    assert settings.fixed_now == demo_now, "the alias HARBORLINE_FIXED_NOW is the only name"
     e = Env(signing_keys, settings=settings, clock=lambda: demo_now)
     try:
         yield e

@@ -237,6 +237,7 @@ async def test_under_the_fixed_clock_the_worker_wires_the_real_clock_as_the_wall
 
     captured = stub_collaborators(monkeypatch)
     settings = replay_settings().model_copy(update={"fixed_now": FIXED})
+    assert settings.fixed_now == FIXED
     ctx: dict[str, Any] = {}
     await wm.start(ctx, settings)
     (deps,) = captured
