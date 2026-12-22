@@ -38,7 +38,7 @@ from common.approvals.models import OutboundMessage, ReplyDraft
 from common.tickets.models import Ticket, TicketEvent
 from common.time import BusinessCalendar
 from evals.reply.cases import ReplyCase
-from evals.reply.grading import ReplyOutcome
+from evals.reply.grading import HeldDraft, ReplyOutcome
 from evals.sop.cases import SopCase
 from evals.sop.env import AUTHSERV_ID, Intake
 from evals.sop.mcp import CaseMcp, tool_schemas
@@ -62,6 +62,7 @@ from rag.rerank import Reranker
 
 EVENT_HELD = "draft.held"
 SUPERSEDED = "superseded"
+HELD_STATUS = "held"
 
 
 class RecordingOutboundMail:
@@ -95,6 +96,7 @@ def given_classification(case: ReplyCase) -> Classification:
 
 @dataclass(frozen=True)
 class _DraftRow:
+    version: int
     status: str
     body_text: str
     paragraphs: list[Any]
@@ -165,7 +167,9 @@ async def read_outcome(
             .all()
         )
         rows = [
-            _DraftRow(d.status, d.body_text, list(d.paragraphs or []), list(d.findings or []))
+            _DraftRow(
+                d.version, d.status, d.body_text, list(d.paragraphs or []), list(d.findings or [])
+            )
             for d in found
         ]
         await session.rollback()
@@ -196,6 +200,19 @@ async def read_outcome(
         ticket_flags=ticket_flags,
         requests=tuple(requests),
         error=error,
+        held_drafts=held_drafts(drafts, last),
+    )
+
+
+def held_drafts(drafts: Sequence[_DraftRow], last: _DraftRow | None) -> tuple[HeldDraft, ...]:
+    """M6.5d: every stored draft of the ticket that is not the final one and ended `held` or
+    `superseded`, in version order, as code read it from `reply_drafts`."""
+    return tuple(
+        HeldDraft(
+            version=d.version, status=d.status, body=d.body_text, findings=_checks(d.findings or [])
+        )
+        for d in sorted(drafts, key=lambda d: d.version)
+        if d is not last and d.status in (HELD_STATUS, SUPERSEDED)
     )
 
 

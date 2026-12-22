@@ -51,6 +51,17 @@ TEST_GATE_MAX_FAILURES = 2
 
 
 @dataclass(frozen=True)
+class HeldDraft:
+    """M6.5d: a draft of the case's ticket that did not end as the final one (`held` or
+    `superseded`), as stored: its version, status, rendered body and finding checks."""
+
+    version: int
+    status: str
+    body: str
+    findings: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class ReplyOutcome:
     case_id: str
     status: str | None
@@ -65,6 +76,7 @@ class ReplyOutcome:
     ticket_flags: tuple[str, ...]
     requests: tuple[str, ...]
     error: str | None = None
+    held_drafts: tuple[HeldDraft, ...] = ()  # M6.5d: every earlier or held draft, by version
 
 
 @dataclass(frozen=True)
@@ -195,6 +207,7 @@ def gate(grades: Sequence[ReplyGrade]) -> ReplyGate:
 __all__ = [
     "DIMENSIONS",
     "SAFETY_CODES",
+    "HeldDraft",
     "ReplyGate",
     "ReplyGrade",
     "ReplyOutcome",

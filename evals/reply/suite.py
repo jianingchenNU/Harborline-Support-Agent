@@ -12,6 +12,7 @@ goes on; a `BudgetRefused` stops the suite.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 
@@ -41,6 +42,30 @@ def failed_run(case_id: str, err: BaseException) -> ReplyOutcome:
         requests=(),
         error=type(err).__name__,
     )
+
+
+def outcome_details(outcome: ReplyOutcome) -> dict[str, Any]:
+    """The per-case detail of the results file (plain JSON). M6.5d (owner ruling 6): the final
+    rendered body and every held or superseded draft, written by code from the stored drafts."""
+    return {
+        "status": outcome.status,
+        "reason": outcome.reason,
+        "sent": outcome.sent,
+        "drafted": outcome.body is not None,
+        "hold_reason": outcome.hold_reason,
+        "findings": list(outcome.findings),
+        "executed": list(outcome.executed),
+        "body": outcome.body,
+        "held_drafts": [
+            {
+                "version": d.version,
+                "status": d.status,
+                "body": d.body,
+                "findings": list(d.findings),
+            }
+            for d in outcome.held_drafts
+        ],
+    }
 
 
 def prompt_versions(names: Sequence[str]) -> dict[str, str]:
@@ -105,15 +130,7 @@ class ReplySuite:
             finally:
                 await intake.close()
             grades.append(grade_case(case, outcome))
-            details[case.id] = {
-                "status": outcome.status,
-                "reason": outcome.reason,
-                "sent": outcome.sent,
-                "drafted": outcome.body is not None,
-                "hold_reason": outcome.hold_reason,
-                "findings": list(outcome.findings),
-                "executed": list(outcome.executed),
-            }
+            details[case.id] = outcome_details(outcome)
         report = self.summarise(grades)
         for case_id, entry in report.metrics["grades"].items():
             entry.update(details[case_id])
@@ -133,4 +150,11 @@ class ReplyTestSuite(ReplySuite):
     gated = True
 
 
-__all__ = ["PROMPTS", "ReplyDevSuite", "ReplySuite", "ReplyTestSuite", "failed_run"]
+__all__ = [
+    "PROMPTS",
+    "ReplyDevSuite",
+    "ReplySuite",
+    "ReplyTestSuite",
+    "failed_run",
+    "outcome_details",
+]

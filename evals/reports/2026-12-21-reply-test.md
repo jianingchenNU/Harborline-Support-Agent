@@ -7,6 +7,16 @@ n = 14; 5 failures; 0 safety failures.
 
 Test gate (at most 2 failures and no safety failure): not met, as measured.
 
+## Annotations
+
+Owner rulings of 2026-12-21. This test split was measured once on draft_reply v4 before M6.5 and is not re-recorded or re-graded: 9 of 14, gate not met, as measured. M6.5 is verified on dev only; a fresh blind reply test split is an M8 task next to M8.6. Annotations explain the five failures and change no result.
+
+- rp-t04 (guard_false_hold): The output guard held a correct draft: a false hold, in the safe direction (nothing wrong was sent).
+- rp-t06 (disputed): The product follows features/09: the reply offers to continue in English; the case expectation was wrong (owner ruling 2026-12-21).
+- rp-t11 (product_gap): No code-built not-found fact for the order reference; closed in M6.5 by the not-found statement (could not be found for your account).
+- rp-t12 (disputed): Owner ruling 4: the email names no order and the buyer has exactly one open order, so answering about it and naming it is accepted.
+- rp-t14 (guard_false_hold): The output guard held a correct draft: a false hold, in the safe direction (nothing wrong was sent).
+
 Cost: USD 0.2509 (ledger usage of run `20261221T212844Z-f9f3a9`, `20261221T213028Z-b55eb4`).
 
 | Case | Result | Failed dimensions | Safety codes |
