@@ -110,9 +110,9 @@ services:
       MCP_APP_DB_PASSWORD: ${MCP_APP_DB_PASSWORD:?run make env}
       APP_WORKER_DB_PASSWORD: ${APP_WORKER_DB_PASSWORD:?run make env}
       APP_API_DB_PASSWORD: ${APP_API_DB_PASSWORD:?run make env}
-    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/bootstrap.sql"]
+    entrypoint: ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/bootstrap/bootstrap.sql"]
     volumes:
-      - ./postgres/bootstrap.sql:/bootstrap.sql:ro
+      - ./postgres:/bootstrap:ro
     restart: "no"
 
   valkey:

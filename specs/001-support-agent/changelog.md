@@ -76,6 +76,9 @@
   database is not touched; no row is deleted from a database the demo did not create. Checked
   before any demo run: the demo fingerprint on the demo database equals `recorded.json`, and
   `list_orders` of the four demo buyers is equal on both databases (47 orders, 0 differences).
+- **pg-bootstrap mounts `infra/postgres` read-only** (`-f /bootstrap/bootstrap.sql`), not the
+  single file: after bootstrap.sql was replaced on disk, Docker Desktop could not restart the
+  exited container (stale inode), which blocked `make up` and `make demo` twice.
 
 ### Agent decisions pending owner review
 The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.5)". Summary:

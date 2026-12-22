@@ -439,6 +439,10 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    have the same ids, text and embeddings. Known: three delivered orders of the demo buyers
    (SO-2026-12591, -12676, -12685) have ARRI/DISC actual times one day apart between the dev
    database (an older advance) and `data/build`; statuses equal, no demo read shows them.
+   (f) pg-bootstrap mounts its directory (`./postgres:/bootstrap:ro`, `-f
+   /bootstrap/bootstrap.sql`), not one file: a replaced bootstrap.sql left a stale inode that
+   Docker Desktop could not mount, so the exited container could not restart (lead, after two
+   failed `make demo` starts).
 
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 
