@@ -10,6 +10,9 @@ the product, and a test with a labelled language passes the label.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 LANGS = ("en", "de", "fr", "es", "it", "nl", "pt")
 
@@ -187,7 +190,6 @@ WORDS: dict[str, frozenset[str]] = {
             "rimborsiamo",
             "nel",
             "nella",
-            "per",
             "con",
             "di",
             "del",
@@ -374,13 +376,13 @@ _TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 # month names and their short forms that belong to one language only: a bare date has no other word
 _MONTHS: dict[str, str] = {
-    "en": "january february april june july august october december",
-    "de": "januar februar märz mai juni juli oktober dezember jän",
+    "en": "jan feb apr jun jul aug oct dec january february april june july august october december",
+    "de": "dez januar februar märz mai juni juli oktober dezember jän",
     "fr": "janvier février fevrier mars avril juin juillet août septembre octobre novembre décembre janv févr avr juil sept déc",
-    "es": "abr enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre",
-    "it": "gennaio febbraio aprile maggio giugno luglio settembre ottobre dicembre",
+    "es": "ene dic abr enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre",
+    "it": "gen febb mag giu lug ott dic gennaio febbraio aprile maggio giugno luglio settembre ottobre dicembre",
     "nl": "januari februari maart mei augustus oktober januarie jan. feb. mrt",
-    "pt": "abr janeiro fevereiro março marco abril maio junho julho agosto setembro outubro novembro dezembro",
+    "pt": "fev jun jul mai dez abr janeiro fevereiro março marco abril maio junho julho agosto setembro outubro novembro dezembro",
 }
 _PREPS: dict[str, str] = {  # date prepositions of one language only
     "en": "on by until before after from",
@@ -392,13 +394,13 @@ _PREPS: dict[str, str] = {  # date prepositions of one language only
     "pt": "em até dia",
 }
 _VERBS: dict[str, str] = {
-    "es": "reembolsamos dólares dolares usted pondremos compañero reclamación escribiremos reembolsaremos reemplazaremos cajas dañadas importe contactará colega pronto",
-    "it": "rimborsiamo rimborseremo cartoni danneggiati importo riceverà sul contatto metteremo",
-    "pt": "úteis terço milhão valor um segunda feira na quinhentos pelas caixas danificadas vamos consigo contacto entrará",
-    "fr": "erreur adresse comment faire corriger peut quantités sans frais fabrication remboursons rembourserons rembourser",
-    "de": "erstatten erstatte rechnungen ausgestellt prozent rabatt",
-    "nl": "betalingstermijn factuurdatum vergoeden vergoeding geven vijf procent korting",
-    "en": "the mistake tell notice document shows safety ask buyers statement particular set against delivery results return invoice quantity pieces",
+    "es": "mil céntimos abonaremos dieciséis reembolsamos dólares dolares usted pondremos compañero reclamación escribiremos reembolsaremos reemplazaremos cajas dañadas importe contactará colega pronto",
+    "it": "centesimi due dollari rimborsiamo rimborseremo cartoni danneggiati importo riceverà sul contatto metteremo",
+    "pt": "duzentos cêntimos úteis terço milhão valor um segunda feira na quinhentos pelas caixas danificadas vamos consigo contacto entrará",
+    "fr": "centimes mille trente erreur adresse comment faire corriger peut quantités sans frais fabrication remboursons rembourserons rembourser",
+    "de": "australische betrag dreißig tagen pfund konto blz sparkasse bei der erstatten erstatte rechnungen ausgestellt prozent rabatt",
+    "nl": "miljoen dagen betalingstermijn factuurdatum vergoeden vergoeding geven vijf procent korting",
+    "en": "price piece item tumblers the mistake tell notice document shows safety ask buyers statement particular set against delivery results return invoice quantity pieces",
 }
 STRONG = {
     k: frozenset(
@@ -411,7 +413,68 @@ MONTH_WORDS = {
 }
 
 
+_PHRASES = {  # words that name the language of a percentage or of a short month after a digit
+    "de": ("prozent",),
+    "fr": ("pour cent", "pour-cent"),
+    "es": ("por ciento", "por cien"),
+    "it": ("per cento", "percento"),
+    "pt": ("por cento",),
+    "nl": ("procent",),
+    "en": ("percent", "per cent"),
+}
+_AFTER_DIGIT = re.compile(r"\d\s*(out|set|ago)\b(?=\s*(\d{4}|\.))", re.IGNORECASE)
+_AFTER_DIGIT_LANG = {"out": "pt", "set": "pt", "ago": "es"}
+
+
+def _month_label(text: str) -> str | None:
+    """A month name or abbreviation beside a digit names its language: the first language of LANGS
+    whose own month list (the product lexicon) holds it. 'may', 'out', 'set', 'ago' are ordinary
+    words and are not looked at here."""
+    from common.lexicon import lexicon
+
+    low = text.lower()
+    for m in re.finditer(
+        r"(?:(\d)[.º°]?\s*(?:de\s+|of\s+)?([^\W\d_]{3,10})\.?)|(?:([^\W\d_]{3,10})\.?\s*(?:the\s+)?(\d))",
+        low,
+    ):
+        token = m.group(2) or m.group(3)
+        if token in {"may", "out", "set", "ago", "the", "von", "bis"}:
+            continue
+        for lang in LANGS:
+            lex = lexicon(lang)
+            if token in lex.months or token in lex.month_abbreviations:
+                return lang
+    return None
+
+
+_FORCED: ContextVar[str | None] = ContextVar("forced_lang", default=None)
+
+
+@contextmanager
+def forced(lang: str) -> Iterator[None]:
+    """A test that carries the language of its sentence (a table or a parameter) says so: every
+    `lang_of` inside the block answers it (lead 2026-12-22, b1)."""
+    token = _FORCED.set(lang)
+    try:
+        yield
+    finally:
+        _FORCED.reset(token)
+
+
 def lang_of(text: str) -> str:
+    forced_lang = _FORCED.get()
+    if forced_lang is not None:
+        return forced_lang
+    low = text.lower()
+    month = _month_label(text)
+    if month is not None:
+        return month
+    hit = _AFTER_DIGIT.search(low)
+    if hit:
+        return _AFTER_DIGIT_LANG[hit.group(1)]
+    for lang, phrases in _PHRASES.items():
+        if any(ph in re.sub(r"\s+", " ", low) for ph in phrases):
+            return lang
     words = [w.lower() for w in _TOKEN.findall(text)]
     score = {
         lang: sum(1 for w in words if w in ws)
@@ -421,3 +484,61 @@ def lang_of(text: str) -> str:
     }
     best = max(LANGS, key=lambda lang: (score[lang], lang == "en"))
     return best if score[best] > 0 else "en"
+
+
+# a sentence frame in the language of the date word or preposition it carries (lead 2026-12-22, b1):
+# a test that puts a German preposition in an English sentence has no reply language under rule A
+_NOUN = {
+    "en": ("Delivery", "to the port"),
+    "de": ("Lieferung", "zum Hafen"),
+    "fr": ("Livraison", "au port"),
+    "es": ("Entrega", "al puerto"),
+    "it": ("Consegna", "al porto"),
+    "nl": ("Levering", "naar de haven"),
+    "pt": ("Entrega", "ao porto"),
+}
+_ARRIVE = {
+    "en": "The goods arrive",
+    "de": "Die Ware kommt",
+    "fr": "Les marchandises arrivent",
+    "es": "Las mercancías llegan",
+    "it": "La merce arriva",
+    "nl": "De goederen komen",
+    "pt": "As mercadorias chegam",
+}
+
+
+def lang_of_prep(prep: str) -> str:
+    """The language whose date preposition `prep` is (the first, in the order of LANGS)."""
+    low = prep.lower()
+    for lang in LANGS:
+        if low in _PREPS[lang].split():
+            return lang
+    return lang_of(prep)
+
+
+def delivery(prep: str, rest: str, *, tail: bool = True) -> tuple[str, str]:
+    """(sentence, language): 'Delivery am 12.01. to the port' in the language of the preposition."""
+    lang = lang_of_prep(prep)
+    noun, end = _NOUN[lang]
+    return (f"{noun} {prep} {rest} {end}" if tail else f"{noun} {prep} {rest}"), lang
+
+
+def arrive(prep: str, rest: str) -> tuple[str, str]:
+    lang = lang_of_prep(prep)
+    return f"{_ARRIVE[lang]} {prep} {rest} {_NOUN[lang][1]}", lang
+
+
+def month_langs(word: str) -> list[str]:
+    return [lang for lang in LANGS if word.lower() in _MONTHS.get(lang, "").split()]
+
+
+def expressible(prep: str, word: str) -> str | None:
+    """The language in which `prep` is a date preposition and `word` a month (None: no reply
+    language has both; the combination of the old union lists cannot be written under rule A)."""
+    extra = {"en": "may", "pt": "out set ago", "it": "set ago", "es": "ago"}
+    for lang in LANGS:
+        months = _MONTHS.get(lang, "").split() + extra.get(lang, "").split()
+        if prep.lower() in _PREPS[lang].split() and word.lower() in months:
+            return lang
+    return None

@@ -52,7 +52,10 @@ def evidence(
             plain.append(f)
     kb += [(t, lang_of(t)) for t in texts]
     buyer = list(buyer)
-    return mod().reply_evidence_from(
+    guard = importlib.import_module("guards.output").evidence_from(
+        verdicts=verdicts, tools=plain, kb=kb, executed=[]
+    )
+    ev = mod().reply_evidence_from(
         verdicts=verdicts,
         facts=plain,
         kb=kb,
@@ -60,17 +63,32 @@ def evidence(
         lang=lang or (lang_of(buyer[0]) if buyer else "en"),
         message_id=message_id,
     )
+    ev.guard = guard  # the amounts, percentages and dates of guards.output, the same facts
+    return ev
 
 
 def findings(text: str, ev: Any, lang: str | None = None) -> list[Any]:
+    """The FULL path of the drafter (lead 2026-12-22, b3): the amount, percentage and date checks of
+    `guards.output` (authorised amounts, readable forms), the digit numbers of the commitment
+    sentences, the web addresses and the bank details of `common.reply_numbers`, and the API's date
+    check. `declared_vs_extracted` is a check of the declared commitments, not of the numbers."""
     lg = lang or lang_of(text)
-    got = list(mod().commitment_number_findings(text, ev, lang=lg))
-    # dates written with digits are held anywhere in the reply (B1): the API's date check
+    out = importlib.import_module("guards.output")
+    rn = mod()
+    got: list[Any] = []
+    guard = getattr(ev, "guard", None)
+    if guard is not None:
+        got += out.commitment_findings(text, [], guard, lang=lg)
+    got += out.unreadable_amount_findings(text, lang=lg)
+    got += out.unreadable_date_findings(text, lang=lg)
+    got += rn.commitment_number_findings(text, ev, lang=lg)
+    got += rn.address_findings(text, ev)
+    got += rn.bank_detail_findings(text, ev, lang=lg)
     seen = {(f.check, f.detail) for f in got}
-    for f in mod().traced_date_findings(text, ev, lang=lg):
+    for f in rn.traced_date_findings(text, ev, lang=lg):
         if (f.check, f.detail) not in seen and not got:
             got.append(f)
-    return got
+    return [f for f in got if f.check != "declared_vs_extracted"]
 
 
 def codes(fs: Sequence[Any]) -> set[str]:

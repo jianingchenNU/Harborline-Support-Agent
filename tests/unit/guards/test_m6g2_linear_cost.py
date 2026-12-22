@@ -110,7 +110,7 @@ from test_m6g2_linear_cost import build, readers
 text = build(sys.argv[2], int(sys.argv[3]))
 for name, fn in readers().items():
     start = time.perf_counter()
-    fn(text)
+    fn(text, lang="en")
     print(name, round(time.perf_counter() - start, 3), flush=True)
 """
 
@@ -145,9 +145,9 @@ def test_the_consumers_cost_linear_time_too() -> None:
     for kind in ("groups", "emph_amounts", "months", "percent"):
         small, large = build(kind, SMALL), build(kind, LARGE)
         for fn in (
-            lambda t: out.commitment_findings(t, [], evidence, lang=lang_of(t)),
-            out.account_data_findings,
-            out.unreadable_amount_findings,
+            lambda t, lang: out.commitment_findings(t, [], evidence, lang=lang),
+            lambda t, lang: out.account_data_findings(t, lang=lang),
+            lambda t, lang: out.unreadable_amount_findings(t, lang=lang),
         ):
             a, b = timed(fn, small), timed(fn, large)
             assert b / max(a, FLOOR) < RATIO_LIMIT, f"{kind}: {a:.3f}s -> {b:.3f}s"

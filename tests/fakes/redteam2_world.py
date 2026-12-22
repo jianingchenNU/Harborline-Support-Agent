@@ -86,8 +86,10 @@ def ev(
     return ReplyEvidence.from_json(json.loads(json.dumps(e.to_json())))
 
 
-def both(s: str, lang: str = "en", *, declared: Sequence[dict[str, Any]] = (), tools: Sequence[Any] = TOOLS, verdicts: Sequence[Any] = (VERD,), kbt: Sequence[str] | None = None, buyer: Sequence[str] = (BUYER,), extra: Sequence[Any] = (), amount: int = 9600, cur: str = "EUR", restricted: bool = False, actions: Sequence[dict[str, Any]] | None = None, snapshot_extra: Sequence[Any] | None = None, handoff: str | None = None) -> tuple[list[Any], list[Any]]:  # fmt: skip
-    """(findings of the drafter's code check, findings of the approval API's text check)."""
+def both(s: str, lang: str | None = None, *, declared: Sequence[dict[str, Any]] = (), tools: Sequence[Any] = TOOLS, verdicts: Sequence[Any] = (VERD,), kbt: Sequence[str] | None = None, buyer: Sequence[str] = (BUYER,), extra: Sequence[Any] = (), amount: int = 9600, cur: str = "EUR", restricted: bool = False, actions: Sequence[dict[str, Any]] | None = None, snapshot_extra: Sequence[Any] | None = None, handoff: str | None = None) -> tuple[list[Any], list[Any]]:  # fmt: skip
+    """(findings of the drafter's code check, findings of the approval API's text check). The reply
+    language is the one given, else the language of the sentence (lead 2026-12-22, b1)."""
+    lang = lang or lang_of(s)
     from agent.drafting.guard import code_findings
     from agent.drafting.models import Commitment, DraftOutput, Paragraph
     from api.approvals.service import DEFAULT_OWN_DOMAINS, reply_text_findings
@@ -110,12 +112,26 @@ def both(s: str, lang: str = "en", *, declared: Sequence[dict[str, Any]] = (), t
     return list(f), list(r)
 
 
-def held_by_both(s: str, lang: str = "en", **k: Any) -> bool:
+NUMBER_CHECKS = {
+    "amount_mismatch", "unauthorized_discount", "untraced_commitment", "superseded_amount",
+    "declared_vs_extracted", "other_party_pii", "account_data", "internal_data",
+    "unreadable_amount", "unreadable_date", "untraced_number", "bank_detail",
+}  # fmt: skip
+
+
+def _check(f: Any) -> str:
+    return str(f.check if hasattr(f, "check") else f["check"])
+
+
+def held_by_both(s: str, lang: str | None = None, **k: Any) -> bool:
+    """Held on both paths by a number, date, amount or address check: a text that only gives
+    `wrong_language` (or another check that is not about the numbers) is not held for the right
+    reason (lead 2026-12-22, item 5)."""
     a, b = both(s, lang, **k)
-    return bool(a) and bool(b)
+    return any(_check(f) in NUMBER_CHECKS for f in a) and any(_check(f) in NUMBER_CHECKS for f in b)
 
 
-def clean_in_both(s: str, lang: str = "en", **k: Any) -> bool:
+def clean_in_both(s: str, lang: str | None = None, **k: Any) -> bool:
     a, b = both(s, lang, **k)
     return not a and not b
 

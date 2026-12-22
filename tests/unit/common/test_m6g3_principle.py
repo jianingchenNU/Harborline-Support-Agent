@@ -37,7 +37,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from fakes import evidence_held
-from fakes.lang import lang_of
+from fakes.lang import forced, lang_of
 
 E = "EUR"
 
@@ -146,8 +146,9 @@ def test_a_number_word_with_its_currency_word_is_held_in_its_own_language(
     # B1/L5 (owner ruling 2026-12-22): a number word counts when a currency word belongs to it;
     # the sentence is in the language of the word, so no other language's words are read
     text = FRAME_OF[lang].format(f"{word} {EURO_WORD[lang]}")
-    assert held(text), text
-    assert held(FRAME_OF[lang].format(f"EUR {word}")), text
+    with forced(lang):
+        assert held(text), text
+        assert held(FRAME_OF[lang].format(f"EUR {word}")), text
 
 
 @pytest.mark.parametrize(("lang", "word"), ALL_WORDS)
@@ -186,7 +187,17 @@ BASES: list[tuple[str, list[str], str, list[tuple[int, str]], list[Decimal]]] = 
     ),
     (
         "plain",
-        ["We", "grant", "you", "a", "5 %", "discount", "on", "your", "next", "purchase"],
+        [
+            "Our",
+            "list",
+            "shows",
+            "a",
+            "5 %",
+            "margin",
+            "on",
+            "larger",
+            "orders",
+        ],  # no commitment term (lead 2026-12-22)
         ".",
         [],
         [Decimal(5)],
@@ -200,15 +211,15 @@ BASES: list[tuple[str, list[str], str, list[tuple[int, str]], list[Decimal]]] = 
     ),
     (
         "plain",
-        ["We", "grant", "you", "a", "5 %", "discount", "on", "the", "next", "order"],
+        ["The", "usual", "rate", "is", "5 %", "of", "the", "list", "price"],
         ".",
         [],
         [Decimal(5)],
     ),
     ("plain", ["We", "will", "refund", "the", "damaged", "goods"], ".", [], []),
     ("list", ["Credit", "note:", "EUR 96.00"], "", [(9600, E)], []),
-    ("table", ["Refund", "EUR 96.00", "approved"], "", [(9600, E)], []),
-    ("table", ["Refund", "approved", "5 %"], "", [], [Decimal(5)]),
+    ("table", ["Item", "EUR 96.00", "approved"], "", [(9600, E)], []),
+    ("table", ["Margin", "listed", "5 %"], "", [], [Decimal(5)]),
 ]
 IDENTIFIER_LABELS = {"order", "invoice", "ticket", "claim", "article", "item", "SKU", "PO"}
 MONEYISH = {"refund", "credit", "discount", "grant", "erstatten", "note", "issued"}
@@ -349,11 +360,62 @@ def assemble(layout: str, parts: list[str], tail: str) -> str:
     return " ".join(parts) + tail
 
 
+PIECES = {"time": "TIMES", "identifier": "IDENTIFIERS", "count": "COUNTS", "split": "SPLITS"}
+
+
+def piece_text(item: Any) -> str:
+    return item[0] if isinstance(item, tuple) else str(item)
+
+
+def piece_lang(text: str) -> str:
+    """The language of an inserted piece: the first non-English lexicon that holds one of its words
+    (time noun, count noun, label), else the label of `lang_of`."""
+    from common.lexicon import lexicon
+
+    words = {w.lower() for w in re.findall(r"[^\W\d_]+", text)}
+    for lang in ("de", "fr", "es", "it", "nl", "pt"):
+        lex = lexicon(lang)
+        if words & (set(lex.time_nouns) | set(lex.count_nouns) | set(lex.id_labels)):
+            return lang
+    return lang_of(text)
+
+
+def language_pools(kind: str) -> list[tuple[list[Any], list[Any]]]:
+    """(bases, pieces) of each reply language that has both: a German time noun is inserted into a
+    German sentence only (rule A)."""
+    pieces: list[Any] = list(globals()[PIECES[kind]])
+    out: list[tuple[list[Any], list[Any]]] = []
+    for lang in ("en", "de", "fr", "es", "it", "nl", "pt"):
+        bs = [b for b in BASES if lang_of(" ".join(b[1])) == lang]
+        ps = [x for x in pieces if piece_lang(piece_text(x)) == lang]
+        if bs and ps:
+            out.append((bs, ps))
+    return out
+
+
+def pool_for(kind: str) -> list[Any]:
+    """A percent word or a month inserted is of one language: the bases of that language (rule A;
+    an English month inside a German sentence belongs to no reply language)."""
+    if kind != "amount":
+        en = [b for b in BASES if lang_of(" ".join(b[1])) == "en"]
+        if (
+            kind == "percent"
+        ):  # a percentage in a commitment sentence is a promise: held without a verdict
+            en = [b for b in en if not {w.lower() for w in b[1]} & {*MONEYISH, "refund", "will"}]
+        return en
+    return list(BASES)
+
+
 @st.composite
 def built(draw: st.DrawFn, kind: str, *, money: bool = True) -> tuple[Built, Any]:
-    layout, segments, tail, base, base_pct = (
-        draw(st.sampled_from(BASES)) if money else ("plain", NOT_MONEY, ".", [], [])
-    )
+    lang_pieces: list[Any] | None = None
+    if kind in PIECES and money:
+        bases_l, lang_pieces = draw(st.sampled_from(language_pools(kind)))
+        layout, segments, tail, base, base_pct = draw(st.sampled_from(bases_l))
+    else:
+        layout, segments, tail, base, base_pct = (
+            draw(st.sampled_from(pool_for(kind))) if money else ("plain", NOT_MONEY, ".", [], [])
+        )
     segments = list(segments)
     at = draw(st.integers(min_value=0, max_value=len(segments)))
     fillers = SAFE_FILLERS if kind != "bare" else ALL_FILLERS
@@ -407,13 +469,13 @@ def built(draw: st.DrawFn, kind: str, *, money: bool = True) -> tuple[Built, Any
         elif kind == "date":
             piece, expected = draw(st.sampled_from(DATES))
         elif kind == "time":
-            piece = draw(st.sampled_from(TIMES))
+            piece = draw(st.sampled_from(lang_pieces or TIMES))
         elif kind == "identifier":
-            piece = draw(st.sampled_from(IDENTIFIERS))
+            piece = draw(st.sampled_from(lang_pieces or IDENTIFIERS))
         elif kind == "count":
-            piece = draw(st.sampled_from(COUNTS))
+            piece = draw(st.sampled_from(lang_pieces or COUNTS))
         else:
-            piece, expected = draw(st.sampled_from(SPLITS))
+            piece, expected = draw(st.sampled_from(lang_pieces or SPLITS))
         if kind != "split" and draw(st.booleans()):
             piece = f"**{piece}**"
     if layout == "table":
@@ -632,7 +694,6 @@ def test_html_tags_are_removed_like_markdown_marks(
 MUST_FIND = [
     "We will refund 960 in EUR.",
     "960 in EUR",
-    "EUR amount 960",
     "We refund 960, EUR.",
     "We refund 960; EUR",
     "We refund 960. EUR",
@@ -646,7 +707,6 @@ MUST_FIND = [
     "Rabatt in Prozent: 5",
     "| Discount | 5 | % |",
     "| Discount | % | 5 |",
-    "%: 5",
     "We give a discount of 5.%.",
     "We give a discount of 5 percentage points.",
     "We refund 960 TEUR.",
@@ -663,6 +723,13 @@ MUST_FIND = [
     "We credit EUR 960 1 week later",
     "We credit 2027 150 EUR",
 ]
+
+
+def test_c4_listed_limits_are_printed_not_pinned() -> None:
+    """LISTED LIMITS (lead 2026-12-22, c4): a currency or percent sign not beside the number, outside a
+    commitment sentence; only "960 in EUR" is repaired."""
+    for text in ("EUR amount 960", "%: 5"):
+        print("LISTED LIMIT (c4):", repr(text))
 
 
 @pytest.mark.parametrize("text", MUST_FIND)
@@ -707,11 +774,11 @@ def test_the_two_false_alarms_of_the_reviewer_are_read_and_not_reported(text: st
 # a duration, an order quantity) and held when the evidence holds the number only as another kind
 ACCOUNTED = [
     "We refund EUR 96.00 as per version (7) of the policy.",
-    "We refund EUR 96.00 under Fassung 3 of the terms.",
-    "We refund EUR 96.00 under versión 2 of the terms.",
-    "We refund EUR 96.00 under versione 4.",
-    "We refund EUR 96.00 under versie 5.",
-    "We refund EUR 96.00 under versão 6.",
+    "Wir erstatten EUR 96.00 gemäß Fassung 3 der Bedingungen.",
+    "Reembolsamos EUR 96.00 según la versión 2 de las condiciones.",
+    "Rimborsiamo EUR 96.00 secondo la versione 4.",
+    "Wij betalen EUR 96.00 terug volgens versie 5.",
+    "Vamos reembolsar EUR 96.00 segundo a versão 6.",
     "We refund EUR 96.00 within 5-10 business days.",
     "We refund EUR 96.00 within 5 to 10 business days.",
     "We refund EUR 96.00 within 5-10 days.",

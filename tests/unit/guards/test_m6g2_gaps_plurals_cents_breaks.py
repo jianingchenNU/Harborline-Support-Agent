@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from fakes.lang import lang_of
+from fakes.lang import delivery, lang_of
 
 E = "EUR"
 
@@ -140,8 +140,10 @@ PREPS = [
 def test_a_day_and_month_after_a_date_preposition_needs_no_final_dot(
     prep: str, raw: str, expected: tuple[int | None, int, int]
 ) -> None:
-    assert dates(f"Delivery {prep} {raw} to Hamburg") == [expected], (prep, raw)
-    assert dates(f"Delivery {prep} {raw}") == [expected], (prep, raw)
+    for tail in (True, False):
+        text, lang = delivery(prep, raw, tail=tail)
+        got = [(d.year, d.month, d.day) for d in out().extract_dates(text, lang=lang)]
+        assert got == [expected], (prep, raw)
 
 
 @pytest.mark.parametrize(

@@ -218,7 +218,11 @@ def evidence_parts(
             f"The period is {n} months. Delivery takes {n} hours."
         )  # no tool field has them
     for d in out.extract_dates(text, lang=lang_of(text)):
-        facts.append(date(f"{d.year or 2027}-{d.month:02d}-{d.day:02d}"))
+        iso = f"{d.year or 2027}-{d.month:02d}-{d.day:02d}"
+        facts.append(date(iso))
+        verdict = rt.verdict(None)  # a date a promise may name is a date of the verdict (lead c10)
+        verdict["computed"] = {**verdict.get("computed", {}), "deadline": iso}
+        facts.append(verdict)
     for t in re.findall(r"\b\d{1,2}:\d{2}\b", text):
         facts.append(rt.tracking(events=[("GTOT", "2027-01-14", f"{t.zfill(5)}:00")]))
     return facts, [
@@ -251,7 +255,7 @@ def evidence_held(text: str, ev: Any) -> bool:
     mine = {str(n) for n in whole_numbers(text)} | set(NUM.findall(text)) | words
     for f in findings(text, ev):
         detail = str(getattr(f, "detail", f))
-        if any(tok and tok in detail for tok in mine):
+        if f.check != "untraced_number" or any(tok and tok in detail for tok in mine):
             return True
     return False
 

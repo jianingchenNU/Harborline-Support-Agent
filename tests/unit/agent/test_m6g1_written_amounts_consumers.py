@@ -38,7 +38,7 @@ def checks(findings: Any) -> set[str]:
 def build(text: str) -> Any:
     models = mod("agent.drafting.models")
     return models.DraftOutput(
-        language="en",
+        language=lang_of(text),
         paragraphs=[
             models.Paragraph(
                 subtask="order_status", text=text, citations=["tool:s0-c0"], decline=None
@@ -68,7 +68,7 @@ def run_checks(body: str, **kw: Any) -> Any:
     args: dict[str, Any] = {
         "output": build(body),
         "body": body,
-        "target_language": "en",
+        "target_language": lang_of(body),
         "subtasks": ["order_status"],
         "known_ids": {"tool:s0-c0", "kb:returns:v1:1"},
         "evidence": evidence(),
@@ -326,7 +326,11 @@ def test_the_approved_amount_in_a_written_form_is_clean(text: str) -> None:
 
 
 def test_an_approvers_unreadable_amount_is_a_finding() -> None:
-    for text in ("We credit five percent.", "We credit 1k euros.", "We credit zweihundert Euro."):
+    for text in (
+        "We credit five percent.",
+        "We credit 1k euros.",
+        "Wir erstatten zweihundert Euro.",
+    ):
         assert "unreadable_amount" in [f["check"] for f in reply_findings(text)], text
 
 
@@ -334,7 +338,7 @@ def test_an_approvers_written_percentage_is_checked_like_a_symbol() -> None:
     assert [f["check"] for f in reply_findings("You get 5 percent off.")] == [
         "unauthorized_discount"
     ]
-    assert [f["check"] for f in reply_findings("You get 5 Prozent off.")] == [
+    assert [f["check"] for f in reply_findings("Sie erhalten 5 Prozent Rabatt.")] == [
         "unauthorized_discount"
     ]
 
@@ -352,13 +356,16 @@ def test_money_is_still_integer_minor_units() -> None:
 def test_an_amount_outside_the_payload_of_an_action_authorises_nothing() -> None:
     service = mod("api.approvals.service")
     found = service.reply_text_findings(
-        "We credit EUR 96.00 and 96 euros.", FLAT_ACTIONS, evidence_snapshot=snapshot_of(ACTIONS)
+        "We credit EUR 96.00 and 96 euros.",
+        FLAT_ACTIONS,
+        language="en",
+        evidence_snapshot=snapshot_of(ACTIONS),
     )
     assert found, "the text amount is not authorised by an amount outside the payload"
     assert {f["check"] for f in found} == {"amount_mismatch"}
     assert (
         service.reply_text_findings(
-            "We credit EUR 96.00.", ACTIONS, evidence_snapshot=snapshot_of(ACTIONS)
+            "We credit EUR 96.00.", ACTIONS, language="en", evidence_snapshot=snapshot_of(ACTIONS)
         )
         == []
     )

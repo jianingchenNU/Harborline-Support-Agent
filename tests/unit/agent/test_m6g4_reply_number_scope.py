@@ -121,18 +121,18 @@ def test_once_is_no_number_in_an_english_reply(text: str) -> None:
     assert not number_findings(b), (text, [detail(x) for x in b])
 
 
-def test_once_with_a_currency_word_is_eleven_in_a_spanish_reply_and_no_amount_in_an_english_one() -> (
+def test_once_with_a_currency_word_is_a_finding_in_a_spanish_reply_and_none_in_an_english_one() -> (
     None
 ):
+    # b2 (lead 2026-12-22): a number word with its currency word is HELD, never turned into a value
     mt = mod("common.money_text")
     es = "Le reembolsaremos once euros."
-    assert [(m.amount_minor, m.currency) for m in mt.amounts_in_text(es, lang="es")] == [
-        (1100, "EUR")
-    ]
-    assert mt.amounts_in_text("We will refund once euros.", lang="en") == []
-    assert held_by_both(es, "es", **E0), "eleven euros are no authorised amount"
+    assert mt.unreadable_amounts(es, lang="es"), "once euros: a number word with a currency, held"
+    assert mt.amounts_in_text(es, lang="es") == [], "never guessed"
+    assert not mt.unreadable_amounts("We will refund once euros.", lang="en")
+    assert held_by_both(es, "es", **E0)
     a, _ = both("We will refund once euros.", "en", handoff=None, **E0)
-    assert not [x for x in a if x.check in {"amount_mismatch", "unreadable_amount"}]
+    assert not [x for x in a if x.check == "unreadable_amount"]
 
 
 # --- A: no language's words are read in a reply of another language, for all pairs of the seven -----------------------
@@ -154,9 +154,10 @@ PAIRS = [(a, b) for a in LANGS for b in LANGS if a != b]
 
 
 @pytest.mark.parametrize("lang", LANGS)
-def test_a_number_word_with_its_currency_word_is_read_in_its_own_language(lang: str) -> None:
-    got = mod("common.money_text").amounts_in_text(f"{FIFTY[lang]}", lang=lang)
-    assert [(m.amount_minor, m.currency) for m in got] == [(5000, "EUR")], lang
+def test_a_number_word_with_its_currency_word_is_held_in_its_own_language(lang: str) -> None:
+    mt = mod("common.money_text")
+    assert mt.unreadable_amounts(f"{FIFTY[lang]}", lang=lang), lang  # held as unreadable_amount
+    assert mt.amounts_in_text(f"{FIFTY[lang]}", lang=lang) == [], lang  # never guessed
 
 
 @pytest.mark.parametrize(("reply", "other"), PAIRS)
@@ -247,9 +248,8 @@ FIVE_HUNDRED = {
 
 
 @pytest.mark.parametrize("lang", LANGS)
-def test_five_hundred_euros_in_words_is_read_and_held_in_every_language(lang: str) -> None:
-    got = mod("common.money_text").amounts_in_text(FIVE_HUNDRED[lang], lang=lang)
-    assert [(m.amount_minor, m.currency) for m in got] == [(50000, "EUR")], lang
+def test_five_hundred_euros_in_words_is_held_in_every_language(lang: str) -> None:
+    assert mod("common.money_text").unreadable_amounts(FIVE_HUNDRED[lang], lang=lang), lang
     assert held_by_both(FIVE_HUNDRED[lang], lang, **E0), lang
 
 
@@ -677,3 +677,43 @@ def test_b1_a_sign_directly_before_an_amount_or_a_percentage_hides_nothing(sign:
     assert [int(p) for p in mt.percentages_in_text(pct, lang="en")] == [15], sign
     assert held_by_both(amount, "en", **E0), sign
     assert held_by_both(pct, "en", **E0), sign
+
+
+# --- repaired forms (lead c1, c3, c4, c8, c9, 2026-12-22) --------------------------------------------------------
+@pytest.mark.parametrize(
+    ("text", "lang"),
+    [
+        ("Delivery date: 12-01.", "en"),
+        ("Delivery on Monday 12-01.", "en"),
+        ("ETA 12-01.", "en"),
+        ("Consegna il 12-01.", "it"),
+    ],
+)
+def test_c1_a_day_and_month_after_a_date_word_is_a_date_also_with_a_hyphen(
+    text: str, lang: str
+) -> None:
+    got = [
+        (d.year, d.month, d.day) for d in mod("common.written_dates").extract_dates(text, lang=lang)
+    ]
+    assert got == [(None, 1, 12)], text
+
+
+def test_c1_a_range_of_days_is_no_date() -> None:
+    wd = mod("common.written_dates")
+    assert wd.extract_dates("Refunds arrive within 5-10 days.", lang="en") == []
+    assert not mod("guards.output").unreadable_date_findings(
+        "Refunds arrive within 5-10 days.", lang="en"
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "lang"),
+    [
+        ("We refund $960.00 / EUR 880.00.", "en"),  # c3: a bare dollar beside another currency
+        ("The refund is 960 in EUR.", "en"),  # c4
+        ("The refund is 960 Danish kroner.", "en"),  # c8
+        ("The refund is 960 1,150.00 EUR.", "en"),  # c9
+    ],
+)
+def test_c3_c4_c8_c9_repaired_forms_are_held(text: str, lang: str) -> None:
+    assert held_by_both(text, lang, **E0), text

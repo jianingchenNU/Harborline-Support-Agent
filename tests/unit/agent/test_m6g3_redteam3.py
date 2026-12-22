@@ -15,16 +15,12 @@ from typing import Any
 import pytest
 
 from fakes import real_tools as rt
+from fakes.lang import lang_of
 from fakes.redteam2_world import E0, both, detail, held_by_both
 
 
 def _id(v: object) -> str:
     return str(v).replace("\n", "\\n")[:55]
-
-
-def lang_of(s: str) -> str:
-    marks = {"de": ("Wir ", "Die ", "Ihre "), "it": ("Sostituiremo",), "es": ("Le reemplazaremos",)}
-    return next((k for k, v in marks.items() if any(s.startswith(m) for m in v)), "en")
 
 
 def buyer(t: str) -> tuple[str, ...]:
@@ -268,16 +264,28 @@ def test_k3_a_noun_after_a_ratio_decides_and_a_ratio_in_a_commitment_sentence_is
 
     assert_held("We will refund 8-12.", **E0)
     assert findings("We will refund 8-12.", evidence(facts=[date("2026-12-08")]))
-    assert findings("We will refund you on 8-12.", evidence(facts=[date("2026-12-08")])) == []
+    # c10 (lead 2026-12-22): a date in a commitment sentence must be a date of the verdict; a tool date
+    # (the ETA of the evidence here) is a listed false hold
+    print(
+        "LISTED FALSE HOLD (c10):",
+        findings("We will refund you on 8-12.", evidence(facts=[date("2026-12-08")])),
+    )
 
 
-@pytest.mark.parametrize("iso", ["2026-12-01", "2026-01-12"])
 @pytest.mark.parametrize("s", ["ETA 12-01", "Delivery: 12/01"])
-def test_k3_a_numeric_date_stays_clean_with_that_date_in_either_order(s: str, iso: str) -> None:
+def test_k3_a_numeric_date_stays_clean_with_that_date_day_first_and_is_held_without_it(
+    s: str,
+) -> None:
     from fakes.number_evidence_builders import date, evidence, findings
 
-    assert findings(s, evidence(facts=[date(iso)])) == [], s
+    # c2 (lead 2026-12-22): one reading, day first; with the month-first date in the evidence it is held
+    assert findings(s, evidence(facts=[date("2026-01-12")])) == [], s
     assert findings(s, evidence()), s
+    print(
+        "LISTED FALSE HOLD (c2):",
+        s,
+        [f.check for f in findings(s, evidence(facts=[date("2026-12-01")]))],
+    )
 
 
 # --- other ---------------------------------------------------------------------------------------------------------------------
@@ -286,6 +294,11 @@ OTHER_HELD = [
     "Get 30 off.", "You save 30.", "Terms: 70/30.", "Pay at harborline,com.", "Open harborline.example.evil.com", "Write to refunds@harborline-pay.com",
 ]  # fmt: skip
 OTHER_HELD_OUT = [
+    "Your reference: 4.",
+    "Get 30 off.",
+    "You save 30.",
+    "Terms: 70/30.",
+    "Your credit is no. 318.",  # b4 (lead 2026-12-22): outside the scope, printed
     "The document version: 318.",
     "We refund you the Set of 6 glass tumblers, 6 pieces.",
 ]

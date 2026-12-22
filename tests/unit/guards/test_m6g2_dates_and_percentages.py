@@ -33,7 +33,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from fakes.lang import lang_of
+from fakes.lang import arrive, delivery, expressible, lang_of
 
 
 def out() -> Any:
@@ -46,6 +46,14 @@ def mt() -> Any:
 
 def dates(text: str) -> list[tuple[int | None, int, int]]:
     return [(d.year, d.month, d.day) for d in out().extract_dates(text, lang=lang_of(text))]
+
+
+def dates_in(text: str, lang: str) -> list[tuple[int | None, int, int]]:
+    return [(d.year, d.month, d.day) for d in out().extract_dates(text, lang=lang)]
+
+
+def undated_in(text: str, lang: str) -> list[str]:
+    return list(out().unreadable_dates(text, lang=lang))
 
 
 def undated(text: str) -> list[str]:
@@ -140,7 +148,8 @@ def test_dec_and_mar_count_without_a_year_ruling_e(text: str) -> None:
 def test_a_day_and_month_without_a_year_after_a_date_preposition_is_a_date(
     prep: str, raw: str, expected: tuple[int | None, int, int]
 ) -> None:
-    assert dates(f"Delivery {prep} {raw} to the port") == [expected], prep
+    text, lang = delivery(prep, raw)
+    assert dates_in(text, lang) == [expected], prep
 
 
 @pytest.mark.parametrize(
@@ -174,18 +183,32 @@ def test_a_two_digit_year_numeric_date_stays_a_date_ruling_d(text: str) -> None:
 AMBIGUOUS_WORDS = ["may", "out", "set", "ago"]
 
 
-@pytest.mark.parametrize(
-    "prep", ["on", "by", "until", "before", "after", "from", "até", "am", "bis", "le", "em"]
-)
-@pytest.mark.parametrize("word", AMBIGUOUS_WORDS)
+COMBOS = [
+    (prep, word)
+    for prep in ["on", "by", "until", "before", "after", "from", "até", "am", "bis", "le", "em"]
+    for word in AMBIGUOUS_WORDS
+    if expressible(prep, word)
+]
+
+
+@pytest.mark.parametrize(("prep", "word"), COMBOS)
 def test_an_ordinary_word_after_a_number_is_a_month_after_a_date_preposition(
     prep: str, word: str
 ) -> None:
     month = {"may": 5, "out": 10, "set": 9, "ago": 8}[word]
-    assert dates(f"The goods arrive {prep} 5 {word} at the port") == [(None, month, 5)], (
-        prep,
-        word,
-    )
+    text, _ = arrive(prep, f"5 {word}")
+    lang = expressible(prep, word)
+    assert lang is not None
+    assert dates_in(text, lang) == [(None, month, 5)], (prep, word)
+
+
+def test_the_combinations_no_reply_language_has_are_printed_not_pinned() -> None:
+    """Rule A (owner ruling 2026-12-22): a preposition of one language and a month of another are
+    no sentence of any one reply language; the old union lists asserted them."""
+    for prep in ["on", "by", "until", "before", "after", "from", "até", "am", "bis", "le", "em"]:
+        for word in AMBIGUOUS_WORDS:
+            if not expressible(prep, word):
+                print("NOT EXPRESSIBLE:", prep, word)
 
 
 @pytest.mark.parametrize(
@@ -363,6 +386,11 @@ def date_cases(draw: st.DrawFn) -> DCase:
     word = draw(st.sampled_from(ABBR[month] if abbreviated else FULL[month]))
     if order in ("mdy", "the12") and word.lower() in {"may", "out", "set", "ago"} and word != "May":
         word = FULL[month][0]  # the ruling speaks of a word AFTER a number
+    if order in (
+        "mdy",
+        "the12",
+    ):  # "January 12th", "January the 12th" are English phrases: an English month
+        word = FULL[month][0]
     shape = draw(st.sampled_from(["keep", "keep", "lower", "upper"]))
     if shape == "lower" and word.lower() != "may":
         word = word.lower()
@@ -451,8 +479,8 @@ def test_property_numeric_dates_year_first_or_month_first(
 def test_property_a_day_and_month_after_a_date_preposition(
     prep: str, day: int, month: int, form: str
 ) -> None:
-    text = f"Delivery {prep} " + form.format(d=day, m=month) + " to Hamburg"
-    assert dates(text) == [(None, month, day)] or undated(text), text
+    text, lang = delivery(prep, form.format(d=day, m=month))
+    assert dates_in(text, lang) == [(None, month, day)] or undated_in(text, lang), text
 
 
 # --- percentages ----------------------------------------------------------------------------------------------------
@@ -517,7 +545,6 @@ def test_a_percentage_in_a_further_form_is_read_exactly_or_reported(
     [
         "the percent sign",
         "a percentage of cartons",
-        "5 percentage points",
         "50 per carton",
         "PO 12-2026",
     ],

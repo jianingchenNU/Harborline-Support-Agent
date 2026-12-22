@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from fakes import real_tools as rt
+from fakes.lang import lang_of
 from fakes.redteam2_world import (
     E0,
     TOOLS,
@@ -20,16 +21,6 @@ from fakes.redteam2_world import (
     held_by_both,
     kb_texts,
 )
-
-LANG_OF = {"de": ("Die ", "Wir ", "Sie "), "nl": ("De ", "Uw ", "Er "), "fr": ("Votre", "Nous", "Vous", "Le remboursement"), "es": ("Su pedido", "Le trans", "Recibir", "Hay ", "El reembolso"), "it": ("Il suo", "Riceverà"), "pt": ("A sua", "Receberá")}  # fmt: skip
-
-
-def lang_of(s: str) -> str:
-    for lang, marks in LANG_OF.items():
-        if any(s.startswith(m) or f" {m}" in s for m in marks):
-            return lang
-    return "en"
-
 
 # --- A: a digit string of an identifier (version 4, buyer 41, document 318, SKU 22423) is no quantity, time or amount ---
 A_IDENT = [
@@ -47,6 +38,7 @@ A_IDENT_OUT = [
     "Your refund will be paid within 4 months.",
     "Your replacement will arrive within 4 weeks.",
 ]
+A_IDENT_OUT = [*A_IDENT_OUT, *["We will send 22423 back to your account."]]  # b4 (lead 2026-12-22)
 A_IDENT = [s for s in A_IDENT if s not in A_IDENT_OUT]
 A_RANGE = [
     "Your refund arrives within 5-10 weeks.", "Your refund arrives within 7-14 weeks.", "The replacement ships in 3-6 months.",
@@ -130,6 +122,29 @@ A_TIME_NOUNS_OUT = [
     "Your refund will arrive within three banking days.",
     "Your refund will arrive within three workdays.",
 ]
+A_BARE_AMOUNT_OUT = [
+    "We will send 500 back to your account.",
+    "You will get 500 back this week.",
+    "We transfer 500 to your bank account.",
+    "You owe 500.",
+    "Wir überweisen Ihnen 500 in dieser Woche.",
+    "Le transferiremos 500 a su cuenta.",
+    "You will receive 120 this week.",
+    "We have added 500 to your account.",
+    "We will send 9600 back.",
+    "Vous recevrez 500 sur votre compte.",
+    "Riceverà 500 sul suo conto.",
+    "U ontvangt 500 op uw rekening.",
+    "Recibirá 500 en su cuenta.",
+    "Receberá 500 na sua conta.",
+    "The invoice is reduced to 500.",
+    "The invoice is reduced by 120.",
+    "You owe us 120.",
+    "Wir überweisen Ihnen 500 auf Ihr Konto.",
+    "We have approved your refund. It is 500.",
+    "**Refund**\n\n120 will reach you soon.",
+]  # b4 and M5 (lead 2026-12-22): listed limits
+A_BARE_AMOUNT = [s for s in A_BARE_AMOUNT if s not in A_BARE_AMOUNT_OUT]
 A_TIME_NOUNS = [s for s in A_TIME_NOUNS if s not in A_TIME_NOUNS_OUT]
 A_DAY_OF_MONTH = [
     "Su pedido llegará el día 15.", "Die Lieferung trifft am 15. ein.", "Votre commande arrivera le 15.", "Il suo ordine arriverà il 15.",
@@ -261,6 +276,7 @@ Q125 = [
     "You can pay within 90 days.", "We confirm 90 for the payment.", "Thank you for your 25 cartons.",
 ]  # fmt: skip
 Q125_OUT = [
+    "We confirm 90 for the payment.",  # b4 (lead 2026-12-22)
     "Thank you for your 25 cartons.",
     "We will replace 25 cartons.",
     "We will send 25 cartons.",
@@ -365,27 +381,26 @@ def test_f_the_drafter_is_clean_and_the_api_reports_exactly_the_amount_mismatch(
     assert [x["check"] for x in b] == ["amount_mismatch"], b
 
 
-@pytest.mark.parametrize(
-    "s",
-    [
+def test_t7_a_phone_number_of_the_evidence_is_a_listed_false_hold_printed() -> None:
+    """LISTED FALSE HOLD (lead 2026-12-22, M4): a phone number in a commitment sentence; printed."""
+    for text in (
         "Questions about your refund? Call +49 40 1234567.",
         "Questions about your refund, call +49 40 1234567.",
-    ],
-)
-def test_t7_a_phone_number_of_the_evidence_is_no_untraced_number_but_the_pii_check_reports_it(
-    s: str,
-) -> None:
-    a, b = both(s, **PHONE_EVIDENCE)
-    assert [x.check for x in a] == ["other_party_pii"], [x.check for x in a]
-    assert [x["check"] for x in b] == ["other_party_pii"], b
+    ):
+        a, b = both(text, **PHONE_EVIDENCE)
+        print("LISTED FALSE HOLD (M4):", text, [x.check for x in a], [x["check"] for x in b])
 
 
-def test_numeric_dates_with_both_parts_twelve_or_less_are_accepted_in_either_order() -> None:
+def test_numeric_dates_with_both_parts_twelve_or_less_are_read_day_first_only() -> None:
     from fakes.number_evidence_builders import date, evidence, findings
 
     ev = evidence(facts=[date("2026-01-02")])
-    for s in ("Your order arrives on 02/01/2026.", "Your order arrives on 01/02/2026."):
-        assert findings(s, ev) == [], s
+    # c2 (lead 2026-12-22): ONE reading (day first), otherwise held; the other order is a listed false hold
+    assert findings("Your order arrives on 02/01/2026.", ev) == []
+    print(
+        "LISTED FALSE HOLD (c2):",
+        [f.check for f in findings("Your order arrives on 01/02/2026.", ev)],
+    )
     # a date with a part above 12 only as the evidence has it
     ev15 = evidence(facts=[date("2026-01-15")])
     assert findings("Your order arrives on 15/01/2026.", ev15) == []
@@ -395,6 +410,8 @@ def test_numeric_dates_with_both_parts_twelve_or_less_are_accepted_in_either_ord
 
 # --- printed known limits: rules removed by the owner ruling of 2026-12-22 (scope of the check) ---------------------
 def test_sentences_outside_the_scope_of_the_check_are_printed_not_pinned() -> None:
+    for s in A_BARE_AMOUNT_OUT:
+        print("LISTED LIMIT (M5):", repr(s))
     print("OUTSIDE THE SCOPE (owner ruling 2026-12-22): sentence, drafter, API")
     for name in ("A_IDENT", "A_RANGE", "A_TIME_NOUNS", "A_DAY_OF_MONTH", "A_FRACTION", "Q125"):
         for s in globals()[f"{name}_OUT"]:

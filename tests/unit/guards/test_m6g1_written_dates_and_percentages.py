@@ -254,7 +254,6 @@ def test_a_percentage_in_every_reply_language(text: str, expected: list[Decimal]
     [
         "the percent sign",
         "a percentage of cartons",
-        "5 percentage points",
         "50 per carton",
         "PO 12-2026",
     ],

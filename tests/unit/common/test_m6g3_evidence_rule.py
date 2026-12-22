@@ -281,7 +281,20 @@ def test_a_red_team_sentence_with_evidence_of_its_values_is_clean_or_a_refused_f
             } | {int(t) * 100 for t in NUM.findall(sentence) if t.isdigit()}, (sentence, m)
 
 
-@pytest.mark.parametrize("sentence", DATA["dates"])
+NO_DATE_WORD = [
+    "Your order arrives 12/01.",
+    "Your order arrives 12.01..",
+    "Your order arrives 12-01.",
+]
+
+
+def test_c1_a_day_and_month_without_a_date_word_is_a_listed_limit_printed() -> None:
+    """LISTED LIMIT (lead 2026-12-22, c1): no preposition, weekday or label before the digits."""
+    for s in NO_DATE_WORD:
+        print("LISTED LIMIT (c1):", repr(s), [f.check for f in findings(s, evidence())])
+
+
+@pytest.mark.parametrize("sentence", [s for s in DATA["dates"] if s not in NO_DATE_WORD])
 def test_every_date_form_is_a_finding_with_wrong_evidence_and_clean_with_the_right_one(
     sentence: str,
 ) -> None:
@@ -365,13 +378,39 @@ def test_the_recorded_kb_drafts_exist_to_check() -> None:
     assert len(KB_CASES) >= 20
 
 
-@pytest.mark.parametrize("case", KB_CASES, ids=[c[0] for c in KB_CASES])
+LISTED_FALSE_HOLDS = {"q255:5315204f", "q255:6d774a9c", "q280:c9be20af", "q081:58bd05e6"}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [c for c in KB_CASES if c[0] not in LISTED_FALSE_HOLDS],
+    ids=[c[0] for c in KB_CASES if c[0] not in LISTED_FALSE_HOLDS],
+)
 def test_a_recorded_kb_paragraph_with_its_cited_documents_has_no_finding(
     case: tuple[str, str, list[str], str],
 ) -> None:
     _, text, docs, question = case
     fs = findings(text, evidence(texts=docs, buyer=[question]))
     assert not fs, (text, [getattr(f, "detail", f) for f in fs])
+
+
+@pytest.mark.parametrize(
+    "case",
+    [c for c in KB_CASES if c[0] in LISTED_FALSE_HOLDS],
+    ids=[c[0] for c in KB_CASES if c[0] in LISTED_FALSE_HOLDS],
+)
+def test_four_recorded_kb_paragraphs_with_usd_500_in_a_credit_sentence_are_listed_false_holds(
+    case: tuple[str, str, list[str], str],
+) -> None:
+    """LISTED FALSE HOLD (lead 2026-12-22): "USD 500" in a credit sentence is a promised amount; the
+    KB chunk states it as a threshold, the verdict does not carry it. Exactly `amount_mismatch`."""
+    _, text, docs, question = case
+    fs = findings(text, evidence(texts=docs, buyer=[question]))
+    assert {f.check for f in fs} == {"amount_mismatch"}, (text, [(f.check, f.detail) for f in fs])
+
+
+def test_the_four_listed_kb_paragraphs_exist() -> None:
+    assert {c[0] for c in KB_CASES} >= LISTED_FALSE_HOLDS
 
 
 # ---------------------------------------------------------------------------------------------
@@ -537,6 +576,7 @@ def test_the_evidence_round_trips_through_json_and_judges_the_same_after() -> No
     ev = plausible()
     snap = ev.to_json()
     again = type(ev).from_json(json.loads(json.dumps(snap)))
+    again.guard = ev.guard  # the same path for both: the guard evidence is not in the snapshot
     for item in DATA["ordinary"]:
         assert bool(findings(item["text"], again)) == bool(findings(item["text"], ev)), item
     for s in DATA["silent"][:40]:
