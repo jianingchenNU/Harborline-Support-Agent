@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "5acc52ae923ae55b0c04949fd322bebf30358cbce593ec8f461759285d0aad6a",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T03:02:04Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"We have issued a credit note of GBP 469.44 for these 144 pieces.\",\"detail\":\"Cited tool results show the claim amount is 0 GBP and refunded is 0 GBP; no cited block states a credit note of GBP 469.44 was issued.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "We have issued a credit note of GBP 469.44 for these 144 pieces.",
+          "detail": "Cited tool results show the claim amount is 0 GBP and refunded is 0 GBP; no cited block states a credit note of GBP 469.44 was issued."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3295,
+      "output_tokens": 115
+    }
+  },
+  "suite": "demo"
+}

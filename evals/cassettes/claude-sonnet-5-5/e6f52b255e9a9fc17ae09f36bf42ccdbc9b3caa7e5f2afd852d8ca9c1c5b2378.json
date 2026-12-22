@@ -1,0 +1,40 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "e6f52b255e9a9fc17ae09f36bf42ccdbc9b3caa7e5f2afd852d8ca9c1c5b2378",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T03:02:16Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your message and the photo. Your damage claim CLM-2026-00001 for the 144 pieces of article 85152 on PO FI-1007 has been submitted. We have issued a credit note of GBP 469.44 for these pieces.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c2\"],\"decline\":null}],\"commitments\":[{\"kind\":\"credit_note\",\"amount_minor\":46944,\"currency\":\"GBP\"}],\"handoff\":null}",
+    "structured": {
+      "commitments": [
+        {
+          "amount_minor": 46944,
+          "currency": "GBP",
+          "kind": "credit_note"
+        }
+      ],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c2"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for your message and the photo. Your damage claim CLM-2026-00001 for the 144 pieces of article 85152 on PO FI-1007 has been submitted. We have issued a credit note of GBP 469.44 for these pieces."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 6832,
+      "output_tokens": 796
+    }
+  },
+  "suite": "demo"
+}

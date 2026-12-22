@@ -1,0 +1,41 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "3d9faba02181c4fa3a5881230ce7aa169370e05ff7293fb6364908b6c5491c60",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T03:02:09Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photo and for letting us know. Your damage claim CLM-2026-00001 for PO FI-1007 is registered with us and has the status submitted. A credit note of GBP 469.44 has been issued for the damaged pieces of article 85152.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c2\",\"executed:issue_credit_note\"],\"decline\":null}],\"commitments\":[{\"kind\":\"credit_note\",\"amount_minor\":46944,\"currency\":\"GBP\"}],\"handoff\":null}",
+    "structured": {
+      "commitments": [
+        {
+          "amount_minor": 46944,
+          "currency": "GBP",
+          "kind": "credit_note"
+        }
+      ],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c2",
+            "executed:issue_credit_note"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photo and for letting us know. Your damage claim CLM-2026-00001 for PO FI-1007 is registered with us and has the status submitted. A credit note of GBP 469.44 has been issued for the damaged pieces of article 85152."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 6765,
+      "output_tokens": 613
+    }
+  },
+  "suite": "demo"
+}
