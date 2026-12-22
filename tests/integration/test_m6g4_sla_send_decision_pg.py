@@ -41,7 +41,16 @@ from sqlalchemy import text
 from common.tickets.actionable import NOT_ACTIONABLE_FLAGS
 from fakes.contacts import fresh_address
 from fakes.llm_api import REPO
-from fakes.m56_env import BUYER, DUE_AT, REMIND_AT, Req, SlaOutbound, SlaWorld, sla  # noqa: F401
+from fakes.m56_env import (
+    BUYER,
+    DUE_AT,
+    REMIND_AT,
+    Died,
+    Req,
+    SlaOutbound,
+    SlaWorld,
+    sla,  # noqa: F401  (pytest fixture)
+)
 
 pytestmark = pytest.mark.integration
 
@@ -432,6 +441,26 @@ async def test_the_due_times_stay_on_the_job_clock(sla: SlaWorld) -> None:
     await sla.tick(ctx=walled(sla))
     assert await sla.markers(req) == ["remind"]
     assert sla.outbound.to(req.ticket_id) == []
+
+
+async def test_an_uncertain_holding_reply_is_found_on_the_wall_clock(sla: SlaWorld) -> None:
+    """C6: `claimed_at` is wall time, so the 10 minutes are measured on the wall clock too."""
+    req = await sla.request()
+    sla.at(DUE_AT)
+    sla.outbound.die_before = True
+    with pytest.raises(Died):
+        await sla.tick(ctx=walled(sla))
+    sla.outbound.die_before = False
+    assert await claimed_at(sla, req) == WALL
+
+    await sla.tick(ctx=walled(sla, WALL + timedelta(minutes=9)))
+    assert "holding_reply_uncertain" not in (await sla.ticket_row(req.ticket_id))["flags"]
+
+    await sla.tick(ctx=walled(sla, WALL + timedelta(minutes=11)))  # the job clock has not moved
+    assert "holding_reply_uncertain" in (await sla.ticket_row(req.ticket_id))["flags"]
+    (event,) = await sla.events(req.ticket_id, "message.holding_reply_uncertain")
+    assert event["actor"] == "system"
+    assert sla.outbound.to(req.ticket_id) == []  # never sent again
 
 
 # --- the races ------------------------------------------------------------------------------------
