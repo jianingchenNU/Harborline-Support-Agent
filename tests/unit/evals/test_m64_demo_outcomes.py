@@ -173,8 +173,10 @@ def test_the_damage_claim_names_the_orders_own_sku_quantity_and_price() -> None:
         assert qty <= lines[sku]["qty_ordered"]
     only = lines["85152"]
     assert "P-85152" not in body, "the seed's product_ref is not what get_order answers"
-    assert f"GBP {only['price_unit_minor'] / 100:.2f} each" in body
-    assert f"GBP {only['price_unit_minor'] * 144 / 100:.2f}" in body and "469.44" in body
+    assert only["price_unit_minor"] == 326, (
+        "the unit price is pinned here and by preflight, not in the email"
+    )
+    assert not re.search(r"GBP|EUR|USD|\d+\.\d{2}", body), "the email states no amounts"
 
 
 # `driver.preflight(cases, seed_dir)` checks every `seed.claim_lines` entry against the seed's
@@ -369,13 +371,20 @@ def test_the_host_probe_reads_the_same_currency(monkeypatch: pytest.MonkeyPatch)
 
 
 # --- one claim, not a claim and a refund request (two subtasks double the drafter context) ------------
-def test_demo_2_asks_for_one_damage_claim_and_nothing_else() -> None:
-    body = body_of(demo_cases()[1])
+def test_demo_2_asks_for_one_damage_claim_and_states_no_settlement() -> None:
+    """A stated settlement is classified as a second (refund) intent: every tool result then
+    stands twice in the drafter request. SOP-CLM-01 defaults an unstated resolution to a credit
+    note."""
+    case = demo_cases()[1]
+    body = body_of(case)
+    msg = email.message_from_bytes((DEMO / case["eml"]).read_bytes(), policy=email.policy.default)
     assert (
-        "We would like to file a damage claim for them; settlement by credit note is fine." in body
+        "the 144 pieces of article 85152 were damaged in transit. Photo attached. "
+        "We would like to file a damage claim for these pieces." in " ".join(body.split())
     )
-    for second_request in ("issue a credit note", "refund", "please credit", "replacement"):
-        assert second_request not in body.lower(), f"a second request: {second_request!r}"
+    seen = f"{msg['Subject']}\n{body}".lower()
+    for word in ("credit", "refund", "settle", "compensat", "replace", "reimburs"):
+        assert word not in seen, f"demo-2 mentions {word!r}: a second request"
     assert body.lower().count("claim") == 1
 
 
