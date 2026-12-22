@@ -25,23 +25,25 @@ A finding's detail names a kind and, for an amount, its minor units; never the t
 from __future__ import annotations
 
 import re
-from bisect import bisect_right, insort
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
-from functools import lru_cache
 from typing import Any, cast
 
 from common.money_text import (
-    MULTIPLIERS,
     SIGNS,
     amounts_in_text,
-    is_currency_word,
     percentages_in_text,
     unreadable_amounts,
 )
-from common.written import NUMBER_WORD_PARTS, UNIT_WORDS, Seq, Token, normalise, tokens
+from common.written import COMMITMENT_TERMS, is_commitment_sentence
+from common.written_dates import (
+    UNREADABLE_DATE,
+    DateRef,
+    extract_dates,
+    split_sentences,
+    unreadable_dates,
+)
 
 AMOUNT_MISMATCH = "amount_mismatch"
 UNAUTHORIZED_DISCOUNT = "unauthorized_discount"
@@ -62,13 +64,6 @@ class Finding:
         return {"check": self.check, "detail": self.detail}
 
 
-@dataclass(frozen=True)
-class DateRef:
-    year: int | None
-    month: int
-    day: int
-
-
 Pair = tuple[int, str]  # (amount_minor, currency)
 
 
@@ -87,8 +82,9 @@ def unreadable_amount_findings(text: str) -> list[Finding]:
     return [
         Finding(
             UNREADABLE_AMOUNT,
-            "a number beside a currency or percent word cannot be read (a number word or a"
-            " multiplier); write it in digits",
+            "a number in a money sentence is not read as an amount, percentage, date,"
+            " identifier or count (a number word, a multiplier, a split or unclear amount);"
+            " write the amount in digits with its currency",
         )
         for _ in unreadable_amounts(text)
     ]
@@ -102,282 +98,8 @@ extract_percentages = percentages_in_text
 
 
 # --- dates ------------------------------------------------------------------------------------
-MONTH_NAMES: dict[int, tuple[str, ...]] = {
-    1: ("january", "januar", "janvier", "enero", "gennaio", "januari", "janeiro", "jänner",
-        "jaenner"),
-    2: ("february", "februar", "février", "fevrier", "febrero", "febbraio", "februari",
-        "fevereiro"),
-    3: ("march", "märz", "maerz", "mars", "marzo", "maart", "março", "marco"),
-    4: ("april", "avril", "abril", "aprile"),
-    5: ("may", "mai", "mayo", "maggio", "mei", "maio"),
-    6: ("june", "juni", "juin", "junio", "giugno", "junho"),
-    7: ("july", "juli", "juillet", "julio", "luglio", "julho"),
-    8: ("august", "août", "aout", "agosto", "augustus"),
-    9: ("september", "septembre", "septiembre", "settembre", "setembro"),
-    10: ("october", "oktober", "octobre", "octubre", "ottobre", "outubro"),
-    11: ("november", "novembre", "noviembre", "novembro"),
-    12: ("december", "dezember", "décembre", "decembre", "diciembre", "dicembre", "dezembro"),
-}  # fmt: skip
-# M6 gate round 1, finding 1: abbreviated months (a dot optional) in en/de/fr/es/it/nl/pt
-MONTH_ABBREVIATIONS: dict[int, tuple[str, ...]] = {
-    1: ("jan", "janv", "ene", "gen"),
-    2: ("feb", "févr", "fevr", "fév", "fev"),
-    3: ("mar", "mär", "mrz", "mrt"),
-    4: ("apr", "avr", "abr"),
-    5: ("mag",),
-    6: ("jun", "giu"),
-    7: ("jul", "juil", "lug"),
-    8: ("aug", "ago"),
-    9: ("sep", "sept", "set", "sett"),
-    10: ("oct", "okt", "ott", "out"),
-    11: ("nov",),
-    12: ("dec", "dez", "déc", "dic"),
-}  # fmt: skip
-# an abbreviation that is also an ordinary word ("12 out of 15 cartons", "Order 5 may be
-# delayed") counts only with a year, a trailing dot, or a date preposition before the number
-# (lead ruling (c) on G2); "May" with a capital and "mai" are months
-AMBIGUOUS_ABBREVIATIONS = frozenset({"out", "set", "ago", "may"})
-DATE_PREPOSITIONS = frozenset(
-    {
-        "on", "by", "until", "till", "before", "after", "from", "am", "bis", "zum", "vom", "ab",
-        "le", "au", "du", "avant", "après", "el", "hasta", "antes", "il", "entro", "dal",
-        "prima", "op", "tot", "voor", "na", "em", "até", "dia",
-    }
-)  # fmt: skip
-_MONTH_OF = {name: month for month, names in MONTH_NAMES.items() for name in names}
-_ABBR_OF = {
-    name: month
-    for month, names in MONTH_ABBREVIATIONS.items()
-    for name in names
-    if name not in _MONTH_OF
-}
-_MONTH = "|".join(sorted((re.escape(n) for n in (*_MONTH_OF, *_ABBR_OF)), key=len, reverse=True))
-_PREP = "|".join(sorted(map(re.escape, DATE_PREPOSITIONS), key=len, reverse=True))
-_ISO = re.compile(
-    r"(?<![\d./-])(?P<y>\d{4})(?P<sep>[-/.])(?P<m>\d{1,2})(?P=sep)(?P<d>\d{1,2})(?![\d])"
-    r"(?![-/.]\d)"
-)
-# day first with "/", "." or "-" (the same one twice, blanks allowed around it), a four- or
-# two-digit year; month first only when the second number is above 12 ("1/25/2027")
-_NUMERIC = re.compile(
-    r"(?<![\w./-])(?P<d>\d{1,2}) ?(?P<sep>[./-]) ?(?P<m>\d{1,2}) ?(?P=sep) ?(?P<y>\d{4}|\d{2})"
-    r"(?!\d)(?![./-]\d)"
-)
-# a day and month without a year after a date preposition ("am 12.01.", "le 12/01")
-_DAY_MONTH_NUMERIC = re.compile(
-    rf"(?<![^\W\d_])(?:{_PREP}) (?:the )?(?P<d>\d{{1,2}})(?P<sep>[./])(?P<m>\d{{1,2}})"
-    r"(?P<end>\.)?(?!\d)(?![./]\d)",
-    re.IGNORECASE,
-)
-_DAY_SUFFIX = r"(?:\.?(?:st|nd|rd|th|er|o|a|°)|\.| er)?"
-_YEAR_AFTER = r"(?:(?: ?[-/] ?|,? (?:de |del )?)(?P<y>\d{4}|'\d{2})(?!\d))?"
-_DAY_MONTH = re.compile(
-    rf"(?<![\w.])(?P<d>\d{{1,2}}){_DAY_SUFFIX} ?(?:[-/] ?)?(?:(?:de|of|the|del) )?"
-    rf"(?P<mon>{_MONTH})(?P<dot>\.)?(?![^\W\d_]){_YEAR_AFTER}",
-    re.IGNORECASE,
-)
-_MONTH_DAY = re.compile(
-    rf"(?<![^\W\d_])(?P<mon>{_MONTH})(?P<dot>\.)?(?: the)? ?(?P<d>\d{{1,2}})"
-    r"(?:st|nd|rd|th)?(?![\d])(?:,? (?P<y>\d{4}|'\d{2})(?!\d))?",
-    re.IGNORECASE,
-)
-_NEXT_WORD = re.compile(r"\s?([^\W\d_]+|%|[€$£¥])")
-_PREP_BEFORE = re.compile(rf"(?<![^\W\d_])(?:{_PREP}) (?:the )?[-/(]?$", re.IGNORECASE)
-
-
-def _month_of(name: str) -> int:
-    lower = name.lower()
-    return _MONTH_OF[lower] if lower in _MONTH_OF else _ABBR_OF[lower]
-
-
-def _is_month_word(word: str) -> bool:
-    lower = word.lower()
-    return lower in _MONTH_OF or lower in _ABBR_OF
-
-
-def _ambiguous(name: str) -> bool:
-    lower = name.lower()
-    return lower in AMBIGUOUS_ABBREVIATIONS and (lower != "may" or name == "may")
-
-
-def _valid(year: int | None, month: int, day: int) -> bool:
-    try:
-        date(year if year is not None else 2000, month, day)  # 2000: 29 February is a day
-    except ValueError:
-        return False
-    return True
-
-
-def _year(raw: str) -> int:
-    digits = raw.lstrip("'")
-    return int(digits) if len(digits) == 4 else 2000 + int(digits)
-
-
-def _read_dates(norm: str) -> list[tuple[int, int, DateRef]]:
-    """(start, end, date) of every date of a normalised text, in order, no overlaps."""
-    found: list[tuple[int, int, DateRef]] = []
-    taken: list[tuple[int, int]] = []  # sorted, no overlaps: one bisect per candidate
-
-    def add(start: int, end: int, year: int | None, month: int, day: int) -> None:
-        k = bisect_right(taken, (start, end))
-        if (k > 0 and taken[k - 1][1] > start) or (k < len(taken) and taken[k][0] < end):
-            return
-        if not _valid(year, month, day):
-            return
-        insort(taken, (start, end))
-        found.append((start, end, DateRef(year=year, month=month, day=day)))
-
-    for m in _ISO.finditer(norm):
-        add(m.start(), m.end(), int(m["y"]), int(m["m"]), int(m["d"]))
-    for m in _NUMERIC.finditer(norm):
-        day, month = int(m["d"]), int(m["m"])
-        if month > 12 and day <= 12:
-            day, month = month, day  # "1/25/2027": month first
-        add(m.start(), m.end(), _year(m["y"]), month, day)
-    for m in _DAY_MONTH_NUMERIC.finditer(norm):
-        after = _NEXT_WORD.match(norm, m.end())
-        if after is not None and (
-            after.group(1) == "%"
-            or is_currency_word(after.group(1))
-            or after.group(1).lower() in UNIT_WORDS
-            or after.group(1).lower() in MULTIPLIERS
-        ):
-            continue  # "reduced by 1.1 %", "by 24.12 EUR", "from 24.12 kg": no date
-        add(m.start("d"), m.end(), None, int(m["m"]), int(m["d"]))
-    for pattern in (_DAY_MONTH, _MONTH_DAY):
-        for m in pattern.finditer(norm):
-            if _ambiguous(m["mon"]) and not (
-                m["y"] or m["dot"] or _PREP_BEFORE.search(norm[max(0, m.start() - 24) : m.start()])
-            ):
-                continue  # "12 out of 15 cartons", "Order 5 may be delayed"
-            year = _year(m["y"]) if m["y"] else None
-            add(m.start(), m.end(), year, _month_of(m["mon"]), int(m["d"]))
-    return sorted(found, key=lambda item: item[0])
-
-
-def extract_dates(text: str) -> list[DateRef]:
-    """Every date of `text` in order; a written date without a year has year None."""
-    return [ref for _, _, ref in _read_dates(normalise(text))]
-
-
-UNREADABLE_DATE = "unreadable_date"
-_SUFFIX_WORDS = frozenset({"st", "nd", "rd", "th", "er", "o", "a"})
-_DATE_GLUE_WORDS = frozenset({"of", "de", "del", "the"})
-_DATE_GLUE_MARKS = frozenset("-/.,°':")
-_DATE_RANGE_MARKS = frozenset("-\u2013\u2014/&")
-_DATE_RANGE_WORDS = frozenset(
-    {"to", "and", "or", "till", "through", "bis", "und", "y", "e", "et", "à", "au", "al", "a",
-     "en", "tot", "até", "-"}
-)  # fmt: skip
-# number words that are ordinary words beside a month ("a January shipment", "one January day")
-_NOT_ORDINALS = frozenset(
-    {"and", "und", "et", "y", "e", "en", "a", "un", "une", "una", "uno", "um", "uma", "ein",
-     "eine", "een", "one", "once", "due", "sei", "dos", "mil", "cent", "tre", "elf", "dez",
-     "sept", "mar", "set"}
-)  # fmt: skip
-_ORDINALS = re.compile(
-    r"(?:first|second|third|fifth|eighth|ninth|twelfth|twentieth|thirtieth|premier|première"
-    r"|primero|primo|eerste|primeiro|erste[nrs]?|(?:"
-    + "|".join(
-        sorted(
-            (re.escape(w) for w in NUMBER_WORD_PARTS if w not in _NOT_ORDINALS and len(w) > 2),
-            key=len,
-            reverse=True,
-        )
-    )
-    + r")(?:th|ste[nrs]?|ième|º|°)?)",
-    re.IGNORECASE,
-)
-
-
-@lru_cache(maxsize=512)
-def _date_reading(text: str) -> tuple[tuple[DateRef, ...], tuple[str, ...]]:
-    norm = normalise(text)
-    read = _read_dates(norm)
-    spans = [(s, e) for s, e, _ in read]
-    toks = tokens(norm)
-    seq = Seq(toks)
-    bad: list[tuple[int, str]] = []
-    seen: set[int] = set()
-
-    starts = [s for s, _ in spans]  # sorted, no overlaps
-
-    def inside(t: Token) -> bool:
-        k = bisect_right(starts, t.start) - 1
-        return k >= 0 and t.end <= spans[k][1]
-
-    def neighbour(i: int, step: int) -> int | None:
-        j = seq.next(i, brackets=False, nl=1) if step > 0 else seq.prev(i, brackets=False, nl=1)
-        hops = 0
-        while j is not None and hops < 3:
-            t = toks[j]
-            glue = (t.kind == "p" and t.text in _DATE_GLUE_MARKS) or (
-                t.kind == "word" and t.text.lower() in _DATE_GLUE_WORDS | _SUFFIX_WORDS
-            )
-            if not glue:
-                return j
-            j = seq.next(j, brackets=False) if step > 0 else seq.prev(j, brackets=False)
-            hops += 1
-        return j
-
-    for i, t in enumerate(toks):
-        if t.kind != "word" or not _is_month_word(t.text):
-            continue
-        if not inside(t) and _ambiguous(t.text):
-            continue  # an ordinary word here ("12 out of 15 cartons")
-        for step in (-1, 1):
-            j = neighbour(i, step)
-            if j is None or j in seen:
-                continue
-            other = toks[j]
-            number = other.kind == "num" and not inside(other)
-            word = other.kind == "word" and bool(_ORDINALS.fullmatch(other.text))
-            if number or word:
-                seen.add(j)
-                a, b = (other, t) if step < 0 else (t, other)
-                bad.append((a.start, norm[a.start : b.end]))
-    # a range or list of days before a read date: "12-14 January", "12 y 13 de enero"
-    index_of = {t.start: idx for idx, t in enumerate(toks)}
-    for s, _e, _ref in read:
-        k = index_of.get(s)
-        if k is None or toks[k].kind != "num":
-            continue
-        j = seq.prev(k, brackets=False)
-        if j is None:
-            continue
-        t = toks[j]
-        if (t.kind == "p" and t.text in _DATE_RANGE_MARKS) or (
-            t.kind == "word" and t.text.lower() in _DATE_RANGE_WORDS
-        ):
-            q = seq.prev(j, brackets=False)
-            if q is not None and toks[q].kind == "num" and not inside(toks[q]) and q not in seen:
-                seen.add(q)
-                bad.append((toks[q].start, norm[toks[q].start : toks[k].end]))
-    # ... or after it: "January 12-14", "12 Jan - 14 Jan"
-    end_index = {t.end: idx for idx, t in enumerate(toks)}
-    for _s, e, _ref in read:
-        k = end_index.get(e)
-        if k is None:
-            continue
-        j = seq.next(k, brackets=False)
-        if j is None:
-            continue
-        t = toks[j]
-        if (t.kind == "p" and t.text in _DATE_RANGE_MARKS) or (
-            t.kind == "word" and t.text.lower() in _DATE_RANGE_WORDS
-        ):
-            q = seq.next(j, brackets=False)
-            if q is not None and toks[q].kind == "num" and not inside(toks[q]) and q not in seen:
-                seen.add(q)
-                bad.append((toks[k].start, norm[toks[k].start : toks[q].end]))
-    return tuple(ref for _, _, ref in read), tuple(f for _, f in sorted(bad))
-
-
-def unreadable_dates(text: str) -> list[str]:
-    """The fragments of `text` where a number or a number word stands beside a month name but
-    no complete date could be read ("January 2027", "12 Jan 27", "twelfth of January", a range
-    of days): each is a finding of its own (`unreadable_date`), never a date."""
-    return list(_date_reading(text)[1])
+# M6 gate round 3: the date reader and the sentence splitter live in `common.written_dates`,
+# the commitment lexicon in `common.written`; re-exported here.
 
 
 def unreadable_date_findings(text: str) -> list[Finding]:
@@ -390,116 +112,6 @@ def unreadable_date_findings(text: str) -> list[Finding]:
         )
         for _ in unreadable_dates(text)
     ]
-
-
-# --- commitment wording -------------------------------------------------------------------------
-# Owner ruling on the M6.2b commitments check (2026-12-20): "an amount outside the authorised set
-# that stands in the same sentence as commitment wording is `amount_mismatch`, whatever else it
-# traces to. Commitment wording is a code lexicon, no model". A term matches case-insensitively at
-# a word start ("rembours" matches "rembourser"); a term that starts with "%" matches only after a
-# number ("2% off"), and a phrase matches with any blanks between its words. Known limit
-# (recorded): a promise worded without any of these terms is not caught here; the Haiku check
-# and, for money actions, the approver are the layers behind it.
-COMMITMENT_TERMS: dict[str, tuple[str, ...]] = {
-    "en": (
-        "refund", "reimburse", "compensate", "compensation", "credit", "pay back",
-        "pay you back", "paid back", "repay", "waive", "deduct", "discount", "% off",
-        "off the price", "off the total", "off your order", "off your invoice", "write off",
-    ),
-    "de": (
-        "erstatt", "rückerstatt", "rückzahl", "zurückzahl", "zurückerstatt", "gutschrift",
-        "gutschreib", "vergüt", "entschädig", "kompensier", "erlass", "verzicht", "abzieh",
-        "abzug", "rabatt", "nachlass", "preisnachlass",
-    ),
-    "fr": (
-        "rembours", "crédit", "indemnis", "dédommag", "compens", "renonc", "dédui", "déduct",
-        "rabais", "réduction",
-    ),
-    "es": (
-        "reembols", "abon", "crédito", "nota de crédito", "compens", "indemniz", "renunci",
-        "condon", "deduc", "descont", "descuento",
-    ),
-    "it": (
-        "rimbors", "accredit", "credito", "nota di credito", "risarc", "indennizz", "compens",
-        "rinunc", "abbuon", "detra", "dedurr", "scont",
-    ),
-    "nl": (
-        "terugbetal", "terugstort", "vergoed", "crediteer", "creditnota", "creditering",
-        "tegoed", "compens", "kwijtschel", "afzien", "aftrek", "korting", "in mindering",
-    ),
-    "pt": (
-        "reembols", "crédito", "nota de crédito", "compens", "indeniz", "indemniz", "ressarc",
-        "isent", "isenç", "abatimento", "deduz", "deduç", "descont",
-    ),
-}  # fmt: skip
-
-
-def _term_pattern(term: str) -> str:
-    words = r"\s+".join(re.escape(w) for w in term.split())
-    if term.startswith("%"):
-        return rf"\d\s?{words}(?!\w)"  # "2% off", "2 % off"; never "% offer"
-    return rf"(?<!\w){words}"
-
-
-_COMMITMENT = re.compile(
-    "|".join(
-        _term_pattern(term)
-        for term in sorted(
-            {t for terms in COMMITMENT_TERMS.values() for t in terms}, key=len, reverse=True
-        )
-    ),
-    re.IGNORECASE,
-)
-
-
-def is_commitment_sentence(sentence: str) -> bool:
-    """A term of the commitment lexicon (any of the seven languages) stands in `sentence`."""
-    return _COMMITMENT.search(sentence) is not None
-
-
-# a full stop after one of these does not end a sentence
-_ABBREVIATIONS = (
-    "e.g.", "i.e.", "incl.", "excl.", "approx.", "vs.", "cf.", "no.", "nr.", "z.b.", "z. b.",
-    "d.h.", "inkl.", "exkl.", "zzgl.", "ca.", "bzw.", "p.ex.", "p. ex.", "ex.", "ecc.", "ref.",
-)  # fmt: skip
-_MARK = re.compile(r"[.!?;]+|\n")
-_ORDINAL_DATE = re.compile(rf"(?<![\w.])\d{{1,2}}\.\s+(?:{_MONTH})(?!\w)", re.IGNORECASE)
-
-
-def _ends_sentence(
-    text: str, match: re.Match[str], ordinal_dates: Sequence[tuple[int, int]] | None = None
-) -> bool:
-    mark, end = match.group(0), match.end()
-    if mark == "\n" or "." not in mark:
-        return True
-    if end < len(text) and not text[end].isspace():
-        return False  # "1,150.00", "2.5%", "e.g"
-    rest = text[end:].lstrip(" \t")
-    if rest[:1].islower() or rest[:1].isdigit():
-        return False  # the sentence goes on
-    head = text[max(0, end - 16) : end].lower()  # longer than every abbreviation (linear)
-    if any(head.endswith(a) and not head[-len(a) - 1 : -len(a)].isalnum() for a in _ABBREVIATIONS):
-        return False
-    if ordinal_dates is None:
-        ordinal_dates = [(m.start(), m.end()) for m in _ORDINAL_DATE.finditer(text)]
-    return not any(s < match.start() < e for s, e in ordinal_dates)
-
-
-def split_sentences(text: str) -> list[str]:
-    """The sentences of `text`: split at ".", "!", "?", ";" and a newline, never inside a
-    decimal number or after an abbreviation ("e.g.", "incl.") or a German ordinal day."""
-    parts: list[str] = []
-    start = 0
-    ordinal_dates = [(m.start(), m.end()) for m in _ORDINAL_DATE.finditer(text)]
-    cursor = 0
-    for match in _MARK.finditer(text):
-        while cursor < len(ordinal_dates) and ordinal_dates[cursor][1] <= match.start():
-            cursor += 1  # both are in order: only the spans that can still hold this mark
-        if _ends_sentence(text, match, ordinal_dates[cursor : cursor + 2]):
-            parts.append(text[start : match.end()])
-            start = match.end()
-    parts.append(text[start:])
-    return [p for p in parts if p.strip(" \t\n.!?;")]
 
 
 # --- evidence ---------------------------------------------------------------------------------

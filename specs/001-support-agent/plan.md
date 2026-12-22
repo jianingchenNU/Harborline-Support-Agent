@@ -870,7 +870,10 @@ cannot leave a claim outside the count; that one value is the count's `now` and 
 `claimed_at`. Lock order: ticket first,
 then address, everywhere. The rate SQL is unchanged. A node effect recorded earlier is returned
 first; a row claimed already keeps the resume behaviour above. Known limit: the SLA holding reply
-(`worker.sla`) claims its row without the address lock; it is counted, not limited.
+(`worker.sla`) claims its row without the address lock; it is counted, not limited. Known limit
+(M6 gate round 3, non-blocking finding 6): `now` is the newest `claimed_at` when that is ahead of
+the wall clock, so one claim stamped by a clock that ran far ahead moves the 24 h window forward
+for that recipient until the wall clock catches up (more replies are refused, never more sent).
 The HUMAN latch: in `identify_sender`, a message of a verified contact of the ticket's buyer
 whose quote-stripped body's first non-empty line is the word HUMAN (`agent.human_request`) gets
 review reason `human_requested` (not classified, drafted or answered); the first time, the flag
@@ -1606,24 +1609,57 @@ carries one. So a bare supplier name is caught only by the generic internal term
 margin, supplier) and by the Haiku check. A restricted (unverified or look-alike) sender's run
 reads no account data, so there is no reference list to give; its reply is still checked for
 any money amount, date, SO number and B/L number by pattern.
-**Written amounts, dates and percentages (M6 gate rounds 1 and 2).** One reader serves the
+**Written amounts, dates and percentages (M6 gate rounds 1 to 3).** One reader serves the
 drafter's code checks, the unverified-sender check, the evidence side (tool, verdict and KB text)
 and the decision API's check of an approver's text: `common.money_text` (amounts,
 percentages; `guards.output.extract_amounts`, `extract_percentages` and `unreadable_amounts` are
-its functions) and `guards.output.extract_dates` / `unreadable_dates`. Round 2 replaced the
+its functions) and `common.written_dates` (`extract_dates` / `unreadable_dates`, re-exported by
+`guards.output`). Round 2 replaced the
 patterns by one normalisation step and one tokeniser (`common.written`): `normalise` (HTML
 entities, NFKC, every Unicode digit as ASCII, zero-width characters out, markdown marks `* _ ~ \``
-removed unless between two letters or two digits, blanks collapsed, a line break kept as a clause
+removed unless between two letters or two digits, HTML tags removed (block tags and cells as a
+line break or a cell bar), vulgar fractions and superscript digits marked before NFKC so "960½"
+cannot become "9601/2", blanks collapsed, a line break kept as a clause
 end, a hyphen between a number and a word read as a blank; a blank the old reader did not know
 between two digits keeps them apart) and `tokens` (one left-to-right pass, linear time). The
 rules look at a number token and its nearest neighbours (blanks and brackets skipped, one soft
 line break crossed between a number and its currency).
-INVARIANT (pinned as a property): a digit group next to a currency token, a percent token or a
-month name is read completely and correctly, or it is a finding (`unreadable_amount`,
-`unreadable_date`); never ignored, never guessed. The one exception (lead ruling (a)): a number
-between a currency that directly follows a currency-of-payment preposition (in, en, em) and a
-time or quantity unit word ("payment in USD 30 days after", "in Euro eine Woche") counts the unit;
-without the preposition it is `unreadable_amount`.
+PRINCIPLE (gate round 3, default deny per money sentence, pinned as properties): in a money unit
+every number and every number word is accounted for, or it is a finding. A unit is a sentence; a
+table row and a list line are units of their own. A unit is a money unit when it has a currency
+token, a percentage, a commitment term or an amount word (amount, price, fee, charge, balance,
+total, sum, cost, pay/payment, in the seven languages). Inheritance, so a line break does not
+hide an amount: every row of a table whose any cell is a money unit; a list line or next line
+after a money line ending in ":"; a unit without any word ("960", "**960**") from its neighbours;
+a unit starting with a number on the line after a currency. A number is accounted for as
+(a) an amount or percentage read exactly, or one already reported; (b) a date or a time of day
+read exactly (every date is traced), or one already reported; (c) the number of an identifier: a
+digit chain joined by - / # or glued letters ("SO-2026-1", "INV/2026/0012", "MSCU1234567"), or
+the number after an identifier label (article, item, SKU, PO, order, invoice, ticket, claim,
+"No.", ref, code after HS, container, version, and their forms in the seven languages; a label's
+number may stand in brackets); (d) a count: a number before a closed count noun (cartons,
+pallets, pieces, SKUs, days, weeks, business/working/calendar days and their forms, a weight
+unit), or a range "N-M"/"N to M" before one; a count noun followed (blank or hyphen) by an amount
+noun ("960 order credit", "960 day rate", "960 container costs") or a commitment term is no
+count, and a number other than 1 needs the plural ("on the next 7 order" is a finding; "12
+Stück", "12 SKU" and the unit abbreviations are the same in both; "30 day term" uses the time
+noun as an adjective). The amount nouns (amount, price, cost, expense, fee, rate, tariff,
+charge, value, credit, refund, discount, balance, total, sum, payment, singular and plural in the
+seven languages; not French "avoir" or German "Satz") are one shared list
+(`common.written.AMOUNT_NOUNS`). Order: (a) wins over (c) and (d), so "invoice 960
+euros" is an amount. A number word is accounted for only before a count noun, beside a month
+name (then `unreadable_date` reports it), or, when it is at most twelve, before a plural amount
+word ("these two amounts"); a digit before a plural amount word ("960 fees") is a finding unless
+it is read. The ambiguous words that are also articles or ordinary words ("one", "a", "un",
+"une", "ein", "due", "sei", ...) alone are not reported. The one count beside a currency (lead
+ruling (a), narrowed in round 3): "in/en/em <currency> N <time noun>" counts the time only in a
+unit without a commitment term ("Payment in USD 30 days after the invoice"); "We refund in EUR
+960 days after" is a finding. A currency next to two numbers, two currency codes at one number
+("CAD $960", "960 CDN$"), a qualifying word before a bare "$" or a generic currency word, or a
+currency and a percent at one number give the right currency or a finding, never USD by default;
+a bare "$" and "dollars" stay USD. A leading zero never opens a thousands group ("EUR 0.960" is
+a finding). Number words and ordinals are generated per language (`common.number_words`: 0 to
+9,999, compounds and hyphen forms); the sentence rule is `common.money_sentences`.
 Amounts: currency tokens are the ISO codes in capitals, the common codes in any case, the signs
 (`€ $ £ US$ USD$ A$ AU$ C$ CA$ NZ$ HK$`), currency words in the seven languages before or after the
 number ("Euro 960,00"); a currency that cannot be told ("cents", "pence", "francs", "bucks", "¥",
@@ -1631,9 +1667,8 @@ number ("Euro 960,00"); a currency that cannot be told ("cents", "pence", "franc
 ("1.2k", "EUR 1 million", "1,5 Mio EUR", "1 milhão de euros"), more decimals than the currency
 allows, an invalid grouping, a range or alternative ("EUR 100-200", "between 100 and 200 euros"),
 a number split by a blank or a stray mark, letters glued to the number, a currency on both
-sides, a dot touching a currency and a number ("€.50"), a number word beside a currency or
-percent token (before it always; after a bare currency an ambiguous word such as "one", "une",
-"due", "sei" only when it ends the clause, so "payable in EUR due on receipt" is clean). Every
+sides, a dot touching a currency and a number ("€.50"), and (round 3) any number word in a money
+unit that is not accounted for as above. Every
 amount the reader of 9ab8d4c read is read the same or the text has a finding (differential pin).
 Punctuation or symbols alone between a currency and a number do not separate them ("EUR ,960",
 "EUR<960", "EUR® 960", "EUR. 960", "EUR ... 960"): reported; after a full stop the number starts
@@ -1653,7 +1688,11 @@ sign, a currency, a unit word or a multiplier follows ("reduced by 1.1 %", "by 2
 dates; out, set, ago and lower-case "may" count only with a year, a dot or a date preposition
 before the number ("by 5 may" is a date, "Order 5 may be delayed" is not). Any other number or
 number word beside a month name ("January 2027", "12 Jan 27", "twelfth of January", "12-14
-January") is `unreadable_date`. The findings `unreadable_amount` and `unreadable_date` (detail
+January") is `unreadable_date`; so are an ordinal word in the seven languages beside a month
+("am zwölften Januar"), a year in brackets after a day and month ("12 January (2028)"), a gap of
+punctuation, brackets, dashes, bars or one line break between a month and a digit, and a partial
+date ("05.2027", "January 2027", "Q1 2027") in a unit with a date preposition or commitment term.
+A time after a day and month ("12 April 14:00") is a time. The findings `unreadable_amount` and `unreadable_date` (detail
 names the kind, never the text) are code findings of the drafter (one redraft, then
 `human_review`), of the unverified-sender check, and a 422 of the decision API. Cost: linear; 80,000
 characters of adversarial repeats take well under a second (pinned as a ratio between sizes).
@@ -1662,14 +1701,18 @@ recorded outcome or replay changes.
 Accepted false alarms (safe direction, lead rulings): "A one dollar note" and "Two pound samples"
 (`unreadable_amount`); "Cartons 09.01.21" (a date); "Your 12 mar resistant tables" (a date);
 "50 pc" (`unreadable_amount`, percent or pieces); "EUR, 960 cartons" and "Fees in USD, 30 days"
-(`unreadable_amount`: only a full stop starts a new sentence).
-Known limits: relative dates ("next Tuesday", "tomorrow", "week 3", "Q1 2027"); an amount written
-only in words with no currency word ("nine hundred and sixty"); a digit separated from its
-currency by other words ("the sum of 960, in euros"); a compound of number and percent word
-("fünfprozentiger"); a currency written with look-alike letters of another script; "Fr." for
-francs; currency words and month names outside the seven reply languages ("öre", "złoty",
-"maj"); misspelt currency or month words; letters spaced apart ("E U R"); a lone "E", "e" or "c";
-a currency and a number two line breaks apart.
+(`unreadable_amount`: only a full stop starts a new sentence); round 3: "We refund in EUR 30 days
+after receipt" (a commitment term, so no count); a digit before a plural amount word ("We
+received 3 payments of EUR 320.00"); a number with no count noun in a refund sentence ("We
+refund the 12 damaged ones"); "no 960" without a dot is no label. Measured on the 204 recorded
+texts (0 findings) and the 280 published KB sentences (0 findings).
+Known limits: relative dates ("next Tuesday", "tomorrow", "week 3"); an amount written in words in
+a sentence without any money token, amount word or commitment term ("we send nine hundred and
+sixty"); currency words, number words and month names outside the seven reply languages ("öre",
+"złoty", "maj"); misspelt currency, number or month words; look-alike letters of another script
+in a currency or month word; a bare number directly after an identifier label is taken as that
+identifier ("We refund order 960", "The refund for invoice 960 is approved", "credit no. 960");
+a count noun followed by a phrase that is not one amount noun ("960 pieces of silver").
 **Send gate (M6.3, §4.1b):** a draft that passed `guard_output` is sent only by
 `agent.send_policy.decide_send` (code, no model): `injection_suspected` on the ticket or the run
 never sends at any autonomy level (change E), an unverified sender's draft never sends (change

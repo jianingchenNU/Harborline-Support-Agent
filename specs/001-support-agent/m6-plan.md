@@ -503,6 +503,40 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    dotless day-month after a date preposition is no date before a multiplier either ("on 1.5
    million cartons"). Every recorded text reads as before and none has a finding; all replay
    suites unchanged. The implementer's breaking pass is in the changelog.
+21. **M6 gate round 3: in a money sentence every number is accounted for (implementer,
+   2026-12-22; brief, prototype rulings (i) to (vii) and conflict rulings by the lead).**
+   (a) Default deny per money unit (plan §8 "PRINCIPLE"): `common.money_sentences.
+   unaccounted_numbers` is added to `unreadable_amounts`, so every consumer (drafter checks,
+   unverified-sender check, decision API) gets it with no new call site.
+   (b) Module moves, no behaviour of their own: the date reader and the sentence splitter moved
+   from `guards.output` to `common.written_dates` (re-exported by `guards.output`), the
+   commitment terms to `common.written`, because the sentence rule in `common` needs them and
+   `common` may not import `guards`; number words and ordinals of the seven languages are
+   generated in `common.number_words` (about 45,000 cardinals, 163,000 ordinals, built once in
+   0.24 s) in place of the hand lists.
+   (c) Deleted neighbour rules the sentence rule covers (ruling vii): the far-side range rule, the
+   range-before-percent rule and the "currency + number + unit word" exception except for time
+   nouns. Kept, narrowed: the far-number rule ("EUR 960 1 week later") applies only to a whole
+   number without decimals that has no currency of its own.
+   (d) Decisions within the rulings: numbers of a read date or time are never paired with a
+   currency unless a free currency stands directly before them ("EUR 12 set." stays an amount);
+   a number after an identifier label is not paired with a currency that has its own number
+   ("article 4471 EUR 96.00"), but is when nothing follows ("invoice 960 euros", ruling vi); a
+   currency taken by another number is not a second currency or a percent's currency ("EUR 96.00
+   EUR 37.00", "1,150.00 EUR 5 %"); a lone "cent"/"cento" with no number beside it is a number
+   word (French 100), not a currency; the space-grouping rule stays as in round 2, so "12 960
+   EUR" is EUR 12,960.00 (conflict ruling 3); the detail text of `unreadable_amount` now names
+   the money-sentence rule (guards and decision API).
+   (e2) Count-noun ruling (lead): no count before an amount noun or commitment term; a number
+   other than 1 needs the plural (singular lists in `common.written`; "SKU", "Stück", "Karton",
+   "Muster", "mois", "colis", "jaar", "uur" and unit abbreviations are left out as invariant);
+   amount nouns of the seven languages are one list `AMOUNT_NOUNS` for both money sentences and
+   the noun rule ("avoir", "Satz" left out as common non-money words); a count after a complete
+   amount with decimals is accounted ("1,150.00 EUR 12 cartons").
+   (e) Conflict rulings (lead, 2026-12-22): the in-currency count needs a unit without a
+   commitment term (code change); the other four were fixture changes by the test-author.
+   Measured: 204 recorded texts 0 findings; 280 published KB sentences 0 findings (also 0 as
+   whole documents).
 
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 

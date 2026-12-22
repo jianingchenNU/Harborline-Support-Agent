@@ -306,8 +306,9 @@ def reply_text_findings(
     findings += [
         {
             "check": "unreadable_amount",
-            "detail": "a number beside a currency or percent word cannot be read (a number word"
-            " or a multiplier); write it in digits",
+            "detail": "a number in a money sentence is not read as an amount, percentage, date,"
+            " identifier or count (a number word, a multiplier, a split or unclear amount);"
+            " write the amount in digits with its currency",
         }
         for _ in unreadable_amounts(reply_text)
     ]

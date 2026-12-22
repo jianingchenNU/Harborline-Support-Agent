@@ -153,6 +153,23 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   now.": read, reported or (the last) the next sentence as ruled. Still open (recorded as limits):
   "Fr. 960", look-alike letters ("ЕUR" with a Cyrillic Е), "fünfprozentiger", "EUR\n\n960"
   (m6-plan agent decision 20).
+- **M6 gate round 3:** default deny per money sentence. In a sentence, table row or list line
+  with a currency, percentage, commitment term or amount word (rows of a money table, lines after
+  a money line ending in ":", and bare-number lines inherit), every number and number word is an
+  amount, percentage, date, time, identifier or count, or it is `unreadable_amount` ("We will
+  refund 960.", "The amount is 960.", "EUR 1,150.00\n\n960"). Two currency tokens or a qualifying
+  word give the right currency or a finding ("CAD $960", "960 CDN$"); "EUR 0.960", "960½" and HTML
+  tags are handled; dates add ordinals in seven languages, bracketed years, gaps of punctuation or
+  one line break, partial dates with a date preposition or commitment term, and "12 April 14:00"
+  as a time. The in-currency count ("payment in USD 30 days after") now needs a sentence without a
+  commitment term. A count noun followed by an amount noun ("960 order credit") is no count, and
+  a number other than 1 needs the plural ("7 order" is a finding). Number words are generated per
+  language. Older tests changed by the
+  test-author under the lead's conflict rulings: the reviewer's probe lists, the "set off"
+  fixture's currency, the space-grouped reading and the date reading of the bare-number property;
+  new count-noun tests.
+  Recorded texts and the published KB: 0 findings. Known limits and accepted false alarms in plan
+  §8; plan §4.1b gains the far-ahead-clock limit of the rate window (m6-plan agent decision 21).
 - **Approval-token purge** (since M5b): each decision deletes every expired or closed approval
   token. Kept as designed; it also applies to rows left by tests in the dev database.
 
