@@ -674,3 +674,49 @@ def test_the_database_read_reports_the_held_reply_and_its_body(
         driver().DemoDatabase("postgresql+asyncpg://u:p@h/db").wait_settled("m-1").held_reply
         is False
     )
+
+
+# --- the amount and its currency, in either order -----------------------------------------------------
+NBSP = "\u00a0"
+
+
+@pytest.mark.parametrize(
+    "amount",
+    [
+        "GBP 469.44",
+        "469.44 GBP",
+        f"GBP{NBSP}469.44",
+        f"469.44{NBSP}GBP",
+    ],
+)
+def test_verify_accepts_the_held_amount_and_currency_in_either_order(amount: str) -> None:
+    body = f"We have issued a credit note of {amount} for the damaged goods."
+    assert driver().verify(demo_cases()[1], demo2_obs(held_reply_text=body)) == [], amount
+    assert driver().verify(demo_cases()[1], demo2_obs(held_reply_text=f"{body} Regards.")) == []
+    assert driver().verify(demo_cases()[1], demo2_obs(held_reply_text=f"({amount}).")) == []
+
+
+@pytest.mark.parametrize(
+    "amount",
+    [
+        "1469.44 GBP",
+        "GBP 1469.44",
+        "GBP 469.445",
+        "469.445 GBP",
+        "EUR 469.44",
+        "469.44 EUR",
+        "469.44",
+        "credit note 469.44",
+        "GBP 469.4",
+        "GBP 46.944",
+    ],
+)
+def test_verify_rejects_a_wrong_amount_a_wrong_currency_or_no_currency(amount: str) -> None:
+    body = f"We have issued a credit note of {amount} for the damaged goods."
+    problems = driver().verify(demo_cases()[1], demo2_obs(held_reply_text=body))
+    assert problems and any("469.44" in p for p in problems), amount
+
+
+def test_the_amount_is_found_among_other_amounts_of_the_same_body() -> None:
+    body = "Order total GBP 1,000.00. We have issued a credit note of 469.44 GBP for it."
+    assert driver().verify(demo_cases()[1], demo2_obs(held_reply_text=body)) == []
