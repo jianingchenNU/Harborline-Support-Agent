@@ -201,3 +201,57 @@ def test_the_demo_help_line_says_it_has_its_own_database() -> None:
     text = (REPO / "Makefile").read_text(encoding="utf-8")
     line = next(x for x in text.splitlines() if x.startswith("demo:"))
     assert "harborline_demo" in line or "own database" in line.lower()
+
+
+# --- pg-bootstrap mounts its directory, not one file ---------------------------------------------
+# A single-file bind of ./postgres/bootstrap.sql breaks when git or an editor replaces the file
+# (new inode): the exited one-shot container cannot be started again. The directory is mounted.
+# The single-file key mounts of api and commerce-mcp are an owner rule and stay (not pinned here).
+def test_pg_bootstrap_mounts_the_directory_read_only() -> None:
+    from fakes.compose_env import mounts_of
+
+    mounts = mounts_of("pg-bootstrap")
+    assert len(mounts) == 1, mounts
+    (mount,) = mounts
+    assert mount["source"] == "./postgres"
+    assert mount["target"] == "/bootstrap"
+    assert mount["read_only"] is True
+    for forbidden in ("bootstrap.sql:", ".sql"):
+        assert forbidden not in mount["source"], "no single-file mount"
+
+
+def test_pg_bootstrap_runs_the_script_from_the_mounted_directory_with_on_error_stop() -> None:
+    entry = SERVICES["pg-bootstrap"]["entrypoint"]
+    assert entry == ["psql", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/bootstrap/bootstrap.sql"]
+
+
+def test_nothing_else_of_pg_bootstrap_changes() -> None:
+    svc = SERVICES["pg-bootstrap"]
+    assert set(svc) == {"image", "depends_on", "environment", "entrypoint", "volumes", "restart"}
+    assert str(svc["image"]).startswith("pgvector/pgvector:1.0.0-pg17@sha256:5b07d56d")
+    assert svc["depends_on"] == {"postgres": {"condition": "service_healthy"}}
+    assert svc["restart"] == "no"
+    assert svc["environment"] == {
+        "PGHOST": "postgres",
+        "PGUSER": "postgres",
+        "PGDATABASE": "postgres",
+        "PGPASSWORD": "${POSTGRES_PASSWORD}",
+        "ODOO_DB_PASSWORD": "${ODOO_DB_PASSWORD:?run make env}",
+        "LOGISTICS_DB_PASSWORD": "${LOGISTICS_DB_PASSWORD:?run make env}",
+        "MCP_DB_PASSWORD": "${MCP_DB_PASSWORD:?run make env}",
+        "MCP_APP_DB_PASSWORD": "${MCP_APP_DB_PASSWORD:?run make env}",
+        "APP_WORKER_DB_PASSWORD": "${APP_WORKER_DB_PASSWORD:?run make env}",
+        "APP_API_DB_PASSWORD": "${APP_API_DB_PASSWORD:?run make env}",
+    }
+
+
+def test_the_mounted_directory_holds_no_secret_looking_file() -> None:
+    root = REPO / "infra" / "postgres"
+    assert {p.name for p in root.iterdir() if p.name != "__pycache__"} == {"bootstrap.sql", "init"}
+    assert [p.name for p in (root / "init").iterdir()] == ["10-databases.sh"]
+    bad = re.compile(
+        r"secret|password|passwd|token|\.pem$|\.key$|\.crt$|\.env|id_rsa|credential", re.I
+    )
+    for path in root.rglob("*"):
+        if path.is_file():
+            assert not bad.search(path.name), f"{path} looks like a secret"
