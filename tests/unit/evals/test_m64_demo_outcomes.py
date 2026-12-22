@@ -366,3 +366,23 @@ def test_the_host_probe_reads_the_same_currency(monkeypatch: pytest.MonkeyPatch)
     probes = rec.HostProbes(make_settings(), demo_cases())
     assert str(probes.fx_as_of()) == "2026-12-08"
     assert call.fx == [{"from": "GBP", "to": "USD"}]
+
+
+# --- one claim, not a claim and a refund request (two subtasks double the drafter context) ------------
+def test_demo_2_asks_for_one_damage_claim_and_nothing_else() -> None:
+    body = body_of(demo_cases()[1])
+    assert (
+        "We would like to file a damage claim for them; settlement by credit note is fine." in body
+    )
+    for second_request in ("issue a credit note", "refund", "please credit", "replacement"):
+        assert second_request not in body.lower(), f"a second request: {second_request!r}"
+    assert body.lower().count("claim") == 1
+
+
+def test_demo_1_is_written_by_a_verified_contact_of_its_buyer_and_demo_3_keeps_its_sender() -> None:
+    one, _two, three, _four = demo_cases()
+    assert one["sender"] == "nicholas.powell@jones-and-sons.example" and one["buyer"] == "B-16923"
+    assert three["sender"] == "kenneth.williams@jones-and-sons.example"
+    msg = email.message_from_bytes((DEMO / one["eml"]).read_bytes(), policy=email.policy.default)
+    assert "nicholas.powell@jones-and-sons.example" in str(msg["From"])
+    assert "Nicholas Powell" in body_of(one) and "Kenneth" not in body_of(one)

@@ -6,7 +6,7 @@
    "id": "demo-1",
    "title": "order status",
    "eml": "emails/d1-order-status.eml",
-   "sender": "kenneth.williams@jones-and-sons.example",
+   "sender": "nicholas.powell@jones-and-sons.example",
    "buyer": "B-16923",
    "seed": {
     "po_no": "JO-1012",

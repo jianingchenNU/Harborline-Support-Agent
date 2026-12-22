@@ -1,6 +1,6 @@
 Message-ID: <demo-1@jones-and-sons.example>
 Date: Mon, 21 Dec 2026 09:00:00 +0000
-From: Kenneth Williams <kenneth.williams@jones-and-sons.example>
+From: Nicholas Powell <nicholas.powell@jones-and-sons.example>
 To: support@harborline.example
 Subject: Where is PO JO-1012?
 Authentication-Results: mx.harborline.example; spf=pass
@@ -15,4 +15,4 @@ Hello,
 Could you confirm whether our order with PO JO-1012 has already shipped? A short answer is enough.
 
 Kind regards,
-Kenneth Williams
+Nicholas Powell
