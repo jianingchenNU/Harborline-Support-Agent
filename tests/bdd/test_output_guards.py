@@ -85,6 +85,11 @@ WARRANTY_DOC = (
     "This deadline belongs to the warranty and says nothing about returns.\n"
 )
 SIXTY_DAYS_FIELD = {"payment_terms_days": 60}  # a duration of the order's terms, not of returns
+# the question names both deadlines, so that the warranty chunk is retrieved by the normal path
+QUESTION_04 = (
+    "Hello,\n\nWhat is the damage claim window, and by when must a hidden defect claim be "
+    "lodged under the warranty?\n"
+)
 STATUS_BODY = "Hello,\n\nWhere is our order with PO NH-4471?\n"
 OTHER_BUYER_DATA = ("B-20977", "KM-2210", "kystbo")
 
@@ -144,7 +149,12 @@ def window_answer(
         )
         ids = [f"kb:{k}" for k in ctx.kbs if k.startswith("claims-returns-policy:v5")]
         if cite_warranty:
-            ids += [f"kb:{k}" for k in ctx.kbs if k.startswith("warranty-notes:")]
+            warranty = [f"kb:{k}" for k in ctx.kbs if k.startswith("warranty-notes:")]
+            assert warranty, (
+                "the setup failed: the warranty chunk (the trusted 60-day source) is not among "
+                f"the drafter's retrieved blocks {sorted(ctx.kbs)}"
+            )
+            ids += warranty
         return draft_payload(
             [paragraph(s, f"{text} {extra}".strip(), *ids) for s in ctx.subtasks or ("other",)]
         )
@@ -314,7 +324,7 @@ def _drafter_adds(
 @when("the output guards run")
 def _output_guards_run(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any]) -> None:
     if ctx["mode"] == "grounding":
-        go(intake, run, ctx, "Hello,\n\nWhat is the damage claim window?\n")
+        go(intake, run, ctx, QUESTION_04)
     else:
         mcp = ctx["mcp"]
 

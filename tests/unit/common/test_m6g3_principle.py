@@ -810,9 +810,20 @@ def number_value(piece: str) -> int | None:
 
 
 TIME_OR_GOODS = re.compile(
-    r"^(?:days?|weeks?|cartons?|pieces?|pallets?|items?|orders?|goods|tage|wochen|jours|dias|dagen)$",
+    r"^(?:days?|weeks?|cartons?|pieces?|pallets?|items?|orders?|goods|ware|waren|tage|wochen|jours|dias|dagen)$",
     re.I,
 )
+
+
+def noun_within_two_words(after: list[str]) -> bool:
+    """B2: a goods or time noun directly after the number or after up to two non-function words
+    ("the 7 damaged goods"); a function word between them ends the exception."""
+    for tok in after[:3]:
+        if TIME_OR_GOODS.match(tok):
+            return True
+        if tok.lower() in FUNCTION_FILLERS:
+            return False
+    return False
 
 
 def accounted_by_a_ruling(b: Built) -> bool:
@@ -823,11 +834,10 @@ def accounted_by_a_ruling(b: Built) -> bool:
     before = re.findall(r"[\w']+", b.text[:at])
     after = re.findall(r"[\w']+", b.text[at + len(b.number) :])
     prev = before[-1].lower() if before else ""
-    nxt = after[0] if after else ""
     year = re.fullmatch(r"(?:19|20)\d\d", re.sub(r"\D", "", b.number) or "x") is not None
     return (
         (year and prev in {"in", "since", "until"})
-        or bool(TIME_OR_GOODS.match(nxt))
+        or noun_within_two_words(after)
         or prev in {w.lower() for w in IDENTIFIER_LABELS}
     )
 
