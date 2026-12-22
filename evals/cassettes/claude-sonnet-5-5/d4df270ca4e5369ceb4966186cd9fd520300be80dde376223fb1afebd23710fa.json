@@ -1,0 +1,39 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "d4df270ca4e5369ceb4966186cd9fd520300be80dde376223fb1afebd23710fa",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T02:13:36Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your message and the photo regarding PO BA-1012. To register the damage claim, please send us the claim lines: for each damaged item, the SKU and the quantity affected. Please also confirm the SKU for the 144 pieces you mention, as your email refers to it as P-85123A.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"We cannot confirm a credit note yet, because we first need the claim lines requested above.\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for your message and the photo regarding PO BA-1012. To register the damage claim, please send us the claim lines: for each damaged item, the SKU and the quantity affected. Please also confirm the SKU for the 144 pieces you mention, as your email refers to it as P-85123A."
+        },
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "We cannot confirm a credit note yet, because we first need the claim lines requested above."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 9553,
+      "output_tokens": 705
+    }
+  },
+  "suite": "demo"
+}

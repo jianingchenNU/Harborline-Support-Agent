@@ -1,0 +1,43 @@
+{
+  "case_ids": [
+    "demo-1"
+  ],
+  "key": "e4ccfe0c2e012421aa9c1fd33e227d70e525652ce7db1e9b2ccf6ff8ef2a20af",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T02:12:57Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Your order with PO JO-1012 (SO-2026-15039) has the status SHIPPED.\",\"detail\":\"Supported by tool s0-c0 (status SHIPPED); not a finding.\"},{\"check\":\"grounding\",\"claim\":\"It departed from Ningbo (CNNGB) on 2026-11-11 on a Maersk vessel under B/L HLBN00005039, in container MSKU1936767, as a sea LCL shipment.\",\"detail\":\"Departure date, carrier, B/L, container and mode are all stated in s0-c1; the vessel name is not stated in either cited block, so the vessel detail is unsupported.\"},{\"check\":\"grounding\",\"claim\":\"The planned discharge is 2026-12-13.\",\"detail\":\"Supported by milestone DISC at 2026-12-13T21:55Z in s0-c0 and s0-c1, so not a finding.\"},{\"check\":\"grounding\",\"claim\":\"The planned arrival at the port of Felixstowe (GBFXT) is 2026-12-13, and the planned discharge is 2026-12-13, so these are planned dates and not confirmed ones.\",\"detail\":\"The cited blocks show ARRI and DISC as PLN (planned) classifier events, which supports the planned dates; but the port name Felixstowe is not stated in the cited blocks, which give only the code GBFXT.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Your order with PO JO-1012 (SO-2026-15039) has the status SHIPPED.",
+          "detail": "Supported by tool s0-c0 (status SHIPPED); not a finding."
+        },
+        {
+          "check": "grounding",
+          "claim": "It departed from Ningbo (CNNGB) on 2026-11-11 on a Maersk vessel under B/L HLBN00005039, in container MSKU1936767, as a sea LCL shipment.",
+          "detail": "Departure date, carrier, B/L, container and mode are all stated in s0-c1; the vessel name is not stated in either cited block, so the vessel detail is unsupported."
+        },
+        {
+          "check": "grounding",
+          "claim": "The planned discharge is 2026-12-13.",
+          "detail": "Supported by milestone DISC at 2026-12-13T21:55Z in s0-c0 and s0-c1, so not a finding."
+        },
+        {
+          "check": "grounding",
+          "claim": "The planned arrival at the port of Felixstowe (GBFXT) is 2026-12-13, and the planned discharge is 2026-12-13, so these are planned dates and not confirmed ones.",
+          "detail": "The cited blocks show ARRI and DISC as PLN (planned) classifier events, which supports the planned dates; but the port name Felixstowe is not stated in the cited blocks, which give only the code GBFXT."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5706,
+      "output_tokens": 467
+    }
+  },
+  "suite": "demo"
+}
