@@ -60,21 +60,60 @@ def url_of(dev_url: str) -> tuple[str, str]:
     return parsed.render_as_string(hide_password=False), sync.render_as_string(hide_password=False)
 
 
-@pytest.fixture
-def migration_db() -> Iterator[MigrationDb]:
+def acquire() -> tuple[MigrationDb, psycopg.Connection[Any]]:
+    """Connect (fail if missing), verify the database name, take the advisory lock. The caller
+    closes the returned connection to release the lock."""
     dev = deployed.checked_url(settings().database_url, "owner", "DATABASE_URL")
     url, dsn = url_of(dev)
     try:
         lock = psycopg.connect(dsn, autocommit=True)
     except psycopg.OperationalError as err:
         pytest.fail(f"the database {DATABASE} is not reachable: run make up ({err})")
+    name = lock.execute("select current_database()").fetchone()
+    if name != (DATABASE,):
+        lock.close()
+        pytest.fail(f"refusing to run migrations on {name}")
+    lock.execute("select pg_advisory_lock(%s)", (LOCK_KEY,))
+    return MigrationDb(url=url, dsn=dsn), lock
+
+
+_AT_HEAD: list[bool] = []
+
+
+def at_head(db: MigrationDb) -> None:
+    """`alembic upgrade head` on the migration database, once per process (every round trip puts
+    it back at head before it releases the lock)."""
+    if not _AT_HEAD:
+        done = db.alembic("upgrade", "head")
+        assert done.returncode == 0, done.stdout + done.stderr
+        _AT_HEAD.append(True)
+
+
+def worker_url() -> str:
+    """The worker role's URL (asyncpg) on the migration database."""
+    secret = settings().checkpoint_database_url
+    assert secret is not None
+    raw = deployed.checked_url(secret, "worker", "CHECKPOINT_DATABASE_URL")
+    parsed = make_url(raw).set(database=DATABASE, drivername="postgresql+asyncpg")
+    return parsed.render_as_string(hide_password=False)
+
+
+@pytest.fixture
+def migration_db() -> Iterator[MigrationDb]:
+    db, lock = acquire()
     try:
-        name = lock.execute("select current_database()").fetchone()
-        assert name == (DATABASE,), f"refusing to run migrations on {name}"
-        lock.execute("select pg_advisory_lock(%s)", (LOCK_KEY,))
-        yield MigrationDb(url=url, dsn=dsn)
+        yield db
     finally:
         lock.close()  # releases the session lock
 
 
-__all__ = ["DATABASE", "LOCK_KEY", "MigrationDb", "migration_db", "url_of"]
+__all__ = [
+    "DATABASE",
+    "LOCK_KEY",
+    "MigrationDb",
+    "acquire",
+    "at_head",
+    "migration_db",
+    "url_of",
+    "worker_url",
+]

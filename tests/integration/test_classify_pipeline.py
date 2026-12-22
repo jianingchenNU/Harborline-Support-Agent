@@ -25,11 +25,10 @@ from fakes.classify_env import (
     dumps,
     invalid_json_response,
 )
-from fakes.contacts import ANNA, FakeContactLookup
-from fakes.eml import load_eml
+from fakes.contacts import FakeContactLookup, contacts_for
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import FIXED_NOW, IntakeEnv
-from fakes.own_address import build_eml, use
+from fakes.own_address import build_eml, load_eml, own, use
 
 pytestmark = pytest.mark.integration
 
@@ -94,6 +93,7 @@ async def test_a_triaged_ticket_has_intent_sla_classification_and_both_events(
         "order_status", 0.93, entities={"po_numbers": ["NH-4471"]}, urgency="normal"
     )
     ids, result = await run(intake, load_eml("sender_verified.eml"), [answer])
+    assert result.sender["verified"] is True  # meaning kept: a verified sender (own address)
     assert result.path == PATH_TRIAGED
     assert result.review_reason is None
 
@@ -216,7 +216,7 @@ async def test_low_confidence_makes_no_tool_call_and_proposes_none(intake: Intak
     """Item G (changelog v1.1.5): no tool call after classification, none proposed by the model,
     no write tool at any point. The identify_sender contact lookup (before classification) is the
     one external call an M3 run records."""
-    lookup = FakeContactLookup()
+    lookup = FakeContactLookup(contacts_for(own()))
     answer = classification_response("other", 0.41)
     ids, result = await run(intake, load_eml("sender_verified.eml"), [answer], contacts=lookup)
     ticket = await intake.ticket(ids["ticket_id"])
@@ -229,7 +229,8 @@ async def test_low_confidence_makes_no_tool_call_and_proposes_none(intake: Intak
         "human_triage",
         "update_ticket",
     ]
-    assert lookup.calls == [ANNA]
+    assert lookup.calls == [own()]
+    assert result.sender["verified"] is True  # meaning kept: a verified sender (own address)
     model = intake.fast_model
     assert model is not None
     assert model.bound_tool_names == []
@@ -270,6 +271,7 @@ async def test_a_translation_failure_is_never_classified(intake: IntakeEnv) -> N
     result = await intake.process(
         ids["message_id"], fast=FakeChatModel(responses=[FakeResponse(error="unavailable")])
     )
+    assert result.sender["verified"] is True  # meaning kept: a verified sender (own address)
     assert result.review_reason == "model_unavailable"
     assert "classify" not in result.path
     assert intake.fast_model is not None and classification_calls(intake.fast_model) == []

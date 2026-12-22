@@ -21,7 +21,7 @@ import pytest
 
 from common.config import Settings
 from fakes.intake_env import IntakeEnv
-from fakes.m61_env import cleanup, drive
+from fakes.m61_env import cleanup, drive, own_sender
 from fakes.m63_env import (
     REPO,
     SENDER,
@@ -119,7 +119,7 @@ async def test_a_reply_of_a_run_reaches_the_verified_address_threaded_and_disclo
     (found,) = mailpit.of_ticket(ticket.ref)
     detail = mailpit.message(found["ID"])
     headers = mailpit.headers(found["ID"])
-    assert [a["Address"] for a in detail["To"]] == [SENDER]
+    assert [a["Address"] for a in detail["To"]] == [own_sender(intake)]
     assert f"[{ticket.ref}]" in detail["Subject"]
     assert headers["In-Reply-To"] == [d.ids["rfc_message_id"]]
     assert d.ids["rfc_message_id"] in headers["References"][0]
