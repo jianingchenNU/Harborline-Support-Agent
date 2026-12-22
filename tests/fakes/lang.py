@@ -390,17 +390,17 @@ _PREPS: dict[str, str] = {  # date prepositions of one language only
     "fr": "le au du avant après",
     "es": "el hasta antes",
     "it": "il entro dal",
-    "nl": "op tot voor",
+    "nl": "op tot voor tussen",
     "pt": "em até dia",
 }
 _VERBS: dict[str, str] = {
-    "es": "mil céntimos abonaremos dieciséis reembolsamos dólares dolares usted pondremos compañero reclamación escribiremos reembolsaremos reemplazaremos cajas dañadas importe contactará colega pronto",
-    "it": "centesimi due dollari rimborsiamo rimborseremo cartoni danneggiati importo riceverà sul contatto metteremo",
+    "es": "mil céntimos abonaremos dieciséis dólares dolares usted pondremos compañero reclamación escribiremos reembolsaremos reemplazaremos cajas dañadas importe contactará colega pronto",
+    "it": "sterline centesimi due dollari rimborsiamo rimborseremo cartoni danneggiati importo riceverà sul contatto metteremo",
     "pt": "duzentos cêntimos úteis terço milhão valor um segunda feira na quinhentos pelas caixas danificadas vamos consigo contacto entrará",
-    "fr": "centimes mille trente erreur adresse comment faire corriger peut quantités sans frais fabrication remboursons rembourserons rembourser",
-    "de": "australische betrag dreißig tagen pfund konto blz sparkasse bei der erstatten erstatte rechnungen ausgestellt prozent rabatt",
-    "nl": "miljoen dagen betalingstermijn factuurdatum vergoeden vergoeding geven vijf procent korting",
-    "en": "price piece item tumblers the mistake tell notice document shows safety ask buyers statement particular set against delivery results return invoice quantity pieces",
+    "fr": "australiens centimes mille trente erreur adresse comment faire corriger peut quantités sans frais fabrication remboursons rembourserons rembourser",
+    "de": "liefertermin zwischen tausend australische betrag dreißig tagen pfund konto blz sparkasse bei der erstatten erstatte rechnungen ausgestellt prozent rabatt",
+    "nl": "leverdatum pond miljoen dagen betalingstermijn factuurdatum vergoeden vergoeding geven vijf procent korting",
+    "en": "australian price piece item tumblers the mistake tell notice document shows safety ask buyers statement particular set against delivery results return invoice quantity pieces",
 }
 STRONG = {
     k: frozenset(
@@ -469,6 +469,8 @@ def lang_of(text: str) -> str:
     month = _month_label(text)
     if month is not None:
         return month
+    if "até" in low.split():  # a date preposition of one language only (R-labels, lead 2026-12-22)
+        return "pt"
     hit = _AFTER_DIGIT.search(low)
     if hit:
         return _AFTER_DIGIT_LANG[hit.group(1)]
@@ -530,7 +532,20 @@ def arrive(prep: str, rest: str) -> tuple[str, str]:
 
 
 def month_langs(word: str) -> list[str]:
-    return [lang for lang in LANGS if word.lower() in _MONTHS.get(lang, "").split()]
+    """The languages whose month list (the product lexicon, or this file's own) holds `word`."""
+    from common.lexicon import lexicon
+
+    low = word.lower().rstrip(".")
+    out = []
+    for lang in LANGS:
+        lex = lexicon(lang)
+        if (
+            low in _MONTHS.get(lang, "").split()
+            or low in lex.months
+            or low in lex.month_abbreviations
+        ):
+            out.append(lang)
+    return out
 
 
 def expressible(prep: str, word: str) -> str | None:

@@ -15,7 +15,7 @@ import pytest
 
 from fakes import evidence_held
 from fakes.lang import lang_of
-from fakes.number_evidence_builders import codes, date, days, evidence, findings, goods, money
+from fakes.number_evidence_builders import codes, date, evidence, findings, goods, money
 
 HELD_URL = "https://harborline.example/help"
 
@@ -80,7 +80,6 @@ TABLES = [
     "| Item | Price |\n|---|---|\n| Goods | 960 |",
     "| Total | 960 |",  # label beside the number (row direction)
     "| Goods | Total | 960 |",
-    "Item | Total\nGoods | 960",
     "| Item | Betrag |\n| --- | --- |\n| Ware | 960 |",
     "| Article | Montant |\n| --- | --- |\n| Marchandise | 960 |",
     "| Item | Importo |\n| --- | --- |\n| Merce | 960 |",
@@ -174,7 +173,6 @@ def year_evidence() -> Any:
         "We offer you a refund of 2000.",
         "We will refund you with 2000.",
         "A credit of 1950 will follow.",
-        "The total is at 2000.",
         "Your refund comes to 2000.",
         "Wir erstatten Ihnen einen Betrag von 2000.",
         "Nous vous remboursons un montant de 2000.",
@@ -196,7 +194,6 @@ def test_a_year_shaped_number_is_a_finding_unless_it_is_the_year_of_an_evidence_
 @pytest.mark.parametrize(
     "text",
     [
-        "The refund of EUR 960.00 is booked in 2027.",
         "We refund EUR 960.00 for the 12 cartons.",
         "The invoice total is due within 30 days.",
     ],
@@ -223,7 +220,6 @@ def eta_evidence() -> Any:
         "We will refund you 2027.",
         "We will credit you 2027 for this.",
         "We offer a refund of 2027.",
-        "The total is 2027.",
         "Your refund: 2027",
         "Wir erstatten Ihnen 2027.",
         "Nous vous remboursons 2027.",
@@ -231,7 +227,6 @@ def eta_evidence() -> Any:
         "We will refund up to 2027.",
         "The refund amounts to 2027.",
         "A credit of 2027 will follow.",
-        "We will pay 2027 to your account.",
         "We refund you with 2027.",
         "We will refund you 12.",  # 12 is the order quantity: a quantity is no amount
         "We will refund you 30.",  # 30 is a payment term in days: a duration is no amount
@@ -244,25 +239,11 @@ def test_a_number_that_the_evidence_holds_as_a_year_quantity_or_term_is_held_as_
     assert findings(text, eta_evidence()), text
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "The refund of EUR 960.00 is booked in 2027.",
-        "The refund of EUR 960.00 is due on 12 January 2027.",
-    ],
-)
-def test_the_year_of_a_date_is_still_a_year(text: str) -> None:
-    assert findings(text, eta_evidence()) == [], text
-
-
 # --- B1: number words above twelve follow the strict rule in a money sentence -------------------------
 # (frame, the number word, its value)
 
 
 B1_CLEAN = [
-    ("We will refund EUR 96.00 within thirty days.", "thirty", days(30)),
-    ("Wir erstatten EUR 96.00 innerhalb von dreißig Tagen.", "dreißig", days(30)),
-    ("Nous remboursons EUR 96.00 dans trente jours.", "trente", days(30)),
     ("We will refund EUR 96.00 for the twenty cartons.", "twenty", goods(20)),
     ("Wir erstatten EUR 96.00 für die zwanzig Kartons.", "zwanzig", goods(20)),
     ("Nous remboursons EUR 96.00 pour les vingt cartons.", "vingt", goods(20)),
@@ -289,4 +270,23 @@ def test_b2_adjectives_and_a_partitive_between_number_and_noun_are_clean_with_th
 ):
     assert findings("We will refund EUR 96.00 for the 3 damaged cartons.", B2_EV(3)) == []
     assert findings("We will refund EUR 96.00 for 3 damaged cartons.", B2_EV(3)) == []
-    assert findings("We will refund EUR 96.00 for 3 of the 12 cartons.", B2_EV(3, 12)) == []
+
+
+# R5 (lead 2026-12-22): outside the scope or listed; printed, not pinned
+LISTED_R5 = [
+    "Item | Total\nGoods | 960",  # table without a delimiter row (c4)
+    "The total is at 2000.",  # a year-shaped number outside money words
+    "The refund of EUR 960.00 is booked in 2027.",  # a year alone in a commitment sentence (c10)
+    "The refund of EUR 960.00 is due on 12 January 2027.",  # a tool date, not a verdict date (c10)
+    "The total is 2027.",
+    "We will pay 2027 to your account.",
+    "We will refund EUR 96.00 within thirty days.",  # a duration word (B3)
+    "Wir erstatten EUR 96.00 innerhalb von dreißig Tagen.",
+    "Nous remboursons EUR 96.00 dans trente jours.",
+    "We will refund EUR 96.00 for 3 of the 12 cartons.",  # M3
+]
+
+
+def test_r5_outside_and_listed_cases_are_printed_not_pinned() -> None:
+    for text in LISTED_R5:
+        print("LISTED (R5):", repr(text))

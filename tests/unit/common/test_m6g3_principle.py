@@ -444,6 +444,16 @@ def built(draw: st.DrawFn, kind: str, *, money: bool = True) -> tuple[Built, Any
         after = [
             "and"
         ]  # ruling on count nouns: a count noun directly followed by a commitment term is no count
+    if (
+        kind in ("time", "identifier", "count", "split")
+        and at < len(segments)
+        and re.search(r"EUR|USD|GBP|[€$£]", segments[at]) is not None
+        and layout != "table"
+        and not after
+    ):
+        after = [
+            "and"
+        ]  # "5 days EUR 96.00" is no sentence: a duration is followed by a joining word
     expected: Any = None
     if kind == "bare":
         piece = draw(st.sampled_from([*BARE_DIGITS, *BARE_WORDS]))

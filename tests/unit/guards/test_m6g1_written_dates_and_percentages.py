@@ -242,7 +242,8 @@ def test_property_a_numeric_date_is_read_day_first_in_every_separator(
         ("5 por cento", [Decimal(5)]),
         ("5,5 percent", [Decimal("5.5")]),
         ("12.5 %", [Decimal("12.5")]),
-        ("a 5 percent discount and 10 Prozent more", [Decimal(5), Decimal(10)]),
+        ("a 5 percent discount and 10 percent more", [Decimal(5), Decimal(10)]),
+        ("einen Rabatt von 5 Prozent und 10 Prozent mehr", [Decimal(5), Decimal(10)]),
     ],
 )
 def test_a_percentage_in_every_reply_language(text: str, expected: list[Decimal]) -> None:

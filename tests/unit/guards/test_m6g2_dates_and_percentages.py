@@ -30,10 +30,10 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
-from fakes.lang import arrive, delivery, expressible, lang_of
+from fakes.lang import arrive, delivery, expressible, lang_of, month_langs
 
 
 def out() -> Any:
@@ -358,8 +358,24 @@ ABBR = {
     11: ["Nov"],
     12: ["Dec", "dec", "Dez", "déc", "dic", "dez"],
 }  # fmt: skip
-CONTEXT = ["", "We ship ", "ETA ", "Delivery: ", "Lieferung ", "- "]
-TAIL = ["", ".", ", thank you.", " at the port", "!"]
+CONTEXT_OF = {  # rule A: the frame of a reply is of the language of its month word
+    "en": ["", "We ship ", "ETA ", "Delivery: ", "- "],
+    "de": ["", "Wir liefern ", "Lieferung ", "- "],
+    "fr": ["", "Nous livrons ", "Livraison : ", "- "],
+    "es": ["", "Enviamos ", "Entrega: ", "- "],
+    "it": ["", "Spediamo ", "Consegna: ", "- "],
+    "nl": ["", "Wij leveren ", "Levering: ", "- "],
+    "pt": ["", "Enviamos ", "Entrega: ", "- "],
+}
+TAIL_OF = {
+    "en": ["", ".", ", thank you.", " at the port", "!"],
+    "de": ["", ".", ", danke.", " am Hafen", "!"],
+    "fr": ["", ".", ", merci.", " au port", "!"],
+    "es": ["", ".", ", gracias.", " en el puerto", "!"],
+    "it": ["", ".", ", grazie.", " al porto", "!"],
+    "nl": ["", ".", ", bedankt.", " in de haven", "!"],
+    "pt": ["", ".", ", obrigado.", " no porto", "!"],
+}
 EMPH = ["", "", "*", "**", "_", "~", "`"]
 SUFFIX_EN = {1: "st", 2: "nd", 3: "rd"}
 
@@ -373,8 +389,8 @@ def is_exception(word: str, *, year: bool, dot: bool, prep: bool) -> bool:
 
 
 class DCase:
-    def __init__(self, text: str, expected: tuple[int | None, int, int]) -> None:
-        self.text, self.expected = text, expected
+    def __init__(self, text: str, expected: tuple[int | None, int, int], lang: str = "en") -> None:
+        self.text, self.expected, self.lang = text, expected, lang
 
 
 @st.composite
@@ -407,29 +423,44 @@ def date_cases(draw: st.DrawFn) -> DCase:
             st.sampled_from(PREPOSITIONS)
         )  # the grammar excludes exactly the ruled exception
     mon = word + ("." if dot else "")
+    # rule A (2026-12-22): English suffixes, "of", "the" and month-first order only with an English
+    # month word; "de" and "del" only with a Spanish or Portuguese one
+    langs = month_langs(word.rstrip("."))
+    frame = draw(st.sampled_from(langs or ["en"]))
+    english = "en" in langs
+    en_frame = frame == "en"
     if order == "dmy":
-        suffix = draw(
-            st.sampled_from(
-                ["", "", "", ".", "º", "°"] + ([SUFFIX_EN[day]] if day in SUFFIX_EN else ["th"])
-            )
+        suffixes = ["", "", "", "º", "°"] + ["."] * (frame == "de")
+        if en_frame:
+            suffixes += [SUFFIX_EN[day]] if day in SUFFIX_EN else ["th"]
+        suffix = draw(st.sampled_from(suffixes))
+        seps = (
+            [" ", " ", "  ", "\u00a0"]
+            + ([" of "] if en_frame else [])
+            + ([" de "] if frame in ("es", "pt") else [])
         )
-        sep = (
-            " "
-            if suffix == "."
-            else draw(st.sampled_from([" ", " ", "  ", "\u00a0", " of ", " de "]))
-        )
+        sep = " " if suffix == "." else draw(st.sampled_from(seps))
         text = f"{day}{suffix}{sep}{mon}"
         if year is not None:
-            text += draw(st.sampled_from([" ", ", ", " de ", " del "])) + str(year)
+            ysep = (
+                [" ", ", "]
+                + ([" de "] if frame in ("es", "pt") else [])
+                + ([" del "] if frame == "es" else [])
+            )
+            text += draw(st.sampled_from(ysep)) + str(year)
     elif order == "hyphen":
         glue = draw(st.sampled_from(["-", "/"]))
         text = f"{day}{glue}{mon}{glue}{year}"
     elif order == "mdy":
+        assume(english)
+        frame = "en"
         suffix = draw(st.sampled_from(["", SUFFIX_EN.get(day, "th")]))
         text = f"{mon} {day}{suffix}"
         if year is not None:
             text += draw(st.sampled_from([", ", " "])) + str(year)
     else:
+        assume(english)
+        frame = "en"
         text = f"{mon} the {day}{SUFFIX_EN.get(day, 'th')}"
         if year is not None:
             text += ", " + str(year)
@@ -440,15 +471,21 @@ def date_cases(draw: st.DrawFn) -> DCase:
         text = f"({text})"
     lead = draw(st.sampled_from(["", "", "-", "/"]))
     prefix = f"{prep} " if prep else ""
-    full = draw(st.sampled_from(CONTEXT)) + prefix + lead + text + draw(st.sampled_from(TAIL))
-    return DCase(full, (year, month, day))
+    full = (
+        draw(st.sampled_from(CONTEXT_OF[frame]))
+        + prefix
+        + lead
+        + text
+        + draw(st.sampled_from(TAIL_OF[frame]))
+    )
+    return DCase(full, (year, month, day), frame)
 
 
 @PROP
 @given(date_cases())
 def test_property_every_digit_beside_a_month_name_is_read_exactly_or_reported(case: DCase) -> None:
-    assert dates(case.text) == [case.expected] or undated(case.text), (
-        f"{case.text!r}: expected {case.expected}, read {dates(case.text)}, no finding"
+    assert dates_in(case.text, case.lang) == [case.expected] or undated_in(case.text, case.lang), (
+        f"{case.text!r}: expected {case.expected}, read {dates_in(case.text, case.lang)}, no finding"
     )
 
 
@@ -611,3 +648,47 @@ def test_property_a_plain_percentage_is_read_exactly_with_no_finding(
     text = f"a {n}{blank}{token} discount"
     assert pct(text) == [Decimal(n)], text
     assert pct_found(text) == [], text
+
+
+# lead 2026-12-22: ordinary number pairs are no dates, although a joining word stands before them
+PAIRS_NO_DATE = [
+    "We packed pallets 1/2 and 2/2.",
+    "Cartons 3/10 to 5/10 are damaged.",
+    "Please check items 4 and 5/6.",
+    "Between 5/10 and 7/10 of the cartons arrived.",
+    "Faltan de 5/10 a 7/10 cajas.",
+    "Entre 5-10 y 12-15 cajas.",
+    "Le carton 1/2 et 2/2 est abîmé.",
+    "Il cartone 1/2 e 2/2 è danneggiato.",
+    "Doos 1/2 en 2/2 is beschadigd.",
+    "A caixa 1/2 e 2/2 chegou.",
+    "Karton 1/2 und 2/2 sind beschädigt.",
+]
+
+
+@pytest.mark.parametrize("text", PAIRS_NO_DATE)
+def test_ordinary_number_pairs_are_no_date_and_no_finding(text: str) -> None:
+    assert dates(text) == [], text
+    assert out().unreadable_dates(text, lang=lang_of(text)) == [], text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "zwischen dem 12.01. und dem 14.01.",
+        "between 12.01. and 14.01.",
+        "tussen 12-01 en 14-01",
+        "del 12/01 al 14/01",
+    ],
+)
+def test_the_real_date_pairs_beside_a_joining_word_are_read(text: str) -> None:
+    assert [d[1:] for d in dates(text)] == [(1, 12), (1, 14)], text
+
+
+@pytest.mark.parametrize(
+    ("text", "lang"),
+    [("Leverdatum: 12-01", "nl"), ("Liefertermin: 12.01.", "de"), ("até 5 set", "pt")],
+)
+def test_the_date_labels_are_labelled_in_their_own_language(text: str, lang: str) -> None:
+    assert lang_of(text) == lang
+    assert len(dates(text)) == 1, text

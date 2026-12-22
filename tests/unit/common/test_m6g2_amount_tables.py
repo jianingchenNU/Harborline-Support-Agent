@@ -245,7 +245,7 @@ def test_the_ten_business_sentences_are_no_amount_and_no_finding(text: str) -> N
 @pytest.mark.parametrize(
     "text",
     [
-        "payable in EUR due on receipt",
+        "The balance is payable in EUR due on receipt",  # the English frame of the label
         "We invoice in USD once the goods ship",
         "Payment is in euros once the order is confirmed",
         "in EUR one week after",

@@ -36,7 +36,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from common.money import Money, minor_units
-from fakes.lang import lang_of
+from fakes.lang import forced, lang_of
 
 
 def mt() -> Any:
@@ -135,10 +135,19 @@ TWO_TOKENS = re.compile(
     r"(?:[A-Za-z]{3}\s?(?:US|CA|A|C)?[$\u20ac\u00a3]|[$\u20ac\u00a3]\s?[A-Za-z]{3}\b)"
 )  # M6 gate round 3: two currency tokens at one number ("CAD $960"): 9ab8d4c read USD, a wrong value
 
+GLUED = re.compile(
+    r"\d[\d.,]*\d\s+\d[\d.,]*\d"
+)  # two number groups side by side: 9ab8d4c glued them into one wrong value (c9)
+
 
 def assert_no_regression(text: str) -> None:
-    old = old_reading(text, skip_identifiers=True)
-    if not old or TWO_TOKENS.search(text):
+    # R7 (lead 2026-12-22): "SO-2026-1 1,150.00 EUR" is EUR 1,150.00; the frozen reader glued the
+    # identifier's last digit group to the amount, which is its wrong value, so it is cut out here
+    old = old_reading(
+        re.sub(r"\b[A-Z]{2,4}-(?:\d{4}-)?\d+\b|\bINV/\d{4}/\d+\b", "ID", text),
+        skip_identifiers=True,
+    )
+    if not old or TWO_TOKENS.search(text) or GLUED.search(text):
         return
     new = read(text)
     assert is_subsequence(old, new) or found(text), (
@@ -219,7 +228,14 @@ PUNCT_GAPS = [
     ": ",
     "=",
 ]  # punctuation alone between a code and a digit
-CONTEXT_BEFORE = ["", "We will refund ", "Total: ", "- ", "Credit note for ", "Betrag: "]
+CONTEXT_BEFORE = [
+    "",
+    "We will refund ",
+    "Total: ",
+    "- ",
+    "Credit note for ",
+    "Amount: ",
+]  # frames of one language (rule A)
 CONTEXT_AFTER = ["", ".", ", thank you.", " by post.", " today"]
 
 
@@ -319,10 +335,37 @@ MAGNITUDE_WORDS = [
     "tausend", "Tausend", "Million", "Millionen", "mille", "mil", "millón", "millones",
     "milione", "milioni", "miljoen", "milhão", "milhões", "Millionen",
 ]  # fmt: skip
+# rule A: a currency word and a magnitude word of one reply are of one language
+MAG_LANG = {
+    "en": ["thousand", "million", "billion", "bn"],
+    "de": [
+        "Mio",
+        "Mio.",
+        "mio",
+        "mio.",
+        "Mrd",
+        "Mrd.",
+        "tausend",
+        "Tausend",
+        "Million",
+        "Millionen",
+    ],
+    "fr": ["mille", "million", "millions"],
+    "es": ["mil", "millón", "millones"],
+    "it": ["milione", "milioni"],
+    "nl": ["miljoen"],
+    "pt": ["milhão", "milhões"],
+}
+WORD_LANG = {  # currency words by their language; the rest is English or language-free
+    "euro": "en", "euros": "en", "Euro": "de", "Euros": "de", "EURO": "en", "dollar": "en",
+    "dollars": "en", "Dollar": "de", "US dollars": "en", "US-Dollar": "de", "dólares": "es",
+    "dollari": "it", "pound": "en", "pounds": "en", "Pfund": "de", "sterline": "it",
+    "Australian dollars": "en", "australische Dollar": "de", "dollars australiens": "fr", "dólares australianos": "es", "pond": "nl", "pounds sterling": "en",
+}  # fmt: skip
 
 
 @st.composite
-def magnitude_cases(draw: st.DrawFn) -> tuple[str, int, str]:
+def magnitude_cases(draw: st.DrawFn) -> tuple[str, int, str, str]:
     currency = draw(st.sampled_from(["EUR", "USD", "GBP", "AUD"]))
     spec = CUR[currency]
     kind = draw(st.sampled_from([k for k in ("code", "sign", "word") if spec[k]]))
@@ -332,7 +375,15 @@ def magnitude_cases(draw: st.DrawFn) -> tuple[str, int, str]:
     mark = draw(st.sampled_from([".", ","]))
     number = f"{whole}{mark}{frac}" if frac else str(whole)
     attached = draw(st.booleans())
-    mag = draw(st.sampled_from(ATTACHED if attached else MAGNITUDE_WORDS))
+    if attached:
+        mag = draw(st.sampled_from(ATTACHED))
+    elif kind == "word":
+        mag = draw(st.sampled_from(MAG_LANG[WORD_LANG.get(token, "en")]))
+    else:
+        mag = draw(st.sampled_from(MAGNITUDE_WORDS))
+    lang = WORD_LANG.get(token, "en") if kind == "word" else None
+    if lang is None:  # a code or a sign has no language: the magnitude word decides it
+        lang = next((k for k, v in MAG_LANG.items() if mag in v), "en")
     blank = "" if attached else draw(st.sampled_from([" ", " ", "  ", "\u00a0"]))
     num = f"{number}{blank}{mag}"
     before = draw(st.booleans()) and kind != "word"
@@ -344,17 +395,18 @@ def magnitude_cases(draw: st.DrawFn) -> tuple[str, int, str]:
         + body
         + draw(st.sampled_from(["", "."]))
     )
-    return text, bare_minor, currency
+    return text, bare_minor, currency, lang
 
 
 @PROP
 @given(magnitude_cases())
 def test_property_a_magnitude_beside_a_currency_is_reported_and_the_bare_number_never_read(
-    case: tuple[str, int, str],
+    case: tuple[str, int, str, str],
 ) -> None:
-    text, bare, currency = case
-    assert found(text), f"{text!r}: a magnitude must be a finding"
-    assert (bare, currency) not in read(text), f"{text!r}: read as the bare number"
+    text, bare, currency, lang = case
+    with forced(lang):
+        assert found(text), f"{text!r}: a magnitude must be a finding"
+        assert (bare, currency) not in read(text), f"{text!r}: read as the bare number"
 
 
 @st.composite

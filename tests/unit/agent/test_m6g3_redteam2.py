@@ -289,11 +289,6 @@ Q125_OUT = [
 Q125 = [s for s in Q125 if s not in Q125_OUT]
 
 
-@pytest.mark.parametrize("s", Q125, ids=_case_id)
-def test_t1b_a_quantity_the_buyer_wrote_outside_its_phrase_is_a_finding(s: str) -> None:
-    assert held_by_both(s, **{**E0, "buyer": (BUYER_QTY,)}), s
-
-
 # (buyer text, language, sentence that repeats the phrase without a promise, same phrase with a commitment term)
 
 

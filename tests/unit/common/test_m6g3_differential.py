@@ -81,7 +81,7 @@ REVIEWERS_PROBE = [
     "This results in USD 960 set off against invoice INV/2026/0012.",
     "We issue the credit note in EUR 960 case CLM-123.",
     "The claim resulted in EUR 960 business credit.",
-    "Le montant est en EUR 960 an additional",
+    "Le montant est en EUR 960 un supplément",
     "Wij crediteren EUR 50 en EUR 960 set korting.",
     "We settle in EUR 960 unit price adjustment.",
     "The adjustment results in EUR 960 unit price credit.",
