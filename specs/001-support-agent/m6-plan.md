@@ -452,3 +452,14 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    (`apps/api/src/api/approvals/routes.py` `purge_tokens`, m5b-plan §2.6). That is designed
    behaviour on expired or closed credentials, not a test deleting dev rows; it is unchanged and
    listed here for the owner's review next to the no-dev-DB-deletes rule.
+9. **A handoff never replaces a pending approval (lead ruling 2026-12-21, after the demo).**
+   A pre-approval draft with a handoff used to set the run's review reason, so
+   `route_after_guard_output` went to `send_gate` and no approval request was written. Now one
+   predicate, `request_approval.actions_await_request(state, review_reason=...)`, decides both
+   the route to `request_approval` and whether `draft_reply` applies a handoff: while actions
+   wait for their request (no review reason, actions proposed, no request yet, no rejection or
+   takeover, nothing executed in this round; an earlier round's auto-executed claim still
+   waits, C-2), the handoff sets no reason and writes no notification or `ticket.handoff`; the
+   draft keeps the declared handoff for the follow-up check and the request carries the draft.
+   After execution or for a decline after rejection it applies as before; a guard hold and a
+   stronger reason still win. Pending owner review.

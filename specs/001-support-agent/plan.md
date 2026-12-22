@@ -734,7 +734,14 @@ M6.5 (owner rulings 2026-12-21; prompts `draft_reply` v5, `guard_output` v3):
 `needs_specialist`): a handoff always ends the run in `human_review` with that reason (it replaces
 a run reason of none, `reply_required` or `needs_info`; a stronger human-needed reason stays),
 never resolved, also after the reply is sent; one notification `pool:specialist` / `handoff`
-and one event `ticket.handoff` {message_id, reason, pool} per message. Follow-up wording in the
+and one event `ticket.handoff` {message_id, reason, pool} per message. A handoff never replaces a
+pending approval (lead ruling 2026-12-21, after the demo): while the proposed actions still wait
+for their approval request (`agent.nodes.request_approval.actions_await_request`, the one
+predicate `route_after_guard_output` also uses, including an auto-executed claim whose next
+round waits, C-2), the draft's handoff sets no review reason and writes no notification or
+event; `request_approval` creates the request, which carries the draft (whose declared handoff
+the follow-up check still sees). After execution, or for the decline after a rejection, the
+handoff applies as above; a guard hold and a stronger reason still win. Follow-up wording in the
 rendered body without a handoff is the code finding `follow_up_without_handoff`
 (`agent.drafting.followup`, a lexicon per reply language): one redraft, then `guard_failed`.
 (b) Facts code builds (`agent.drafting.derived`): the open balance of each typed customer

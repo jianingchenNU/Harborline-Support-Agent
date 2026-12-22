@@ -334,21 +334,10 @@ def route_after_guard_output(state: TicketState) -> str:
         return human_review_node.NAME
     if state.get("guard_findings") and int(state.get("guard_attempts") or 0) < MAX_GUARD_PASSES:
         return draft_reply_node.NAME
-    if state.get("review_reason"):
-        return send_gate_node.NAME
-    if not state.get("proposed_actions") or state.get("approval_id") is not None:
-        return send_gate_node.NAME
-    if state.get("approval_outcome") in ("rejected", "taken_over"):
-        return send_gate_node.NAME
-    # actions executed in THIS round: the reply follows them; an action executed in an earlier
-    # round (an auto-executed claim whose rebuilt round holds the money action, C-2 rule 7)
-    # leaves this round's actions waiting for their request
-    current = _round(state)
-    for entry in state.get("executed_actions") or []:
-        executed_round = entry.get("round")
-        if executed_round is None or executed_round == current:
-            return send_gate_node.NAME
-    return request_approval_node.NAME
+    # one predicate with `draft_reply`'s handoff (`request_approval.actions_await_request`)
+    if request_approval_node.actions_await_request(state, review_reason=state.get("review_reason")):
+        return request_approval_node.NAME
+    return send_gate_node.NAME
 
 
 def route_after_send_gate(state: TicketState) -> str:

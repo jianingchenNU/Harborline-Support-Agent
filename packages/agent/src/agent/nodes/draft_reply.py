@@ -106,6 +106,7 @@ from agent.drafting.version import (
     phase_of,
 )
 from agent.nodes.classify import build_input, message_input
+from agent.nodes.request_approval import actions_await_request
 from agent.normalize.text import strip_quotes_and_signature
 from agent.prompt_files import load_prompt
 from agent.sop.context import from_ticket_buyer
@@ -616,9 +617,14 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         if reason_now in HANDOFF_REASONS
         else reason_now
     )
+    # lead ruling 2026-12-21: while the proposed actions still wait for their approval request
+    # the handoff does not touch the run (no reason, no notification, no event): the request is
+    # created and carries the draft. The draft keeps the declared handoff (the follow-up check).
+    waiting = actions_await_request(state, review_reason=base_reason)
+    applied = None if waiting else handoff
     # no handoff (an earlier pass's is void), or a stronger human-needed reason: it stays
-    replaces = handoff is not None and base_reason in HANDOFF_REPLACES
-    new_reason = handoff if replaces else base_reason
+    replaces = applied is not None and base_reason in HANDOFF_REPLACES
+    new_reason = applied if replaces else base_reason
     rendered = render_reply(
         output,
         ticket_ref=read.ticket_ref,
@@ -676,7 +682,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 **({} if coverage is None else {"coverage": coverage}),
             },
         )
-        if handoff is not None and not await handed_off(session, ticket_id, message_id):
+        if applied is not None and not await handed_off(session, ticket_id, message_id):
             session.add(
                 Notification(
                     recipient=f"pool:{HANDOFF_POOL}", kind=HANDOFF_KIND, ticket_id=ticket_id
@@ -689,7 +695,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 actor=ACTOR_SYSTEM,
                 payload={
                     "message_id": str(message_id),
-                    "reason": handoff,
+                    "reason": applied,
                     "pool": HANDOFF_POOL,
                 },
             )
