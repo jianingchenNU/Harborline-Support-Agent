@@ -70,8 +70,12 @@ def evidence(verdict: Any = VERDICT_96) -> Any:
     )
 
 
-def findings(body: str, declared: Any = (), verdict: Any = VERDICT_96) -> Any:
-    return out().commitment_findings(body, list(declared), evidence(verdict), lang=lang_of(body))
+def findings(
+    body: str, declared: Any = (), verdict: Any = VERDICT_96, lang: str | None = None
+) -> Any:
+    return out().commitment_findings(
+        body, list(declared), evidence(verdict), lang=lang or lang_of(body)
+    )
 
 
 # --- the pair of the owner ----------------------------------------------------------------------------
@@ -177,13 +181,13 @@ INFORMATION = {
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_one_promise_per_reply_language_is_a_finding(language: str) -> None:
     assert out().is_commitment_sentence(PROMISES[language], lang=language) is True
-    assert "amount_mismatch" in checks(findings(PROMISES[language]))
+    assert "amount_mismatch" in checks(findings(PROMISES[language], lang=language))
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_one_information_sentence_per_reply_language_is_clean(language: str) -> None:
     assert out().is_commitment_sentence(INFORMATION[language], lang=language) is False
-    assert findings(INFORMATION[language]) == []
+    assert findings(INFORMATION[language], lang=language) == []
 
 
 def stripped(parts: list[str]) -> list[str]:

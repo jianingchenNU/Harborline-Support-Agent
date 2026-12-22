@@ -374,12 +374,13 @@ _TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 # month names and their short forms that belong to one language only: a bare date has no other word
 _MONTHS: dict[str, str] = {
+    "en": "january february april june july august october december",
     "de": "januar februar märz mai juni juli oktober dezember jän",
     "fr": "janvier février fevrier mars avril juin juillet août septembre octobre novembre décembre janv févr avr juil sept déc",
-    "es": "enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre ene abr ago dic",
-    "it": "gennaio febbraio aprile maggio giugno luglio settembre ottobre dicembre gen febb mag giu lug ago set ott dic",
+    "es": "abr enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre",
+    "it": "gennaio febbraio aprile maggio giugno luglio settembre ottobre dicembre",
     "nl": "januari februari maart mei augustus oktober januarie jan. feb. mrt",
-    "pt": "janeiro fevereiro março marco abril maio junho julho agosto setembro outubro novembro dezembro fev abr mai jun jul set out dez",
+    "pt": "abr janeiro fevereiro março marco abril maio junho julho agosto setembro outubro novembro dezembro",
 }
 _PREPS: dict[str, str] = {  # date prepositions of one language only
     "en": "on by until before after from",
@@ -390,15 +391,32 @@ _PREPS: dict[str, str] = {  # date prepositions of one language only
     "nl": "op tot voor",
     "pt": "em até dia",
 }
+_VERBS: dict[str, str] = {
+    "es": "reembolsamos dólares dolares usted pondremos compañero reclamación escribiremos reembolsaremos reemplazaremos cajas dañadas importe contactará colega pronto",
+    "it": "rimborsiamo rimborseremo cartoni danneggiati importo riceverà sul contatto metteremo",
+    "pt": "úteis terço milhão valor um segunda feira na quinhentos pelas caixas danificadas vamos consigo contacto entrará",
+    "fr": "erreur adresse comment faire corriger peut quantités sans frais fabrication remboursons rembourserons rembourser",
+    "de": "erstatten erstatte rechnungen ausgestellt prozent rabatt",
+    "nl": "betalingstermijn factuurdatum vergoeden vergoeding geven vijf procent korting",
+    "en": "the mistake tell notice document shows safety ask buyers statement particular set against delivery results return invoice quantity pieces",
+}
 STRONG = {
-    k: frozenset(set(_MONTHS.get(k, "").split()) | set(_PREPS[k].split())) for k in WORDS
-}  # weight 3: a month or a date preposition names the language of the date
+    k: frozenset(
+        set(_MONTHS.get(k, "").split()) | set(_PREPS[k].split()) | set(_VERBS.get(k, "").split())
+    )
+    for k in WORDS
+}  # a month or a date preposition names the language of the date
+MONTH_WORDS = {
+    k: frozenset(_MONTHS.get(k, "").split()) | frozenset(_VERBS.get(k, "").split()) for k in WORDS
+}
 
 
 def lang_of(text: str) -> str:
     words = [w.lower() for w in _TOKEN.findall(text)]
     score = {
-        lang: sum(1 for w in words if w in ws) + 3 * sum(1 for w in words if w in STRONG[lang])
+        lang: sum(1 for w in words if w in ws)
+        + 4 * sum(1 for w in words if w in STRONG[lang])
+        + 8 * sum(1 for w in words if w in MONTH_WORDS[lang])
         for lang, ws in WORDS.items()
     }
     best = max(LANGS, key=lambda lang: (score[lang], lang == "en"))

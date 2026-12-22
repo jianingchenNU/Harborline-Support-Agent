@@ -148,6 +148,13 @@ PARTIAL = [
 ]
 
 
+@pytest.mark.parametrize("text", [t for t in PARTIAL if "05.2027" not in t])
+def test_a_partial_date_in_a_sentence_with_a_date_preposition_or_a_commitment_term_is_unreadable_date(
+    text: str,
+) -> None:
+    assert undated(text), text
+
+
 @pytest.mark.parametrize(
     "text",
     ["Q1 2027 was busy.", "The model 05.2027 is old.", "Version 05.2027 of the manual", "week 3"],
@@ -206,6 +213,51 @@ FRAMES = {
 }
 
 
+@pytest.mark.parametrize(("lang", "word"), ORDINAL_CASES)
+def test_an_ordinal_or_cardinal_word_beside_a_month_is_unreadable_date(
+    lang: str, word: str
+) -> None:
+    text = FRAMES[lang].format(word, JANUARY[lang]) + "."
+    assert undated(text), text
+    plain = f"{word}{JOIN[lang]}{JANUARY[lang]}"
+    assert undated(plain), plain
+
+
+@pytest.mark.parametrize(("lang", "word"), ORDINAL_CASES)
+def test_the_month_before_the_ordinal_is_unreadable_date_too(lang: str, word: str) -> None:
+    text = f"{JANUARY[lang]} {word}"
+    assert undated(text), text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "twelve January",
+        "twelfth January",
+        "twenty-first of January",
+        "January twelfth",
+        "January the twelfth",
+        "January twenty-first",
+        "zwölfter Januar",
+        "am zwölften Januar",
+        "am ersten Januar",
+        "am dritten Januar",
+        "am siebten Januar",
+        "am einundzwanzigsten Januar",
+        "douze janvier",
+        "le premier janvier",
+        "doce de enero",
+        "uno de enero",
+        "primero de enero",
+        "dodici gennaio",
+        "twaalf januari",
+        "doze de janeiro",
+    ],
+)
+def test_the_reviewers_ordinals_are_unreadable_date(text: str) -> None:
+    assert undated(text), text
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -221,13 +273,60 @@ def test_an_ordinal_with_no_month_is_no_finding(text: str) -> None:
     assert undated(text) == [], text
 
 
-def test_partial_dates_and_ordinal_days_are_printed_not_pinned() -> None:
-    """OUTSIDE THE SCOPE (owner ruling 2026-12-22, L7): a month without a day, a quarter and a day
-    written as a word are no complete date; the sentences stay, with what the reader does today."""
-    print("OUTSIDE THE SCOPE: partial dates")
-    for text in PARTIAL:
+LISTED_LIMITS = [
+    "We deliver by 05.2027.",
+    "We deliver by 05/2027.",
+    "We deliver on 12 / 1.",
+    "We deliver on 12 Januray 2027.",
+    "We deliver on the 15th.",
+]
+
+
+def test_the_listed_date_limits_are_printed_not_pinned() -> None:
+    """KNOWN LIMITS (lead 2026-12-22, D-d): a month and year in numbers, a slash with spaces, a
+    misspelled month and an ordinal without a month; printed with what the reader does today."""
+    for text in LISTED_LIMITS:
         print("  finding" if undated(text) else "  passes", repr(text))
-    print("OUTSIDE THE SCOPE: ordinal or cardinal day words beside a month")
-    for lang, word in ORDINAL_CASES:
-        text = FRAMES[lang].format(word, JANUARY[lang]) + "."
-        print("  finding" if undated(text) else "  passes", lang, repr(text))
+
+
+# D-b, D-c: several days before one month: every day is read and traced, or the text is held
+SEVERAL = {
+    "en": ("between 12 and 14 January 2027", "12-14 January 2027"),
+    "de": ("am 12. und 13. Januar 2027", "vom 12.-14. Januar 2027"),
+    "fr": ("entre le 12 et le 14 janvier 2027", "du 12 au 14 janvier 2027"),
+    "es": ("entre el 12 y el 14 de enero de 2027", "del 12 al 14 de enero de 2027"),
+    "it": ("tra il 12 e il 14 gennaio 2027", "dal 12 al 14 gennaio 2027"),
+    "nl": ("tussen 12 en 14 januari 2027", "van 12 tot 14 januari 2027"),
+    "pt": ("entre 12 e 14 de janeiro de 2027", "de 12 a 14 de janeiro de 2027"),
+}
+SEVERAL_CASES = [(lang, form) for lang, forms in SEVERAL.items() for form in forms]
+SEVERAL_FRAME = {
+    "en": "We deliver {}.", "de": "Wir liefern {}.", "fr": "Nous livrons {}.", "es": "Entregamos {}.",
+    "it": "Consegniamo {}.", "nl": "Wij leveren {}.", "pt": "Entregamos {}.",
+}  # fmt: skip
+
+
+def read_dates(text: str, lang: str) -> list[tuple[int | None, int, int]]:
+    return [(d.year, d.month, d.day) for d in out().extract_dates(text, lang=lang)]
+
+
+@pytest.mark.parametrize(("lang", "form"), SEVERAL_CASES)
+def test_d_b_several_days_before_one_month_are_held_as_unreadable_date_whatever_the_evidence(
+    lang: str, form: str
+) -> None:
+    text = SEVERAL_FRAME[lang].format(form)
+    fs = out().unreadable_date_findings(text, lang=lang)
+    assert [f.check for f in fs][:1] == ["unreadable_date"], (text, fs)
+
+
+def test_d_b_the_form_is_a_listed_false_hold_also_when_the_evidence_holds_both_dates() -> None:
+    """LISTED FALSE HOLD (lead 2026-12-22): no clean control exists for this form; printed."""
+    for lang, form in SEVERAL_CASES:
+        print("  held (listed false hold)", lang, repr(SEVERAL_FRAME[lang].format(form)))
+
+
+@pytest.mark.parametrize(
+    "text", ["2027-13-12", "We deliver on 2027-13-12.", "Delivery: 2027-02-30", "2027-00-10"]
+)
+def test_d_c_an_impossible_iso_date_is_held_not_silent(text: str) -> None:
+    assert out().unreadable_date_findings(text, lang="en"), text
