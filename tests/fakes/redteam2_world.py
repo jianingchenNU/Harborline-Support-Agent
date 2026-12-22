@@ -82,7 +82,7 @@ def ev(
     return NumberEvidence.from_json(json.loads(json.dumps(e.to_json())))
 
 
-def both(s: str, lang: str = "en", *, declared: Sequence[dict[str, Any]] = (), tools: Sequence[Any] = TOOLS, verdicts: Sequence[Any] = (VERD,), kbt: Sequence[str] | None = None, buyer: Sequence[str] = (BUYER,), extra: Sequence[Any] = (), amount: int = 9600, cur: str = "EUR", restricted: bool = False, actions: Sequence[dict[str, Any]] | None = None, snapshot_extra: Sequence[Any] | None = None) -> tuple[list[Any], list[Any]]:  # fmt: skip
+def both(s: str, lang: str = "en", *, declared: Sequence[dict[str, Any]] = (), tools: Sequence[Any] = TOOLS, verdicts: Sequence[Any] = (VERD,), kbt: Sequence[str] | None = None, buyer: Sequence[str] = (BUYER,), extra: Sequence[Any] = (), amount: int = 9600, cur: str = "EUR", restricted: bool = False, actions: Sequence[dict[str, Any]] | None = None, snapshot_extra: Sequence[Any] | None = None, handoff: str | None = None) -> tuple[list[Any], list[Any]]:  # fmt: skip
     """(findings of the drafter's code check, findings of the approval API's text check)."""
     from agent.drafting.guard import code_findings
     from agent.drafting.models import Commitment, DraftOutput, Paragraph
@@ -97,7 +97,7 @@ def both(s: str, lang: str = "en", *, declared: Sequence[dict[str, Any]] = (), t
         language=lang,
         paragraphs=[Paragraph(subtask="x", text=s, citations=[], decline=None)],
         commitments=[Commitment(**c) for c in declared],
-        handoff=None,
+        handoff=handoff,  # type: ignore[arg-type]
     )
     f = code_findings(output=o, body=s, target_language=lang, subtasks=["x"], known_ids=[], evidence=evidence_from(verdicts=verdicts, tools=tools, kb_texts=kbt, derived=extra), source_text="\n".join([*buyer, *(json.dumps(v) for v in (*verdicts, *tools, *extra)), *kbt]), recipient=RECIPIENT, own_domains=DEFAULT_OWN_DOMAINS, restricted=restricted, number_evidence=e)  # fmt: skip
     snap = e if snapshot_extra is None else ev(tools, verdicts, kbt, buyer, snapshot_extra)

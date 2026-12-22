@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from fakes import real_tools as rt
@@ -163,13 +164,20 @@ def _identifier_facts(text: str) -> tuple[list[Any], set[str]]:
     return facts, done
 
 
-def evidence_of(text: str, verbatim: bool = False) -> Any:
+def evidence_of(text: str, verbatim: bool = False, extra: Sequence[Any] = ()) -> Any:
+    facts, texts = evidence_parts(text, verbatim, extra)
+    return evidence(facts=facts, texts=texts)
+
+
+def evidence_parts(
+    text: str, verbatim: bool = False, extra: Sequence[Any] = ()
+) -> tuple[list[Any], list[str]]:
     """The values the text writes, each with evidence of ITS OWN kind (ruling C; M6 gate 3): an
     amount as a verdict, a version as the order's version, an invoice or order number as such, a
     SKU as an order-line sku, a business-day term as a trusted text. A number whose kind is not one
     of these gets the older all-kinds evidence (a quantity, a duration, an amount). With `verbatim`,
     also a trusted text that holds the sentence's own words (for measures such as "12 kilos")."""
-    facts: list[Any] = []
+    facts: list[Any] = list(extra)
     texts: list[str] = []
     mt: Any = importlib.import_module("common.money_text")
     out: Any = importlib.import_module("guards.output")
@@ -212,14 +220,11 @@ def evidence_of(text: str, verbatim: bool = False) -> Any:
         facts.append(date(f"{d.year or 2027}-{d.month:02d}-{d.day:02d}"))
     for t in re.findall(r"\b\d{1,2}:\d{2}\b", text):
         facts.append(rt.tracking(events=[("GTOT", "2027-01-14", f"{t.zfill(5)}:00")]))
-    return evidence(
-        facts=facts,
-        texts=[
-            *texts,
-            *(f"Percentages: {p} %." for p in sorted(percent_values(text))),
-            *([text] if verbatim else []),
-        ],
-    )
+    return facts, [
+        *texts,
+        *(f"Percentages: {p} %." for p in sorted(percent_values(text))),
+        *([text] if verbatim else []),
+    ]
 
 
 def percent_values(text: str) -> set[str]:
