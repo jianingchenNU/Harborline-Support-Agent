@@ -260,8 +260,17 @@ def test_an_unreadable_amount_blocks_a_reply_to_an_unverified_sender_too(body: s
 
 
 def test_ordinary_text_is_no_account_data() -> None:
-    body = "We invoice in euros. 12 out of 15 cartons are standard. We cannot confirm details here."
+    # CHANGED (ruling A, U12): "12 out of 15 cartons" is a goods quantity, so account data for an
+    # unverified sender; the sentence stays, the text without a quantity is the clean half
+    body = "We invoice in euros. We cannot confirm details here."
     assert mod("guards.output").account_data_findings(body) == []
+
+
+def test_ordinary_text_with_a_goods_quantity_is_an_accepted_alarm_for_an_unverified_sender() -> (
+    None
+):
+    body = "We invoice in euros. 12 out of 15 cartons are standard. We cannot confirm details here."
+    assert mod("guards.output").account_data_findings(body), body
 
 
 # --- 3. the api's reply text -----------------------------------------------------------------------------------------

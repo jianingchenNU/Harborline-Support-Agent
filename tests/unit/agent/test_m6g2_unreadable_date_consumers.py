@@ -182,7 +182,14 @@ def test_ordinary_business_text_raises_no_finding_for_an_approver(body: str) -> 
 
 # CHANGED (T8): numbers with no role are account data for an unverified sender now; these two are
 # accepted alarms of the restricted path (safe direction), kept as sentences and stated below
-ACCEPTED_ALARMS = {"Out of 12 sets, 3 set aside.", "Terms: 30/70 T/T, EXW."}
+# CHANGED (ruling A, U12): a goods quantity is account data for an unverified sender unless a KB
+# chunk or policy text holds it; these two sentences moved from "no finding" to accepted alarms
+ACCEPTED_ALARMS = {
+    "Out of 12 sets, 3 set aside.",
+    "Terms: 30/70 T/T, EXW.",
+    "The invoice is in USD; six cartons are missing.",
+    "12 out of 15 cartons arrived.",
+}
 
 
 @pytest.mark.parametrize("body", [b for b in ORDINARY if b not in ACCEPTED_ALARMS])

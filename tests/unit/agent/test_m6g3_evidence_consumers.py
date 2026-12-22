@@ -115,9 +115,14 @@ def test_r5_the_unverified_sender_rule_is_not_loosened_by_evidence() -> None:
 def test_r5_a_restricted_reply_with_a_traced_number_that_is_no_account_datum_is_not_flagged() -> (
     None
 ):
+    # CHANGED (ruling A, U12): a goods quantity from the order is account data on the restricted
+    # path even when traced; the same sentence with a number that is no account datum stays clean
     ev = evidence(facts=[goods(3)])
-    assert "account_data" not in checks(
+    assert "account_data" in checks(
         drafter("Please send photos of the 3 cartons within the week.", ev, restricted=True)
+    )
+    assert "account_data" not in checks(
+        drafter("Please send photos within the week.", ev, restricted=True)
     )
 
 

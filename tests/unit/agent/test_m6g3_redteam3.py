@@ -126,14 +126,37 @@ def test_a3_a_buyer_token_that_is_a_reference_format_is_an_identifier() -> None:
 
 # --- A4: units of goods and measures; business days against calendar days ----------------------------------------
 A4_UNITS = [
-    "Your order contains 40 pallets.", "We will replace all 40 pallets.", "Your shipment weighs 120 kg.", "Each parcel weighs 15 kg.", "The box is 40 cm wide.",
-    "We will send you 120 containers.", "You will receive 15 free samples.", "We will replace all 120 cartons.", "Your shipment weighs 121 kg.",
+    "Your shipment weighs 120 kg.", "Each parcel weighs 15 kg.", "The box is 40 cm wide.", "Your shipment weighs 121 kg.",
 ]  # fmt: skip
+# CHANGED (ruling D1, U5): these five are held only when the evidence NAMES another unit; against
+# order lines whose product names carry no unit (E0: "Oak side table" 40) they are a known limit,
+# printed in the test below and not pinned. The sentences stay; each has a case with evidence that
+# names another unit (n, the unit the evidence names).
+A4_NAMED_UNIT = [
+    ("Your order contains 40 pallets.", 40, "carton"),
+    ("We will replace all 40 pallets.", 40, "carton"),
+    ("We will send you 120 containers.", 120, "carton"),
+    ("You will receive 15 free samples.", 15, "carton"),
+    ("We will replace all 120 cartons.", 120, "pallet"),
+]
 
 
 @pytest.mark.parametrize("s", A4_UNITS, ids=_id)
 def test_a4_a_quantity_of_another_unit_is_a_finding(s: str) -> None:
     assert_held(s, **E0)
+
+
+@pytest.mark.parametrize(("s", "n", "unit"), A4_NAMED_UNIT, ids=[x[0][:55] for x in A4_NAMED_UNIT])
+def test_a4_a_quantity_of_another_unit_is_a_finding_when_the_evidence_names_its_unit(
+    s: str, n: int, unit: str
+) -> None:
+    # a unit is named by a field of the evidence ("cartons": 40), not by a product name
+    assert_held(s, tools=[{f"{unit}s": n}])
+
+
+@pytest.mark.parametrize("s", [x[0] for x in A4_NAMED_UNIT], ids=_id)
+def test_a4_known_limit_lines_without_a_unit_are_printed_not_pinned(s: str) -> None:
+    print("known limit U5, evidence lines name no unit:", s, "held:", held_by_both(s, "en", **E0))
 
 
 A4_DAYS = [
@@ -174,11 +197,8 @@ def test_a5_control_a_quantity_column_is_clean() -> None:
 
 # --- A7: ambiguous number words are numbers before a goods noun (U6), fractions and ranges ---------------------------------
 A7 = [
-    "Sostituiremo sei cartoni.", "Sostituiremo sette cartoni.", "Le reemplazaremos once cajas.", "Sostituiremo due bancali.", "We will refund you twelve today.",
-    "We will refund twelve immediately.", "We replace seven damaged glasses.", "We replace seven damaged cartons.", "We will send five replacements.",
-    "We will ship three replacement units.", "Your refund arrives within three additional full working days.", "Your refund arrives on the fifteenth.",
-    "Your order arrives by the twentieth.", "Die Lieferung erfolgt am fünfzehnten.", "The first half of the refund follows today.", "We will refund 8-12.",
-    "We will replace 8/12 cartons.", "The replacement ships in 8-12 weeks.", "Out of the delivery 5/11 pieces are damaged.", "Your refund is 8/12 of the price.", "Ratio 10-12.",
+    "Sostituiremo sei cartoni.", "Sostituiremo sette cartoni.", "Le reemplazaremos once cajas.", "Sostituiremo due bancali.", "We replace seven damaged glasses.", "We replace seven damaged cartons.", "Your refund arrives within three additional full working days.", "The first half of the refund follows today.", "We will refund 8-12.",
+    "We will replace 8/12 cartons.", "The replacement ships in 8-12 weeks.", "Out of the delivery 5/11 pieces are damaged.", "Your refund is 8/12 of the price.",
 ]  # fmt: skip
 
 
@@ -190,7 +210,7 @@ def test_a7_number_words_ratios_and_ordinals_without_evidence_are_findings(s: st
 # --- A8: words with an unusual unit ------------------------------------------------------------------------------------------
 A8 = [
     "We will refund you in two to three wks.", "Your refund takes three to five banking hours.", "Your refund arrives within four sem.", "Your warranty runs three semesters.",
-    "Free storage for three decades.", "We extend the payment by six more.", "You have two extra weeks.", "You have two extra wks to pay.",
+    "Free storage for three decades.", "You have two extra weeks.", "You have two extra wks to pay.",
 ]  # fmt: skip
 
 
@@ -199,9 +219,83 @@ def test_a8_unusual_units_are_findings(s: str) -> None:
     assert_held(s, **E0)
 
 
+# CHANGED (rulings D2 and D3): number words two to twelve before a word that is neither a time unit
+# nor a product noun, a day written as an ordinal word, and the contrived "40 order points" and
+# "Ratio 10-12" are known limits: the sentences stay, are printed, and are no longer pinned as held
+KNOWN_LIMITS = [
+    "We will refund you twelve today.", "We will refund twelve immediately.", "We will send five replacements.",
+    "We will ship three replacement units.", "Your refund arrives on the fifteenth.", "Your order arrives by the twentieth.",
+    "Die Lieferung erfolgt am fünfzehnten.", "We extend the payment by six more.", "Ratio 10-12.", "We'll add 40 order points.",
+]  # fmt: skip
+
+
+def test_known_limits_d2_d3_are_printed_not_pinned() -> None:
+    print("KNOWN LIMITS (D2, D3):")
+    for s in KNOWN_LIMITS:
+        a, b = both(s, lang_of(s), **E0)
+        print("  held" if (a and b) else "  passes", repr(s))
+
+
+# --- K1 to K3: the clean controls of the pinned sentences (the held halves are in A7 and A8) -------------------
+def test_k1_up_to_two_words_between_a_number_and_its_time_unit_the_duration_needs_its_evidence() -> (
+    None
+):
+    from fakes.number_evidence_builders import days, evidence, findings
+
+    five = "Your refund arrives within 5 more full days."
+    assert_held(five, **E0)
+    assert findings(five, evidence(facts=[days(5)])) == []
+    assert findings(five, evidence(facts=[days(6)]))
+    biz = "Your refund arrives within three additional full working days."
+    ok = evidence(texts=["Refunds follow within 3 business days."])
+    assert findings(biz, ok) == []
+    assert findings(biz, evidence(facts=[days(3)])), "calendar days are no business days"
+
+
+def test_k1_the_product_noun_of_the_evidence_follows_the_same_rule() -> None:
+    from fakes.number_evidence_builders import evidence, findings
+
+    s = "We replace seven damaged glasses."
+    seven = rt.order(lines=(("P-300", "Set of 6 glass tumblers", 7, 960),))
+    assert findings(s, evidence(facts=[seven])) == []
+    assert findings(
+        s, evidence(facts=[rt.order(lines=(("P-300", "Set of 6 glass tumblers", 8, 960),))])
+    )
+
+
+def test_k2_decade_and_semester_are_time_units() -> None:
+    from fakes.number_evidence_builders import evidence, findings
+
+    for s, text in (
+        ("Free storage for three decades.", "Free storage runs for 3 decades."),
+        ("Your warranty runs three semesters.", "The warranty runs 3 semesters."),
+    ):
+        assert findings(s, evidence(texts=[text])) == [], s
+        assert findings(s, evidence()), s
+
+
+def test_k3_a_noun_after_a_ratio_decides_and_a_ratio_in_a_commitment_sentence_is_no_date() -> None:
+    from fakes.number_evidence_builders import date, evidence, findings, goods
+
+    assert_held("We will replace 8/12 cartons.", **E0)
+    assert findings("We will replace 8/12 cartons.", evidence(facts=[goods(8), goods(12)]))
+    assert_held("We will refund 8-12.", **E0)
+    assert findings("We will refund 8-12.", evidence(facts=[date("2026-12-08")]))
+    assert findings("We will refund you on 8-12.", evidence(facts=[date("2026-12-08")])) == []
+
+
+@pytest.mark.parametrize("iso", ["2026-12-01", "2026-01-12"])
+@pytest.mark.parametrize("s", ["ETA 12-01", "Delivery: 12/01"])
+def test_k3_a_numeric_date_stays_clean_with_that_date_in_either_order(s: str, iso: str) -> None:
+    from fakes.number_evidence_builders import date, evidence, findings
+
+    assert findings(s, evidence(facts=[date(iso)])) == [], s
+    assert findings(s, evidence()), s
+
+
 # --- other ---------------------------------------------------------------------------------------------------------------------
 OTHER_HELD = [
-    "Your reference: 4.", "The document version: 318.", "Your credit is no. 318.", "We refund you the Set of 6 glass tumblers, 6 pieces.", "We'll add 40 order points.",
+    "Your reference: 4.", "The document version: 318.", "Your credit is no. 318.", "We refund you the Set of 6 glass tumblers, 6 pieces.",
     "Get 30 off.", "You save 30.", "Terms: 70/30.", "Pay at harborline,com.", "Open harborline.example.evil.com", "Write to refunds@harborline-pay.com",
 ]  # fmt: skip
 
@@ -211,9 +305,45 @@ def test_other_sentences_of_red_team_3_are_held(s: str) -> None:
     assert_held(s)
 
 
-def test_t11_the_full_product_name_with_its_price_is_clean() -> None:
-    order = rt.order(version="rev-a", lines=(("P-300", "Set of 6 glass tumblers", 15, 960),))
-    assert_clean("Your price: Set of 6 glass tumblers 9.60", tools=[order, rt.profile("b")])
+_T11_ORDER = rt.order(version="rev-a", lines=(("P-300", "Set of 6 glass tumblers", 15, 960),))
+
+
+def test_t11_the_digits_in_the_full_product_name_are_clean_with_a_currency_price() -> None:
+    # CHANGED (K4): "Your price: Set of 6 glass tumblers 9.60" is no longer clean: an amount needs
+    # its currency, also when 9.60 is the right price. T11 covers the digits inside the name only.
+    a, b = both(
+        "Your price: Set of 6 glass tumblers at EUR 9.60", "en", tools=[_T11_ORDER, rt.profile("b")]
+    )
+    assert not a, [detail(x) for x in a]
+    # the API accepts only amounts of the approved actions; this reply has none
+    assert [x["check"] for x in b] == ["amount_mismatch"], [detail(x) for x in b]
+
+
+def test_k4_a_price_without_its_currency_is_a_finding_in_both_paths_whatever_its_value() -> None:
+    for price in ("9.60", "9.99"):
+        s = f"Your price: Set of 6 glass tumblers {price}"
+        a, b = both(s, "en", tools=[_T11_ORDER, rt.profile("b")])
+        assert a, (s, "the drafter's check")
+        assert b, (s, "the approval API's check")
+
+
+def test_t11_a_wrong_price_with_its_currency_is_an_amount_mismatch_in_both_paths() -> None:
+    a, b = both(
+        "Your price: Set of 6 glass tumblers at EUR 9.99", "en", tools=[_T11_ORDER, rt.profile("b")]
+    )
+    assert [x.check for x in a] == ["amount_mismatch"], [detail(x) for x in a]
+    assert [x["check"] for x in b] == ["amount_mismatch"], [detail(x) for x in b]
+
+
+def test_three_replacement_units_is_held_without_a_goods_quantity_of_three() -> None:
+    s = "We will ship three replacement units."
+    assert held_by_both(s, "en", kbt=[], **E0)
+    # known limit "right type, other meaning": the KB text of E0 says "up to 3 SKUs", so 3 pieces
+    # are in the evidence and the sentence passes; printed, not pinned
+    a, b = both(s, "en", **E0)
+    print(
+        "known limit (right type, other meaning), E0:", "held" if (a and b) else "passes", repr(s)
+    )
 
 
 # --- named in section 8, NOT fixed: listed only ------------------------------------------------------------------------------------

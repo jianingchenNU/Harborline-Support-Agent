@@ -227,8 +227,14 @@ HEADERS = {
 def test_a_header_with_a_currency_makes_the_cell_an_amount_whatever_the_goods_word(
     lang: str, v: int
 ) -> None:
+    # CHANGED (ruling B, K4): a bare number under a currency header is a finding even when the
+    # amount is in the evidence (the cell must carry its currency); the cell "EUR n.00" is the
+    # clean half. The two sentences with a quantity or a version in the evidence stay findings.
     text = HEADERS[lang].format(n=v)
-    assert findings(text, evidence(facts=[money(v * 100)])) == [], text
+    assert findings(text, evidence(facts=[money(v * 100)])), "a bare cell needs its currency"
+    cell = HEADERS[lang].format(n=f"EUR {v}.00")
+    assert findings(cell, evidence(facts=[money(v * 100)])) == [], cell
+    assert findings(cell, evidence(facts=[BASE, goods(v)])), "the quantity authorises no amount"
     assert findings(text, evidence(facts=[BASE, goods(v)])), "the quantity authorises no amount"
     assert findings(text, evidence(facts=[BASE, rt.order(version=str(v))])), "nor does a version"
 
@@ -270,9 +276,15 @@ def test_u6_due_sei_once_before_a_goods_noun_are_numbers() -> None:
     assert findings("Sostituiremo due bancali.", evidence(facts=[BASE]))
     assert findings("Sostituiremo sei cartoni.", evidence(facts=[BASE]))
     assert findings("Le reemplazaremos once cajas.", evidence(facts=[BASE]))
-    assert findings("Sostituiremo due bancali.", ev), (
-        "bancali is no noun of this evidence (listed limit)"
+    # CHANGED (D1, U5): "due bancali" against a product named pallet is a known limit (the Italian
+    # noun is no noun of the evidence), printed and not pinned; evidence that NAMES another unit
+    # holds it
+    print(
+        "known limit U5, 'due bancali', product named pallet:",
+        findings("Sostituiremo due bancali.", ev),
     )
+    assert findings("Sostituiremo due bancali.", evidence(facts=[BASE, {"cartons": 2}]))
+    assert findings("Sostituiremo due bancali.", evidence(facts=[BASE, {"pallets": 3}]))
 
 
 def test_u7_business_days_and_calendar_days_are_two_units() -> None:

@@ -357,6 +357,9 @@ def test_every_date_form_is_a_finding_with_wrong_evidence_and_clean_with_the_rig
 # 3. ordinary replies with their evidence: no finding
 # ---------------------------------------------------------------------------------------------
 NO_NOUN = "Of the 40 cartons ordered, 38 were delivered; we credit the missing 2 cartons."
+# CHANGED (ruling D3): "50 dozen per artikel" (nl) is a listed alarm of the unit rule; the sentence
+# stays and is asserted as a finding
+DOZEN = "De minimale bestelhoeveelheid is 50 dozen per artikel."
 
 
 @pytest.mark.parametrize(
@@ -364,13 +367,21 @@ NO_NOUN = "Of the 40 cartons ordered, 38 were delivered; we credit the missing 2
     [
         i
         for i in DATA["ordinary"]
-        if i["text"] != NO_NOUN and "12 " not in i["text"] and "12 cartons" not in i["text"]
+        if i["text"] != NO_NOUN
+        and i["text"] != DOZEN
+        and "12 " not in i["text"]
+        and "12 cartons" not in i["text"]
     ],
     ids=lambda i: f"{i['lang']}:{i['text'][:40]}",
 )
 def test_the_ordinary_replies_raise_nothing(item: dict[str, str]) -> None:
     fs = findings(item["text"], plausible())
     assert not fs, (item["text"], [getattr(f, "detail", f) for f in fs])
+
+
+def test_d3_fifty_dozen_per_artikel_is_a_listed_alarm() -> None:
+    assert DOZEN in [i["text"] for i in DATA["ordinary"]]
+    assert findings(DOZEN, plausible())
 
 
 NEEDS_A_FIELD_THE_TOOLS_LACK = [
