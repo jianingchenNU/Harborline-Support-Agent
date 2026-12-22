@@ -238,3 +238,57 @@ def test_a_year_shaped_number_is_a_finding_unless_it_is_the_year_of_an_evidence_
 )
 def test_the_year_of_an_evidence_date_and_traced_numbers_are_no_finding(text: str) -> None:
     assert findings(text, year_evidence()) == [], text
+
+
+# --- a year in the evidence does not make a bare 2027 an amount (lead_probe4) ----------------------------
+def eta_evidence() -> Any:
+    return evidence(
+        facts=[
+            {
+                "order": {
+                    "qty": 12,
+                    "eligible_amount": {"amount_minor": 96000, "currency": "EUR"},
+                    "eta": "2027-01-12",
+                    "payment_terms_days": 30,
+                }
+            }
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We will refund you 2027.",
+        "We will credit you 2027 for this.",
+        "We offer a refund of 2027.",
+        "The total is 2027.",
+        "Your refund: 2027",
+        "Wir erstatten Ihnen 2027.",
+        "Nous vous remboursons 2027.",
+        "Le rimborsiamo 2027.",
+        "We will refund up to 2027.",
+        "The refund amounts to 2027.",
+        "A credit of 2027 will follow.",
+        "We will pay 2027 to your account.",
+        "We refund you with 2027.",
+        "We will refund you 12.",  # 12 is the order quantity: a quantity is no amount
+        "We will refund you 30.",  # 30 is a payment term in days: a duration is no amount
+        "We will credit 12 to your account.",
+    ],
+)
+def test_a_number_that_the_evidence_holds_as_a_year_quantity_or_term_is_held_as_an_amount(
+    text: str,
+) -> None:
+    assert findings(text, eta_evidence()), text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The refund of EUR 960.00 is booked in 2027.",
+        "The refund of EUR 960.00 is due on 12 January 2027.",
+    ],
+)
+def test_the_year_of_a_date_is_still_a_year(text: str) -> None:
+    assert findings(text, eta_evidence()) == [], text

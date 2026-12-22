@@ -149,3 +149,14 @@ def clean(text: str, verbatim: bool = False) -> bool:
     """No finding of the reader and none of the evidence rule, with the text's own values (and,
     with `verbatim`, a trusted evidence text that holds the sentence's own words)."""
     return not reader_held(text) and not findings(text, evidence_of(text, verbatim))
+
+
+def roles_evidence(n: int) -> Any:
+    """Evidence that holds the number `n` in every role that is NOT an amount: as the year of a date
+    (1900 to 2099), a payment term in days, an order quantity, and a part of an identifier."""
+    facts: list[Any] = [
+        {"order": {"qty": n, "payment_terms_days": n, "so_no": f"SO-2026-{n}", "ref": f"X{n}Y"}}
+    ]
+    if 1900 <= n <= 2099:
+        facts.append({"shipment": {"eta": f"{n}-01-12"}})
+    return evidence(facts=facts)

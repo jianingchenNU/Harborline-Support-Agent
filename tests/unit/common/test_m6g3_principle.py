@@ -33,7 +33,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from fakes import evidence_held
@@ -793,3 +793,57 @@ def test_a_space_grouped_number_is_read_whole_and_never_as_960(text: str, minor:
     assert read(text) == [(minor, E)], text
     assert (96000, E) not in read(text), text
     assert clean(text), text
+
+
+# --- a number the evidence holds in ANOTHER role is still a bare number in a money sentence ---------------
+WORD_VALUE = {w: v for words in NUMBER_WORDS.values() for w, v in words}
+
+
+def number_value(piece: str) -> int | None:
+    digits = re.sub(r"\D", "", re.sub(r"[^\w ,.]", "", piece))
+    m = re.search(r"\d[\d ,.]*", piece)
+    if m:
+        d = re.sub(r"\D", "", m.group(0))
+        return int(d) if d and len(d) < 10 else None
+    word = re.sub(r"[^\w-]", "", piece).lower()
+    return WORD_VALUE.get(word) if not digits else None
+
+
+TIME_OR_GOODS = re.compile(
+    r"^(?:days?|weeks?|cartons?|pieces?|pallets?|items?|orders?|goods|tage|wochen|jours|dias|dagen)$",
+    re.I,
+)
+
+
+def accounted_by_a_ruling(b: Built) -> bool:
+    """The places where the rulings accept the number although the evidence holds it in another
+    role: "in/since/until <year>", directly before a matching goods or time noun, directly after
+    an identifier label."""
+    at = b.text.find(b.number)
+    before = re.findall(r"[\w']+", b.text[:at])
+    after = re.findall(r"[\w']+", b.text[at + len(b.number) :])
+    prev = before[-1].lower() if before else ""
+    nxt = after[0] if after else ""
+    year = re.fullmatch(r"(?:19|20)\d\d", re.sub(r"\D", "", b.number) or "x") is not None
+    return (
+        (year and prev in {"in", "since", "until"})
+        or bool(TIME_OR_GOODS.match(nxt))
+        or prev in {w.lower() for w in IDENTIFIER_LABELS}
+    )
+
+
+@PROP
+@given(built("bare"))
+def test_property_a_bare_number_is_held_in_a_money_sentence_although_the_evidence_has_it_in_another_role(
+    case: tuple[Built, Any],
+) -> None:
+    b, _ = case
+    n = number_value(b.number)
+    assume(n is not None and not accounted_by_a_ruling(b))
+    assert n is not None
+    ev = evidence_held.roles_evidence(n)
+    assert (
+        evidence_held.reader_held(b.text)
+        or evidence_held.evidence_held(b.text, ev)
+        or read_as_date(b)
+    ), f"{b.text!r}: {n} is held as a year, a term, a quantity and an identifier part: no finding"
