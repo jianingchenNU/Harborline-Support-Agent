@@ -741,7 +741,12 @@ predicate `route_after_guard_output` also uses, including an auto-executed claim
 round waits, C-2), the draft's handoff sets no review reason and writes no notification or
 event; `request_approval` creates the request, which carries the draft (whose declared handoff
 the follow-up check still sees). After execution, or for the decline after a rejection, the
-handoff applies as above; a guard hold and a stronger reason still win. Follow-up wording in the
+handoff applies as above; a guard hold and a stronger reason still win. An executed action is a
+citable fact (lead ruling 2026-12-22, after the demo): `known_ids` holds `executed:<action_type>`
+for each `[executed:...]` block of the context, and the guard request carries that block (the
+same JSON the drafter saw) when a paragraph cites it; a request citing none is byte-identical, so
+the recorded guard cassettes replay. The code checks are unchanged; an executed id the context
+does not carry is still an unknown citation. Follow-up wording in the
 rendered body without a handoff is the code finding `follow_up_without_handoff`
 (`agent.drafting.followup`, a lexicon per reply language): one redraft, then `guard_failed`.
 (b) Facts code builds (`agent.drafting.derived`): the open balance of each typed customer

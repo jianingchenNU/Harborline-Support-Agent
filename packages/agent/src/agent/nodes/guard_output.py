@@ -259,6 +259,7 @@ async def judge(
         | {f"kb:{k}" for k in kb_ids}
         | {f"verdict:{intent}" for intent, _ in seen.verdicts}  # M6.5c
         | {tag for tag, _ in facts}  # M6.5b
+        | {f"executed:{e['action_type']}" for e in seen.executed}  # lead ruling 2026-12-22
     )
     kb_texts = [content for content, _ in inputs.kb.values()]
     evidence = evidence_from(
@@ -304,6 +305,7 @@ async def judge(
         kb=[(k, block) for k, (_, block) in inputs.kb.items()],
         run_date=ctx.deps.clock().astimezone(UTC).date(),  # M6.5c
         derived=[(tag, c) for tag, c in facts if tag in cited],
+        executed=seen.executed,  # printed only when cited (byte-identical otherwise)
     )
     await keep_lease(ctx)  # LeaseLost propagates
     try:

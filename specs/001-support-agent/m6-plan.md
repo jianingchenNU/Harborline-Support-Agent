@@ -463,3 +463,18 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    draft keeps the declared handoff for the follow-up check and the request carries the draft.
    After execution or for a decline after rejection it applies as before; a guard hold and a
    stronger reason still win. Pending owner review.
+10. **An executed action is a citable fact (lead ruling 2026-12-22, after the demo).** The
+   drafter cited `executed:issue_credit_note`; `known_ids` did not hold it, the citation repair
+   stripped it and the guard found the issued credit note unsupported, so every reply after an
+   executed action was held. Now `known_ids` holds `executed:<action_type>` for each
+   `[executed:...]` block of the context (`guard_output` builds the same ids), and
+   `guard_request(..., executed=)` prints the `[executed:<action_type>]` block, with the drafter's
+   JSON, only for an action a paragraph cites: a request without such a citation is
+   byte-identical to before (every recorded cassette keeps replaying). Code checks unchanged.
+   The demo driver's settle decision is the pure `evals.demo.driver.is_settled`: a pending
+   approval is settled; otherwise processed, and during a resume only a final state (resolved,
+   awaiting_customer, escalated, human_review with a reason), so a reply held for
+   `reply_required` or `guard_failed` no longer waits 300 s and a resume still running is not
+   read from the state before it. The signature carries no timestamps; a human_review reason
+   from before the resume cannot occur, since a ticket in human_review is not actionable and
+   gets no approval. Pending owner review.

@@ -397,6 +397,30 @@ class WebhookPoster:
         return str(response.json()["message_id"])
 
 
+FINAL_STATUSES = frozenset({"resolved", "awaiting_customer", "escalated"})
+HUMAN_REVIEW = "human_review"
+
+
+def is_settled(
+    *, processed: bool, resuming: bool, pending: bool, status: str | None, reason: str | None
+) -> bool:
+    """Whether a posted message's run has come to rest (M6.4 demo driver). A pending approval:
+    settled (the driver approves it). Otherwise the message must be processed, and when an
+    approved request is being resumed the ticket must be in a final state the resume writes:
+    resolved, awaiting_customer, escalated, or human_review with a reason (reply_required,
+    guard_failed, ...). The state before the resume (awaiting_approval, or any other status)
+    is not final, so a resume still running is never read as done."""
+    if pending:
+        return True
+    if not processed:
+        return False
+    if not resuming:
+        return True
+    if status in FINAL_STATUSES:
+        return True
+    return status == HUMAN_REVIEW and bool(reason)
+
+
 class DemoDatabase:
     """Reads a posted message's ticket from the dev Postgres (read only)."""
 
@@ -469,7 +493,13 @@ class DemoDatabase:
             executed_writes=tuple(writes),
             credit_note_ref=credit_note,
         )
-        settled = bool(pending) or (processed is not None and not resuming)
+        settled = is_settled(
+            processed=processed is not None,
+            resuming=resuming,
+            pending=bool(pending),
+            status=status,
+            reason=reason,
+        )
         return settled, snap
 
     async def _recent(self, senders: Sequence[str]) -> dict[str, int]:
@@ -629,6 +659,7 @@ __all__ = [
     "Observation",
     "Snapshot",
     "check_recorded",
+    "is_settled",
     "load_cases",
     "main",
     "outcome_lines",

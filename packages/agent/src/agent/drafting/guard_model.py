@@ -127,11 +127,15 @@ def guard_request(
     kb: Sequence[tuple[str, str]] = (),
     run_date: date | None = None,
     derived: Sequence[tuple[str, Mapping[str, Any]]] = (),
+    executed: Sequence[Mapping[str, Any]] = (),
 ) -> str:
     """`tools` are (tag, typed result); `kb` are (chunk id, its `<retrieved_document>` block).
     M6.5c: `run_date` (the date of the run's clock) stands right after `[guard:output]`, so the
     guard judges dates against it; nothing when None. M6.5b: `derived` are (citation id, the
-    fact's JSON) of the facts code built (an open balance, a not-found statement)."""
+    fact's JSON) of the facts code built (an open balance, a not-found statement). `executed`
+    (lead ruling 2026-12-22): the run's executed actions; each one a paragraph cites
+    (`executed:<action_type>`) is printed as `[executed:<action_type>]` with the same JSON the
+    drafter saw; a request citing none is byte-identical to one without the argument."""
     lines = ["[guard:output]"]
     if run_date is not None:
         lines.append(f"[run_date:{run_date.isoformat()}]")
@@ -150,6 +154,11 @@ def guard_request(
         lines += [f"[kb:{chunk_id}]", block]
     for tag, content in derived:
         lines += [f"[{tag}]", _json(dict(content))]
+    cited = {c for paragraph in paragraphs for c in paragraph.citations}
+    for action in executed:
+        tag = f"executed:{action['action_type']}"
+        if tag in cited:
+            lines += [f"[{tag}]", _json(dict(action))]
     return "\n".join(lines)
 
 

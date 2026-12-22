@@ -152,12 +152,14 @@ def render_context(data: DraftContextInput) -> str:
 
 def known_ids(data: DraftContextInput) -> frozenset[str]:
     """The ids a paragraph may cite: the tool results, the chunks, the verdicts of the context
-    (M6.5c) and the facts code built (M6.5b)."""
+    (M6.5c), the facts code built (M6.5b) and the executed actions of the context
+    (`executed:<action_type>`, lead ruling 2026-12-22: an executed action is a citable fact)."""
     return frozenset(
         [f"tool:{t.tag}" for t in data.tools]
         + [f"kb:{k.chunk_id}" for k in data.kb]
         + [f"verdict:{intent}" for intent, _ in data.verdicts]
         + [f.tag for f in [*data.derived, *data.not_found]]
+        + [f"executed:{a['action_type']}" for a in data.executed]
     )
 
 
