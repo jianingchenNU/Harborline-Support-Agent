@@ -1,4 +1,4 @@
-# ruff: noqa: PT018
+# ruff: noqa: PT018, E501, ASYNC240
 """M6.4: `worker.main.start(ctx, settings, *, models=None, clock=None)` (lead ruling: the demo
 recorder runs the worker's own wiring on the host).
 
@@ -216,3 +216,72 @@ async def test_the_defaults_are_unchanged_when_no_override_is_given(
     seen.clear()
     await wm.start({}, settings, models=Sentinel("m"))
     assert seen == [], "an override builds no default router"
+
+
+# --- the wall clock (owner ruling, first live demo run) ---------------------------------------------
+# `GraphDeps.wall_clock`: None = the run clock. Under HARBORLINE_FIXED_NOW the worker gives the
+# REAL UTC clock (database expiry and the reply rate window are judged in real time); the host
+# recorder passes the demo clock and so passes `wall_clock=` itself.
+async def test_graph_deps_has_an_optional_wall_clock_that_defaults_to_none() -> None:
+    from agent.deps import GraphDeps
+
+    field = {f.name: f for f in dataclasses.fields(GraphDeps)}.get("wall_clock")
+    assert field is not None
+    assert field.default is None
+
+
+async def test_under_the_fixed_clock_the_worker_wires_the_real_clock_as_the_wall_clock(
+    worker_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import worker.main as wm
+
+    captured = stub_collaborators(monkeypatch)
+    settings = replay_settings().model_copy(update={"fixed_now": FIXED})
+    ctx: dict[str, Any] = {}
+    await wm.start(ctx, settings)
+    (deps,) = captured
+    assert deps.clock() == FIXED, "the run clock is the fixed one"
+    assert deps.wall_clock is not None
+    assert abs((deps.wall_clock() - datetime.now(UTC)).total_seconds()) < 60
+    assert deps.wall_clock().tzinfo is not None
+
+
+async def test_without_the_fixed_clock_the_worker_wires_no_wall_clock(
+    worker_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import worker.main as wm
+
+    captured = stub_collaborators(monkeypatch)
+    await wm.start({}, replay_settings())
+    assert captured[0].wall_clock is None
+
+
+async def test_a_wall_clock_given_to_start_is_the_one_in_the_deps(
+    worker_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The host recorder: the run clock is its override (the demo clock) and it passes the real
+    clock as the wall clock."""
+    import worker.main as wm
+
+    captured = stub_collaborators(monkeypatch)
+    wall = lambda: FIXED.replace(year=2030)  # noqa: E731
+    await wm.start(
+        {}, replay_settings(), models=Sentinel("m"), clock=lambda: FIXED, wall_clock=wall
+    )
+    assert captured[0].wall_clock is wall and captured[0].clock() == FIXED
+
+
+async def test_the_host_recorder_passes_a_wall_clock_to_the_worker_start() -> None:
+    import ast
+
+    path = Path(__file__).resolve().parents[3] / "evals" / "demo" / "record.py"
+    calls = [
+        n
+        for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(n, ast.Call)
+        and getattr(n.func, "attr", "") == "start"
+        and "clock" in {k.arg for k in n.keywords}
+    ]
+    assert calls, "record.py starts the worker with the demo clock"
+    for call in calls:
+        assert "wall_clock" in {k.arg for k in call.keywords}

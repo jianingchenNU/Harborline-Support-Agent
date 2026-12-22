@@ -123,7 +123,7 @@ import urllib.request
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -394,11 +394,17 @@ async def update_ticket_row(env: IntakeEnv, ticket_id: Any, **columns: Any) -> N
 
 
 async def seed_automatic_replies(
-    env: IntakeEnv, to_addr: str, n: int, *, hours_ago: float = 1.0, status: str = "sent"
+    env: IntakeEnv,
+    to_addr: str,
+    n: int,
+    *,
+    hours_ago: float = 1.0,
+    status: str = "sent",
+    base: datetime | None = None,
 ) -> None:
     """`n` automatic replies to `to_addr`, each on a ticket of its own, `hours_ago` before the
     run clock: holding-reply rows (the only kind M5 wrote), `sent_at` = `claimed_at`."""
-    when = env.now - timedelta(hours=hours_ago)
+    when = (base or env.now) - timedelta(hours=hours_ago)  # `base`: a wall clock instead
     for _ in range(n):
         ticket = await env.add_ticket(status="resolved", buyer_id=BUYER)
         message = await env.add_outbound(ticket, f"<seed-{uuid.uuid4().hex}@harborline.example>")
