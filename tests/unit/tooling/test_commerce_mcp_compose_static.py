@@ -34,6 +34,8 @@ from typing import Any
 import pytest
 import yaml
 
+from fakes.compose_env import env_of
+
 REPO = Path(__file__).resolve().parents[3]
 COMPOSE_TEXT = (REPO / "infra" / "compose.dev.yml").read_text(encoding="utf-8")
 SERVICES: dict[str, Any] = yaml.safe_load(COMPOSE_TEXT)["services"]
@@ -128,7 +130,8 @@ def test_service_waits_for_postgres_only() -> None:
 def test_database_role_is_the_runtime_role_never_the_schema_owner_or_app() -> None:
     url = _env("commerce-mcp").get("MCP_DATABASE_URL", "")
     assert url.startswith("postgresql+asyncpg://mcp_app:${MCP_APP_DB_PASSWORD"), url
-    assert "@postgres:5432/harborline" in url
+    # M6.4: the name is `${HARBORLINE_DB_NAME:-harborline}`; resolved with neither demo variable
+    assert env_of("commerce-mcp")["MCP_DATABASE_URL"].endswith("@postgres:5432/harborline")
     assert not re.search(r"://(mcp|app|app_worker|postgres):", url)
 
 

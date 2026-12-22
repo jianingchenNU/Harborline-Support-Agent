@@ -31,6 +31,7 @@ import yaml
 from pydantic import SecretStr
 
 from common.config import Settings
+from fakes.compose_env import env_of
 
 REPO = Path(__file__).resolve().parents[3]
 BOOTSTRAP = (REPO / "infra" / "postgres" / "bootstrap.sql").read_text(encoding="utf-8")
@@ -90,7 +91,8 @@ def test_compose_worker_gets_the_checkpoint_dsn_as_app_worker_and_api_does_not()
     api = COMPOSE["services"]["api"]["environment"]
     dsn = worker["CHECKPOINT_DATABASE_URL"]
     assert dsn.startswith("postgresql://app_worker:${APP_WORKER_DB_PASSWORD")
-    assert dsn.endswith("@postgres:5432/harborline")
+    # M6.4: the name is `${HARBORLINE_DB_NAME:-harborline}`; resolved with neither demo variable
+    assert env_of("worker")["CHECKPOINT_DATABASE_URL"].endswith("@postgres:5432/harborline")
     assert "CHECKPOINT_DATABASE_URL" not in api
     # the api keeps its own role
     assert worker["DATABASE_URL"] != dsn
