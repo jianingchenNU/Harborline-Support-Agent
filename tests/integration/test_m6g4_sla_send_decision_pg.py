@@ -49,7 +49,9 @@ LATER = DUE_AT + timedelta(hours=30)
 
 
 # --- helpers --------------------------------------------------------------------------------------
-async def decide_only(world: SlaWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+async def decide_only(
+    world: SlaWorld, monkeypatch: pytest.MonkeyPatch, *, ctx: dict[str, Any] | None = None
+) -> None:
     """One tick at the due time in which the decision is taken and nothing is claimed."""
 
     async def not_yet(*_args: Any, **_kwargs: Any) -> None:
@@ -58,7 +60,7 @@ async def decide_only(world: SlaWorld, monkeypatch: pytest.MonkeyPatch) -> None:
     with monkeypatch.context() as patch:
         patch.setattr(importlib.import_module("worker.sla"), "_send_holding_reply", not_yet)
         world.at(DUE_AT)
-        await world.tick()
+        await world.tick(ctx=ctx)
 
 
 async def pending(world: SlaWorld, req: Req) -> None:
@@ -119,13 +121,8 @@ CONDITIONS = [
     on_ticket("escalation_signal", "escalated", flags=["escalation_signal"]),
     on_ticket("status_escalated", "escalated", status="escalated"),
     on_ticket("taken_over", "taken_over", assignee_id="a-human-took-it"),
-    # the brief names no decision reason for `closed` (decide_send has none): any named reason
-    Condition(
-        "closed",
-        on_ticket("closed", "x", status="closed").apply,
-        frozenset({"ticket_not_actionable", "escalated", "taken_over"}),
-        False,
-    ),
+    # C1: `closed` has no decision reason; it is held as today
+    on_ticket("closed", "ticket_not_actionable", status="closed"),
     on_message("sender_unverified", "unverified_sender", sender_verified=False),
     on_message("sender_of_another_buyer", "unverified_sender", buyer_id="B-99999"),
     Condition(
@@ -362,6 +359,79 @@ async def test_a_holding_reply_is_never_stamped_before_the_newest_claim(
     assert len(sla.outbound.to(req.ticket_id)) == 1
     (row,) = await sla.outbound_rows(req.ticket_id)
     assert row["claimed_at"] >= newest
+
+
+# --- C3: the count and the claim on the wall clock, the due times on the job clock ------
+WALL = DUE_AT + timedelta(days=40)  # a fixed business clock, the real time far later
+
+
+def walled(world: SlaWorld, wall: datetime | None = WALL) -> dict[str, Any]:
+    return {**world.ctx(), "wall_clock": None if wall is None else (lambda: wall)}
+
+
+async def claimed_at(world: SlaWorld, req: Req) -> datetime:
+    (row,) = await world.outbound_rows(req.ticket_id)
+    return row["claimed_at"]
+
+
+async def test_the_holding_reply_is_claimed_at_the_wall_clock(sla: SlaWorld) -> None:
+    req = await sla.request()
+    sla.at(DUE_AT)
+    await sla.tick(ctx=walled(sla))
+    assert len(sla.outbound.to(req.ticket_id)) == 1
+    assert await claimed_at(sla, req) == WALL
+
+
+async def test_a_wall_clock_of_none_falls_back_to_the_job_clock(sla: SlaWorld) -> None:
+    req = await sla.request()
+    sla.at(DUE_AT)
+    await sla.tick(ctx=walled(sla, None))
+    assert await claimed_at(sla, req) == DUE_AT
+
+
+async def test_replies_of_the_last_24_wall_hours_hold_the_holding_reply_at_the_decision(
+    sla: SlaWorld,
+) -> None:
+    await seed(sla, 3, at=WALL - timedelta(hours=1))
+    req = await sla.request()
+    sla.at(DUE_AT)
+    await sla.tick(ctx=walled(sla))
+    await assert_nothing_left(sla, req)
+
+
+async def test_replies_outside_the_wall_window_do_not_count(
+    sla: SlaWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three replies within 24 hours of the job clock, 40 days before the wall clock."""
+    await seed(sla, 3, at=DUE_AT - timedelta(hours=1))
+    req = await sla.request()
+    await decide_only(sla, monkeypatch, ctx=walled(sla))
+    await pending(sla, req)
+    await sla.tick(ctx=walled(sla))
+    assert len(sla.outbound.to(req.ticket_id)) == 1
+    assert await claimed_at(sla, req) == WALL
+
+
+async def test_the_claim_counts_on_the_wall_clock(
+    sla: SlaWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    req = await sla.request()
+    await decide_only(sla, monkeypatch, ctx=walled(sla))
+    await pending(sla, req)
+    await seed(sla, 3, at=WALL - timedelta(hours=1))
+    await sla.tick(ctx=walled(sla))
+    await assert_failed_at_claim(sla, req, frozenset({"reply_rate_limited"}))
+
+
+async def test_the_due_times_stay_on_the_job_clock(sla: SlaWorld) -> None:
+    req = await sla.request()
+    sla.at(REMIND_AT - timedelta(minutes=1))
+    await sla.tick(ctx=walled(sla))
+    assert await sla.untouched(req)
+    sla.at(REMIND_AT)
+    await sla.tick(ctx=walled(sla))
+    assert await sla.markers(req) == ["remind"]
+    assert sla.outbound.to(req.ticket_id) == []
 
 
 # --- the races ------------------------------------------------------------------------------------
