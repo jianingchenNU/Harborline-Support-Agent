@@ -38,7 +38,16 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from agent.llm.cassette import case_context
 from common.config import Settings, get_settings
-from evals.demo.driver import CASES_PATH, DEMO_DIR, SEED_DIR, load_cases, preflight, redact
+from evals.demo.driver import (
+    CASES_PATH,
+    DEMO_DATABASE,
+    DEMO_DIR,
+    SEED_DIR,
+    database_problem,
+    load_cases,
+    preflight,
+    redact,
+)
 
 if TYPE_CHECKING:
     from agent.llm.router import ModelRouter
@@ -121,6 +130,7 @@ def write_recorded(
 
 # --- preflight -------------------------------------------------------------------------------
 class Probes(Protocol):
+    def current_database(self) -> str: ...
     def worker_alive(self) -> bool: ...
     def fx_as_of(self) -> date: ...
     def claims_for_order(self, so_no: str) -> int: ...
@@ -171,6 +181,14 @@ def refusals(
     del settings  # the model ids are compared with the Settings defaults the containers use
     cases = list(cases) if cases is not None else load_cases()
     out: list[str] = list(preflight(cases, seed_dir))
+    # M6.4, owner ruling 2026-12-21: the demo runs on its own database (scripts/demo_db.py run)
+    name, problem = _probe("the database name", probes.current_database)
+    if problem:
+        out.append(f"{problem} (the recording runs on {DEMO_DATABASE} only)")
+    else:
+        wrong = database_problem(str(name))
+        if wrong:
+            out.append(wrong)
     for role, name in (("fast", "model_fast"), ("reasoning", "model_reasoning")):
         want = _default(name)
         if model_ids.get(role) != want:
@@ -392,6 +410,11 @@ class HostProbes:
             if so_no is not None and case["seed"]["so_no"] == so_no:
                 return str(case["buyer"])
         raise LookupError(so_no or "demo-2")
+
+    def current_database(self) -> str:
+        from evals.demo.driver import DemoDatabase
+
+        return DemoDatabase(self._settings.database_url.get_secret_value()).current_database()
 
     def fx_as_of(self) -> date:
         call = mcp_caller(self._settings)

@@ -328,6 +328,22 @@ def rate_limit_problems(cases: Sequence[Mapping[str, Any]], recent: Mapping[str,
     return problems
 
 
+DEMO_DATABASE = "harborline_demo"
+
+
+def database_problem(name: str) -> str | None:
+    """M6.4, owner ruling 2026-12-21: the demo runs on its own database (`scripts/demo_db.py`),
+    never on the dev one. None only for `harborline_demo`; otherwise a message naming the
+    database required and the one found (never a URL)."""
+    if name == DEMO_DATABASE:
+        return None
+    found = repr(name) if name else "no name"
+    return (
+        f"the demo runs on the database {DEMO_DATABASE} only (found {found}); run make demo, "
+        "which recreates it from its template"
+    )
+
+
 def run_demo(
     cases: Sequence[Mapping[str, Any]],
     *,
@@ -451,7 +467,7 @@ def is_settled(
 
 
 class DemoDatabase:
-    """Reads a posted message's ticket from the dev Postgres (read only)."""
+    """Reads a posted message's ticket from the demo database (read only)."""
 
     def __init__(self, database_url: str, *, timeout_s: float = 300.0) -> None:
         self._url = database_url
@@ -578,6 +594,24 @@ class DemoDatabase:
             await engine.dispose()
         return counts
 
+    async def _current_database(self) -> str:
+        from sqlalchemy import text
+
+        from common.db import create_engine
+
+        engine = create_engine(self._url)
+        try:
+            async with engine.connect() as conn:
+                name = (await conn.execute(text("SELECT current_database()"))).scalar_one()
+        finally:
+            await engine.dispose()
+        return str(name)
+
+    def current_database(self) -> str:
+        """`select current_database()` on the settings' database (M6.4: the demo runs on its
+        own database only)."""
+        return asyncio.run(self._current_database())
+
     def recent_reply_counts(self, senders: Sequence[str]) -> dict[str, int]:
         """Automatic replies (as `send_gate.recent_replies` counts them) to each sender over the
         REAL last 24 h (the database's `now()`; claims are on the wall clock), read only."""
@@ -659,6 +693,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     from common.config import get_settings
 
+    settings = get_settings()
+    db = DemoDatabase(settings.database_url.get_secret_value())
+    try:
+        problem = database_problem(db.current_database())
+    except Exception as exc:  # the text of a connection error may carry the URL: never shown
+        problem = f"could not read the database name ({type(exc).__name__}); " + str(
+            database_problem("")
+        )
+    if problem is not None:
+        print(f"database: {problem}", file=sys.stderr)
+        return 2
     try:
         now = current_fingerprint()
     except Exception as exc:  # the stack cannot be read: reported, never a pass
@@ -669,7 +714,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         for problem in recorded:
             print(redact(f"recording: {problem}"), file=sys.stderr)
         return 2
-    settings = get_settings()
     secret = settings.email_webhook_secret
     credential = os.environ.get(PAT_ENV, "")
     if secret is None or not credential:
@@ -680,7 +724,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     from evals.demo.record import demo_clock
 
     fixed = demo_clock()  # the api's fixed clock (make demo sets the same instant)
-    db = DemoDatabase(settings.database_url.get_secret_value())
     code = run_demo(
         cases,
         post=WebhookPoster(args.api_url, secret.get_secret_value(), clock=lambda: fixed),
@@ -700,6 +743,7 @@ __all__ = [
     "Observation",
     "Snapshot",
     "check_recorded",
+    "database_problem",
     "is_settled",
     "load_cases",
     "main",

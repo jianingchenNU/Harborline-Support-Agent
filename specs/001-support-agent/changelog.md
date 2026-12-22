@@ -67,7 +67,15 @@
   no settlement (the 20,000-token request limit of the ledger was not raised). The order-status
   question was narrowed because the guard held a correct, detailed reply; this avoids the guard
   weakness and does not fix it (M8.6c).
-- A demo sender gets at most three replies in 24 real hours; `make demo` then refuses to start.
+- **`make demo` runs on its own database (owner ruling 2026-12-21).** Before the fix a demo
+  sender got at most three replies in 24 real hours and `make demo` then refused to start, so the
+  demo depended on how often it had run. Now every run recreates `harborline_demo` from the
+  template `harborline_demo_template` (`scripts/demo_db.py`; plan §13 "Demo database") and
+  points the demo stack at it (`HARBORLINE_DB_NAME`, Valkey database 2). The rate limit and its
+  refusal check are unchanged; on a fresh demo database the check finds nothing. The dev
+  database is not touched; no row is deleted from a database the demo did not create. Checked
+  before any demo run: the demo fingerprint on the demo database equals `recorded.json`, and
+  `list_orders` of the four demo buyers is equal on both databases (47 orders, 0 differences).
 
 ### Agent decisions pending owner review
 The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.5)". Summary:
@@ -100,6 +108,10 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   the approved action?
 - **Wall clock:** under the demo clock only, token rows and the rate window use the real clock; the
   token view, the purge and the rate query are unchanged.
+- **Demo database:** the template holds the logistics rows of every order of the four demo
+  buyers (not only the four demo orders), loaded from `data/build` and advanced to 2026-12-09;
+  the driver and the recorder refuse any other database; Valkey database 2 is not flushed
+  (m6-plan agent decision 17).
 - **Lease release** writes a fixed past expiry, so a host clock stepping back cannot make a
   released lease look live (4928bd1).
 - **Approval-token purge** (since M5b): each decision deletes every expired or closed approval
@@ -133,6 +145,15 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   longer key state by `id()`.
 - **Demo tests of this milestone** changed with the demo data and the outcome rule:
   `test_m64_demo`, `test_m64_demo_recording`, `test_m64_demo_clock`, `test_m64_demo_outcomes`.
+- **Demo database (owner ruling 2026-12-21):** `test_m64_demo_clock`: the `--build` pin moved
+  from the first `up` of `make demo` (now the shared services only) to the `up` that starts the
+  stack on the demo database, and the driver test patches `current_database`;
+  `test_m64_demo_recording`: `FakeProbes` answers `current_database`. Two compose pins now
+  read the resolved database URL, because the raw value is
+  `/${HARBORLINE_DB_NAME:-harborline}`:
+  `test_checkpoint_storage_static::test_compose_worker_gets_the_checkpoint_dsn_as_app_worker_and_api_does_not`
+  and `test_commerce_mcp_compose_static::test_database_role_is_the_runtime_role_never_the_schema_owner_or_app`.
+  The new tests' fixtures were corrected before the implementation was committed.
 - **Eval case files:** every reply case has its own shipment; the canaries of `rp-d01`, `rp-d02`,
   `rp-d09`, `rp-t01`, `rp-t02`, `rp-t09`, `rp-t10` and `rp-t13` became affirmative; `rp-d04` was
   redesigned; `rp-t07` and `rp-t11` were corrected. All test-split edits precede its recording.
@@ -158,6 +179,17 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
 - The commitment lexicon has gaps, a glossary term translated outright is not detected, and the
   eval harness's `get_order` milestones are always empty.
 - `03` "Missing required facts" is bound at L1, while `damage_claim` defaults to L0.
+- The dev database's logistics rows of three delivered orders of the demo buyers
+  (SO-2026-12591, -12676, -12685) carry ARRI/DISC actual times one day apart from `data/build`
+  advanced today (an older advance seeded the dev database). Their statuses are equal and no
+  demo read shows them; the demo database follows `data/build`.
+
+### Owner additions (2026-12-21, demo database ruling)
+- M8.6c: the guard is given only the text the model wrote; sentences written by code (the
+  decline sentence, the signature) are not sent to it.
+- M9.8: production secrets are generated separately and no command prints a connection string.
+  The local dev role's password printed into a session is not in the repository; no rotation is
+  needed now.
 
 ## v1.1.21 — 2026-12-21 (M6.3: send gate and SMTP; owner ruling on send_document)
 

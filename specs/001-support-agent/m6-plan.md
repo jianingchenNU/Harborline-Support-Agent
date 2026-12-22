@@ -420,6 +420,26 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    (`states_amount`). The outcome line shows the approvals given, the credit note and "reply
    drafted, held for review".
 
+17. **make demo on its own database (owner ruling 2026-12-21; design by the lead, built test
+   first).** The demo runs on `harborline_demo`, recreated on every run from
+   `harborline_demo_template` (plan §13 "Demo database", `scripts/demo_db.py`); the rate limit
+   and its refusal check are unchanged. Decisions within the ruling: (a) the template holds the
+   logistics rows of every order of the four demo buyers (47 orders, 43 shipments), not only the
+   four demo orders, because `list_orders` derives each order's status from its logistics events
+   and the ruling 4 candidate set reads it (lead, after the implementer's reading); (b) they are
+   loaded from `data/build` with `load_dir` and advanced in process to 2026-12-09T00:00:00Z, as
+   `/v1/sim/advance` does; (c) the fingerprint is the template's database comment, written last;
+   (d) the driver and the recorder refuse unless `current_database()` is `harborline_demo`;
+   (e) Valkey database 2 for the demo stack, not flushed between runs (job ids are new each
+   run). Checked on the real template and one reset (2026-12-21, read only on the dev database):
+   `list_orders` (all statuses) of the four buyers and `get_order` of the four demo orders, through
+   `FakeErpAdapter` and the logistics-mock app in process, are equal on the dev and the demo
+   database (47 orders, 0 differences); the demo fingerprint computed through an in-process
+   commerce-mcp is `c30ae950...` on both, equal to `evals/demo/recorded.json`; the 88 KB chunks
+   have the same ids, text and embeddings. Known: three delivered orders of the demo buyers
+   (SO-2026-12591, -12676, -12685) have ARRI/DISC actual times one day apart between the dev
+   database (an older advance) and `data/build`; statuses equal, no demo read shows them.
+
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 
 1. **Handoff precedence.** A draft's `handoff` replaces a run reason of none, `reply_required` or

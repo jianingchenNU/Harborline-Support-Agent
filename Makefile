@@ -130,18 +130,28 @@ eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed
 
 # The demo set (m6-plan change G): the four emails of evals/demo, end to end in the containers
 # with MODEL_MODE=replay (committed cassettes; no model key reaches a container) at the
-# registry's default autonomy. Starts the core services, Odoo and the TEI services of profile rag
-# (case 4's knowledge-base retrieval runs in the worker), makes a demo supervisor if there is
-# none, issues it a one-day token that is captured into the driver's environment and never shown,
-# and runs the host-side driver, which posts the emails, gives each approval the gate asks for and
-# prints one outcome line per email from the database and Mailpit. Creates tickets; deletes nothing.
+# registry's default autonomy. M6.4 (owner ruling 2026-12-21): the demo runs on its own database,
+# harborline_demo, never the dev one, so it does not depend on how often it ran before. In order:
+# start the shared services and TEI (profile rag); stop api, worker, commerce-mcp and
+# logistics-mock; build the template harborline_demo_template when it is missing or stale
+# (scripts/demo_db.py: migrations, checkpoint tables, KB ingest, the demo supervisor, the
+# logistics rows of the demo buyers); recreate harborline_demo from it; start the stack on it
+# (HARBORLINE_DB_NAME, Valkey DB 2 via HARBORLINE_VALKEY_DB; fake ERP, fixed clock 2026-12-08);
+# recreate commerce-mcp (a fresh fake ERP); issue the demo supervisor a one-day token that is
+# captured into the driver's environment and never shown; run the host-side driver on the demo
+# database. Only demo_db.py removes a database, and only the demo one or its template; no row
+# of any other database is touched. `make up` afterwards is the dev stack again.
 DEMO_SUPERVISOR ?= demo-supervisor@harborline.example
-demo: env ## Demo set: post the four demo emails to the containers (MODEL_MODE=replay, fake ERP, fixed clock 2026-12-08, TEI profile rag) and print each outcome from the DB and Mailpit
-	@echo "make demo: starting the stack with MODEL_MODE=replay, the fake ERP, the fixed demo clock and the TEI services (profile rag; a first start downloads the models), then recreating commerce-mcp (a fresh fake ERP); make up afterwards restores the real clock"
-	HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1800
-	@$(UV) run --frozen python scripts/users.py list-tokens --email $(DEMO_SUPERVISOR) >/dev/null 2>&1 || $(UV) run --frozen python scripts/users.py create --email $(DEMO_SUPERVISOR) --name "Demo supervisor" --roles supervisor,finance
-	HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --no-deps --force-recreate --wait commerce-mcp
-	@set -o pipefail; demo_cred=$$($(UV) run --frozen python scripts/users.py issue-token --email $(DEMO_SUPERVISOR) --label demo --days 1 | tail -n 1) && HARBORLINE_DEMO_PAT="$$demo_cred" MODEL_MODE=replay $(UV) run --frozen python -m evals.demo.driver
+demo: env ## Demo set on its own database harborline_demo (recreated from a template each run): post the four demo emails to the containers (MODEL_MODE=replay, fake ERP, fixed clock 2026-12-08, TEI profile rag) and print each outcome
+	@echo "make demo: the demo runs on its own database harborline_demo, recreated from its template on every run (the dev database is not touched); make up afterwards is the dev stack again"
+	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1800 postgres pg-bootstrap valkey minio mailpit tei-embed tei-rerank
+	$(COMPOSE) --profile erp --profile rag stop api worker commerce-mcp logistics-mock
+	$(UV) run --frozen python scripts/demo_db.py template
+	$(UV) run --frozen python scripts/demo_db.py reset
+	HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1800
+	HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --no-deps --force-recreate --wait commerce-mcp
+	@set -o pipefail; demo_cred=$$($(UV) run --frozen python scripts/demo_db.py run -- python scripts/users.py issue-token --email $(DEMO_SUPERVISOR) --label demo --days 1 | tail -n 1) && \
+	HARBORLINE_DEMO_PAT="$$demo_cred" MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.driver
 
 kb-ingest: ## Chunk, embed (TEI, needs make up-rag) and store kb/*.md in app.kb_documents / kb_chunks; unchanged versions are skipped
 	$(UV) run --frozen python -m rag.ingest --kb-dir kb

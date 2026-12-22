@@ -26,11 +26,13 @@ x-langfuse-env: &langfuse-env
   LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
   LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
 
+# M6.4 (owner ruling 2026-12-21): HARBORLINE_DB_NAME and HARBORLINE_VALKEY_DB are set by `make demo`
+# only (its own database harborline_demo, Valkey DB 2); unset, every value below is the dev one.
 # Shared by api and worker (each sets its own DATABASE_URL: api → app_api, worker →
 # app_worker). Nothing api-only goes here: the worker merges this block.
 x-app-env: &app-env
   ENVIRONMENT: dev
-  VALKEY_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/1
+  VALKEY_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/${HARBORLINE_VALKEY_DB:-1}
   S3_ENDPOINT_URL: http://minio:9000
   S3_BUCKET: ${S3_BUCKET:-harborline-messages}
   S3_ACCESS_KEY: ${S3_ACCESS_KEY}
@@ -238,7 +240,7 @@ services:
       HOME: /tmp
       # M5.4a (m5b-plan §2.8): the api's runtime role `app_api` (privileges from app
       # migration 0006), never the schema owner `app` (migrations, scripts/users.py only).
-      DATABASE_URL: postgresql+asyncpg://app_api:${APP_API_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      DATABASE_URL: postgresql+asyncpg://app_api:${APP_API_DB_PASSWORD:?run make env}@postgres:5432/${HARBORLINE_DB_NAME:-harborline}
       # M5.4d (m5b-plan §3.5, §9, T-SEC-1): the approval signing key, in the api's own block
       # (never the shared anchor the worker merges); the api refuses to start without it.
       APPROVAL_SIGNING_KEY_FILE: /run/harborline/approval_signing_key.pem
@@ -268,11 +270,11 @@ services:
       <<: *app-env
       # Gate fix 1 (F3): the worker's own role `app_worker` (privileges from app migrations 0005
       # and later), never the owner `app` or the api's `app_api`; the same role as the checkpointer.
-      DATABASE_URL: postgresql+asyncpg://app_worker:${APP_WORKER_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      DATABASE_URL: postgresql+asyncpg://app_worker:${APP_WORKER_DB_PASSWORD:?run make env}@postgres:5432/${HARBORLINE_DB_NAME:-harborline}
       # LangGraph checkpointer (M5.1a): the worker role `app_worker`, plain postgresql:// for
       # psycopg. Worker only, never the api: checkpoints hold email text and tool results
       # (owner ruling C; schema lg_checkpoints, plan §10).
-      CHECKPOINT_DATABASE_URL: postgresql://app_worker:${APP_WORKER_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      CHECKPOINT_DATABASE_URL: postgresql://app_worker:${APP_WORKER_DB_PASSWORD:?run make env}@postgres:5432/${HARBORLINE_DB_NAME:-harborline}
       # commerce-mcp (M5.2a): the worker is its only caller; the api gets neither the URL nor
       # the token.
       MCP_URL: http://commerce-mcp:8080/mcp
@@ -340,7 +342,7 @@ services:
     environment:
       # The host uid has no passwd entry in the image (HOME would be /); nothing is written there.
       HOME: /tmp
-      MCP_DATABASE_URL: postgresql+asyncpg://mcp_app:${MCP_APP_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      MCP_DATABASE_URL: postgresql+asyncpg://mcp_app:${MCP_APP_DB_PASSWORD:?run make env}@postgres:5432/${HARBORLINE_DB_NAME:-harborline}
       MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?run make env}
       # Host header values /mcp accepts: the worker's (service name and container port) and
       # host-side callers through the published 127.0.0.1 port.
@@ -430,7 +432,7 @@ services:
     environment:
       ENVIRONMENT: dev
       LOGISTICS_ENABLE_SIM_ADVANCE: "true"  # dev only: `make seed` advances the simulator clock
-      LOGISTICS_DATABASE_URL: postgresql+asyncpg://logistics:${LOGISTICS_DB_PASSWORD:?run make env}@postgres:5432/harborline
+      LOGISTICS_DATABASE_URL: postgresql+asyncpg://logistics:${LOGISTICS_DB_PASSWORD:?run make env}@postgres:5432/${HARBORLINE_DB_NAME:-harborline}
     ports: ["127.0.0.1:${LOGISTICS_PORT:-18070}:8070"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8070/healthz', timeout=2).status == 200 else 1)"]
