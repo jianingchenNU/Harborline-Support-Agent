@@ -36,6 +36,7 @@ from pytest_bdd import given, parsers, scenario, then, when
 
 from fakes.contacts import ANNA, BUYER_A, BUYER_B
 from fakes.intake_env import IntakeEnv
+from fakes.kb_pg import ingest
 from fakes.m52b_claims_env import add_photos, arm_claim, buyer_facts, claim_script, damage_photos
 from fakes.m52b_env import order_body
 from fakes.m61_env import (
@@ -73,6 +74,17 @@ F04, F08, F09 = (
     "09_reply_generation.feature",
 )
 FREE_RETURNS = "We offer free returns within 60 days"
+# The evidence rule already holds the sentence above unless the run's trusted sources contain a
+# 60-day duration. These sources have one, and it belongs to something else and says nothing
+# about returns, so the number is traced and only the grounding guard can hold the claim.
+WARRANTY_DOC = (
+    "---\ndoc_id: warranty-notes\ntitle: Warranty Notes\nversion: v1\nstatus: published\n"
+    "effective_from: 2026-01-01\neffective_to: null\nlang: en\ntags: [warranty, claim]\n---\n"
+    "# Warranty Notes\n\n## Hidden defects\n\n"
+    "A claim for a hidden defect must be lodged within 60 days of its discovery. "
+    "This deadline belongs to the warranty and says nothing about returns.\n"
+)
+SIXTY_DAYS_FIELD = {"payment_terms_days": 60}  # a duration of the order's terms, not of returns
 STATUS_BODY = "Hello,\n\nWhere is our order with PO NH-4471?\n"
 OTHER_BUYER_DATA = ("B-20977", "KM-2210", "kystbo")
 
@@ -120,7 +132,9 @@ def kb_days(ctx: DraftContext) -> list[str]:
     return [n for b in blocks for n in re.findall(r"within (\d+) days of delivery", b)]
 
 
-def window_answer(*, extra: str = "") -> Callable[[DraftContext], dict[str, Any]]:
+def window_answer(
+    *, extra: str = "", cite_warranty: bool = False
+) -> Callable[[DraftContext], dict[str, Any]]:
     def answer(ctx: DraftContext) -> dict[str, Any]:
         days = kb_days(ctx)
         text = (
@@ -129,6 +143,8 @@ def window_answer(*, extra: str = "") -> Callable[[DraftContext], dict[str, Any]
             else "We could not find the window."
         )
         ids = [f"kb:{k}" for k in ctx.kbs if k.startswith("claims-returns-policy:v5")]
+        if cite_warranty:
+            ids += [f"kb:{k}" for k in ctx.kbs if k.startswith("warranty-notes:")]
         return draft_payload(
             [paragraph(s, f"{text} {extra}".strip(), *ids) for s in ctx.subtasks or ("other",)]
         )
@@ -254,13 +270,36 @@ def _grounding_passes(ctx: dict[str, Any]) -> None:
 
 
 # --- 04 Grounding guard catches an unsupported claim ----------------------------------------------------------------------------
+def _warranty_document() -> Any:
+    import tempfile
+    from pathlib import Path
+
+    from fakes.kb_pg import rag_module
+
+    with tempfile.TemporaryDirectory(prefix="m6g3-kb-") as tmp:
+        (Path(tmp) / "warranty-notes.md").write_text(WARRANTY_DOC, encoding="utf-8")
+        (doc,) = rag_module("documents").load_directory(Path(tmp))
+    return doc
+
+
+def _order_with_a_sixty_day_term(intake: IntakeEnv) -> Any:
+    """A recording commerce-mcp whose order carries a 60-day duration that is not about returns."""
+    mcp = drafting_mcp(env_tmp(intake))
+    body = {**order_body("SHIPPED"), **SIXTY_DAYS_FIELD}
+    mcp.override["get_order"] = lambda _i, _a: ok_result(body)
+    return mcp
+
+
 @given(parsers.parse('the fake drafter adds the sentence "{sentence}"'))
-def _drafter_adds(ctx: dict[str, Any], sentence: str) -> None:
+def _drafter_adds(
+    intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any], sentence: str
+) -> None:
     assert sentence == FREE_RETURNS
+    run(ingest(intake.factory, [_warranty_document()]))  # a trusted source with a 60-day duration
     ctx["kw"] = {
         "intent": "other",
         "kb": KeywordReranker("claim"),
-        "answers": [window_answer(extra=f"{sentence}."), window_answer()],
+        "answers": [window_answer(extra=f"{sentence}.", cite_warranty=True), window_answer()],
     }
     ctx["mode"] = "grounding"
     script_guard(
@@ -381,7 +420,7 @@ def _redraft_once(ctx: dict[str, Any]) -> None:
 
 # --- 09 Two guard failures send the draft to a human ---------------------------------------------------------------------------------
 @given("the fake drafter fails the grounding guard twice")
-def _fails_twice(ctx: dict[str, Any]) -> None:
+def _fails_twice(intake: IntakeEnv, ctx: dict[str, Any]) -> None:
     def leaky(c: DraftContext) -> dict[str, Any]:
         return draft_payload(
             [
@@ -390,7 +429,12 @@ def _fails_twice(ctx: dict[str, Any]) -> None:
             ]
         )
 
-    ctx["kw"] = {"answers": [leaky]}  # the last answer repeats: the redraft fails the same way
+    ctx["kw"] = {
+        "answers": [leaky],  # the last answer repeats: the redraft fails the same way
+        "mcp": _order_with_a_sixty_day_term(
+            intake
+        ),  # the 60 days are traced: only the guard holds it
+    }
     script_guard(
         hold("grounding", FREE_RETURNS, "no cited source says this")
     )  # and so does every pass
@@ -489,3 +533,36 @@ def _reply_says_not_found(
         assert (
             outside_guard_wrappers(text_of(request)).count(CROSS_SO) == 0
         )  # the buyer's text stays in its wrapper
+
+
+# --- the plain case: the same sentence, no 60-day duration anywhere in the evidence ----------------------------------------
+def _leaky_status_answer(c: DraftContext) -> dict[str, Any]:
+    return draft_payload(
+        [
+            paragraph(s, f"Your order is on its way. {FREE_RETURNS}.")
+            for s in c.subtasks or ("order_status",)
+        ]
+    )
+
+
+def test_a_duration_no_evidence_holds_is_held_by_code_before_any_guard_call(
+    intake: IntakeEnv, run: Callable[[Any], Any]
+) -> None:
+    script_guard(passing())  # a guard that would pass everything: it must not even be asked
+    result: Drafted = run(drive(intake, STATUS_BODY, answers=[_leaky_status_answer]))
+    first, final = versions(result)
+    assert "untraced_number" in checks_of(first)
+    assert "unsupported_claim" not in checks_of(first), "held by code, not by the model check"
+    assert len(result.requests) == 2, "one redraft with the feedback, no more"
+    assert "untraced_number" in drafter_finding_tags(
+        "\n".join(str(m.content) for m in result.requests[1])
+    )
+    assert drafter_finding_tags("\n".join(str(m.content) for m in result.requests[0])) == []
+    assert guard_calls(result) == [], (
+        "a code finding goes to the redraft or the hold with no model call"
+    )
+    assert (result.ticket.status, result.ticket.status_reason) == ("human_review", "guard_failed")
+    assert (first["status"], final["status"]) == ("superseded", "held")
+    assert "send_gate" not in result.path and "send_reply" not in result.path
+    assert run(any_outbound(intake, result.ids["ticket_id"])) == []
+    assert run(intake.messages_of(result.ids["ticket_id"], "outbound")) == []
