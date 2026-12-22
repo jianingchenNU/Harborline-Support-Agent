@@ -46,7 +46,6 @@ from common.written import (
     AMBIGUOUS_NUMBER_WORDS,
     AMOUNT_NOUNS,
     COUNT_NOUNS,
-    ID_LABELS,
     TIME_NOUNS,
     Token,
     is_commitment_sentence,
@@ -56,7 +55,8 @@ from common.written import (
 from common.written_dates import is_month_word, read_dates, sentence_spans
 
 UNTRACED_NUMBER = "untraced_number"
-_VERSION = 2
+CLAIM_LINE = "claim_line"  # U10: the fact kind of a claim-line quantity (`draft_reply`)
+_VERSION = 3  # U2/U5: buyer identifiers, goods units and measures
 _MAX_DIGITS = 18
 
 
@@ -120,25 +120,212 @@ _WEEKDAYS = frozenset(
 )
 _WEEK_LABELS = frozenset(_words("week kw cw woche kalenderwoche semaine semana settimana"))
 _STEP_LABELS = frozenset(_words("step schritt étape etape paso passo stap"))
-_LABELS = ID_LABELS | {"n", "id", "sku", "doc", "document", "dokument", "documento", "version"}
 _DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
 # the identifier labels that name one kind of field: digits after them need that kind
+# U2: every identifier label names one kind; there is no unclassed label
 _LABEL_CLASS = {
-    **dict.fromkeys(_words("sku article artikel art item"), "sku"),
-    **dict.fromkeys(_words("version"), "version"),
-    **dict.fromkeys(_words("doc document dokument documento"), "document"),
+    **dict.fromkeys(
+        _words("sku article artikel art item articolo artículo articulo artigo"), "sku"
+    ),
+    **dict.fromkeys(_words("version fassung versión versione versie versão"), "version"),
+    **dict.fromkeys(_words("doc document dokument documento lieferschein"), "document"),
+    **dict.fromkeys(
+        _words("order po so bestellung auftrag commande pedido ordine bestelling encomenda"),
+        "order",
+    ),
+    **dict.fromkeys(_words("invoice rechnung facture factura fattura factuur fatura"), "invoice"),
+    **dict.fromkeys(_words("claim reklamation réclamation reclamación reclamo"), "claim"),
+    **dict.fromkeys(_words("container"), "container"),
+    **dict.fromkeys(_words("ticket"), "ticket"),
 }
 _CLASSES = frozenset(_LABEL_CLASS.values())
+ANY_KIND = "any"  # a generic label opening a sentence: an identifier the run trusts, any kind
+# U2/U3: a reference format names its kind
+_REF_KINDS = (
+    (re.compile(r"(?:so|po)-?\d[\w/-]*"), "order"),
+    (re.compile(r"inv-?\d[\w/-]*"), "invoice"),
+    (re.compile(r"clm-?\d[\w/-]*"), "claim"),
+    (re.compile(r"[a-z]{4}\d{7}"), "container"),
+)
+# a generic label ("no.", "Nr.", "n°", "number") takes the kind of the label directly before it
+_COPULA = frozenset(_words("is ist est es è é"))
+_DOC_INVOICE = frozenset(_words("commercial proforma pro-forma forma handelsrechnung commerciale"))
+_GENERIC_LABELS = frozenset(_words("no nr n number nummer numéro numero ref reference réf id code"))
+_FIELD_CLASS = {
+    **dict.fromkeys(("sku", "default_code", "product_code", "article", "item_code"), "sku"),
+    **dict.fromkeys(("version", "order_version"), "version"),
+    **dict.fromkeys(("doc_id", "document_id", "document"), "document"),
+    **dict.fromkeys(("so_no", "po_no", "order", "order_no", "order_ref"), "order"),
+    **dict.fromkeys(("number", "invoice", "invoice_no", "invoice_number"), "invoice"),
+    **dict.fromkeys(("claim_id",), "claim"),
+    **dict.fromkeys(("container_nos", "container_no", "container"), "container"),
+    **dict.fromkeys(("ticket_ref",), "ticket"),
+}
 
 
 def _field_class(key: str) -> str | None:
-    if key in ("sku", "default_code", "product_code", "article", "item_code"):
-        return "sku"
-    if key in ("version", "order_version"):
-        return "version"
-    if key in ("doc_id", "document_id", "document"):
-        return "document"
-    return None
+    return _FIELD_CLASS.get(key)
+
+
+# U3: digits with unit-like letters are no identifier
+_GLUED_UNIT = re.compile(
+    r"(\d{1,18})(h|hr|hrs|d|w|k|x|pcs|kg|kgs|g|t|cm|mm|m|km|m2|m3|cbm|l|lb|lbs|ft|%)"
+)
+_PREFIX_UNIT = re.compile(r"(kw|cw|w|q)(\d{1,2})")
+_GLUED_CODE = re.compile(r"(\d{1,18})([a-z]{3})|([a-z]{3})(\d{1,18})")
+# a reference format of the system: a buyer token shorter than five characters needs one
+_REF_FORMAT = re.compile(r"(?:so|inv|clm|po)-?\d[\w/-]*|[a-z]{4}\d{7}|b/l[\w-]*")
+_DOC_FILE = re.compile(r"(.+)\.(pdf|docx?|xlsx?|csv|jpe?g|png|tiff?|zip|txt)")
+# U5: measures, each by its own unit
+_MEASURE = {
+    **dict.fromkeys(
+        _words("kg kgs kilo kilos kilogram kilograms kilogramm kilogramme kilogrammes"), "kg"
+    ),
+    **dict.fromkeys(_words("g gram grams gramm gramme grammes"), "g"),
+    **dict.fromkeys(_words("t tonne tonnes ton tons"), "t"),
+    **dict.fromkeys(_words("cm"), "cm"),
+    **dict.fromkeys(_words("mm"), "mm"),
+    **dict.fromkeys(_words("m metre metres meter meters"), "m"),
+    **dict.fromkeys(_words("km"), "km"),
+    **dict.fromkeys(_words("m2 sqm"), "m2"),
+    **dict.fromkeys(_words("m3 cbm"), "m3"),
+    **dict.fromkeys(_words("l litre litres liter liters"), "l"),
+    **dict.fromkeys(_words("inch inches"), "inch"),
+    **dict.fromkeys(_words("ft feet foot"), "ft"),
+    **dict.fromkeys(_words("lb lbs"), "lb"),  # "pounds" is a weight only beside "weighs"
+}
+_MEASURE_FIELD = re.compile(r"_(kg|g|t|cm|mm|m|km|m2|m3|cbm|l|lb)$")
+# U5: goods units that differ from pieces when the evidence names them
+_UNIT_CLASS = {
+    **dict.fromkeys(
+        _words("pallet pallets palette paletten palettes palé palés palet palets bancale bancali"),
+        "pallet",
+    ),
+    **dict.fromkeys(_words("container containers teu feu"), "container"),
+    **dict.fromkeys(
+        _words(
+            "carton cartons karton kartons cartone cartoni box boxes kiste kisten caja cajas"
+            " caisse caisses scatola scatole crate crates caixa caixas doos kist kisten krat"
+            " kratten"
+        ),
+        "carton",
+    ),
+    **dict.fromkeys(
+        _words("document documents dokument dokumente documento documentos documenti documenten"),
+        "document",
+    ),
+}
+_DOC_NOUNS = frozenset(w for w, c in _UNIT_CLASS.items() if c == "document")
+_PER = frozenset(_words("per pro par por je"))
+# U7: business days are their own unit
+_BUSINESS = re.compile(
+    r"business|working|work|werk|arbeit|bank|ouvr[ée]|ouvrable|h[áa]bil|laborable|lavorativ|"
+    r"[úu]til|[úu]teis",
+    re.IGNORECASE,
+)
+_DISCOUNT = re.compile(r"discounts?|rabatt\w*|remises?|descuentos?|scont[oi]|kortings?|descontos?")
+_SKU_HEADERS = frozenset(_words("sku article artikel articolo artículo articulo"))
+
+
+def _labelled(s: str) -> list[str]:
+    """The identifiers after a label in a trusted text, as "kind:value" and the bare value."""
+    if not any(c.isdigit() for c in s):
+        return []
+    norm = normalise(s)
+    toks = [t for t in tokens(norm) if t.kind != "sp"]
+    out: list[str] = []
+    for a, b in _chains_of(toks):
+        part = toks[a : b + 1]
+        if not any(t.kind == "num" for t in part):
+            continue
+        cls, _ = _label_at(toks, a)
+        value = norm[part[0].start : part[-1].end].lower()
+        if cls is not None and len(value) <= 64 and not _unit_like(value):
+            out += [f"{cls}:{value}", value]
+    return out
+
+
+def _unit_class(word: str) -> str:
+    return _UNIT_CLASS.get(word.lower(), "piece")
+
+
+def _w(toks: Sequence[Token], k: int) -> str:
+    return toks[k].text.lower() if 0 <= k < len(toks) and toks[k].kind == "word" else ""
+
+
+def _label_at(toks: Sequence[Token], a: int) -> tuple[str | None, bool]:
+    """U2: the kind of the identifier label directly before token a, and whether a colon stands
+    between ("Order: 5"). Only "#", "°" and the dot of "no." / "Nr." may stand between; a full
+    stop or a bracket ends the label."""
+    q, colon = a - 1, False
+    if q >= 0 and toks[q].kind != "word":
+        mark = toks[q].text
+        if mark in ("#", "°", "º"):
+            q -= 1
+        elif mark == ":":
+            colon, q = True, q - 1
+        elif mark == "." and _w(toks, q - 1) in ("no", "nr", "n"):
+            q -= 1
+        else:
+            return None, False
+    word = _w(toks, q)
+    if not colon and word in _COPULA and _w(toks, q - 1) in _GENERIC_LABELS:
+        q -= 1  # "Your order number is 7": the copula after a generic label
+        word = _w(toks, q)
+    if word in _GENERIC_LABELS:
+        q -= 1
+        if q >= 0 and toks[q].text == "#":
+            q -= 1
+        if q < 0 or toks[q].kind == "nl" or toks[q].text in ".!?":
+            return ANY_KIND, colon  # "Nr. 4471" opening a sentence: a trusted identifier
+        word = _w(toks, q)
+    cls = _LABEL_CLASS.get(word)
+    if cls == "invoice" and _w(toks, q - 1) in _DOC_INVOICE:
+        return "document", colon  # "commercial invoice 318": a document of the order
+    return cls, colon
+
+
+def _chains_of(toks: Sequence[Token]) -> Iterable[tuple[int, int]]:
+    """Token ranges [a, b] glued with no blank (words, numbers, and - / # _ . : between them);
+    trailing marks belong to no chain. Linear."""
+
+    def link(t: Token) -> bool:
+        return t.kind in ("word", "num") or (t.kind == "p" and t.text in "-/#_.:\u2013")
+
+    a, n = 0, len(toks)
+    while a < n:
+        b = a
+        while (
+            b + 1 < n and toks[b + 1].start == toks[b].end and link(toks[b]) and link(toks[b + 1])
+        ):
+            b += 1
+        nxt = b + 1
+        while b > a and toks[b].kind == "p":
+            b -= 1
+        yield a, b
+        a = nxt
+
+
+def _unit_like(value: str) -> bool:
+    """U3: "24h", "KW3", "5k", "500EUR": a unit, a week, a multiple or a currency, no identifier."""
+    if _GLUED_UNIT.fullmatch(value) or _PREFIX_UNIT.fullmatch(value):
+        return True
+    m = _GLUED_CODE.fullmatch(value)
+    return m is not None and _currency_code((m[2] or m[3]).upper()) is not None
+
+
+def _buyer_token(value: str) -> bool:
+    """U3: a buyer's token is an identifier with five characters or more, letters and digits,
+    or in a reference format of the system; never a unit-like token."""
+    if _unit_like(value) or re.fullmatch(r"\d+[^\W\d_]+", value):
+        return False  # "500net": a number with a word glued to it, no reference
+    if _REF_FORMAT.fullmatch(value):
+        return True
+    return (
+        len(value) >= 5
+        and re.search(r"\d", value) is not None
+        and re.search(r"[^\W\d_]", value) is not None
+    )
 
 
 _RANGE = frozenset(
@@ -166,10 +353,22 @@ _UNIT_END = [
 _UNIT_RE = [(u, re.compile(rf"(?:{p})$")) for u, p in _UNIT_END]
 _UNIT_WORD = {
     **dict.fromkeys(_words("dag dia día dias días jour jours"), "day"),
-    **dict.fromkeys(_words("week"), "week"),
+    **dict.fromkeys(_words("week wk wks"), "week"),
     **dict.fromkeys(_words("mois mes meses mese mesi mês"), "month"),
     **dict.fromkeys(_words("an ans año años anno anni ano anos jaar yr yrs"), "year"),
     **dict.fromkeys(_words("hr hrs uur uren hora horas ora ore"), "hour"),
+    # K2: decades and semesters are time units of their own
+    **dict.fromkeys(
+        _words(
+            "decade decades jahrzehnt jahrzehnte jahrzehnten jahrzehnts dekade dekaden décennie "
+            "décennies década décadas decennio decenni decennium decennia"
+        ),
+        "decade",
+    ),
+    **dict.fromkeys(
+        _words("semester semesters semestre semestres semestri sem sems"),
+        "semester",
+    ),
 }
 _FRACTION = re.compile(
     r"half|halves|hälfte|halb\w*|drittel|viertel|moitié|tiers|quart|mitad|medio|"
@@ -203,7 +402,9 @@ _PERCENT_PHRASES = frozenset(
     {("pour", "cent"), ("por", "ciento"), ("per", "cento"), ("por", "cento")}
 )
 _GROUPED = re.compile(r"\d{1,3}(?:[,.\u00a0 ]\d{3})+")
-_TABLE_GOODS = re.compile(r"qty|quantit|menge|anzahl|pcs|pieces|units|count|cantidad|quantità")
+_TABLE_GOODS = re.compile(
+    r"qty|quantit\w*|menge|anzahl|pcs|pieces|units|count|cantidad|quantità|stück|stk"
+)
 _DOC_EXT = frozenset(_words("pdf docx xlsx csv jpg png"))
 _ADDR = re.compile(
     r"(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,30}:)?//[^\s<>\"'()\[\]]+"
@@ -213,7 +414,12 @@ _ADDR = re.compile(
     re.IGNORECASE,
 )
 _TARGET = re.compile(r"\]\(\s*([^)\s]+)|href\s*=\s*[\"']?([^\"'\s>]+)", re.IGNORECASE)
-_DEFANG = re.compile(r"\[\.\]|\(\.\)|\[dot\]|\(dot\)|%2e|[\u3002\uff0e\u2024\ufe52]", re.IGNORECASE)
+_DEFANG = re.compile(
+    r"\[\.\]|\(\.\)|\[dot\]|\(dot\)|%2e|[\u3002\uff0e\u2024\ufe52]"
+    r"|(?<=[a-z0-9]),(?=(?:com|net|org|info|biz|io|de|uk|eu|fr|nl|pt|cn|ch|pl|se|dk|fi"
+    r"|example)\b)",  # S5: "harborline,com"
+    re.IGNORECASE,
+)
 _ISO_DT = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?")
 _OUTSIDE = frozenset(
     _words(
@@ -231,10 +437,17 @@ def _outside(key: str) -> bool:
 
 _PRODUCT = frozenset(_words("desc description product product_name name title"))
 _PHRASE_FIELDS = frozenset(_words("payment_terms statement basis"))
-_INT_GOODS = re.compile(r"qty|quantit|packages|pieces|cartons|units|pallets|count|missing|damaged")
+_INT_GOODS = re.compile(
+    r"(?<!new_)qty|quantit|packages|pieces|cartons|units|pallets|count|missing|damaged|moq|"
+    r"min_order"
+)
 _INT_IDENT = re.compile(r"(?:^|_)(?:id|no|nr|number|ref|version|sku|code)$")
 _PCT_FIELD = re.compile(r"percent|pct|_rate$")
 _SETS = (
+    "proposal_goods",
+    "text_goods",
+    "measures",
+    "buyer_idents",
     "money",
     "percentages",
     "dates",
@@ -270,12 +483,15 @@ def time_unit(word: str) -> str | None:
     return None
 
 
-def _stem(word: str) -> str:
+def _stems(word: str) -> set[str]:
+    """The word and each of its forms without a plural or case ending (K1: "glasses" and
+    "glass" share "glass")."""
     w = word.lower()
+    out = {w}
     for end in ("es", "s", "en", "n", "e"):
         if w.endswith(end) and len(w) - len(end) >= 3:
-            return w[: -len(end)]
-    return w
+            out.add(w[: -len(end)])
+    return out
 
 
 def _pct(p: Decimal) -> str:
@@ -393,19 +609,28 @@ class _Text:
         return out
 
     def _markers(self) -> frozenset[int]:
-        """The numbers of a list "1. 2. 3." at line starts or after a step word, if they run
-        1, 2, ... without a gap (a lone "1." at a line start is one item)."""
-        seen: set[int] = set()
+        """U4: the token indexes of list markers: a number at a line start with "." or ")"
+        directly after it (or after a step word), in the sequence 1, 2, ... n (a new list starts
+        at 1; a lone "1." is one item)."""
+        out: set[int] = set()
+        expected = 1
         for k, t in enumerate(self.toks):
             if t.kind != "num" or not t.text.isdigit() or len(t.text) > 3:
                 continue
-            nxt = self.toks[k + 1].text if k + 1 < len(self.toks) else ""
-            if (k in self.line_start and nxt in (".", ")")) or self.word(k - 1) in _STEP_LABELS:
-                seen.add(int(t.text))
-        run = 0
-        while run + 1 in seen:
-            run += 1
-        return frozenset(range(1, run + 1))
+            nxt = self.toks[k + 1] if k + 1 < len(self.toks) else None
+            dotted = (
+                k in self.line_start
+                and nxt is not None
+                and nxt.text in (".", ")")
+                and nxt.start == t.end
+            )
+            if not (dotted or self.word(k - 1) in _STEP_LABELS):
+                continue
+            v = int(t.text)
+            if v in (expected, 1):
+                out.add(k)
+                expected = v + 1
+        return frozenset(out)
 
     def _table_columns(self) -> dict[int, str]:
         """Token index -> header cell text, for the tokens in the cells of a table row."""
@@ -462,15 +687,18 @@ def _value_word(txt: _Text, k: int) -> tuple[int | None, int]:
     return best, last
 
 
-def _after(txt: _Text, k: int, nouns: set[str], inner: bool = False) -> tuple[str, str, list[int]]:
-    """What the number ending at token k counts: ("duration", unit), ("goods", noun),
-    ("unknown", noun) or ("none", ""), and the token indexes of the further range ends
-    ("5 to 10 days", "two or seven days")."""
+def _after(
+    txt: _Text, k: int, nouns: set[str], inner: bool = False
+) -> tuple[str, str, list[int], bool]:
+    """What the number ending at token k counts: ("measure", unit), ("duration", unit),
+    ("goods", noun), ("unknown", noun) or ("none", ""), the token indexes of the further range
+    ends ("5 to 10 days", "two or seven days"), and whether the unit or noun stands directly
+    after the number (U1)."""
     toks, j = txt.toks, k + 1
     ends: list[int] = []
     while j + 1 < len(toks) and len(ends) < 3 and toks[j].text.lower() in _RANGE:
         nxt = toks[j + 1]
-        if nxt.kind == "num" and nxt.text.isdigit():
+        if nxt.kind == "num" and nxt.text.isdigit() and len(nxt.text) <= _MAX_DIGITS:
             ends.append(j + 1)
             j += 2
         elif _value_word(txt, j + 1)[0] is not None:
@@ -488,28 +716,53 @@ def _after(txt: _Text, k: int, nouns: set[str], inner: bool = False) -> tuple[st
         while q < j + 3 and txt.word(q) in _ARTICLES:
             q += 1
         if q < len(toks) and toks[q].kind == "num" and toks[q].text.isdigit():
-            kind, unit, _ = _after(txt, q, nouns, inner=True)
-            return kind, unit, []
+            kind, unit, _, _ = _after(txt, q, nouns, inner=True)
+            return kind, unit, [], False
         inner_value, last = _value_word(txt, q)
         if inner_value is not None:
-            kind, unit, _ = _after(txt, last, nouns, inner=True)
-            return kind, unit, []
+            kind, unit, _, _ = _after(txt, last, nouns, inner=True)
+            return kind, unit, [], False
+    first_word = txt.word(j)
+    if first_word in _MEASURE:  # U5: "120 kg" is a measure, never goods
+        return "measure", _MEASURE[first_word], ends, True
+    if (
+        first_word in _PER
+        and _goods_noun(txt.word(j + 1), nouns)
+        and not txt.money_sentence(toks[k].start)  # "a price of 120 per table" is money
+    ):
+        return "goods", "piece", ends, True  # "packed 48 per carton": pieces per carton
     words: list[str] = []
-    while len(words) < 3:
+    while len(words) < 4:  # K1: two describing words, then a two-word unit ("full working days")
         w = txt.word(j + len(words))
         if not w or w in _FUNCTION_WORDS or (w not in _COUNT and number_word_value(w) is not None):
             break
         words.append(w)
     head = next((q for q, w in enumerate(words) if time_unit(w) is not None), None)
+    if head is not None and head > 2 and not _BUSINESS.match(words[head - 1]):
+        head = None  # K1: at most two describing words
     kind = "duration"
     if head is None:
-        head = next((q for q, w in enumerate(words) if w in _COUNT or _stem(w) in nouns), None)
+        head = next((q for q, w in enumerate(words[:3]) if _goods_noun(w, nouns)), None)
         kind = "goods"
     if head is not None and (head + 1 >= len(words) or words[head + 1] not in AMOUNT_NOUNS):
         w = words[head]
-        return kind, (time_unit(w) or "") if kind == "duration" else w, ends
+        if kind == "goods":
+            return kind, w, ends, head == 0
+        unit = time_unit(w) or ""
+        around = [*words[: head + 1], txt.word(j + head + 1)]  # "jours ouvrés", "Werktagen"
+        if any(_BUSINESS.match(x) for x in around if x):
+            unit = f"business_{unit}"  # U7
+        return kind, unit, ends, head == 0
     first = words[0] if words else ""
-    return ("unknown", first, ends) if first else ("none", "", ends)
+    return ("unknown", first, ends, True) if first else ("none", "", ends, False)
+
+
+def _goods_noun(w: str, nouns: set[str]) -> bool:
+    return (
+        bool(w)
+        and (w in _COUNT or w in _DOC_NOUNS or bool(_stems(w) & nouns))
+        and w not in _MEASURE
+    )
 
 
 def _compound(word: str) -> tuple[str, Any] | None:
@@ -545,25 +798,6 @@ def _phrases(txt: _Text, a: int, b: int) -> list[str]:
         if w and w not in _FUNCTION_WORDS and number_word_value(w) is None:
             out.append(fmt.format(w=w, r=run))
     return out
-
-
-def _chains(txt: _Text) -> Iterable[tuple[int, int]]:
-    """Token ranges [a, b] glued with no blank (words, numbers, and - / # _ . : between them);
-    trailing marks belong to no chain. Linear."""
-    toks, a, n = txt.toks, 0, len(txt.toks)
-
-    def link(t: Token) -> bool:
-        return t.kind in ("word", "num") or (t.kind == "p" and t.text in "-/#_.:\u2013")
-
-    while a < n:
-        b = a
-        while b + 1 < n and txt.glued(b + 1) and link(toks[b]) and link(toks[b + 1]):
-            b += 1
-        nxt = b + 1
-        while b > a and toks[b].kind == "p":
-            b -= 1
-        yield a, b
-        a = nxt
 
 
 _BARE_DOLLAR = re.compile(r"(?<![A-Za-z])\$|dollars?(?![^\W\d_])", re.IGNORECASE)
@@ -676,6 +910,9 @@ def _numbers(txt: _Text, ev: NumberEvidence) -> Iterable[_Num]:
     the shared readers."""
     r = txt.reading
     for m in r.amounts:
+        if abs(m.amount_minor) >= 10**_MAX_DIGITS:  # U9: never str() or int() of such a run
+            yield _Num("number", None, "an amount of more than eighteen digits")
+            continue
         yield _Num(
             "amount",
             (m.amount_minor, m.currency),
@@ -694,7 +931,7 @@ def _numbers(txt: _Text, ev: NumberEvidence) -> Iterable[_Num]:
     toks = txt.toks
     named = _in_product_names(txt, ev.products)
     mails = [(m.start(), m.end()) for m in _EMAIL.finditer(txt.norm)]
-    for a, b in _chains(txt):
+    for a, b in _chains_of(txt.toks):
         if a in txt.consumed:
             continue
         part = toks[a : b + 1]
@@ -713,7 +950,7 @@ def _numbers(txt: _Text, ev: NumberEvidence) -> Iterable[_Num]:
             t, w = toks[k], toks[k].text.lower()
             if (
                 t.kind != "word"
-                or (w in AMBIGUOUS_NUMBER_WORDS and not _ambiguous_is_number(txt, k))
+                or (w in AMBIGUOUS_NUMBER_WORDS and not _ambiguous_is_number(txt, k, ev.nouns))
                 or (txt.word(k - 1), w) in _PERCENT_PHRASES  # "1 pour cent" is a percent
                 or txt.covered(t)
                 or k in txt.consumed
@@ -764,38 +1001,57 @@ def _tel(w: str) -> bool:  # "Fünftel", "Zehntel", "vijfde" is an ordinal
 
 
 def _role(txt: _Text, ev: NumberEvidence, a: int, b: int) -> _Num:
-    """The one role of the digits at tokens a..b, from their form and position (S1)."""
+    """The one role of the digits at tokens a..b, from their form and position (S1). U1: what
+    stands after the number decides first (a measure, a time unit, a goods noun), then the
+    table column, the label, the list marker, the identifier, verbatim."""
     toks = txt.toks
     part = toks[a : b + 1]
     text = txt.norm[part[0].start : part[-1].end]
     low = text.lower()
     if any(t.kind == "num" and len(re.sub(r"\D", "", t.text)) > _MAX_DIGITS for t in part):
         return _Num("number", None, text[:40])  # never int() (S4)
-    before = txt.word(a - 1)
-    if not before and a > 0 and toks[a - 1].text in ".:#(°º":
-        before = txt.word(a - 2)  # "No. 5", "Order: 5", "#5"
+    before = txt.word(a - 1)  # U2: directly before, never across a full stop or a bracket
     if _TIME.fullmatch(low):  # "12 April 14:00": the time after a date is a time
         return _Num("time", low.zfill(5), text)
     if is_month_word(before) or is_month_word(txt.word(b + 1)):
         return _Num("unreadable_date", None, text, ("unreadable_date",))
     if _ORDINAL_SUFFIX.fullmatch(low):
         return _Num("day", int(re.sub(r"\D", "", low)), text)
-    nxt = toks[b + 1] if b + 1 < len(toks) else None  # "weighs 50 pounds": a measure
+    nxt = toks[b + 1] if b + 1 < len(toks) else None  # "weighs 50 pounds": a measure (U5)
     if (
         nxt is not None
         and any(x <= nxt.start < y for x, y in txt.reading.weight_spans)
         and not txt.money_sentence(nxt.start)  # "The total is 960 pounds net" stays money
     ):
-        digits_only = re.sub(r"\D", "", low)
-        return _Num("goods", int(digits_only) if digits_only else 0, text)
-    has_letter = any(t.kind == "word" for t in part)
+        digits_only = re.sub(r"\D", "", low)[:_MAX_DIGITS]
+        unit = _MEASURE.get(txt.word(b + 1), "lb")
+        return _Num("measure", (int(digits_only) if digits_only else 0, unit), text)
+    if any(t.kind == "word" for t in part):
+        return _lettered(txt, ev, a, b, low, text)
     nums = [t for t in part if t.kind == "num"]
     is_range = len(part) == 3 and len(nums) == 2 and part[1].text in _DASHES
-    if has_letter:
-        return _Num("identifier", low, text)
-    if before in _LABELS and low.replace(".", "").isdigit():
-        cls = _LABEL_CLASS.get(before)  # "SKU 7" needs a SKU 7, not a version 7
-        return _Num("identifier", f"{cls}:{low}" if cls else low, text)
+    grouped = _GROUPED.fullmatch(text) is not None  # A5: "1,150", "1 150", "1.150"
+    plain = grouped or (len(part) == 1 and nums[0].text.isdigit())
+    cls, colon = _label_at(toks, a)
+    after: tuple[str, str, list[int], bool] | None = None
+    if plain:  # U1: the word after the number decides first
+        after = _after(txt, b, ev.nouns)
+        kind, unit, ends, direct = after
+        n = int(re.sub(r"\D", "", text))
+        if kind == "measure":
+            return _Num("measure", (n, unit), text, at=part[0].start)
+        if kind == "duration" or (kind == "goods" and (direct or cls is None)):
+            num = _with_range(txt, kind, unit, n, ends, text, part[0].start)
+            return replace(num, phrase=_goods_phrase(txt, a, b)) if num.role == "goods" else num
+    header = txt.cells.get(a)
+    if header is not None and len(nums) == 1:
+        cell = _table_cell(header, text)
+        if cell is not None:
+            return cell
+    if cls is not None and low.replace(".", "").isdigit():
+        typed = f"{cls}:{low}"  # "SKU 7" needs a SKU 7, not a version 7 (U2)
+        if not colon or typed in ev.idents:  # across a colon: a trusted identifier only
+            return _Num("identifier", typed, text)
     ra, rb = txt.run[a][0], txt.run[b][1]
     digits = ""
     if rb - ra <= 8:  # S6: only a short run can be one identifier; amounts and dates are no part
@@ -810,7 +1066,7 @@ def _role(txt: _Text, ev: NumberEvidence, a: int, b: int) -> _Num:
         return _Num("long_identifier", (digits, after_term), text, at=part[0].start)
     day_month = _day_month(txt, part, b)
     if is_range or day_month is not None:
-        kind, unit, _ = _after(txt, b, ev.nouns)
+        kind, unit, _, _ = _after(txt, b, ev.nouns)
         ends = (
             (int(nums[0].text), int(nums[1].text))
             if is_range and all(n.text.isdigit() for n in nums)
@@ -818,25 +1074,26 @@ def _role(txt: _Text, ev: NumberEvidence, a: int, b: int) -> _Num:
         )
         if kind in ("duration", "goods") and ends is not None:
             return _Num(
-                "range", (kind, unit if kind == "duration" else "", ends), text, at=part[0].start
+                "range",
+                (kind, unit if kind == "duration" else _unit_class(unit), ends),
+                text,
+                at=part[0].start,
             )
+        if day_month is not None and kind in ("duration", "goods", "measure"):
+            return _Num("verbatim", tuple(_phrases(txt, a, b)), text)  # U1: "5/11 pieces"
+        if day_month is not None and txt.commitment(part[0].start) and not _date_slot(txt, a):
+            return _Num("number", None, text)  # K3: "We will refund 8-12." is no date
         if day_month is not None:  # "12/01", "12-01", "12.01.": an evidence date in either order
             return _Num("day_month", (day_month, tuple(_phrases(txt, a, b))), text)
         return _Num("number", None, text)
-    grouped = _GROUPED.fullmatch(text)  # A5: "1,150", "1 150", "1.150" by value and type
-    if not grouped and (len(nums) > 1 or not nums[0].text.isdigit()):
+    if not plain:
         return _Num("verbatim", tuple(_phrases(txt, a, b)), text)  # "30/70", "1,250.00", "7.5"
     n = int(re.sub(r"\D", "", text))
     if before in _WEEK_LABELS:
         return _Num("week", n, text)
-    if n in txt.markers and (a in txt.line_start or before in _STEP_LABELS):
+    if a in txt.markers:  # U4
         return _Num("list", n, text)
-    header = txt.cells.get(a)
-    if header is not None and (
-        _TABLE_GOODS.search(header) or any(w in _COUNT for w in header.split())
-    ):
-        return _Num("goods", n, text, at=part[0].start)
-    kind, unit, ends = _after(txt, b, ev.nouns)
+    kind, unit, ends, _ = after if after is not None else _after(txt, b, ev.nouns)
     if kind in ("duration", "goods"):
         num = _with_range(txt, kind, unit, n, ends, text, part[0].start)
         return replace(num, phrase=_goods_phrase(txt, a, b)) if num.role == "goods" else num
@@ -851,6 +1108,82 @@ def _role(txt: _Text, ev: NumberEvidence, a: int, b: int) -> _Num:
     if kind == "unknown":  # T4: a finding unless verbatim; the detail says how to write it
         return _Num("unknown_noun", tuple(_phrases(txt, a, b)), text)
     return _Num("verbatim", tuple(_phrases(txt, a, b)), text)
+
+
+def _lettered(txt: _Text, ev: NumberEvidence, a: int, b: int, low: str, text: str) -> _Num:
+    """Digits glued to letters: a unit (U3, U5), a week, a multiple, a file name of an
+    evidence document (U10) or an identifier of its kind (U2)."""
+    if (m := _GLUED_UNIT.fullmatch(low)) is not None:
+        n, unit = int(m[1]), m[2]
+        if unit in ("h", "hr", "hrs", "d", "w"):
+            u = {"d": "day", "w": "week"}.get(unit, "hour")
+            return _Num("duration", (n, u), text, at=txt.toks[a].start)
+        if unit in ("pcs", "x"):
+            return _Num("goods", (n, "piece"), text, at=txt.toks[a].start)
+        if unit == "%":
+            return _Num("percentage", _pct(Decimal(n)), text, ("percentage", _pct(Decimal(n))))
+        if unit == "k":
+            return _Num("number", None, text)  # "5k": 5,000 without a currency
+        return _Num("measure", (n, _MEASURE.get(unit, unit)), text, at=txt.toks[a].start)
+    if (m := _PREFIX_UNIT.fullmatch(low)) is not None:
+        if m[1] == "q":
+            return _Num("number", None, text)  # a quarter: no evidence holds one
+        return _Num("week", int(m[2]), text)
+    if _unit_like(low):
+        return _Num("number", None, text)  # "500EUR": an amount no reader read
+    file = _DOC_FILE.fullmatch(low)
+    value = file[1] if file is not None else low
+    cls, colon = _label_at(txt.toks, a)
+    if cls == "document" and _REF_KINDS[1][0].fullmatch(value):
+        cls = "invoice"  # "commercial invoice INV-2026-2102" names the invoice itself
+    if cls is not None:
+        return _Num("identifier", f"{cls}:{value}", text, ("colon",) if colon else ())
+    return _Num("identifier", value, text)
+
+
+def _table_cell(header: str, text: str) -> _Num | None:
+    """U8: a number in a table column by its header, matched by whole words; an amount word or
+    a currency wins over a goods word; "SKU", "Article", "Item no." give the identifier."""
+    words = re.findall(r"[^\W\d_]+|[%#€$£¥]", header.lower())
+    low = text.lower()
+    if set(words) & _SKU_HEADERS or ("item" in words and {"no", "nr", "number", "#"} & set(words)):
+        return _Num("identifier", f"sku:{low}", text)
+    plain = re.sub(r"[,\u00a0 ]", "", low)
+    if not re.fullmatch(r"\d{1,15}(?:\.\d{1,4})?", plain):
+        return None
+    value = Decimal(plain)
+    if (
+        "%" in words
+        or any(_PERCENT_STEM.match(w) for w in words)
+        or (any(_DISCOUNT.fullmatch(w) for w in words) and not any(w in _COUNT for w in words))
+    ):  # "Discount": a percentage column; "Cartons of discount" stays goods
+        return _Num("percentage", _pct(value), text, ("percentage", _pct(value)))
+    if any(_currency_code(w.upper()) is not None for w in words):
+        return _Num("number", None, text)  # K4: an amount in a table needs its currency in the cell
+    if any(w in AMOUNT_NOUNS and not _DISCOUNT.fullmatch(w) for w in words):
+        return _Num("number", None, text)  # an amount without a currency
+    goods = next(
+        (w for w in words if w in _COUNT or w in _DOC_NOUNS or _TABLE_GOODS.fullmatch(w)), None
+    )
+    if goods is not None and value == value.to_integral_value():
+        return _Num("goods", (int(value), _unit_class(goods)), text)
+    return None
+
+
+_DATE_PREP = frozenset(
+    _words(
+        "on by until till from before after since am bis ab vom zum le au du avant après jusqu "
+        "el del hasta desde antes il dal entro prima dopo op tot vanaf voor na em até desde antes"
+    )
+)
+
+
+def _date_slot(txt: _Text, a: int) -> bool:
+    """K3: a day and month directly after a date preposition, a weekday or "the" after one."""
+    w = txt.word(a - 1)
+    if w in ("the", "der", "dem"):
+        w = txt.word(a - 2)
+    return w in _DATE_PREP or w in _WEEKDAYS
 
 
 def _day_month(txt: _Text, part: list[Token], b: int) -> tuple[int, int] | None:
@@ -876,10 +1209,11 @@ def _day_month(txt: _Text, part: list[Token], b: int) -> tuple[int, int] | None:
     return None
 
 
-def _ambiguous_is_number(txt: _Text, k: int) -> bool:
-    """R3a, A3: a word that is an ordinary word too ("due", "sei", "una") counts as a number only
-    directly before a time unit ("entro due settimane") or before a capitalised closed-class word
-    ("due We will refund ..."); its value one stays a known limit."""
+def _ambiguous_is_number(txt: _Text, k: int, nouns: set[str]) -> bool:
+    """R3a, A3, U6: a word that is an ordinary word too ("due", "sei", "once") counts as a number
+    only directly before a time unit ("entro due settimane"), a goods noun ("sei cartoni", "once
+    cajas") or a capitalised closed-class word ("due We will refund ..."); its value one stays a
+    known limit."""
     v = number_word_value(txt.word(k))
     if v is None or v < 2:
         return False
@@ -887,6 +1221,8 @@ def _ambiguous_is_number(txt: _Text, k: int) -> bool:
     if nxt is None or nxt.kind != "word":
         return False
     low = nxt.text.lower()
+    if _goods_noun(low, nouns):
+        return True
     if low in _FUNCTION_WORDS:  # "Once an order": "an" is no time unit here
         return nxt.text[:1].isupper()
     return time_unit(low) is not None
@@ -908,9 +1244,10 @@ def _with_range(
     for q in ends:
         t = txt.toks[q]
         vals.append(int(t.text) if t.kind == "num" else (_value_word(txt, q)[0] or -1))
+    unit = unit if kind == "duration" else _unit_class(unit)  # U5: goods by their unit
     if len(vals) > 1:
-        return _Num("range", (kind, unit if kind == "duration" else "", tuple(vals)), text, at=at)
-    return _Num(kind, (n, unit) if kind == "duration" else n, text, at=at)
+        return _Num("range", (kind, unit, tuple(vals)), text, at=at)
+    return _Num(kind, (n, unit), text, at=at)
 
 
 def _word_role(txt: _Text, ev: NumberEvidence, k: int, last: int, v: int) -> _Num:
@@ -924,7 +1261,9 @@ def _word_role(txt: _Text, ev: NumberEvidence, k: int, last: int, v: int) -> _Nu
     )
     if _PERCENT_STEM.match(nxt):  # "five-percent", "fünf Prozent"
         return _Num("percentage", str(v), text, ("percentage", str(v)))
-    kind, unit, ends = _after(txt, last, ev.nouns)
+    kind, unit, ends, _ = _after(txt, last, ev.nouns)
+    if kind == "measure":
+        return _Num("measure", (v, unit), text, at=txt.toks[k].start)
     if kind in ("duration", "goods"):
         return _with_range(txt, kind, unit, v, ends, text, txt.toks[k].start)
     if kind == "unknown" and 2 <= v <= 12:
@@ -944,7 +1283,13 @@ class NumberEvidence:
         self.times: set[str] = set()
         self.durations: set[tuple[int, str]] = set()
         self.ranges: set[tuple[str, str, tuple[int, ...]]] = set()
-        self.goods: set[int] = set()
+        self.goods: set[tuple[int, str]] = set()  # U5: (quantity, unit class or "" unnamed)
+        self.measures: set[tuple[int, str]] = set()  # U5: (value, unit)
+        self.text_goods: set[tuple[int, str]] = set()  # U12: goods of a KB chunk or policy text
+        # U10: the claim-line quantities of the run's own create_claim (`kind: claim_line`); the
+        # decision API replaces them with those of its approval's actions
+        self.proposal_goods: set[tuple[int, str]] = set()
+        self.buyer_idents: set[str] = set()  # U2, U3: identifiers only the buyer wrote
         self.buyer_goods: set[str] = set()  # T1b: the buyer's goods phrases
         self.digit_ids: set[str] = set()  # T7: identifiers of six or more digits, no separators
         self.idents: set[str] = set()
@@ -971,20 +1316,21 @@ class NumberEvidence:
         if r == "long_identifier":  # T7
             digits, after_term = v
             return digits in self.digit_ids and not (after_term and committed)
-        if r in ("amount", "percentage", "time", "goods", "identifier"):
+        if r == "goods":
+            return self._goods(*v)
+        if r == "measure":
+            return v in self.measures
+        if r == "identifier":  # U2: of its kind; across a colon only a trusted one
+            kind, _, bare = str(v).partition(":")
+            if kind == ANY_KIND:
+                return bare in self.idents
+            return v in self.idents or (n.key != ("colon",) and v in self.buyer_idents)
+        if r in ("amount", "percentage", "time"):
             held: dict[str, set[Any]] = {
                 "amount": self.money,
                 "percentage": self.percentages,
                 "time": self.times,
-                "goods": self.goods,
-                "identifier": self.idents,
             }
-            if r == "identifier" and (typed := v.partition(":"))[1] and typed[0] in _CLASSES:
-                cls, _, bare = typed  # a labelled number: its own kind, or a plain identifier
-                return v in self.idents or (
-                    bare in self.idents
-                    and not any(f"{c}:{bare}" in self.idents for c in _CLASSES - {cls})
-                )
             return v in held[r]
         if r == "date":
             y, m, d = v
@@ -1008,17 +1354,38 @@ class NumberEvidence:
             if v in self.ranges:
                 return True
             return all(
-                ((x, unit) in self.durations) if kind == "duration" else x in self.goods
+                ((x, unit) in self.durations) if kind == "duration" else self._goods(x, unit)
                 for x in vals
             )
         if r in ("verbatim", "fraction", "unknown_noun"):
             return bool(v) and any(p in self.phrases for p in v)
         return r in ("list", "unchecked")
 
+    def text_only(self) -> NumberEvidence:
+        """U12: the goods quantities of the KB chunks and policy texts only (the restricted
+        path: any other goods or document quantity is account data)."""
+        ev = NumberEvidence()
+        ev.goods = set(self.text_goods)
+        ev.message_id = self.message_id
+        return ev
+
+    def _goods(self, n: int, unit: str) -> bool:
+        """U5: a quantity of the evidence with no unit named, or with the same unit."""
+        held = self.goods | self.proposal_goods
+        return (n, "") in held or (n, unit) in held
+
     # -- building (S2) --
     def add_facts(self, value: object, origin: str = "record") -> NumberEvidence:
+        dump = getattr(value, "model_dump", None)
+        if callable(dump):  # U11: a tool model as the drafter sees it
+            value = dump(mode="json", by_alias=True)
         if isinstance(value, Mapping):
             m = cast(Mapping[str, Any], value)
+            if m.get("kind") == CLAIM_LINE:  # U10: a quantity the run's own create_claim holds
+                qty: object = m.get("qty_affected")
+                if isinstance(qty, int) and not isinstance(qty, bool) and 0 < qty < 10**_MAX_DIGITS:
+                    self.proposal_goods.add((qty, ""))
+                return self
             if m.get("kind") == "order_not_found":
                 origin = "not_found"
             elif "decision" in m and "policy_id" in m:
@@ -1039,18 +1406,27 @@ class NumberEvidence:
                 else:
                     self._value(v, cur, str(f), origin)
         elif isinstance(value, list | tuple):
-            for v in cast(Sequence[object], value):
+            items = cast(Sequence[object], value)
+            if k == "documents":  # U10: the count of documents of a tool result
+                self.goods.add((len(items), "document"))
+            for v in items:
                 self._value(v, cur, key, origin)
         elif isinstance(value, bool) or value is None:
             return
         elif isinstance(value, int | float | Decimal) and _PCT_FIELD.search(k):
             self.percentages.add(_pct(Decimal(str(value))))
         elif isinstance(value, int):
+            if abs(value) >= 10**_MAX_DIGITS:
+                return  # U9: never str() of such a value
             unit = next((u for u in ("day", "week", "month", "year", "hour") if u in k), None)
             if unit:
-                self.durations.add((value, unit))
+                business = re.search(r"business|working", k) is not None  # U7
+                self.durations.add((value, f"business_{unit}" if business else unit))
+            elif (m := _MEASURE_FIELD.search(k)) is not None:  # U5: "weight_kg"
+                self.measures.add((value, _MEASURE.get(m[1], m[1])))
             elif _INT_GOODS.search(k):
-                self.goods.add(value)
+                named = next((c for c in ("pallet", "carton", "container") if f"{c}s" in k), "")
+                self.goods.add((value, named))
             elif _INT_IDENT.search(k):
                 self.idents.add(str(value))
                 if (cls := _field_class(k)) is not None:
@@ -1071,16 +1447,15 @@ class NumberEvidence:
             c = c.strip(".,;:!?()[]\"'")
             if len(c) <= 64 and re.search(r"\d", c) and re.search(r"[^\W\d_]", c):
                 self.idents.add(c)
-        toks = [t for t in tokens(normalise(s)) if t.kind != "sp"]
-        for q, t in enumerate(toks):  # "PO 5120": digits after an identifier label
-            label = next((x for x in toks[max(0, q - 2) : q][::-1] if x.kind == "word"), None)
-            if t.kind == "num" and label is not None and label.text.lower() in _LABELS:
-                self.idents.add(t.text.lower())
-                self._digit_id(t.text)
+        for value in _labelled(s):  # "PO 5120": digits after an identifier label, by kind
+            self.idents.add(value)
+            self._digit_id(value.partition(":")[2])
+        if origin == "not_found" and k == "reference":
+            self.idents.add(f"order:{low}")  # the order reference the buyer wrote (M6.5b)
         if _outside(k) or (origin == "not_found" and k == "reference"):
             return  # text from outside: the same identifier only
         if k in _PRODUCT:
-            self.nouns |= {_stem(w) for w in re.findall(r"[^\W\d_]{3,}", low)}
+            self.nouns |= {x for w in re.findall(r"[^\W\d_]{3,}", low) for x in _stems(w)}
             name = _product_key(s)
             content = [w for w in re.findall(r"[^\W\d_]+", name) if w not in _FUNCTION_WORDS]
             if len(content) >= 2 and len(name) <= 200:
@@ -1093,7 +1468,8 @@ class NumberEvidence:
             self.dates.add((int(m[1]), int(m[2]), int(m[3])))
             if m[4]:
                 self.times.add(m[4].zfill(5))
-        self.addresses |= {_address(m[0]) for m in _ADDR.finditer(s) if _is_address(m)}
+        if _field_class(k) is None and not _INT_IDENT.search(k):  # "so_no" is no web address
+            self.addresses |= {_address(m[0]) for m in _ADDR.finditer(s) if _is_address(m)}
 
     def _digit_id(self, ident: str) -> None:
         digits = re.sub(r"[\s./+()-]", "", ident)
@@ -1125,12 +1501,15 @@ class NumberEvidence:
             self.durations.add(v)
         elif r == "goods":
             self.goods.add(v)
+            self.text_goods.add(v)  # U12: only `add_text` (KB chunks, policy text) comes here
+        elif r == "measure":
+            self.measures.add(v)
         elif r == "identifier":
             self.idents.add(v)
             cls, _, bare = v.partition(":")
             if bare and cls in _CLASSES:
                 self.idents.add(bare)  # "SKU 7" in a trusted text is also a plain 7
-            self._digit_id(v)
+            self._digit_id(bare or v)
         elif r == "range":
             self.ranges.add(v)  # its ends are no single values ("5-10 days" is no "5 days")
         elif r in ("verbatim", "fraction", "unknown_noun"):
@@ -1139,8 +1518,27 @@ class NumberEvidence:
             self.digit_ids.add(v[0])
 
     def add_buyer_text(self, text: str) -> NumberEvidence:
-        """The buyer's message: identifiers, and goods quantities for the goods role (T1)."""
-        self._string(text, "note", "outside")
+        """The buyer's message: identifiers (U2, U3: never trusted across a colon; a token only
+        with five characters or a reference format, never a unit), and goods quantities for the
+        goods role (T1)."""
+        norm = normalise(text)
+        toks = [t for t in tokens(norm) if t.kind != "sp"]
+        for a, b in _chains_of(toks):
+            part = toks[a : b + 1]
+            if not any(t.kind == "num" for t in part):
+                continue
+            value = norm[part[0].start : part[-1].end].lower()
+            if len(value) > 64:
+                continue
+            cls, _ = _label_at(toks, a)
+            if cls is not None and not _unit_like(value):
+                self.buyer_idents.add(f"{cls}:{value}")
+                self._digit_id(value)
+            if _buyer_token(value):
+                self.buyer_idents.add(value)
+                kind = next((k for rx, k in _REF_KINDS if rx.fullmatch(value)), None)
+                if kind is not None:  # "SO-2026-15039" names an order (U2, U3)
+                    self.buyer_idents.add(f"{kind}:{value}")
         for n in _numbers(_Text(text), self):
             if n.role == "goods" and n.phrase:
                 self.buyer_goods.add(n.phrase)
@@ -1174,9 +1572,13 @@ class NumberEvidence:
             ev.times = {str(t) for t in d["times"]}
             ev.durations = {(int(n), str(u)) for n, u in d["durations"]}
             ev.ranges = {(str(k), str(u), tuple(int(x) for x in v)) for k, u, v in d["ranges"]}
-            ev.goods = {int(n) for n in d["goods"]}
+            ev.goods = {(int(n), str(u)) for n, u in d["goods"]}
+            ev.measures = {(int(n), str(u)) for n, u in d["measures"]}
+            ev.text_goods = {(int(n), str(u)) for n, u in d["text_goods"]}
+            ev.proposal_goods = {(int(n), str(u)) for n, u in d["proposal_goods"]}
             for k in (
                 "idents",
+                "buyer_idents",
                 "buyer_goods",
                 "digit_ids",
                 "nouns",
@@ -1298,6 +1700,7 @@ def without_specific(
 
 
 __all__ = [
+    "CLAIM_LINE",
     "UNTRACED_NUMBER",
     "NumberEvidence",
     "Untraced",

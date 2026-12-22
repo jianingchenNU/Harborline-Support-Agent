@@ -115,7 +115,7 @@ from agent.state import TicketState
 from agent.tools.kb_search import KbSearchInput, kb_search
 from common.approvals.models import Notification, ReplyDraft
 from common.logging import get_logger
-from common.number_evidence import number_evidence_from
+from common.number_evidence import CLAIM_LINE, number_evidence_from
 from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
 from common.tickets.models import Message, TicketEvent
@@ -279,6 +279,55 @@ def kb_only(state: Mapping[str, Any], not_issued: Sequence[str]) -> bool:
         and not any(isinstance(r.get("verdict"), Mapping) for r in sop_results)
         and not executed_ok(state)
     )
+
+
+CREATE_CLAIM = "create_claim"  # = agent.sop.steps.CREATE_CLAIM
+
+
+def _claim_quantities(payload: object) -> list[dict[str, Any]]:
+    """The `qty_affected` of each claim line of a `create_claim` payload."""
+    lines: object = (
+        cast(Mapping[str, Any], payload).get("lines") if isinstance(payload, Mapping) else None
+    )
+    found: list[dict[str, Any]] = []
+    items: Sequence[object] = cast(Sequence[object], lines) if isinstance(lines, list) else []
+    for line in items:
+        qty: object = (
+            cast(Mapping[str, Any], line).get("qty_affected") if isinstance(line, Mapping) else None
+        )
+        if isinstance(qty, int) and not isinstance(qty, bool):
+            found.append({"kind": CLAIM_LINE, "qty_affected": qty})
+    return found
+
+
+def claim_quantities(state: Mapping[str, Any], *, waiting: bool) -> list[dict[str, Any]]:
+    """Evidence rule U10 (lead ruling 2026-12-22): the goods quantities of the claim lines of a
+    `create_claim`, from the action's own payload and never from model text, while the run puts
+    that proposal to its approval request (`waiting`: `actions_await_request`) or once it was
+    executed (looked up by its idempotency key; an earlier round's claim by the quantities
+    `execute_actions` kept from its payload). Their sku and quantity passed the policy check
+    against the ERP order (`sop.facts.policy_facts`). A rejected, superseded, failed or
+    taken-over proposal gives none; a `request_order_change`'s `new_qty` never counts (the policy
+    does not compare it with the order). Evidence only: the drafter's context is unchanged."""
+    proposals = [
+        cast(Mapping[str, Any], a)
+        for a in cast(Sequence[object], state.get("proposed_actions") or [])
+        if isinstance(a, Mapping) and cast(Mapping[str, Any], a).get("action_type") == CREATE_CLAIM
+    ]
+    found: list[dict[str, Any]] = []
+    if waiting:
+        for action in proposals:
+            found += _claim_quantities(action.get("payload"))
+    by_key = {str(a.get("idempotency_key")): a for a in proposals}
+    for entry in executed_ok(state):
+        if entry.get("action_type") != CREATE_CLAIM:
+            continue
+        action = by_key.get(str(entry.get("idempotency_key")))
+        if action is not None:
+            found += _claim_quantities(action.get("payload"))
+        else:
+            found += _claim_quantities({"lines": entry.get("claim_lines")})
+    return found
 
 
 def executed_view(state: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -634,17 +683,23 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
     )
     # M6 gate 3 (ruling R4): the evidence of this run, typed by code, stored with the draft for
     # guard_output and the decision API; never shown to a model, never logged
-    snapshot = number_evidence_from(
-        facts=[
-            *(view for _, view in verdicts),
-            *(block.content for block in tools),
-            *data.executed,
-            *(f.content for f in [*derived, *not_found]),
-        ],
-        kb_texts=[k.block for k in retrieved.blocks],
-        buyer_texts=[read.current, *(m.text for m in read.earlier)],
-        message_id=state["message_id"],  # S3: the snapshot is evidence of this message only
-    ).to_json()
+    snapshot: dict[str, Any] | None
+    try:
+        snapshot = number_evidence_from(
+            facts=[
+                *(view for _, view in verdicts),
+                *(block.content for block in tools),
+                *data.executed,
+                *(f.content for f in [*derived, *not_found]),
+                *claim_quantities(state, waiting=waiting),  # U10
+            ],
+            kb_texts=[k.block for k in retrieved.blocks],
+            buyer_texts=[read.current, *(m.text for m in read.earlier)],
+            message_id=state["message_id"],  # S3: the snapshot is evidence of this message only
+        ).to_json()
+    except Exception:  # U9: no snapshot; guard_output holds the draft, the API refuses numbers
+        _log.warning("number_evidence_failed", ticket_id=state["ticket_id"])
+        snapshot = None
     draft_id = uuid4()
     ticket_id, message_id = UUID(state["ticket_id"]), UUID(state["message_id"])
     followup = bool(not_issued) and not read.has_drafts

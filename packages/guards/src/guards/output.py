@@ -386,9 +386,12 @@ SO_NUMBER = re.compile(r"(?<![\w-])SO[ -]?\d{4}-\d{3,6}(?![\w-])")
 BL_NUMBER = re.compile(r"(?<![\w-])[A-Z]{4}\d{7,12}(?![\w-])")
 
 
-def account_data_findings(body: str, *, known_refs: Iterable[str] = ()) -> list[Finding]:
+def account_data_findings(
+    body: str, *, known_refs: Iterable[str] = (), evidence: NumberEvidence | None = None
+) -> list[Finding]:
     """`account_data`: a reply to an unverified or look-alike sender may carry no money amount,
-    date, SO number, B/L number or reference of the context."""
+    date, SO number, B/L number or reference of the context. Evidence rule U12: nor a goods or
+    document quantity, unless a KB chunk or policy text of the run's `evidence` holds it."""
     kinds: list[str] = []
     if extract_amounts(body):
         kinds.append("a money amount")
@@ -417,6 +420,16 @@ def account_data_findings(body: str, *, known_refs: Iterable[str] = ()) -> list[
             )
             for u in untraced_numbers(body, NumberEvidence())
             if u.kind in ACCOUNT_KINDS or u.committed
+        ]
+        + [  # U12: goods and document quantities, unless a KB chunk or policy text holds them
+            Finding(
+                ACCOUNT_DATA,
+                f"{u.text[:40]}: a goods quantity in a reply to a sender who is not verified",
+            )
+            for u in untraced_numbers(
+                body, evidence.text_only() if evidence is not None else NumberEvidence()
+            )
+            if u.kind == "goods" and not u.committed
         ]
     )
 

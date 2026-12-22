@@ -1640,15 +1640,13 @@ the money-sentence switch, the typed-noun windows and their accepting rules are 
   evidence range accepts only that range, a written range passes as an evidence range or when both
   ends are single evidence values of that unit; the ends of an evidence range are no single
   values); goods quantity (before a count noun or a noun of a product name; T6: product nouns come
-  from product names only, never from the KB; a weight, "weighs 50 pounds", is a quantity too);
-  identifier (letters with digits, or digits after an identifier label; a label of one kind,
-  "SKU", "version", "document", needs that kind or a plain identifier and refuses a value the
-  evidence holds only as another kind; T7: a run of six or more digits equal to an evidence identifier, HS code or
+  from product names only, never from the KB; a weight is a measure, U5);
+  identifier (letters with digits, or digits after an identifier label; every label needs
+  evidence of its own kind, U2; T7: a run of six or more digits equal to an evidence identifier, HS code or
   phone number, compared without separators, needs no label, except in a sentence with a
   commitment term when it stands directly after the term or an amount word: "refund 701337" is a
   finding, "questions about your refund, call +49 40 1234567" is clean); verbatim (the number with
-  a content word next to it as a trusted text writes it, "Net 30"); list marker (1, 2, 3 at line
-  starts or after "Step"); fraction (half, "Fünftel"; T3: an ordinal only before a partitive, in
+  a content word next to it as a trusted text writes it, "Net 30"); list marker (U4); fraction (half, "Fünftel"; T3: an ordinal only before a partitive, in
   the plural or as a fraction word, so "third-party" and "second payment" are no numbers). Digits
   before a noun that names no goods of the evidence are a finding (`unknown_noun`, T4) whose
   detail tells the redraft how to write it: the quantity with a count noun ("40 Stück") or the
@@ -1669,7 +1667,8 @@ the money-sentence switch, the typed-noun windows and their accepting rules are 
   the same noun ("order of 20 cartons"), in a sentence without a commitment term (the replacement
   stems "replac", "ersetz", ... count as one); "We will send you 25 cartons free of charge." with
   25 only in the buyer's "Please send 25 cartons" is a finding. No list of gift or promise words.
-- S3: the snapshot (`reply_drafts.evidence_snapshot`, version 2) carries the message id and is
+- S3: the snapshot (`reply_drafts.evidence_snapshot`, version 3 since U2/U5/U12; a version-2
+  snapshot is refused like a missing one) carries the message id and is
   refused for another message (`from_json(data, message_id=)`); the decision API adds the amounts
   the decision approves to the evidence, so an amount lowered by the approver is accepted and the
   superseded one stays `amount_mismatch`; an approved amount is no evidence of another role ("EUR
@@ -1702,7 +1701,71 @@ second currency directly at one amount (only blanks, brackets, a slash or a cell
 "USD 960.00 (CAD)", "960.00 USD/CAD") is a finding unless the reader pairs it with a number next
 to it ("EUR 96.00 EUR 37.00"); an amount read from a bare "$" or "dollars" in a text with another
 currency is a finding.
-Known limits (evidence rule v2):
+Evidence rule v3, U1 to U12 (lead, 2026-12-22, red-team 3; same design, the order of the roles
+changed). U1: what stands after the number decides first (a measure, a time unit, a goods noun;
+  an amount noun makes it no quantity), then the table column, the label, the list marker, the
+  identifier, verbatim; "the order 4 weeks after payment" is a duration. With a label before it,
+  a goods noun wins only directly after the number. U2: an identifier needs evidence of its kind
+  (order: `so_no`, `po_no` and the not-found reference; invoice: `number`; claim: `claim_id`;
+  document: `doc_id`; container: `container_nos`; sku; version; ticket); there is no unclassed
+  label, a generic label ("no.", "Nr.", "n°", "number", "#") takes the kind of the label before
+  it and is otherwise none; a label counts only directly before the number, never across a full
+  stop or a bracket; across a colon only with a trusted identifier of that kind (the buyer's own
+  identifiers are kept apart, `buyer_idents`, and never count across a colon). U3: digits glued to
+  unit-like letters are no identifier: "24h" a duration, "3d", "3w", "KW3"/"CW3"/"w3" a week,
+  "15kg" a measure, "40pcs"/"10x" a quantity, "5k", "Q1" and "500EUR" a finding; a buyer token is
+  an identifier only with five characters or more with letters and digits, or in a reference
+  format of the system (SO-, INV-, CLM-, PO, a container number, B/L); digits followed by a word
+  ("500net") are none. U4: a list marker is a number at a line start with "." or ")" directly
+  after it (or after "Step"), in the sequence 1..n (a new list starts at 1). U5: measures (kg, g,
+  t, cm, mm, m, km, m2, m3/cbm, l, inch, ft, lb; "pounds" only beside "weighs") are a role of
+  their own, accepted only by a field with that unit (`*_kg`, `*_cbm`, ...) or a trusted text with
+  it; a goods quantity carries its unit class (pallet, container, carton, document, piece) and
+  matches an evidence quantity with no unit named or with the same class ("3 cartons" against a
+  KB "3 SKUs" is a finding). U6: "due", "sei", "once" and the like directly before a goods noun
+  are numbers. U7: business days are a unit of their own (business, working, Werktag,
+  Arbeitstag, Bank..., ouvré, ouvrable, hábil, laborable, lavorativo, werkdag, útil). U8: a table
+  header is matched by whole words; "SKU", "Article", "Item no." give the identifier; "%" a
+  percentage, and so does a discount word ("Discount", "Rabatt") when no goods word stands in the
+  header; an amount in a table needs its currency in the cell (K4): a bare "960" under "EUR" or
+  "Refund (EUR)" has the amount role without a currency and is a finding, also when EUR 960.00 is
+  in the evidence; an amount word without a currency makes it a finding; only then a goods word. U9: digit runs over 18
+  characters are never converted; any exception while building the evidence stores no snapshot
+  (`draft_reply`) or holds the draft (`guard_output`: `guard_failed`, one redraft, then
+  `human_review`); the decision API refuses (422). U10: real evidence: `moq` is a goods quantity;
+  the count of documents of a `list_documents` result is a quantity of documents; a document name
+  of the evidence with a listed extension ("INV-2026-2102.pdf") is the identifier; the
+  `qty_affected` of the claim lines of a `create_claim` are goods evidence while the run puts that
+  proposal to its approval request (`actions_await_request`) or once it was executed, taken from
+  the action's payload by its idempotency key (an earlier round's executed claim from the
+  quantities `execute_actions` keeps in its state entry, never in the drafter's context); the
+  decision API adds the claim-line quantities of that approval's own actions, never the
+  snapshot's proposal. A rejected, superseded, failed or taken-over proposal gives none. The
+  pre-approval draft never reaches `send_gate` itself (`guard_output` → `request_approval` →
+  `await_approval`; after approval and execution a new draft, or the approver's text checked by
+  the API). `request_order_change`'s `new_qty` is no evidence: the policy values it but does not
+  compare it with the ordered quantity. U11: the tests and the measurements build the evidence
+  from the pydantic models of commerce-mcp (`add_facts` takes a model as the drafter sees it); a
+  field the model lacks cannot be in the evidence. U12: on the restricted path (unverified sender)
+  a goods or document quantity is account data unless a KB chunk or policy text holds it
+  (`NumberEvidence.text_goods`).
+Rulings on the last conflicts (lead, 2026-12-22): K1: up to two describing words may stand between
+  a number (digits or a number word) and its time unit or a product noun of the evidence ("three
+  additional full working days", "within 5 more full days", "seven damaged glasses" with "glass
+  tumblers"; a product noun matches with or without its plural or case ending). K2: decade and
+  semester (and "sem") are time units in the seven languages. K3: a noun after "N/M" or "N-M"
+  decides ("8/12 cartons" is a goods range or a finding, never a date); in a sentence with a
+  commitment term "N-M" / "N/M" is a date only directly after a date preposition or a weekday
+  ("We will refund 8-12." is a finding; "ETA 12-01", "Delivery: 12/01" stay dates). K4: see U8;
+  an amount needs its currency, so a bare "9.60" after a product name is a finding too (T11
+  covers only the digits inside a full product name). Also within U2: a generic label followed
+  by a copula takes the kind of the label before it ("Your order number is 7"); "commercial
+  invoice" / "pro forma invoice" names a document, but a token in the invoice format after it
+  stays an invoice; a generic label opening a sentence ("Nr. 4471 ...") accepts an identifier of
+  any kind the run trusts (never a buyer's); a buyer token in a reference format carries its kind
+  (SO-/PO- order, INV- invoice, CLM- claim, a container number). A comma before a top-level domain
+  ("harborline,com") is read as a dot for the address check.
+Known limits (evidence rule v3):
 - T5, same type with another meaning: a deposit percentage of the evidence written as a discount,
   a due date written as an arrival date, a unit price written as a refund, the right duration for
   the wrong step. These rest on the commitments check, the Haiku check and the approver.
@@ -1720,22 +1783,52 @@ Known limits (evidence rule v2):
   be told apart there).
 - A lone "1." at a line start is a list item.
 - T10: durations written without a number ("a couple of weeks", "quinzaine" without a count).
-- Number words two to twelve before an unknown noun are not checked; "for each of the 12
+- Figures of ANOTHER order of the same buyer: the evidence of a run that read two orders accepts
+  a figure of one written about the other (red-team 3: "The total of order NH-5106 is EUR
+  8,120.00." and "Your order NH-5106 contains 600 cushion covers." with NH-5140's figures; "Your
+  order NH-5140 was delivered on 10 December 2026." with NH-5106's date). Follow-up: tasks.md
+  M8.6d.
+- A day as an ordinal word ("on the fifteenth", "by the twentieth", "am fünfzehnten"); months
+  without a day ("in January", "Ende Januar"); a time in the wrong role ("Your refund is paid at
+  09:30." with an event time of the evidence).
+- Number words two to twelve before a word that is no time unit and no product noun of the
+  evidence are not checked ("We will refund you twelve today.", "five replacements", "six
+  more"); K1 and K2 cover the describing words and decades/semesters; "for each of the 12
   cartons" multiplies a correct amount; look-alike letters; languages outside the seven.
-Remaining false alarms (T9; replayed recordings: 0 on 93 paragraphs, the hard limit), by class,
-measured on the hand-written sentences with complete evidence (fixtures with claim lines and whole
-tables, 86 sentences, 9 alarms) and the 70 ordinary replies (1 alarm); none is an English
-order-status, claim or document reply with complete evidence:
-- a product noun in another language than the product name (6 of 9: "40 Beistelltische",
-  "40 tavolini", "40 Tische", "40 mesas" for "Oak side table"); T4, the redraft is told how to
-  write it;
-- a duration only in a KB chunk the run did not retrieve ("quality claims within 30 days");
-- an approver amount that is no approved amount (2 of 9, `amount_mismatch` already in production);
-- a number the evidence holds only as a difference ("Of the 40 cartons ordered, 38 were
-  delivered"): code gives no derived count;
-- on the restricted path (unverified sender, T8) ordinary text with a number held only verbatim
-  or before a noun that names no goods: "Terms: 30/70 T/T, EXW.", "Out of 12 sets, 3 set aside."
-  (the reply goes to a person, as every reply to an unverified sender with account data).
+- A goods quantity whose evidence names no unit (an order line's `qty`) is accepted with any unit
+  ("Your order contains 40 pallets." or "15 free samples" for an order line of 40 tables or 15
+  tumblers; "due bancali" against a product named "Standard pallet"): only a named unit can
+  differ (U5). Counting an order line as pieces was tried and turned 45 tests of the "N cartons"
+  product lines red; not built.
+- Contrived: "40 order points" (a goods noun followed by another noun) and "Ratio 10-12" (read as
+  a day and month the evidence holds).
+- "We will ship three replacement units." is accepted when a KB text holds 3 pieces ("up to 3
+  SKUs"): a goods quantity of the same class from another context.
+- An HS code written without its separator ("940360" for "9403.60") is listed, not pinned.
+- These sentences are printed by their tests (D1 to D3, 2026-12-22), not pinned in either
+  direction.
+Listed alarms (safe direction; the reply goes to one redraft and then to a person): durations
+derived from two dates ("4 days after delivery", "33 days after departure", "due in 8 days"); the
+buyer's damaged quantity before a claim or a proposal exists; "2 or 3 photos"; a changed quantity
+of an order change ("we changed your order to 40 cartons": `new_qty` is no evidence, U10); a
+product noun in another language than the product name ("40 Beistelltische" for "Oak side
+table"; T4, the redraft is told how to write it); a duration only in a KB chunk the run did not
+retrieve; a number the evidence holds only as a difference ("38 were delivered"); a field the
+tool models do not return (a delivered or missing quantity, a package count, a photo window);
+Dutch "dozen" (boxes), no carton word because English "50 dozen" is 600 pieces ("50 dozen per
+artikel" against a KB "50 cartons" is held); for an unverified sender (U12) an ordinary goods
+quantity that only a tool result or nothing holds ("12 out of 15 cartons arrived", "six cartons
+are missing", "Please send photos of the 3 cartons"); a generic label ("Nr.", "n°") inside a
+sentence or alone in a table cell, whose number then has no content word beside it and cannot be
+traced.
+Measured with the evidence built from the real tool models (U11): replayed recordings 0 findings
+on 90 paragraphs (the hard limit; the earlier "93" was an addition error, the same 90 paragraphs);
+the 40 replies of red-team 3 alarm 11 of 40 without and 7 of 40 with the proposed claim (bf05c4a:
+18); the 70 ordinary replies 24 and 11 (bf05c4a on the same real evidence: 23 and 10). The earlier
+"1 of 70" and the "0" for English replies came from hand-written fixtures with fields the tools do
+not return; they are withdrawn. Repeated after K1 to K4 with the same results: replayed 0, 11/7,
+24/11; against bf05c4a on the 1,334 sentences of the red-team and probe corpus, the draft and API
+checks free only the five sentences U1/U2 meant to free, the restricted path frees none.
 A held reply goes to one redraft and then to a person; it is never lost. Accepted false alarm as
 before: a date the buyer wrote never authorises a date, so a refusal that repeats it is held.
 Number words and ordinals are generated per language (`common.number_words`: 0 to 9,999, compounds

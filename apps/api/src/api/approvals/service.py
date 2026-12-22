@@ -280,6 +280,26 @@ def _action_amounts(actions: Sequence[Mapping[str, Any]]) -> set[tuple[int, str]
     return found
 
 
+def _action_quantities(actions: Sequence[Mapping[str, Any]]) -> set[int]:
+    """Evidence rule U10: the `qty_affected` of the claim lines of this approval's `create_claim`
+    actions (checked against the order by the policy); never the snapshot's proposal."""
+    found: set[int] = set()
+    for action in actions:
+        if action.get("action_type") != "create_claim":
+            continue
+        payload = action.get("payload")
+        lines = payload.get("lines") if isinstance(payload, Mapping) else None
+        for line in cast(Sequence[object], lines) if isinstance(lines, list) else []:
+            qty = (
+                cast(Mapping[str, Any], line).get("qty_affected")
+                if isinstance(line, Mapping)
+                else None
+            )
+            if isinstance(qty, int) and not isinstance(qty, bool):
+                found.add(qty)
+    return found
+
+
 def reply_text_findings(
     reply_text: str,
     actions: Sequence[Mapping[str, Any]],
@@ -388,6 +408,7 @@ def _reply_text_checks_of(
         },
         own_domains=own_domains,
         approved=allowed,
+        approved_goods=_action_quantities(actions),
         message_id=message_id,
     )
     findings += [f.as_dict() for f in internal_data_findings(reply_text)]
@@ -404,6 +425,7 @@ def untraced_number_checks(
     specific: Mapping[str, Any] | None = None,
     own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
     approved: Iterable[tuple[int, str]] = (),
+    approved_goods: Iterable[int] = (),
     message_id: str | None = None,
 ) -> list[dict[str, str]]:
     """M6 gate round 3: the numbers of an approver's text that the draft's evidence does not
@@ -424,6 +446,8 @@ def untraced_number_checks(
             }
         ]
     evidence.money |= set(approved)  # S3: the amounts this decision approves
+    # U10: the claim-line quantities of THIS approval's actions, never the snapshot's proposal
+    evidence.proposal_goods = {(q, "") for q in approved_goods}
     return [
         {"check": UNTRACED_NUMBER, "detail": u.detail}
         for u in without_specific(

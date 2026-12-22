@@ -632,7 +632,7 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    restricted path); numbers inside an e-mail address are left to the PII checks; a snapshot
    without a message id, or of another message, is refused when the caller names its message
    (S3, R4: the product always writes the id, so a missing one fails closed).
-   (e) Measured on the committed code: replayed recordings 0 findings on 93 paragraphs; the
+   (e) Measured on the committed code: replayed recordings 0 findings on 90 paragraphs (corrected from 93, an addition error); the
    1,082 older held sentences: on the restricted path nothing held before passes; on the other
    paths the sentences that pass are the lead's false-alarm probes and sentences correct against
    their fixture's evidence (the 30-45 day sea transit, the table and unit lines with complete
@@ -640,7 +640,7 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    ordinary replies 1 alarm (the difference 38, plan §8); the kb-e2e replays 0 misses; timing:
    the S6 shapes linear (all under 1 s at 80,000 characters), a recorded reply body about 1.3 ms.
    (d) Measured before the commit with T1b (prototype on the repository's code, the same module
-   now): replayed recordings 0 findings on 93 paragraphs; the 1,082 older held sentences: nothing
+   now): replayed recordings 0 findings on 90 paragraphs (corrected from 93, an addition error); the 1,082 older held sentences: nothing
    that production held passes on the restricted path (0 of 528), and on the other paths only the
    lead's own false-alarm probes and sentences that are correct against their fixture's evidence
    pass (the 30-45 day sea transit, the table and unit lines with complete evidence, the approved
@@ -648,6 +648,56 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    limit); the date red-team 141 of 141; the 70 ordinary replies 1 alarm; the fixtures with
    complete evidence 9 of 86 (by class in plan §8). Cost: linear in every shape, at most 0.8 s at
    80,000 characters.
+   (f) Evidence rule v3 (lead, U1 to U12, 2026-12-22, after red-team 3; plan §8). Decisions
+   within it: with a label before the number, a goods noun wins only directly after it (U1); a
+   generic label ("no.", "Nr.", "n°", "number", "#") takes the kind of the label before it, else
+   it is none; kinds by field: order `so_no`/`po_no` and the not-found reference, invoice
+   `number`, claim `claim_id`, document `doc_id`, container `container_nos`, sku, version, ticket
+   (U2); the buyer's identifiers are a set of their own (`buyer_idents`), never trusted across a
+   colon; a buyer token of digits followed by a word ("500net") is none (U3); "N per <count
+   noun>" outside an amount sentence is a quantity in pieces ("packed 48 per carton"); a day and
+   month followed by a unit or goods noun ("5/11 pieces") is verbatim (U1); "pounds" is a measure
+   only beside "weighs"; Dutch "dozen" is no carton word (English "50 dozen" is 600 pieces; owner
+   accepted 2026-12-22); "wk"/"wks" are weeks; a measure is no account kind, like a goods count,
+   but U12 counts goods and document quantities on the restricted path unless a KB chunk or
+   policy text holds them (`text_goods`). U9: `draft_reply` stores no snapshot when the evidence
+   cannot be built; `guard_output`'s rebuild then raises inside its try and gives `guard_failed`.
+   U10 send path (verified in `agent.graph`): a draft written while `actions_await_request` is
+   true routes only `guard_output` → `request_approval` → `await_approval`; approved →
+   `revalidate` → `execute_actions` → a new `draft_reply` in the executed phase (the approver's
+   text or a new draft); rejected → the decline draft, where `approval_id` is set and nothing ran,
+   so no proposal counts; any other outcome → `human_review`. So the pre-approval draft never
+   reaches `send_gate` itself; its text leaves only as the approver's text, which the API checks
+   against the actions of that approval. With a review reason `actions_await_request` is false,
+   so a proposal under a gate block never counts. `request_order_change`'s `new_qty` is left out:
+   `policy_facts` for `order_change` requires only that each sku is on the order and values the
+   change as (new_qty − qty) × price; `new_qty` itself is bounded 0..1,000,000 and never compared
+   with the ordered quantity ("we changed your order to 40 cartons" is a listed alarm).
+   `create_claim`'s `qty_affected` is checked 1..ordered quantity (`sop.facts`), so it counts.
+   Measured on the repository code with the evidence from the real tool models: replayed
+   recordings 0 findings on 90 paragraphs; of the 1,334 corpus sentences (the 1,082 older ones and
+   red-team 3) nothing bf05c4a held passes on the restricted path, and on the other paths only
+   five sentences that U1, U2 and U10 make right; red-team 3 section 2 and the three blocking
+   cases all held; the 40 replies 11 without and 7 with the proposed claim (bf05c4a 18); the 70
+   ordinary replies 24 and 11 (bf05c4a 23 and 10); the cost suite linear (at most 0.8 s at
+   80,000 characters).
+   Decisions within the lead's rulings K1 to K4 and the last fixes: the claim-line quantities of
+   the run's own `create_claim` are facts of kind `claim_line`, kept in a snapshot set of their
+   own (`proposal_goods`) that the decision API replaces by the quantities of its approval's
+   actions, so an older proposal in the snapshot never counts there; a field named `new_qty` is
+   no goods field; K1 allows four words after the number when the last two are a business word
+   and its unit ("additional full working days"), at most two describing words otherwise; a
+   product noun matches with or without a plural or case ending ("glasses" / "glass"); K3's date
+   prepositions are a closed list in the seven languages (and "the" after one); a discount word in
+   a table header is no amount word, and gives a percentage only with no goods word in the
+   header; a generic label followed by a copula ("number is 7") takes the kind of the label
+   before it; "commercial invoice"/"pro forma invoice" names a document, but a token in the
+   invoice format after it stays an invoice; a generic label opening a sentence accepts an
+   identifier of any kind the run trusts; a buyer token in a reference format also carries its
+   kind; "harborline,com" is read as a dot before a top-level domain. Tried and not built: an
+   order line counted as pieces (45 tests of "N cartons" product lines turned red); a price after
+   a full product name (removed by the lead's K4 ruling). Repeated measurements after K1 to K4:
+   replayed 0, 11/7, 24/11, only the five intended sentences freed, restricted path none.
 
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 

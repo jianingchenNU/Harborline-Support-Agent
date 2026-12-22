@@ -334,6 +334,21 @@ async def execute_actions(state: TicketState, config: RunnableConfig) -> dict[st
     )
     if isinstance(doc_type, str):
         entry["doc_type"] = doc_type
+    # evidence rule U10: the claim lines' quantities of a `create_claim` (state only, never in
+    # the drafter's context), so a later round's reply may state them
+    lines: object = (
+        cast(Mapping[str, Any], action_payload).get("lines")
+        if action.get("action_type") == "create_claim" and isinstance(action_payload, Mapping)
+        else None
+    )
+    if isinstance(lines, list):
+        entry["claim_lines"] = [
+            {"qty_affected": q}
+            for line in cast(list[object], lines)
+            if isinstance(line, Mapping)
+            and isinstance(q := cast(Mapping[str, Any], line).get("qty_affected"), int)
+            and not isinstance(q, bool)
+        ]
 
     async def write(session: AsyncSession) -> dict[str, Any]:
         update: dict[str, Any] = {

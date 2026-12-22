@@ -60,12 +60,14 @@ from agent.drafting.guard_model import (
 from agent.drafting.models import Commitment, DraftOutput, Paragraph
 from agent.drafting.version import PHASE_EXECUTED, pass_seq, phase_of
 from agent.nodes.draft_reply import (
+    claim_quantities,
     executed_view,
     read_run,
     records,
     subtask_order,
     verdict_view,
 )
+from agent.nodes.request_approval import actions_await_request
 from agent.state import TicketState
 from agent.tools.kb_search import render_retrieved
 from common.approvals.models import ReplyDraft
@@ -250,6 +252,7 @@ def run_number_evidence(
     facts: Sequence[tuple[str, Mapping[str, Any]]],
     kb_texts: Sequence[str],
     message_id: str,
+    quantities: Sequence[Mapping[str, Any]] = (),
 ) -> NumberEvidence:
     """M6 gate 3: the evidence `draft_reply` stored with the draft; a draft stored without one
     (before migration 0012) is judged by the same evidence built from what this pass reads.
@@ -265,6 +268,7 @@ def run_number_evidence(
             *(c for _, c in seen.tools),
             *seen.executed,
             *(c for _, c in facts),
+            *quantities,  # U10
         ],
         kb_texts=kb_texts,
         buyer_texts=inputs.source,
@@ -305,9 +309,22 @@ async def judge(
         kb_texts=kb_texts,
         derived=[content for _, content in facts],
     )
-    number_evidence = run_number_evidence(
-        inputs, seen, facts, kb_texts, message_id=str(state["message_id"])
-    )
+    try:
+        number_evidence = run_number_evidence(
+            inputs,
+            seen,
+            facts,
+            kb_texts,
+            message_id=str(state["message_id"]),
+            quantities=claim_quantities(
+                state,
+                waiting=actions_await_request(state, review_reason=state.get("review_reason")),
+            ),
+        )
+    except Exception:  # U9: the evidence cannot be built: the draft is held, the run goes on
+        _log.warning("number_evidence_failed", ticket_id=state["ticket_id"])
+        failed = [Finding(GUARD_FAILED, "the evidence of the draft could not be built")]
+        return GuardOutcome(findings=tuple(failed), unavailable=False), failed
     source = "\n".join(
         [
             *inputs.source,

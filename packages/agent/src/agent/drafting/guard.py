@@ -136,7 +136,7 @@ def _code_findings(
         body, recipient=recipient, own_domains=own_domains, allowed=allowed_pii
     )
     if restricted:
-        findings += account_data_findings(body)
+        findings += account_data_findings(body, evidence=number_evidence)
     findings += language_findings(body, target_language)
     findings += glossary_findings(body, source_text)
     findings += follow_up_findings(body, language=target_language, handoff=output.handoff)

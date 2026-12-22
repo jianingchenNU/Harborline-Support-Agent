@@ -223,6 +223,67 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   §8 lists the rule, the known limits (T5 same type with another meaning, T1b, T4, T10) and the
   remaining false alarms by class (T9). Older tests changed by the test-author for this rule are
   named in their own commit.
+- **M6 gate round 3, the word after the number decides its role** (lead, evidence rule v3, U1 to
+  U12, 2026-12-22, after red-team 3; m6-plan agent decision 23 (f)): the role order changes (the
+  word after the number first, then table column, label, list marker, identifier, verbatim);
+  identifiers need evidence of their kind, labels count only directly before the number, across
+  a colon only with a trusted identifier; unit-like tokens ("24h", "KW3", "5k", "15kg") are no
+  identifiers; measures, goods units and business days are roles or units of their own; table
+  headers by whole words; U9 covers building the evidence; U10 takes `moq`, the document count,
+  document file names and the claim-line quantities of the run's own `create_claim` (from the
+  action's payload, never model text; `execute_actions` keeps them in the state entry only) as
+  evidence, and the decision API those of its own approval; U12 makes goods and document
+  quantities account data for an unverified sender unless a KB chunk or policy text holds them.
+  The snapshot is version 3; version-2 snapshots in the dev database are refused like a missing
+  one (`guard_output` rebuilds, the API fails closed on a text with a number). Plan §8 names the
+  known limits (another order's figures, follow-up M8.6d; ordinal days; months without a day;
+  number words before an unknown word; a time in the wrong role; unnamed goods units) and the
+  listed alarms, and replaces the earlier alarm rates, measured on hand-written fixtures with
+  fields the tools do not return, by rates measured with the real tool models. Correction: the
+  replayed recordings of gate round 3 were 90 paragraphs, not 93 (an addition error in plan §8
+  and decision 23 (d), (e); the counting itself is unchanged). Older tests changed by the
+  test-author for this rule are named in their own commit. The lead's rulings on the last 53
+  conflicting cases (K1 two describing words before a time unit or product noun; K2 decade and
+  semester; K3 "N-M" in a commitment sentence a date only after a date preposition or weekday; K4
+  a table amount needs its currency in the cell, so a bare price is a finding) are built; the
+  claim-line quantities are a set of their own in the snapshot (`proposal_goods`), which the API
+  replaces by those of its approval's actions; `new_qty` is no goods field. The other conflicts
+  became printed known limits, listed alarms or test changes (U12, U2 typed evidence) in the
+  test-author's commit.
+  Older tests whose expectation changed (test-author, commits 9908684, c7a8542, 946014a,
+  c3e7998; each marked `CHANGED` in the file):
+  - U12, unverified senders (ruling A): `test_m6g1_written_amounts_consumers::
+    test_ordinary_text_is_no_account_data` ("12 out of 15 cartons" now an accepted alarm, the text
+    without a quantity is the clean half); `test_m6g2_unreadable_date_consumers` (two sentences,
+    "six cartons are missing" and "12 out of 15 cartons arrived", moved to accepted alarms);
+    `test_m6g3_evidence_consumers::test_r5_...` (a traced goods quantity from the order is account
+    data on the restricted path; a number that is no account datum stays clean).
+  - K4 and T11, an amount without its currency (rulings B and K4):
+    `test_m6g3_word_after_number::test_a_header_with_a_currency_makes_the_cell_an_amount_...` (a
+    bare cell under a currency header is a finding, "EUR n.00" in the cell is the clean half);
+    `test_m6g3_redteam3::test_t11_...` ("Your price: Set of 6 glass tumblers 9.60" is a finding;
+    the clean half writes "EUR 9.60"; T11 covers only the digits inside the product name).
+  - U2 typed evidence (ruling C): `fakes/evidence_held.evidence_of()` and `roles_evidence()` give
+    evidence of the number's own kind (a version, an order-line SKU, an invoice number, an order
+    number, a business-day text) instead of putting every token into `so_no`; the 22 cases of
+    `test_m6g3_principle` (ruling i to iii, the property test, the two reviewer false alarms) and
+    `test_m6g3_rulings_a::test_a4_...` stay, clean with their own kind and held with another; a
+    generic label alone in a table cell is an alarm, pinned in its own test.
+  - U11, real tool models: `fakes/number_evidence_builders`, `fakes/redteam2_world` and
+    `fakes/evidence_held` build every evidence from the pydantic models of commerce-mcp and
+    logistics (`fakes/real_tools`); `test_m6g3_evidence_rule` lists the ordinary replies that
+    needed `packages: 12` or `missing: 2` (fields no tool returns) as alarms;
+    `test_m6g3_one_role` and `test_m6g3_rulings_a` use real tool fields or trusted texts for
+    discounts, payment terms, dates, SKUs, versions and documents; `test_m6g3_redteam2` uses the
+    real `OrderOut` free-text fields and a KB text for the phone number.
+  - Listed instead of pinned: the HS code "940360" for "9403.60" (`test_m6g3_redteam2`, the lead
+    withdrew the rule); D1 (U5, unnamed units: "40 pallets", "120 containers", "120 cartons", "15
+    free samples" against order lines, "due bancali" against a product named pallet; each now has
+    a held case with evidence that names another unit); D2 (number words two to twelve before a
+    word that is no time unit or product noun, days as ordinal words: "twelve today", "twelve
+    immediately", "five replacements", "three replacement units", "six more", "on the fifteenth",
+    "by the twentieth", "am fünfzehnten"); D3 ("40 order points", "Ratio 10-12" printed; "50
+    dozen per artikel" (nl) asserted as a listed alarm).
 - **Odoo-only BDD leg run outside `make test-odoo`** (implementer, gate rounds 2 and 3): three
   test runs used the marker `not live` instead of make check's, so the `@odoo` BDD legs ran
   against the Odoo container (2026-12-22 08:28 UTC a wider run and a single rerun of the
