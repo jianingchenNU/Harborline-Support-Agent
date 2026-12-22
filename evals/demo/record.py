@@ -439,6 +439,7 @@ class StackRunner:
 
         from common.approvals.models import ApprovalRequest
         from common.tickets.models import Message
+        from common.time import utcnow
         from worker import main as wm
 
         settings = recorder_settings(self._settings)
@@ -470,7 +471,8 @@ class StackRunner:
                 return await wm.resume_approval(ctx, approval_id)
 
         async def startup(ctx: dict[str, Any]) -> None:
-            await wm.start(ctx, settings, models=models, clock=lambda: clock)
+            # the demo clock for the run; the real clock for the reply rate window (M6.4)
+            await wm.start(ctx, settings, models=models, clock=lambda: clock, wall_clock=utcnow)
 
         kwargs: dict[str, Any] = {
             k: v
@@ -505,7 +507,7 @@ class StackRunner:
         if secret is None:
             raise RuntimeError("EMAIL_WEBHOOK_SECRET is not set on the host")
         credential = await asyncio.to_thread(issue_demo_credential)
-        poster = WebhookPoster(self._api_url, secret.get_secret_value())
+        poster = WebhookPoster(self._api_url, secret.get_secret_value(), clock=lambda: clock)
         db = DemoDatabase(self._settings.database_url.get_secret_value())
         mail = MailpitMailbox(self._mailpit_url)
         approver = PatApprover(self._api_url, credential)

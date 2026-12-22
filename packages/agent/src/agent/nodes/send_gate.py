@@ -144,7 +144,9 @@ async def send_gate(state: TicketState, config: RunnableConfig) -> dict[str, Any
         await session.refresh(ticket, with_for_update=True)  # the ticket lock
         message = await load_message(session, state)
         address = reply_address(state)
-        recent = 0 if address is None else await recent_replies(session, address, ctx.deps.clock())
+        # the rate window on the wall clock (M6.4 demo clock; the run clock otherwise)
+        wall = ctx.deps.wall_now()
+        recent = 0 if address is None else await recent_replies(session, address, wall)
         facts = send_facts(state, ticket, message, autonomy=autonomy, recent=recent)
         decision = decide_send(facts)
         _log.info(

@@ -602,6 +602,7 @@ async def decide(
     signing_key: minting.SigningKey | None,
     advisory: Sequence[Mapping[str, str]] = (),
     own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
+    wall_clock: Callable[[], datetime] | None = None,
 ) -> Outcome:
     """`advisory`: the findings of the Haiku check of `body.reply_text`, made by the caller
     BEFORE this transaction (`reply_text_precheck`, `advisory_findings`); no model is called
@@ -633,7 +634,16 @@ async def decide(
         raise ApiError(409, "ticket_not_actionable")
     if body.decision in ("approve", "edit"):
         return await _give_key(
-            session, ticket, req, user, body, now, signing_key, advisory, own_domains
+            session,
+            ticket,
+            req,
+            user,
+            body,
+            now,
+            signing_key,
+            advisory,
+            own_domains,
+            wall_clock=wall_clock,
         )
     # 10. reject/takeover: a role in approvers_required
     if not user.roles & set(req.approvers_required):
@@ -673,6 +683,8 @@ async def _give_key(
     signing_key: minting.SigningKey | None,
     advisory: Sequence[Mapping[str, str]] = (),
     own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
+    *,
+    wall_clock: Callable[[], datetime] | None = None,
 ) -> Outcome:
     actor = _actor(user)
     flags = _flags(ticket)
@@ -808,6 +820,7 @@ async def _give_key(
         actions=actions,
         approvers=approvers,
         now=now,
+        wall_clock=wall_clock,
     )
     req.status = "approved"
     req.approved_actions = [copy.deepcopy(dict(a)) for a in actions]

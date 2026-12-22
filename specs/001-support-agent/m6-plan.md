@@ -389,6 +389,25 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    recorded.
 
 
+15. **Demo clock against the database's time (lead ruling 2026-12-21, first live demo recording;
+   plan §13 "Wall clock").** The first live run was refused with 401: the driver signed the webhook
+   with the real time while the api runs on the fixed demo clock. The poster now takes the clock
+   as a required keyword (the demo clock in the driver and the recorder). Where the run clock
+   meets Postgres' `now()` a wall clock is used, equal to the run clock except under
+   HARBORLINE_FIXED_NOW: the approval-token row's expiry (`mint_tokens(wall_clock=)`, passed by
+   `create_app` only with `fixed_now`; the JWT stays on the run clock) and the reply rate window
+   (`GraphDeps.wall_clock`: `recent_replies` and `claimed_at`). The view, the purge,
+   `read_token` and the rate SQL are unchanged (the lead ruling overrides those parts of 54fa2bb).
+   The driver reads the senders' replies over the real last 24 h and exits 2 before posting
+   when one is at the limit (`rate_limit_problems`, recent >= RATE_LIMIT; replies of the run
+   itself are not added, as pinned). `make demo` builds on its first `up`. Walk-through of
+   demo-1..4 under the fixed clock, nothing else found to break: settle detection reads status
+   and `processed_at` only; PATs issued on the host expire after the fixed clock; approval due
+   dates and the SLA cron are both on the run clock (no deadline passes); no job is deferred;
+   leases compare run-clock times only; Mailpit's timestamps and the driver's `since` are both
+   real time; no constraint ties `claimed_at` to `sent_at`. Demo-only limits recorded in the
+   plan (holding replies and the stale-`sending` check stay on the run clock).
+
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 
 1. **Handoff precedence.** A draft's `handoff` replaces a run reason of none, `reply_required` or

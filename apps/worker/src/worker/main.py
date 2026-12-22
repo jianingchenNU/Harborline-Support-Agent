@@ -376,11 +376,15 @@ async def start(
     *,
     models: ModelRouter | Any = None,
     clock: Callable[[], datetime] | None = None,
+    wall_clock: Callable[[], datetime] | None = None,
 ) -> None:
     """Everything the worker's start-up does after reading its settings (M6.4: also run on the
     host by the demo recorder, `evals.demo.record`). `models=None` → `build_runtime_router`,
     `clock=None` → `resolve_clock` (the service's own rules); an override replaces only that
-    field of `GraphDeps` (and the jobs' `ctx["clock"]`); the caller owns an override clock."""
+    field of `GraphDeps` (and the jobs' `ctx["clock"]`); the caller owns an override clock.
+    `wall_clock` (`GraphDeps.wall_clock`, the reply rate window): None → the real UTC clock when
+    the settings fix the clock (`settings.fixed_now`), else none (the run clock); the demo
+    recorder, which fixes the clock itself, passes the real clock."""
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from psycopg_pool import AsyncConnectionPool
 
@@ -401,6 +405,8 @@ async def start(
         clock = resolve_clock(
             settings.fixed_now, model_mode=settings.model_mode, erp_adapter=settings.erp_adapter
         )
+    if wall_clock is None and settings.fixed_now is not None:
+        wall_clock = utcnow  # M6.4: the rate window stays on the database's (real) time
     # M6.1c: the worker's own auto-execute allowlist; an unknown name stops the start-up
     auto_execute = check_auto_execute_actions(settings.agent_auto_execute_actions)
     _log.info("agent_auto_execute_actions", actions=sorted(auto_execute))
@@ -458,6 +464,7 @@ async def start(
             else build_runtime_router(settings, cassette_root=settings.cassette_dir),
             outbound=outbound,
             clock=clock,
+            wall_clock=wall_clock,
             contacts=McpContactLookup(mcp_call_tool),
             authserv_id=settings.email_authserv_id,
             calendar=calendar_from_settings(settings),

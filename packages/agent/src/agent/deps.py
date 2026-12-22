@@ -100,6 +100,15 @@ class GraphDeps:
     # M6.3: the From address of a sent reply as `send_reply` records it in `app.messages` (the
     # worker passes SMTP_FROM, the address the SMTP adapter sends from).
     reply_from: str = "support@harborline.example"
+    # M6.4 demo clock (lead ruling 2026-12-21): the real UTC clock where a value is compared with
+    # the database's own time across runs (the reply rate window: `send_gate.recent_replies` and
+    # `send_reply`'s `claimed_at`). None: the run clock (always, except under the fixed demo clock,
+    # where the worker sets it to the real clock).
+    wall_clock: Callable[[], datetime] | None = None
+
+    def wall_now(self) -> datetime:
+        """The wall clock if one is set, else the run clock."""
+        return (self.wall_clock or self.clock)()
 
 
 AUTO_EXECUTE_SETTING = "AGENT_AUTO_EXECUTE_ACTIONS"

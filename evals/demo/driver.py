@@ -237,6 +237,32 @@ def current_fingerprint() -> str:
 
 
 # --- the run -------------------------------------------------------------------------------
+def sender_of(case: Mapping[str, Any]) -> str:
+    return str(case["sender"]).strip().lower()
+
+
+def rate_limit_problems(cases: Sequence[Mapping[str, Any]], recent: Mapping[str, int]) -> list[str]:
+    """M6.4: the cases whose sender would meet the reply rate limit (`agent.send_policy`):
+    the sender already has `recent[sender] >= RATE_LIMIT` automatic replies in the real last
+    24 h. The sender of such a case gets no automatic reply, so the demo's outcome would differ.
+    Nothing is deleted."""
+    from agent.send_policy import RATE_LIMIT, RATE_WINDOW
+
+    counts = {k.strip().lower(): v for k, v in recent.items()}
+    hours = int(RATE_WINDOW.total_seconds() // 3600)
+    problems: list[str] = []
+    for case in cases:
+        sender = sender_of(case)
+        count = counts.get(sender, 0)
+        if count >= RATE_LIMIT:
+            problems.append(
+                f"{case['id']}: {sender} already has {count} automatic replies in the last "
+                f"{hours} h (limit {RATE_LIMIT}); the demo would not get its reply: wait until "
+                "the window has passed"
+            )
+    return problems
+
+
 def run_demo(
     cases: Sequence[Mapping[str, Any]],
     *,
@@ -245,9 +271,23 @@ def run_demo(
     mail: Mailbox,
     approver: Approver,
     out: Callable[[str], None],
+    recent: Callable[[Sequence[str]], Mapping[str, int]] | None = None,
 ) -> int:
     """Post each email, give each approval its run asks for (at most `MAX_APPROVALS` in all),
-    read the outcome; print the four lines. 0 iff every outcome is as expected."""
+    read the outcome; print the four lines. 0 iff every outcome is as expected. `recent` (the
+    driver's `DemoDatabase.recent_reply_counts`): read before anything is posted; a sender at
+    the reply rate limit (`rate_limit_problems`) or a failed read → 2, nothing posted."""
+    if recent is not None:
+        try:
+            counts = recent(sorted({sender_of(c) for c in cases}))
+        except Exception as exc:  # cannot be read: reported, never a pass
+            out(f"rate limit: could not read the recent replies ({type(exc).__name__})")
+            return 2
+        problems = rate_limit_problems(cases, counts)
+        for problem in problems:
+            out(redact(f"rate limit: {problem}"))
+        if problems:
+            return 2
     observations: list[Observation] = []
     given_total = 0
     for case in cases:
@@ -287,9 +327,12 @@ class WebhookPoster:
     """Posts a case's .eml to the api's inbound webhook, signed as the provider signs it, under a
     fresh Message-ID (a second demo run makes new tickets; nothing is deleted)."""
 
-    def __init__(self, api_url: str, secret: str) -> None:
+    def __init__(self, api_url: str, secret: str, *, clock: Callable[[], datetime]) -> None:
+        """`clock` (aware UTC, read at each post) stamps and signs the request: the demo clock,
+        the clock of the api that checks the timestamp (M6.4; its replay window is unchanged)."""
         self.api_url = api_url.rstrip("/")
         self._secret = secret
+        self._clock = clock
         self.run = uuid.uuid4().hex[:8]
 
     def __call__(self, case: Mapping[str, Any]) -> str:
@@ -303,7 +346,7 @@ class WebhookPoster:
         del msg["Message-ID"]
         msg["Message-ID"] = f"<{case['id']}-{self.run}@demo.harborline.example>"
         raw = msg.as_bytes()
-        stamp = str(int(time.time()))
+        stamp = str(int(self._clock().timestamp()))
         headers = {
             "Content-Type": "message/rfc822",
             TIMESTAMP_HEADER: stamp,
@@ -388,6 +431,46 @@ class DemoDatabase:
         )
         settled = bool(pending) or (processed is not None and not resuming)
         return settled, snap
+
+    async def _recent(self, senders: Sequence[str]) -> dict[str, int]:
+        from sqlalchemy import bindparam, text
+
+        from agent.nodes.send_gate import COUNTED_KINDS, COUNTED_STATUSES
+        from agent.send_policy import RATE_WINDOW
+        from common.db import create_engine
+
+        engine = create_engine(self._url)
+        stmt = text(
+            "SELECT lower(to_addr), count(*) FROM app.outbound_messages"
+            " WHERE kind IN :kinds AND status IN :statuses AND lower(to_addr) IN :senders"
+            " AND claimed_at > now() - make_interval(secs => :window) AND claimed_at <= now()"
+            " GROUP BY lower(to_addr)"
+        ).bindparams(
+            bindparam("kinds", expanding=True),
+            bindparam("statuses", expanding=True),
+            bindparam("senders", expanding=True),
+        )
+        try:
+            async with engine.connect() as conn:
+                rows = await conn.execute(
+                    stmt,
+                    {
+                        "kinds": list(COUNTED_KINDS),
+                        "statuses": list(COUNTED_STATUSES),
+                        "senders": list(senders),
+                        "window": RATE_WINDOW.total_seconds(),
+                    },
+                )
+                counts = {str(r[0]): int(r[1]) for r in rows}
+                await conn.rollback()
+        finally:
+            await engine.dispose()
+        return counts
+
+    def recent_reply_counts(self, senders: Sequence[str]) -> dict[str, int]:
+        """Automatic replies (as `send_gate.recent_replies` counts them) to each sender over the
+        REAL last 24 h (the database's `now()`; claims are on the wall clock), read only."""
+        return asyncio.run(self._recent(senders)) if senders else {}
 
     def wait_settled(self, message_id: str) -> Snapshot:
         deadline = time.monotonic() + self.timeout_s
@@ -483,13 +566,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"make demo sets {PAT_ENV} and the settings carry the webhook secret", file=sys.stderr
         )
         return 2
+    from evals.demo.record import demo_clock
+
+    fixed = demo_clock()  # the api's fixed clock (make demo sets the same instant)
+    db = DemoDatabase(settings.database_url.get_secret_value())
     code = run_demo(
         cases,
-        post=WebhookPoster(args.api_url, secret.get_secret_value()),
-        db=DemoDatabase(settings.database_url.get_secret_value()),
+        post=WebhookPoster(args.api_url, secret.get_secret_value(), clock=lambda: fixed),
+        db=db,
         mail=MailpitMailbox(args.mailpit_url),
         approver=PatApprover(args.api_url, credential),
         out=lambda line: print(redact(line)),
+        recent=db.recent_reply_counts,
     )
     return code
 
@@ -504,6 +592,7 @@ __all__ = [
     "main",
     "outcome_lines",
     "preflight",
+    "rate_limit_problems",
     "redact",
     "run_demo",
     "verify",

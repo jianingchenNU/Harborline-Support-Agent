@@ -138,7 +138,7 @@ eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed
 DEMO_SUPERVISOR ?= demo-supervisor@harborline.example
 demo: env ## Demo set: post the four demo emails to the containers (MODEL_MODE=replay, fake ERP, fixed clock 2026-12-08, TEI profile rag) and print each outcome from the DB and Mailpit
 	@echo "make demo: starting the stack with MODEL_MODE=replay, the fake ERP, the fixed demo clock and the TEI services (profile rag; a first start downloads the models), then recreating commerce-mcp (a fresh fake ERP); make up afterwards restores the real clock"
-	HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --wait --wait-timeout 1800
+	HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1800
 	@$(UV) run --frozen python scripts/users.py list-tokens --email $(DEMO_SUPERVISOR) >/dev/null 2>&1 || $(UV) run --frozen python scripts/users.py create --email $(DEMO_SUPERVISOR) --name "Demo supervisor" --roles supervisor,finance
 	HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --no-deps --force-recreate --wait commerce-mcp
 	@set -o pipefail; demo_cred=$$($(UV) run --frozen python scripts/users.py issue-token --email $(DEMO_SUPERVISOR) --label demo --days 1 | tail -n 1) && HARBORLINE_DEMO_PAT="$$demo_cred" MODEL_MODE=replay $(UV) run --frozen python -m evals.demo.driver

@@ -73,12 +73,12 @@ async def send_reply(state: TicketState, config: RunnableConfig) -> dict[str, An
     if existing is not None:
         return await _after_rerun(ctx, state, draft, existing, seq)
 
-    now = ctx.deps.clock()
     try:
         async with fenced_transaction(
             ctx.deps.session_factory, ctx.lease, clock=ctx.deps.clock
         ) as session:
-            row = await _claim(session, state, draft, to_addr, now)
+            # the rate window's time: the wall clock (M6.4 demo clock; the run clock otherwise)
+            row = await _claim(session, state, draft, to_addr, ctx.deps.wall_now())
             email = await _email(session, state, row, to_addr)
             outbound_id = row.id
     except IntegrityError:  # another run claimed the draft meanwhile: it may have gone out

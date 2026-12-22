@@ -45,6 +45,7 @@ from common.config import Settings, get_settings
 from common.db import create_engine, make_session_factory
 from common.logging import get_logger
 from common.storage import ObjectStore, S3ObjectStore
+from common.time import utcnow
 
 MIN_WEBHOOK_SECRET_BYTES = 32
 TOKEN_PURGE_SECONDS = 60.0
@@ -201,6 +202,8 @@ def create_app(
             clock=clock,
             reply_guard=reply_guard if reply_guard is not None else default_reply_guard(settings),
             own_domains=settings.own_mail_domains,
+            # M6.4: under the fixed demo clock the token rows expire on the real clock
+            wall_clock=utcnow if settings.fixed_now is not None else None,
         )
     )
     # Approver authentication (M5.4a, m5b-plan §3.1): /v1/approvals and /v1/tickets need a

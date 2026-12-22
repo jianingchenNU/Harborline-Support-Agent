@@ -103,7 +103,10 @@ def build_router(
     clock: Callable[[], datetime],
     reply_guard: service.ReplyGuard | None = None,
     own_domains: Iterable[str] = service.DEFAULT_OWN_DOMAINS,
+    wall_clock: Callable[[], datetime] | None = None,
 ) -> APIRouter:
+    """`wall_clock` (M6.4): the real clock for the token rows' expiry, given only when the api
+    runs on a fixed clock (`mint_tokens`)."""
     router = APIRouter(prefix="/v1")
     domains = frozenset(own_domains)
 
@@ -302,6 +305,7 @@ def build_router(
                 signing_key=key,
                 advisory=advisory,
                 own_domains=domains,
+                wall_clock=wall_clock,
             )
         )
 
