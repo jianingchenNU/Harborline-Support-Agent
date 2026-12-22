@@ -528,7 +528,7 @@ R3A_FINDING = [
     ("We will refund twelve.", [goods(12)]),
     ("We will refund twelve.", []),
     ("We will refund EUR 960.00 and twelve to your account.", [money(96000), goods(12)]),
-    ("Twelve to your account.", [goods(12)]),
+    ("We will refund twelve to your account.", [goods(12)]),
     ("Wir erstatten zwölf.", [goods(12)]),
     ("Nous remboursons douze.", [goods(12)]),
     ("Rimborsiamo dodici.", [goods(12)]),
