@@ -218,6 +218,8 @@ def year_evidence() -> Any:
         "The refund arrives in 2028.",
         "We give a discount of 2 on each carton.",
         "We will refund up to 1999.",
+        # a month without a day is no date the evidence holds (ruling): 2027-01-12 does not trace "January 2027"
+        "We will refund EUR 960.00 in January 2027.",
     ],
 )
 def test_a_year_shaped_number_is_a_finding_unless_it_is_the_year_of_an_evidence_date(
@@ -229,7 +231,6 @@ def test_a_year_shaped_number_is_a_finding_unless_it_is_the_year_of_an_evidence_
 @pytest.mark.parametrize(
     "text",
     [
-        "We will refund EUR 960.00 in January 2027.",
         "The refund of EUR 960.00 is booked in 2027.",
         "We refund EUR 960.00 for the 12 cartons.",
         "The invoice total is due within 30 days.",
