@@ -225,6 +225,34 @@ for ev in rows("events"):
 
 have_orders = existing("sale.order", [r["ref"] for r in order_rows])
 new_orders = [r for r in order_rows if r["ref"] not in have_orders and r["buyer_ref"] in buyers]
+# M6.2a: an order that carries `ship_to_country` / `consignee` gets its own ship-to partner: a
+# child of the buyer, name = the consignee, country from `ship_to_country`, type delivery and
+# is_company True, so its `commercial_company_name` is the consignee (a child that is not a company
+# would give the buyer's name) and `address_get(["delivery"])` of the buyer never picks it (the
+# search stops at company children): every other order keeps the default ship-to, the buyer
+# itself. Idempotent by `x_seed_ref` "<order ref>:ship-to"; no `ref`, so no buyer lookup sees it.
+ship_to_rows = [r for r in new_orders if r.get("ship_to_country") or r.get("consignee")]
+ship_to_refs = [f"{r['ref']}:ship-to" for r in ship_to_rows]
+have = existing("res.partner", ship_to_refs)
+new = [r for r in ship_to_rows if f"{r['ref']}:ship-to" not in have]
+for batch in chunks(new, 500):
+    E["res.partner"].create(
+        [
+            {
+                "name": r.get("consignee") or buyers[r["buyer_ref"]].name,
+                "parent_id": buyers[r["buyer_ref"]].id,
+                "type": "delivery",
+                "is_company": True,
+                "country_id": countries[r["ship_to_country"]].id
+                if r.get("ship_to_country") in countries
+                else False,
+                "x_seed_ref": f"{r['ref']}:ship-to",
+            }
+            for r in batch
+        ]
+    )
+    created["ship_to_partners"] += len(batch)
+ship_to = existing("res.partner", ship_to_refs)
 out_types = E["stock.picking.type"].search([("code", "=", "outgoing")])
 reservation = {t.id: t.reservation_method for t in out_types}
 out_types.write({"reservation_method": "manual"})  # restored after the order phase
@@ -241,6 +269,12 @@ for batch in chunks(new_orders):
                 "payment_term_id": terms[r["payment_terms"]].id,
                 "incoterm": incoterms[r["incoterm"]].id if r["incoterm"] in incoterms else False,
                 "x_seed_ref": r["ref"],
+                # M6.2a: only an order with a ship-to; every other order as before
+                **(
+                    {"partner_shipping_id": ship_to[f"{r['ref']}:ship-to"].id}
+                    if f"{r['ref']}:ship-to" in ship_to
+                    else {}
+                ),
                 "order_line": [
                     (
                         0,

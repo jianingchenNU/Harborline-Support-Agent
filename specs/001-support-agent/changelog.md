@@ -130,6 +130,10 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   recipient's advisory lock, and holds a draft that may no longer go out. `demo_db.py run`
   verifies all six connection strings (m6-plan agent decision 18). Known limits: relative dates
   are not read; the SLA holding reply claims without the address lock.
+- **M6.2a seed ship-to:** an order with `ship_to_country` / `consignee` gets its own ship-to
+  partner (a company child of the buyer) as `partner_shipping_id`; without one, Odoo returns the
+  buyer's own address and the fake returns None, which destination screening treats as no hit
+  (m6-plan agent decision 19).
 - **Approval-token purge** (since M5b): each decision deletes every expired or closed approval
   token. Kept as designed; it also applies to rows left by tests in the dev database.
 

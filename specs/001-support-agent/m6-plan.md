@@ -472,6 +472,16 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    the existing demo database (2026-12-22): all six reach `harborline_demo`, and the check
    refuses when the expected name is `harborline`.
 
+19. **M6.2a seed ship-to partner (lead brief 2026-12-22).** The seed loader gives an order with
+   `ship_to_country` / `consignee` a ship-to partner set as `partner_shipping_id`; every other order
+   as before (contracts/erp-integration.md M6.2a). Decision: the partner is `is_company` true,
+   checked in the Odoo 19 source in the container (`res.partner._compute_commercial_partner`,
+   `_compute_commercial_company_name`, `address_get`): a child that is not a company would give
+   the BUYER's name as `commercial_company_name` (the gateway's consignee), and a delivery child
+   that is not a company would become the computed ship-to of the buyer's other orders created
+   after it. No pure payload builder was extracted (the shell script runs only inside `odoo
+   shell`). The dev seed (`data/build`) has no order with a ship-to, so the dev Odoo is unchanged.
+
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 
 1. **Handoff precedence.** A draft's `handoff` replaces a run reason of none, `reply_required` or
