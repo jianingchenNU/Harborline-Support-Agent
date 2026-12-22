@@ -105,11 +105,8 @@ DAYS = {
     "nl": "dagen",
     "pt": "dias",
 }
-# R3 covers the words two to twelve and E5 those above twelve: "zero" and "null" are in neither
-# range, so the evidence rule does not check them (listed for the lead, M6 gate 3 report)
-UNCHECKED_ZERO = {"zero", "null"}
 ALL_WORDS = [(lang, w) for lang, words in NUMBER_WORDS.items() for w, _ in words]
-CHECKED_WORDS = [(lang, w) for lang, w in ALL_WORDS if w not in UNCHECKED_ZERO]
+CHECKED_WORDS = ALL_WORDS  # A8: zero and null are held in a money sentence as before
 
 
 @pytest.mark.parametrize(("lang", "word"), ALL_WORDS)
@@ -477,7 +474,7 @@ def test_property_the_same_bare_number_in_a_sentence_without_money_is_no_finding
     case: tuple[Built, Any],
 ) -> None:
     b, _ = case
-    assert clean(b.text, verbatim=True), b.text  # a decimal-shaped number needs a trusted text
+    assert clean(b.text), b.text  # A5: a grouped number traces by value and type
     assert read(b.text) == [], b.text
 
 

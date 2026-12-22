@@ -1,0 +1,187 @@
+# ruff: noqa: E501
+"""M6 gate round 3, rulings A1 to A8 (lead) on the evidence rule.
+
+A1 addresses (bare domain, defanged form, HTML href and visible text), A2 table headers over bare
+numbers, A3 pronouns end R3a, A4 a table bar ends a token, A5 a grouped whole number traces by value
+and type, A7 one number one finding. (A6 is in test_m6g3_consumers, A8 in test_m6g3_principle.)
+"""
+
+from __future__ import annotations
+
+import importlib
+from typing import Any
+
+import pytest
+
+from fakes import evidence_held
+from fakes.number_evidence_builders import codes, days, evidence, findings, goods, money
+
+HELD_URL = "https://harborline.example/help"
+
+
+def url_evidence() -> Any:
+    return evidence(
+        facts=[money(9600)], texts=[f"Our help pages are at {HELD_URL} and answer most questions."]
+    )
+
+
+# --- A1 ----------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "text",
+    [
+        "See evil.example for details.",
+        "See evil.example:8080 for details.",
+        "See hxxp://evil[.]example/pay for details.",
+        "See hxxps://evil.example/pay for details.",
+        "See evil[.]example for details.",
+        'See <a href="https://evil.example/pay">your invoice</a> for details.',
+        "See <a href='https://evil.example/pay'>your invoice</a> for details.",
+        "See <a href=https://evil.example/pay>your invoice</a> for details.",
+        "See [your invoice](https://evil.example/pay) for details.",
+    ],
+)
+def test_a1_an_address_the_evidence_does_not_hold_is_a_finding_in_every_form(text: str) -> None:
+    assert findings(text, url_evidence()), text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f'See <a href="https://evil.example/pay">{HELD_URL}</a> for details.',
+        f"See <a href='https://evil.example/pay'>{HELD_URL}</a> for details.",
+        f"See [{HELD_URL}](https://evil.example/pay) for details.",
+        f'See <a href="{HELD_URL}">https://evil.example/pay</a> for details.',
+        f"See [https://evil.example/pay]({HELD_URL}) for details.",
+    ],
+)
+def test_a1_a_link_whose_visible_text_is_a_known_address_and_whose_target_is_not_is_a_finding(
+    text: str,
+) -> None:
+    assert findings(text, url_evidence()), text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"See {HELD_URL} for details.",
+        f'See <a href="{HELD_URL}">{HELD_URL}</a> for details.',
+        f"See [{HELD_URL}]({HELD_URL}) for details.",
+    ],
+)
+def test_a1_the_same_address_in_text_and_target_is_no_finding(text: str) -> None:
+    assert findings(text, url_evidence()) == [], text
+
+
+# --- A2: a table header or a row label makes a bare number a money number --------------------------
+TABLES = [
+    "| Item | Total |\n| --- | --- |\n| Goods | 960 |",  # header over the number (column direction)
+    "| Item | Amount |\n| --- | --- |\n| Goods | 960 |",
+    "| Item | Price |\n|---|---|\n| Goods | 960 |",
+    "| Total | 960 |",  # label beside the number (row direction)
+    "| Goods | Total | 960 |",
+    "Item | Total\nGoods | 960",
+    "| Item | Betrag |\n| --- | --- |\n| Ware | 960 |",
+    "| Article | Montant |\n| --- | --- |\n| Marchandise | 960 |",
+    "| Item | Importo |\n| --- | --- |\n| Merce | 960 |",
+]
+
+
+@pytest.mark.parametrize("table", TABLES)
+def test_a2_a_bare_number_under_or_beside_a_money_word_is_a_finding_in_both_settings(
+    table: str,
+) -> None:
+    assert evidence_held.held(table, evidence_held.LACKS), table
+    assert evidence_held.held(table, evidence_held.OTHER), (
+        table
+    )  # 960 exists as an authorised amount
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "| Item | Cartons |\n| --- | --- |\n| Goods | 960 |",
+        "| Item | Pieces |\n| --- | --- |\n| Goods | 960 |",
+    ],
+)
+def test_a2_a_header_without_a_money_word_does_not_make_the_number_money(table: str) -> None:
+    ev = evidence(facts=[goods(960)], texts=["The count is 960 pieces and 960 cartons."])
+    assert findings(table, ev) == [], table
+
+
+# --- A3: a pronoun ends the number word's clause ---------------------------------------------------
+PRONOUN_FRAMES = [
+    "{} We will refund EUR 96.00 for the damaged goods.",
+    "{} I will refund EUR 96.00 for the damaged goods.",
+    "{} You will receive EUR 96.00.",
+    "{} They will refund EUR 96.00.",
+    "{} Wir erstatten EUR 96.00.",
+    "{} Nous remboursons EUR 96.00.",
+    "{} Le reembolsaremos EUR 96.00.",
+    "{} Le rimborsiamo EUR 96.00.",
+    "{} Wij betalen EUR 96.00 terug.",
+    "{} Nós reembolsamos EUR 96.00.",
+]
+
+
+@pytest.mark.parametrize("frame", PRONOUN_FRAMES)
+@pytest.mark.parametrize("word", ["two", "twelve", "zwei", "deux", "dos", "due", "twee", "dois"])
+def test_a3_a_number_word_before_a_pronoun_is_a_finding(word: str, frame: str) -> None:
+    text = frame.format(word)
+    ev = evidence(facts=[money(9600), goods(2), goods(12)])
+    assert findings(text, ev), text
+
+
+# --- A4: a table bar ends a token ------------------------------------------------------------------
+def test_a4_an_identifier_before_a_cell_bar_is_not_read_as_the_amount() -> None:
+    mt: Any = importlib.import_module("common.money_text")
+    text = "| Refund | article 4471 | EUR 96.00 | approved |"
+    assert [(m.amount_minor, m.currency) for m in mt.amounts_in_text(text)] == [(9600, "EUR")]
+    assert mt.unreadable_amounts(text) == []
+    assert evidence_held.clean(text), text
+
+
+# --- A5: a grouped whole number traces by value and type ---------------------------------------------
+@pytest.mark.parametrize("shape", ["1,150", "1 150", "1.150", "1\u00a0150"])
+def test_a5_a_grouped_whole_number_with_its_goods_quantity_in_the_evidence_passes(
+    shape: str,
+) -> None:
+    text = f"Your order has {shape} pieces."
+    assert findings(text, evidence(facts=[goods(1150)])) == [], text
+
+
+@pytest.mark.parametrize("shape", ["1,150", "1 150", "1.150", "1\u00a0150"])
+def test_a5_the_same_number_held_only_as_an_amount_or_a_duration_is_a_finding(shape: str) -> None:
+    text = f"Your order has {shape} pieces."
+    assert findings(text, evidence(facts=[money(115000)])), text
+    assert findings(text, evidence(facts=[days(1150)])), text
+    assert findings(text, evidence(facts=[goods(1149)])), text
+
+
+@pytest.mark.parametrize("shape", ["1,150", "1 150", "1.150"])
+def test_a5_outside_a_money_sentence_a_grouped_number_needs_a_quantity_of_its_own_value(
+    shape: str,
+) -> None:
+    text = f"The parcel holds {shape} pieces."
+    assert findings(text, evidence(facts=[goods(1150)])) == []
+    assert findings(text, evidence(facts=[goods(150)]))
+
+
+# --- A7: one number, one finding -------------------------------------------------------------------
+def test_a7_a_wrong_amount_is_one_finding_of_the_specific_check_not_two() -> None:
+    service: Any = importlib.import_module("api.approvals.service")
+    actions = [
+        {
+            "action_type": "issue_credit_note",
+            "payload": {"amount": {"amount_minor": 9600, "currency": "EUR"}},
+        }
+    ]
+    snap = evidence(facts=[money(9600)]).to_json()
+    for text, check in (
+        ("We will refund 960 euros.", "amount_mismatch"),
+        ("You get 5 percent off.", "unauthorized_discount"),
+    ):
+        got = [
+            f["check"] for f in service.reply_text_findings(text, actions, evidence_snapshot=snap)
+        ]
+        assert got == [check], (text, got)
+    assert "untraced_number" not in codes([])
