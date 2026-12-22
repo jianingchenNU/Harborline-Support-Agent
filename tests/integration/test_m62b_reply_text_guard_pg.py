@@ -30,6 +30,14 @@ from fakes.m54b_fixtures import signing_keys
 
 pytestmark = pytest.mark.integration
 
+
+def run_evidence() -> dict[str, Any]:
+    """The snapshot these drafts carry (M6 gate 3 test): the amounts the tests approve."""
+    from fakes.number_evidence_builders import evidence, goods, money
+
+    return evidence(facts=[*(money(m) for m in (115000, 90000, 150000)), goods(2)]).to_json()
+
+
 CLEAN = "Hello Anna, we issue a credit note of EUR 1,150.00 for the damaged goods. Kind regards"
 ADVISORY = {"check": "unsupported_claim", "detail": "no source says the credit arrives today"}
 
@@ -78,9 +86,11 @@ async def add_draft(env: Env, req: Req, *, version: int = 1, body: str = "Dear b
         await c.execute(
             text(
                 "INSERT INTO app.reply_drafts (id, ticket_id, message_id, version, kind, language,"
-                " subject, body_text, paragraphs, citations, commitments, status, author)"
+                " subject, body_text, paragraphs, citations, commitments, status, author,"
+                " evidence_snapshot)"
                 " VALUES (gen_random_uuid(), :t, :m, :v, 'reply', 'en', '[HL-#1] Re: x', :b,"
-                " CAST(:p AS jsonb), '[]'::jsonb, '[]'::jsonb, 'ready', 'agent')"
+                " CAST(:p AS jsonb), '[]'::jsonb, '[]'::jsonb, 'ready', 'agent',"
+                " CAST(:snap AS jsonb))"
             ),
             {
                 "t": req.ticket_id,
@@ -88,6 +98,9 @@ async def add_draft(env: Env, req: Req, *, version: int = 1, body: str = "Dear b
                 "v": version,
                 "b": body,
                 "p": json.dumps([{"subtask": "damage_claim", "text": body, "citations": []}]),
+                "snap": json.dumps(
+                    run_evidence()
+                ),  # M6 gate 3 test: a draft carries the evidence of its run
             },
         )
 

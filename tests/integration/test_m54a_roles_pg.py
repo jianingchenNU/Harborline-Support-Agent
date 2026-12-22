@@ -174,7 +174,7 @@ def test_t_mig_1_the_database_is_at_revision_0011_and_alembic_check_is_clean() -
     draft_id). 0007 was m5b-plan §2.5 + agent decision, a replacement key after an invalidation
     (approval_decisions.replaces_decision_id; no new table)."""
     cur = _alembic("current")
-    assert "0011 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
+    assert "0012 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
     check = _alembic("check")
     assert check.returncode == 0, check.stdout + check.stderr
 
