@@ -250,6 +250,11 @@ def test_a_year_is_a_year_and_nothing_else(v: int) -> None:
                 "document_id": e_document,
                 "percentage": e_percentage,
                 "buyer_text": e_buyer,
+                # fixture: date evidence of ANOTHER year (2027 itself would be the year's evidence)
+                "date_day": lambda _v: evidence(facts=[BASE, {"shipment": {"eta": "2031-01-15"}}]),
+                "calendar_week": lambda _v: evidence(
+                    facts=[BASE, {"shipment": {"eta": "2031-04-07"}}]
+                ),
             }.get(other, builder)(2027),
         )
         assert fs, f"the year 2027 is accepted as {other}"

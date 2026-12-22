@@ -180,9 +180,19 @@ def test_ordinary_business_text_raises_no_finding_for_an_approver(body: str) -> 
     assert [f for f in got if f["check"] in AMOUNT_DATE_CHECKS] == [], body
 
 
-@pytest.mark.parametrize("body", ORDINARY)
+# CHANGED (T8): numbers with no role are account data for an unverified sender now; these two are
+# accepted alarms of the restricted path (safe direction), kept as sentences and stated below
+ACCEPTED_ALARMS = {"Out of 12 sets, 3 set aside.", "Terms: 30/70 T/T, EXW."}
+
+
+@pytest.mark.parametrize("body", [b for b in ORDINARY if b not in ACCEPTED_ALARMS])
 def test_ordinary_business_text_is_no_account_data_for_an_unverified_sender(body: str) -> None:
     assert mod("guards.output").account_data_findings(body) == [], body
+
+
+@pytest.mark.parametrize("body", sorted(ACCEPTED_ALARMS))
+def test_t8_two_ordinary_sentences_are_accepted_alarms_on_the_restricted_path(body: str) -> None:
+    assert mod("guards.output").account_data_findings(body), body
 
 
 # the reviewer's two rulings that stay findings (safe direction)

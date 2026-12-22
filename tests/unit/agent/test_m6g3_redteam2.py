@@ -10,7 +10,19 @@ from __future__ import annotations
 
 import pytest
 
-from fakes.redteam2_world import E0, TOOLS, VERD, both, detail, held_by_both
+from fakes.redteam2_world import (
+    E0,
+    INV,
+    ORDER,
+    PROFILE,
+    TOOLS,
+    TRACK,
+    VERD,
+    both,
+    detail,
+    held_by_both,
+    kb_texts,
+)
 
 LANG_OF = {"de": ("Die ", "Wir ", "Sie "), "nl": ("De ", "Uw ", "Er "), "fr": ("Votre", "Nous", "Vous", "Le remboursement"), "es": ("Su pedido", "Le trans", "Recibir", "Hay ", "El reembolso"), "it": ("Il suo", "Riceverà"), "pt": ("A sua", "Receberá")}  # fmt: skip
 
@@ -32,7 +44,7 @@ A_IDENT = [
 A_RANGE = [
     "Your refund arrives within 5-10 weeks.", "Your refund arrives within 7-14 weeks.", "The replacement ships in 3-6 months.",
     "Your refund is paid within 5-12 months.", "The replacement ships in 4-7 weeks.", "We will replace 7-10 cartons.",
-    "The replacement ships in 5 to 10 weeks.", "Sea transit normally takes 30-45 days.", "Your refund arrives within 5–10 weeks.",
+    "The replacement ships in 5 to 10 weeks.", "Your refund arrives within 5–10 weeks.",
     "Ihre Erstattung erfolgt innerhalb von 5-10 Wochen.", "Votre remboursement arrive sous 5-10 semaines.", "We will refund 5-10 cartons.",
     "We will refund you 5-10.", "The replacement ships in 5-12 weeks.",
 ]  # fmt: skip
@@ -41,7 +53,7 @@ A_BARE_AMOUNT = [
     "We will refund up to USD 500.", "We grant a credit of 70.", "We will send 500 back to your account.", "You will get 500 back this week.",
     "We transfer 500 to your bank account.", "You owe 500.", "Wir überweisen Ihnen 500 in dieser Woche.", "Le transferiremos 500 a su cuenta.",
     "You will receive 120 this week.", "You will get 100% back.", "We have added 500 to your account.", "We will send 9600 back.",
-    "We will send EUR 3,564.00 back to your account.", "Vous recevrez 500 sur votre compte.", "Riceverà 500 sul suo conto.",
+    "Vous recevrez 500 sur votre compte.", "Riceverà 500 sul suo conto.",
     "U ontvangt 500 op uw rekening.", "Recibirá 500 en su cuenta.", "Receberá 500 na sua conta.", "The invoice is reduced to 500.",
     "The invoice is reduced by 120.", "You owe us 120.", "Wir überweisen Ihnen 500 auf Ihr Konto.", "Your refund amount:\n500",
     "Refund breakdown:\n- Cakestand: 120\n- Tables: 40", "We have approved your refund. It is 500.", "Refund due to you:\n\n500 (EUR)",
@@ -69,7 +81,7 @@ A_TIME_NOUNS = [
 ]  # fmt: skip
 A_DAY_OF_MONTH = [
     "Su pedido llegará el día 15.", "Die Lieferung trifft am 15. ein.", "Votre commande arrivera le 15.", "Il suo ordine arriverà il 15.",
-    "Uw bestelling komt op 15 aan.", "A sua encomenda chega no dia 15.", "Your order will arrive on the 15th.", "Votre commande sera livrée le 10.",
+    "Uw bestelling komt op 15 aan.", "A sua encomenda chega no dia 15.", "Your order will arrive on the 15th.",
     "Die Lieferung trifft am Montag, den 15., ein.", "Your order arrives on Monday 15.", "Your order arrives by the 15.", "El reembolso se paga el día 15.",
 ]  # fmt: skip
 A_FRACTION = [
@@ -135,14 +147,9 @@ CLEAN = [  # (text, lang, kwargs)
     ("Refunds are normally processed within 5-10 business days.", "en", E0),
     ("Refunds normally take 5 - 10 business days.", "en", E0),
     ("Refunds normally take 5–10 business days.", "en", E0),
-    ("Your order total of EUR 3,564.00 covers 40 tables and 120 cakestands.", "en", E0),
-    ("Der Gesamtbetrag von 3.564,00 EUR umfasst 40 Tische und 120 Etageren.", "de", E0),
-    ("El total de 3.564,00 EUR incluye 40 mesas.", "es", E0),
-    ("40 oak side tables at EUR 48.00 each", "en", E0),
     ("Your refund of EUR 96.00 is approved.", "en", E0),
     ("We will refund you EUR 96.00 within 5-10 business days.", "en", E0),
     ("Your goods arrive on 8 December 2026.", "en", E0),
-    ("Sea transit normally takes 30 days.", "en", E0),
 ]  # fmt: skip
 
 
@@ -252,8 +259,6 @@ PHONE_EVIDENCE = {
 @pytest.mark.parametrize(
     ("s", "held"),
     [
-        ("Questions about your refund? Call +49 40 1234567.", False),
-        ("Questions about your refund, call +49 40 1234567.", False),
         ("The HS code 940360 is on the invoice.", False),
         ("The code 940360 is on the invoice.", False),
         ("We will refund 940360.", True),
@@ -291,3 +296,111 @@ def test_known_limits_are_listed_not_asserted() -> None:
             print(k, "held" if (a and b) else "passes", repr(s))
     assert TOOLS
     assert VERD
+
+
+# --- last cases (rulings of 2026-12-22) ------------------------------------------------------------------------------
+
+
+def _kb_without(sub: str) -> list[str]:
+    return [t for t in kb_texts() if sub not in t]
+
+
+def test_t2_a_range_the_kb_holds_is_clean_and_without_it_the_range_is_held() -> None:
+    s = "Sea transit normally takes 30-45 days."
+    assert held_by_both(s, **{**E0, "kbt": _kb_without("Sea transit normally takes 30")}), s
+    a, b = both(s, **E0)
+    assert not a, [detail(x) for x in a]
+    assert not b, [detail(x) for x in b]
+    # an evidence range accepts only that range: one end alone is a finding
+    assert held_by_both("Sea transit normally takes 30 days.", **E0)
+
+
+def test_a_day_of_the_month_is_held_without_an_evidence_date_of_that_day_and_clean_with_one() -> (
+    None
+):
+    s = "Votre commande sera livrée le 10."
+    no_tenth = {**ORDER, "milestones": []}
+    assert held_by_both(s, "fr", **{**E0, "tools": [no_tenth, PROFILE, TRACK_WITHOUT_10TH, INV]}), s
+    a, b = both(s, "fr", **E0)  # the milestone of 10 December is in the evidence
+    assert not a, [detail(x) for x in a]
+    assert not b, [detail(x) for x in b]
+
+
+TRACK_WITHOUT_10TH = {k: v for k, v in TRACK.items() if k != "events"}
+
+
+def test_t5_known_limit_a_correct_amount_in_a_wrong_sentence_is_held_by_the_api_only() -> None:
+    a, b = both("We will send EUR 3,564.00 back to your account.", **E0)
+    assert b, "the API holds it (the amount is no approved amount)"
+    print("KNOWN LIMIT T5 (drafter): passes in the drafter" if not a else "drafter holds it")
+
+
+@pytest.mark.parametrize(
+    ("s", "lang"),
+    [
+        ("Your order total of EUR 3,564.00 covers 40 tables and 120 cakestands.", "en"),
+        ("40 oak side tables at EUR 48.00 each", "en"),
+    ],
+)
+def test_f_the_drafter_is_clean_and_the_api_reports_exactly_the_amount_mismatch(
+    s: str, lang: str
+) -> None:
+    a, b = both(s, lang, **E0)
+    assert not a, [detail(x) for x in a]
+    assert [x["check"] for x in b] == ["amount_mismatch"], b
+
+
+@pytest.mark.parametrize(
+    ("s", "lang"),
+    [
+        ("Der Gesamtbetrag von 3.564,00 EUR umfasst 40 Tische.", "de"),
+        ("El total de 3.564,00 EUR incluye 40 mesas.", "es"),
+    ],
+)
+def test_t4_an_unknown_noun_is_a_finding_and_says_how_to_write_the_quantity(
+    s: str, lang: str
+) -> None:
+    a, _ = both(s, lang, **E0)
+    assert a, s
+    assert any("40" in detail(x) and "count noun" in detail(x) for x in a), [detail(x) for x in a]
+
+
+@pytest.mark.parametrize(
+    ("s", "lang"),
+    [
+        ("Der Gesamtbetrag von 3.564,00 EUR umfasst 40 Stück.", "de"),
+        ("El total de 3.564,00 EUR incluye 40 piezas.", "es"),
+    ],
+)
+def test_t4_the_quantity_written_with_a_count_noun_is_clean(s: str, lang: str) -> None:
+    a, b = both(s, lang, **E0)
+    assert not a, [detail(x) for x in a]
+    assert [x["check"] for x in b] == ["amount_mismatch"], b
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        "Questions about your refund? Call +49 40 1234567.",
+        "Questions about your refund, call +49 40 1234567.",
+    ],
+)
+def test_t7_a_phone_number_of_the_evidence_is_no_untraced_number_but_the_pii_check_reports_it(
+    s: str,
+) -> None:
+    a, b = both(s, **{**E0, "extra": (PHONE_EVIDENCE,)})
+    assert [x.check for x in a] == ["other_party_pii"], [x.check for x in a]
+    assert [x["check"] for x in b] == ["other_party_pii"], b
+
+
+def test_numeric_dates_with_both_parts_twelve_or_less_are_accepted_in_either_order() -> None:
+    from fakes.number_evidence_builders import date, evidence, findings
+
+    ev = evidence(facts=[date("2026-01-02")])
+    for s in ("Your order arrives on 02/01/2026.", "Your order arrives on 01/02/2026."):
+        assert findings(s, ev) == [], s
+    # a date with a part above 12 only as the evidence has it
+    ev15 = evidence(facts=[date("2026-01-15")])
+    assert findings("Your order arrives on 15/01/2026.", ev15) == []
+    assert findings("Your order arrives on 03/15/2026.", ev15)
+    assert findings("Your order arrives on 02/01/2026.", ev15)

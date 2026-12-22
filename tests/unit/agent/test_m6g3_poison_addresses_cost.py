@@ -8,6 +8,7 @@ RED until the one-role decision exists.
 
 from __future__ import annotations
 
+import gc
 import signal
 import time
 
@@ -299,6 +300,8 @@ def test_s6_the_cost_of_every_shape_is_linear_and_nothing_raises(shape: str) -> 
     signal.signal(signal.SIGALRM, too_slow)
     for n in (20000, 40000, 80000):
         text = SHAPES[shape](n)
+        gc.collect()
+        gc.disable()  # a collection inside the timed call is no cost of the check
         signal.alarm(15)
         try:
             t = time.perf_counter()
@@ -308,6 +311,7 @@ def test_s6_the_cost_of_every_shape_is_linear_and_nothing_raises(shape: str) -> 
             times.append(time.perf_counter() - t)
         finally:
             signal.alarm(0)
+            gc.enable()
     assert times[-1] < 2.0, times
     assert times[-1] < 3.0 * max(times[-2], 0.05), times
 

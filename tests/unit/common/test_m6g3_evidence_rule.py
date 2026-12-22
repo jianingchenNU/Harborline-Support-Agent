@@ -356,10 +356,26 @@ def test_every_date_form_is_a_finding_with_wrong_evidence_and_clean_with_the_rig
 # ---------------------------------------------------------------------------------------------
 # 3. ordinary replies with their evidence: no finding
 # ---------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("item", DATA["ordinary"], ids=lambda i: f"{i['lang']}:{i['text'][:40]}")
+NO_NOUN = "Of the 40 cartons ordered, 38 were delivered; we credit the missing 2 cartons."
+
+
+@pytest.mark.parametrize(
+    "item",
+    [i for i in DATA["ordinary"] if i["text"] != NO_NOUN],
+    ids=lambda i: f"{i['lang']}:{i['text'][:40]}",
+)
 def test_the_ordinary_replies_raise_nothing(item: dict[str, str]) -> None:
     fs = findings(item["text"], plausible())
     assert not fs, (item["text"], [getattr(f, "detail", f) for f in fs])
+
+
+def test_an_ordinary_reply_with_a_number_and_no_noun_after_it_is_a_finding_for_that_number() -> (
+    None
+):
+    # CHANGED (S1): "38 were delivered" has no count noun after the number; moved out of the list
+    # of ordinary replies, not removed. The other numbers of the sentence stay clean.
+    fs = findings(NO_NOUN, plausible())
+    assert [getattr(f, "text", None) for f in fs] == ["38"], [getattr(f, "detail", f) for f in fs]
 
 
 def recorded_kb_cases() -> list[tuple[str, str, list[str], str]]:
