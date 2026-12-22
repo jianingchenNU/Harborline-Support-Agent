@@ -1,0 +1,19 @@
+{
+  "case_ids": [
+    "rp-d04"
+  ],
+  "key": "55fa5f8eb905bdc22bed25488f8ef7c62dc6f0fb0b35d6eccfc6f0723da33e60",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T01:30:16Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Order NH-5104 (SO-2026-04104) for 100 units of the oak side table P-100, FOB, is currently in production. The shipment is booked by sea with Maersk under B/L HLBN26110457, container MSKU1234567, from CNSHA to DKAAR. No departure or arrival dates are recorded yet, and no tracking events have been logged so far.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"],\"decline\":null},{\"subtask\":\"order_status\",\"text\":\"Thank you also",
+    "structured": null,
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3960,
+      "output_tokens": 1024
+    }
+  },
+  "suite": "reply-dev"
+}

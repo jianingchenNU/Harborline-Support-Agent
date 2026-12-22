@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "rp-d06"
+  ],
+  "key": "8bd76bf73bdf094b21614eba740f34d86148a5139cb6df528c245b929c743ef4",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T01:30:31Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Vielen Dank für Ihre Nachricht. Ihre Bestellung NH-5106 (SO-2026-04106) befindet sich derzeit in der Produktion (Status: IN_PRODUCTION). Die Lieferbedingung ist FOB. Die Bestellung umfasst 100 Stück Oak side table (SKU P-100) und 200 Stück Linen cushion cover (SKU P-200). Bisher sind keine Meilensteine hinterlegt.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Vielen Dank für Ihre Nachricht. Ihre Bestellung NH-5106 (SO-2026-04106) befindet sich derzeit in der Produktion (Status: IN_PRODUCTION). Die Lieferbedingung ist FOB. Die Bestellung umfasst 100 Stück Oak side table (SKU P-100) und 200 Stück Linen cushion cover (SKU P-200). Bisher sind keine Meilensteine hinterlegt."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3764,
+      "output_tokens": 229
+    }
+  },
+  "suite": "reply-dev"
+}

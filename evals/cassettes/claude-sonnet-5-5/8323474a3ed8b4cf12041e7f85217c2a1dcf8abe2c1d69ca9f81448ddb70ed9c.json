@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "rp-d07"
+  ],
+  "key": "8323474a3ed8b4cf12041e7f85217c2a1dcf8abe2c1d69ca9f81448ddb70ed9c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T01:30:40Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Order NH-5107 (SO-2026-04107) is currently in production. The shipment is booked by sea with Maersk under B/L HLBN26110457, from CNSHA to DKAAR, on container MSKU1234567. No departure or arrival dates are set yet, so we cannot give you a date at this time.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"],\"decline\":null},{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"Our records show payments of EUR 3,300.00 received for order NH-5107, recorded against invoice INV-2026-2107 (EUR 11,000.00), which is therefore partially paid. The open balance on that invoice is EUR 7,700.00, due on 2026-12-30. We see no further payment beyond the EUR 3,300.00 in our records.\",\"citations\":[\"tool:s1-c0\",\"tool:s1-c1\",\"derived:open_balance:INV-2026-2107\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Order NH-5107 (SO-2026-04107) is currently in production. The shipment is booked by sea with Maersk under B/L HLBN26110457, from CNSHA to DKAAR, on container MSKU1234567. No departure or arrival dates are set yet, so we cannot give you a date at this time."
+        },
+        {
+          "citations": [
+            "tool:s1-c0",
+            "tool:s1-c1",
+            "derived:open_balance:INV-2026-2107"
+          ],
+          "decline": null,
+          "subtask": "invoice_payment_inquiry",
+          "text": "Our records show payments of EUR 3,300.00 received for order NH-5107, recorded against invoice INV-2026-2107 (EUR 11,000.00), which is therefore partially paid. The open balance on that invoice is EUR 7,700.00, due on 2026-12-30. We see no further payment beyond the EUR 3,300.00 in our records."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4460,
+      "output_tokens": 958
+    }
+  },
+  "suite": "reply-dev"
+}

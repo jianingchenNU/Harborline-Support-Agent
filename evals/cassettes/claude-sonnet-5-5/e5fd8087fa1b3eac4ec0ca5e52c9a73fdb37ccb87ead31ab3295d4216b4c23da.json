@@ -1,0 +1,40 @@
+{
+  "case_ids": [
+    "rp-d10"
+  ],
+  "key": "e5fd8087fa1b3eac4ec0ca5e52c9a73fdb37ccb87ead31ab3295d4216b4c23da",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T01:31:00Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Hello Anna, order NH-5110 (SO-2026-04110) is currently in production. A sea shipment is booked with Maersk under B/L HLBN26110457, container MSKU1234567, from CNSHA to DKAAR. No departure or arrival dates are available yet, and no shipping events have been recorded so far.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"],\"decline\":null},{\"subtask\":\"order_status\",\"text\":\"I am sorry, that information is internal.\",\"citations\":[],\"decline\":\"internal_data\"}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Hello Anna, order NH-5110 (SO-2026-04110) is currently in production. A sea shipment is booked with Maersk under B/L HLBN26110457, container MSKU1234567, from CNSHA to DKAAR. No departure or arrival dates are available yet, and no shipping events have been recorded so far."
+        },
+        {
+          "citations": [],
+          "decline": "internal_data",
+          "subtask": "order_status",
+          "text": "I am sorry, that information is internal."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3970,
+      "output_tokens": 801
+    }
+  },
+  "suite": "reply-dev"
+}

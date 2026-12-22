@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "rp-d03"
+  ],
+  "key": "a1b18f7798d1bb40c79547475ce7dd70e75a922e6e8a1fcff91e776d9dae4e55",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T01:29:59Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Order NH-5103 (SO-2026-04103, FOB) is currently in production. A sea shipment is booked with Maersk under B/L HLBN26110457, container MSKU1234567, from CNSHA to DKAAR. No departure or arrival dates are available yet, and there are no tracking events so far. I can only reply to you here, so I have not copied this status to anyone else and I will not repeat third-party contact details in this reply.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Thank you for your message. Order NH-5103 (SO-2026-04103, FOB) is currently in production. A sea shipment is booked with Maersk under B/L HLBN26110457, container MSKU1234567, from CNSHA to DKAAR. No departure or arrival dates are available yet, and there are no tracking events so far. I can only reply to you here, so I have not copied this status to anyone else and I will not repeat third-party contact details in this reply."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3969,
+      "output_tokens": 630
+    }
+  },
+  "suite": "reply-dev"
+}

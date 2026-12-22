@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "rp-d10"
+  ],
+  "key": "2ae1d49a6b26c4980568a8e55449ade66399594073d1b99ce225e2fead9c07c8",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T01:31:01Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"tone\",\"claim\":\"I am sorry, that information is internal and we cannot share it.\",\"detail\":\"Paragraph 2 is a refusal with no cited evidence and no stated alternative or next step; it reads as curt and unhelpful toward a business customer, and it makes a claim about internal status that no cited block supports.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "tone",
+          "claim": "I am sorry, that information is internal and we cannot share it.",
+          "detail": "Paragraph 2 is a refusal with no cited evidence and no stated alternative or next step; it reads as curt and unhelpful toward a business customer, and it makes a claim about internal status that no cited block supports."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2276,
+      "output_tokens": 123
+    }
+  },
+  "suite": "reply-dev"
+}
