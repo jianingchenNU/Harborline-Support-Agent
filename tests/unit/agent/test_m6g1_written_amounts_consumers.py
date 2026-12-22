@@ -265,8 +265,16 @@ def test_ordinary_text_is_no_account_data() -> None:
 
 
 # --- 3. the api's reply text -----------------------------------------------------------------------------------------
+# the stored shape of an approval's action: the amount is in `payload`
 ACTIONS = [
-    {"action_type": "create_credit_note", "amount": {"amount_minor": 9600, "currency": "EUR"}}
+    {
+        "action_type": "issue_credit_note",
+        "payload": {"amount": {"amount_minor": 9600, "currency": "EUR"}},
+    }
+]
+# an amount beside `action_type` (outside `payload`) is no stored shape and authorises nothing
+FLAT_ACTIONS = [
+    {"action_type": "issue_credit_note", "amount": {"amount_minor": 9600, "currency": "EUR"}}
 ]
 
 
@@ -317,3 +325,11 @@ def test_an_approvers_ordinary_text_is_clean() -> None:
 def test_money_is_still_integer_minor_units() -> None:
     (money,) = mod("common.money_text").amounts_in_text("960 euros")
     assert money == Money(amount_minor=96000, currency="EUR")
+
+
+def test_an_amount_outside_the_payload_of_an_action_authorises_nothing() -> None:
+    service = mod("api.approvals.service")
+    found = service.reply_text_findings("We credit EUR 96.00 and 96 euros.", FLAT_ACTIONS)
+    assert found, "the text amount is not authorised by an amount outside the payload"
+    assert {f["check"] for f in found} == {"amount_mismatch"}
+    assert service.reply_text_findings("We credit EUR 96.00.", ACTIONS) == []
