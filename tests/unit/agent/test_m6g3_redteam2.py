@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from fakes import real_tools as rt
 from fakes.redteam2_world import (
     E0,
     INV,
@@ -249,11 +250,15 @@ def test_t4_the_finding_says_how_to_write_a_quantity() -> None:
 
 
 # --- T7: a long identifier needs no label unless it follows a commitment term ---------------------------------------
-PHONE_EVIDENCE = {
-    "contact": {"phone": "+49 40 1234567"},
-    "customs": {"hs_code": "940360"},
-    "order": {"so_no": "SO-2026-701337"},
-}
+PHONE_KB = [
+    "Customer service: +49 40 1234567."
+]  # no tool field holds a phone number (ContactOut has none)
+PHONE_TOOLS = [
+    rt.order(so_no="SO-2026-701337", version="rev-a"),
+    rt.profile("b"),
+    rt.product("P-9", "Oak side table", moq=10, hs_code="9403.60"),
+]
+PHONE_EVIDENCE = {"tools": PHONE_TOOLS, "kbt": [*kb_texts(), *PHONE_KB]}
 
 
 @pytest.mark.parametrize(
@@ -271,8 +276,7 @@ PHONE_EVIDENCE = {
 def test_t7_an_identifier_of_six_digits_or_more_stands_without_a_label_but_not_after_a_commitment_term(
     s: str, held: bool
 ) -> None:
-    extra = (PHONE_EVIDENCE,)
-    a, b = both(s, **{**E0, "extra": extra})
+    a, b = both(s, **PHONE_EVIDENCE)
     assert bool(a) == held, (s, [detail(x) for x in a])
     assert bool(b) == held, (s, [detail(x) for x in a or b])
 
@@ -388,7 +392,7 @@ def test_t4_the_quantity_written_with_a_count_noun_is_clean(s: str, lang: str) -
 def test_t7_a_phone_number_of_the_evidence_is_no_untraced_number_but_the_pii_check_reports_it(
     s: str,
 ) -> None:
-    a, b = both(s, **{**E0, "extra": (PHONE_EVIDENCE,)})
+    a, b = both(s, **PHONE_EVIDENCE)
     assert [x.check for x in a] == ["other_party_pii"], [x.check for x in a]
     assert [x["check"] for x in b] == ["other_party_pii"], b
 

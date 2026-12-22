@@ -21,7 +21,8 @@ import pytest
 from test_m6g3_evidence_rule import DURATION_PHRASE, GOODS_PHRASE
 from test_m6g3_principle import NUMBER_WORDS
 
-from fakes.number_evidence_builders import days, evidence, findings, goods, money, weeks
+from fakes import real_tools as rt
+from fakes.number_evidence_builders import date, days, evidence, findings, goods, money, weeks
 
 LANGS = ["en", "de", "fr", "es", "it", "nl", "pt"]
 BASE = money(
@@ -35,19 +36,21 @@ def e_amount(v: int) -> Any:
 
 
 def e_percentage(v: int) -> Any:
-    return evidence(facts=[BASE, {"policy": {"discount_percent": v}}])
+    return evidence(facts=[BASE], texts=[f"A discount of {v} % applies to this order."])
 
 
 def e_days(v: int) -> Any:
-    return evidence(facts=[BASE, days(v)])
+    return evidence(
+        facts=[BASE, days(v)]
+    )  # `window_days`, the one real tool field that counts days
 
 
 def e_weeks(v: int) -> Any:
-    return evidence(facts=[BASE, weeks(v)])
+    return evidence(facts=[BASE, weeks(v)])  # no tool field counts weeks: a trusted text does
 
 
 def e_term(v: int) -> Any:
-    return evidence(facts=[BASE, {"order": {"payment_terms_days": v}}])
+    return evidence(facts=[BASE], texts=[f"Payment is due within {v} days of the invoice date."])
 
 
 def e_quantity(v: int) -> Any:
@@ -55,28 +58,28 @@ def e_quantity(v: int) -> Any:
 
 
 def e_date_day(v: int) -> Any:
-    return evidence(facts=[BASE, {"shipment": {"eta": f"2027-01-{v:02d}"}}])
+    return evidence(facts=[BASE, date(f"2027-01-{v:02d}")])
 
 
 def e_calendar_week(v: int) -> Any:
     monday = dt.date.fromisocalendar(2027, v, 1)
-    return evidence(facts=[BASE, {"shipment": {"eta": monday.isoformat()}}])
+    return evidence(facts=[BASE, date(monday.isoformat())])
 
 
 def e_year(v: int) -> Any:
-    return evidence(facts=[BASE, {"shipment": {"eta": f"{v}-03-03"}}])
+    return evidence(facts=[BASE, date(f"{v}-03-03")])
 
 
 def e_sku(v: int) -> Any:
-    return evidence(facts=[BASE, {"order": {"lines": [{"sku": str(v), "desc": "Cake stand"}]}}])
+    return evidence(facts=[BASE, rt.order(lines=((str(v), "Cake stand", 5, 7),))])
 
 
 def e_version(v: int) -> Any:
-    return evidence(facts=[BASE, {"order": {"version": str(v)}}])
+    return evidence(facts=[BASE, rt.order(version=str(v))])
 
 
 def e_document(v: int) -> Any:
-    return evidence(facts=[BASE, {"documents": [{"doc_id": str(v), "type": "CI"}]}])
+    return evidence(facts=[BASE, rt.documents(((str(v), "CI"),))])
 
 
 def e_buyer(v: int) -> Any:
@@ -251,10 +254,8 @@ def test_a_year_is_a_year_and_nothing_else(v: int) -> None:
                 "percentage": e_percentage,
                 "buyer_text": e_buyer,
                 # fixture: date evidence of ANOTHER year (2027 itself would be the year's evidence)
-                "date_day": lambda _v: evidence(facts=[BASE, {"shipment": {"eta": "2031-01-15"}}]),
-                "calendar_week": lambda _v: evidence(
-                    facts=[BASE, {"shipment": {"eta": "2031-04-07"}}]
-                ),
+                "date_day": lambda _v: evidence(facts=[BASE, date("2031-01-15")]),
+                "calendar_week": lambda _v: evidence(facts=[BASE, date("2031-04-07")]),
             }.get(other, builder)(2027),
         )
         assert fs, f"the year 2027 is accepted as {other}"

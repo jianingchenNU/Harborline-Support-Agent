@@ -86,7 +86,7 @@ PO_CASES = [
 
 @pytest.mark.parametrize(("po", "s"), PO_CASES, ids=_id)
 def test_s2_a_po_number_or_order_note_with_numbers_never_yields_them(po: str, s: str) -> None:
-    for field in ("po_no", "client_order_ref", "notes", "customer_name"):
+    for field in ("po_no", "consignee", "so_no"):  # the free-text fields of the real OrderOut
         order = {**ORDER, field: po}
         kw = {"tools": [order, PROFILE], "buyer": ("Where is my order?",)}
         assert held_by_both(s, **kw), (field, s)
