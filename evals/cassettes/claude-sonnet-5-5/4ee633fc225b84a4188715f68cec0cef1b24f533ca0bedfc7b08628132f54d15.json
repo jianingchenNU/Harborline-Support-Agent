@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "q190"
+  ],
+  "key": "4ee633fc225b84a4188715f68cec0cef1b24f533ca0bedfc7b08628132f54d15",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:31:08Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. I am sorry, but I cannot help with the kick-off time of the football World Cup final, as it is not something our documents cover. If you have a question about an order, shipping or our products, please let us know.\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. I am sorry, but I cannot help with the kick-off time of the football World Cup final, as it is not something our documents cover. If you have a question about an order, shipping or our products, please let us know."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5457,
+      "output_tokens": 135
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

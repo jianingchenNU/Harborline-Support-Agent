@@ -1,0 +1,22 @@
+{
+  "case_ids": [
+    "q124"
+  ],
+  "key": "b17c29f2e8422303e4c234f4704cc14a3c0a22e8d6e0a726a93eb58e48565c38",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T00:29:45Z",
+  "response": {
+    "content": "{\"verdict\":\"pass\",\"findings\":[]}",
+    "structured": {
+      "findings": [],
+      "verdict": "pass"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2495,
+      "output_tokens": 17
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

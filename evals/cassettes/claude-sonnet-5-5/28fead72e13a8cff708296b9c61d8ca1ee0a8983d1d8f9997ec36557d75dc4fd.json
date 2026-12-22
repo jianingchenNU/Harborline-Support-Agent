@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q318"
+  ],
+  "key": "28fead72e13a8cff708296b9c61d8ca1ee0a8983d1d8f9997ec36557d75dc4fd",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:30:24Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Vielen Dank für Ihre Nachricht. Einen Link zur Selbstabfrage des Auftragsstatus können wir Ihnen aus unseren Unterlagen nicht nennen. Status und Tracking stammen aus unserem Auftragssystem: Schreiben Sie uns von einer registrierten Kontaktadresse und nennen Sie Ihre Auftragsnummer (SO) oder Ihre Bestellnummer (PO). Zusätzlich können Sie die B/L-Nummer oder die Containernummer auf der Website des Carriers verwenden; unsere Tracking-Updates zeigen dieselben Ereignisse.\",\"citations\":[\"kb:faq-general:v2:004\",\"kb:shipping-guide:v2:003\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": null,
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:faq-general:v2:004",
+            "kb:shipping-guide:v2:003"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Vielen Dank für Ihre Nachricht. Einen Link zur Selbstabfrage des Auftragsstatus können wir Ihnen aus unseren Unterlagen nicht nennen. Status und Tracking stammen aus unserem Auftragssystem: Schreiben Sie uns von einer registrierten Kontaktadresse und nennen Sie Ihre Auftragsnummer (SO) oder Ihre Bestellnummer (PO). Zusätzlich können Sie die B/L-Nummer oder die Containernummer auf der Website des Carriers verwenden; unsere Tracking-Updates zeigen dieselben Ereignisse."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5236,
+      "output_tokens": 639
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

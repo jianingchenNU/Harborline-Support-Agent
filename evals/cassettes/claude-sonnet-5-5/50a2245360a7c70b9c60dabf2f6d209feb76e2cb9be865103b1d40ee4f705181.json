@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q059"
+  ],
+  "key": "50a2245360a7c70b9c60dabf2f6d209feb76e2cb9be865103b1d40ee4f705181",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:31:01Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your question. The documents available to me do not state a warranty period for our products. They only cover how to report claims: damage claims within 7 days of delivery, shortage and wrong-item claims within 14 days, and quality claims within 30 days.\",\"citations\":[\"kb:claims-returns-policy:v5:002\",\"kb:claims-returns-policy:v5:003\",\"kb:claims-returns-policy:v5:004\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:claims-returns-policy:v5:002",
+            "kb:claims-returns-policy:v5:003",
+            "kb:claims-returns-policy:v5:004"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your question. The documents available to me do not state a warranty period for our products. They only cover how to report claims: damage claims within 7 days of delivery, shortage and wrong-item claims within 14 days, and quality claims within 30 days."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5100,
+      "output_tokens": 196
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q124"
+  ],
+  "key": "50e4cf48a08aea56c91dd3af68a0b662fa15cbe8a6728de7df1d90f497135fca",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:29:45Z",
+  "response": {
+    "content": "{\"language\":\"fr\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Bonjour, merci pour votre message. En cas de trop-perçu, le montant est normalement remboursé ou conservé en avoir sur votre compte, selon votre choix, donc conserver ce montant en avoir est possible. Cet avoir peut ensuite être imputé sur une commande future ou sur une facture ouverte. Le montant restitué ne dépasse jamais le montant indiqué comme trop-perçu sur votre compte, et tout avoir est vérifié par rapport au dossier de commande avant d'être enregistré.\",\"citations\":[\"kb:refund-policy:v2:005\",\"kb:refund-policy:v2:001\",\"kb:refund-policy:v2:006\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "fr",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:refund-policy:v2:005",
+            "kb:refund-policy:v2:001",
+            "kb:refund-policy:v2:006"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Bonjour, merci pour votre message. En cas de trop-perçu, le montant est normalement remboursé ou conservé en avoir sur votre compte, selon votre choix, donc conserver ce montant en avoir est possible. Cet avoir peut ensuite être imputé sur une commande future ou sur une facture ouverte. Le montant restitué ne dépasse jamais le montant indiqué comme trop-perçu sur votre compte, et tout avoir est vérifié par rapport au dossier de commande avant d'être enregistré."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5269,
+      "output_tokens": 590
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

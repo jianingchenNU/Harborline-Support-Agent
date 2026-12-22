@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q428"
+  ],
+  "key": "721440020f22a1ba85fec0a5d2cd456634f8bae4a0c45cba1f2d4636fc893087",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:30:55Z",
+  "response": {
+    "content": "{\"language\":\"fr\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Bonjour, avant le début de la fabrication, les modifications de quantités sont normalement effectuées sans frais, et chaque modification vous est confirmée par écrit avant de prendre effet. Une fois la fabrication commencée, une modification dépend de sa faisabilité et peut entraîner des frais ; nous vous indiquons alors si elle est possible et ce qu'elle coûte avant toute modification. Enfin, une commande ne peut plus être modifiée lorsqu'elle est prête à être expédiée.\",\"citations\":[\"kb:order-changes:v3:001\",\"kb:order-changes:v3:002\",\"kb:order-changes:v3:003\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "fr",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:order-changes:v3:001",
+            "kb:order-changes:v3:002",
+            "kb:order-changes:v3:003"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Bonjour, avant le début de la fabrication, les modifications de quantités sont normalement effectuées sans frais, et chaque modification vous est confirmée par écrit avant de prendre effet. Une fois la fabrication commencée, une modification dépend de sa faisabilité et peut entraîner des frais ; nous vous indiquons alors si elle est possible et ce qu'elle coûte avant toute modification. Enfin, une commande ne peut plus être modifiée lorsqu'elle est prête à être expédiée."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5068,
+      "output_tokens": 280
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

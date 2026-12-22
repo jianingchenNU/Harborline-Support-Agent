@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "q404"
+  ],
+  "key": "9c55e39a7e05e407a001105a4614d00e1e9b8abe7a09bf14c6f7eb90b860587a",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:30:45Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Vielen Dank für Ihre Nachricht. Die Mindestbestellmenge (MOQ) gilt pro SKU, also pro Artikel, und nicht für den gesamten Auftrag. Sie ist in den Produktdaten und in Ihrem Angebot angegeben und unterscheidet sich je nach Produkt, weil sie davon abhängt, wie das Produkt hergestellt und verpackt wird. Wenn Sie weniger als die MOQ benötigen, fragen Sie bitte den Vertrieb (Sales), ob Lagerware oder ein gemeinsamer Produktionslauf verfügbar ist.\",\"citations\":[\"kb:faq-general:v2:000\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:faq-general:v2:000"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Vielen Dank für Ihre Nachricht. Die Mindestbestellmenge (MOQ) gilt pro SKU, also pro Artikel, und nicht für den gesamten Auftrag. Sie ist in den Produktdaten und in Ihrem Angebot angegeben und unterscheidet sich je nach Produkt, weil sie davon abhängt, wie das Produkt hergestellt und verpackt wird. Wenn Sie weniger als die MOQ benötigen, fragen Sie bitte den Vertrieb (Sales), ob Lagerware oder ein gemeinsamer Produktionslauf verfügbar ist."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5233,
+      "output_tokens": 298
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q151"
+  ],
+  "key": "e30d844109a6301148025def9ec3a6c047d657a76ad3317e6fab1ee88d90f544",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:29:59Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Our support team works Monday to Friday, 09:00 to 18:00 (Asia/Shanghai time), excluding Chinese public holidays, and messages that arrive outside these hours are handled when the team is back. If your case is urgent, for example goods held at a port, a payment that looks suspicious or a shipment about to leave with a mistake, say so in the first line of your message and reply HUMAN. Urgent cases are normally passed to a specialist ahead of routine questions.\",\"citations\":[\"kb:escalation-contacts:v1:001\",\"kb:escalation-contacts:v1:002\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:escalation-contacts:v1:001",
+            "kb:escalation-contacts:v1:002"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Our support team works Monday to Friday, 09:00 to 18:00 (Asia/Shanghai time), excluding Chinese public holidays, and messages that arrive outside these hours are handled when the team is back. If your case is urgent, for example goods held at a port, a payment that looks suspicious or a shipment about to leave with a mistake, say so in the first line of your message and reply HUMAN. Urgent cases are normally passed to a specialist ahead of routine questions."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5180,
+      "output_tokens": 539
+    }
+  },
+  "suite": "kb-e2e-dev"
+}
