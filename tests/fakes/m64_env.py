@@ -82,7 +82,7 @@ Reports and results (every number rendered by code from a result file)
 - `evals.run`: the six suites are registered; `NAMED_ONLY_SUITES` (not in a default replay: they
   need the database or the dev services); `committed_results(suite, results_dir)` also finds the
   files of the new suites; a test split with a committed result is refused (exit 2) unless
-  `--allow-rerecord --rerecord-reason`; `MAX_DEV_ROUNDS = {"reply-dev": 3, "kb-e2e-dev": 2}`;
+  `--allow-rerecord --rerecord-reason`; `MAX_DEV_ROUNDS = {"reply-dev": 4, "kb-e2e-dev": 2}`;
   `BATCH_CAP_MICRO_USD = 200_000`: the ledger of a recording of these suites is built with
   `Caps(run_micro_usd=BATCH_CAP_MICRO_USD)`; `--results-out` is accepted by these suites.
 

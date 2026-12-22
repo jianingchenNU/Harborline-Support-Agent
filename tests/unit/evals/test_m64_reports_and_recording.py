@@ -319,12 +319,15 @@ def test_replay_of_a_test_split_is_never_refused(env: Env, suite: str) -> None:
     assert env.suites_run == [suite] and not env.ledger.exists()
 
 
-def test_the_dev_rounds_are_limited_to_three_and_two(
+def test_the_dev_rounds_are_limited_to_four_and_two(
     env: Env, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert run.MAX_DEV_ROUNDS == {"reply-dev": 3, "kb-e2e-dev": 2}
+    """M6.5 (an older test changed: it pinned reply-dev at 3): the owner ruled on 2026-12-21 that
+    the reply eval gets a dev round 4, "the last"; a fifth reply-dev round and a third
+    kb-e2e-dev round are still refused."""
+    assert run.MAX_DEV_ROUNDS == {"reply-dev": 4, "kb-e2e-dev": 2}
     reporting_mod = reporting()
-    for suite, limit in (("reply-dev", 3), ("kb-e2e-dev", 2)):
+    for suite, limit in (("reply-dev", 4), ("kb-e2e-dev", 2)):
         for n in range(1, limit):  # one round fewer than the limit: still allowed
             env.committed(reporting_mod.result_path(env.results, f"2026-12-2{n}", suite).name)
         assert env.call("--suite", suite, "--record") == 0, f"{suite}: round {limit} is allowed"
