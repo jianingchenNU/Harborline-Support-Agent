@@ -108,7 +108,7 @@ def both(s: str, lang: str = "en", *, declared: Sequence[dict[str, Any]] = (), t
         commitments=list(declared),
         handoff=None,
     )  # type: ignore[arg-type]
-    f = code_findings(output=o, body=s, target_language=lang, subtasks=["x"], known_ids=[], evidence=evidence_from(verdicts=verdicts, tools=tools, kb_texts=kbt, derived=extra), source_text="", recipient=RECIPIENT, own_domains=DEFAULT_OWN_DOMAINS, restricted=restricted, number_evidence=e)  # fmt: skip
+    f = code_findings(output=o, body=s, target_language=lang, subtasks=["x"], known_ids=[], evidence=evidence_from(verdicts=verdicts, tools=tools, kb_texts=kbt, derived=extra), source_text="\n".join([*buyer, *(json.dumps(v) for v in (*verdicts, *tools, *extra)), *kbt]), recipient=RECIPIENT, own_domains=DEFAULT_OWN_DOMAINS, restricted=restricted, number_evidence=e)  # fmt: skip
     r = reply_text_findings(s, [{"payload": {"amount": M(amount, cur)}}], verdicts=list(verdicts), recipient=RECIPIENT, evidence_snapshot=e.to_json())  # fmt: skip
     return list(f), list(r)
 

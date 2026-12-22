@@ -99,6 +99,32 @@ def test_s2_the_po_number_itself_is_repeated_without_a_finding() -> None:
     )
 
 
+def test_t11_a_full_product_name_is_one_token_and_a_part_of_it_is_a_finding() -> None:
+    order = {
+        **ORDER,
+        "lines": [
+            {
+                "sku": "P-9",
+                "desc": "Pack Of 72 Retrospot Cake Cases",
+                "qty": 3,
+                "unit_price": {"amount_minor": 42, "currency": "EUR"},
+            }
+        ],
+    }
+    assert clean_in_both(
+        "Your order has 3 Pack Of 72 Retrospot Cake Cases.", tools=[order, PROFILE]
+    )
+    assert clean_in_both(
+        "Your order has 3 pack of 72 retrospot cake cases.", tools=[order, PROFILE]
+    )
+    for s in (
+        "We will give you a refund of 72.",
+        "We will refund 72 Retrospot.",
+        "Your order has 3 of 72 Retrospot.",
+    ):
+        assert held_by_both(s, tools=[order, PROFILE]), s
+
+
 def test_s2_product_names_yield_only_nouns_and_skus() -> None:
     order = {
         **ORDER,
@@ -303,9 +329,9 @@ def test_t8_on_the_restricted_path_nothing_that_was_held_passes(s: str) -> None:
 # --- T9: ordinary English replies with complete evidence ----------------------------------------------------------
 CLAIM_FACT = {"claim": {"ref": "CLM-2026-00001", "qty_damaged": 2}}
 ORDINARY_CLEAN = [
-    "Your order was delivered on 10 December 2026.",
-    "The vessel arrived at DEHAM on 8 December 2026 and the container was gated out on 10 December 2026.",
-    "Your order covers 40 Oak side table and 120 Regency Cakestand.",
+    "Your order SO-2026-15039 was delivered on 10 December 2026.",
+    "The vessel arrived at DEHAM on 8 December 2026 and the container MSKU1936767 was gated out on 10 December 2026.",
+    "Your order covers 40 Oak side table, 120 Regency Cakestand 3 Tier and 15 Set of 6 glass tumblers.",
     "We have received your claim for 2 damaged cartons of order NH-5106 and propose a refund of EUR 96.00.",
     "Damage claims must be reported within 7 days of delivery.",
     "The commercial invoice is due on 30 December 2026.",

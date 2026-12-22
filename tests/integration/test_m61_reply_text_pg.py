@@ -156,9 +156,9 @@ async def test_a_text_with_an_amount_nobody_approved_is_refused_with_findings(en
     assert resp.status_code == 422, resp.text
     body = resp.json()
     assert body["error"] == "reply_text_rejected"
-    assert "amount_mismatch" in [
-        f["check"] for f in body["findings"]
-    ]  # S3: an untraced_number may join it
+    assert [f["check"] for f in body["findings"]] == [
+        "amount_mismatch"
+    ]  # A7: one number, one finding
     assert "1,500.00" in body["findings"][0]["detail"] or "150000" in body["findings"][0]["detail"]
     await untouched(env, req)
 
