@@ -273,9 +273,9 @@ def build_root(tmp_path: Path) -> tuple[Path, Path]:
     (cases / "cases.json").write_bytes((REPO / "evals" / "demo" / "cases.json").read_bytes())
     seed = write_demo_seed(tmp_path / "seed")
     with (seed / "orders.jsonl").open("a", encoding="utf-8") as fh:
-        fh.write('\n{"ref": "SO-UNUSED", "so_no": "SO-UNUSED", "buyer_ref": "B-0"}')
+        fh.write('\n{"ref": "SO-UNUSED", "so_no": "SO-UNUSED", "buyer_ref": "B-0"}\n')
     with (seed / "order_lines.jsonl").open("a", encoding="utf-8") as fh:
-        fh.write('\n{"ref": "SO-UNUSED-L001", "order_ref": "SO-UNUSED", "qty": 1}')
+        fh.write('\n{"ref": "SO-UNUSED-L001", "order_ref": "SO-UNUSED", "qty": 1}\n')
     add_logistics(seed)
     return root, seed
 
@@ -313,7 +313,7 @@ def add_logistics(seed: Path) -> None:
                 {
                     "ref": f"{ship}-E{n}", "shipment_ref": ship, "equipment_ref": f"{ship}-C1",
                     "event_type": "TRANSPORT", "classifier": cls, "code": code,
-                    "event_datetime": f"2026-11-{day:02d}T10:00:00Z", "location": "CNNGB",
+                    "event_datetime": f"2026-11-{day:02d}T10:00:00Z", "location": "GBFXT" if code == "ARRI" else "CNNGB",
                     "empty_indicator": None,
                 }
             )  # fmt: skip
@@ -353,7 +353,7 @@ def test_the_filter_is_by_buyer_not_by_the_four_case_orders(tmp_path: Path) -> N
     m = demo_db()
     _root, seed = build_root(tmp_path)
     only_one = m.logistics_rows(seed, ("B-17873",))
-    assert refs_of(only_one["shipments"]) == {"SHP-SO-EXTRA"}
+    assert refs_of(only_one["shipments"]) == {"SHP-SO-2026-14903", "SHP-SO-EXTRA"}
     assert m.logistics_rows(seed, ())["shipments"] == []
 
 
@@ -580,7 +580,9 @@ def test_bootstrap_still_lists_the_roles_the_reset_must_grant() -> None:
 
 def test_no_role_gets_createdb_and_the_script_has_no_password() -> None:
     boot = BOOTSTRAP.read_text(encoding="utf-8")
-    assert boot.count("CREATEDB") == 1 and "ROLE odoo WITH LOGIN CREATEDB" in boot
+    code = "\n".join(x for x in boot.splitlines() if not x.lstrip().startswith("--"))
+    assert code.count("CREATEDB") == 1, "comments aside, one statement grants CREATEDB"
+    assert "ALTER ROLE odoo WITH LOGIN CREATEDB" in code
     source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
     assert source, "scripts/demo_db.py does not exist"
     assert "createdb" not in source.lower().replace("create database", "")
