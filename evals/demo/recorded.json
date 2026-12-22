@@ -1,0 +1,11 @@
+{
+ "fingerprint": "c30ae950035b7445c6af987c9e9c8e5c00f1c9f6de68fac688754f7f9828d3f8",
+ "clock": "2026-12-08T10:00:00Z",
+ "case_ids": [
+  "demo-1",
+  "demo-2",
+  "demo-3",
+  "demo-4"
+ ],
+ "suite": "demo"
+}
