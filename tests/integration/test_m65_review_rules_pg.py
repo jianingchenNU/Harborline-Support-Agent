@@ -52,6 +52,11 @@ def two_open(intake: IntakeEnv) -> Any:
     return drafting_mcp(env_tmp(intake), second_order=SECOND, delivered=False)
 
 
+def two_open_one_delivered(intake: IntakeEnv) -> Any:
+    """SO-2026-01842 is DELIVERED (the default milestone), SO-2026-01843 is open."""
+    return drafting_mcp(env_tmp(intake), second_order=SECOND)
+
+
 def answer(text: str = "Which order do you mean?", handoff: str | None = None) -> dict[str, Any]:
     return draft_payload([paragraph("order_status", text)], handoff=handoff)
 
@@ -148,29 +153,90 @@ async def test_a_list_that_does_not_prove_one_open_order_is_a_clarifying_questio
         assert needle not in draft["body_text"] and needle not in outside_email(run)
 
 
-@pytest.mark.parametrize("fetched", [PO, "NH-4102"], ids=["delivered", "cancelled"])
-async def test_no_open_order_and_no_reference_is_a_clarifying_question_without_order_data(
-    intake: IntakeEnv, fetched: str
-) -> None:
-    """Zero open orders (SO-2026-01842 DELIVERED, SO-2026-01500 CANCELLED): the owner accepts
-    answering only with EXACTLY ONE open order. A model that fetched a closed one anyway gets no
-    answer from it: the buyer is asked which order is meant."""
-    run = await drive(
+CANCELLED_PO = "NH-4102"
+
+
+async def no_ref_run(intake: IntakeEnv, mcp: Any, fetched: str, answers: list[Any]) -> Any:
+    return await drive(
         intake,
         NO_REF,
         script=[call("list_orders"), call("get_order", ref=fetched), FINISH],
         facts={},
-        mcp=drafting_mcp(env_tmp(intake)),  # the default order is delivered: nothing is open
-        answers=[answer()],
+        mcp=mcp,
+        answers=answers,
     )
+
+
+async def assert_asks_which_order(intake: IntakeEnv, run: Any) -> None:
     assert run.result.review_reason == "needs_info"
     assert (run.ticket.status, run.ticket.status_reason) == ("awaiting_customer", "needs_info")
     assert tool_lines(run) == []
     (draft,) = await drafts_if_table(intake, run.ids["ticket_id"])
     assert draft["kind"] == "clarifying_question"
-    for needle in (PO, SO, "NH-4102", "SO-2026-01500"):
+    for needle in (PO, SO, CANCELLED_PO, "SO-2026-01500", *SECOND):
         assert needle not in draft["body_text"]
         assert needle not in outside_email(run)
+
+
+# --- 4 (corrected). candidates = open orders, else DELIVERED orders; a cancelled one never --------------
+# The buyer's list (complete, unfiltered): SO-2026-01842 / NH-4471 (delivered by default),
+# SO-2026-01500 / NH-4102 (CANCELLED), and per case a second order SO-2026-01843 / NH-4472.
+async def test_zero_open_and_one_delivered_order_fetched_stands_and_is_named(
+    intake: IntakeEnv,
+) -> None:
+    run = await no_ref_run(
+        intake,
+        drafting_mcp(env_tmp(intake)),  # the default order is delivered, nothing else is open
+        PO,
+        [draft_payload([paragraph("order_status", f"Your order {PO} was delivered.")])],
+    )
+    assert run.result.review_reason != "needs_info"
+    assert tool_lines(run), "the one delivered order's data reaches the drafter"
+    (draft,) = await drafts_if_table(intake, run.ids["ticket_id"])
+    assert draft["kind"] != "clarifying_question" and PO in draft["body_text"]
+
+
+async def test_zero_open_and_one_delivered_order_but_the_model_fetched_the_cancelled_one_asks(
+    intake: IntakeEnv,
+) -> None:
+    run = await no_ref_run(intake, drafting_mcp(env_tmp(intake)), CANCELLED_PO, [answer()])
+    await assert_asks_which_order(intake, run)
+
+
+async def test_zero_open_and_two_delivered_orders_asks_which_order(intake: IntakeEnv) -> None:
+    mcp = drafting_mcp(env_tmp(intake), second_order=SECOND, second_status="DELIVERED")
+    run = await no_ref_run(intake, mcp, PO, [answer()])
+    await assert_asks_which_order(intake, run)
+
+
+async def test_one_open_and_one_delivered_order_but_the_model_fetched_the_delivered_one_asks(
+    intake: IntakeEnv,
+) -> None:
+    """The open order is the only candidate: answering about the delivered one is not allowed."""
+    run = await no_ref_run(intake, two_open_one_delivered(intake), PO, [answer()])
+    await assert_asks_which_order(intake, run)
+
+
+async def test_one_open_and_one_delivered_order_fetched_the_open_one_stands(
+    intake: IntakeEnv,
+) -> None:
+    run = await no_ref_run(
+        intake,
+        two_open_one_delivered(intake),
+        SECOND[1],
+        [draft_payload([paragraph("order_status", f"Your order {SECOND[1]} is in production.")])],
+    )
+    assert run.result.review_reason != "needs_info"
+    assert tool_lines(run), "the one open order's data reaches the drafter"
+    (draft,) = await drafts_if_table(intake, run.ids["ticket_id"])
+    assert draft["kind"] != "clarifying_question" and SECOND[1] in draft["body_text"]
+
+
+@pytest.mark.parametrize("fetched", [PO, CANCELLED_PO], ids=["base", "other_cancelled"])
+async def test_only_cancelled_orders_asks_which_order(intake: IntakeEnv, fetched: str) -> None:
+    mcp = drafting_mcp(env_tmp(intake), base_status="CANCELLED")
+    run = await no_ref_run(intake, mcp, fetched, [answer()])
+    await assert_asks_which_order(intake, run)
 
 
 async def test_an_unfiltered_untruncated_list_with_one_open_order_still_proves_it(

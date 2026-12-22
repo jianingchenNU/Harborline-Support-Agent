@@ -375,12 +375,17 @@ def drafting_mcp(
     second_order: tuple[str, str] | None = None,
     sku: str | None = None,
     delivered: bool = True,
+    base_status: str | None = None,
+    second_status: str | None = None,
 ) -> RecordingMcp:
     """A recording commerce-mcp over a fake ERP where SO-2026-01842 (PO NH-4471, B/L
     HLBN26110457) has ETA `eta` at its POD and the issued documents `documents` (features/05
     Background). `second_order=(so_no, po_no)` adds another open order of the buyer;
     `sku` adds a product with that SKU (HS 691200). `delivered=False` leaves SO-2026-01842 open
-    (the default adds the delivery milestone the claim windows read: then it is DELIVERED)."""
+    (the default adds the delivery milestone the claim windows read: then it is DELIVERED).
+    Opt-in (M6.5, no-reference rule): `base_status` sets the stored status of SO-2026-01842 (for
+    example "CANCELLED", then no delivery milestone is added), `second_status` that of the
+    `second_order` (for example "DELIVERED"); both default to the fixture's own."""
     from erp_gateway.fake import FakeErpAdapter
     from erp_gateway.tracking import FakeLogisticsGateway
 
@@ -413,11 +418,25 @@ def drafting_mcp(
             }
         )
         _write(seed / "events.jsonl", events)
+    if base_status is not None:
+        orders = _read(seed / "orders.jsonl")
+        for o in orders:
+            if o["so_no"] == SO:
+                o["status"] = base_status
+        _write(seed / "orders.jsonl", orders)
+        delivered = delivered and base_status == "DELIVERED"
     if second_order is not None:
         orders = _read(seed / "orders.jsonl")
         base = next(o for o in orders if o["so_no"] == SO)
+        extra = {"status": second_status} if second_status is not None else {}
         orders.append(
-            {**base, "ref": "ord-1843", "so_no": second_order[0], "po_no": second_order[1]}
+            {
+                **base,
+                **extra,
+                "ref": "ord-1843",
+                "so_no": second_order[0],
+                "po_no": second_order[1],
+            }
         )
         _write(seed / "orders.jsonl", orders)
         lines = _read(seed / "order_lines.jsonl")
