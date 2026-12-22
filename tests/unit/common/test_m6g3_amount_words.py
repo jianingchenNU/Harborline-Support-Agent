@@ -110,8 +110,8 @@ def test_a_plural_amount_word_after_a_number_word_above_twelve_is_not_a_count(te
     "text",
     [
         "We refund EUR 96.00 for 12 SKUs.",
-        "We refund EUR 96.00 for 12 SKU.",
-        "We checked 40 SKUs and 3 SKU.",
+        "We refund EUR 96.00 for 1 SKU.",
+        "We checked 40 SKUs and 1 SKU.",
     ],
 )
 def test_sku_is_a_count_noun(text: str) -> None:

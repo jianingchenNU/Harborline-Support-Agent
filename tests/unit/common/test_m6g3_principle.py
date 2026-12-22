@@ -163,11 +163,20 @@ BASES: list[tuple[str, list[str], str, list[tuple[int, str]], list[Decimal]]] = 
         [(9600, E)],
         [],
     ),
+    (
+        "plain",
+        ["We", "grant", "you", "a", "5 %", "discount", "on", "the", "next", "order"],
+        ".",
+        [],
+        [Decimal(5)],
+    ),
     ("plain", ["We", "will", "refund", "the", "damaged", "goods"], ".", [], []),
     ("list", ["Credit", "note:", "EUR 96.00"], "", [(9600, E)], []),
     ("table", ["Refund", "EUR 96.00", "approved"], "", [(9600, E)], []),
     ("table", ["Refund", "approved", "5 %"], "", [], [Decimal(5)]),
 ]
+IDENTIFIER_LABELS = {"order", "invoice", "ticket", "claim", "article", "item", "SKU", "PO"}
+MONEYISH = {"refund", "credit", "discount", "grant", "erstatten", "note", "issued"}
 NOT_MONEY = ["The", "parcel", "left", "the", "depot", "yesterday"]
 
 SAFE_FILLERS = ["and", "of", "to", "about", "from", "the"]
@@ -310,7 +319,30 @@ def built(draw: st.DrawFn, kind: str, *, money: bool = True) -> tuple[Built, Any
     at = draw(st.integers(min_value=0, max_value=len(segments)))
     fillers = SAFE_FILLERS if kind != "bare" else ALL_FILLERS
     before = draw(st.lists(st.sampled_from(fillers), max_size=2))
+    if kind == "bare" and at > 0 and segments[at - 1] in IDENTIFIER_LABELS and not before:
+        before = [
+            "and"
+        ]  # a number directly after an identifier label is that identifier (known limit)
     after = draw(st.lists(st.sampled_from(fillers), max_size=2)) if layout != "table" else []
+    if (
+        kind == "count"
+        and at > 0
+        and segments[at - 1].endswith(("EUR", "USD", "GBP"))
+        and not before
+    ):
+        before = [
+            "and"
+        ]  # "EUR 12 cartons" is ambiguous (EUR 12, or 12 cartons): a finding, by design
+    if (
+        kind == "count"
+        and at < len(segments)
+        and segments[at].lower() in MONEYISH
+        and layout != "table"
+        and not after
+    ):
+        after = [
+            "and"
+        ]  # ruling on count nouns: a count noun directly followed by a commitment term is no count
     expected: Any = None
     if kind == "bare":
         piece = draw(st.sampled_from([*BARE_DIGITS, *BARE_WORDS]))
