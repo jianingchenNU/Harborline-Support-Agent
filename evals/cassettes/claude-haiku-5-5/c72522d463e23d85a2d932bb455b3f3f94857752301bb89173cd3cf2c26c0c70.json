@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "demo-1"
+  ],
+  "key": "c72522d463e23d85a2d932bb455b3f3f94857752301bb89173cd3cf2c26c0c70",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T02:58:49Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_status\",\"confidence\":0.95,\"evidence\":\"Could you confirm whether our order with PO JO-1012 has already shipped?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[\"JO-1012\"],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [
+          "JO-1012"
+        ],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "",
+      "primary": {
+        "confidence": 0.95,
+        "evidence": "Could you confirm whether our order with PO JO-1012 has already shipped?",
+        "intent": "order_status"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3726,
+      "output_tokens": 189
+    }
+  },
+  "suite": "demo"
+}

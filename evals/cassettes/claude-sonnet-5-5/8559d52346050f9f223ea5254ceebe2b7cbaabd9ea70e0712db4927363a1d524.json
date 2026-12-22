@@ -1,0 +1,19 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "8559d52346050f9f223ea5254ceebe2b7cbaabd9ea70e0712db4927363a1d524",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T02:59:18Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your message and the photo. We have received your damage claim for the 144 pieces of article 85152 on PO FI-1007 (SO-2026-14903). The eligible amount for these pieces is GBP 469.44, and the claim needs approval before it can be confirmed.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"Your request to settle this by credit note also needs approval, so we cannot yet confirm the settlement or how it will be made. A colleague will follow up with you once a decision has been made.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments",
+    "structured": null,
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 9738,
+      "output_tokens": 1024
+    }
+  },
+  "suite": "demo"
+}
