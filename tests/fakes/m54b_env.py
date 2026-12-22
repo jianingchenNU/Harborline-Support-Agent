@@ -30,7 +30,7 @@ import importlib.util
 import json
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -288,7 +288,7 @@ class Spec:
 @dataclass
 class User:
     id: uuid.UUID
-    token: str
+    token: str = field(repr=False)  # a bearer token: never in an assertion message
     pat_id: uuid.UUID
     roles: list[str]
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 import os
 import subprocess
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import psycopg
@@ -34,8 +34,8 @@ LOCK_KEY = 6_100_065  # one advisory lock key for every migration round trip
 
 @dataclass(frozen=True)
 class MigrationDb:
-    url: str  # as DATABASE_URL (the app's driver)
-    dsn: str  # libpq form for psycopg
+    url: str = field(repr=False)  # as DATABASE_URL (the app's driver); holds the password
+    dsn: str = field(repr=False)  # libpq form for psycopg; holds the password
 
     def alembic(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "DATABASE_URL": self.url}

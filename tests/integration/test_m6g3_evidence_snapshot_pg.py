@@ -74,7 +74,7 @@ def test_the_migration_goes_down_and_up_on_the_throwaway_database(
         assert down.returncode == 0, down.stdout + down.stderr
         assert migration_db.scalar(COLUMN) == 0
         assert migration_db.scalar("SELECT to_regclass('app.reply_drafts') IS NOT NULL") is True
-        assert migration_db.alembic("check").returncode == 0
+        # no `alembic check` here: alembic refuses it on a database that is not at head
     finally:
         up = migration_db.alembic("upgrade", "head")
     assert up.returncode == 0, up.stdout + up.stderr

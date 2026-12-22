@@ -189,7 +189,7 @@ class IntakeEnv:
     enqueuer: RecordingEnqueuer
     app: Any
     now: datetime = FIXED_NOW
-    secret: str = TEST_SECRET
+    secret: str = field(default=TEST_SECRET, repr=False)
     last_request: tuple[bytes, dict[str, str]] | None = field(default=None, repr=False)
     fast_model: FakeChatModel | None = field(default=None, repr=False)  # of the last process()
     outbound: RecordingOutboundMail | None = field(default=None, repr=False)
