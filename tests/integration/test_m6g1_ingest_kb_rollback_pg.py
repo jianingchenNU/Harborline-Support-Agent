@@ -1,5 +1,5 @@
-"""M6 gate round 1, finding F10: `fakes.m61_env.ingest_kb` runs `DELETE FROM app.kb_documents`
-inside the env's rolled-back transaction. Pinned: nothing outside that transaction can commit it.
+"""M6 gate round 1, finding F10: `fakes.m61_env.ingest_kb` empties `app.kb_documents` with a
+plain delete inside the env's rolled-back transaction. Pinned: nothing outside it can commit it.
 The committed `kb_documents` and `kb_chunks` rows (their ids) are the same before an `ingest_kb`
 test, while it runs (seen from another connection), and after the env is closed. Read-only on
 the dev database apart from the env's own transaction; no row is deleted for real."""
