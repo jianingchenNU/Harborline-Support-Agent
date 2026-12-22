@@ -134,6 +134,9 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   partner (a company child of the buyer) as `partner_shipping_id`; without one, Odoo returns the
   buyer's own address and the fake returns None, which destination screening treats as no hit
   (m6-plan agent decision 19).
+- **Known limit and owner item (destination screening):** an order for which the ERP returns
+  neither a ship-to country nor a consignee is not screened and passes. This happens on the fake
+  ERP only; real Odoo returns the buyer's own address. Behaviour unchanged.
 - **Approval-token purge** (since M5b): each decision deletes every expired or closed approval
   token. Kept as designed; it also applies to rows left by tests in the dev database.
 

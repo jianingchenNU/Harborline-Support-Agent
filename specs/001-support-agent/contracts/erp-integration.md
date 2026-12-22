@@ -128,6 +128,7 @@ Async methods with Pydantic return types: `find_contact_by_email`, `get_buyer`,
   destination_screen` → `policy.sanctions.screen_destination`) with None for both screens
   nothing and is no hit: the order passes the screen (not fail-closed); on Odoo the buyer's own
   country and name are screened instead.
+  Known limit and owner item (2026-12-22): an order for which the ERP returns neither a ship-to country nor a consignee is not screened and passes. This happens on the fake ERP only (an order row without `ship_to_country` / `consignee`); real Odoo always returns the buyer's own address (`partner_shipping_id` is required). Behaviour unchanged.
   New read `list_verified_contact_emails() -> list[str]` (no buyer scope): the lower-cased,
   sorted addresses of every buyer's verified contact persons (Odoo: one `res.partner`
   `search_read`, `is_company` false, `parent_id` set, `commercial_partner_id.ref` set,

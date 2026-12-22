@@ -457,9 +457,9 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    it; no recorded text reads differently after the guard); the ambiguous abbreviations are out,
    set, ago, mar and dec, while "may" and "mai", whole month names read today, keep their reading
    (the brief listed them as ambiguous; reading them only with a year would drop a reading of
-   today); `reply_text_findings` also takes an action's amount when it stands beside
-   `action_type` instead of inside `payload` (the shape of the gate test; the stored actions
-   carry it in `payload`, which is read first). Known limit: relative dates are not read.
+   today); an action's amount is read from its `payload` only (lead correction: a flat
+   shape only a test used is not accepted; the fixture was fixed). Known limit: relative dates
+   are not read.
    (b) F4: `send_reply` decides again at the claim (plan §4.1b), ticket lock then the recipient's
    transaction advisory lock (one bigint key, SHA-256 over a namespace and the lower-cased
    address); a draft no longer sendable is held in the node's effect (`send_gate.hold_draft`);
@@ -481,6 +481,7 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    that is not a company would become the computed ship-to of the buyer's other orders created
    after it. No pure payload builder was extracted (the shell script runs only inside `odoo
    shell`). The dev seed (`data/build`) has no order with a ship-to, so the dev Odoo is unchanged.
+   Known limit and owner item (2026-12-22): an order for which the ERP returns neither a ship-to country nor a consignee is not screened and passes. This happens on the fake ERP only (an order row without `ship_to_country` / `consignee`); real Odoo always returns the buyer's own address (`partner_shipping_id` is required). Behaviour unchanged.
 
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 

@@ -1510,6 +1510,7 @@ body, the text the sanctions screen reads; never the translation) and records
   the SOP with `sanctions_hit` → `escalate` (ticket flag `sanctions_hit`, case file), no write.
   `sanctions.yaml` is DEMO DATA, NOT A COMPLIANCE LIST: `Restrictedland` and its user-assigned
   code `XR`.
+  Known limit and owner item (2026-12-22): an order for which the ERP returns neither a ship-to country nor a consignee is not screened and passes. This happens on the fake ERP only (an order row without `ship_to_country` / `consignee`); real Odoo always returns the buyer's own address (`partner_shipping_id` is required). Behaviour unchanged.
 - *Amount validator* (`risk_gate.decide`): a money action (`issue_credit_note`, `issue_refund`)
   the gate would let through on a band verdict must carry exactly the verdict's
   `eligible_amount` (minor units and currency); anything else, or a verdict without one, is

@@ -262,9 +262,6 @@ def _action_amounts(actions: Sequence[Mapping[str, Any]]) -> set[tuple[int, str]
     for action in actions:
         payload = action.get("payload")
         amount = payload.get("amount") if isinstance(payload, Mapping) else None
-        if amount is None:
-            # an action given in the flat shape (amount beside action_type) carries it too
-            amount = action.get("amount")
         if isinstance(amount, Mapping):
             fields = cast(Mapping[str, Any], amount)
             minor, currency = fields.get("amount_minor"), fields.get("currency")
