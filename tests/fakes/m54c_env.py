@@ -601,6 +601,7 @@ class World:
         lease_seconds: float | None = None,
         schemas: dict[str, dict[str, Any]] | None = None,
         outbound: Any = None,
+        wall_clock: Callable[[], Any] | None = None,
     ) -> Worker:
         """A worker process: its own checkpointer connection, deps and pipeline. A worker
         without a `model` must not call one (resumes add no model step: D-NOMODEL)."""
@@ -620,6 +621,8 @@ class World:
             auto_execute_actions=self.agent_auto_execute,
             outbound=outbound,  # M6.3: a probing outbound; None = the recording fake
             contacts=FakeContactLookup(contacts_for(self.durable.address)),
+            # M6 gate round 2 (G1): the wall clock the rate window reads (a clock that steps back)
+            deps_extra={"wall_clock": wall_clock} if wall_clock is not None else None,
         )
         build_pipeline = importlib.import_module("agent.pipeline").build_pipeline
         pipeline = build_pipeline(deps, checkpointer=saver)

@@ -490,7 +490,9 @@ async def owner_rows(world: Any, sql: str, **params: Any) -> list[dict[str, Any]
         return [dict(r._mapping) for r in await c.execute(text(sql), params)]
 
 
-async def order_status_mail(world: Any, *, holder: str = "W1", outbound: Any = None) -> Any:
+async def order_status_mail(
+    world: Any, *, holder: str = "W1", outbound: Any = None, wall_clock: Any = None
+) -> Any:
     """A fresh order-status mail of Anna Berg and a worker ready to run it (intent
     order_status, gathers `get_order`); returns (ids, worker)."""
     from fakes.sop_env import FINISH, SopScriptModel, call, classification_for
@@ -504,7 +506,7 @@ async def order_status_mail(world: Any, *, holder: str = "W1", outbound: Any = N
         script=[call("get_order", ref="NH-4471"), FINISH],
         extract_facts={},
     )
-    worker = await world.worker(holder, model=model, outbound=outbound)
+    worker = await world.worker(holder, model=model, outbound=outbound, wall_clock=wall_clock)
     return ids, worker
 
 
