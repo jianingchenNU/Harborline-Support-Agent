@@ -862,7 +862,12 @@ the facts with `send_gate.send_facts` / `recent_replies` / `run_autonomy` and de
 takeover, an escalation, HUMAN, ... between the two nodes or while a run was dead): the draft is
 held with that reason by `send_gate.hold_draft` in the node's effect (`draft.held`, `reply_hold`,
 `human_review`), nothing claimed, nothing sent. Two runs to one recipient serialise on the
-address lock, so the second reads the first one's claim in its count. Lock order: ticket first,
+address lock, so the second reads the first one's claim in its count. The time is read only
+after both locks are held (M6 gate round 2, finding 1: a time read before the wait let a claim
+committed meanwhile fall outside `claimed_at <= now`): `now = max(wall clock, newest claimed_at
+of the recipient's counted rows)`, so a wall clock that steps back or differs between hosts
+cannot leave a claim outside the count; that one value is the count's `now` and the new row's
+`claimed_at`. Lock order: ticket first,
 then address, everywhere. The rate SQL is unchanged. A node effect recorded earlier is returned
 first; a row claimed already keeps the resume behaviour above. Known limit: the SLA holding reply
 (`worker.sla`) claims its row without the address lock; it is counted, not limited.
@@ -1601,31 +1606,70 @@ carries one. So a bare supplier name is caught only by the generic internal term
 margin, supplier) and by the Haiku check. A restricted (unverified or look-alike) sender's run
 reads no account data, so there is no reference list to give; its reply is still checked for
 any money amount, date, SO number and B/L number by pattern.
-**Written amounts, dates and percentages (M6 gate round 1, finding 1).** One reader of amounts,
-`common.money_text.amounts_in_text`, serves the drafter's code checks
-(`guards.output.extract_amounts` is the same function), the unverified-sender check, the
-evidence side (tool, verdict and KB text) and the decision API's check of an approver's text
-(`api.approvals.service.reply_text_findings`). Besides the old forms ("EUR 1,150.00", "960 €") it
-reads currency words, singular or plural, any case, in en/de/fr/es/it/nl/pt for EUR, USD, GBP and
-AUD ("960 euros", "12,50 US-Dollar", "50 pounds sterling", "40 dollars australiens"), "US$" and
-"USD$", "150,-", and the common codes in lower case beside a number ("960 eur"). A number beside a
-currency or percent word that cannot be read (a number word in the seven languages, "five
-percent", "zweihundert Euro"; a "k" multiplier, "1k euros", "EUR 1.2k") is
-`common.money_text.unreadable_amounts`: a finding of its own, `unreadable_amount` (detail names
-the kind, never the text), in the drafter's checks (one redraft, then `human_review`), in the
-unverified-sender check and as a 422 of the decision API; it is never guessed and never read as
-an amount. A currency code that ends an amount is not read as the start of a word-number
-("11,000.00 EUR due on ..." is one amount; "due" is not the Italian two there). Dates
-(`guards.output.extract_dates`) add abbreviated months with or without a dot in the seven
-languages ("12 Jan 2027", "Jan 12, 2027", "12. Dez. 2026", "12 déc. 2026"), "12-12-2026" (day
-first, as "/" and "."), two-digit years ("12.12.26" is 2026-12-12), "the 12th of January"; an
-abbreviation that is also an ordinary word (out, set, ago, mar, dec) counts only with a year or a
-trailing dot ("12 out of 15 cartons" is no date). The whole month names "may" and "mai" read as
-before. Percentages read "5 percent / per cent / Prozent / pour cent / por ciento / per cento /
-procent / por cento". Every recorded body and drafter paragraph (results and cassettes, including
-the test split) reads exactly as before (`tests/unit/guards/test_m6g1_recorded_bodies_unchanged.py`),
-so no recorded outcome or replay changes. Known limit: relative dates ("next Tuesday", "in three
-days", "tomorrow") are not read as dates; the Haiku check and the approver are the layers behind.
+**Written amounts, dates and percentages (M6 gate rounds 1 and 2).** One reader serves the
+drafter's code checks, the unverified-sender check, the evidence side (tool, verdict and KB text)
+and the decision API's check of an approver's text: `common.money_text` (amounts,
+percentages; `guards.output.extract_amounts`, `extract_percentages` and `unreadable_amounts` are
+its functions) and `guards.output.extract_dates` / `unreadable_dates`. Round 2 replaced the
+patterns by one normalisation step and one tokeniser (`common.written`): `normalise` (HTML
+entities, NFKC, every Unicode digit as ASCII, zero-width characters out, markdown marks `* _ ~ \``
+removed unless between two letters or two digits, blanks collapsed, a line break kept as a clause
+end, a hyphen between a number and a word read as a blank; a blank the old reader did not know
+between two digits keeps them apart) and `tokens` (one left-to-right pass, linear time). The
+rules look at a number token and its nearest neighbours (blanks and brackets skipped, one soft
+line break crossed between a number and its currency).
+INVARIANT (pinned as a property): a digit group next to a currency token, a percent token or a
+month name is read completely and correctly, or it is a finding (`unreadable_amount`,
+`unreadable_date`); never ignored, never guessed. The one exception (lead ruling (a)): a number
+between a currency that directly follows a currency-of-payment preposition (in, en, em) and a
+time or quantity unit word ("payment in USD 30 days after", "in Euro eine Woche") counts the unit;
+without the preposition it is `unreadable_amount`.
+Amounts: currency tokens are the ISO codes in capitals, the common codes in any case, the signs
+(`€ $ £ US$ USD$ A$ AU$ C$ CA$ NZ$ HK$`), currency words in the seven languages before or after the
+number ("Euro 960,00"); a currency that cannot be told ("cents", "pence", "francs", "bucks", "¥",
+"R$", any other currency symbol) is always reported. Reported, not read: a multiplier or magnitude
+("1.2k", "EUR 1 million", "1,5 Mio EUR", "1 milhão de euros"), more decimals than the currency
+allows, an invalid grouping, a range or alternative ("EUR 100-200", "between 100 and 200 euros"),
+a number split by a blank or a stray mark, letters glued to the number, a currency on both
+sides, a dot touching a currency and a number ("€.50"), a number word beside a currency or
+percent token (before it always; after a bare currency an ambiguous word such as "one", "une",
+"due", "sei" only when it ends the clause, so "payable in EUR due on receipt" is clean). Every
+amount the reader of 9ab8d4c read is read the same or the text has a finding (differential pin).
+Punctuation or symbols alone between a currency and a number do not separate them ("EUR ,960",
+"EUR<960", "EUR® 960", "EUR. 960", "EUR ... 960"): reported; after a full stop the number starts
+the next sentence when a unit word follows it ("Prices are in EUR. 960 cartons ship today.") or
+when the currency is a full word ("We invoice in euros. 12 out of 15 ..."). A code with a plural s
+("960 EURs") is read; "ct", "cts" are sub-units (reported). A pound word with a weight word within
+three words ("The pallet weighs 50 pounds") is a weight.
+Percentages: `%`, "percent", "per cent", "pct", "p.c.", "Prozent", "prozentig", "pour cent",
+"por ciento", "por cien", "por cento", "per cento", "percento", "procent"; "pc" (percent or pieces)
+and a range of percentages are reported.
+Dates add "12-Jan-2027", "12/Jan/2027", "2027/01/12", "1/25/2027" (month first only when the
+second number is above 12), "1° gennaio", "January the 12th", "Jan 12 '27", "12 Jänner", and a day
+and month without a year ("12.01.", "12/01", "24.12") after a date preposition, unless a percent
+sign, a currency, a unit word or a multiplier follows ("reduced by 1.1 %", "by 24.12 EUR", "from
+24.12 kg" are no dates). A month name and a digit split by one line break or a colon ("5\nJan",
+"January:5") are read or reported. "12 Dec" and "12 Mar" are
+dates; out, set, ago and lower-case "may" count only with a year, a dot or a date preposition
+before the number ("by 5 may" is a date, "Order 5 may be delayed" is not). Any other number or
+number word beside a month name ("January 2027", "12 Jan 27", "twelfth of January", "12-14
+January") is `unreadable_date`. The findings `unreadable_amount` and `unreadable_date` (detail
+names the kind, never the text) are code findings of the drafter (one redraft, then
+`human_review`), of the unverified-sender check, and a 422 of the decision API. Cost: linear; 80,000
+characters of adversarial repeats take well under a second (pinned as a ratio between sizes).
+Every recorded body and drafter paragraph reads exactly as before and none has a finding, so no
+recorded outcome or replay changes.
+Accepted false alarms (safe direction, lead rulings): "A one dollar note" and "Two pound samples"
+(`unreadable_amount`); "Cartons 09.01.21" (a date); "Your 12 mar resistant tables" (a date);
+"50 pc" (`unreadable_amount`, percent or pieces); "EUR, 960 cartons" and "Fees in USD, 30 days"
+(`unreadable_amount`: only a full stop starts a new sentence).
+Known limits: relative dates ("next Tuesday", "tomorrow", "week 3", "Q1 2027"); an amount written
+only in words with no currency word ("nine hundred and sixty"); a digit separated from its
+currency by other words ("the sum of 960, in euros"); a compound of number and percent word
+("fünfprozentiger"); a currency written with look-alike letters of another script; "Fr." for
+francs; currency words and month names outside the seven reply languages ("öre", "złoty",
+"maj"); misspelt currency or month words; letters spaced apart ("E U R"); a lone "E", "e" or "c";
+a currency and a number two line breaks apart.
 **Send gate (M6.3, §4.1b):** a draft that passed `guard_output` is sent only by
 `agent.send_policy.decide_send` (code, no model): `injection_suspected` on the ticket or the run
 never sends at any autonomy level (change E), an unverified sender's draft never sends (change

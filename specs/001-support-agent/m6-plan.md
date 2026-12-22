@@ -483,6 +483,27 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    shell`). The dev seed (`data/build`) has no order with a ship-to, so the dev Odoo is unchanged.
    Known limit and owner item (2026-12-22): an order for which the ERP returns neither a ship-to country nor a consignee is not screened and passes. This happens on the fake ERP only (an order row without `ship_to_country` / `consignee`); real Odoo always returns the buyer's own address (`partner_shipping_id` is required). Behaviour unchanged.
 
+20. **M6 gate round 2, findings 1 to 4 (implementer, 2026-12-22; brief and rulings by the lead).**
+   (a) G1: `send_reply` reads the time after both locks, `max(wall clock, newest claimed_at of the
+   recipient's counted rows)`, one value for the count and the claim (plan §4.1b).
+   (b) G2: one `normalise` and one linear tokeniser (`common.written`) under every reader;
+   amounts and percentages in `common.money_text.read_text`, dates in `guards.output`; new
+   `unreadable_date` in the drafter's checks, the unverified-sender check and the API (422).
+   Decisions within the rulings: the unit-word exception needs in/en/em directly before the
+   currency (ruling a); "pc" after a number is reported (percent or pieces); a currency that
+   cannot be told ("cents", "francs", "¥", "R$", other currency symbols) is reported; a blank the
+   old reader did not know between two digits (thin space) and a right single quote keep digits
+   apart, so "1\u2009150,00 EUR" and "EUR 1’150.00", which 9ab8d4c read as 150.00 and 1.00, are
+   reported (differential pin); a pound word is a weight only with a weight word within three
+   words; the sentence splitter's abbreviation and ordinal-date checks were made linear (no
+   change of the split). Second rulings: after a full stop a number starts the next sentence
+   when a unit word follows it or the currency before the stop is a full word ("euros."); a
+   code's dot may abbreviate ("Eur. 960" is reported); a run of up to three marks counts as one
+   gap ("EUR ... 960"); "™" becomes a symbol before NFKC so it cannot glue letters to a code; a
+   dotless day-month after a date preposition is no date before a multiplier either ("on 1.5
+   million cartons"). Every recorded text reads as before and none has a finding; all replay
+   suites unchanged. The implementer's breaking pass is in the changelog.
+
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 
 1. **Handoff precedence.** A draft's `handoff` replaces a run reason of none, `reply_required` or

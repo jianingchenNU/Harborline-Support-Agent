@@ -11,7 +11,10 @@ message's Message-ID and References = its References + its Message-ID.
 The decision is taken again at the claim (M6 gate round 1, finding 4): inside the claim
 transaction and before the row is added, the run locks the ticket (`with_for_update`), then the
 recipient (`pg_advisory_xact_lock` on `address_lock_key` of the lower-cased address; both locks
-end with the transaction; the order is ticket first, then address, everywhere), rebuilds the facts
+end with the transaction; the order is ticket first, then address, everywhere), reads the time
+only then (M6 gate round 2: the wall clock, but never earlier than the newest `claimed_at` of the
+recipient, so a clock that steps back or differs between hosts cannot leave a claim outside the
+count; the one value is the count's `now` and the claim's `claimed_at`), rebuilds the facts
 with `send_gate.send_facts` / `recent_replies` / `run_autonomy` and decides with the same
 `decide_send`. A draft that may no longer be sent (another run's reply to the same recipient, a
 takeover, an escalation, HUMAN, ... between the two nodes or while the run was dead) is held with
@@ -36,12 +39,13 @@ A re-run of the message (a crash after the claim): a row `sent` completes as aft
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,6 +60,7 @@ from agent.deps import (
 )
 from agent.drafting.version import draft_seq
 from agent.nodes.send_gate import (
+    COUNTED_KINDS,
     hold_draft,
     recent_replies,
     reply_address,
@@ -110,9 +115,8 @@ async def send_reply(state: TicketState, config: RunnableConfig) -> dict[str, An
         async with fenced_transaction(
             ctx.deps.session_factory, ctx.lease, clock=ctx.deps.clock
         ) as session:
-            # the rate window's time: the wall clock (M6.4 demo clock; the run clock otherwise)
-            now = ctx.deps.wall_now()
-            await _decide_again(session, state, to_addr, autonomy, now)
+            # the rate window's time is read under both locks (M6 gate round 2, finding 1)
+            now = await _decide_again(session, state, to_addr, autonomy, ctx.deps.wall_now)
             row = await _claim(session, state, draft, to_addr, now)
             email = await _email(session, state, row, to_addr)
             outbound_id = row.id
@@ -150,21 +154,41 @@ class _NotSendable(Exception):
 
 
 async def _decide_again(
-    session: AsyncSession, state: TicketState, to_addr: str, autonomy: str, now: datetime
-) -> None:
-    """Lock the ticket, then the recipient, and take `send_gate`'s decision again on facts read
-    now; raise `_NotSendable` when the draft may no longer go out."""
+    session: AsyncSession,
+    state: TicketState,
+    to_addr: str,
+    autonomy: str,
+    wall_now: Callable[[], datetime],
+) -> datetime:
+    """Lock the ticket, then the recipient, read the time, and take `send_gate`'s decision again
+    on facts read now; raise `_NotSendable` when the draft may no longer go out. Returns the time
+    the count used, which is also the claim's `claimed_at`."""
     ticket = await load_ticket(session, state)
     await session.refresh(ticket, with_for_update=True)  # the ticket lock, first
     await session.execute(
         text("SELECT pg_advisory_xact_lock(:key)"), {"key": address_lock_key(to_addr)}
     )  # then the recipient's lock, held until the claim commits
+    # the time AFTER both locks (the wall clock: M6.4 demo clock, else the run clock), never
+    # before the newest claim to this recipient: a clock that stepped back, or another host's
+    # clock, cannot leave a committed claim outside the count
+    newest = await _newest_claim(session, to_addr)
+    now = wall_now() if newest is None else max(wall_now(), newest)
     message = await load_message(session, state)
     recent = await recent_replies(session, to_addr, now)
     decision = decide_send(send_facts(state, ticket, message, autonomy=autonomy, recent=recent))
     if not decision.send:
         _log.info("send_reply_held", ticket_id=state["ticket_id"], reason=decision.reason)
         raise _NotSendable(decision.reason or "autonomy_review")
+    return now
+
+
+async def _newest_claim(session: AsyncSession, to_addr: str) -> datetime | None:
+    """The newest `claimed_at` of the recipient's counted rows (read under its address lock)."""
+    stmt = select(func.max(OutboundMessage.claimed_at)).where(
+        OutboundMessage.kind.in_(COUNTED_KINDS),
+        func.lower(OutboundMessage.to_addr) == to_addr,
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()
 
 
 async def _record_hold(

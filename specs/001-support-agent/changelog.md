@@ -137,6 +137,22 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
 - **Known limit and owner item (destination screening):** an order for which the ERP returns
   neither a ship-to country nor a consignee is not screened and passes. This happens on the fake
   ERP only; real Odoo returns the buyer's own address. Behaviour unchanged.
+- **M6 gate round 2:** `send_reply` takes the send time under the ticket and address locks
+  (never before the recipient's newest claim). Written amounts, percentages and dates are read by
+  one normalisation and one linear tokeniser; a digit next to a currency, percent token or month
+  name is read exactly or reported (`unreadable_amount`, new `unreadable_date`), the one exception
+  being "in <currency> <number> <unit>" (lead ruling). Accepted false alarms and known limits are
+  in plan §8 (relative dates, amounts only in words with no currency word, a digit separated from
+  its currency by other words). Implementer's breaking pass, beyond the brief: "€.50", "eur.960",
+  "R$ 960", "₹960", "960 kr", "EUR 96O.00", "EUR 960x", "EUR 5e3", "EUR1,150.00EUR",
+  "USD 960 EUR", "x960 EUR", "5/€960", "5-10%", "between 5 and 10 percent", "January 12-14",
+  "Jan-12-2027", "12Jan2027", "960 (nine hundred sixty) euros", "We refund 50 pounds for the 2 lbs
+  parcel", thin-space and right-quote groupings, and 80,000-character repeats of 15 shapes: all
+  read exactly or reported after the fixes; second pass after the second rulings: "EUR ...
+  960", "EUR™960", "5 cts", "on 1.5 million cartons", "We refund EUR! 960", "We pay in euros. 960
+  now.": read, reported or (the last) the next sentence as ruled. Still open (recorded as limits):
+  "Fr. 960", look-alike letters ("ЕUR" with a Cyrillic Е), "fünfprozentiger", "EUR\n\n960"
+  (m6-plan agent decision 20).
 - **Approval-token purge** (since M5b): each decision deletes every expired or closed approval
   token. Kept as designed; it also applies to rows left by tests in the dev database.
 

@@ -38,6 +38,7 @@ from guards.output import (
     extract_percentages,
     internal_data_findings,
     pii_findings,
+    unreadable_dates,
 )
 from policy import PolicyError, PolicyVerdict, evaluate
 from policy.actions import payload_hash
@@ -287,7 +288,8 @@ def reply_text_findings(
     and our own domains are not other parties). A detail names a kind or the amount in minor
     units, never the text. M6 gate round 1: amounts in ordinary written forms are read by the one
     shared reader (`common.money_text`), and a number beside a currency or percent word that
-    cannot be read is `unreadable_amount`."""
+    cannot be read is `unreadable_amount`; M6 gate round 2: a number beside a month name that
+    is no complete date is `unreadable_date`."""
     if not reply_text.strip():
         return [{"check": "empty_reply", "detail": "the reply text is empty"}]
     allowed = _action_amounts(actions)
@@ -308,6 +310,14 @@ def reply_text_findings(
             " or a multiplier); write it in digits",
         }
         for _ in unreadable_amounts(reply_text)
+    ]
+    findings += [
+        {
+            "check": "unreadable_date",
+            "detail": "a number beside a month name cannot be read as a complete date; write"
+            " the day, month and year",
+        }
+        for _ in unreadable_dates(reply_text)
     ]
     allowed_percentages = evidence_from(verdicts=verdicts).percentages
     for pct in dict.fromkeys(extract_percentages(reply_text)):
