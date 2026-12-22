@@ -21,6 +21,7 @@ import email.policy
 import hashlib
 import json
 import re
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -409,3 +410,149 @@ def test_demo_1_has_a_buyer_no_other_demo_case_uses() -> None:
         "RO-1013",
         "SHIPPED",
     )
+
+
+# --- when a demo run counts as settled ----------------------------------------------------------------
+# `driver.is_settled(*, processed, resuming, pending, status, reason)`: a run that ended in a state a
+# person owns (a reply held, a customer asked) is settled even while an approved request exists.
+SETTLED = [
+    # (processed, resuming, pending, status, reason, settled)
+    (False, False, True, "awaiting_approval", None, True),  # an approval waits: give it
+    (True, True, True, "awaiting_approval", None, True),
+    (False, False, False, "new", None, False),  # not processed yet
+    (False, True, False, "triaged", None, False),
+    (True, False, False, "resolved", None, True),  # processed, no resume under way
+    (True, False, False, "awaiting_approval", None, True),
+    (True, True, False, "resolved", None, True),
+    (True, True, False, "awaiting_customer", "needs_info", True),
+    (True, True, False, "awaiting_customer", None, True),
+    (True, True, False, "escalated", "injection_suspected", True),
+    (True, True, False, "escalated", None, True),
+    (True, True, False, "human_review", "guard_failed", True),
+    (True, True, False, "human_review", "reply_required", True),
+    (True, True, False, "human_review", "approval_rejected", True),
+    (True, True, False, "awaiting_approval", None, False),  # resumed, not yet ended
+    (True, True, False, "new", None, False),
+    (True, True, False, "triaged", None, False),
+    (True, True, False, "human_review", None, False),  # no reason: the run is still deciding
+]
+
+
+@pytest.mark.parametrize(
+    ("processed", "resuming", "pending", "status", "reason", "settled"), SETTLED
+)
+def test_is_settled_table(
+    processed: bool,
+    resuming: bool,
+    pending: bool,
+    status: str | None,
+    reason: str | None,
+    settled: bool,
+) -> None:
+    got = driver().is_settled(
+        processed=processed, resuming=resuming, pending=pending, status=status, reason=reason
+    )
+    assert got is settled
+
+
+def test_a_pending_approval_settles_whatever_the_rest() -> None:
+    for processed in (True, False):
+        for resuming in (True, False):
+            assert driver().is_settled(
+                processed=processed, resuming=resuming, pending=True, status="new", reason=None
+            )
+
+
+def test_an_unprocessed_run_without_a_pending_approval_is_never_settled() -> None:
+    for resuming in (True, False):
+        for status in ("resolved", "human_review", "escalated", None):
+            assert not driver().is_settled(
+                processed=False,
+                resuming=resuming,
+                pending=False,
+                status=status,
+                reason="guard_failed",
+            )
+
+
+class FakeRows:
+    def __init__(self, rows: list[Any]) -> None:
+        self.rows = rows
+
+    def first(self) -> Any:
+        return self.rows[0] if self.rows else None
+
+    def all(self) -> list[Any]:
+        return self.rows
+
+
+class FakeConn:
+    def __init__(self, ticket_row: Any, requests: list[Any], events: list[Any]) -> None:
+        self.ticket_row, self.requests, self.events = ticket_row, requests, events
+
+    async def __aenter__(self) -> FakeConn:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    async def execute(self, statement: Any, params: Any = None) -> FakeRows:
+        sql = str(statement)
+        if "FROM app.messages" in sql:
+            return FakeRows([self.ticket_row])
+        if "FROM app.approval_requests" in sql:
+            return FakeRows(self.requests)
+        return FakeRows(self.events)
+
+
+class FakeEngine:
+    def __init__(self, conn: FakeConn) -> None:
+        self.conn = conn
+
+    def connect(self) -> FakeConn:
+        return self.conn
+
+    async def dispose(self) -> None:
+        return None
+
+
+def test_a_run_ending_human_review_guard_failed_after_an_approval_returns_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """demo-2's held final reply waited 300 s: the approval is `approved` (resuming) and the run
+    ended `human_review` / `guard_failed` with the message processed."""
+    import time
+
+    import common.db
+
+    drv = driver()
+    ticket = ("2026-12-08T10:01:00Z", uuid.uuid4(), "human_review", "guard_failed", ["x"])
+    conn = FakeConn(ticket, requests=[(uuid.uuid4(), "approved")], events=[])
+    monkeypatch.setattr(common.db, "create_engine", lambda *a, **k: FakeEngine(conn))
+    clock = {"now": 1000.0, "slept": 0.0}
+    monkeypatch.setattr(time, "monotonic", lambda: clock["now"])
+
+    def sleep(seconds: float) -> None:
+        clock["slept"] += seconds
+        clock["now"] += seconds
+
+    monkeypatch.setattr(time, "sleep", sleep)
+    snap = drv.DemoDatabase("postgresql+asyncpg://u:p@h/db", timeout_s=300.0).wait_settled("m-1")
+    assert (snap.ticket_status, snap.review_reason) == ("human_review", "guard_failed")
+    assert clock["slept"] == 0.0, "settled on the first read, not after the 300 s timeout"
+
+
+def test_a_run_still_resuming_waits_for_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    import common.db
+
+    drv = driver()
+    ticket = ("2026-12-08T10:01:00Z", uuid.uuid4(), "awaiting_approval", None, [])
+    conn = FakeConn(ticket, requests=[(uuid.uuid4(), "approved")], events=[])
+    monkeypatch.setattr(common.db, "create_engine", lambda *a, **k: FakeEngine(conn))
+    clock = {"now": 0.0}
+    monkeypatch.setattr(time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(time, "sleep", lambda s: clock.update(now=clock["now"] + s))
+    snap = drv.DemoDatabase("postgresql+asyncpg://u:p@h/db", timeout_s=20.0).wait_settled("m-1")
+    assert snap.ticket_status == "awaiting_approval" and clock["now"] > 20.0
