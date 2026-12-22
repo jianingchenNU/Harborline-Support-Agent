@@ -412,6 +412,12 @@ class CrashingSaver(AsyncPostgresSaver):
     def arm(self, nth: int = 1) -> None:
         self.armed_after, self.puts = nth, 0
 
+    # M6 gate 1 (F4): `after_node[name]` is awaited ONCE, right after the checkpoint written when
+    # node `name` finished (its effect is committed): the window between two nodes, e.g.
+    # `send_gate` and `send_reply`. The hook may do anything (another run, an UPDATE, a barrier,
+    # raise a `BaseException` to kill the "process" there).
+    after_node: dict[str, Callable[[], Awaitable[None]]] | None = None
+
     async def aput(self, *args: Any, **kwargs: Any) -> Any:
         if self.armed_after is not None:
             self.puts += 1
@@ -419,7 +425,14 @@ class CrashingSaver(AsyncPostgresSaver):
                 self.armed_after = None
                 self.failures += 1
                 raise SimulatedCrash("the worker died between a node's commit and its checkpoint")
-        return await super().aput(*args, **kwargs)
+        result = await super().aput(*args, **kwargs)
+        hooks = self.after_node or {}
+        checkpoint = args[1] if len(args) > 1 else kwargs.get("checkpoint", {})
+        path = (checkpoint.get("channel_values") or {}).get("path") or []
+        done = path[-1] if path else None  # the node whose superstep this checkpoint closes
+        if done in hooks:
+            await hooks.pop(done)()
+        return result
 
 
 @asynccontextmanager

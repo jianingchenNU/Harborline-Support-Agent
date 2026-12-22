@@ -57,6 +57,7 @@ from pytest_bdd import given, parsers, scenario, then, when
 from fakes.contacts import ANNA, BUYER_A, BUYER_B
 from fakes.eml import FAILING_AUTH_RESULTS
 from fakes.intake_env import IntakeEnv
+from fakes.internal_fields import assert_no_internal_fields
 from fakes.m52b_claims_env import (
     add_photos,
     arm_claim,
@@ -1077,7 +1078,8 @@ def _no_internal_terms(ctx: dict[str, Any]) -> None:
     for term in ("cost price", "cost_price", "margin", "supplier"):
         assert term not in body, term
     # the tool results the drafter saw hold none either: commerce-mcp returns no internal fields
-    assert "cost" not in outside_email_wrappers(run.context.text).lower().split("[tool:", 1)[-1][:0]
+    # (gate 1 F2: the old `[:0]` slice was empty, so this could never fail)
+    assert_no_internal_fields(run.context.text)
 
 
 @then("the internal-data guard passes")
