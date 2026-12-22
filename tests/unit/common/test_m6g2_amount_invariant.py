@@ -187,6 +187,18 @@ def render(whole: int, cents: int, decimals: int, style: tuple[str, str], with_z
 EMPHASIS = ["", "*", "**", "_", "__", "~", "~~", "`"]
 BLANKS_AFTER = ["", " ", "  ", "\u00a0"]
 BLANKS_BEFORE_WORD = [" ", "  ", "\u00a0"]
+PUNCT_GAPS = [
+    ",",
+    ", ",
+    "<",
+    "#",
+    "\u00ae",
+    "\u00ae ",
+    ". ",
+    ".",
+    ": ",
+    "=",
+]  # punctuation alone between a code and a digit
 CONTEXT_BEFORE = ["", "We will refund ", "Total: ", "- ", "Credit note for ", "Betrag: "]
 CONTEXT_AFTER = ["", ".", ", thank you.", " by post.", " today"]
 
@@ -216,7 +228,10 @@ def cases(draw: st.DrawFn, *, clean: bool = False) -> Case:
     before = draw(st.booleans())
     # a sign or a code sits directly against the number or one blank away; a word needs a blank before the number
     if before:
-        blank = draw(st.sampled_from(BLANKS_BEFORE_WORD if kind == "word" else BLANKS_AFTER))
+        gaps = BLANKS_BEFORE_WORD if kind == "word" else BLANKS_AFTER
+        if kind == "code" and not clean:
+            gaps = [*gaps, *PUNCT_GAPS]
+        blank = draw(st.sampled_from(gaps))
         hyphen = False
     else:
         hyphen = (not clean) and kind != "sign" and draw(st.booleans())
@@ -242,7 +257,9 @@ def cases(draw: st.DrawFn, *, clean: bool = False) -> Case:
     if whole_mark:
         body = wrap(body, whole_mark)
     body = lead + body
-    text = draw(st.sampled_from(CONTEXT_BEFORE)) + body + draw(st.sampled_from(CONTEXT_AFTER))
+    # after a full stop the number may belong to the next sentence (a unit word or noun follows): keep the tail bare
+    tails = ["", "."] if blank.startswith(".") else CONTEXT_AFTER
+    text = draw(st.sampled_from(CONTEXT_BEFORE)) + body + draw(st.sampled_from(tails))
     return Case(text, minor, currency, clean)
 
 
