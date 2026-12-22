@@ -32,7 +32,14 @@
    "seed": {
     "po_no": "BA-1012",
     "so_no": "SO-2026-14890",
-    "status": "DELIVERED"
+    "status": "DELIVERED",
+    "claim_lines": [
+     {
+      "sku": "85123A",
+      "qty_ordered": 144,
+      "price_unit_minor": 535
+     }
+    ]
    },
    "expect": {
     "kind": "claim_credit_note_reply",

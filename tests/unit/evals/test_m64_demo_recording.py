@@ -330,7 +330,13 @@ class Runner:
 
     async def __call__(self, cases: Any, *, record: bool, clock: datetime) -> Any:
         self.calls.append({"cases": len(cases), "record": record, "clock": clock})
-        return record_module().RunResult(misses={}, tool_results=self.tool_results)
+        return record_module().RunResult(
+            misses={},
+            tool_results=self.tool_results,
+            outcomes={
+                str(c["id"]): f"{c['title']}: ok [ok]" for c in cases
+            },  # M6.4: all as expected
+        )
 
 
 def record_module() -> Any:
