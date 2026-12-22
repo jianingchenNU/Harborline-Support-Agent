@@ -238,3 +238,52 @@ async def test_a_draft_without_a_snapshot_fails_closed_naming_the_missing_eviden
     msg = json.dumps(body["findings"]).lower()
     assert "evidence" in msg and ("not available" in msg or "unavailable" in msg)
     await untouched(genv, req)
+
+
+async def test_an_approvers_edited_version_keeps_the_snapshot_of_the_agents_draft(
+    genv: Env,
+) -> None:
+    sam = await genv.user(["supervisor"])
+    req = await genv.request()
+    snap = evidence(facts=[money(115000)]).to_json()
+    await add_draft(genv, req, snap)
+    resp = await genv.decide(sam, req.id, "approve", reply_text=CLEAN)
+    assert resp.status_code == 200, resp.text
+    async with genv.owner.connect() as c:
+        rows = (
+            await c.execute(
+                text(
+                    "SELECT version, status, evidence_snapshot FROM app.reply_drafts"
+                    " WHERE message_id = :m ORDER BY version"
+                ),
+                {"m": req.message_id},
+            )
+        ).all()
+    assert [(r[0], r[1]) for r in rows] == [(1, "superseded"), (2, "approved")]
+    first, second = (r[2] if not isinstance(r[2], str) else json.loads(r[2]) for r in rows)
+    assert first is not None
+    assert second == first, "the edited version carries the snapshot of the draft it edits"
+
+
+async def test_a_null_snapshot_with_a_number_in_the_text_is_a_422(genv: Env) -> None:
+    sam = await genv.user(["supervisor"])
+    req = await genv.request()
+    await add_draft(genv, req, None)
+    resp = await genv.decide(sam, req.id, "approve", reply_text=CLEAN)
+    assert resp.status_code == 422, resp.text
+    await untouched(genv, req)
+
+
+async def test_a_null_snapshot_with_a_text_without_any_number_passes_the_number_check(
+    genv: Env,
+) -> None:
+    sam = await genv.user(["supervisor"])
+    req = await genv.request()
+    await add_draft(genv, req, None)
+    resp = await genv.decide(
+        sam,
+        req.id,
+        "approve",
+        reply_text="Hello Anna, we are looking into your claim. Kind regards",
+    )
+    assert resp.status_code == 200, resp.text
