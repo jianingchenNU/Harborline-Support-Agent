@@ -37,12 +37,11 @@ def demo_now() -> datetime:
 
 @pytest.fixture
 async def demo_env(signing_keys: SigningKeys, demo_now: datetime) -> AsyncIterator[Env]:
-    """The api as the demo stack runs it: HARBORLINE_FIXED_NOW set (replay models, fake ERP)."""
+    """The api as the demo stack runs it: HARBORLINE_FIXED_NOW set; `make_settings` takes replay
+    models and the fake ERP from the deployed table (the fixed clock is accepted only with them)."""
     settings = make_settings(
         approval_signing_key_file=signing_keys.pem,
         HARBORLINE_FIXED_NOW=demo_now.isoformat(),
-        model_mode="replay",
-        erp_adapter="fake",
     )
     assert settings.fixed_now == demo_now, "the alias HARBORLINE_FIXED_NOW is the only name"
     e = Env(signing_keys, settings=settings, clock=lambda: demo_now)
