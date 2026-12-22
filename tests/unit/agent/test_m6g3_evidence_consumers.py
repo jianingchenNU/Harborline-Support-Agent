@@ -92,8 +92,12 @@ def test_a_text_with_no_number_needs_no_snapshot() -> None:
 
 
 def test_a_snapshot_that_is_not_valid_fails_closed_too() -> None:
-    out = api("We will refund EUR 960.00 for your claim.", {"version": 99, "garbage": True})
+    text = "We will refund EUR 960.00 for your claim."
+    control = api(text, evidence(facts=[money(96000)]).to_json())
+    assert control == [], "the control: the same text with a valid snapshot has no finding"
+    out = api(text, {"version": 99, "garbage": True})
     assert out
+    assert "evidence" in json.dumps(out).lower(), "caused by the snapshot, not by another check"
 
 
 def test_the_other_checks_of_the_approver_text_are_unchanged_by_the_snapshot() -> None:
