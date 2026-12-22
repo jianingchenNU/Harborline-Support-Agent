@@ -85,13 +85,12 @@ REVIEWERS_PROBE = [
     "The adjustment results in EUR 960 unit price credit.",
     "We refund in EUR 960 days after",
     "We will pay in EUR 960 an extra credit.",
-    "We pay you in EUR 960 business days bonus.",
 ]
 
 
 @pytest.mark.parametrize("text", REVIEWERS_PROBE)
 def test_the_reviewers_in_eur_960_class_is_read_as_9ab8d4c_read_it_or_reported(text: str) -> None:
-    assert old_reading(text), "the frozen reader reads these"
+    assert old_reading(text, skip_identifiers=True), "the frozen reader reads these"
     assert_no_regression(text)
 
 
@@ -110,4 +109,49 @@ def test_the_accounted_count_after_in_currency_is_the_documented_exception(text:
     mt: Any = importlib.import_module("common.money_text")
     assert old_reading(text), "9ab8d4c read it as an amount"
     assert mt.amounts_in_text(text) == [], "accounted kind (d): a count, not an amount"
+    assert mt.unreadable_amounts(text) == []
+
+
+# --- rulings on the test conflicts (lead, gate3-fixes.md) ----------------------------------------------------------
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Payment in USD 30 days after the invoice",
+        "We invoice in EUR 30 days after shipment.",
+        "We need payment in EUR 14 days before shipment",
+        "The buyer pays in USD ten days after B/L.",
+        "We pay you in EUR 960 business days bonus.",
+        "en EUR 14 jours après livraison",
+    ],
+)
+def test_ruling_1_without_a_commitment_term_a_count_after_in_currency_is_accounted(
+    text: str,
+) -> None:
+    mt: Any = importlib.import_module("common.money_text")
+    assert mt.amounts_in_text(text) == [], text
+    assert mt.unreadable_amounts(text) == [], text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We refund in EUR 960 days after the claim.",
+        "We refund in EUR 960 days after",
+        "We refund in EUR 30 days after receipt",
+        "We credit you in USD 14 days after delivery.",
+        "We grant a discount in EUR 5 days after the order.",
+        "Wir erstatten in EUR 14 Tage nach Lieferung.",
+    ],
+)
+def test_ruling_1_with_a_commitment_term_the_same_count_is_a_finding(text: str) -> None:
+    mt: Any = importlib.import_module("common.money_text")
+    assert mt.unreadable_amounts(text), text
+
+
+def test_ruling_5_a_number_taken_from_inside_an_identifier_is_a_wrong_value_and_exempt() -> None:
+    mt: Any = importlib.import_module("common.money_text")
+    text = "SO-2026-1 EUR 960"
+    assert old_reading(text) == [(100, "EUR")], "9ab8d4c read EUR 1.00 from inside SO-2026-1"
+    assert old_reading(text, skip_identifiers=True) == []
+    assert [(m.amount_minor, m.currency) for m in mt.amounts_in_text(text)] == [(96000, "EUR")]
     assert mt.unreadable_amounts(text) == []

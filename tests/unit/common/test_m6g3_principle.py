@@ -28,6 +28,7 @@ Interfaces used: `common.money_text.amounts_in_text`, `percentages_in_text`, `un
 from __future__ import annotations
 
 import importlib
+import re
 from decimal import Decimal
 from typing import Any
 
@@ -150,7 +151,7 @@ BASES: list[tuple[str, list[str], str, list[tuple[int, str]], list[Decimal]]] = 
     ),
     (
         "plain",
-        ["We", "grant", "you", "a", "5 %", "discount", "on", "the", "next", "order"],
+        ["We", "grant", "you", "a", "5 %", "discount", "on", "your", "next", "purchase"],
         ".",
         [],
         [Decimal(5)],
@@ -286,8 +287,10 @@ SPLITS = [
 
 
 class Built:
-    def __init__(self, text: str, base: list[tuple[int, str]], base_pct: list[Decimal]) -> None:
-        self.text, self.base, self.base_pct = text, base, base_pct
+    def __init__(
+        self, text: str, base: list[tuple[int, str]], base_pct: list[Decimal], number: str = ""
+    ) -> None:
+        self.text, self.base, self.base_pct, self.number = text, base, base_pct, number
 
 
 def assemble(layout: str, parts: list[str], tail: str) -> str:
@@ -336,7 +339,15 @@ def built(draw: st.DrawFn, kind: str, *, money: bool = True) -> tuple[Built, Any
         segments.insert(at, piece)
     else:
         segments[at:at] = [*before, piece, *after]
-    return Built(assemble(layout, segments, tail), base, base_pct), expected
+    return Built(assemble(layout, segments, tail), base, base_pct, piece), expected
+
+
+def read_as_date(b: Built) -> bool:
+    """Ruling 4: a number read as a date ("7 set.", "on 7 set", "from 14.12") is accounted for as a
+    date, because every date is traced; the date reading must be of exactly that number (its day),
+    and no filler is removed from the sentence."""
+    first = re.search(r"\d+", b.number)
+    return first is not None and any(d[2] == int(first.group(0)) for d in dates(b.text))
 
 
 def base_still_read(b: Built) -> bool:
@@ -348,7 +359,9 @@ def base_still_read(b: Built) -> bool:
 @given(built("bare"))
 def test_property_a_bare_number_in_a_money_sentence_is_a_finding(case: tuple[Built, Any]) -> None:
     b, _ = case
-    assert finding(b.text), f"{b.text!r}: a number nobody accounts for, no finding"
+    assert finding(b.text) or read_as_date(b), (
+        f"{b.text!r}: a number nobody accounts for, no finding"
+    )
 
 
 @PROP
@@ -567,9 +580,7 @@ MUST_FIND = [
     "We refund 2 x EUR 100.",
     "We refund EUR 100 x 2.",
     "We credit EUR 960 1 week later",
-    "We credit 12 960 EUR",
     "We credit 2027 150 EUR",
-    "We credit 2 960.00 EUR",
 ]
 
 
@@ -588,12 +599,12 @@ def test_a_number_nobody_accounts_for_in_a_money_sentence_is_a_finding(text: str
         "The claim resulted in EUR 960 business credit.",
         "We settle in EUR 960 unit price adjustment.",
         "We pay in EUR 960 an extra credit.",
-        "We pay you in EUR 960 business days bonus.",
     ],
 )
 def test_the_in_eur_960_set_against_class_is_never_lost_silently(text: str) -> None:
     """9ab8d4c read EUR 960; the unit-word exception of round 2 swallowed it. Now it is read, or reported."""
-    assert read(text) == [(96000, E)] or finding(text), text
+    currency = "USD" if "USD" in text else E
+    assert read(text) == [(96000, currency)] or finding(text), text
 
 
 @pytest.mark.parametrize(
@@ -709,3 +720,19 @@ def test_ruling_iv_a_count_line_in_a_money_table_is_a_count() -> None:
 )
 def test_a_word_for_money_the_reader_does_not_know_still_makes_a_money_sentence(text: str) -> None:
     assert finding(text) or read(text), text
+
+
+@pytest.mark.parametrize(
+    ("text", "minor"),
+    [
+        ("We credit 12 960 EUR", 1296000),
+        ("We credit 2 960.00 EUR", 296000),
+        ("We credit EUR 12 960", 1296000),
+        ("We credit 12\u00a0960,00 EUR", 1296000),
+    ],
+)
+def test_a_space_grouped_number_is_read_whole_and_never_as_960(text: str, minor: int) -> None:
+    """Ruling 3: "12 960 EUR" is EUR 12,960.00 (one space-grouped number, traced like any amount)."""
+    assert read(text) == [(minor, E)], text
+    assert (96000, E) not in read(text), text
+    assert not finding(text), text

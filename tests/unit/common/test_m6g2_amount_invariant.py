@@ -91,9 +91,23 @@ def _old_number(raw: str, decimals: int) -> Decimal | None:
         return None
 
 
-def old_reading(text: str) -> list[tuple[int, str]]:
+IDENTIFIER = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{2,}(?:[-/#][A-Za-z0-9#]+)+")
+
+
+def inside_identifier(text: str, start: int, end: int) -> bool:
+    """M6 gate round 3, ruling 5: a number that 9ab8d4c took from inside an identifier (\"SO-2026-1 EUR 960\" read as EUR 1.00) is a wrong value."""
+    return any(
+        m.start() <= start and end <= m.end() and re.search(r"\d", m.group(0))
+        for m in IDENTIFIER.finditer(text)
+    )
+
+
+def old_reading(text: str, *, skip_identifiers: bool = False) -> list[tuple[int, str]]:
     found_: list[tuple[int, str]] = []
     for match in _OLD_AMOUNT.finditer(text):
+        number = match.span("n1") if match.group("n1") else match.span("n2")
+        if skip_identifiers and inside_identifier(text, *number):
+            continue
         sign = match.group("c1") or match.group("c2") or ""
         currency = OLD_SIGNS.get(sign, sign)
         try:
@@ -122,7 +136,7 @@ TWO_TOKENS = re.compile(
 
 
 def assert_no_regression(text: str) -> None:
-    old = old_reading(text)
+    old = old_reading(text, skip_identifiers=True)
     if not old or TWO_TOKENS.search(text):
         return
     new = read(text)
