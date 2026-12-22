@@ -292,3 +292,95 @@ def test_a_number_that_the_evidence_holds_as_a_year_quantity_or_term_is_held_as_
 )
 def test_the_year_of_a_date_is_still_a_year(text: str) -> None:
     assert findings(text, eta_evidence()) == [], text
+
+
+# --- B1: number words above twelve follow the strict rule in a money sentence -------------------------
+# (frame, the number word, its value)
+B1_BARE = [
+    ("We will credit you {}.", "thirty", 30),
+    ("Wir erstatten Ihnen {}.", "dreißig", 30),
+    ("Nous vous remboursons {}.", "vingt", 20),
+    ("Le reembolsaremos {}.", "treinta", 30),
+    ("Le rimborsiamo {}.", "trenta", 30),
+    ("Wij vergoeden u {}.", "dertig", 30),
+    ("Reembolsamos {}.", "trinta", 30),
+    ("We will refund you {}.", "twenty", 20),
+    ("Wir erstatten {}.", "zwanzig", 20),
+]
+
+
+def b1_roles(n: int) -> list[Any]:
+    """The value only as a payment term, an identifier part, a goods quantity (no noun follows)."""
+    return [
+        evidence(facts=[money(9600), {"order": {"payment_terms_days": n}}]),
+        evidence(facts=[money(9600), {"order": {"so_no": f"SO-2026-{n}"}}]),
+        evidence(facts=[money(9600), goods(n)]),
+        evidence(facts=[money(9600), {"shipment": {"eta": "2027-01-12"}}, {"order": {"qty": n}}]),
+    ]
+
+
+@pytest.mark.parametrize(("frame", "word", "value"), B1_BARE)
+def test_b1_a_number_word_above_twelve_held_only_in_another_role_is_a_finding(
+    frame: str, word: str, value: int
+) -> None:
+    text = frame.format(word)
+    assert findings(text, evidence(facts=[money(9600)])), text
+    for ev in b1_roles(value):
+        assert findings(text, ev), text
+
+
+B1_CLEAN = [
+    ("We will refund EUR 96.00 within thirty days.", "thirty", days(30)),
+    ("Wir erstatten EUR 96.00 innerhalb von dreißig Tagen.", "dreißig", days(30)),
+    ("Nous remboursons EUR 96.00 dans trente jours.", "trente", days(30)),
+    ("We will refund EUR 96.00 for the twenty cartons.", "twenty", goods(20)),
+    ("Wir erstatten EUR 96.00 für die zwanzig Kartons.", "zwanzig", goods(20)),
+    ("Nous remboursons EUR 96.00 pour les vingt cartons.", "vingt", goods(20)),
+]
+
+
+@pytest.mark.parametrize(("text", "word", "fact"), B1_CLEAN)
+def test_b1_the_same_word_before_its_noun_with_the_matching_evidence_is_clean(
+    text: str, word: str, fact: dict[str, Any]
+) -> None:
+    assert findings(text, evidence(facts=[money(9600), fact])) == [], text
+    # and not with the other type: a duration is no goods quantity, a quantity no duration
+    other = goods(30 if "days" in str(fact) or "Tage" in text or "jours" in text else 20)
+    if "days" in str(fact) or "photo_window_days" in str(fact):
+        assert findings(text, evidence(facts=[money(9600), other])), text
+
+
+# --- B2: no function word between a number and its goods noun, except a partitive -----------------------
+B2_EV = lambda *q: evidence(facts=[money(9600), *(goods(n) for n in q)])  # noqa: E731
+
+
+def test_b2_adjectives_and_a_partitive_between_number_and_noun_are_clean_with_the_quantities() -> (
+    None
+):
+    assert findings("We will refund EUR 96.00 for the 3 damaged cartons.", B2_EV(3)) == []
+    assert findings("We will refund EUR 96.00 for 3 damaged cartons.", B2_EV(3)) == []
+    assert findings("We will refund EUR 96.00 for 3 of the 12 cartons.", B2_EV(3, 12)) == []
+
+
+def test_b2_a_partitive_with_a_wrong_part_or_a_wrong_whole_is_a_finding() -> None:
+    text = "We will refund EUR 96.00 for 3 of the 12 cartons."
+    assert findings(text, B2_EV(4, 12)), "the 3 is wrong"
+    assert findings(text, B2_EV(3, 13)), "the 12 is wrong"
+    assert findings(text, B2_EV(3)), "the 12 is missing"
+    assert findings(text, B2_EV(12)), "the 3 is missing"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We will refund EUR 96.00 for 7 the damaged goods.",
+        "We will refund EUR 96.00 for the two and damaged goods.",
+        "We will refund EUR 96.00 for 7 and damaged goods.",
+        "We will refund EUR 96.00 for 7 to the damaged goods.",
+        "We will refund EUR 96.00 for 7 about the cartons.",
+    ],
+)
+def test_b2_a_function_word_between_number_and_noun_is_a_finding_even_with_the_quantity(
+    text: str,
+) -> None:
+    assert findings(text, B2_EV(7, 2)), text
