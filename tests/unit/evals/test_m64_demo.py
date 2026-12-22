@@ -23,7 +23,16 @@ from typing import Any
 
 import pytest
 
-from fakes.m64_env import EVALS, MAKEFILE, REPO, demo_cases, evals_module, expand, makefile_recipes
+from fakes.m64_env import (
+    EVALS,
+    MAKEFILE,
+    REPO,
+    demo_cases,
+    evals_module,
+    expand,
+    makefile_recipes,
+    write_demo_seed,
+)
 from guards.injection import detect_injection
 
 DEMO = EVALS / "demo"
@@ -259,7 +268,7 @@ def test_the_outcome_lines_never_carry_a_token_even_from_the_data() -> None:
 
 def test_preflight_names_a_case_the_seed_does_not_support(tmp_path: Path) -> None:
     seed = tmp_path / "build"
-    seed.mkdir()
+    write_demo_seed(seed)  # contacts, orders, and the order lines the claim names (M6.4)
     cases = demo_cases()
     rows = {
         "contacts": [

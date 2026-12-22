@@ -219,3 +219,56 @@ __all__ = [
     "reply_cases",
     "selection",
 ]
+
+
+def write_demo_seed(
+    seed: Path,
+    cases: list[dict[str, Any]] | None = None,
+    *,
+    product_ref: str = "P-85123A",
+    sku: str = "85123A",
+    qty: int | None = None,
+    price_minor: int | None = None,
+) -> Path:
+    """A small `data/build` for the demo cases: contacts, orders, and for every case with
+    `seed.claim_lines` the order's lines and products. By default the order holds each claimed
+    line exactly (sku `sku` on product `product_ref`); `qty` / `price_minor` override line 1."""
+    cases = cases if cases is not None else demo_cases()
+    seed.mkdir(parents=True, exist_ok=True)
+    rows: dict[str, list[dict[str, Any]]] = {
+        "contacts": [
+            {"ref": f"C-{i}", "buyer_ref": c["buyer"], "email": c["sender"], "verified": True}
+            for i, c in enumerate(cases)
+        ],
+        "orders": [
+            {
+                "ref": c["seed"]["so_no"],
+                "so_no": c["seed"]["so_no"],
+                "buyer_ref": c["buyer"],
+                "po_no": c["seed"]["po_no"],
+                "status": c["seed"]["status"],
+            }
+            for c in cases
+        ],
+        "order_lines": [],
+        "products": [],
+    }
+    for c in cases:
+        for n, line in enumerate(c["seed"].get("claim_lines", []), start=1):
+            rows["order_lines"].append(
+                {
+                    "ref": f"{c['seed']['so_no']}-L{n:03d}",
+                    "order_ref": c["seed"]["so_no"],
+                    "product_ref": product_ref,
+                    "qty": qty if qty is not None else line["qty_ordered"],
+                    "price_unit_minor": price_minor
+                    if price_minor is not None
+                    else line["price_unit_minor"],
+                }
+            )
+            rows["products"].append({"ref": product_ref, "sku": sku})
+    for name, data in rows.items():
+        (seed / f"{name}.jsonl").write_text(
+            "\n".join(json.dumps(r) for r in data), encoding="utf-8"
+        )
+    return seed

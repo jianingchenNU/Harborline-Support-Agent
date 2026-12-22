@@ -55,7 +55,16 @@ from hypothesis import strategies as st
 
 from agent.llm.cassette import current_case
 from common.config import Settings
-from fakes.m64_env import EVALS, MAKEFILE, REPO, demo_cases, evals_module, expand, makefile_recipes
+from fakes.m64_env import (
+    EVALS,
+    MAKEFILE,
+    REPO,
+    demo_cases,
+    evals_module,
+    expand,
+    makefile_recipes,
+    write_demo_seed,
+)
 
 SECRET = "sk-ant-api03-DEMO-SHOULD-NEVER-APPEAR"
 MISS_TEXT = "cassette miss in replay: re-record with make test-live SUITE=demo"
@@ -355,6 +364,7 @@ def run_main(
         probes=probes,
         runner=r,
         recorded_path=recorded,
+        seed_dir=write_demo_seed(tmp_path / "seed"),  # M6.4: the preflight reads a seed
         out=lines.append,
     )
     return rc, lines, r, recorded

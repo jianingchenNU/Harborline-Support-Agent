@@ -19,15 +19,14 @@ from __future__ import annotations
 import email
 import email.policy
 import hashlib
-import json
 import re
 from pathlib import Path
 from typing import Any
 
 import pytest
-from test_m64_demo_recording import FakeProbes, Runner, record_module, run_main
+from test_m64_demo_recording import FakeProbes, Runner, make_settings, record_module, run_main
 
-from fakes.m64_env import EVALS, REPO, demo_cases
+from fakes.m64_env import EVALS, REPO, demo_cases, write_demo_seed
 
 DEMO = EVALS / "demo"
 IDS = ["demo-1", "demo-2", "demo-3", "demo-4"]
@@ -144,6 +143,12 @@ def test_the_suite_with_every_outcome_ok_passes_all_four(monkeypatch: pytest.Mon
 
 
 # --- 2. an article a demo email claims is a SKU of the order -------------------------------------
+def driver() -> Any:
+    from evals.demo import driver as module
+
+    return module
+
+
 def body_of(case: dict[str, Any]) -> str:
     msg = email.message_from_bytes((DEMO / case["eml"]).read_bytes(), policy=email.policy.default)
     part = msg.get_body(("plain",))
@@ -171,29 +176,82 @@ def test_the_damage_claim_names_the_orders_own_sku_quantity_and_price() -> None:
     assert f"EUR {only['price_unit_minor'] * 144 / 100:.2f}" in body and "770.40" in body
 
 
-def test_the_claimed_lines_are_what_the_generated_seed_holds_for_the_order() -> None:
-    build = REPO / "data" / "build"
-    if not (build / "order_lines.jsonl").is_file():
-        pytest.skip(
-            "data/build is generated (make data) and not in this checkout; the email pin above runs everywhere"
-        )
+# `driver.preflight(cases, seed_dir)` checks every `seed.claim_lines` entry against the seed's
+# order lines and products: the entry's `sku` must be the `sku` of a product on that order's
+# lines (the product_ref is not), with the same `qty_ordered` (line qty) and `price_unit_minor`.
+# A problem names the case id and the sku and states what the seed holds ("qty N at P") for a quantity or price that differs.
+def test_preflight_is_silent_when_the_claimed_lines_match_the_seed(tmp_path: Path) -> None:
+    seed = write_demo_seed(tmp_path / "build")
+    assert driver().preflight(demo_cases(), seed) == []
+
+
+def test_preflight_reports_a_claimed_sku_that_is_the_product_ref_not_the_sku(
+    tmp_path: Path,
+) -> None:
+    seed = write_demo_seed(tmp_path / "build")
+    cases = demo_cases()
+    cases[1]["seed"]["claim_lines"][0]["sku"] = "P-85123A"  # what the old email said
+    problems = driver().preflight(cases, seed)
+    assert len(problems) == 1 and "demo-2" in problems[0] and "P-85123A" in problems[0]
+    assert "sku" in problems[0].lower()
+
+
+def test_preflight_reports_a_claimed_sku_the_order_does_not_have(tmp_path: Path) -> None:
+    seed = write_demo_seed(tmp_path / "build", sku="99999Z")
+    problems = driver().preflight(demo_cases(), seed)
+    assert len(problems) == 1 and "demo-2" in problems[0] and "85123A" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "seen"), [({"qty": 72}, "qty 72 at 535"), ({"price_minor": 459}, "qty 144 at 459")]
+)
+def test_preflight_reports_a_quantity_or_price_that_differs(
+    tmp_path: Path, kwargs: dict[str, Any], seen: str
+) -> None:
+    seed = write_demo_seed(tmp_path / "build", **kwargs)
+    problems = driver().preflight(demo_cases(), seed)
+    assert len(problems) == 1 and "demo-2" in problems[0] and "85123A" in problems[0]
+    assert seen in problems[0].lower(), "the problem states the seed's qty and price"
+
+
+def test_the_emails_claim_exactly_the_cases_claim_lines() -> None:
+    """The case file's lines are what the email says (so preflight checks what is sent)."""
     case = demo_cases()[1]
-    so_no = case["seed"]["so_no"]
-    rows = [
-        json.loads(x) for x in (build / "order_lines.jsonl").read_text().splitlines() if x.strip()
-    ]
-    products = {
-        p["ref"]: p["sku"]
-        for p in map(json.loads, (build / "products.jsonl").read_text().splitlines())
-        if p
+    assert {(s, q) for s, q in claimed(body_of(case))} == {
+        (x["sku"], 144) for x in case["seed"]["claim_lines"]
     }
-    held = {products[r["product_ref"]]: r for r in rows if r["order_ref"] == so_no}
-    for line in case["seed"]["claim_lines"]:
-        row = held[line["sku"]]
-        assert (
-            row["qty"] == line["qty_ordered"]
-            and row["price_unit_minor"] == line["price_unit_minor"]
-        )
+
+
+# The recorder runs the same check: `record.refusals(..., seed_dir=)` carries preflight's
+# problems, and `record.main(..., seed_dir=)` (default: data/build) refuses and runs nothing.
+def test_the_recorders_refusals_include_the_seed_preflight(tmp_path: Path) -> None:
+    rec = record_module()
+    settings = make_settings()
+    ids = {"fast": settings.model_fast, "reasoning": settings.model_reasoning}
+    good = write_demo_seed(tmp_path / "good")
+    assert rec.refusals(settings, model_ids=ids, probes=FakeProbes(), seed_dir=good) == []
+    bad = write_demo_seed(tmp_path / "bad", sku="99999Z")
+    out = rec.refusals(settings, model_ids=ids, probes=FakeProbes(), seed_dir=bad)
+    assert len(out) == 1 and "demo-2" in out[0] and "85123A" in out[0]
+
+
+def test_a_recording_against_a_seed_that_does_not_hold_the_claimed_lines_runs_nothing(
+    tmp_path: Path,
+) -> None:
+    runner = Runner()
+    lines: list[str] = []
+    recorded = tmp_path / "recorded.json"
+    rc = record_module().main(
+        ["--record"],
+        settings=make_settings(),
+        probes=FakeProbes(),
+        runner=runner,
+        recorded_path=recorded,
+        seed_dir=write_demo_seed(tmp_path / "bad", price_minor=1),
+        out=lines.append,
+    )
+    assert rc != 0 and runner.calls == [] and not recorded.exists()
+    assert any("demo-2" in x and "at 1" in x for x in lines)
 
 
 # --- 3. the narrowed order-status question and the photo's own bytes -------------------------------
