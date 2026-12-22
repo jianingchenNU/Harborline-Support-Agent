@@ -11,10 +11,24 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 MAX_PARAGRAPHS = 12
 MAX_TEXT_CHARS = 4000
+
+
+def storable(value: str) -> str:
+    """A model's text must be storable as Postgres text and JSONB: no NUL and no lone surrogate.
+    Such an answer does not fit the schema (one repair, then `DraftFailed`, a person), never a
+    failed write after the checks (gate 3: the narrowed number check no longer refuses it)."""
+    if "\x00" in value:
+        raise ValueError("the text contains a NUL character")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("the text contains a lone surrogate") from None
+    return value
+
 
 # M6.5a (owner ruling 1): the reasons a draft hands the ticket to a person. With one, the ticket
 # ends `human_review` with that reason and `pool:specialist` is notified (kind `handoff`); only
@@ -40,6 +54,16 @@ class Paragraph(BaseModel):
     citations: list[str] = Field(max_length=32)
     decline: DeclineKind | None  # M6.5c: required, nullable
 
+    @field_validator("subtask", "text")
+    @classmethod
+    def _storable(cls, value: str) -> str:
+        return storable(value)
+
+    @field_validator("citations")
+    @classmethod
+    def _storable_ids(cls, value: list[str]) -> list[str]:
+        return [storable(v) for v in value]
+
 
 class Commitment(BaseModel):
     """What the reply commits us to (a credit note, a refund, a date ...), as the model
@@ -50,6 +74,11 @@ class Commitment(BaseModel):
     kind: str = Field(min_length=1, max_length=64)
     amount_minor: StrictInt | None
     currency: str | None = Field(pattern=r"^[A-Z]{3}$")
+
+    @field_validator("kind")
+    @classmethod
+    def _storable(cls, value: str) -> str:
+        return storable(value)
 
 
 class DraftOutput(BaseModel):

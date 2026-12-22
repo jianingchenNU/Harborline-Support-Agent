@@ -16,28 +16,31 @@ import copy
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal
 from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, field_validator
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.drafting.checks import language_findings
 from api.approvals import minting
 from api.approvals.errors import ApiError
 from api.approvals.keys import KEY_INVALIDATED, KeyState, key_state, key_to_give
 from api.auth import AuthenticatedUser
 from common.approvals.models import ApprovalDecision, ApprovalRequest, ReplyDraft, TicketTakeover
+from common.lexicon import LANGUAGES, UNKNOWN_LANGUAGE, UNKNOWN_LANGUAGE_DETAIL
 from common.logging import get_logger
 from common.money import Money
 from common.money_text import amounts_in_text, unreadable_amounts
-from common.number_evidence import (
+from common.reply_numbers import (
     UNTRACED_NUMBER,
-    NumberEvidence,
-    has_numbers,
-    untraced_numbers,
-    without_specific,
+    ReplyEvidence,
+    address_findings,
+    bank_detail_findings,
+    commitment_number_findings,
+    in_scope_numbers,
+    traced_date_findings,
 )
 from common.tickets import Ticket, TicketStatus, agent_actionable, append_event, set_status
 from common.tickets.models import Message
@@ -64,6 +67,7 @@ CHECK_FAILED = "check_failed"  # S4: a check that raised; the text is refused
 ReplyGuard = Callable[..., Awaitable[list[dict[str, str]]]]
 REPLY_GUARD_TIMEOUT_S = 30.0
 GUARD_UNAVAILABLE = "guard_unavailable"
+NO_DRAFT_LANGUAGE = "en"  # an approver's text for a message with no draft (`draft_language`)
 DEFAULT_OWN_DOMAINS = frozenset({"harborline.example"})
 MONEY_TOOLS = frozenset({"issue_credit_note", "issue_refund"})
 TAKEOVER_ROLES = frozenset({"specialist", "supervisor", "finance", "compliance", "admin"})
@@ -102,7 +106,22 @@ class DecisionBody(BaseModel):
     edited_action: EditedAction | None = None
     # M6.1 change F: the approver's text of the reply, checked by code (`reply_text_findings`)
     reply_text: str | None = Field(default=None, max_length=MAX_REPLY_TEXT_CHARS)
-    comment: str = ""
+    comment: str = Field(default="", max_length=1000)  # approval_decisions CHECK (<= 1000)
+
+    @field_validator("reply_text", "comment")
+    @classmethod
+    def _no_nul(cls, value: str | None) -> str | None:
+        # a NUL character or a lone surrogate cannot be stored in a Postgres text column: refused
+        # as 422, never a 500
+        # (U9 crash input "\x00 5 cartons", which the narrowed number check no longer refuses)
+        if value is not None and "\x00" in value:
+            raise ValueError("the text contains a NUL character")
+        if value is not None:  # nor a lone surrogate (UTF-8 cannot carry it)
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError("the text contains a lone surrogate") from None
+        return value
 
 
 @dataclass
@@ -280,37 +299,18 @@ def _action_amounts(actions: Sequence[Mapping[str, Any]]) -> set[tuple[int, str]
     return found
 
 
-def _action_quantities(actions: Sequence[Mapping[str, Any]]) -> set[int]:
-    """Evidence rule U10: the `qty_affected` of the claim lines of this approval's `create_claim`
-    actions (checked against the order by the policy); never the snapshot's proposal."""
-    found: set[int] = set()
-    for action in actions:
-        if action.get("action_type") != "create_claim":
-            continue
-        payload = action.get("payload")
-        lines = payload.get("lines") if isinstance(payload, Mapping) else None
-        for line in cast(Sequence[object], lines) if isinstance(lines, list) else []:
-            qty = (
-                cast(Mapping[str, Any], line).get("qty_affected")
-                if isinstance(line, Mapping)
-                else None
-            )
-            if isinstance(qty, int) and not isinstance(qty, bool):
-                found.add(qty)
-    return found
-
-
 def reply_text_findings(
     reply_text: str,
     actions: Sequence[Mapping[str, Any]],
     *,
+    language: str | None,
     verdicts: Sequence[Mapping[str, Any]] = (),
     recipient: str | None = None,
     own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
     evidence_snapshot: object = None,
     message_id: UUID | str | None = None,
 ) -> list[dict[str, str]]:
-    """The code checks of an approver's reply text (change F: they block): a blank text is
+    """The code checks of an approver's text (change F: they block): a blank text is
     `empty_reply`; every money amount of the text must be the amount of one of the actions the
     decision approves (after an edit, the edited amount; the superseded one is refused) else
     `amount_mismatch`. M6.2b adds the output guard's code checks (`guards.output`): a
@@ -320,20 +320,26 @@ def reply_text_findings(
     units, never the text. M6 gate round 1: amounts in ordinary written forms are read by the one
     shared reader (`common.money_text`), and a number beside a currency or percent word that
     cannot be read is `unreadable_amount`; M6 gate round 2: a number beside a month name that
-    is no complete date is `unreadable_date`. M6 gate round 3 (rulings R4, E7): every number of
-    the text must be held by `evidence_snapshot`, the evidence of the run that wrote the draft
-    (`reply_drafts.evidence_snapshot`), else `untraced_number` naming the number; without a valid
-    snapshot (a draft written before migration 0012) a text with any number fails closed.
-    Evidence rule v2 (lead brief S3, S4): the amounts the decision approves are evidence of the
-    text (an amount lowered by the approver is accepted, the superseded one stays
-    `amount_mismatch`); a snapshot of another message is no evidence; a check that raises refuses
-    the text with `check_failed` (a 422), never an error of the request."""
+    is no complete date is `unreadable_date`.
+
+    Owner ruling 2026-12-22: the text is read with the lists of `language`, the language of the
+    message's latest draft (lead ruling L2); a missing or unknown one refuses the text
+    (`unknown_language`) whatever it says. The language check runs on the text and on each of its
+    sentences (`wrong_language`, L9). With the evidence of the run that wrote the draft
+    (`reply_drafts.evidence_snapshot`, version 4): every complete date traces to it
+    (`untraced_commitment`, B1), every digit number of a commitment sentence is accounted for
+    and every web address is held (`untraced_number`, B2); without a valid snapshot a text with
+    anything those checks need fails closed (L10). A check that raises refuses the text with
+    `check_failed` (a 422), never an error of the request."""
     if not reply_text.strip():
         return [{"check": "empty_reply", "detail": "the reply text is empty"}]
+    if language not in LANGUAGES:
+        return [{"check": UNKNOWN_LANGUAGE, "detail": UNKNOWN_LANGUAGE_DETAIL}]
     try:
         return _reply_text_checks_of(
             reply_text,
             actions,
+            lang=language,
             verdicts=verdicts,
             recipient=recipient,
             own_domains=tuple(own_domains),
@@ -349,18 +355,17 @@ def _reply_text_checks_of(
     reply_text: str,
     actions: Sequence[Mapping[str, Any]],
     *,
+    lang: str,
     verdicts: Sequence[Mapping[str, Any]],
     recipient: str | None,
     own_domains: tuple[str, ...],
     evidence_snapshot: object,
     message_id: str | None,
 ) -> list[dict[str, str]]:
-    allowed = _action_amounts(actions)
+    allowed = _action_amounts(actions)  # the payload's amounts only
     findings: list[dict[str, str]] = []
-    mismatched: list[tuple[int, str]] = []
-    for money in amounts_in_text(reply_text):
+    for money in amounts_in_text(reply_text, lang=lang):
         if (money.amount_minor, money.currency) not in allowed:
-            mismatched.append((money.amount_minor, money.currency))
             findings.append(
                 {
                     "check": "amount_mismatch",
@@ -368,75 +373,58 @@ def _reply_text_checks_of(
                     " amount of the approved actions",
                 }
             )
-    unreadable = unreadable_amounts(reply_text)
     findings += [
         {
             "check": "unreadable_amount",
             "detail": "a number beside a currency or percent word cannot be read (a number word"
             " or a multiplier); write it in digits",
         }
-        for _ in unreadable
+        for _ in unreadable_amounts(reply_text, lang=lang)
     ]
-    unreadable_date = unreadable_dates(reply_text)
     findings += [
         {
             "check": "unreadable_date",
             "detail": "a number beside a month name cannot be read as a complete date; write"
             " the day, month and year",
         }
-        for _ in unreadable_date
+        for _ in unreadable_dates(reply_text, lang=lang)
     ]
     allowed_percentages = evidence_from(verdicts=verdicts).percentages
-    discounts: list[Decimal] = []
-    for pct in dict.fromkeys(extract_percentages(reply_text)):
+    for pct in dict.fromkeys(extract_percentages(reply_text, lang=lang)):
         if pct not in allowed_percentages:
-            discounts.append(pct)
             findings.append(
                 {
                     "check": "unauthorized_discount",
                     "detail": f"a percentage of {pct} that no verdict carries",
                 }
             )
-    findings += untraced_number_checks(
-        reply_text,
-        evidence_snapshot,
-        specific={
-            "amounts": mismatched,
-            "percentages": discounts,
-            "unreadable": bool(unreadable),
-            "unreadable_date": bool(unreadable_date),
-        },
-        own_domains=own_domains,
-        approved=allowed,
-        approved_goods=_action_quantities(actions),
-        message_id=message_id,
+    findings += evidence_checks(
+        reply_text, evidence_snapshot, lang=lang, own_domains=own_domains, message_id=message_id
     )
     findings += [f.as_dict() for f in internal_data_findings(reply_text)]
     findings += [
         f.as_dict() for f in pii_findings(reply_text, recipient=recipient, own_domains=own_domains)
     ]
+    findings += [f.as_dict() for f in language_findings(reply_text, lang, sentences_of=reply_text)]
     return findings
 
 
-def untraced_number_checks(
+def evidence_checks(
     reply_text: str,
     snapshot: object,
     *,
-    specific: Mapping[str, Any] | None = None,
+    lang: str,
     own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
-    approved: Iterable[tuple[int, str]] = (),
-    approved_goods: Iterable[int] = (),
     message_id: str | None = None,
 ) -> list[dict[str, str]]:
-    """M6 gate round 3: the numbers of an approver's text that the draft's evidence does not
-    hold, without those a specific check already names (`specific`, lead ruling A7). No valid
-    snapshot: one finding when the text has any number (fail closed), none when it has none
-    (nothing to trace)."""
-    spec = dict(specific or {})
+    """The checks of an approver's text that need the evidence of the run (owner ruling
+    2026-12-22): its dates (B1), the digit numbers of its commitment sentences (B2) and its web
+    addresses. No valid snapshot (an older version, another message, none): one finding when the
+    text has anything these checks need, none otherwise (L10)."""
     try:
-        evidence = NumberEvidence.from_json(snapshot, message_id=message_id)
+        evidence = ReplyEvidence.from_json(snapshot, message_id=message_id)
     except ValueError:
-        if not has_numbers(reply_text):
+        if not in_scope_numbers(reply_text, lang=lang):
             return []
         return [
             {
@@ -445,19 +433,11 @@ def untraced_number_checks(
                 " in the text can be traced; ask the agent for a new draft",
             }
         ]
-    evidence.money |= set(approved)  # S3: the amounts this decision approves
-    # U10: the claim-line quantities of THIS approval's actions, never the snapshot's proposal
-    evidence.proposal_goods = {(q, "") for q in approved_goods}
-    return [
-        {"check": UNTRACED_NUMBER, "detail": u.detail}
-        for u in without_specific(
-            untraced_numbers(reply_text, evidence, own_domains=own_domains),
-            amounts=spec.get("amounts", ()),
-            percentages=spec.get("percentages", ()),
-            unreadable=bool(spec.get("unreadable", False)),
-            unreadable_date=bool(spec.get("unreadable_date", False)),
-        )
-    ]
+    found = traced_date_findings(reply_text, evidence, lang=lang)
+    found += commitment_number_findings(reply_text, evidence, lang=lang)
+    found += address_findings(reply_text, evidence, own_domains=own_domains)
+    found += bank_detail_findings(reply_text, evidence, lang=lang)
+    return [f.as_dict() for f in found]
 
 
 async def _reply_text_checks(
@@ -472,12 +452,30 @@ async def _reply_text_checks(
     return reply_text_findings(
         reply_text,
         approved,
+        language=await draft_language(session, req.message_id),
         verdicts=[v for v in _as_list(req.verdicts) if isinstance(v, Mapping)],
         recipient=message.from_addr if message is not None else None,
         own_domains=own_domains,
         evidence_snapshot=await draft_evidence(session, req.message_id),
         message_id=req.message_id,
     )
+
+
+async def draft_language(session: AsyncSession, message_id: UUID) -> str:
+    """Lead ruling L2: the language of the message's latest draft (code decided it), the same for
+    the checks of an approver's text and for the draft version that stores it; a message with no
+    draft at all gets `NO_DRAFT_LANGUAGE`. A stored language that is missing or unknown is
+    returned as it is, and the checks refuse the text."""
+    stmt = (
+        select(ReplyDraft.language)
+        .where(ReplyDraft.message_id == message_id)
+        .order_by(ReplyDraft.version.desc())
+        .limit(1)
+    )
+    rows = (await session.execute(stmt)).all()
+    if not rows:
+        return NO_DRAFT_LANGUAGE
+    return rows[0][0]
 
 
 async def draft_evidence(session: AsyncSession, message_id: UUID) -> object:
@@ -581,14 +579,15 @@ async def _store_reply_text(
     for row in rows:
         if row.status != "superseded":
             row.status = "superseded"
+    language = await draft_language(session, req.message_id)  # the language of the checks
     if latest is not None:
-        kind, language, subject = latest.kind, latest.language, latest.subject
+        kind, subject = latest.kind, latest.subject
     else:
         ticket = await session.get(Ticket, req.ticket_id)
         message = await session.get(Message, req.message_id)
         original = " ".join(((message.subject if message else None) or "").split())
         ref = ticket.ref if ticket is not None else ""
-        kind, language, subject = "reply", "en", f"[{ref}] Re: {original}".strip()
+        kind, subject = "reply", f"[{ref}] Re: {original}".strip()
     session.add(
         ReplyDraft(
             id=uuid4(),

@@ -21,8 +21,10 @@ import re
 from collections.abc import Collection, Iterable, Sequence
 
 from agent.drafting.glossary import protected_terms
-from agent.drafting.language import detect
+from agent.drafting.language import foreign_sentence, foreign_text
 from agent.drafting.models import DraftOutput
+from common.lexicon import LANGUAGES
+from common.written_dates import split_sentences
 from guards.output import BL_NUMBER, SO_NUMBER, Finding
 
 WRONG_LANGUAGE = "wrong_language"
@@ -101,11 +103,24 @@ def internal_data_findings(text: str, *, supplier_names: Iterable[str] = ()) -> 
     return findings
 
 
-def language_findings(body: str, target: str) -> list[Finding]:
-    detected = detect(body)
-    if detected is None or detected == target:
-        return []
-    return [Finding(WRONG_LANGUAGE, f"the text is in {detected}, the reply language is {target}")]
+def language_findings(body: str, target: str, *, sentences_of: str = "") -> list[Finding]:
+    """`wrong_language`: the body, or one sentence of `sentences_of` (the model's paragraphs, or
+    an approver's whole text), is in another language than the reply's (lead ruling L9a: the same
+    detector, the same finding; a sentence the detector is unsure about gives none,
+    `agent.drafting.language.foreign_sentence`)."""
+    found: list[str] = []
+    detected = foreign_text(body, target)
+    if detected is not None:
+        found.append(detected)
+    if sentences_of and target in LANGUAGES:
+        for sentence in split_sentences(sentences_of, lang=target):
+            other = foreign_sentence(sentence, target)
+            if other is not None:
+                found.append(other)
+    return [
+        Finding(WRONG_LANGUAGE, f"the text is in {lang}, the reply language is {target}")
+        for lang in dict.fromkeys(found)
+    ]
 
 
 def _term_pattern(term: str) -> re.Pattern[str]:

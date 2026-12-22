@@ -168,7 +168,7 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   test-author under the lead's conflict rulings: the reviewer's probe lists, the "set off"
   fixture's currency, the space-grouped reading and the date reading of the bare-number property;
   new count-noun tests.
-  Recorded texts and the published KB: 0 findings. Known limits and accepted false alarms in plan
+  Recorded texts and the published KB: 0 findings (correction 2026-12-22: this count covered the number rule only; the amount check holds four recorded kb-e2e-test paragraphs with the KB's "USD 500" in a credit sentence, listed in plan §8). Known limits and accepted false alarms in plan
   §8; plan §4.1b gains the far-ahead-clock limit of the rate window (m6-plan agent decision 21).
 - **M6 gate round 3, the guard reads the cited chunks in a fixed order** (lead ruling
   2026-12-22): `guard_output._CHUNKS` had no ORDER BY, so the KB blocks of the guard request came
@@ -203,7 +203,7 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   `account_data_findings` holds every money or date number of a text without evidence itself
   (A6). Plan §8 lists the rule, the decisions within the rulings and the known limits, with one
   accepted false alarm (a refusal that repeats the buyer's date). Measured before the commit:
-  the 70 ordinary replies 0 alarms; the recorded drafter paragraphs the replays reach 0 findings
+  the 70 ordinary replies 0 alarms; the recorded drafter paragraphs the replays reach 0 findings of the number rule (correction 2026-12-22: this count covered the number rule only; the amount check holds four recorded kb-e2e-test paragraphs with the KB's "USD 500" in a credit sentence, listed in plan §8)
   (a superseded round-2 recording of `rp-d01` holds the buyer's date; the round-1 reply-dev
   recordings show an `etd` the case files no longer carry). Older tests moved to the evidence
   rule by the test-author (c23b66e, e5fee9f, 53ede3b and the rulings commits after them): the
@@ -250,52 +250,264 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   replaces by those of its approval's actions; `new_qty` is no goods field. The other conflicts
   became printed known limits, listed alarms or test changes (U12, U2 typed evidence) in the
   test-author's commit.
-  Older tests whose expectation changed (test-author, commits 9908684, c7a8542, 946014a,
-  c3e7998; each marked `CHANGED` in the file):
-  - U12, unverified senders (ruling A): `test_m6g1_written_amounts_consumers::
-    test_ordinary_text_is_no_account_data` ("12 out of 15 cartons" now an accepted alarm, the text
-    without a quantity is the clean half); `test_m6g2_unreadable_date_consumers` (two sentences,
-    "six cartons are missing" and "12 out of 15 cartons arrived", moved to accepted alarms);
-    `test_m6g3_evidence_consumers::test_r5_...` (a traced goods quantity from the order is account
-    data on the restricted path; a number that is no account datum stays clean).
-  - K4 and T11, an amount without its currency (rulings B and K4):
-    `test_m6g3_word_after_number::test_a_header_with_a_currency_makes_the_cell_an_amount_...` (a
-    bare cell under a currency header is a finding, "EUR n.00" in the cell is the clean half);
-    `test_m6g3_redteam3::test_t11_...` ("Your price: Set of 6 glass tumblers 9.60" is a finding;
-    the clean half writes "EUR 9.60"; T11 covers only the digits inside the product name).
-  - U2 typed evidence (ruling C): `fakes/evidence_held.evidence_of()` and `roles_evidence()` give
-    evidence of the number's own kind (a version, an order-line SKU, an invoice number, an order
-    number, a business-day text) instead of putting every token into `so_no`; the 22 cases of
-    `test_m6g3_principle` (ruling i to iii, the property test, the two reviewer false alarms) and
-    `test_m6g3_rulings_a::test_a4_...` stay, clean with their own kind and held with another; a
-    generic label alone in a table cell is an alarm, pinned in its own test.
-  - U11, real tool models: `fakes/number_evidence_builders`, `fakes/redteam2_world` and
-    `fakes/evidence_held` build every evidence from the pydantic models of commerce-mcp and
-    logistics (`fakes/real_tools`); `test_m6g3_evidence_rule` lists the ordinary replies that
-    needed `packages: 12` or `missing: 2` (fields no tool returns) as alarms;
-    `test_m6g3_one_role` and `test_m6g3_rulings_a` use real tool fields or trusted texts for
-    discounts, payment terms, dates, SKUs, versions and documents; `test_m6g3_redteam2` uses the
-    real `OrderOut` free-text fields and a KB text for the phone number.
-  - Listed instead of pinned: the HS code "940360" for "9403.60" (`test_m6g3_redteam2`, the lead
-    withdrew the rule); D1 (U5, unnamed units: "40 pallets", "120 containers", "120 cartons", "15
-    free samples" against order lines, "due bancali" against a product named pallet; each now has
-    a held case with evidence that names another unit); D2 (number words two to twelve before a
-    word that is no time unit or product noun, days as ordinal words: "twelve today", "twelve
-    immediately", "five replacements", "three replacement units", "six more", "on the fifteenth",
-    "by the twentieth", "am fünfzehnten"); D3 ("40 order points", "Ratio 10-12" printed; "50
-    dozen per artikel" (nl) asserted as a listed alarm).
-- **Odoo-only BDD leg run outside `make test-odoo`** (implementer, gate rounds 2 and 3): three
-  test runs used the marker `not live` instead of make check's, so the `@odoo` BDD legs ran
-  against the Odoo container (2026-12-22 08:28 UTC a wider run and a single rerun of the
-  credit-note scenario, 12:24 UTC a wider run). The status, PO, JSON-2 and least-privilege legs
-  only read (the least-privilege leg reuses or, on first use, creates its fixture bank account
-  through `odoo shell`, then its write as the integration user is refused). The credit-note leg
-  reads the order and its claims and is refused by commerce-mcp's claim-quantity check before
-  any ERP write (all 200 units of P-200 are on claims of earlier `make test-odoo` runs); the
-  delivery it arranges goes to the fake logistics gateway. Nothing was changed or deleted in Odoo
-  to repair it.
-- **Approval-token purge** (since M5b): each decision deletes every expired or closed approval
-  token. Kept as designed; it also applies to rows left by tests in the dev database.
+
+- **M6 gate round 3, the reply number check cut to the owner's scope** (owner ruling 2026-12-22;
+  lead readings L1 to L11 and M1 to M7; m6-plan agent decision 23, rewritten; plan §4.1a and §8
+  "Reply numbers"). The purpose of the check is that a reply never promises money the policy did
+  not allow. A: one language per reply, decided by code; every reader takes that language's
+  lexicon only (`common.lexicon`); a sentence in another language is a `wrong_language` finding.
+  B1: an amount with a currency, a percentage and a calendar date with digits, anywhere, read
+  completely or held, and traced to the verdict, a typed fact (allow-listed fields) or a cited KB
+  chunk; percentages come only from KB chunks and verdict reasons. B2: in a commitment sentence
+  every digit number accounted for and an amount authorised; a number word counts only with its
+  currency. B3 (quantities, durations, counts, numbers outside commitment sentences, number
+  words without a currency, days as words) is left to the Haiku guard, the policy engine and the
+  approver, listed as known limits in plan §8. Removed, not switched off: `common.number_evidence`
+  and the "every number comes from the evidence" and "one role" rules with what served only them
+  (product words, number-word quantities, durations, the claim-line quantities, U12); kept: the
+  reader, the send-time fix, the chunk and message order, the address, IBAN and bank-detail
+  checks (bank details in the form the number rule held them, lead M1, for owner review), the
+  payload-only amount. The snapshot is version 4 (an older one is refused like a missing one;
+  the API then refuses only a text with something in scope). Code lines of the files concerned:
+  7,550 before, about 7,000 after.
+  The whole-body language check changed with the new per-sentence check: a body or sentence is
+  held when another language is best and at least 5 times as likely as the reply language (a
+  sentence needs 4 words); before, any other best language with confidence 0.5 held the body.
+  Listed false hold (lead, 2026-12-22): four recorded paragraphs of the latest kb-e2e-test
+  recording repeat the KB's "USD 500" in a credit sentence and are `amount_mismatch` in every
+  version since 19025ce: q081 (cassette 58bd05e6, first draft; committed result redraft, then
+  `human_review` / `autonomy_review`, not sent), q255 (6d774a9c and 5315204f, draft and redraft;
+  `human_review` / `guard_failed`, not sent), q280 (c9be20af; abstained, `no_grounding`, not
+  sent). Earlier statements of "0 findings" on recorded texts counted the number rule only and
+  are corrected where they stand.
+  Correction: 3f7bfe8 ("the word after the number decides its role") failed `make demo`: in the
+  real demo run the stored snapshot held "the" as a product noun, so "once" in "once the review
+  is complete" was read as eleven and the reply was held. Its measurement "0 findings in the
+  replayed recordings" was made with hand-built demo evidence that had no product names, so it
+  could not see this; the function-word fix tried after it was not committed (the ruling
+  removed the rule instead).
+  Measured on the same sets with the evidence built from the real tool models (one harness for
+  all versions; it reproduces 3f7bfe8's earlier 11/7 and 24/11). Holds in the drafter's code
+  checks:
+
+  | set | 19025ce | bf05c4a | 3f7bfe8 | now |
+  |---|---|---|---|---|
+  | the 40 replies of red-team 3, without / with the proposed claim | 5 / 5 | 18 / 14 | 11 / 7 | 3 / 3 |
+  | the 70 ordinary replies, number checks, without / with | 12 / 12 | 23 / 10 | 24 / 11 | 4 / 4 |
+  | 70, en (20) | 8 | 6 | 6 | 4 |
+  | 70, de (10) | 2 | 3 | 3 | 0 |
+  | 70, fr / es / it (8 each) | 0 / 0 / 0 | 2 / 3 / 3 | 2 / 3 / 3 | 0 / 0 / 0 |
+  | 70, nl / pt (8 each) | 2 / 0 | 3 / 3 | 4 / 3 | 0 / 0 |
+  | corpus of 1,339 sentences, drafter / API | 597 / 533 | 1,031 / 1,044 | 1,071 / 1,086 | 633 / 647 |
+  | corpus, no evidence at all, drafter / API | 633 / 533 | 1,169 / 1,153 | 1,178 / 1,163 | 680 / 661 |
+  | corpus, unverified sender | 575 | 959 | 1,021 | 645 |
+  | corpus de / en / es / fr | 48 / 474 / 12 / 27 | 104 / 780 / 21 / 54 | 107 / 813 / 21 / 55 | 65 / 478 / 15 / 25 |
+  | corpus it / nl / pt | 17 / 10 / 9 | 25 / 28 / 19 | 28 / 28 / 19 | 18 / 15 / 17 |
+  | 190 recorded paragraphs, number checks (evidence rebuilt) | 13 | 16 | 19 | 18 |
+
+  Measured again on the final code of this commit (after R1 to R4 and the joining words; the
+  corpus columns of the older versions are unchanged, the "now" column is the final code).
+  The 3 of the 40: a date without a year ("8 December"), "EUR 48.00 each" and the KB's "USD 500"
+  in credit-note sentences. The 4 of the 70: a phone number in a refund sentence (listed false
+  hold, M4), "Step 2:", an untraced "EUR 95.83 each", and "Of the 40 cartons ordered, 38 were
+  delivered; we credit the missing 2 cartons." (the ";" makes one commitment unit, M2, and "38"
+  has no noun after it: a listed false hold). Correction of the recordings row: the earlier
+  harness crashed on the date values of the reply-dev and reply-test seeds (76 paragraphs
+  counted as held without a check); with them serialised as the tools give them, the row is 13
+  / 16 / 19 / 18. "Held" in this row means held against today's case data or against evidence
+  the harness rebuilt, never against the evidence a run built itself. The 18 by source:
+  - 4 kb-e2e-test paragraphs with the KB's "USD 500" in a credit sentence (q081, q255 twice,
+    q280; the latest recording): the listed false hold above;
+  - 5 demo-1 ETA paragraphs: the rebuilt evidence has no tracking result. The one the demo
+    reaches (cassette 18978103, recorded 2026-12-22T03:43Z with the accepted demo set 2104100,
+    PO RO-1013) gives no date finding against the snapshot `make demo` stores; the other 4
+    (0c5714ae, 2dfbd1db, d9a8c60d, df3e8dd9, recorded 02:12 to 02:58Z) answer PO JO-1012, the
+    order of an earlier demo-1 seed (now demo-3's order): superseded recordings that no run
+    reaches;
+  - 7 reply-dev paragraphs of round 1 (run 20261221T194750Z, drafter prompt v2; rp-d01 twice,
+    rp-d03, rp-d07, rp-d09 twice, rp-d10): superseded recordings that no replay reaches; they
+    state 2026-10-01 and 2026-12-01, the ETD and ETA of the one shipment the round-1 harness
+    answered for every order (d3bc938 gave each case its own shipment), so against today's case
+    data they are true holds;
+  - 2 reply-dev paragraphs of round 2 (run 20261221T205016Z, prompt v3; rp-d01): superseded
+    recordings that no replay reaches; they repeat the buyer's "5 January" in a refusal, the
+    accepted false alarm (a date the buyer wrote never authorises a date).
+  The proof that counts is the replay of the committed round: reply-dev replayed on this code,
+  10 cases, 0 differences to `2026-12-22-reply-dev-r4.json`, and its 12 drafts clean against
+  their own stored snapshots (numbers, dates, addresses, bank details). `make demo` (four outcomes
+  ok): its 5 drafts clean against their own stored snapshots, dates included (7 and 8 dates in
+  them). The corpus languages come from the test helper `lang_of` (some Spanish, Italian and
+  Portuguese sentences mislabelled). Language check: 848 recorded sentences 0 held, the 70 0 held, the corpus 19 of 1,491 (it is read from the test files and grew; 22 of 1,409 before)
+  (each one really in another language than its label), 404 of 432 foreign sentences found (the
+  first rule, best language at least 0.9 sure: 126). Red-team: defects inside the scope found and
+  fixed (number words run together or hyphenated with a currency, now recognised and held,
+  never valued (lead ruling b2; the evaluation built in this round was removed again), a currency eaten by a clock
+  reading, a table without outer bars, counts followed by an amount word, "label: value" read as
+  an identifier, ";" splitting a commitment sentence); the red-team sentences that 3f7bfe8 held
+  and that pass now are listed for the gate review, each inside or outside the scope, none inside
+  and untraced. Other safety fixes: the identifier scan made linear; web addresses only from
+  allow-listed fields; IPv4 hosts are addresses. Reader repairs after the gate-3 list review
+  (lead, 2026-12-22): "960 pounds net" is GBP 960.00 (pounds are a weight only beside a weighing
+  word); percentage points are percent words in the seven languages; a sign between a date
+  preposition and the date ("by~12.01.") no longer hides it; a list or range of days before a
+  read date is held also across a full stop, a glued dash, an article or a day suffix ("am 12.
+  und 13. Januar 2027", "vom 12.-14. Januar 2027", "between the 12th and the 14th of January");
+  an ISO form that is no date ("2027-13-12") is held; a value of a verdict's `computed` that is
+  as a whole an ISO date or timestamp (`window_ends`) is a verdict date, never a date inside a
+  longer string; a second currency in brackets or after a slash at one amount and a qualifying
+  word between the number and a generic currency word are unreadable; two full numeric dates
+  joined by a dash are both read; the buyer's unit-like tokens ("5k", "500net") are no
+  identifiers. Lead rulings c1 to c10 with the yardstick P (what the reader of 8c46f78 or
+  19025ce read or held for a B1 form stays read or held): a day and month in digits after a date
+  preposition, a weekday or a date label is a date; "960 in EUR", "960 1,150.00 EUR", "960 EUR 12
+  cartons", "$960.00 / EUR 880.00" and the crown currencies are held; `departed_at` joins the date
+  fields for the frozen guard eval pair gp-t03; the other cases are listed in plan §8. The unit
+  failures of this round sorted by cause (code fixed, test changes, rulings) are in the
+  test-author's commit "M6 gate 3 test: helpers check the full path in the right language".
+  Correction: the deletion of `common.number_evidence` was staged in the shared
+  tree and went into the test commit 262e809, so that commit does not run on its own; history is
+  left as it is, and the implementation commit after it completes the change.
+  Lead rulings R1 to R4 on the red list of eedbc2c: R1 adds date words in all seven lexicons
+  (data, no new rule): "between ... and", "zwischen dem ... und dem", "ab dem", "nach dem", "bis
+  spätestens", a weekday with ", dem", "tussen ... en", "uiterlijk", "vanaf", "del ... al", "de
+  ... a", "entre ... y/e/et", "dal ... al", "tra/fra ... e", "du ... au"; both dates of a pair are
+  read and traced, "within 5-10 days" and its translations stay no date. The ordinal signs
+  ("1º January", P) are day suffixes in every language. R2: "$960.00 and EUR 880.00" is read by
+  8c46f78 as two amounts and is listed. R4, each in its own language: "5 days EUR 96.00" is held
+  (untraced number), "EUR" and "960.00" on two lines is read and traced, "EUR" and "37.00" with a blank line between
+  them is held (the currency has no number of its own), "duzentos euros" is held
+  in Portuguese (in a Spanish reply it is a word of another language, rule A), zero amounts
+  ("0.00 dollars australiens", "0 pond") are read and held when untraced.
+  The joining words of R1 opened new false holds ("pallets 1/2 and 2/2", "items 4 and 5/6",
+  "Cartons 3/10 to 5/10"; lead probe 2026-12-22): a lexicon field `date_joiners` per language
+  ("and", "to", "und", "et", "y", "al", "e", "en", "a"); a digit day and month after one is a date
+  only as the second half of a pair read directly before it; "au" and "tot" stay openers (P:
+  19025ce read "au 12.01." and "tot 12.01."); a pair followed by a goods, count, unit or currency
+  word, also behind "of the", is no date. "a 12/01" in es and pt is listed (as an opener "a" would
+  hold "de 5/10 a 7/10 cajas"). All 14 sentences of the lead's probe 9 are clean, all of probe 8
+  read as before.
+  Storable texts at the boundary (lead rulings I8 and after): the narrowed number check no
+  longer refuses some crash inputs by accident ("\x00 5 cartons" reached the insert, a 500), so
+  the boundary refuses what Postgres cannot store: a NUL or a lone surrogate in the approver's
+  `reply_text` or `comment` is a 422 before anything is stored, and `comment` has the
+  database's limit of 1,000 characters (`DecisionBody`); a model paragraph, subtask, citation
+  or commitment kind with a NUL or a lone surrogate does not fit the drafter's schema (one
+  repair, then `DraftFailed`, a person; the JSON schema sent to the model is unchanged); a NUL in
+  a guard finding's detail is replaced by a blank before the JSONB write. Other control
+  characters pass as before; the checks take 0.02 to 0.23 s on a 20,000-character text.
+
+#### Tests after the owner ruling 2026-12-22 (reply number check cut to its scope)
+
+Disposition: STAYS = inside the scope, assertions unchanged. REMOVED = test removed (rule outside the scope). PRINTED = the
+sentences stay as printed known-limit examples (no assertion). CALL = only the call changed (required `lang=`).
+Reason: "owner ruling 2026-12-22" (rule outside scope B) or "inside the scope" or "not about numbers".
+Counts are collected tests (parametrised cases) before -> after, measured with `pytest --collect-only` per file.
+
+#### Removed files (6 files, 768 tests)
+| File | Group | Tests | Disposition | Reason |
+|---|---|---|---|---|
+| unit/common/test_m6g3_one_role.py | one role per number, roles of the evidence, years, number words before time units, ranges | 544 | REMOVED | owner ruling 2026-12-22 |
+| unit/common/test_m6g3_word_after_number.py | word after the number decides (goods/time/amount nouns), K1-K4 matrices | 90 | REMOVED | owner ruling 2026-12-22 |
+| unit/common/test_m6g3_amount_words.py | amount words make a money sentence, plural amount words | 54 | REMOVED | owner ruling 2026-12-22 |
+| unit/agent/test_m6g3_u10_real_payloads.py | liveness of claim quantities (U10) | 23 | REMOVED | owner ruling 2026-12-22 (quantities) |
+| unit/agent/test_m6g3_u12_restricted.py | U12 goods counts for unverified senders (17) | 17 | REMOVED | owner ruling 2026-12-22 (L8). Its snapshot-version tests are re-written for version 4 in test_m6g4_reply_number_scope.py (L10) |
+| unit/agent/test_m6g3_function_words.py | function words are no product nouns (40) | 40 | REMOVED | owner ruling 2026-12-22 (product words go). The 15 demo replies are kept in test_m6g4_reply_number_scope.py |
+
+#### Partly removed or changed files
+| File | Group | Tests | Disposition | Reason |
+|---|---|---|---|---|
+| unit/common/test_m6g3_evidence_rule.py | amount / date / percentage traced by type (properties), red-team sentences in scope, misread sentences, date forms, ordinary replies, KB drafts, R1 buyer text never authorises, E3 currency token beside unknown number word, E4 two currencies, list marker, snapshot round trip, cost | 706 -> 497 | STAYS | inside the scope (B1, B2) |
+| same | identifier and whole-number properties, D3 dozen alarm, U11 list, S1 "no noun" printed list, ruling c buyer quantity, R2 types, R3a number words (3 tests), E5 words above twelve and fractions beside a commitment term, t1b buyer quantity, whole number held as money | 209 | REMOVED | owner ruling 2026-12-22 |
+| same | red-team ("silent") sentences outside the scope; 4 R1 entries about quantities | ~45 | PRINTED / REMOVED | owner ruling 2026-12-22 (oracle `fakes/scope.py`: B1 or B2 by clear cases only) |
+| same | "Half of our customers prefer pallets." | 1 | CHANGED back to "no finding" | owner ruling 2026-12-22 (fraction word) |
+| unit/common/test_m6g3_principle.py | reading of amounts, percentages, dates, wrong values, two currency tokens, fractions, html, split amounts, inheritance of a money header, amount wins over identifier | 993 -> 969 | STAYS | inside the scope (B1/B2) |
+| same | number word + currency word held in its own language (new, every language) | + | NEW | inside the scope (L5) |
+| same | generic-label alarm, "other role" evidence (3 tests), bare number held beside another role, ACCOUNTED "another kind" check | 24 | REMOVED | owner ruling 2026-12-22 |
+| same | bare number property: number words no longer drawn (BARE_WORDS empty); a bare number in a sentence with no money / no commitment: clean again (3 tests changed back) | 4 groups | CHANGED back | owner ruling 2026-12-22 |
+| unit/common/test_m6g3_count_nouns.py | ruling 1: count noun followed by an amount word is not a count (888 incl.) | 888 -> 883 | STAYS | unsure, so it stays (digit in a commitment sentence) |
+| same | ruling 2: singular count noun is a finding | 5 | REMOVED | owner ruling 2026-12-22 |
+| unit/common/test_m6g3_rulings_a.py | A1 addresses, A2 money header, A4 reader, A5 grouped number with its quantity (clean), A7 one finding, year-shaped numbers in commitment sentences, B1/B2 clean controls | 177 -> 75 | STAYS | inside the scope / not about numbers (addresses) |
+| same | A3 pronoun after number word, A5 other-role findings, A5 outside money, B1 number word above twelve, B2 wrong partitive, B2 function word | 102 | REMOVED | owner ruling 2026-12-22 |
+| unit/common/test_m6g3_differential.py | differential against the reader of 9ab8d4c | 31 | STAYS (days/weeks fragments restored) | inside the scope (B1) |
+| unit/common/test_m6g2_amount_invariant.py | grammar invariant of the reader; the "or the evidence rule holds it" clause removed, fragments "days", "weeks" restored | 118 | STAYS / CHANGED back | inside the scope (B1); clause removed by owner ruling 2026-12-22 |
+| unit/common/test_m6g2_amount_tables.py, test_m6g1_written_amounts.py | readers | 189 / 253 | CALL | inside the scope |
+| unit/agent/test_m6g3_redteam2.py | A_BARE_AMOUNT (38), A_LIST_MARKER (13), A_IDENT in scope (5), A_RANGE (1), CLEAN controls (7), names-its-own-number, year, Q125 (1), T7 identifiers, T5/T10 limits, F, phone, numeric dates | 183 -> 82 | STAYS | inside the scope (B2 digits in commitment sentences; B1) |
+| same | A_IDENT_OUT 7, A_RANGE_OUT 12, A_TIME_NOUNS_OUT 27, A_DAY_OF_MONTH_OUT 11, A_FRACTION_OUT 23, Q125_OUT 8 (88 sentences) and 11 other tests (t1b x3, t4 x3, t2 range, day of month, ...) | 101 | PRINTED (sentences) / REMOVED (tests) | owner ruling 2026-12-22 |
+| unit/agent/test_m6g3_redteam3.py | A2 (1), A3 5k / 5K / 500net (3 + 1 buyer pair), A5 tables with money header (8), A7 "8-12", "8/12 of the price" (2), OTHER_HELD addresses and credit lines (8), t11 price with currency, K3 "ETA 12-01" and "Delivery: 12/01" dates | 108 -> 40 | STAYS | inside the scope |
+| same | A1 5, A2 8, A3 6, A4 units 4, A4 days 5, A7 11, A8 7, OTHER_HELD 2, three-replacement-units, "Your price: ... 9.60" (no currency), K1, K2 (68 tests) | 68 | PRINTED (sentences) / REMOVED (tests) | owner ruling 2026-12-22 |
+| unit/agent/test_m6g3_consumers.py | wrong currency never approved, authorised USD forms, unaccounted numbers (commitment / money header), benign text | 93 -> 88 | STAYS | inside the scope |
+| same | "The amount is 960.", "Wir erstatten den Betrag am zwölften Januar." | 2 | PRINTED | owner ruling 2026-12-22 |
+| unit/agent/test_m6g3_evidence_consumers.py | drafter/API use of the snapshot, R5 (goods quantity for unverified sender: CHANGED back to "not flagged"), R6 code-written sentences | 13 | STAYS / CHANGED back | inside the scope; U12 gone (L8) |
+| unit/agent/test_m6g1_written_amounts_consumers.py | account_data, approver text; "12 out of 15 cartons" clean again; alarm test removed | 62 -> 61 | STAYS / CHANGED back | owner ruling 2026-12-22 (L8) |
+| unit/agent/test_m6g2_unreadable_date_consumers.py | ORDINARY sentences are no account data for an unverified sender again (4 former accepted alarms back in the list, T8 test removed) | 147 | CHANGED back | owner ruling 2026-12-22 (L8, T8/U12 go) |
+| unit/agent/test_m6g3_poison_addresses_cost.py | S2 poison by order fields and not-found references, S5 addresses, S6 cost, T8 restricted, T9 clean | 124 -> ~121 | STAYS | inside the scope; not about numbers (addresses, cost) |
+| same | 4 entries about durations and fractions (printed in a new test) | 4 | PRINTED | owner ruling 2026-12-22 |
+| unit/agent/test_m6g3_u9_evidence_build_crash.py | crash safety of building the evidence | 68 | STAYS (calls moved to `reply_numbers`; the 19-digit sentence is a commitment sentence now) | not about numbers (crash safety) |
+| unit/agent/test_m6g3_address_gaps.py, test_m6g3_two_currencies.py | address and bank-detail check, two currencies | 217 / 7 | STAYS | not about numbers / inside the scope (B1) |
+| unit/agent/test_m65_derived_facts.py | typed facts and the reader | 27 | CALL | inside the scope |
+| unit/guards/test_m6g3_dates.py | gap between month and digit, year split, time of day, ordinal with no month is no finding, PARTIAL (12 of 14 sentences: "January 2027", "Q1 2027", "bis 05.2027" except the "05.2027" forms), ordinal or cardinal day words beside a month (all languages, 142 cases), reviewers' ordinals (20) | 212 -> 225 | STAYS (restored as assertions, D-a, lead 2026-12-22) | inside the scope |
+| same | printed (D-d): "05.2027" (2 PARTIAL sentences), "05/2027", "12 / 1", "12 Januray 2027", "the 15th" | 5 | PRINTED | known limit D-d |
+| same | D-b: several days before one month, 14 forms in 7 languages: held as unreadable_date whatever the evidence; listed as a false hold (printed, no clean control) | 14 + 1 | NEW | lead D-b |
+| same | D-c: impossible ISO dates ("2027-13-12", ...) held | 4 | NEW | lead D-c |
+| unit/guards/test_m6g3_recorded_and_kb.py, test_m6g1_recorded_bodies_unchanged.py, test_m6g1_written_dates_and_percentages.py, test_m6g2_*.py, test_output_checks.py, test_commitment_wording.py | readers on the 204 recorded texts, the KB corpus, dates, percentages, commitment wording per language | 207 / 205 / 184 / 348+152 / 91 / 33 | CALL | inside the scope |
+| integration/test_m6g3_evidence_snapshot_pg.py | snapshot column, round trip (ReplyEvidence), refusal without snapshot / with another message's snapshot; the edit that holds a goods quantity removed; the refused edit is now an amount (EUR 14.00) | 14 -> 13 | STAYS (1 REMOVED, 1 sentence changed) | inside the scope; quantity: owner ruling 2026-12-22 |
+| integration/test_m6g3_one_role_pg.py, test_m6g3_u9_pg.py, test_m6g3_cited_chunk_order_pg.py, test_m6g3_earlier_messages_order_pg.py, test_m61/m62b/m6g1 reply-text tests, migrations | S3 approver amount, S2 buyer text never authorises, S4/U9 crash inputs, chunk and message order, migrations | 28 / 36 / 2 / 1 / 35 / ... | STAYS | inside the scope / not about numbers (send time, order, migration) |
+| bdd/test_output_guards.py | grounding-guard scenarios with a trusted 60-day source stay; "a duration no evidence holds is held by code before any guard call" removed | 6 -> 5 | STAYS (1 REMOVED) | owner ruling 2026-12-22 (durations) |
+
+#### New
+| File | Group | Tests | Reason |
+|---|---|---|---|
+| unit/agent/test_m6g4_reply_number_scope.py | required `lang` (14 readers raise TypeError), unknown / missing language held in drafter and API, "once" en vs es, other languages' number words / months / commitment words never read (all 42 pairs), per-sentence language check (42 pairs + controls), "five hundred euros" per language, B1, API date tracing (`traced_date_findings`, exactly one finding), B2 held and clean, B3 sentences, L10 snapshots (version 4, old and missing), 15 demo replies | 292 | owner ruling 2026-12-22 |
+| unit/guards/test_m6g4_recorded_replies.py | 204 recorded texts of all suites: no finding of the number check | 1 | owner ruling 2026-12-22 |
+| fakes/lang.py, fakes/scope.py | helpers (language of a test sentence; oracle of clear in-scope cases for the old sentence corpora) | - | owner ruling 2026-12-22 |
+
+#### Fakes
+| File | Change |
+|---|---|
+| fakes/number_evidence_builders.py | adapter moved to `common.reply_numbers` (reply_evidence_from, commitment_number_findings); unused `untraced` builder removed |
+| fakes/evidence_held.py | `roles_evidence` removed (nothing uses it); calls carry `lang` |
+| fakes/redteam2_world.py | `both()` takes `handoff`; evidence through `reply_evidence_from`; API call passes `lang` |
+
+#### Totals
+Removed outright: 768 tests in 6 files. Removed inside partly kept files: about 620 collected cases. Printed: about 190 sentences in 1 + 3 printing tests plus the 184 date cases. Call changes only: about 2,100 tests in 14 files. New: 293 tests.
+
+#### Added after the lead's messages
+- Lead rulings M1 to M7: bank-detail sentences in test_m6g3_address_gaps stay unchanged; M2 pinned (";" does not end a B2 sentence); M3 clean case uses "cartons", the "tables" sentence is printed; M4/M5 printed (`LISTED_LIMITS`); percentage tests use a sentence without a commitment term; `unauthorized_discount` counts as a number check; explicit language per sentence; poisoned amounts through `guards.output.evidence_from`, poisoned dates through `reply_numbers`.
+- B1 defect pins (new, red until fixed): "960 pounds net" is GBP and held, "5 pounds net" clean; percentage points in 7 languages; "by~12.01." read as a date; a sign before an amount or percentage hides nothing (7 signs).
+- API: `language=` keyword; no draft = "en" and works; stored draft with unknown language refused (2 integration tests in test_m6g3_evidence_snapshot_pg.py, run by the implementer); poison facts (6 fields).
+- test_m6g3_u9: "Your order arrives in 5 weeks." became "We will refund EUR 5.00." because weeks are outside the scope (the test is about crash safety).
+- The demo-reply check moved from test_m6g3_function_words.py (deleted) to test_m6g4_reply_number_scope.py::test_every_recorded_demo_reply_is_clean_in_the_drafter_the_guard_rebuild_and_the_api: it covers the 15 demo draft cassettes (guard `demo_replies()` selects suite=="demo" with `paragraphs`). The 204 recorded bodies are in tests/unit/guards/test_m6g4_recorded_replies.py (1 test, no stored evidence).
+- Totals: new file 316 tests (1 red from M2 + 8 from the B1 defect pins at the last run); unit tree last full run 884 failed / 11770 passed against a moving production tree.
+
+- Labels: `tests/unit/guards/test_m6g4_test_labels.py` prints the sentences where `fakes.lang.lang_of` differs from the product detector (8 of 1623 left: 5 unsupported languages, 2 Portuguese sentences the detector calls Spanish, one German sentence); `lang_of` hand-corrected for the rest. test_commitment_wording passes the known language explicitly.
+
+#### Round: helpers check the full path in the right language (lead rulings on unit-sorted.md)
+| Group | What changed | Count | Reason |
+|---|---|---|---|
+| b3 | `findings()` runs the drafter's full path: guards.output amounts/percentages/dates + unreadable checks + reply_numbers (commitment numbers, addresses, bank details) + the API date check; `declared_vs_extracted` left out; `held_by_both` needs a number/date/amount/address check (not only wrong_language) | helpers; about 305 cases now judged by the full path | lead ruling |
+| b1, b6 | languages: `both()` defaults to the language of the sentence; PREPS/ambiguous-month tests use a frame in the preposition's own language (`fakes.lang.delivery`, `arrive`); combinations no reply language has are printed (`expressible`); local `lang_of` of redteam2/3 replaced; `forced(lang)` for tests that carry a language; mixed-language property bases split by language; `lang_of` word lists hand-corrected and months taken from the product lexicon | about 900 cases from red to green | rule A |
+| b2 | number word + currency: findings, never values (my new tests: "once euros", "fifty euros", "five hundred euros") | 3 tests changed | lead ruling "held, never guessed" |
+| b4 | printed or removed: 20 bare-number sentences (redteam2 A_BARE_AMOUNT_OUT, M5), A_IDENT "22423 back", t1b "We confirm 90", 5 OTHER_HELD (reference 4, get 30 off, you save 30, terms 70/30, no. 318), quantity edit and phone in evidence_consumers, "EUR amount 960", "%: 5" (c4), "5 percentage points" removed from the ordinary-text lists (it is a percentage) | about 35 | owner ruling / lead |
+| b5 | real check names: amount_mismatch, untraced_commitment; t7 phone number printed as listed false hold (M4) | 3 | lead |
+| c1 | pins: "Delivery date: 12-01" read, "within 5-10 days" no date; the 3 "arrives 12/01" forms printed | new | lead |
+| c2 | numeric dates: one reading (day first); other order printed as listed false hold | 3 tests changed | lead |
+| c3, c4, c8, c9 | pins in test_m6g4_reply_number_scope.py | 4 | lead |
+| c5 | Dutch frame "Wij vergoeden {}." | 60 cases | lead |
+| c6, c10 | printed as listed false holds (8-12 on a tool date) | 2 | lead |
+| KB | 4 recorded KB paragraphs (q255 x2, q280, q081) asserted by id as exactly `amount_mismatch` | 4 | lead |
+| props | "Our list shows a margin of 5 %" etc. instead of "We grant you a 5 % discount" | 3 bases | lead |
+
+#### Round "last red cases of the scope cut" (R5 to R7, 2026-12-22)
+| Rule | What | Tests | Reason |
+|---|---|---|---|
+| R5 printed | rulings_a: table without delimiter row, "The total is at 2000", "booked in 2027", "due on 12 January 2027", "The total is 2027", "We will pay 2027 to your account", 3 "within thirty days", "3 of the 12 cartons"; the year-of-a-date test (empty) removed | 10 cases | c4, c10, B3, M3 |
+| R5 printed | evidence_rule: "You will receive 1,250.00 within 5 days", "### Refund breakdown" list, "You pay only 1250x", NO_NOUN ("38 were delivered"), phone and "Step 2:" replies, "zehnprozentigen", "tienprocentskorting", "$960.00 and EUR 880.00" and its table | 11 cases | B3, M4, c6, c3, owner ruling |
+| R6 per language | amount_invariant: frame "Amount:", magnitude word of the currency word's language (forced for codes and signs); written_amounts WORDS: lang_of word lists; dates: frames, suffixes, "of", "de/del" per month language; "5 percent ... 10 Prozent" split in two sentences; principle: no duration/count/split directly before a currency; evidence_rule: month names and frame of the reply language, no double dot | 7 groups | rule A |
+| R7 | "SO-2026-1 1,150.00 EUR" expectation is EUR 1,150.00 (identifiers cut out of the frozen reading; two number groups side by side are exempt, c9); empty parameter set in redteam2 removed; "traced body" uses "a margin of 5 %"; "every finding" uses a bare "14" | 4 | lead |
+| pairs | 11 ordinary pairs clean, 4 real date pairs read, labels nl/de/pt for Leverdatum, Liefertermin, até 5 set | 3 tests (17 cases) | lead 2026-12-22 |
+| labels | lang_of: tussen nl, até pt, liefertermin de, leverdatum nl; month_langs uses the product lexicon | fakes | lead |
+| listed | "Entrega a 12/01", "Entrega a 12.01.", "Entrega a 12-01" printed (an "a" opener would hold "de 5/10 a 7/10 cajas") | 3 cases | lead |
+| older test changed | test_sop_registry.py: deadline=None on the two file-writing properties (257 ms against Hypothesis' 200 ms default, DeadlineExceeded; examples and assertions unchanged) | 2 tests | timing flake |
 
 ### Older tests changed, with the reason
 Every test file that exists on `main` and whose content changed on this branch is named below

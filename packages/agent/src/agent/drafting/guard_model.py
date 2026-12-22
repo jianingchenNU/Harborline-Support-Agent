@@ -85,7 +85,8 @@ class GuardOutcome:
 
 
 def _detail(text: str) -> str:
-    return " ".join(text.split())[:MAX_DETAIL_CHARS]
+    # stored in JSONB, which cannot hold a NUL (a lone surrogate never parses into the model)
+    return " ".join(text.replace("\x00", " ").split())[:MAX_DETAIL_CHARS]
 
 
 def model_findings(verdict: GuardVerdict) -> list[Finding]:

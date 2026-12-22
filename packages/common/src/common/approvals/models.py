@@ -302,7 +302,7 @@ class ReplyDraft(Base):
     # source: code | guard}]); [] when the pass that judged it was clean
     findings: Mapped[list[Any]] = mapped_column(JSONB(), server_default=text("'[]'::jsonb"))
     # M6 gate 3 (migration 0012, ruling R4): the evidence of the run that wrote this version
-    # (`common.number_evidence.NumberEvidence.to_json`), written with the row; NULL on an older
+    # (`common.reply_numbers.ReplyEvidence.to_json`), written with the row; NULL on an older
     # draft (the decision API then fails closed). Never shown to a model, never logged.
     evidence_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB(), nullable=True)
 

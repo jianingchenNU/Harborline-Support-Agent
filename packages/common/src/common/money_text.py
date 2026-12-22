@@ -16,10 +16,10 @@ finding. A currency token is:
 - an ISO-4217 code in capitals, or one of the common codes in any case (`CASUAL_CODES`);
 - a sign (`€ $ £ US$ USD$ A$ AU$ C$ CA$ NZ$ HK$`; `¥`, yen or yuan, is a currency that cannot be
   read);
-- a currency word, singular or plural, any case, in en/de/fr/es/it/nl/pt (`CURRENCY_WORDS`), before
-  or after the number ("960 euros", "Euro 960,00");
-- a currency word whose currency cannot be told (`UNREADABLE_CURRENCY_WORDS`: sub-units such as
-  "cents", "centimes", "pence"; "francs", "bucks"): always reported.
+- a currency word, singular or plural, any case, of the reply's language (`common.lexicon`),
+  before or after the number ("960 euros", "Euro 960,00");
+- a currency word whose currency cannot be told (the language's sub-units such as "cents",
+  "centimes", "pence", "francs", "bucks", and the abbreviations "kr", "sfr", ...): always reported.
 A number is read when its grouping is valid (thousands groups of three; when both `,` and `.`
 occur the last is the decimal mark; a single separator followed by one or two digits, or by
 as many as the currency's minor units if not three, is the decimal mark, otherwise it groups
@@ -28,14 +28,19 @@ leading minus is read as the amount itself. Reported instead: a multiplier or ma
 number ("1.2k", "EUR 1 million", "1,5 Mio EUR"), more decimals than the currency allows, an
 invalid grouping, a range or alternative ("EUR 100-200", "between 100 and 200 euros"), a number
 split by a blank ("9 6 0 EUR"), a number word beside a currency or percent token ("zweihundert
-Euro", "five percent"; after a bare currency an ambiguous word such as "one" or "due" counts only
-when it ends the clause), and a number beside a currency already taken by another number.
+Euro", "five percent"; after a bare currency an article of the language such as "one" or "ein"
+counts only when it ends the clause), and a number beside a currency already taken by another
+number.
 A pound word ("pounds", "Pfund", "livres", "libras", "pond") in a clause with a weight word
 ("weighs", "gross", "lbs", "Gewicht", ...) is a weight, not money.
 
 Percentages (`percentages_in_text`): a number before `%` or a percent word ("percent", "per cent",
 "pct", "p.c.", "Prozent", "prozentig", "pour cent", "por ciento", "por cien", "per cento",
 "percento", "procent", "por cento").
+
+Owner ruling 2026-12-22 (rule A): every function reads with the lists of ONE language, the reply's
+(`lang`, required): its currency words, number words, multiplier and percent words, articles,
+unit words and labels (`common.lexicon`). Currency codes, signs and abbreviations are global.
 """
 
 from __future__ import annotations
@@ -47,20 +52,15 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import lru_cache
 
+from common.lexicon import QUALIFIER, Lexicon, lexicon
 from common.money import Money, minor_units
+from common.number_words import is_compound_number_word
 from common.written import (
-    AMBIGUOUS_NUMBER_WORDS,
     BRACKETS,
-    ID_LABELS,
-    PAYMENT_PREPOSITIONS,
     SIGN_CURRENCIES,
     SPLIT,
-    TIME_NOUNS,
-    TWO_WORD_TIME_NOUNS,
-    UNIT_WORDS,
     Seq,
     is_boundary,
-    is_number_word,
     normalise,
     tokens,
 )
@@ -71,124 +71,19 @@ CASUAL_CODES = frozenset(
     {"eur", "usd", "gbp", "aud", "chf", "cad", "nzd", "jpy", "cny", "sek", "nok", "dkk", "pln"}
 )
 
-# currency word (a lower-case regex fragment) -> ISO code; matched in any case, longest first
-CURRENCY_WORDS: dict[str, str] = {
-    # AUD before USD: "Australian dollars" is not "dollars"
-    r"australian\s+dollars?": "AUD",
-    r"australische[n]?\s+dollars?": "AUD",
-    r"dollars?\s+australiens?": "AUD",
-    r"d[óo]lar(?:es)?\s+australian[oa]s?": "AUD",
-    r"dollar[oi]\s+australian[oi]": "AUD",
-    r"u\.?s\.?[\s-]?dollars?": "USD",
-    r"dollars?\s+am[ée]ricains?": "USD",
-    r"d[óo]lar(?:es)?\s+(?:estadounidenses?|americanos?|norte-?americanos?)": "USD",
-    r"dollar[oi]\s+american[oi]": "USD",
-    r"amerikaanse\s+dollars?": "USD",
-    r"dollars?": "USD",
-    r"d[óo]lar(?:es)?": "USD",
-    r"dollar[oi]": "USD",
-    r"pounds?\s+sterling": "GBP",
-    r"pfund\s+sterling": "GBP",
-    r"livres?\s+sterling": "GBP",
-    r"libras?\s+esterlinas?": "GBP",
-    r"pond\s+sterling": "GBP",
-    r"pounds?": "GBP",
-    r"pfund": "GBP",
-    r"livres?": "GBP",
-    r"libras?": "GBP",
-    r"sterlin[ae]": "GBP",
-    r"pond(?:en)?": "GBP",
-    r"quid": "GBP",
-    r"euro(?:s|'s)?": "EUR",
-    r"yuan|renminbi|rmb": "CNY",
-    r"reais": "BRL",
-    r"yen": "JPY",
-    r"schweizer\s+franken|swiss\s+francs?|franken": "CHF",
-}
-# currency words whose currency (or unit) cannot be told: a number beside one is reported
-UNREADABLE_CURRENCY_WORDS = (
-    r"cents?",
-    r"centimes?",
-    r"c[ée]ntimos?",
-    r"centesim[io]",
-    r"centavos?",
-    r"pence",
-    r"penny",
-    r"pennies",
-    r"francs?",
-    r"bucks?",
-    r"kr",
-    r"sfr",
-    r"rs",
-    r"z[łl]",
-    r"k[čc]",
-    r"rupees?",
-    r"rand",
-    r"cts?",
-)
-# words that make a pound word a weight in the same clause
-WEIGHT_WORDS = frozenset(
-    {
-        "weigh", "weighs", "weighed", "weighing", "weight", "weights", "gross", "net", "lbs",
-        "lb", "heavy", "gewicht", "wiegt", "wiegen", "brutto", "netto", "poids", "pèse",
-        "pesant", "brut", "peso", "pesa", "pesan", "bruto", "neto", "lordo", "gewogen", "weegt",
-    }
-)  # fmt: skip
-_POUND_WORD = re.compile(r"(?:pounds?|pfund|livres?|libras?|pond(?:en)?)", re.IGNORECASE)
-MULTIPLIERS = frozenset(
-    {
-        "k", "m", "mn", "mm", "b", "bn", "mio", "mios", "mrd", "mill", "thousand", "thousands",
-        "million", "millions", "billion", "billions", "tausend", "millionen", "milliarde",
-        "milliarden", "mille", "milliers", "millier", "milliard", "milliards", "mil", "millón",
-        "millon", "millones", "mila", "milione", "milioni", "miliardo", "miliardi", "duizend",
-        "miljoen", "miljoenen", "miljard", "miljarden", "milhão", "milhao", "milhões", "milhoes",
-        "milhar", "milhares", "bilhão", "bilhões", "grand", "lakh", "crore",
-    }
-)  # fmt: skip
-_PERCENT_PHRASE = re.compile(
-    r"(?:per[\s-]?cent(?:o|um)?|pct|p\.\s?c\.|(?P<pc>pc)|prozent(?:ig(?:e[nrs]?|e)?)?|pour[\s-]cent"
-    r"|por[\s-]ciento|por[\s-]cien|por[\s-]cento|percento|procent)(?![^\W\d_])",
-    re.IGNORECASE,
-)
-_CURRENCY_PHRASE = re.compile(
-    "(?:"
-    + "|".join(
-        f"(?P<c{i}>{w})" for i, w in enumerate(sorted(CURRENCY_WORDS, key=len, reverse=True))
-    )
-    + "|(?P<unknown>"
-    + "|".join(UNREADABLE_CURRENCY_WORDS)
-    + "))(?![^\\W\\d_])",
-    re.IGNORECASE,
-)
-_CURRENCY_CODES = [CURRENCY_WORDS[w] for w in sorted(CURRENCY_WORDS, key=len, reverse=True)]
-RANGE_WORDS = frozenset(
-    {
-        "to", "and", "or", "till", "through", "bis", "und", "oder", "à", "a", "et", "ou", "y",
-        "o", "hasta", "e", "fino", "tot", "en", "of", "até",
-    }
-)  # fmt: skip
 _RANGE_MARKS = frozenset("-\u2013\u2014/")
-# the words of an amount range (ruling B); a conjunction ("EUR 96.00 and 12 cartons") is none
-_AMOUNT_RANGE_WORDS = frozenset(
-    {"to", "till", "through", "bis", "à", "a", "hasta", "fino", "tot", "até"}
-)
 _NOT_A_GAP_AFTER = BRACKETS | set(".,;:!?")
 _LEFT_JOIN = frozenset(":=/-")  # between a currency and the number after it ("EUR: 960")
-# currency words several currencies share: a qualifying word beside one means another currency
-_GENERIC_CURRENCY = re.compile(
-    r"(?:dollars?|d[óo]lar(?:es)?|dollar[oi]|pounds?|pfund|livres?|libras?|pond(?:en)?|"
-    r"francs?|franken)",
-    re.IGNORECASE,
-)
-_QUALIFIER = re.compile(
-    r"(?:canad|kanad|zeal|zeel|zél|zel|neuseel|hong|kong|singap|mexic|jamaic|taiwan|namib|"
-    r"fiji|brunei|baham|barbad|belize|bermud|guyan|surinam|trinidad|carib|zimbab|liberi|egypt|"
-    r"ägypt|leban|liban|syri|sudan|irish|irland|cypr|gibraltar|falkland|dan|dän|norw|norv|"
-    r"norueg|swed|schwed|suéd|suec|sved|czech|tschech|tchèq|icel|island|hungar|ungar|hongr|"
-    r"polish|poln|polon|turk|türk|brazil|brasil|chile|argent|colomb|philipp|filip|cuba|"
-    r"belg|luxemb|lux|french|franz|franç|westafr|central|cfa|pacific|hk|nz)",
-    re.IGNORECASE,
-)
+# c4 (lead, 2026-12-22): "960 in EUR", the word "in" of each reply language
+_IN_WORDS: dict[str, frozenset[str]] = {
+    "en": frozenset({"in"}),
+    "de": frozenset({"in"}),
+    "fr": frozenset({"en"}),
+    "es": frozenset({"en"}),
+    "it": frozenset({"in"}),
+    "nl": frozenset({"in"}),
+    "pt": frozenset({"em"}),
+}
 _NOT_QUALIFIERS = frozenset({"we", "you", "the", "a", "an", "of", "in", "us", "your", "our"})
 
 
@@ -221,27 +116,27 @@ def _code_of(word: str) -> str | None:
     return None
 
 
-def _items(norm: str) -> list[_Item]:
+def _items(norm: str, lex: Lexicon) -> list[_Item]:
     toks = tokens(norm)
     out: list[_Item] = []
     i = 0
     while i < len(toks):
         t = toks[i]
         if t.kind == "word":
-            m = _CURRENCY_PHRASE.match(norm, t.start)
+            m = lex.currency_phrase.match(norm, t.start)
             if m is not None:
                 if m.group("unknown") is not None:
                     code = ""
                 else:
                     idx = next(int(k[1:]) for k, v in m.groupdict().items() if v and k != "unknown")
-                    code = _CURRENCY_CODES[idx]
+                    code = lex.currency_codes[idx]
                 end = m.end()
-                pound = bool(_POUND_WORD.fullmatch(m.group(0)))
+                pound = lex.pound_word is not None and bool(lex.pound_word.fullmatch(m.group(0)))
                 out.append(_Item("cur", m.group(0), t.start, end, code, pound))
                 while i < len(toks) and toks[i].start < end:
                     i += 1
                 continue
-            p = _PERCENT_PHRASE.match(norm, t.start)
+            p = lex.percent_phrase.match(norm, t.start)
             if p is not None:
                 out.append(_Item("pct", p.group(0), t.start, p.end()))
                 while i < len(toks) and toks[i].start < p.end():
@@ -269,7 +164,7 @@ def _items(norm: str) -> list[_Item]:
     return out
 
 
-def _weights(items: list[_Item]) -> list[bool]:
+def _weights(items: list[_Item], lex: Lexicon) -> list[bool]:
     """Per item: whether a weight word stands within three words of it in the same clause
     ("The pallet weighs 50 pounds", "50 pounds gross"); a pound word there is a weight."""
     words = [
@@ -285,7 +180,7 @@ def _weights(items: list[_Item]) -> list[bool]:
                 x = items[words[q]]
                 if x.kind == "nl" or (x.kind == "p" and x.text in ".;!?"):
                     break
-                if x.kind == "word" and x.text.lower() in WEIGHT_WORDS:
+                if x.kind == "word" and x.text.lower() in lex.weights:
                     flags[k] = True
                     break
                 seen += 1
@@ -369,13 +264,25 @@ class Reading:
     weight_spans: tuple[tuple[int, int], ...] = ()
 
 
+def read_text(text: str, *, lang: str) -> Reading:
+    """Every amount, percentage and unreadable fragment of `text`, in order of appearance, read
+    with the lists of the reply language `lang` only (owner ruling 2026-12-22, rule A)."""
+    lexicon(lang)  # UnknownLanguage before the cache
+    return _read_text(text, lang)
+
+
 @lru_cache(maxsize=512)
-def read_text(text: str) -> Reading:
-    """Every amount, percentage and unreadable fragment of `text`, in order of appearance."""
+def _read_text(text: str, lang: str) -> Reading:
+    lex = lexicon(lang)
     norm = normalise(text)
-    items = _items(norm)
+    items = _items(norm, lex)
     seq = Seq(items)  # type: ignore[arg-type]  # _Item has the fields Seq reads
-    weight = _weights(items)
+    weight = _weights(items, lex)
+
+    def number_word(w: str) -> bool:
+        """A cardinal word of the language, also run together ("zehntausend Euro")."""
+        return is_compound_number_word(w, lang=lex.code)
+
     n = len(items)
 
     def is_cur(i: int | None) -> bool:
@@ -389,9 +296,9 @@ def read_text(text: str) -> Reading:
     def _two_word_time(i: int | None) -> bool:
         """ "business days", "working days", "calendar days": one closed time noun."""
         first = word(i)
-        if i is None or first not in TWO_WORD_TIME_NOUNS:
+        if i is None or first not in lex.two_word_time_nouns:
             return False
-        return word(seq.next(i)) in TWO_WORD_TIME_NOUNS[first]
+        return word(seq.next(i)) in lex.two_word_time_nouns[first]
 
     def left_currency(i: int, brackets: bool = False) -> int | None:
         j = seq.prev(i, brackets=brackets, nl=1)
@@ -408,23 +315,6 @@ def read_text(text: str) -> Reading:
     def followed_by_pct(i: int) -> bool:
         j = seq.next(i, nl=1)
         return j is not None and items[j].kind == "pct"
-
-    # numbers of a date or a time of day ("12 April 2027 EUR 96.00", "at 14:00 EUR 96.00") are
-    # never paired with a currency
-    from common.written_dates import TIME_OF_DAY, read_date_spans  # imports this module
-
-    dated = sorted(read_date_spans(norm) + [m.span() for m in TIME_OF_DAY.finditer(norm)])
-    dated_starts = [a for a, _ in dated]
-    in_date: set[int] = set()
-    for k, x in enumerate(items):
-        if x.kind != "num":
-            continue
-        q = bisect_right(dated_starts, x.start) - 1
-        if q >= 0 and x.end <= dated[q][1]:
-            c = left_currency(k)
-            before = seq.prev(c, nl=1) if c is not None else None
-            if c is None or (before is not None and items[before].kind == "num"):
-                in_date.add(k)  # "EUR 12 set." stays an amount: a free currency before wins
 
     # numbers of an identifier: digit groups joined by "-", "/" or "#" to letters that are no
     # currency ("INV/2026/0012", "SO-2026-14903", "HL-#12"): never an amount, never paired
@@ -453,7 +343,7 @@ def read_text(text: str) -> Reading:
                 m + 1 < n
                 and items[m + 1].start == x.end
                 and {x.kind, items[m + 1].kind} == {"num", "word"}
-                and (items[m + 1] if x.kind == "num" else x).text.lower() not in MULTIPLIERS
+                and (items[m + 1] if x.kind == "num" else x).text.lower() not in lex.multipliers
             ):
                 m += 1  # "MSCU1234567": letters and digits glued
                 continue
@@ -472,14 +362,14 @@ def read_text(text: str) -> Reading:
         from common.written_dates import sentence_spans
 
         if not spans_cache:
-            spans_cache.append(sentence_spans(norm))
+            spans_cache.append(sentence_spans(norm, lang=lang))
         spans = spans_cache[0]
         q = bisect_right(spans, (pos, len(norm) + 1)) - 1
         if q < 0 or not (spans[q][0] <= pos < spans[q][1]):
             return False
         if q not in commitment_cache:
             a, b = spans[q]
-            commitment_cache[q] = is_commitment_sentence(norm[a:b])
+            commitment_cache[q] = is_commitment_sentence(norm[a:b], lang=lex.code)
         return commitment_cache[q]
 
     def labelled(i: int) -> bool:
@@ -488,11 +378,42 @@ def read_text(text: str) -> Reading:
         j = seq.prev(i, brackets=True)
         while j is not None and items[j].kind == "p" and items[j].text in "#:.":
             j = seq.prev(j, brackets=True)
-        if j is None or word(j) not in ID_LABELS:
+        if j is None or word(j) not in lex.labels:
             return False
         c = right_currency(i)
         after = seq.next(c, nl=1) if c is not None else None
         return after is not None and items[after].kind == "num"
+
+    # numbers of a date or a time of day ("12 April 2027 EUR 96.00", "at 14:00 EUR 96.00") are
+    # never paired with a currency
+    from common.written_dates import read_date_spans, time_of_day  # imports this module
+
+    dated = sorted(
+        read_date_spans(norm, lang=lex.code) + [m.span() for m in time_of_day(lang).finditer(norm)]
+    )
+    dated_starts = [a for a, _ in dated]
+
+    def within_date(k: int) -> bool:
+        q = bisect_right(dated_starts, items[k].start) - 1
+        return q >= 0 and items[k].end <= dated[q][1]
+
+    in_date: set[int] = set()
+    for k, x in enumerate(items):
+        if x.kind != "num" or not within_date(k):
+            continue
+        c = left_currency(k)
+        before = seq.prev(c, nl=1) if c is not None else None
+        if c is None or (
+            before is not None
+            and items[before].kind == "num"
+            # the number before the currency takes it only when it can be an amount: not a date
+            # or time of its own, an identifier or a labelled number ("Order 4471 EUR 12.50 am",
+            # "At 14:00 EUR 12.50 am": EUR 12.50, not a time)
+            and before not in in_ident
+            and not within_date(before)
+            and not labelled(before)
+        ):
+            in_date.add(k)  # "EUR 12 set." stays an amount: a free currency before wins
 
     paired: dict[int, int] = {}  # number index -> currency index
     taken: set[int] = set()
@@ -571,6 +492,21 @@ def read_text(text: str) -> Reading:
         j = seq.prev(cur, brackets=False) if cur < i else seq.next(cur, brackets=False)
         if j is not None and is_cur(j) and j not in taken and items[j].code != items[cur].code:
             return j
+        # in brackets or after a slash, on the far side of the amount: "USD 960.00 (CAD)",
+        # "$960.00 (CAD)", "960.00 USD/CAD", "960 dollars (CAD)" (lead ruling E4, reader part)
+        far = max(cur, i)
+        j = seq.next(far, brackets=True)
+        slash = j is not None and items[j].kind == "p" and items[j].text == "/"
+        if slash and j is not None:
+            j = seq.next(j, brackets=True)
+        if (
+            j is not None
+            and is_cur(j)
+            and (j not in taken or slash)
+            and items[j].code != items[cur].code
+        ):
+            # c3 (8c46f78 held it): "$960.00 / EUR 880.00", a slash between two currencies
+            return j
         return None
 
     def qualified(cur: int, i: int) -> bool:
@@ -583,7 +519,7 @@ def read_text(text: str) -> Reading:
             if j is None or items[j].kind != "word" or items[j].end + 1 != c.start:
                 return False
             return bool(re.fullmatch(r"[A-Z]{1,3}", items[j].text)) and items[j].text != "US"
-        if not _GENERIC_CURRENCY.fullmatch(c.text):
+        if not lex.generic_currency_word.fullmatch(c.text):
             return False
         before = seq.prev(cur, brackets=False)
         after = seq.next(cur, brackets=False)
@@ -592,7 +528,7 @@ def read_text(text: str) -> Reading:
                 j is not None
                 and j != i
                 and items[j].kind == "word"
-                and _QUALIFIER.match(items[j].text)
+                and QUALIFIER.match(items[j].text)
             ):
                 return True
         if before is not None and before != i and items[before].kind == "word":
@@ -636,7 +572,7 @@ def read_text(text: str) -> Reading:
                 continue
             value = _percent_value(it.text)
             ambiguous = items[p].text.lower() == "pc"  # percent or pieces: never guessed
-            if value is None or ambiguous or (nxt is not None and word(nxt) in MULTIPLIERS):
+            if value is None or ambiguous or (nxt is not None and word(nxt) in lex.multipliers):
                 report(i, p)
                 continue
             free = [c for c in (lc, rc, paired.get(i)) if c is not None and c not in taken]
@@ -646,7 +582,7 @@ def read_text(text: str) -> Reading:
             percents.append((it.start, value))
             read_spans.append((it.start, it.end))
             continue
-        mult = nxt if word(nxt) in MULTIPLIERS else None
+        mult = nxt if word(nxt) in lex.multipliers else None
         if mult is not None:
             after = seq.next(mult, nl=1)
             if after is not None and items[after].kind == "p" and items[after].text == ".":
@@ -659,6 +595,52 @@ def read_text(text: str) -> Reading:
             continue
         cur = paired.get(i)
         neighbour = cur if cur is not None else (lc if lc is not None else rc)
+        if (
+            neighbour is None
+            and nxt is not None
+            and items[nxt].kind == "word"
+            and items[nxt].text.lower() in _IN_WORDS.get(lex.code, ())
+        ):
+            c = seq.next(nxt, brackets=False)
+            if c is not None and is_cur(c) and c not in taken:
+                report(i, c)  # c4: "960 in EUR": which amount is meant is not read
+                continue
+        if neighbour is None and nxt is not None and items[nxt].kind == "num":
+            c = paired.get(nxt)
+            if (
+                c is not None
+                and c > nxt
+                and re.search(r"[.,]\d", items[nxt].text) is not None
+                and not labelled(i)
+            ):
+                report(i, nxt)  # c9: "960 1,150.00 EUR": two numbers before one currency
+                continue
+        if neighbour is None and nxt is not None and items[nxt].kind == "word":
+            # "960 Canadian dollars", "960 kanadische Dollar", "960 CDN$": a qualifying word
+            # between the number and a generic currency word or "$": which currency is not read
+            c = seq.next(nxt, brackets=False)
+            if c is not None and items[c].kind == "word" and not is_cur(c):
+                c = seq.next(c, brackets=False)  # "960 New Zealand dollars", "960 Hong Kong $"
+            if (
+                c is not None
+                and is_cur(c)
+                and c not in taken
+                and (
+                    items[c].text == "$"
+                    or lex.generic_currency_word.fullmatch(items[c].text)
+                    or not items[c].code  # "960 Danish kroner" (c8)
+                )
+                and (
+                    QUALIFIER.match(items[nxt].text)
+                    or re.fullmatch(r"[A-Z]{1,3}", items[nxt].text) is not None
+                    or (
+                        items[nxt].text[:1].isupper()
+                        and items[nxt].text.lower() not in _NOT_QUALIFIERS
+                    )
+                )
+            ):
+                report(i, c)
+                continue
         if neighbour is None:
             gap = gap_currency(i)
             if gap is not None:
@@ -669,7 +651,7 @@ def read_text(text: str) -> Reading:
                 if (
                     mark.text == "."
                     and mark.start > items[gap[0]].start
-                    and (word(nxt) in UNIT_WORDS or (full_word and gap[0] < i))
+                    and (word(nxt) in lex.unit_words or (full_word and gap[0] < i))
                 ):
                     # "Prices are in EUR. 960 cartons ship today.", "We invoice in euros. 12 out
                     # of 15 ...": after a full stop the number starts the next sentence (a code's
@@ -680,9 +662,9 @@ def read_text(text: str) -> Reading:
         if not items[neighbour].code:
             report(i, neighbour)  # cents, francs, ¥: which currency cannot be read
             continue
-        if neighbour < i and (word(nxt) in TIME_NOUNS or _two_word_time(nxt)):
+        if neighbour < i and (word(nxt) in lex.time_nouns or _two_word_time(nxt)):
             before = seq.prev(neighbour, nl=0)
-            if word(before) in PAYMENT_PREPOSITIONS and not commitment_at(it.start):
+            if word(before) in lex.payment_prepositions and not commitment_at(it.start):
                 # "payment in USD 30 days after": the number counts days (kind d); never in a
                 # sentence with a commitment term ("We refund in EUR 960 days after")
                 continue
@@ -695,10 +677,23 @@ def read_text(text: str) -> Reading:
                 and owner < neighbour < i
                 and re.search(r"[.,]\d", items[owner].text) is not None
             )
-            if complete and word(nxt) in UNIT_WORDS:
+            if complete and word(nxt) in lex.unit_words:
                 continue  # "1,150.00 EUR 12 cartons": a count after a complete amount (kind d)
             if not labelled(i):  # "article 4471 EUR 96.00": the label's number (kind c)
                 report(i, neighbour)  # a currency already taken by another number
+            continue
+        opposite = seq.prev(cur, nl=0) if cur < i else seq.next(cur, nl=0)
+        if (
+            opposite is not None
+            and opposite != i
+            and items[opposite].kind == "num"
+            and opposite not in in_date
+            and opposite not in in_ident
+            and re.search(r"[.,]\d", items[i].text) is None
+            and re.search(r"[.,]\d", items[opposite].text) is None
+        ):
+            # "960 EUR 12 cartons": a bare number on each side of one currency (8c46f78 held it)
+            report(i, opposite)
             continue
         second = other_currency(cur, i)
         if second is not None:
@@ -749,7 +744,7 @@ def read_text(text: str) -> Reading:
         mark = seq.next(i, nl=0) if cur < i else seq.prev(i, nl=0)
         if mark is not None and (
             (items[mark].kind == "p" and items[mark].text in _RANGE_MARKS)
-            or word(mark) in _AMOUNT_RANGE_WORDS
+            or word(mark) in lex.amount_range_words
         ):
             other = seq.next(mark, nl=0) if cur < i else seq.prev(mark, nl=0)
             if (
@@ -760,7 +755,7 @@ def read_text(text: str) -> Reading:
                 and other not in in_ident
                 and other not in paired
                 and word(seq.next(other, nl=0) if cur < i else seq.prev(other, nl=0))
-                not in UNIT_WORDS  # "EUR 96.00 - 5 days later": a count, no range
+                not in lex.unit_words  # "EUR 96.00 - 5 days later": a count, no range
             ):
                 report(i, other)
                 reported.add(other)
@@ -775,6 +770,26 @@ def read_text(text: str) -> Reading:
         except ValueError:
             report(i, cur)
 
+    def word_run_start(last: int) -> int:
+        """The first word of the run of number words and joiners that ends at `last`
+        ("five hundred", "trente et un"): the whole run is reported, never valued."""
+        start = last
+        while True:
+            k = seq.prev(start, nl=0)
+            if k is not None and items[k].kind == "p" and items[k].text == "-":
+                k = seq.prev(k, nl=0)
+            if (
+                k is not None
+                and items[k].kind == "word"
+                and (number_word(items[k].text) or items[k].text.lower() in lex.joiners)
+            ):
+                start = k
+                continue
+            break
+        while items[start].text.lower() in lex.joiners and start < last:
+            start = seq.next(start, nl=0) or last
+        return start
+
     # number words beside a currency or percent token
     percent_starts = {start for start, _ in percents}
     for i in range(n):
@@ -784,13 +799,27 @@ def read_text(text: str) -> Reading:
         left = seq.prev(i, nl=0)
         if left in reported:
             continue
-        if left is not None and items[left].kind == "word" and is_number_word(items[left].text):
-            report(left, i)
+        if left is not None and items[left].kind == "word" and number_word(items[left].text):
+            # lead ruling 2026-12-22 (b2): number words with a currency are recognised,
+            # compounds included ("zehntausend Euro"), and held, never turned into a value
+            report(word_run_start(left), i)
+            continue
+        if (
+            i >= 2
+            and items[i - 1].kind == "p"
+            and items[i - 1].text == "-"
+            and items[i - 2].kind == "word"
+            and items[i - 2].end == items[i - 1].start
+            and items[i - 1].end == it.start
+            and number_word(items[i - 2].text)
+        ):
+            # "a fifty-euro credit", "five-hundred-dollar", "fünf-Prozent"
+            report(word_run_start(i - 2), i)
             continue
         if it.kind == "cur" and i in taken:
             continue
         right = seq.next(i, nl=0)
-        if right is None or items[right].kind != "word" or not is_number_word(items[right].text):
+        if right is None or items[right].kind != "word" or not number_word(items[right].text):
             if (
                 it.kind == "pct"
                 and right is not None
@@ -806,28 +835,41 @@ def read_text(text: str) -> Reading:
             k = seq.next(run_end, nl=0)
             if k is not None and items[k].kind == "p" and items[k].text == "-":
                 k = seq.next(k, nl=0)
-            if k is not None and items[k].kind == "word" and is_number_word(items[k].text):
+            if k is not None and items[k].kind == "word" and number_word(items[k].text):
                 run_end = k
                 continue
             break
         after = seq.next(run_end, nl=0)
         before = seq.prev(i, nl=0)
-        if word(before) in PAYMENT_PREPOSITIONS and word(after) in UNIT_WORDS:
+        if word(before) in lex.payment_prepositions and word(after) in lex.unit_words:
             continue  # "in EUR one week after"
         if (
             it.kind == "pct"
             and left is not None
             and items[left].start in percent_starts
-            and word(after) in UNIT_WORDS
+            and word(after) in lex.unit_words
         ):
             continue  # "a 5 % drei Paletten": the percent is read, the words count pallets
         if (
             right == run_end
-            and items[right].text.lower() in AMBIGUOUS_NUMBER_WORDS
+            and items[right].text.lower() in lex.articles
             and not is_boundary(items[after] if after is not None else None)  # type: ignore[arg-type]
         ):
             continue  # "payable in EUR due on receipt"
         report(i, run_end)
+
+    # a currency with no number of its own and a number after it beyond a blank line ("refund
+    # EUR\n\n37.00"): which number belongs to it cannot be read, so it is reported (R4)
+    for i in range(n):
+        if is_cur(i) and i not in taken and i not in reported and items[i].code:
+            j = seq.next(i, brackets=True, nl=3)
+            if (
+                j is not None
+                and items[j].kind == "num"
+                and j not in paired
+                and any(items[q].kind == "nl" for q in range(i + 1, j))
+            ):
+                report(i, j)
 
     def _beside_number(k: int) -> bool:  # "50 cents", not a lone "cent" (French 100)
         return any(j is not None and items[j].kind == "num" for j in (seq.prev(k), seq.next(k)))
@@ -859,40 +901,34 @@ def _decimals(code: str) -> int:
     return minor_units(code)
 
 
-def amounts_in_text(text: str) -> list[Money]:
+def amounts_in_text(text: str, *, lang: str) -> list[Money]:
     """Every money amount of `text` read completely, in order of appearance."""
-    return list(read_text(text).amounts)
+    return list(read_text(text, lang=lang).amounts)
 
 
-def percentages_in_text(text: str) -> list[Decimal]:
+def percentages_in_text(text: str, *, lang: str) -> list[Decimal]:
     """Every percentage of `text` read completely, in order of appearance."""
-    return list(read_text(text).percentages)
+    return list(read_text(text, lang=lang).percentages)
 
 
-def unreadable_amounts(text: str) -> list[str]:
+def unreadable_amounts(text: str, *, lang: str) -> list[str]:
     """The fragments of `text` where a number beside a currency or percent token cannot be read
-    completely; each is a finding of its own (`unreadable_amount`), never an amount. (M6 gate
-    round 3: the money-sentence rule that also reported numbers nobody accounted for is replaced
-    by the evidence rule, `common.number_evidence`.)"""
-    return list(read_text(text).unreadable)
+    completely; each is a finding of its own (`unreadable_amount`), never an amount."""
+    return list(read_text(text, lang=lang).unreadable)
 
 
-def is_currency_word(word: str) -> bool:
+def is_currency_word(word: str, *, lang: str) -> bool:
     """A currency token on its own: a code (any case for the common ones, a plural s allowed), a
-    sign or a currency word ("EUR", "euros", "€")."""
+    sign or a currency word of `lang` ("EUR", "euros", "€")."""
     if word in SIGN_CURRENCIES or _code_of(word) is not None:
         return True
-    m = _CURRENCY_PHRASE.match(word)
+    m = lexicon(lang).currency_phrase.match(word)
     return m is not None and m.end() == len(word)
 
 
 __all__ = [
     "CASUAL_CODES",
-    "CURRENCY_WORDS",
-    "MULTIPLIERS",
     "SIGNS",
-    "UNREADABLE_CURRENCY_WORDS",
-    "WEIGHT_WORDS",
     "Reading",
     "amounts_in_text",
     "is_currency_word",

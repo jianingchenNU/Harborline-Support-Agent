@@ -10,31 +10,21 @@ generated from the cardinals by each language's suffix rule ("zwölften", "douzi
 Accented words also count without their accents and with the German ASCII spellings
 ("dreissig", "fuenf", "zwoelf").
 
-- `number_word_value(word)`: the value of a cardinal word (one word, hyphen parts joined by value
-  rules are not summed: a hyphenated word has the value of its parts only when it is a whole
-  generated form), or None.
-- `is_number_word(word)`: a cardinal word or a hyphenated run of cardinal parts and joiners.
-- `is_ordinal_word(word)`: an ordinal word, or a hyphenated run ending in one.
+Owner ruling 2026-12-22 (rule A): every function takes the reply's language as the required
+keyword `lang` and reads ONLY that language's words; a word of another language is never a number.
+
+- `number_word_value(word, lang=)`: the value of a cardinal word (one word, hyphen parts joined by
+  value rules are not summed: a hyphenated word has the value of its parts only when it is a
+  whole generated form), or None.
+- `is_number_word(word, lang=)`: a cardinal word or a hyphenated run of cardinal parts and
+  joiners.
+- `is_ordinal_word(word, lang=)`: an ordinal word, or a hyphenated run ending in one.
 """
 
 from __future__ import annotations
 
 import unicodedata
 from functools import lru_cache
-
-JOINERS = frozenset({"and", "und", "et", "y", "e", "en"})
-SCALES = frozenset(
-    {
-        "hundred", "hundreds", "thousand", "thousands", "million", "millions", "billion",
-        "billions", "dozen", "dozens",
-        "hundert", "tausend", "millionen", "milliarde", "milliarden", "dutzend",
-        "cent", "cents", "mille", "milliard", "milliards", "douzaine",
-        "cien", "ciento", "cientos", "mil", "millón", "millones", "docena",
-        "cento", "mila", "milione", "milioni", "dozzina",
-        "honderd", "duizend", "miljoen", "miljoenen", "miljard", "dozijn",
-        "cem", "milhão", "milhões", "dúzia",
-    }
-)  # fmt: skip
 
 
 def _plain(word: str) -> str:
@@ -372,21 +362,19 @@ _PT_ORDINALS = {
 }  # fmt: skip
 
 
-@lru_cache(maxsize=1)
-def _tables() -> tuple[dict[str, int], dict[str, int]]:
-    """(cardinal word -> value, ordinal word -> value), lower case, with plain variants."""
-    cardinals: dict[str, int] = {}
+def _ordinals_en(en: dict[str, int]) -> dict[str, int]:
     ordinals: dict[str, int] = {}
-    en, de, fr, es, it, nl = _en(), _de(), _fr(), _es(), _it(), _nl()
-    for table in (en, de, fr, es, it, nl, _PT_WORDS):
-        for w, n in table.items():
-            cardinals.setdefault(w, n)
     for w, n in en.items():
         if n < 100:
             last = w.rsplit("-", 1)[-1]
             head = w[: len(w) - len(last)]
             ordinals[head + _en_ordinal(last)] = n
     ordinals.update({"hundredth": 100, "thousandth": 1000})
+    return ordinals
+
+
+def _ordinals_de(de: dict[str, int]) -> dict[str, int]:
+    ordinals: dict[str, int] = {}
     for w, n in de.items():
         if n == 0 or w in ("ein", "eine", "einen", "million", "millionen", "milliarde",
                            "dutzend"):  # fmt: skip
@@ -394,12 +382,22 @@ def _tables() -> tuple[dict[str, int], dict[str, int]]:
         for stem in _de_ordinal_stems(w, n):
             for ending in ("e", "en", "er", "es", "em"):
                 ordinals[stem + ending] = n
+    return ordinals
+
+
+def _ordinals_fr(fr: dict[str, int]) -> dict[str, int]:
+    ordinals: dict[str, int] = {}
     for w, n in fr.items():
         if 0 < n < 1000 and w not in ("une", "douzaine"):
             for form in _fr_ordinal(w):
                 ordinals[form] = n
                 ordinals[form + "s"] = n
     ordinals.update({"centième": 100, "millième": 1000})
+    return ordinals
+
+
+def _ordinals_es(es: dict[str, int]) -> dict[str, int]:
+    ordinals: dict[str, int] = {}
     for w, n in _ES_ORDINALS.items():
         ordinals[w] = n
         ordinals[w + "s"] = n
@@ -407,6 +405,11 @@ def _tables() -> tuple[dict[str, int], dict[str, int]]:
         if 10 < n < 100 and w.endswith("e"):
             ordinals[w + "avo"] = n
             ordinals[w[:-1] + "avo"] = n
+    return ordinals
+
+
+def _ordinals_it(it: dict[str, int]) -> dict[str, int]:
+    ordinals: dict[str, int] = {}
     for w, n in _IT_ORD_IRREGULAR.items():
         for ending in ("o", "a", "i", "e"):
             ordinals[w[:-1] + ending] = n
@@ -415,62 +418,150 @@ def _tables() -> tuple[dict[str, int], dict[str, int]]:
             base = _it_ordinal(w)
             for ending in ("o", "a", "i", "e"):
                 ordinals[base[:-1] + ending] = n
+    return ordinals
+
+
+def _ordinals_nl(nl: dict[str, int]) -> dict[str, int]:
+    ordinals: dict[str, int] = {}
     for w, n in nl.items():
         if 0 < n < 10000 and w not in ("één", "miljoen", "miljard", "dozijn"):
             ordinals[_nl_ordinal(w, n)] = n
     ordinals["eerste"] = 1
+    return ordinals
+
+
+def _ordinals_pt(_pt: dict[str, int]) -> dict[str, int]:
+    ordinals: dict[str, int] = {}
     for w, n in _PT_ORDINALS.items():
         for ending in ("o", "a", "os", "as"):
             ordinals[w[:-1] + ending] = n
+    return ordinals
+
+
+_BUILDERS = {
+    "en": (_en, _ordinals_en),
+    "de": (_de, _ordinals_de),
+    "fr": (_fr, _ordinals_fr),
+    "es": (_es, _ordinals_es),
+    "it": (_it, _ordinals_it),
+    "nl": (_nl, _ordinals_nl),
+    "pt": (lambda: dict(_PT_WORDS), _ordinals_pt),
+}
+LANGUAGES = tuple(_BUILDERS)
+JOINERS_OF: dict[str, frozenset[str]] = {
+    "en": frozenset({"and"}),
+    "de": frozenset({"und"}),
+    "fr": frozenset({"et"}),
+    "es": frozenset({"y"}),
+    "it": frozenset({"e"}),
+    "nl": frozenset({"en"}),
+    "pt": frozenset({"e"}),
+}
+
+
+@lru_cache(maxsize=len(_BUILDERS))
+def _tables(lang: str) -> tuple[dict[str, int], dict[str, int]]:
+    """(cardinal word -> value, ordinal word -> value) of ONE language, lower case, with plain
+    variants (owner ruling 2026-12-22, rule A: words of another language are never numbers)."""
+    if lang not in _BUILDERS:
+        raise ValueError(f"no number words for language {lang!r}")
+    build, build_ordinals = _BUILDERS[lang]
+    cardinals = build()
+    ordinals = build_ordinals(cardinals)
     for table in (cardinals, ordinals):
         for w, n in list(table.items()):
-            for variant in (_plain(w), _ascii_de(w)):
+            variants = (_plain(w), _ascii_de(w)) if lang == "de" else (_plain(w),)
+            for variant in variants:
                 table.setdefault(variant, n)
     return cardinals, ordinals
 
 
-def number_word_value(word: str) -> int | None:
-    """The value of a generated cardinal word ("zweihundert" 200, "twenty-five" 25), or None."""
-    return _tables()[0].get(word.lower())
+def number_word_value(word: str, *, lang: str) -> int | None:
+    """The value of a generated cardinal word of `lang` ("zweihundert" 200 in German), or None."""
+    return _tables(lang)[0].get(word.lower())
 
 
 @lru_cache(maxsize=8192)
-def is_number_word(word: str) -> bool:
-    """A cardinal word, or a hyphenated run of cardinal words and joiners ("vingt-et-un")."""
+def is_number_word(word: str, *, lang: str) -> bool:
+    """A cardinal word of `lang`, or a hyphenated run of its cardinal words and joiners."""
     lower = word.lower()
-    cardinals = _tables()[0]
+    cardinals = _tables(lang)[0]
     if lower in cardinals:
         return True
+    joiners = JOINERS_OF[lang]
     parts = [p for p in lower.split("-") if p]
     return (
         len(parts) > 1
-        and all(p in cardinals or p in JOINERS for p in parts)
-        and any(p not in JOINERS for p in parts)
+        and all(p in cardinals or p in joiners for p in parts)
+        and any(p not in joiners for p in parts)
     )
 
 
 @lru_cache(maxsize=8192)
-def is_ordinal_word(word: str) -> bool:
-    """An ordinal word, or a hyphenated run of cardinals ending in one ("twenty-first")."""
+def _pieces(word: str, lang: str) -> tuple[int, ...] | None:
+    """The values of the cardinals of `lang` that, run together with its joiners, make `word`
+    ("zehntausend" (10, 1000), "dodicimilacinquecento" (12, 1000, 500)), the fewest pieces; None
+    when the word is not made of them."""
     lower = word.lower()
-    _, ordinals = _tables()
+    cardinals = {w: n for w, n in _tables(lang)[0].items() if len(w) > 1 and "-" not in w}
+    joiners = JOINERS_OF[lang]
+    if not lower or any(lower.endswith(j) for j in joiners):
+        return None
+    longest = max(map(len, cardinals))
+    best: list[tuple[int, ...] | None] = [None] * (len(lower) + 1)
+    best[0] = tuple[int, ...]()
+    for i in range(len(lower)):
+        here = best[i]
+        if here is None:
+            continue
+        for j in range(i + 1, min(len(lower), i + longest) + 1):
+            piece = lower[i:j]
+            step: tuple[int, ...]
+            if piece in cardinals:
+                step = (*here, cardinals[piece])
+            elif piece in joiners and i > 0:
+                step = here
+            else:
+                continue
+            old = best[j]
+            if old is None or len(step) < len(old):
+                best[j] = step
+    return best[-1] or None
+
+
+def is_compound_number_word(word: str, *, lang: str) -> bool:
+    """A cardinal word of `lang`, or cardinals of it run together with its joiners between them
+    that the generated tables do not hold ("zehntausend", "diecimila", "tienduizend")."""
+    if is_number_word(word, lang=lang):
+        return True
+    got = _pieces(word, lang)
+    return got is not None and len(got) >= 2
+
+
+@lru_cache(maxsize=8192)
+def is_ordinal_word(word: str, *, lang: str) -> bool:
+    """An ordinal word of `lang`, or a hyphenated run of its cardinals ending in one."""
+    lower = word.lower()
+    cardinals, ordinals = _tables(lang)
     if lower in ordinals:
         return True
+    joiners = JOINERS_OF[lang]
     parts = [p for p in lower.split("-") if p]
     return (
         len(parts) > 1
         and parts[-1] in ordinals
-        and all(p in _tables()[0] or p in JOINERS for p in parts[:-1])
+        and all(p in cardinals or p in joiners for p in parts[:-1])
     )
 
 
-def ordinal_value(word: str) -> int | None:
-    return _tables()[1].get(word.lower())
+def ordinal_value(word: str, *, lang: str) -> int | None:
+    return _tables(lang)[1].get(word.lower())
 
 
 __all__ = [
-    "JOINERS",
-    "SCALES",
+    "JOINERS_OF",
+    "LANGUAGES",
+    "is_compound_number_word",
     "is_number_word",
     "is_ordinal_word",
     "number_word_value",

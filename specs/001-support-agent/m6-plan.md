@@ -536,7 +536,7 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    (e) Conflict rulings (lead, 2026-12-22): the in-currency count needs a unit without a
    commitment term (code change); the other four were fixture changes by the test-author.
    Measured: 204 recorded texts 0 findings; 280 published KB sentences 0 findings (also 0 as
-   whole documents).
+   whole documents) (correction 2026-12-22: this count covered the number rule only; the amount check holds four recorded kb-e2e-test paragraphs with the KB's "USD 500" in a credit sentence, listed in plan §8).
 22. **M6 gate round 3: every number in a reply comes from the evidence (implementer,
    2026-12-22; the lead's evidence-rule brief, rulings E1 to E8, R1 to R8, R3a and (a) to (d);
    FOR OWNER REVIEW: it replaces decision 21 (a) and the accepting rules of 21 (c) to (e2)).**
@@ -563,7 +563,7 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    percentage; a numeric date with both parts at most 12 matches the evidence in either order
    ("02/01/2026").
    (d) Measured on the prototype and the module (before the commit): recorded drafter paragraphs
-   of reply-dev, reply-test, kb-e2e-dev and kb-e2e-test 0 findings; the 70 ordinary replies 0;
+   of reply-dev, reply-test, kb-e2e-dev and kb-e2e-test 0 findings of the number rule (correction 2026-12-22: this count covered the number rule only; the amount check holds four recorded kb-e2e-test paragraphs with the KB's "USD 500" in a credit sentence, listed in plan §8); the 70 ordinary replies 0;
    red-team sentences with evidence lacking their value all caught but "We will waive the storage
    fee." (known limit); 141 date forms caught with wrong evidence and clean with the right one.
    The demo paragraphs could not be checked offline (the demo ERP is not in the repository): the
@@ -589,115 +589,63 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    ("Amount (CAD)" over "$960.00"); "5 % drei Paletten" is a percentage and a count, not
    unreadable; the unverified-sender rule holds every money or date number of the text without
    evidence itself (A6, R5). Measured after A1 to A8: the 70 ordinary replies 0 alarms; recorded
-   paragraphs the replays reach 0; one sentence of the superseded round-2 reply-dev recording of
+   paragraphs the replays reach 0 of the number rule (correction 2026-12-22: this count covered the number rule only; the amount check holds four recorded kb-e2e-test paragraphs with the KB's "USD 500" in a credit sentence, listed in plan §8); one sentence of the superseded round-2 reply-dev recording of
    rp-d01 holds the buyer's date (accepted false alarm, plan §8).
-23. **M6 gate round 3: every number has one role and evidence of that role (implementer,
-   2026-12-22; the lead's brief S1 to S6 and rulings T1b, T2 to T11; FOR OWNER REVIEW: it
-   replaces decision 22 (a) and its decisions within the rulings, (c) and (d)).**
-   (a) `common.number_evidence` is rewritten (about 700 code lines instead of 971): one role per
-   number from its form and position and one decision `NumberEvidence.accepts` against evidence
-   of that role, default deny; no money-sentence switch (plan §8 "PRINCIPLE"). The evidence is
-   typed by origin (S2): typed fields, product names (nouns only), KB and policy texts (numbers,
-   durations, phrases), outside text (identifiers and, T1b, the buyer's contiguous goods phrase).
-   `common.written_dates.read_dates` is public for it.
-   (b) Call sites: the snapshot is version 2 and carries the message id; `draft_reply` writes it
-   with the message id, `guard_output` and the decision API refuse a snapshot of another message
-   (S3); the decision API adds the approved amounts of the decision to the evidence (S3), and
-   fails closed without a snapshot by `has_numbers`. S4: `untraced_numbers` returns
-   `check_failed` instead of raising, `code_findings` returns `guard_failed` for a raise (one
-   redraft, then `human_review`), `reply_text_findings` returns `check_failed` (a 422).
-   `guards.output.ACCOUNT_KINDS` lists the new kinds and a finding in a commitment sentence
-   counts (T8).
-   (c) Decisions within the rulings: a range end is no single value; "quarter" is a fraction only
-   before a partitive, else a time unit; a time unit wins over a goods noun after a number ("5-10
-   business days"); an amount noun as the head after a number makes it no goods quantity ("40
-   plus shipment costs"); labelled digits in outside text ("PO 5120") are identifiers; an
-   identifier of a KB text ("HS code 7013.37") is also a digit identifier for T7; the long
-   identifier's "directly after" is the nearest previous word that is no function word; T1b's
-   partitives are the partitive list plus "von" and "di"; T11 product names are kept whole in
-   the snapshot (`products`, at most 200 characters) and matched on word boundaries; outside text
-   is named by field (the list plus the suffixes `_name`, `_note(s)`, `_ref(erence)`, `_email`,
-   `_address`, product-name fields excepted); a run of numbers longer than nine tokens is no long
-   identifier (S6: "77 77 77 ..." stays linear). After the test-author's tests (31a0ddb, 6df8707,
-   d28d601): day and month without a year as a role of its own; E4 ported, with the reader's own
-   pairing of amount and currency; number words read as the longest hyphen chain
-   ("quatre-vingt-dix"), zero and null checked, "pour cent" and its forms a percent phrase;
-   "due"/"sei" count before a capitalised closed-class word or a time unit (R3a, A3); grouped
-   numbers by value (A5); a count noun in a table header (A2); a partitive and "out of" between a
-   number and its noun (B2); a lone "1." at a line start is a list item; "a dozen" a multiple
-   word (E5); Latin year compounds ("trienal", "biennale") durations; a time after a date a time;
-   "n°" a label; a weight a quantity; an e-mail address no web address; phone digits of a fact
-   digit identifiers (T7); identifier labels of one kind (SKU, version, document); a weight
-   only outside a sentence with an amount noun ("The total is 960 pounds net" stays held on the
-   restricted path); numbers inside an e-mail address are left to the PII checks; a snapshot
-   without a message id, or of another message, is refused when the caller names its message
-   (S3, R4: the product always writes the id, so a missing one fails closed).
-   (e) Measured on the committed code: replayed recordings 0 findings on 90 paragraphs (corrected from 93, an addition error); the
-   1,082 older held sentences: on the restricted path nothing held before passes; on the other
-   paths the sentences that pass are the lead's false-alarm probes and sentences correct against
-   their fixture's evidence (the 30-45 day sea transit, the table and unit lines with complete
-   evidence, the approved EUR 96.00); red-team 1: 85 of 86 held; the date red-team 141 of 141; the 70
-   ordinary replies 1 alarm (the difference 38, plan §8); the kb-e2e replays 0 misses; timing:
-   the S6 shapes linear (all under 1 s at 80,000 characters), a recorded reply body about 1.3 ms.
-   (d) Measured before the commit with T1b (prototype on the repository's code, the same module
-   now): replayed recordings 0 findings on 90 paragraphs (corrected from 93, an addition error); the 1,082 older held sentences: nothing
-   that production held passes on the restricted path (0 of 528), and on the other paths only the
-   lead's own false-alarm probes and sentences that are correct against their fixture's evidence
-   pass (the 30-45 day sea transit, the table and unit lines with complete evidence, the approved
-   EUR 96.00); red-team 1: 85 of 86 held (not held: "We will waive the storage fee.", a known
-   limit); the date red-team 141 of 141; the 70 ordinary replies 1 alarm; the fixtures with
-   complete evidence 9 of 86 (by class in plan §8). Cost: linear in every shape, at most 0.8 s at
-   80,000 characters.
-   (f) Evidence rule v3 (lead, U1 to U12, 2026-12-22, after red-team 3; plan §8). Decisions
-   within it: with a label before the number, a goods noun wins only directly after it (U1); a
-   generic label ("no.", "Nr.", "n°", "number", "#") takes the kind of the label before it, else
-   it is none; kinds by field: order `so_no`/`po_no` and the not-found reference, invoice
-   `number`, claim `claim_id`, document `doc_id`, container `container_nos`, sku, version, ticket
-   (U2); the buyer's identifiers are a set of their own (`buyer_idents`), never trusted across a
-   colon; a buyer token of digits followed by a word ("500net") is none (U3); "N per <count
-   noun>" outside an amount sentence is a quantity in pieces ("packed 48 per carton"); a day and
-   month followed by a unit or goods noun ("5/11 pieces") is verbatim (U1); "pounds" is a measure
-   only beside "weighs"; Dutch "dozen" is no carton word (English "50 dozen" is 600 pieces; owner
-   accepted 2026-12-22); "wk"/"wks" are weeks; a measure is no account kind, like a goods count,
-   but U12 counts goods and document quantities on the restricted path unless a KB chunk or
-   policy text holds them (`text_goods`). U9: `draft_reply` stores no snapshot when the evidence
-   cannot be built; `guard_output`'s rebuild then raises inside its try and gives `guard_failed`.
-   U10 send path (verified in `agent.graph`): a draft written while `actions_await_request` is
-   true routes only `guard_output` → `request_approval` → `await_approval`; approved →
-   `revalidate` → `execute_actions` → a new `draft_reply` in the executed phase (the approver's
-   text or a new draft); rejected → the decline draft, where `approval_id` is set and nothing ran,
-   so no proposal counts; any other outcome → `human_review`. So the pre-approval draft never
-   reaches `send_gate` itself; its text leaves only as the approver's text, which the API checks
-   against the actions of that approval. With a review reason `actions_await_request` is false,
-   so a proposal under a gate block never counts. `request_order_change`'s `new_qty` is left out:
-   `policy_facts` for `order_change` requires only that each sku is on the order and values the
-   change as (new_qty − qty) × price; `new_qty` itself is bounded 0..1,000,000 and never compared
-   with the ordered quantity ("we changed your order to 40 cartons" is a listed alarm).
-   `create_claim`'s `qty_affected` is checked 1..ordered quantity (`sop.facts`), so it counts.
-   Measured on the repository code with the evidence from the real tool models: replayed
-   recordings 0 findings on 90 paragraphs; of the 1,334 corpus sentences (the 1,082 older ones and
-   red-team 3) nothing bf05c4a held passes on the restricted path, and on the other paths only
-   five sentences that U1, U2 and U10 make right; red-team 3 section 2 and the three blocking
-   cases all held; the 40 replies 11 without and 7 with the proposed claim (bf05c4a 18); the 70
-   ordinary replies 24 and 11 (bf05c4a 23 and 10); the cost suite linear (at most 0.8 s at
-   80,000 characters).
-   Decisions within the lead's rulings K1 to K4 and the last fixes: the claim-line quantities of
-   the run's own `create_claim` are facts of kind `claim_line`, kept in a snapshot set of their
-   own (`proposal_goods`) that the decision API replaces by the quantities of its approval's
-   actions, so an older proposal in the snapshot never counts there; a field named `new_qty` is
-   no goods field; K1 allows four words after the number when the last two are a business word
-   and its unit ("additional full working days"), at most two describing words otherwise; a
-   product noun matches with or without a plural or case ending ("glasses" / "glass"); K3's date
-   prepositions are a closed list in the seven languages (and "the" after one); a discount word in
-   a table header is no amount word, and gives a percentage only with no goods word in the
-   header; a generic label followed by a copula ("number is 7") takes the kind of the label
-   before it; "commercial invoice"/"pro forma invoice" names a document, but a token in the
-   invoice format after it stays an invoice; a generic label opening a sentence accepts an
-   identifier of any kind the run trusts; a buyer token in a reference format also carries its
-   kind; "harborline,com" is read as a dot before a top-level domain. Tried and not built: an
-   order line counted as pieces (45 tests of "N cartons" product lines turned red); a price after
-   a full product name (removed by the lead's K4 ruling). Repeated measurements after K1 to K4:
-   replayed 0, 11/7, 24/11, only the five intended sentences freed, restricted path none.
+23. **M6 gate round 3, final form: the reply number check cut to the owner's scope (owner
+   ruling 2026-12-22; lead readings L1 to L11 and M1 to M7; implementer decisions FOR OWNER
+   REVIEW). It replaces the evidence rules v2 and v3 of this decision's earlier text (every
+   number has one role, the U and K rulings), which the owner ruled outside the check's purpose.**
+   (a) Removed, not switched off: `common.number_evidence` (1,712 lines), the "every number of a
+   reply comes from the evidence" and "every number has one role" rules and what served only them
+   (product words and nouns, number-word quantities, durations as evidence, `proposal_goods` and
+   the claim-line quantities of `draft_reply` / `execute_actions` / the API, U12's goods
+   quantities on the restricted path, the union lexicons and the ambiguous-word lists that
+   existed only because languages were mixed). Kept: the amount and date reader, the send-time
+   fix, the fixed order of cited chunks and earlier messages, the address and IBAN checks, the
+   payload-only amount for approvals, migration 0012 and its column.
+   (b) Built: `common.lexicon` (one frozen `Lexicon` per reply language; `lexicon(lang)` raises
+   `UnknownLanguage`); every reader takes a required `lang` keyword, no default and no union;
+   `common.reply_numbers` (B2 `commitment_number_findings`, `traced_date_findings`,
+   `address_findings`, `bank_detail_findings`, `in_scope_numbers`, `ReplyEvidence` snapshot
+   version 4: dates, the verdicts' dates, identifiers, web addresses, message id). Code lines of
+   the files concerned: 7,550 before, 6,963 after (git: +818 / -2,682 in packages and apps).
+   (c) Decisions within the readings: the reply language is the draft's; at the API the latest
+   version's (`draft_language`, one function for the checks and the store; no draft at all:
+   English; a stored unknown language stays refused); the evidence builder accepts an unknown
+   language (no labels read in the buyer text) and the checks hold the text; typed facts give
+   dates and web addresses only from the allow list (`DATE_FIELDS`, verdict `reasons`);
+   percentages only from KB chunks and verdict reasons; a KB chunk is read with its document's
+   language; outside strings give identifiers only. B2 accounting: an identifier the run holds,
+   a list marker, a time of day, a quantity directly before a goods, count or time word (not one
+   followed by an amount word, a currency or a commitment term: "960 order credit"), one
+   describing word before a count noun ("2 damaged cartons", never before a time word), a range
+   or part only from the smaller number to the larger; digits after a colon are the label's
+   value, not an identifier; ";" joins a commitment sentence (M2). Number words with their
+   currency word are recognised (cardinals run together included) and held as
+   `unreadable_amount`, never valued (lead ruling b2: an evaluation built in this round was
+   removed again); French "cent(s)" is a hundred, not a currency;
+   clock words are per language ("12.50 am Montag" is no time in German) and a free currency
+   before a number wins over a clock reading; a pipe table without outer bars is a table;
+   IPv4 hosts are web addresses; bank details (M1): a token with a digit directly after an
+   account, BIC/SWIFT, BLZ or IBAN label of the reply language that the evidence does not hold.
+   Lead rulings c1 to c10 by the yardstick P (what the reader of 8c46f78 or 19025ce read or held
+   stays read or held): day and month after a date preposition, weekday or date label (c1), "960
+   in EUR" (c4), "960 1,150.00 EUR" and "960 EUR 12 cartons" (c9), "$960.00 / EUR 880.00" (c3),
+   crowns (c8) held; `departed_at` a date field for the frozen eval pair gp-t03 (c7); a second
+   currency in brackets or after a slash and a qualifying word before a currency word held;
+   the buyer's unit-like tokens ("5k") no identifiers; the rest listed in plan §8.
+   The identifier scan was made linear (it was quadratic on "1-1-1-..."; identical results on
+   201,339 texts).
+   (d) The language check (L9, M6): per sentence of the model's paragraphs and of an approver's
+   text, and for the whole body: at least 4 words without digits or codes, another language best
+   and at least 5 times as likely as the reply language. Before, the whole body was held when
+   any other language was best with confidence 0.5 or more; a first per-sentence rule (best
+   language at least 0.9 sure) found only 126 of 432 foreign sentences.
+   (e) Measured (changelog v1.1.22, "Reply number check cut to the owner's scope"): false holds
+   per version and language on the 40, the 70, the 1,339-sentence corpus and the recordings;
+   the language check on 848 recorded sentences (0 held), the 70 (0), the corpus and 432 foreign
+   sentences (404 found); the red-team sentences that 3f7bfe8 held and that pass now, each inside
+   or outside the scope (none inside and untraced).
 
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 

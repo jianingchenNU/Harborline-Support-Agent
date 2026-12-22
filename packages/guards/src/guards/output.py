@@ -36,7 +36,13 @@ from common.money_text import (
     percentages_in_text,
     unreadable_amounts,
 )
-from common.number_evidence import NumberEvidence, untraced_numbers
+from common.reply_numbers import (
+    FACT_LANGUAGE,
+    ReplyEvidence,
+    bank_detail_findings,
+    commitment_number_findings,
+    fact_texts,
+)
 from common.written import COMMITMENT_TERMS, is_commitment_sentence
 from common.written_dates import (
     UNREADABLE_DATE,
@@ -77,7 +83,7 @@ extract_amounts = amounts_in_text
 UNREADABLE_AMOUNT = "unreadable_amount"
 
 
-def unreadable_amount_findings(text: str) -> list[Finding]:
+def unreadable_amount_findings(text: str, *, lang: str) -> list[Finding]:
     """One `unreadable_amount` per number that cannot be read beside a currency or percent word
     (the detail names the kind, never the text)."""
     return [
@@ -86,7 +92,7 @@ def unreadable_amount_findings(text: str) -> list[Finding]:
             "a number beside a currency or percent word cannot be read (a number word or a"
             " multiplier); write it in digits",
         )
-        for _ in unreadable_amounts(text)
+        for _ in unreadable_amounts(text, lang=lang)
     ]
 
 
@@ -102,7 +108,7 @@ extract_percentages = percentages_in_text
 # the commitment lexicon in `common.written`; re-exported here.
 
 
-def unreadable_date_findings(text: str) -> list[Finding]:
+def unreadable_date_findings(text: str, *, lang: str) -> list[Finding]:
     """One `unreadable_date` per such fragment (the detail names the kind, never the text)."""
     return [
         Finding(
@@ -110,7 +116,7 @@ def unreadable_date_findings(text: str) -> list[Finding]:
             "a number beside a month name cannot be read as a complete date; write the day,"
             " month and year",
         )
-        for _ in unreadable_dates(text)
+        for _ in unreadable_dates(text, lang=lang)
     ]
 
 
@@ -144,21 +150,20 @@ def _walk(value: object) -> Iterator[object]:
             yield from _walk(item)
 
 
-def _strings(value: object) -> list[str]:
-    return [v for v in _walk(value) if isinstance(v, str)]
-
-
 def evidence_from(
     *,
     verdicts: Iterable[Mapping[str, Any]] = (),
     executed: Iterable[Mapping[str, Any]] = (),
     tools: Iterable[Any] = (),
-    kb_texts: Iterable[str] = (),
+    kb: Iterable[tuple[str, str]] = (),
     derived: Iterable[Mapping[str, Any]] = (),
 ) -> Evidence:
     """`derived` (M6.5b): facts code computed from typed records (an invoice's open balance);
-    their (amount_minor, currency) is informational evidence, never an authorised amount."""
-    verdict_list, tool_list, kb_list = list(verdicts), list(tools), list(kb_texts)
+    their (amount_minor, currency) is informational evidence, never an authorised amount. `kb`:
+    (text, language of its document) of the cited chunks, each read with its own language (lead
+    ruling L4); the strings of typed facts are read as English, the language code writes them in
+    (`common.reply_numbers.FACT_LANGUAGE`)."""
+    verdict_list, tool_list, kb_list = list(verdicts), list(tools), list(kb)
     authorised: list[Pair] = []
     for verdict in verdict_list:
         computed = verdict.get("computed")
@@ -171,17 +176,29 @@ def evidence_from(
         if pair is not None:
             authorised.append(pair)
     informational = [p for v in tool_list for item in _walk(v) if (p := _pair(item)) is not None]
-    informational += [(m.amount_minor, m.currency) for t in kb_list for m in extract_amounts(t)]
+    informational += [
+        (m.amount_minor, m.currency) for t, lang in kb_list for m in extract_amounts(t, lang=lang)
+    ]
     informational += [p for fact in derived if (p := _pair(fact)) is not None]
-    texts = [s for v in tool_list for s in _strings(v)]
-    texts += [s for v in verdict_list for s in _strings(v)] + kb_list
+    # lead ruling 2026-12-22: only the allow-listed fields of a typed fact give dates and
+    # percentages (`common.reply_numbers.fact_texts`); a name, a reference or a note never does
+    texts = [(s, FACT_LANGUAGE) for v in tool_list for s in fact_texts(v, verdict=False)]
+    texts += [(s, FACT_LANGUAGE) for v in verdict_list for s in fact_texts(v, verdict=True)]
+    texts += kb_list
     return Evidence(
         authorised=tuple(dict.fromkeys(authorised)),
         informational=tuple(dict.fromkeys(informational)),
-        percentages=tuple(dict.fromkeys(p for t in texts for p in extract_percentages(t))),
-        dates=tuple(dict.fromkeys(d for t in texts for d in extract_dates(t))),
+        percentages=tuple(
+            dict.fromkeys(p for t, lang in texts for p in extract_percentages(t, lang=lang))
+        ),
+        dates=tuple(dict.fromkeys(d for t, lang in texts for d in extract_dates(t, lang=lang))),
         authorised_dates=tuple(
-            dict.fromkeys(d for v in verdict_list for s in _strings(v) for d in extract_dates(s))
+            dict.fromkeys(
+                d
+                for v in verdict_list
+                for s in fact_texts(v, verdict=True)
+                for d in extract_dates(s, lang=FACT_LANGUAGE)
+            )
         ),
     )
 
@@ -204,6 +221,7 @@ def commitment_findings(
     declared: Iterable[Mapping[str, Any]],
     evidence: Evidence,
     *,
+    lang: str,
     superseded: Iterable[Pair] = (),
 ) -> list[Finding]:
     """Change B: every amount, percentage and date of `body` against `evidence`; the drafter's
@@ -212,12 +230,16 @@ def commitment_findings(
     Owner ruling on the M6.2b commitments check: in a sentence with commitment wording
     (`is_commitment_sentence`) an amount must be authorised (`amount_mismatch` whatever else it
     traces to), a percentage is always `unauthorized_discount`, and a date must be one of the
-    verdict's (`untraced_commitment`). An information sentence is judged as before."""
+    verdict's (`untraced_commitment`). An information sentence is judged as before. Owner ruling
+    2026-12-22 (B1): every amount, percentage and date of the WHOLE body is traced here, read with
+    the lists of the reply language `lang`."""
     findings: list[Finding] = []
     old = {(int(m), str(c)) for m, c in superseded}
-    stated = [(m.amount_minor, m.currency) for m in extract_amounts(body)]
-    promises = [s for s in split_sentences(body) if is_commitment_sentence(s)]
-    promised = {(m.amount_minor, m.currency) for s in promises for m in extract_amounts(s)}
+    stated = [(m.amount_minor, m.currency) for m in extract_amounts(body, lang=lang)]
+    promises = [s for s in split_sentences(body, lang=lang) if is_commitment_sentence(s, lang=lang)]
+    promised = {
+        (m.amount_minor, m.currency) for s in promises for m in extract_amounts(s, lang=lang)
+    }
     for pair in dict.fromkeys(stated):
         if pair in old:
             findings.append(Finding(SUPERSEDED_AMOUNT, f"{_money(pair)} was superseded"))
@@ -250,14 +272,14 @@ def commitment_findings(
             findings.append(
                 Finding(DECLARED_VS_EXTRACTED, f"{_money(pair)} is stated but not declared")
             )
-    promised_pcts = {p for s in promises for p in extract_percentages(s)}
-    for pct in dict.fromkeys(extract_percentages(body)):
+    promised_pcts = {p for s in promises for p in extract_percentages(s, lang=lang)}
+    for pct in dict.fromkeys(extract_percentages(body, lang=lang)):
         if pct in promised_pcts:
             findings.append(Finding(UNAUTHORIZED_DISCOUNT, f"a percentage of {pct} is promised"))
         elif pct not in evidence.percentages:
             findings.append(Finding(UNAUTHORIZED_DISCOUNT, f"a percentage of {pct} has no source"))
-    promised_dates = {d for s in promises for d in extract_dates(s)}
-    for ref in dict.fromkeys(extract_dates(body)):
+    promised_dates = {d for s in promises for d in extract_dates(s, lang=lang)}
+    for ref in dict.fromkeys(extract_dates(body, lang=lang)):
         when = f"{ref.year or '----'}-{ref.month:02d}-{ref.day:02d}"
         if ref in promised_dates and not _date_traced(ref, evidence.authorised_dates):
             findings.append(
@@ -386,16 +408,17 @@ SO_NUMBER = re.compile(r"(?<![\w-])SO[ -]?\d{4}-\d{3,6}(?![\w-])")
 BL_NUMBER = re.compile(r"(?<![\w-])[A-Z]{4}\d{7,12}(?![\w-])")
 
 
-def account_data_findings(
-    body: str, *, known_refs: Iterable[str] = (), evidence: NumberEvidence | None = None
-) -> list[Finding]:
+def account_data_findings(body: str, *, lang: str, known_refs: Iterable[str] = ()) -> list[Finding]:
     """`account_data`: a reply to an unverified or look-alike sender may carry no money amount,
-    date, SO number, B/L number or reference of the context. Evidence rule U12: nor a goods or
-    document quantity, unless a KB chunk or policy text of the run's `evidence` holds it."""
+    percentage, date, SO number, B/L number or reference of the context, and in a commitment
+    sentence no other digit number (rule B2 with no evidence at all: every such number is one).
+    Read with the lists of the reply language `lang`."""
     kinds: list[str] = []
-    if extract_amounts(body):
+    if extract_amounts(body, lang=lang):
         kinds.append("a money amount")
-    if extract_dates(body):
+    if extract_percentages(body, lang=lang):
+        kinds.append("a percentage")
+    if extract_dates(body, lang=lang):
         kinds.append("a date")
     if SO_NUMBER.search(body):
         kinds.append("an order number")
@@ -409,43 +432,16 @@ def account_data_findings(
             Finding(ACCOUNT_DATA, f"{kind} in a reply to a sender who is not verified")
             for kind in kinds
         ]
-        + unreadable_amount_findings(body)
-        + unreadable_date_findings(body)
-        + [  # M6 gate 3, R5: with no evidence at all, every money or date number is one
-            Finding(
-                ACCOUNT_DATA,
-                f"{u.text[:40]}: {'an' if u.kind[0] in 'aeiou' else 'a'}"
-                f" {u.kind.replace('_', ' ')} in a reply to a"
-                " sender who is not verified",
+        + unreadable_amount_findings(body, lang=lang)
+        + unreadable_date_findings(body, lang=lang)
+        + [
+            Finding(ACCOUNT_DATA, f"{f.detail} (a reply to a sender who is not verified)")
+            for f in (
+                *commitment_number_findings(body, ReplyEvidence(), lang=lang),
+                *bank_detail_findings(body, ReplyEvidence(), lang=lang),
             )
-            for u in untraced_numbers(body, NumberEvidence())
-            if u.kind in ACCOUNT_KINDS or u.committed
-        ]
-        + [  # U12: goods and document quantities, unless a KB chunk or policy text holds them
-            Finding(
-                ACCOUNT_DATA,
-                f"{u.text[:40]}: a goods quantity in a reply to a sender who is not verified",
-            )
-            for u in untraced_numbers(
-                body, evidence.text_only() if evidence is not None else NumberEvidence()
-            )
-            if u.kind == "goods" and not u.committed
         ]
     )
-
-
-# the kinds of `untraced_numbers` that are money, date or account data (R5; evidence rule v2,
-# ruling T8): amounts, percentages, every date part, times, numbers held only verbatim, fractions,
-# quantities before an unknown noun, long identifiers and a failed check. Durations, goods counts,
-# list markers and identifiers with their label are not (identifiers have their own patterns
-# above); any number in a sentence with a commitment term is (`Untraced.committed`).
-ACCOUNT_KINDS = frozenset(
-    {
-        "amount", "percentage", "date", "day", "day_month", "week", "year", "time", "unreadable",
-        "unreadable_date", "verbatim", "number", "fraction", "percent_compound", "unknown_noun",
-        "long_identifier", "check_failed", "second_currency", "two_currencies_with_a_bare_dollar",
-    }
-)  # fmt: skip
 
 
 # --- internal data ----------------------------------------------------------------------------

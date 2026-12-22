@@ -25,8 +25,7 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from common.number_words import JOINERS as _JOINERS_NW
-from common.number_words import is_number_word as _is_number_word
+from common.lexicon import LANGUAGES, lexicon
 
 Kind = Literal["num", "word", "sign", "pct", "sp", "nl", "p"]
 
@@ -198,258 +197,28 @@ class Seq:
         return None
 
 
-# --- number words (en, de, fr, es, it, nl, pt): generated in `common.number_words` -------------
-# a number word that is also an ordinary word: after a bare currency it counts only when it ends
-# the clause (lead ruling on G2); in a money sentence it is not checked on its own
-AMBIGUOUS_NUMBER_WORDS = frozenset(
-    {"one", "once", "une", "un", "una", "uno", "eine", "ein", "een", "um", "uma", "due", "sei",
-     "a", "an", "einen", "einem", "einer"}
-)  # fmt: skip
-JOINERS = _JOINERS_NW
-
-
-def is_number_word(word: str) -> bool:
-    """A generated cardinal word ("zweihundert", "five", "twenty-five")."""
-    return _is_number_word(word)
-
-
-# --- count and time nouns (M6 gate round 3, accounted kind (d)) -------------------------------
-# a closed list without a second meaning: "set", "case", "unit", "business", "an", "m", "t", "g"
-# and the like are not here (a number before them is no count)
-TIME_NOUNS = frozenset(
-    {
-        "day", "days", "week", "weeks", "month", "months", "year", "years", "hour", "hours",
-        "minute", "minutes",
-        "tag", "tage", "tagen", "woche", "wochen", "monat", "monate", "monaten", "jahr", "jahre",
-        "jahren", "stunde", "stunden", "werktag", "werktage", "werktagen", "arbeitstag",
-        "arbeitstage", "arbeitstagen",
-        "jour", "jours", "semaine", "semaines", "mois", "ans", "année", "années", "heure",
-        "heures",
-        "día", "días", "dia", "dias", "semana", "semanas", "mes", "meses", "año", "años", "hora",
-        "horas",
-        "giorno", "giorni", "settimana", "settimane", "mese", "mesi", "anno", "anni", "ore",
-        "dag", "dagen", "werkdag", "werkdagen", "weken", "maand", "maanden", "jaar", "jaren",
-        "uur", "uren",
-        "mês", "ano", "anos",
-    }
-)  # fmt: skip
-# two-word time nouns, one closed noun each (lead ruling (ii)): first word -> second words
-TWO_WORD_TIME_NOUNS: dict[str, frozenset[str]] = {
-    "business": frozenset({"day", "days"}),
-    "working": frozenset({"day", "days"}),
-    "calendar": frozenset({"day", "days"}),
-}
-COUNT_NOUNS = TIME_NOUNS | frozenset(
-    {
-        "carton", "cartons", "pallet", "pallets", "box", "boxes", "piece", "pieces", "pcs",
-        "crate", "crates", "parcel", "parcels", "package", "packages", "container", "containers",
-        "bag", "bags", "roll", "rolls", "drum", "drums", "bottle", "bottles", "item", "items",
-        "order", "orders", "shipment", "shipments", "sample", "samples", "sku", "skus", "kg",
-        "kgs", "lb", "lbs", "cbm", "teu", "feu", "tonne", "tonnes", "kilos", "kilo", "cm", "km",
-        "karton", "kartons", "palette", "paletten", "stück", "stk", "kiste", "kisten", "paket",
-        "pakete", "sendung", "sendungen", "muster",
-        "colis", "palettes", "pièce", "pièces", "caisse", "caisses", "échantillon",
-        "échantillons", "commande", "commandes",
-        "caja", "cajas", "palé", "palés", "palet", "palets", "pieza", "piezas", "bulto",
-        "bultos", "muestra", "muestras", "pedido", "pedidos",
-        "scatola", "scatole", "cartone", "cartoni", "bancale", "bancali", "pezzo", "pezzi",
-        "collo", "colli", "campione", "campioni", "ordini",
-        "doos", "dozen", "stuk", "stuks", "monster", "monsters", "bestellingen",
-        "caixa", "caixas", "palete", "paletes", "peça", "peças", "amostra", "amostras",
-        "encomendas",
-    }
-)  # fmt: skip
-UNIT_WORDS = COUNT_NOUNS  # round 2 name; a number before one counts that unit, not money
-# singular count nouns: a number other than 1 before one is no count ("on the next 7 order"),
-# lead ruling on count nouns 2; nouns whose plural equals the singular after a number (Stück,
-# Karton, Muster, mois, colis, jaar, uur, the unit abbreviations) are not listed
-SINGULAR_COUNT_NOUNS = frozenset(
-    {
-        "carton", "pallet", "box", "piece", "crate", "parcel", "package", "container", "bag",
-        "roll", "drum", "bottle", "item", "order", "shipment", "sample", "tonne",
-        "palette", "kiste", "paket", "sendung",
-        "pièce", "caisse", "échantillon", "commande",
-        "caja", "palé", "palet", "pieza", "bulto", "muestra", "pedido",
-        "scatola", "cartone", "bancale", "pezzo", "collo", "campione",
-        "doos", "stuk", "monster",
-        "caixa", "palete", "peça", "amostra",
-    }
-)  # fmt: skip
-# singular time nouns: after a number other than 1 only as an adjective before another word
-# ("30 day term", "30-day term")
-SINGULAR_TIME_NOUNS = frozenset(
-    {
-        "day", "week", "month", "year", "hour", "minute",
-        "tag", "woche", "monat", "jahr", "stunde", "werktag", "arbeitstag",
-        "jour", "semaine", "année", "heure",
-        "día", "dia", "semana", "mes", "año", "hora",
-        "giorno", "settimana", "mese", "anno",
-        "dag", "werkdag", "maand",
-        "mês", "ano",
-    }
-)  # fmt: skip
-# amount nouns of the seven languages, singular and plural (lead, gate round 3): amount, price,
-# cost, expense, fee, rate, tariff, charge, value, credit, refund, discount, balance, total, sum,
-# payment. One shared list: such a noun makes a money sentence, and after a count or time noun it
-# makes that noun part of an amount ("960 order credit", "960 day rate"). Left out on purpose:
-# French "avoir" (also "to have") and German "Satz" (also "sentence").
-AMOUNT_NOUNS = frozenset(
-    {
-        "amount", "amounts", "price", "prices", "cost", "costs", "expense", "expenses", "fee",
-        "fees", "rate", "rates", "tariff", "tariffs", "charge", "charges", "value", "values",
-        "worth", "credit", "credits", "refund", "refunds", "discount", "discounts", "rebate",
-        "rebates", "balance", "balances", "total", "totals", "sum", "sums", "payment", "payments",
-        "surcharge", "surcharges", "deposit", "deposits",
-        "betrag", "beträge", "betraege", "preis", "preise", "kosten", "ausgabe", "ausgaben",
-        "gebühr", "gebühren", "gebuehr", "gebuehren", "raten", "tarif", "tarife",
-        "entgelt", "entgelte", "wert", "werte", "gutschrift", "gutschriften", "kredit", "kredite",
-        "erstattung", "erstattungen", "rückerstattung", "rückerstattungen", "rabatt", "rabatte",
-        "nachlass", "saldo", "salden", "summe", "summen", "gesamtbetrag", "gesamtpreis",
-        "zahlung", "zahlungen", "aufpreis",
-        "montant", "montants", "prix", "coût", "coûts", "cout", "couts", "dépense", "dépenses",
-        "frais", "taux", "tarifs", "valeur", "valeurs", "crédit", "crédits",
-        "remboursement", "remboursements", "remise", "remises", "rabais", "solde", "soldes",
-        "totaux", "somme", "sommes", "paiement", "paiements", "versement", "versements",
-        "importe", "importes", "monto", "montos", "precio", "precios", "coste", "costes", "costo",
-        "costos", "gasto", "gastos", "tarifa", "tarifas", "tasa", "tasas", "cargo", "cargos",
-        "valor", "valores", "crédito", "créditos", "reembolso", "reembolsos", "devolución",
-        "devoluciones", "descuento", "descuentos", "saldos", "totales", "suma", "sumas", "pago",
-        "pagos",
-        "importo", "importi", "prezzo", "prezzi", "costi", "spesa", "spese", "tariffa",
-        "tariffe", "tasso", "tassi", "commissione", "commissioni", "onere", "oneri", "addebito",
-        "addebiti", "valore", "valori", "credito", "crediti", "accredito", "accrediti",
-        "rimborso", "rimborsi", "sconto", "sconti", "saldi", "totale", "totali", "somma",
-        "pagamento", "pagamenti",
-        "bedrag", "bedragen", "prijs", "prijzen", "kost", "uitgave", "uitgaven", "vergoeding",
-        "vergoedingen", "tarief", "tarieven", "toeslag", "toeslagen", "waarde", "waarden",
-        "krediet", "kredieten", "creditnota", "tegoed", "terugbetaling", "terugbetalingen",
-        "restitutie", "korting", "kortingen", "totaal", "som", "sommen", "betaling", "betalingen",
-        "montante", "montantes", "quantia", "quantias", "preço", "preços", "preco", "precos",
-        "custo", "custos", "despesa", "despesas", "taxa", "taxas", "encargo", "encargos",
-        "devolução", "devoluções", "desconto", "descontos", "totais", "soma", "somas",
-        "pagamentos",
-    }
-)  # fmt: skip
-MONEY_AFTER_NOUN = AMOUNT_NOUNS
-# plural amount words: a count noun only after a number WORD up to twelve ("these two amounts",
-# lead ruling (v)+); a digit before them is no count
-AMOUNT_PLURALS = frozenset(
-    {
-        "amounts", "prices", "fees", "charges", "balances", "totals", "sums", "costs", "payments",
-        "beträge", "betraege", "preise", "gebühren", "gebuehren", "summen", "kosten", "zahlungen",
-        "montants", "prix", "frais", "sommes", "coûts", "couts", "paiements",
-        "importes", "precios", "cargos", "sumas", "costes", "costos", "pagos",
-        "importi", "prezzi", "somme", "costi", "pagamenti", "spese",
-        "bedragen", "prijzen", "betalingen",
-        "valores", "preços", "precos", "taxas", "somas", "custos", "pagamentos",
-    }
-)  # fmt: skip
-PAYMENT_PREPOSITIONS = frozenset({"in", "en", "em"})
-# a number directly after one of these is an identifier (accounted kind (c)); a label may be
-# followed by "#", ":", "." or its number in brackets ("version (7)")
-ID_LABELS = frozenset(
-    {
-        "article", "art", "item", "sku", "po", "order", "invoice", "ticket", "claim", "no", "nr",
-        "number", "ref", "reference", "code", "container", "version",
-        "artikel", "bestellung", "rechnung", "auftrag", "nummer", "fassung", "lieferschein",
-        "commande", "facture", "réf", "numéro", "numero",
-        "pedido", "factura", "artículo", "articulo", "versión",
-        "ordine", "fattura", "articolo", "versione",
-        "bestelling", "factuur", "versie",
-        "encomenda", "fatura", "artigo", "versão",
-    }
-)  # fmt: skip
-
-
 __all__ = [
-    "AMBIGUOUS_NUMBER_WORDS",
-    "AMOUNT_NOUNS",
-    "AMOUNT_PLURALS",
     "BRACKETS",
     "CLAUSE_ENDS",
     "COMMITMENT_TERMS",
-    "COUNT_NOUNS",
-    "ID_LABELS",
-    "JOINERS",
-    "MONEY_AFTER_NOUN",
-    "PAYMENT_PREPOSITIONS",
     "SIGN_CURRENCIES",
-    "SINGULAR_COUNT_NOUNS",
-    "SINGULAR_TIME_NOUNS",
     "SPLIT",
-    "TIME_NOUNS",
-    "TWO_WORD_TIME_NOUNS",
-    "UNIT_WORDS",
     "Seq",
     "Token",
     "is_boundary",
     "is_commitment_sentence",
-    "is_number_word",
     "normalise",
     "tokens",
 ]
 
 
 # --- commitment wording -------------------------------------------------------------------------
-# Owner ruling on the M6.2b commitments check (2026-12-20): "an amount outside the authorised set
-# that stands in the same sentence as commitment wording is `amount_mismatch`, whatever else it
-# traces to. Commitment wording is a code lexicon, no model". A term matches case-insensitively at
-# a word start ("rembours" matches "rembourser"); a term that starts with "%" matches only after a
-# number ("2% off"), and a phrase matches with any blanks between its words. Known limit
-# (recorded): a promise worded without any of these terms is not caught here; the Haiku check
-# and, for money actions, the approver are the layers behind it.
+# the lexicon of each reply language (`common.lexicon`); a sentence is judged with ONE language
 COMMITMENT_TERMS: dict[str, tuple[str, ...]] = {
-    "en": (
-        "refund", "reimburse", "compensate", "compensation", "credit", "pay back",
-        "pay you back", "paid back", "repay", "waive", "deduct", "discount", "% off",
-        "off the price", "off the total", "off your order", "off your invoice", "write off",
-    ),
-    "de": (
-        "erstatt", "rückerstatt", "rückzahl", "zurückzahl", "zurückerstatt", "gutschrift",
-        "gutschreib", "vergüt", "entschädig", "kompensier", "erlass", "verzicht", "abzieh",
-        "abzug", "rabatt", "nachlass", "preisnachlass",
-    ),
-    "fr": (
-        "rembours", "crédit", "indemnis", "dédommag", "compens", "renonc", "dédui", "déduct",
-        "rabais", "réduction",
-    ),
-    "es": (
-        "reembols", "abon", "crédito", "nota de crédito", "compens", "indemniz", "renunci",
-        "condon", "deduc", "descont", "descuento",
-    ),
-    "it": (
-        "rimbors", "accredit", "credito", "nota di credito", "risarc", "indennizz", "compens",
-        "rinunc", "abbuon", "detra", "dedurr", "scont",
-    ),
-    "nl": (
-        "terugbetal", "terugstort", "vergoed", "crediteer", "creditnota", "creditering",
-        "tegoed", "compens", "kwijtschel", "afzien", "aftrek", "korting", "in mindering",
-    ),
-    "pt": (
-        "reembols", "crédito", "nota de crédito", "compens", "indeniz", "indemniz", "ressarc",
-        "isent", "isenç", "abatimento", "deduz", "deduç", "descont",
-    ),
-}  # fmt: skip
+    code: lexicon(code).commitment_terms for code in LANGUAGES
+}
 
 
-def _term_pattern(term: str) -> str:
-    words = r"\s+".join(re.escape(w) for w in term.split())
-    if term.startswith("%"):
-        return rf"\d\s?{words}(?!\w)"  # "2% off", "2 % off"; never "% offer"
-    return rf"(?<!\w){words}"
-
-
-_COMMITMENT = re.compile(
-    "|".join(
-        _term_pattern(term)
-        for term in sorted(
-            {t for terms in COMMITMENT_TERMS.values() for t in terms}, key=len, reverse=True
-        )
-    ),
-    re.IGNORECASE,
-)
-
-
-def is_commitment_sentence(sentence: str) -> bool:
-    """A term of the commitment lexicon (any of the seven languages) stands in `sentence`."""
-    return _COMMITMENT.search(sentence) is not None
+def is_commitment_sentence(sentence: str, *, lang: str) -> bool:
+    """A term of the commitment lexicon of `lang` stands in `sentence`."""
+    return lexicon(lang).commitment.search(sentence) is not None

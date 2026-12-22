@@ -60,19 +60,18 @@ from agent.drafting.guard_model import (
 from agent.drafting.models import Commitment, DraftOutput, Paragraph
 from agent.drafting.version import PHASE_EXECUTED, pass_seq, phase_of
 from agent.nodes.draft_reply import (
-    claim_quantities,
     executed_view,
     read_run,
     records,
     subtask_order,
     verdict_view,
 )
-from agent.nodes.request_approval import actions_await_request
 from agent.state import TicketState
 from agent.tools.kb_search import render_retrieved
 from common.approvals.models import ReplyDraft
+from common.lexicon import UNKNOWN_LANGUAGE, UNKNOWN_LANGUAGE_DETAIL, UnknownLanguage
 from common.logging import get_logger
-from common.number_evidence import NumberEvidence, number_evidence_from
+from common.reply_numbers import ReplyEvidence, reply_evidence_from
 from common.tickets.events import append_event
 from common.tickets.models import Message
 from guards.output import Finding, Pair, evidence_from, pii_values
@@ -86,13 +85,14 @@ MAX_PASSES = 2  # the first draft and one redraft
 LOOKALIKE = "lookalike_domain"
 SOURCE_CODE, SOURCE_GUARD = "code", "guard"
 UNAVAILABLE_DETAIL = "the output guard gave no valid answer in time"
+KB_DEFAULT_LANGUAGE = "en"  # lead ruling L4: a document without a language is English
 
 _log = get_logger(__name__)
 # M6 gate 3: a fixed order (chunk_id), so the guard request does not depend on the query plan
 # (a rolled-back ingest's dead tuples changed the plan and with it the order); chunk_id is the
 # order the committed cassettes were recorded in (measured against all replays).
 _CHUNKS = text(
-    "SELECT c.chunk_id, d.doc_id, d.version, d.title, c.section_path, c.content"
+    "SELECT c.chunk_id, d.doc_id, d.version, d.title, c.section_path, c.content, d.lang"
     " FROM app.kb_chunks c JOIN app.kb_documents d ON d.id = c.document_id"
     " WHERE c.chunk_id = ANY(CAST(:ids AS text[]))"
     " ORDER BY c.chunk_id"
@@ -125,6 +125,8 @@ class Inputs:
     source: list[str] = field(default_factory=list[str])
     allowed_pii: list[str] = field(default_factory=list[str])
     kb: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
+    # lead ruling L4: a chunk is read with its document's language (English when none is known)
+    kb_langs: dict[str, str] = field(default_factory=dict[str, str])
     # M6 gate 3: the evidence the draft was written with (`reply_drafts.evidence_snapshot`)
     evidence_snapshot: Mapping[str, Any] | None = None
 
@@ -161,6 +163,7 @@ async def read_inputs(
         ]
         cited = [c[3:] for c in citations if isinstance(c, str) and c.startswith("kb:")]
         kb: dict[str, tuple[str, str]] = {}
+        kb_langs: dict[str, str] = {}
         if cited:
             for r in (await session.execute(_CHUNKS, {"ids": cited})).all():
                 candidate = Candidate(
@@ -176,6 +179,7 @@ async def read_inputs(
                     rerank_score=None,
                 )
                 kb[str(r[0])] = (str(r[5]), render_retrieved(candidate))
+                kb_langs[str(r[0])] = str(r[6] or KB_DEFAULT_LANGUAGE)
         inputs = Inputs(
             status=row.status,
             language=row.language,
@@ -186,6 +190,7 @@ async def read_inputs(
             source=[run.current, *(m.text for m in run.earlier)],
             allowed_pii=pii_values(run.current),
             kb=kb,
+            kb_langs=kb_langs,
             evidence_snapshot=row.evidence_snapshot,
         )
         await session.rollback()
@@ -246,32 +251,34 @@ def draft_context(state: TicketState, from_buyer: bool) -> Context:
     )
 
 
+def kb_texts_of(inputs: Inputs) -> list[tuple[str, str]]:
+    """(content, language) of the cited chunks, in chunk-id order."""
+    return [
+        (content, inputs.kb_langs.get(chunk_id, KB_DEFAULT_LANGUAGE))
+        for chunk_id, (content, _) in inputs.kb.items()
+    ]
+
+
 def run_number_evidence(
     inputs: Inputs,
     seen: Context,
     facts: Sequence[tuple[str, Mapping[str, Any]]],
-    kb_texts: Sequence[str],
     message_id: str,
-    quantities: Sequence[Mapping[str, Any]] = (),
-) -> NumberEvidence:
-    """M6 gate 3: the evidence `draft_reply` stored with the draft; a draft stored without one
-    (before migration 0012) is judged by the same evidence built from what this pass reads.
-    Evidence rule v2 (S3): a snapshot of another message is no evidence of this one."""
+) -> ReplyEvidence:
+    """M6 gate 3: the evidence `draft_reply` stored with the draft; a draft stored without a
+    valid one (before snapshot version 4) is judged by the same evidence built from what this
+    pass reads. Evidence rule v2 (S3): a snapshot of another message is no evidence of this one."""
     if inputs.evidence_snapshot is not None:
         try:
-            return NumberEvidence.from_json(inputs.evidence_snapshot, message_id=message_id)
+            return ReplyEvidence.from_json(inputs.evidence_snapshot, message_id=message_id)
         except ValueError:
             _log.warning("evidence_snapshot_invalid")
-    return number_evidence_from(
-        facts=[
-            *(v for _, v in seen.verdicts),
-            *(c for _, c in seen.tools),
-            *seen.executed,
-            *(c for _, c in facts),
-            *quantities,  # U10
-        ],
-        kb_texts=kb_texts,
+    return reply_evidence_from(
+        verdicts=[v for _, v in seen.verdicts],
+        facts=[*(c for _, c in seen.tools), *seen.executed, *(c for _, c in facts)],
+        kb=kb_texts_of(inputs),
         buyer_texts=inputs.source,
+        lang=inputs.language,
         message_id=message_id,
     )
 
@@ -301,26 +308,21 @@ async def judge(
         | {tag for tag, _ in facts}  # M6.5b
         | {f"executed:{e['action_type']}" for e in seen.executed}  # lead ruling 2026-12-22
     )
-    kb_texts = [content for content, _ in inputs.kb.values()]
-    evidence = evidence_from(
-        verdicts=[v for _, v in seen.verdicts],
-        executed=seen.executed,
-        tools=[content for _, content in seen.tools],
-        kb_texts=kb_texts,
-        derived=[content for _, content in facts],
-    )
+    kb = kb_texts_of(inputs)
     try:
-        number_evidence = run_number_evidence(
-            inputs,
-            seen,
-            facts,
-            kb_texts,
-            message_id=str(state["message_id"]),
-            quantities=claim_quantities(
-                state,
-                waiting=actions_await_request(state, review_reason=state.get("review_reason")),
-            ),
+        evidence = evidence_from(
+            verdicts=[v for _, v in seen.verdicts],
+            executed=seen.executed,
+            tools=[content for _, content in seen.tools],
+            kb=kb,
+            derived=[content for _, content in facts],
         )
+        number_evidence = run_number_evidence(
+            inputs, seen, facts, message_id=str(state["message_id"])
+        )
+    except UnknownLanguage:  # lead ruling L2: no check can read the text
+        held = [Finding(UNKNOWN_LANGUAGE, UNKNOWN_LANGUAGE_DETAIL)]
+        return GuardOutcome(findings=tuple(held), unavailable=False), held
     except Exception:  # U9: the evidence cannot be built: the draft is held, the run goes on
         _log.warning("number_evidence_failed", ticket_id=state["ticket_id"])
         failed = [Finding(GUARD_FAILED, "the evidence of the draft could not be built")]
@@ -332,7 +334,7 @@ async def judge(
             *(_json(c) for _, c in seen.tools),
             *(_json(e) for e in seen.executed),
             *(_json(c) for _, c in facts),
-            *kb_texts,
+            *(content for content, _ in kb),
         ]
     )
     code = code_findings(

@@ -58,6 +58,9 @@ class ToolBlock:
 class KbBlock:
     chunk_id: str
     block: str  # one <retrieved_document> block (agent.tools.kb_search.render_retrieved)
+    # the language of the chunk's document, for the reply number check's evidence (lead ruling
+    # L4; never shown to the model): English when the document names none
+    lang: str = "en"
 
 
 class TaggedFact(Protocol):
