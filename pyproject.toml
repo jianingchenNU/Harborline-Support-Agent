@@ -27,7 +27,7 @@ package = false
 
 [tool.uv.workspace]
 members = ["packages/*", "apps/*", "services/*"]
-exclude = ["services/.gitkeep", "services/odoo-addons"]
+exclude = ["services/.gitkeep", "services/odoo-addons", "apps/console"]
 
 [tool.uv.sources]
 harborline-common = { workspace = true }
