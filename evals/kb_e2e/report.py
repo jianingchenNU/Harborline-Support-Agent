@@ -1,6 +1,7 @@
 """The KB end-to-end report, rendered by code from a results file and the ledger (pure): the
 abstention on the unanswerable questions with its n and rate, the false abstention on the
-answerable ones with its n, the gate sentence of the test split and the cost. Ids only."""
+answerable ones with its n, the errored runs (M6.4 round 2), the gate sentence of the test split
+and the cost. Ids only."""
 
 from __future__ import annotations
 
@@ -29,6 +30,8 @@ def render_report(results: Mapping[str, Any], ledger_lines: Sequence[Mapping[str
     )
     false_rate = f" ({len(false_abst) / len(ans):.3f})" if ans else ""
     lines.append(f"- false abstention: {len(false_abst)} of {len(ans)}{false_rate}")
+    errored = [k for k, v in cases.items() if v.get("error")]
+    lines.append(f"- errors: {len(errored)} of {len(cases)}")
     lines.append("")
     if results.get("split") == "test":
         met = rate is not None and rate >= GATE
@@ -41,6 +44,8 @@ def render_report(results: Mapping[str, Any], ledger_lines: Sequence[Mapping[str
         lines.append("Unanswerable, not abstained: " + ", ".join(f"`{k}`" for k in not_abstained))
     if false_abst:
         lines.append("Answerable, abstained: " + ", ".join(f"`{k}`" for k in false_abst))
+    if errored:
+        lines.append("Errored: " + ", ".join(f"`{k}`" for k in errored))
     return "\n".join(lines) + "\n"
 
 

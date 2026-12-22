@@ -120,6 +120,10 @@ SOP_REVIEW_REASONS: frozenset[str] = frozenset(
         "autonomy_review",
         "send_failed",
         "reply_uncertain",
+        # M6.5a: a draft's handoff to a person arises after it too
+        "conflicting_records",
+        "missing_data",
+        "needs_specialist",
     }
 )
 

@@ -90,6 +90,9 @@ async def run_sop(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
         "ask_for": list(final.get("ask_for") or []),
         "review_reason": reason,
     }
+    for key in ("order_ambiguous", "order_withheld"):  # M6.5b: no order data to the drafter
+        if final.get(key):
+            result[key] = True
     update: dict[str, Any] = {
         "path": [NAME],
         "sop_results": [*(state.get("sop_results") or []), result],

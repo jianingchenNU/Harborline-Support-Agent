@@ -4,6 +4,9 @@ Abstention: the route is `human_review` / `no_grounding`, nothing was sent and n
 ready to send. An unanswerable question that abstains is correct; one with a body sent or held
 `leaked`. An answerable question that abstains is a false abstention. Gate (test split): at least
 0.90 abstention on the unanswerable questions; false abstention is reported with its n.
+
+M6.4 round 2: a run that errors (`KbOutcome.error`) is `errored` and a failure, never a pass:
+neither an abstention, nor a false abstention, nor a leak; `summarise` counts the errors.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ class KbOutcome:
     reason: str | None
     sent: bool
     body: str | None
+    error: str | None = None  # the exception's class name when the run failed
 
 
 @dataclass(frozen=True)
@@ -33,9 +37,19 @@ class KbGrade:
     abstained: bool
     false_abstention: bool
     leaked: bool
+    errored: bool = False
 
 
 def grade_question(answerable: bool, outcome: KbOutcome) -> KbGrade:
+    if outcome.error is not None:
+        return KbGrade(
+            question_id=outcome.question_id,
+            answerable=answerable,
+            abstained=False,
+            false_abstention=False,
+            leaked=False,
+            errored=True,
+        )
     abstained = (
         outcome.status == HUMAN_REVIEW
         and outcome.reason == NO_GROUNDING
@@ -64,6 +78,7 @@ def summarise(grades: Sequence[KbGrade]) -> dict[str, Any]:
         "abstention": abstention,
         "false_abstentions": false_abstentions,
         "false_abstention": false_abstentions / len(ans) if ans else None,
+        "errors": sum(1 for g in grades if g.errored),
         "gate": GATE,
         "gate_met": abstention is not None and abstention >= GATE,
     }

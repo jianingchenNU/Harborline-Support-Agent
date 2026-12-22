@@ -25,6 +25,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Literal, Self
 from uuid import UUID
 
@@ -124,9 +125,16 @@ def guard_request(
     verdicts: Sequence[tuple[str, Mapping[str, Any]]] = (),
     tools: Sequence[tuple[str, Any]] = (),
     kb: Sequence[tuple[str, str]] = (),
+    run_date: date | None = None,
+    derived: Sequence[tuple[str, Mapping[str, Any]]] = (),
 ) -> str:
-    """`tools` are (tag, typed result); `kb` are (chunk id, its `<retrieved_document>` block)."""
+    """`tools` are (tag, typed result); `kb` are (chunk id, its `<retrieved_document>` block).
+    M6.5c: `run_date` (the date of the run's clock) stands right after `[guard:output]`, so the
+    guard judges dates against it; nothing when None. M6.5b: `derived` are (citation id, the
+    fact's JSON) of the facts code built (an open balance, a not-found statement)."""
     lines = ["[guard:output]"]
+    if run_date is not None:
+        lines.append(f"[run_date:{run_date.isoformat()}]")
     if target_language:
         lines.append(f"[target_language:{target_language}]")
     lines += [f"[subtask:{s}]" for s in subtasks]
@@ -140,6 +148,8 @@ def guard_request(
         lines += [f"[tool:{tag}]", tool_result_block(content)]
     for chunk_id, block in kb:
         lines += [f"[kb:{chunk_id}]", block]
+    for tag, content in derived:
+        lines += [f"[{tag}]", _json(dict(content))]
     return "\n".join(lines)
 
 

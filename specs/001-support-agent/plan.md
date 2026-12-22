@@ -722,7 +722,35 @@ of the ticket's buyer, so an unverified sender's draft cannot hold account data 
 (and is never sent automatically). Knowledge-base chunks (`[kb:<chunk>]`) come from code-run
 retrieval (`rag.kb_search`, the frozen M4 parameters; worker: TEI from `TEI_EMBED_URL` /
 `TEI_RERANK_URL`), never from the model; no chunk over the gate → `no_grounding`, retrieval down
-→ `kb_unavailable` (both to a human when the knowledge base was the only ground). Code checks
+→ `kb_unavailable` (both to a human when the knowledge base was the only ground). A KB-only
+draft (M6.4: `needs_kb`, no tool result, no verdict, no executed action) is asked
+`KbDraftOutput` with the addendum prompt `draft_reply_kb_only` and declares its `coverage`
+(`answered`, `partly`, `not_covered`): retrieval can pass its gate on related passages that do
+not answer the question, so `not_covered` stores no draft, sends nothing and goes to
+`human_review` / `no_grounding` (event `draft.not_covered`); `partly` stays on the normal send
+path (owner item). Other drafts keep `DraftOutput` and the plain prompt.
+M6.5 (owner rulings 2026-12-21; prompts `draft_reply` v5, `guard_output` v3):
+(a) `DraftOutput.handoff` (required, nullable: `conflicting_records` | `missing_data` |
+`needs_specialist`): a handoff always ends the run in `human_review` with that reason (it replaces
+a run reason of none, `reply_required` or `needs_info`; a stronger human-needed reason stays),
+never resolved, also after the reply is sent; one notification `pool:specialist` / `handoff`
+and one event `ticket.handoff` {message_id, reason, pool} per message. Follow-up wording in the
+rendered body without a handoff is the code finding `follow_up_without_handoff`
+(`agent.drafting.followup`, a lexicon per reply language): one redraft, then `guard_failed`.
+(b) Facts code builds (`agent.drafting.derived`): the open balance of each typed customer
+invoice (`[derived:open_balance:<no>]`, informational evidence for the commitments check) and a
+fixed not-found statement per `get_order` NotFound reference the buyer wrote (`[not_found:<ref>]`,
+the same whether the order does not exist or is another buyer's); both citable. Owner ruling 4
+(`sop_decide`, `agent.sop.steps.order_scope`): a run with order data whose buyer named no order
+(this message or an earlier one from a verified contact of the buyer) gets the open orders counted
+by code from one unfiltered `list_orders` read at the tool's limit (20): at most one open order
+stands; more, a possibly truncated list or a failed read → `needs_info` (ask_for ["order"],
+`order_ambiguous`); a buyer who named only references that were not found keeps the SOP's route but is marked
+`order_withheld`; in both no tool result of that run reaches the drafter (the not-found
+statement does). (c) `Paragraph.decline`
+(`internal_data`): code writes the decline sentence (`agent.drafting.decline`); `verdict:<intent>`
+is citable when that verdict is in the context; the guard request carries `[run_date:...]`.
+Code checks
 before storing: every citation names a block of the context, every subtask has a paragraph,
 no internal data (`agent.drafting.checks`); one repair request, then `draft_failed`. Kinds:
 `reply`, `clarifying_question` (review reason `needs_info`: the ticket waits for the customer,
@@ -1654,7 +1682,8 @@ or address before connecting; its errors carry the exception class only.
   M6.3 (migration 0010): the partial unique index `uq_outbound_messages_reply_draft` on
   `outbound_messages (draft_id) WHERE kind = 'reply'` (a draft is claimed once: claim before
   send) and the notification kind `human_requested` (the HUMAN latch, `pool:specialist`). No
-  new column, no grant. A sent reply is also an `app.messages` row of direction `outbound`
+  new column, no grant. M6.5a (migration 0011): the notification kind `handoff` (a draft's
+  handoff to `pool:specialist`); constraint only, no column, no grant, no row changed. A sent reply is also an `app.messages` row of direction `outbound`
   (Message-ID returned by the adapter; `processed_at` set) so the buyer's answer threads.
 - `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
   trace_id, at) — DB triggers block UPDATE/DELETE (row) and TRUNCATE (statement), M3.5

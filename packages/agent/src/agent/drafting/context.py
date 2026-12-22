@@ -7,7 +7,7 @@ results, so its draft cannot contain account data by construction, and the outpu
 second line; such a draft is never sent automatically."
 
 Grammar (every tag stands at the start of its own line; the ids a draft may cite are the
-`tool:` and `kb:` tags):
+`tool:`, `kb:`, `verdict:` (M6.5c), `derived:` and `not_found:` (M6.5b) tags):
     [language:<code>]
     [subtask:<intent>]                 one per subtask, in plan order
     [glossary]                         then one protected term per line
@@ -16,6 +16,8 @@ Grammar (every tag stands at the start of its own line; the ids a draft may cite
     [not_issued:<DOC>]                 a requested document the order has not issued
     [unverified_recipient:<address>]   a document recipient that is no verified contact
     [tool:<id>]                        then one <untrusted_tool_result> block (an OK call)
+    [derived:open_balance:<invoice>]   then the open balance code computed, as JSON (M6.5b)
+    [not_found:<reference>]            then the fixed not-found statement, as JSON (M6.5b)
     [kb:<chunk_id>]                    then one <retrieved_document> block
     [executed:<action_type>]           then the executed action as JSON (amount, currency)
     [message:<id>]                     then one <untrusted_email> block (earlier, verified)
@@ -32,7 +34,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from agent.drafting.glossary import protected_terms
 from agent.sop.context import tool_result_block
@@ -40,6 +42,8 @@ from agent.untrusted import wrap_untrusted
 from policy.sops.registry import TOOL_FACTS
 
 MAX_EARLIER_MESSAGES = 5
+ORDER_AMBIGUOUS = "order_ambiguous"  # M6.5b: SOP result keys (`agent.sop.steps`)
+ORDER_WITHHELD = "order_withheld"
 MAX_EARLIER_CHARS = 4_000
 _EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}$")
 
@@ -54,6 +58,16 @@ class ToolBlock:
 class KbBlock:
     chunk_id: str
     block: str  # one <retrieved_document> block (agent.tools.kb_search.render_retrieved)
+
+
+class TaggedFact(Protocol):
+    """A fact code built (`agent.drafting.derived`): its citation id and its JSON content."""
+
+    @property
+    def tag(self) -> str: ...
+
+    @property
+    def content(self) -> Mapping[str, Any]: ...
 
 
 @dataclass(frozen=True)
@@ -75,13 +89,19 @@ class DraftContextInput:
     kb: Sequence[KbBlock] = ()
     executed: Sequence[Mapping[str, Any]] = ()
     earlier: Sequence[EarlierMessage] = field(default_factory=tuple[EarlierMessage, ...])
+    derived: Sequence[TaggedFact] = ()  # M6.5b: open balances computed by code
+    not_found: Sequence[TaggedFact] = ()  # M6.5b: fixed not-found statements
 
 
 def tool_blocks(sop_results: Sequence[Mapping[str, Any]]) -> list[ToolBlock]:
     """One block per OK tool call of the SOP runs, in call order; the call's typed result is its
-    SOP run's fact of that tool (`TOOL_FACTS`). Tag `s<ordinal>-c<index>`: unique in the run."""
+    SOP run's fact of that tool (`TOOL_FACTS`). Tag `s<ordinal>-c<index>`: unique in the run.
+    M6.5b (owner ruling 4): an SOP run that asks which order the buyer means (`order_ambiguous`)
+    gives no block: no order data reaches the drafter of the clarifying question."""
     blocks: list[ToolBlock] = []
     for result in sop_results:
+        if result.get(ORDER_AMBIGUOUS) or result.get(ORDER_WITHHELD):
+            continue
         facts = cast(Mapping[str, Any], result.get("facts") or {})
         ordinal = int(result.get("ordinal") or 0)
         calls = cast(Sequence[Mapping[str, Any]], result.get("calls") or [])
@@ -118,6 +138,8 @@ def render_context(data: DraftContextInput) -> str:
     lines += [f"[unverified_recipient:{r}]" for r in data.unverified_recipients]
     for tool in data.tools:
         lines += [f"[tool:{tool.tag}]", tool_result_block(tool.content)]
+    for fact in [*data.derived, *data.not_found]:
+        lines += [f"[{fact.tag}]", _json(dict(fact.content))]
     for chunk in data.kb:
         lines += [f"[kb:{chunk.chunk_id}]", chunk.block]
     for action in data.executed:
@@ -129,16 +151,25 @@ def render_context(data: DraftContextInput) -> str:
 
 
 def known_ids(data: DraftContextInput) -> frozenset[str]:
-    """The ids a paragraph may cite."""
-    return frozenset([f"tool:{t.tag}" for t in data.tools] + [f"kb:{k.chunk_id}" for k in data.kb])
+    """The ids a paragraph may cite: the tool results, the chunks, the verdicts of the context
+    (M6.5c) and the facts code built (M6.5b)."""
+    return frozenset(
+        [f"tool:{t.tag}" for t in data.tools]
+        + [f"kb:{k.chunk_id}" for k in data.kb]
+        + [f"verdict:{intent}" for intent, _ in data.verdicts]
+        + [f.tag for f in [*data.derived, *data.not_found]]
+    )
 
 
 __all__ = [
     "MAX_EARLIER_CHARS",
     "MAX_EARLIER_MESSAGES",
+    "ORDER_AMBIGUOUS",
+    "ORDER_WITHHELD",
     "DraftContextInput",
     "EarlierMessage",
     "KbBlock",
+    "TaggedFact",
     "ToolBlock",
     "known_ids",
     "render_context",

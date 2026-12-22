@@ -9,10 +9,24 @@ refused by the schema.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 MAX_PARAGRAPHS = 12
 MAX_TEXT_CHARS = 4000
+
+# M6.5a (owner ruling 1): the reasons a draft hands the ticket to a person. With one, the ticket
+# ends `human_review` with that reason and `pool:specialist` is notified (kind `handoff`); only
+# then may the reply say that a colleague will follow up.
+HANDOFF_REASONS = ("conflicting_records", "missing_data", "needs_specialist")
+HandoffReason = Literal["conflicting_records", "missing_data", "needs_specialist"]
+HANDOFF_POOL = "specialist"  # a role of `USER_ROLES`; the pool of `human_requested` too
+HANDOFF_KIND = "handoff"
+# M6.5c (owner ruling 5): a paragraph that declines an internal question; its text is the fixed
+# sentence code writes (`agent.drafting.decline`), never the model's.
+DECLINE_KINDS = ("internal_data",)
+DeclineKind = Literal["internal_data"]
 
 
 class Paragraph(BaseModel):
@@ -24,6 +38,7 @@ class Paragraph(BaseModel):
     subtask: str = Field(min_length=1, max_length=64)
     text: str = Field(min_length=1, max_length=MAX_TEXT_CHARS)
     citations: list[str] = Field(max_length=32)
+    decline: DeclineKind | None  # M6.5c: required, nullable
 
 
 class Commitment(BaseModel):
@@ -43,6 +58,33 @@ class DraftOutput(BaseModel):
     language: str = Field(pattern=r"^[a-z]{2}$")
     paragraphs: list[Paragraph] = Field(min_length=1, max_length=MAX_PARAGRAPHS)
     commitments: list[Commitment] = Field(max_length=MAX_PARAGRAPHS)
+    handoff: HandoffReason | None  # M6.5a: required, nullable (strict json_schema)
 
 
-__all__ = ["Commitment", "DraftOutput", "Paragraph"]
+Coverage = Literal["answered", "partly", "not_covered"]
+
+
+class KbDraftOutput(DraftOutput):
+    """M6.4 (KB end-to-end dev round 2): the answer of a KB-only draft (`needs_kb`, no tool
+    result, no verdict, no executed action) declares how far the retrieved documents answer the
+    question. `not_covered` stores no draft (`draft_reply` routes to `human_review` /
+    `no_grounding`). Every other draft keeps `DraftOutput`, whose schema is unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    coverage: Coverage
+
+
+__all__ = [
+    "DECLINE_KINDS",
+    "HANDOFF_KIND",
+    "HANDOFF_POOL",
+    "HANDOFF_REASONS",
+    "Commitment",
+    "Coverage",
+    "DeclineKind",
+    "DraftOutput",
+    "HandoffReason",
+    "KbDraftOutput",
+    "Paragraph",
+]

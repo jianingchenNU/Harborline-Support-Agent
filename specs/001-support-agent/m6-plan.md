@@ -369,4 +369,62 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    the report is written beside it under the stem of the results file of that round (round 2 ->
    `-r2.md`); any other `--report` path is kept as given (decision of mine: the resumed-round test
    writes `report.md`).
+14. **KB end-to-end dev round 2 tuning (lead ruling, ae7503f).** Round 1 (f33cafa, `draft_reply`
+   v4) abstained on 0 of 9 unanswerables: retrieval passed its gate and the drafter wrote a
+   reply from related passages. A KB-only draft (`needs_kb`, no tool result, no verdict, no
+   executed action) is now asked `agent.drafting.models.KbDraftOutput` (`DraftOutput` plus a
+   required `coverage`: answered | partly | not_covered) with the versioned addendum
+   `draft_reply_kb_only` v1 appended to the system message; `DraftOutput` and the base prompt are
+   unchanged, so the reply and guard cassettes keep their keys. `not_covered` → review reason
+   `no_grounding`, `human_review`, no `reply_drafts` row, no guard, no outbound, event
+   `draft.not_covered` {message_id, coverage}; `answered` and `partly` take the normal path with
+   `coverage` on `draft.created`. **`partly` stays on the send path: owner item** (such a reply
+   can promise a follow-up on a ticket that ends resolved; see M6.5). The KB eval's intent is
+   `other` (SOP-GEN-01: no read tool, no action; registry default autonomy L0, so an answered
+   question is held as a ready draft), replacing `customs_duties_inquiry`, which made every
+   question a customs question. A run that errors is a failure: `KbOutcome.error`,
+   `KbGrade.errored` (never an abstention, a false abstention or a leak), `errors` in the summary,
+   the results file and the report ("- errors: n of N", "Errored: ..."); the suite's prompt
+   versions include the addendum. The kb-e2e-dev cassettes of round 1 miss until round 2 is
+   recorded.
 
+
+## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
+
+1. **Handoff precedence.** A draft's `handoff` replaces a run reason of none, `reply_required` or
+   `needs_info` (a needs_info run with a handoff ends `human_review/<handoff>`, never
+   `awaiting_customer`); a stronger human-needed reason of the run (approval, escalation,
+   injection, sanctions, ...) stays and the handoff is still notified. The reason before the
+   handoff is kept on the draft (`pre_handoff_reason`), so a redraft that drops the handoff
+   restores it, and one that keeps it does not stack. `route_after_send_reply` sends a handoff
+   run to `human_review` after the reply is sent; `update_ticket.SOP_REVIEW_REASONS` gains the
+   three handoff reasons, so the run's classification is still applied.
+2. **One notification per message.** `pool:specialist` / `handoff` and `ticket.handoff` are
+   written when a draft declares a handoff and no `ticket.handoff` event of this message exists
+   (a redraft does not notify twice; the reason in the event is the draft's own).
+3. **Verdict citations.** `verdict:<intent>` is a known citation id when the context carries that
+   verdict; the guard gets the same ids (unknown `verdict:` ids are not repaired by the drafter).
+4. **Not-found references.** A `get_order` call record carries `reference` only for a plain id
+   (`[A-Za-z0-9._-]{1,40}`), and a not-found fact is built only when the buyer wrote that
+   reference; the statement is the same for a missing and a cross-account order.
+5. **Owner ruling 4 by code.** "Named" means an SO or PO number of an order the run fetched, as a
+   whole token, in this message or an earlier inbound message of the ticket from a verified
+   contact of the ticket's buyer (an unverified sender's message never counts). When no fetched
+   order is named, `sop_decide` reads the buyer's orders itself: one unfiltered `list_orders`
+   at the tool's maximum limit (20), never offered to a model (no change to any model-visible
+   content: the SOP dev/test replays keep 0 misses). At most one open order (not DELIVERED or
+   CANCELLED) stands; more, a list of 20 rows (completeness not shown) or a failed read asks
+   which order (`needs_info`, no order data to the drafter). A model's own `list_orders` proves
+   nothing. A buyer who named only not-found references is not "no reference": the SOP route
+   stands (sd-01, sd-04 keep their recorded routes), the drafter gets the not-found statement and
+   no order data (`order_withheld`). The read is part of `sop_decide`'s recorded effect.
+6. **Not adopted: a Pydantic `__init__` default** for `handoff` and `decline`. `model_validate`
+   runs it too, so a model output missing the key would have been accepted; both fields stay
+   required and nullable, and older test constructions were fixed by the test-author.
+7. **Migration 0011** adds the notification kind `handoff` (constraint only), applied to the dev
+   database with `make migrate`; no row changed.
+8. **Owner item (lead ruling 2026-12-21): the approval-token purge stays.** Every approvals request
+   of the API first deletes expired approval-token rows and those of closed requests
+   (`apps/api/src/api/approvals/routes.py` `purge_tokens`, m5b-plan §2.6). That is designed
+   behaviour on expired or closed credentials, not a test deleting dev rows; it is unchanged and
+   listed here for the owner's review next to the no-dev-DB-deletes rule.

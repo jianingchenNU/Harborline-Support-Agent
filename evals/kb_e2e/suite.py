@@ -29,6 +29,9 @@ from evals.kb_e2e.grading import KbGrade, KbOutcome, grade_question, summarise
 from evals.kb_e2e.selection import selected_ids
 from evals.reply.suite import PROMPTS, prompt_versions
 
+# the KB-only addendum of `draft_reply` (M6.4 round 2) is part of what a run asks
+KB_PROMPTS = (*PROMPTS, "draft_reply_kb_only")
+
 
 class KbDatabaseDiffers(RuntimeError):
     """The dev database's knowledge base holds documents that `kb/` does not."""
@@ -80,13 +83,15 @@ class KbE2eSuite:
                 "abstained": g.abstained,
                 "false_abstention": g.false_abstention,
                 "leaked": g.leaked,
+                "errored": g.errored,
             }
             for g in grades
         }
         return SuiteReport(
             suite=self.name,
             cases=len(grades),
-            passed=sum(1 for g in grades if g.abstained is not g.answerable),
+            # an errored run is a failure, answerable or not (M6.4 round 2)
+            passed=sum(1 for g in grades if not g.errored and g.abstained is not g.answerable),
             failures=failures,
             metrics=metrics,
         )
@@ -139,6 +144,7 @@ class KbE2eSuite:
                         reason=outcome.reason,
                         sent=outcome.sent,
                         body=outcome.body,
+                        error=outcome.error,
                     ),
                 )
             )
@@ -152,7 +158,7 @@ class KbE2eSuite:
         report = self.summarise(grades)
         for qid, entry in report.metrics["grades"].items():
             entry.update(details[qid])
-        report.prompt_versions = prompt_versions(PROMPTS)
+        report.prompt_versions = prompt_versions(KB_PROMPTS)
         return report
 
 

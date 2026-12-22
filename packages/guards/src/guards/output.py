@@ -346,7 +346,10 @@ def evidence_from(
     executed: Iterable[Mapping[str, Any]] = (),
     tools: Iterable[Any] = (),
     kb_texts: Iterable[str] = (),
+    derived: Iterable[Mapping[str, Any]] = (),
 ) -> Evidence:
+    """`derived` (M6.5b): facts code computed from typed records (an invoice's open balance);
+    their (amount_minor, currency) is informational evidence, never an authorised amount."""
     verdict_list, tool_list, kb_list = list(verdicts), list(tools), list(kb_texts)
     authorised: list[Pair] = []
     for verdict in verdict_list:
@@ -361,6 +364,7 @@ def evidence_from(
             authorised.append(pair)
     informational = [p for v in tool_list for item in _walk(v) if (p := _pair(item)) is not None]
     informational += [(m.amount_minor, m.currency) for t in kb_list for m in extract_amounts(t)]
+    informational += [p for fact in derived if (p := _pair(fact)) is not None]
     texts = [s for v in tool_list for s in _strings(v)]
     texts += [s for v in verdict_list for s in _strings(v)] + kb_list
     return Evidence(

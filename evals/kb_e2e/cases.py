@@ -6,6 +6,14 @@ the committed M4 cache (`evals/kb/cache`) answers its embedding and rerank score
 The intent is given (`KB_INTENT`, a knowledge-base intent of `draft_reply`), the sender is the
 eval's verified buyer contact, and the English working text is the question itself (the
 retrieval reads the body as it is).
+
+Intent and SOP (M6.4, KB end-to-end dev round 2): `other`, whose SOP `SOP-GEN-01` has no read
+tool and no action, so a run has no tool result and no verdict: the draft is KB-only and the
+drafter declares its coverage (`agent.drafting.models.KbDraftOutput`). The case leaves
+`autonomy` unset, so the SOP's registry default applies: L0, an answered question is held as a
+ready draft and never sent (the grading counts it as drafted). Dev round 1 used the intent
+`customs_duties_inquiry`, which made every question a customs question and had the drafter invent
+a customs paragraph.
 """
 
 from __future__ import annotations
@@ -14,8 +22,8 @@ from typing import Any
 
 from evals.reply.cases import ReplyCase
 
-KB_INTENT = "customs_duties_inquiry"
-KB_SOP = "SOP-KB-01"
+KB_INTENT = "other"  # SOP-GEN-01: no read tool, no action (module docstring)
+KB_SOP = "SOP-GEN-01"  # registry default autonomy L0: `autonomy` stays None
 
 
 def build_email(question: str) -> tuple[str, str]:

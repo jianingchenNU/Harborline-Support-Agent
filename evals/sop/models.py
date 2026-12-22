@@ -84,11 +84,14 @@ def stub_draft(value: LanguageModelInput) -> Any:
     subtasks = list(dict.fromkeys(re.findall(r"^\[subtask:([a-z_]+)\]", text, re.MULTILINE)))
     language = re.search(r"^\[language:([a-z]{2})\]", text, re.MULTILINE)
     paragraphs = [
-        Paragraph(subtask=intent, text="Thank you for your message.", citations=[])
+        Paragraph(subtask=intent, text="Thank you for your message.", citations=[], decline=None)
         for intent in subtasks or ["general"]
     ]
     return DraftOutput(
-        language=language.group(1) if language else "en", paragraphs=paragraphs, commitments=[]
+        language=language.group(1) if language else "en",
+        paragraphs=paragraphs,
+        commitments=[],
+        handoff=None,
     )
 
 

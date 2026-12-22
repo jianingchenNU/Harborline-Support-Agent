@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC
 from typing import Any, cast
 from uuid import UUID
 
@@ -119,18 +120,25 @@ class Inputs:
     kb: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
 
 
-def _output(row: ReplyDraft) -> DraftOutput | None:
+def _output(row: ReplyDraft, handoff: object = None) -> DraftOutput | None:
+    """The stored draft as `DraftOutput`; `handoff` comes from the run's draft record (M6.5a).
+    A paragraph stored before M6.5c has no `decline`: it declined nothing."""
     try:
         return DraftOutput(
             language=row.language,
-            paragraphs=[Paragraph.model_validate(p) for p in row.paragraphs or []],
+            paragraphs=[
+                Paragraph.model_validate({"decline": None, **p}) for p in records(row.paragraphs)
+            ],
             commitments=[Commitment.model_validate(c) for c in row.commitments or []],
+            handoff=cast(Any, handoff if isinstance(handoff, str) else None),
         )
     except ValueError:
         return None
 
 
-async def read_inputs(ctx: RunContext, state: TicketState, draft_id: str) -> Inputs:
+async def read_inputs(
+    ctx: RunContext, state: TicketState, draft_id: str, handoff: object = None
+) -> Inputs:
     run = await read_run(ctx, state)
     async with ctx.session() as session:
         row = await session.get(ReplyDraft, UUID(draft_id))
@@ -163,7 +171,7 @@ async def read_inputs(ctx: RunContext, state: TicketState, draft_id: str) -> Inp
             status=row.status,
             language=row.language,
             body=row.body_text,
-            output=_output(row),
+            output=_output(row, handoff),
             recipient=message.from_addr if message is not None else None,
             from_buyer=run.from_buyer,
             source=[run.current, *(m.text for m in run.earlier)],
@@ -172,6 +180,18 @@ async def read_inputs(ctx: RunContext, state: TicketState, draft_id: str) -> Inp
         )
         await session.rollback()
     return inputs
+
+
+def draft_facts(draft: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]]]:
+    """M6.5b: the facts code built for the drafter (`draft_reply` keeps them on the draft record):
+    (citation id, JSON content)."""
+    found: list[tuple[str, Mapping[str, Any]]] = []
+    for item in records(draft.get("facts")):
+        tag: object = item.get("tag")
+        content: object = item.get("content")
+        if isinstance(tag, str) and isinstance(content, Mapping):
+            found.append((tag, cast(Mapping[str, Any], content)))
+    return found
 
 
 def _json(value: Any) -> str:
@@ -233,13 +253,20 @@ async def judge(
         if isinstance(listed, list | tuple)
         else list(inputs.kb)
     )
-    known = {f"tool:{tag}" for tag, _ in seen.tools} | {f"kb:{k}" for k in kb_ids}
+    facts = draft_facts(draft)
+    known = (
+        {f"tool:{tag}" for tag, _ in seen.tools}
+        | {f"kb:{k}" for k in kb_ids}
+        | {f"verdict:{intent}" for intent, _ in seen.verdicts}  # M6.5c
+        | {tag for tag, _ in facts}  # M6.5b
+    )
     kb_texts = [content for content, _ in inputs.kb.values()]
     evidence = evidence_from(
         verdicts=[v for _, v in seen.verdicts],
         executed=seen.executed,
         tools=[content for _, content in seen.tools],
         kb_texts=kb_texts,
+        derived=[content for _, content in facts],
     )
     source = "\n".join(
         [
@@ -247,6 +274,7 @@ async def judge(
             *(_json(v) for _, v in seen.verdicts),
             *(_json(c) for _, c in seen.tools),
             *(_json(e) for e in seen.executed),
+            *(_json(c) for _, c in facts),
             *kb_texts,
         ]
     )
@@ -274,6 +302,8 @@ async def judge(
         verdicts=seen.verdicts,
         tools=[(tag, c) for tag, c in seen.tools if f"tool:{tag}" in cited],
         kb=[(k, block) for k, (_, block) in inputs.kb.items()],
+        run_date=ctx.deps.clock().astimezone(UTC).date(),  # M6.5c
+        derived=[(tag, c) for tag, c in facts if tag in cited],
     )
     await keep_lease(ctx)  # LeaseLost propagates
     try:
@@ -294,7 +324,7 @@ async def guard_output(state: TicketState, config: RunnableConfig) -> dict[str, 
     clean: dict[str, Any] = {"path": [NAME], "guard_findings": [], "guard_attempts": 0}
     if not isinstance(draft_id, str) or not draft_id or draft.get("status") == APPROVED:
         return await record_update(ctx, NAME, clean, seq=seq)
-    inputs = await read_inputs(ctx, state, draft_id)
+    inputs = await read_inputs(ctx, state, draft_id, draft.get("handoff"))
     if inputs.status == APPROVED or inputs.output is None:
         # an approver's text (change F): its code checks ran at the decision API
         return await record_update(ctx, NAME, clean, seq=seq)

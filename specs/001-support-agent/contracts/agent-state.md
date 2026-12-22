@@ -210,7 +210,33 @@ class DraftOutput(BaseModel):        # the drafter's structured output (json_sch
     language: str                    # ISO 639-1, the reply language
     paragraphs: list[Paragraph]      # 1..12
     commitments: list[Commitment] = []
+
+# M6.5 (owner rulings 2026-12-21): Paragraph.decline: Literal["internal_data"] | None (required;
+# code writes the sentence, agent.drafting.decline); DraftOutput.handoff:
+# Literal["conflicting_records", "missing_data", "needs_specialist"] | None (required).
+
+class KbDraftOutput(DraftOutput):    # M6.4: a KB-only draft (extra="forbid")
+    coverage: Literal["answered", "partly", "not_covered"]   # required
 ```
+A draft is KB-only (M6.4, KB end-to-end dev round 2) when `needs_kb` holds and the run has no
+tool result, no verdict and no executed action: the drafter is asked `KbDraftOutput`, and its
+system message is the `draft_reply` prompt followed by the addendum `draft_reply_kb_only`. Every
+other draft is asked `DraftOutput` (schema unchanged) with the plain system message.
+`not_covered`: no `reply_drafts` row, no output guard, no outbound; `review_reason`
+`no_grounding` (→ `human_review` / `no_grounding`) and event `draft.not_covered`
+{message_id, coverage} (actor `agent`). `answered` and `partly` take the normal path, and
+`draft.created` then carries `coverage` too.
+
+M6.5 (owner rulings 2026-12-21). Review reasons `conflicting_records`, `missing_data`,
+`needs_specialist` (a draft's handoff; the ticket ends `human_review` with it); event
+`ticket.handoff` {message_id, reason, pool: "specialist"} (actor `system`) and notification
+`pool:specialist` / kind `handoff` (migration 0011), once per message; code finding
+`follow_up_without_handoff`. Citable ids besides `tool:` and `kb:`: `verdict:<intent>`,
+`derived:open_balance:<invoice>`, `not_found:<reference>` (code-built JSON lines in the context;
+the draft record in `TicketState.draft` carries `handoff`, `pre_handoff_reason` and `facts`
+[{tag, content}] for `guard_output`). An SOP call record of `get_order` carries `reference` (a
+plain id); an SOP result may carry `order_ambiguous` or `order_withheld` (true: no tool block of
+that run reaches the drafter).
 Idempotency keys of round r >= 1 are `sha256(json([ns, ticket, message, ordinal, action_type,
 entity_id, r]))`; round 0 keeps the M5a formula (`agent.sop.keys.idempotency_key`). One
 LangGraph thread per message run: `thread_id = f"{ticket_id}:{message_id}"`.

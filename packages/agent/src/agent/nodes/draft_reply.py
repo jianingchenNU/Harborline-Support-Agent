@@ -22,6 +22,29 @@ method="json_schema")`, system = the prompt file `draft_reply`, human = the cont
 that cites an id the context does not carry gets one repair request; a second failure is
 `draft_failed` and nothing is stored. A model failure is `model_unavailable`.
 
+M6.4 (KB end-to-end dev round 2): a KB-only run (`needs_kb`, no tool result, no verdict, no
+executed action) asks `KbDraftOutput` instead, with the addendum `draft_reply_kb_only` appended to
+the system message; the answer declares its `coverage`. `not_covered` stores no draft and sends
+nothing: review reason `no_grounding` (→ `human_review`), event `draft.not_covered`
+{message_id, coverage}. `answered` and `partly` take the normal path; `draft.created` then carries
+`coverage`. Every other run keeps `DraftOutput` and the plain system message.
+
+M6.5 (owner rulings of 2026-12-21):
+- a) `DraftOutput.handoff`: a draft that names a reason (`conflicting_records`, `missing_data`,
+  `needs_specialist`) is stored as usual and makes the reason the run's review reason (when the
+  run has none that needs a human): the ticket ends `human_review` with it, never resolved. ONE
+  notification `pool:specialist` / `handoff` and ONE event `ticket.handoff` {message_id, reason,
+  pool} (actor `system`) per message. `not_covered` wins over a handoff.
+- b) The context carries facts code built (`agent.drafting.derived`): the open balance of each
+  typed customer invoice (`[derived:open_balance:<no>]`) and a fixed statement for each order
+  reference the buyer wrote that `get_order` did not find (`[not_found:<reference>]`); both are
+  citable.
+- c) A paragraph with `decline: internal_data` gets the sentence code writes
+  (`agent.drafting.decline.apply_declines`) before it is rendered or stored. `verdict:<intent>` is
+  a citable id when that verdict is in the context; the drafter's own repair lets an unknown
+  `verdict:` id through to the output guard, whose code checks report `unknown_citation` and
+  trigger the one redraft (lead ruling): it is never accepted or sent.
+
 The effect (one fenced transaction): the earlier non-superseded drafts of the message become
 `superseded`, the new version is stored (`ready`; `send_gate` holds it), event `draft.created`
 {draft_id, message_id, version, kind, language} (actor `agent`: the text is model output). A
@@ -64,8 +87,16 @@ from agent.drafting.context import (
     tool_blocks,
     valid_address,
 )
+from agent.drafting.decline import apply_declines
+from agent.drafting.derived import derived_facts, not_found_facts
 from agent.drafting.language import reply_language
-from agent.drafting.models import DraftOutput
+from agent.drafting.models import (
+    HANDOFF_KIND,
+    HANDOFF_POOL,
+    HANDOFF_REASONS,
+    DraftOutput,
+    KbDraftOutput,
+)
 from agent.drafting.render import render_reply
 from agent.drafting.version import (
     PHASE_EXECUTED,
@@ -85,16 +116,24 @@ from common.approvals.models import Notification, ReplyDraft
 from common.logging import get_logger
 from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
-from common.tickets.models import Message
+from common.tickets.models import Message, TicketEvent
 from policy.sops.registry import default_sop_registry
 from rag.retrieval import RetrievalParams
 
 NAME = "draft_reply"
 PROMPT = "draft_reply"
+KB_ONLY_PROMPT = "draft_reply_kb_only"  # M6.4: appended for a KB-only draft
 ROLE = "reasoning"
 ACTOR = "agent"  # the draft is model output (owner ruling 1)
 ACTOR_SYSTEM = "system"
 EVENT_CREATED = "draft.created"
+EVENT_NOT_COVERED = "draft.not_covered"
+EVENT_HANDOFF = "ticket.handoff"
+# M6.5a: run reasons a handoff replaces (none of them ends with a person: a handoff ALWAYS ends in
+# `human_review`, owner ruling 1); a stronger human-needed reason of the run stays
+HANDOFF_REPLACES: frozenset[str | None] = frozenset({None, "reply_required", "needs_info"})
+VERDICT_PREFIX = "verdict:"
+NOT_COVERED = "not_covered"
 EVENT_FOLLOWUP = "ticket.followup_created"
 FOLLOWUP_POOL = "documentation"
 FOLLOWUP_KIND = "document_followup"
@@ -226,6 +265,18 @@ def needs_kb(state: Mapping[str, Any], not_issued: Sequence[str]) -> bool:
         for r in records(state.get("sop_results"))
     )
     return bool(intents & KB_INTENTS) or rejected or bool(not_issued)
+
+
+def kb_only(state: Mapping[str, Any], not_issued: Sequence[str]) -> bool:
+    """M6.4: the draft rests on retrieved documents alone: `needs_kb` holds and the run has no
+    tool result, no verdict and no executed action."""
+    sop_results = records(state.get("sop_results"))
+    return (
+        needs_kb(state, not_issued)
+        and not tool_blocks(sop_results)
+        and not any(isinstance(r.get("verdict"), Mapping) for r in sop_results)
+        and not executed_ok(state)
+    )
 
 
 def executed_view(state: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -400,27 +451,39 @@ class DraftFailed(Exception):
     """The answers cited ids outside the context twice, or did not fit the schema."""
 
 
-async def ask_model(ctx: RunContext, context: str, known: frozenset[str]) -> DraftOutput:
+async def ask_model(
+    ctx: RunContext, context: str, known: frozenset[str], *, kb_only_draft: bool = False
+) -> DraftOutput:
     """One request, and one repair when the answer cites an unknown id or does not parse.
-    `DraftFailed` after the repair; any other failure propagates (`model_unavailable`)."""
-    prompt = load_prompt(PROMPT)
+    `DraftFailed` after the repair; any other failure propagates (`model_unavailable`).
+
+    A KB-only draft (M6.4) asks `KbDraftOutput` with the addendum appended to the system
+    message; a `not_covered` answer is returned as it is (no draft is stored, so no repair)."""
+    system = load_prompt(PROMPT).text
+    schema: type[DraftOutput] = DraftOutput
+    if kb_only_draft:
+        system = f"{system}\n\n{load_prompt(KB_ONLY_PROMPT).text}"
+        schema = KbDraftOutput
     model = ctx.deps.models.get(ROLE)
-    structured = model.with_structured_output(DraftOutput, method="json_schema")
+    structured = model.with_structured_output(schema, method="json_schema")
     human = context
     for attempt in range(2):
         if attempt:
             await keep_lease(ctx)
         try:
             answer: Any = await structured.ainvoke(
-                [SystemMessage(content=prompt.text), HumanMessage(content=human)]
+                [SystemMessage(content=system), HumanMessage(content=human)]
             )
-            output = DraftOutput.model_validate(answer)
+            output = schema.model_validate(answer)
         except Exception as err:
             if _is_parse_error(err):
                 human = context + "\n\n" + "Your previous answer did not fit the schema."
                 continue
             raise
-        unknown = unknown_citations(output, known)
+        if isinstance(output, KbDraftOutput) and output.coverage == NOT_COVERED:
+            return output
+        # an unknown `verdict:` id goes on to the output guard (unknown_citation, one redraft)
+        unknown = [u for u in unknown_citations(output, known) if not u.startswith(VERDICT_PREFIX)]
         if not unknown:
             return output
         human = context + "\n\n" + REPAIR_NOTE.format(ids=", ".join(unknown[:10]))
@@ -487,12 +550,19 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         ]
     )
     retrieved = Retrieved(None)
+    kb_only_draft = kb_only(state, not_issued)
     if needs_kb(state, not_issued):
         retrieved = await retrieve(ctx, read.query)
         if retrieved.reason is not None and not (tools or verdicts):
             # the knowledge base was the only ground: no draft without it
             update = {"path": [NAME], "review_reason": retrieved.reason}
             return await record_update(ctx, NAME, update, seq=seq)
+    derived = derived_facts(tools)
+    not_found = (
+        not_found_facts(sop_results, message_text=f"{read.subject}\n{read.language_text}")
+        if read.from_buyer
+        else []
+    )
     data = DraftContextInput(
         language=language.code,
         subtasks=subtask_order(state),
@@ -505,6 +575,8 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         kb=retrieved.blocks,
         executed=executed_view(state) if post_execution and read.from_buyer else [],
         earlier=read.earlier,
+        derived=derived,
+        not_found=not_found,
     )
     context = render_context(data)
     feedback = guard_feedback(records(state.get("guard_findings")))
@@ -512,7 +584,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         context = f"{context}\n{feedback}"
     await keep_lease(ctx)  # LeaseLost propagates
     try:
-        output = await ask_model(ctx, context, known_ids(data))
+        output = await ask_model(ctx, context, known_ids(data), kb_only_draft=kb_only_draft)
     except DraftFailed:
         _log.warning("draft_failed", ticket_id=state["ticket_id"])
         return await record_update(
@@ -525,10 +597,28 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         return await record_update(
             ctx, NAME, {"path": [NAME], "review_reason": MODEL_UNAVAILABLE}, seq=seq
         )
+    coverage = output.coverage if isinstance(output, KbDraftOutput) else None
+    if coverage == NOT_COVERED:
+        return await record_not_covered(ctx, state, seq=seq)
     uncovered = uncovered_subtasks(output, data.subtasks)
     if uncovered:  # the output guard of M6.2b refuses it; logged here
         _log.info("draft_uncovered_subtasks", ticket_id=state["ticket_id"], count=len(uncovered))
-    output = output.model_copy(update={"language": language.code})
+    output = apply_declines(
+        DraftOutput.model_validate(
+            output.model_dump(exclude={"coverage"}) | {"language": language.code}
+        )
+    )
+    handoff = output.handoff
+    reason_now = state.get("review_reason")
+    # the run's reason before any handoff of an earlier pass of this message (the redraft)
+    base_reason = (
+        (state.get("draft") or {}).get("pre_handoff_reason")
+        if reason_now in HANDOFF_REASONS
+        else reason_now
+    )
+    # no handoff (an earlier pass's is void), or a stronger human-needed reason: it stays
+    replaces = handoff is not None and base_reason in HANDOFF_REPLACES
+    new_reason = handoff if replaces else base_reason
     rendered = render_reply(
         output,
         ticket_ref=read.ticket_ref,
@@ -583,8 +673,26 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 "version": version,
                 "kind": kind,
                 "language": language.code,
+                **({} if coverage is None else {"coverage": coverage}),
             },
         )
+        if handoff is not None and not await handed_off(session, ticket_id, message_id):
+            session.add(
+                Notification(
+                    recipient=f"pool:{HANDOFF_POOL}", kind=HANDOFF_KIND, ticket_id=ticket_id
+                )
+            )
+            await append_event(
+                session,
+                ticket_id=ticket_id,
+                type=EVENT_HANDOFF,
+                actor=ACTOR_SYSTEM,
+                payload={
+                    "message_id": str(message_id),
+                    "reason": handoff,
+                    "pool": HANDOFF_POOL,
+                },
+            )
         if followup:
             for doc in not_issued:
                 session.add(
@@ -603,7 +711,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                         "reason": "document_not_issued",
                     },
                 )
-        return {
+        out: dict[str, Any] = {
             "path": [NAME],
             "draft": {
                 "draft_id": str(draft_id),
@@ -613,8 +721,49 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 "status": READY,
                 # M6.2b: the knowledge-base chunks of the context (ids only), for guard_output
                 "kb_ids": [k.chunk_id for k in retrieved.blocks],
+                # M6.5: the draft's handoff and the facts code built, for guard_output
+                "handoff": handoff,
+                "pre_handoff_reason": base_reason,
+                "facts": [
+                    {"tag": f.tag, "content": dict(f.content)} for f in [*derived, *not_found]
+                ],
             },
         }
+        if new_reason != reason_now:
+            out["review_reason"] = new_reason
+        return out
+
+    return await record_effect(ctx, NAME, write, seq=seq)
+
+
+async def handed_off(session: AsyncSession, ticket_id: UUID, message_id: UUID) -> bool:
+    """Whether this message already handed its ticket off (one notification per message)."""
+    stmt = (
+        select(TicketEvent.id)
+        .where(
+            TicketEvent.ticket_id == ticket_id,
+            TicketEvent.type == EVENT_HANDOFF,
+            TicketEvent.payload["message_id"].astext == str(message_id),
+        )
+        .limit(1)
+    )
+    return (await session.execute(stmt)).scalar_one_or_none() is not None
+
+
+async def record_not_covered(ctx: RunContext, state: TicketState, *, seq: int) -> dict[str, Any]:
+    """M6.4: the retrieved documents do not answer the question: no draft, no reply; the run goes
+    to `human_review` / `no_grounding` and the ticket's history says why."""
+    ticket_id, message_id = UUID(state["ticket_id"]), UUID(state["message_id"])
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        await append_event(
+            session,
+            ticket_id=ticket_id,
+            type=EVENT_NOT_COVERED,
+            actor=ACTOR,
+            payload={"message_id": str(message_id), "coverage": NOT_COVERED},
+        )
+        return {"path": [NAME], "review_reason": NO_GROUNDING}
 
     return await record_effect(ctx, NAME, write, seq=seq)
 
@@ -624,12 +773,15 @@ __all__ = [
     "DRAFT_FAILED",
     "EVENT_CREATED",
     "EVENT_FOLLOWUP",
+    "EVENT_HANDOFF",
+    "EVENT_NOT_COVERED",
     "KB_UNAVAILABLE",
     "NAME",
     "NO_GROUNDING",
     "draft_reply",
     "executed_view",
     "guard_feedback",
+    "kb_only",
     "not_issued_documents",
     "read_run",
     "subtask_order",

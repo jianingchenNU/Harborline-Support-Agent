@@ -35,6 +35,7 @@ from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.deps import GraphDeps, load_ticket, record_effect, run_context
+from agent.drafting.derived import PLAIN_ID
 from agent.runs.lease import TOOL_CALL_TIMEOUT_S
 from agent.sop.allowlist import allowed_tools
 from agent.sop.budget import Budget
@@ -172,6 +173,20 @@ async def other_buyers_reference(
     return scope == "other"
 
 
+def order_reference(name: str, pending: Mapping[str, Any]) -> str | None:
+    """M6.5b: the reference a `get_order` call asked for, when it is a plain id (the drafter's
+    not-found statement names it as the buyer wrote it); None otherwise."""
+    if name != "get_order":
+        return None
+    arguments: object = pending.get("arguments")
+    if not isinstance(arguments, Mapping):
+        return None
+    ref: object = cast(Mapping[str, Any], arguments).get("ref")
+    if isinstance(ref, str) and PLAIN_ID.fullmatch(ref):
+        return ref
+    return None
+
+
 def digest(content: Any) -> str:
     text = json.dumps(content, sort_keys=True, ensure_ascii=True, default=str)
     return hashlib.sha256(text.encode("ascii")).hexdigest()
@@ -216,20 +231,21 @@ async def sop_call_tool(state: SopState, config: RunnableConfig) -> dict[str, An
     budget = Budget.from_dict(state["budget"]).record(call_made=True, new_facts=new_facts)
     not_allowed = outcome.outcome == REFUSED and outcome.error_type == TOOL_NOT_ALLOWED
     call_id = str(pending.get("id"))
+    record: dict[str, Any] = {
+        "call_id": call_id,
+        "name": name,
+        "tool": name,
+        "outcome": outcome.outcome,
+        "error_type": outcome.error_type,
+        # M6.1: the typed result of an OK call (the drafter's `[tool:<id>]` block)
+        "result": outcome.content if outcome.outcome == OK else None,
+    }
+    reference = order_reference(name, pending)
+    if reference is not None:  # M6.5b: the drafter's not-found statement names it
+        record["reference"] = reference
     update: dict[str, Any] = {
         "path": [*(state.get("path") or []), NAME],
-        "calls": [
-            *calls,
-            {
-                "call_id": call_id,
-                "name": name,
-                "tool": name,
-                "outcome": outcome.outcome,
-                "error_type": outcome.error_type,
-                # M6.1: the typed result of an OK call (the drafter's `[tool:<id>]` block)
-                "result": outcome.content if outcome.outcome == OK else None,
-            },
-        ],
+        "calls": [*calls, record],
         "transcript": [
             *(state.get("transcript") or []),
             {"kind": RESULT, "id": call_id, "content": _model_text(outcome)},

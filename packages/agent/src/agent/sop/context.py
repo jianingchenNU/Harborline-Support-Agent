@@ -29,6 +29,8 @@ import json
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
+
 from agent.classify import human_content
 from agent.deps import RunContext
 from agent.nodes.classify import MessageInput, message_input
@@ -71,6 +73,45 @@ async def buyer_email(ctx: RunContext, state: SopState) -> str | None:
         )
         await session.rollback()
     return None if found is None else human_content(found[0], found.attachments)
+
+
+async def buyer_thread_text(ctx: RunContext, state: SopState) -> str | None:
+    """M6.5b (owner ruling 4): the text in which the buyer may have named an order: THIS
+    message (subject and body) and the earlier inbound messages of the ticket from verified
+    contacts of the ticket's buyer. None when this message is not from a verified contact of the
+    ticket's buyer (then nothing is read for the rule). Never shown to a model."""
+    async with ctx.session() as session:  # one short read
+        message = await session.get(Message, UUID(state["message_id"]))
+        if message is None:
+            raise NotFound("message of the run does not exist")
+        ticket = await session.get(Ticket, UUID(state["ticket_id"]))
+        if ticket is None:
+            raise NotFound("ticket of the run does not exist")
+        if not from_ticket_buyer(message, ticket) or ticket.buyer_id is None:
+            await session.rollback()
+            return None
+        earlier = (
+            (
+                await session.execute(
+                    select(Message).where(
+                        Message.ticket_id == ticket.id,
+                        Message.id != message.id,
+                        Message.direction == "inbound",
+                        Message.sender_verified.is_(True),
+                        Message.buyer_id == ticket.buyer_id,
+                        Message.received_at <= message.received_at,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        parts = [
+            f"{m.subject or ''}\n{m.body_text or ''}\n{m.body_en or ''}"
+            for m in [message, *earlier]
+        ]
+        await session.rollback()
+    return "\n".join(parts)
 
 
 async def email_block(ctx: RunContext, state: SopState) -> str:

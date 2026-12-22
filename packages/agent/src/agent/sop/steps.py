@@ -72,6 +72,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC
+from enum import StrEnum
 from functools import lru_cache
 from typing import Any, cast
 from uuid import UUID
@@ -93,7 +94,7 @@ from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.auto_total import read_auto_approved_total
 from agent.sop.code_reads import CodeReadFailed, read_tool
-from agent.sop.context import buyer_email
+from agent.sop.context import buyer_email, buyer_thread_text
 from agent.sop.evidence import count_damage_photos
 from agent.sop.facts import (
     CHANGE_LINES,
@@ -164,6 +165,23 @@ BUYER_MESSAGE_NEEDS_REPLY = "buyer_message_needs_reply"
 UNSUPPORTED_CHANGE = "unsupported_change"
 SANCTIONS_HIT = "sanctions_hit"  # M6.2a: the order's destination is on the (demo) list
 ORDER_FACT = "order"
+# M6.5b (owner ruling 4, 2026-12-21): the `list_orders` fact and the statuses of a closed order.
+ORDERS_FACT = "orders"
+CLOSED_ORDER_STATUSES = frozenset({"DELIVERED", "CANCELLED"})
+ORDER_AMBIGUOUS = "order_ambiguous"
+ORDER_WITHHELD = "order_withheld"
+LIST_ORDERS_TOOL = "list_orders"
+LIST_ORDERS_LIMIT = 20  # the tool's maximum (`commerce_mcp` OrderLimit)
+
+
+class OrderScope(StrEnum):
+    """What M6.5b's rule says about the order data of an SOP run (owner ruling 4)."""
+
+    STANDS = "stands"  # the buyer named the order, or code proved at most one open order
+    AMBIGUOUS = "ambiguous"  # ask which order: `needs_info`, no order data to the drafter
+    WITHHELD = "withheld"  # every named reference was not found: no order data to the drafter
+
+
 INVOICE_TOOL = "get_invoice"
 NOISE_SOP = "SOP-NOI-01"  # intent `auto_reply_or_noise` (intent_map.yaml)
 CHANGE_KIND = "change_kind"  # a buyer fact (BUYER_FACTS)
@@ -571,8 +589,13 @@ async def decide_update(
     invoices_failed: bool = False,
     auto_total: Money | None = None,
     recipient: RecipientCheck | None = None,
+    order_scope: OrderScope = OrderScope.STANDS,
 ) -> dict[str, Any]:
     """The update of `sop_decide` (see the module doc); `session` is its effect transaction.
+    `order_scope` (M6.5b, owner ruling 4, `order_scope`): AMBIGUOUS asks which order
+    (`needs_info`, ask_for ["order"], `order_ambiguous`); WITHHELD (every named reference was not
+    found) keeps the SOP's own route and marks `order_withheld`; in both no order data reaches
+    the drafter (`agent.drafting.context.tool_blocks`), the not-found statement does.
     `invoices`: the `get_invoice` result `sop_decide` read by code (D-OVERPAY), or None.
     `auto_total`: the buyer's auto-approved 30-day total read by code (M6.1c), or None (the
     fail-closed total)."""
@@ -582,6 +605,11 @@ async def decide_update(
     if change_kind_of(facts) in UNSUPPORTED_CHANGE_KINDS:
         update["review_reason"] = UNSUPPORTED_CHANGE
         return update
+    if order_scope is OrderScope.AMBIGUOUS:
+        update.update(review_reason=NEEDS_INFO, ask_for=[ORDER_FACT], order_ambiguous=True)
+        return update
+    if order_scope is OrderScope.WITHHELD:  # the route stays the SOP's; the drafter sees no order
+        update[ORDER_WITHHELD] = True
     missing = missing_facts(spec, facts)
     if missing:
         update.update(review_reason=NEEDS_INFO, ask_for=missing)
@@ -748,6 +776,95 @@ async def check_recipient(state: SopState, config: RunnableConfig, address: str)
     return RecipientCheck(address, contact.contact_id)
 
 
+def listed_orders(facts: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The orders of the run's `list_orders` result (typed), or []."""
+    value: object = facts.get(ORDERS_FACT)
+    if isinstance(value, Mapping):
+        value = cast(Mapping[str, Any], value).get(ORDERS_FACT)
+    if not isinstance(value, list | tuple):
+        return []
+    return [
+        cast(Mapping[str, Any], o) for o in cast(Sequence[object], value) if isinstance(o, Mapping)
+    ]
+
+
+def open_orders(orders: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [o for o in orders if str(o.get("status")) not in CLOSED_ORDER_STATUSES]
+
+
+def has_order_data(state: SopState) -> bool:
+    facts = state.get("facts") or {}
+    return ORDER_FACT in facts or ORDERS_FACT in facts
+
+
+def order_refs(order: Mapping[str, Any]) -> list[str]:
+    return [
+        str(v).strip()
+        for k in ("so_no", "po_no")
+        if isinstance(v := order.get(k), str) and v.strip()
+    ]
+
+
+def _named(text: str, ref: str) -> bool:
+    pattern = r"(?<![A-Za-z0-9])" + re.escape(ref) + r"(?![A-Za-z0-9])"
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def fetched_orders(state: SopState) -> list[Mapping[str, Any]]:
+    facts = state.get("facts") or {}
+    order = _order(state)
+    return [*([order] if order else []), *listed_orders(facts)]
+
+
+def not_found_refs(state: SopState) -> list[str]:
+    """The plain references of the run's `get_order` calls that answered NotFound."""
+    return [
+        str(c["reference"])
+        for c in state.get("calls") or []
+        if c.get("name") == "get_order"
+        and c.get("error_type") == "NotFound"
+        and isinstance(c.get("reference"), str)
+    ]
+
+
+async def read_open_order_count(state: SopState, config: RunnableConfig) -> int | None:
+    """M6.5b: the buyer's open orders, counted by code from ONE unfiltered `list_orders` read at
+    the tool's maximum limit; None when the read fails or the list may be truncated (as many
+    rows as the limit), so completeness cannot be shown. Never offered to a model."""
+    ctx = run_context(config)
+    await keep_lease(ctx)  # LeaseLost propagates
+    try:
+        content = await read_tool(ctx.deps, state, LIST_ORDERS_TOOL, {"limit": LIST_ORDERS_LIMIT})
+    except CodeReadFailed:
+        return None
+    orders = listed_orders({ORDERS_FACT: content})
+    if len(orders) >= LIST_ORDERS_LIMIT:
+        return None
+    return len(open_orders(orders))
+
+
+async def order_scope(ctx: RunContext, state: SopState, config: RunnableConfig) -> OrderScope:
+    """M6.5b (owner ruling 4). Only for a run with order data and a message of the ticket's
+    buyer. The text is this message and the earlier ones of verified contacts of the buyer:
+    - it names an order the run fetched: the data stands;
+    - it names only references `get_order` did not find: the SOP's route stands, but no order
+      data reaches the drafter (the not-found statement does);
+    - it names no order: code reads the buyer's complete, unfiltered order list; at most one
+      open order stands, else (more than one, a list that may be truncated, a failed read) the
+      run asks which order, with no order data."""
+    if not has_order_data(state):
+        return OrderScope.STANDS
+    text = await buyer_thread_text(ctx, state)  # short read, closed at once
+    if text is None:
+        return OrderScope.STANDS
+    if any(_named(text, ref) for o in fetched_orders(state) for ref in order_refs(o)):
+        return OrderScope.STANDS
+    if any(_named(text, ref) for ref in not_found_refs(state)):
+        return OrderScope.WITHHELD
+    count = await read_open_order_count(state, config)
+    return OrderScope.STANDS if count is not None and count <= 1 else OrderScope.AMBIGUOUS
+
+
 async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
     seq = seq_of(state)
@@ -767,7 +884,8 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     auto_total: Money | None = None
     total_currency = auto_total_currency(state)
     sends_documents = SEND_DOCUMENT in _spec(state).actions
-    if reads_invoices(state) or total_currency is not None or sends_documents:
+    order_read = has_order_data(state)  # M6.5b: the rule may read the buyer's order list
+    if reads_invoices(state) or total_currency is not None or sends_documents or order_read:
         stored = await replayed_effect(ctx, DECIDE, seq=seq)
         if stored is not None:  # recorded: nothing is read again
             return stored
@@ -777,6 +895,7 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     if total_currency is not None:
         auto_total = await read_auto_total(state, config, total_currency)
     recipient = None if address is None else await check_recipient(state, config, address)
+    scope = await order_scope(ctx, state, config) if order_read else OrderScope.STANDS
 
     async def write(session: AsyncSession) -> dict[str, Any]:
         update = await decide_update(
@@ -787,6 +906,7 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
             invoices_failed=invoices_failed,
             auto_total=auto_total,
             recipient=recipient,
+            order_scope=scope,
         )
         verdict = update.get("verdict")
         if verdict is not None:

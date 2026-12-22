@@ -3,7 +3,8 @@
 Order: coverage of every subtask (`uncovered_subtask`), cited ids (`unknown_citation`), the
 commitments of change B (`guards.output.commitment_findings`), internal data, PII of other
 parties, account data when the recipient is restricted (an unverified or look-alike sender),
-language and glossary. Every finding is a `guards.output.Finding`; a detail names a kind, an
+language and glossary; M6.5a: follow-up wording without a handoff
+(`agent.drafting.followup`). Every finding is a `guards.output.Finding`; a detail names a kind, an
 intent or an amount in minor units, never the text it found.
 """
 
@@ -17,6 +18,7 @@ from agent.drafting.checks import (
     uncovered_subtasks,
     unknown_citations,
 )
+from agent.drafting.followup import follow_up_findings
 from agent.drafting.models import DraftOutput
 from guards.output import (
     Evidence,
@@ -67,6 +69,7 @@ def code_findings(
         findings += account_data_findings(body)
     findings += language_findings(body, target_language)
     findings += glossary_findings(body, source_text)
+    findings += follow_up_findings(body, language=target_language, handoff=output.handoff)
     return list(dict.fromkeys(findings))
 
 
