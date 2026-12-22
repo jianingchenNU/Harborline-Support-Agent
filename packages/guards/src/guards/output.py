@@ -411,23 +411,26 @@ def account_data_findings(body: str, *, known_refs: Iterable[str] = ()) -> list[
         + [  # M6 gate 3, R5: with no evidence at all, every money or date number is one
             Finding(
                 ACCOUNT_DATA,
-                f"{u.text[:40]}: a {u.kind.replace('_', ' ')} in a reply to a"
+                f"{u.text[:40]}: {'an' if u.kind[0] in 'aeiou' else 'a'}"
+                f" {u.kind.replace('_', ' ')} in a reply to a"
                 " sender who is not verified",
             )
             for u in untraced_numbers(body, NumberEvidence())
-            if u.kind in ACCOUNT_KINDS
+            if u.kind in ACCOUNT_KINDS or u.committed
         ]
     )
 
 
-# the kinds of `untraced_numbers` that are money or date data (R5); counts, durations, other
-# numbers and identifiers are not (identifiers have their own patterns above)
+# the kinds of `untraced_numbers` that are money, date or account data (R5; evidence rule v2,
+# ruling T8): amounts, percentages, every date part, times, numbers held only verbatim, fractions,
+# quantities before an unknown noun, long identifiers and a failed check. Durations, goods counts,
+# list markers and identifiers with their label are not (identifiers have their own patterns
+# above); any number in a sentence with a commitment term is (`Untraced.committed`).
 ACCOUNT_KINDS = frozenset(
     {
-        "amount", "percentage", "date", "money_value_without_currency",
-        "bare_number_in_a_money_sentence", "number_word_in_a_money_sentence",
-        "fraction_or_multiple", "percent_compound", "currency_without_its_amount",
-        "two_currencies_with_a_bare_dollar", "unreadable_amount",
+        "amount", "percentage", "date", "day", "day_month", "week", "year", "time", "unreadable",
+        "unreadable_date", "verbatim", "number", "fraction", "percent_compound", "unknown_noun",
+        "long_identifier", "check_failed", "second_currency", "two_currencies_with_a_bare_dollar",
     }
 )  # fmt: skip
 

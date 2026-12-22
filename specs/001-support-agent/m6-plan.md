@@ -591,6 +591,63 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    evidence itself (A6, R5). Measured after A1 to A8: the 70 ordinary replies 0 alarms; recorded
    paragraphs the replays reach 0; one sentence of the superseded round-2 reply-dev recording of
    rp-d01 holds the buyer's date (accepted false alarm, plan §8).
+23. **M6 gate round 3: every number has one role and evidence of that role (implementer,
+   2026-12-22; the lead's brief S1 to S6 and rulings T1b, T2 to T11; FOR OWNER REVIEW: it
+   replaces decision 22 (a) and its decisions within the rulings, (c) and (d)).**
+   (a) `common.number_evidence` is rewritten (about 700 code lines instead of 971): one role per
+   number from its form and position and one decision `NumberEvidence.accepts` against evidence
+   of that role, default deny; no money-sentence switch (plan §8 "PRINCIPLE"). The evidence is
+   typed by origin (S2): typed fields, product names (nouns only), KB and policy texts (numbers,
+   durations, phrases), outside text (identifiers and, T1b, the buyer's contiguous goods phrase).
+   `common.written_dates.read_dates` is public for it.
+   (b) Call sites: the snapshot is version 2 and carries the message id; `draft_reply` writes it
+   with the message id, `guard_output` and the decision API refuse a snapshot of another message
+   (S3); the decision API adds the approved amounts of the decision to the evidence (S3), and
+   fails closed without a snapshot by `has_numbers`. S4: `untraced_numbers` returns
+   `check_failed` instead of raising, `code_findings` returns `guard_failed` for a raise (one
+   redraft, then `human_review`), `reply_text_findings` returns `check_failed` (a 422).
+   `guards.output.ACCOUNT_KINDS` lists the new kinds and a finding in a commitment sentence
+   counts (T8).
+   (c) Decisions within the rulings: a range end is no single value; "quarter" is a fraction only
+   before a partitive, else a time unit; a time unit wins over a goods noun after a number ("5-10
+   business days"); an amount noun as the head after a number makes it no goods quantity ("40
+   plus shipment costs"); labelled digits in outside text ("PO 5120") are identifiers; an
+   identifier of a KB text ("HS code 7013.37") is also a digit identifier for T7; the long
+   identifier's "directly after" is the nearest previous word that is no function word; T1b's
+   partitives are the partitive list plus "von" and "di"; T11 product names are kept whole in
+   the snapshot (`products`, at most 200 characters) and matched on word boundaries; outside text
+   is named by field (the list plus the suffixes `_name`, `_note(s)`, `_ref(erence)`, `_email`,
+   `_address`, product-name fields excepted); a run of numbers longer than nine tokens is no long
+   identifier (S6: "77 77 77 ..." stays linear). After the test-author's tests (31a0ddb, 6df8707,
+   d28d601): day and month without a year as a role of its own; E4 ported, with the reader's own
+   pairing of amount and currency; number words read as the longest hyphen chain
+   ("quatre-vingt-dix"), zero and null checked, "pour cent" and its forms a percent phrase;
+   "due"/"sei" count before a capitalised closed-class word or a time unit (R3a, A3); grouped
+   numbers by value (A5); a count noun in a table header (A2); a partitive and "out of" between a
+   number and its noun (B2); a lone "1." at a line start is a list item; "a dozen" a multiple
+   word (E5); Latin year compounds ("trienal", "biennale") durations; a time after a date a time;
+   "n°" a label; a weight a quantity; an e-mail address no web address; phone digits of a fact
+   digit identifiers (T7); identifier labels of one kind (SKU, version, document); a weight
+   only outside a sentence with an amount noun ("The total is 960 pounds net" stays held on the
+   restricted path); numbers inside an e-mail address are left to the PII checks; a snapshot
+   without a message id, or of another message, is refused when the caller names its message
+   (S3, R4: the product always writes the id, so a missing one fails closed).
+   (e) Measured on the committed code: replayed recordings 0 findings on 93 paragraphs; the
+   1,082 older held sentences: on the restricted path nothing held before passes; on the other
+   paths the sentences that pass are the lead's false-alarm probes and sentences correct against
+   their fixture's evidence (the 30-45 day sea transit, the table and unit lines with complete
+   evidence, the approved EUR 96.00); red-team 1: 85 of 86 held; the date red-team 141 of 141; the 70
+   ordinary replies 1 alarm (the difference 38, plan §8); the kb-e2e replays 0 misses; timing:
+   the S6 shapes linear (all under 1 s at 80,000 characters), a recorded reply body about 1.3 ms.
+   (d) Measured before the commit with T1b (prototype on the repository's code, the same module
+   now): replayed recordings 0 findings on 93 paragraphs; the 1,082 older held sentences: nothing
+   that production held passes on the restricted path (0 of 528), and on the other paths only the
+   lead's own false-alarm probes and sentences that are correct against their fixture's evidence
+   pass (the 30-45 day sea transit, the table and unit lines with complete evidence, the approved
+   EUR 96.00); red-team 1: 85 of 86 held (not held: "We will waive the storage fee.", a known
+   limit); the date red-team 141 of 141; the 70 ordinary replies 1 alarm; the fixtures with
+   complete evidence 9 of 86 (by class in plan §8). Cost: linear in every shape, at most 0.8 s at
+   80,000 characters.
 
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 

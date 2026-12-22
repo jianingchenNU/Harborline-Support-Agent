@@ -643,6 +643,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         ],
         kb_texts=[k.block for k in retrieved.blocks],
         buyer_texts=[read.current, *(m.text for m in read.earlier)],
+        message_id=state["message_id"],  # S3: the snapshot is evidence of this message only
     ).to_json()
     draft_id = uuid4()
     ticket_id, message_id = UUID(state["ticket_id"]), UUID(state["message_id"])

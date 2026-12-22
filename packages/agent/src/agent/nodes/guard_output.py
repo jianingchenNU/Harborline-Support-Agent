@@ -249,12 +249,14 @@ def run_number_evidence(
     seen: Context,
     facts: Sequence[tuple[str, Mapping[str, Any]]],
     kb_texts: Sequence[str],
+    message_id: str,
 ) -> NumberEvidence:
     """M6 gate 3: the evidence `draft_reply` stored with the draft; a draft stored without one
-    (before migration 0012) is judged by the same evidence built from what this pass reads."""
+    (before migration 0012) is judged by the same evidence built from what this pass reads.
+    Evidence rule v2 (S3): a snapshot of another message is no evidence of this one."""
     if inputs.evidence_snapshot is not None:
         try:
-            return NumberEvidence.from_json(inputs.evidence_snapshot)
+            return NumberEvidence.from_json(inputs.evidence_snapshot, message_id=message_id)
         except ValueError:
             _log.warning("evidence_snapshot_invalid")
     return number_evidence_from(
@@ -266,6 +268,7 @@ def run_number_evidence(
         ],
         kb_texts=kb_texts,
         buyer_texts=inputs.source,
+        message_id=message_id,
     )
 
 
@@ -302,7 +305,9 @@ async def judge(
         kb_texts=kb_texts,
         derived=[content for _, content in facts],
     )
-    number_evidence = run_number_evidence(inputs, seen, facts, kb_texts)
+    number_evidence = run_number_evidence(
+        inputs, seen, facts, kb_texts, message_id=str(state["message_id"])
+    )
     source = "\n".join(
         [
             *inputs.source,

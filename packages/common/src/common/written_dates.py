@@ -192,6 +192,11 @@ def _read_dates(norm: str) -> list[tuple[int, int, DateRef]]:
     return sorted(found, key=lambda item: item[0])
 
 
+def read_dates(norm: str) -> list[tuple[int, int, DateRef]]:
+    """(start, end, date) of every date read in an already normalised text, in order."""
+    return _read_dates(norm)
+
+
 def read_date_spans(norm: str) -> list[tuple[int, int]]:
     """(start, end) of every date read in an already normalised text, in order."""
     return [(s, e) for s, e, _ in _read_dates(norm)]

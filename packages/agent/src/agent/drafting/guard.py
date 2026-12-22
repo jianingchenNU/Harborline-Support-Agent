@@ -22,6 +22,7 @@ from agent.drafting.checks import (
 )
 from agent.drafting.followup import follow_up_findings
 from agent.drafting.models import DraftOutput
+from common.logging import get_logger
 from common.number_evidence import (
     UNTRACED_NUMBER,
     NumberEvidence,
@@ -41,6 +42,8 @@ from guards.output import (
 )
 
 UNCOVERED_SUBTASK = "uncovered_subtask"
+GUARD_FAILED = "guard_failed"  # S4: a code check raised
+_log = get_logger(__name__)
 UNKNOWN_CITATION = "unknown_citation"
 
 
@@ -61,7 +64,48 @@ def code_findings(
     superseded: Iterable[Pair] = (),
     number_evidence: NumberEvidence | None = None,
 ) -> list[Finding]:
-    own_domains = tuple(own_domains)
+    """The code checks of a draft. Evidence rule v2, S4: a check that raises is one
+    `guard_failed` finding, so the draft is redrafted once and then held; it never fails the
+    run."""
+    try:
+        return _code_findings(
+            output=output,
+            body=body,
+            target_language=target_language,
+            subtasks=subtasks,
+            known_ids=known_ids,
+            evidence=evidence,
+            source_text=source_text,
+            recipient=recipient,
+            own_domains=tuple(own_domains),
+            restricted=restricted,
+            supplier_names=supplier_names,
+            allowed_pii=allowed_pii,
+            superseded=superseded,
+            number_evidence=number_evidence,
+        )
+    except Exception as err:  # S4
+        _log.warning("code_findings_failed", error=type(err).__name__)
+        return [Finding(GUARD_FAILED, "the code checks of the draft failed")]
+
+
+def _code_findings(
+    *,
+    output: DraftOutput,
+    body: str,
+    target_language: str,
+    subtasks: Sequence[str],
+    known_ids: Collection[str],
+    evidence: Evidence,
+    source_text: str,
+    recipient: str | None,
+    own_domains: tuple[str, ...],
+    restricted: bool,
+    supplier_names: Iterable[str],
+    allowed_pii: Iterable[str],
+    superseded: Iterable[Pair],
+    number_evidence: NumberEvidence | None,
+) -> list[Finding]:
     findings: list[Finding] = [
         Finding(UNCOVERED_SUBTASK, f"no paragraph answers the subtask {intent}")
         for intent in uncovered_subtasks(output, subtasks)
@@ -135,4 +179,10 @@ _NAMED_AMOUNT = re.compile(r"(?:declared )?([A-Z]{3}) (\d+) \(minor units\)")
 _NAMED_PERCENTAGE = re.compile(r"a percentage of (\S+) (?:is promised|has no source)")
 
 
-__all__ = ["UNCOVERED_SUBTASK", "UNKNOWN_CITATION", "code_findings", "untraced_number_findings"]
+__all__ = [
+    "GUARD_FAILED",
+    "UNCOVERED_SUBTASK",
+    "UNKNOWN_CITATION",
+    "code_findings",
+    "untraced_number_findings",
+]

@@ -35,6 +35,7 @@ from common.money_text import amounts_in_text, unreadable_amounts
 from common.number_evidence import (
     UNTRACED_NUMBER,
     NumberEvidence,
+    has_numbers,
     untraced_numbers,
     without_specific,
 )
@@ -57,6 +58,7 @@ _log = get_logger(__name__)
 AWAITING = "awaiting_approval"
 MAX_REPLY_TEXT_CHARS = 20_000
 REPLY_TEXT_REJECTED = "reply_text_rejected"
+CHECK_FAILED = "check_failed"  # S4: a check that raised; the text is refused
 # M6.2b change F: the advisory Haiku check of an approver's text
 # (`await reply_guard(body_text, ticket_id=..., message_id=...) -> [{check, detail}]`)
 ReplyGuard = Callable[..., Awaitable[list[dict[str, str]]]]
@@ -286,6 +288,7 @@ def reply_text_findings(
     recipient: str | None = None,
     own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
     evidence_snapshot: object = None,
+    message_id: UUID | str | None = None,
 ) -> list[dict[str, str]]:
     """The code checks of an approver's reply text (change F: they block): a blank text is
     `empty_reply`; every money amount of the text must be the amount of one of the actions the
@@ -300,10 +303,38 @@ def reply_text_findings(
     is no complete date is `unreadable_date`. M6 gate round 3 (rulings R4, E7): every number of
     the text must be held by `evidence_snapshot`, the evidence of the run that wrote the draft
     (`reply_drafts.evidence_snapshot`), else `untraced_number` naming the number; without a valid
-    snapshot (a draft written before migration 0012) a text with any number fails closed."""
+    snapshot (a draft written before migration 0012) a text with any number fails closed.
+    Evidence rule v2 (lead brief S3, S4): the amounts the decision approves are evidence of the
+    text (an amount lowered by the approver is accepted, the superseded one stays
+    `amount_mismatch`); a snapshot of another message is no evidence; a check that raises refuses
+    the text with `check_failed` (a 422), never an error of the request."""
     if not reply_text.strip():
         return [{"check": "empty_reply", "detail": "the reply text is empty"}]
-    own_domains = tuple(own_domains)
+    try:
+        return _reply_text_checks_of(
+            reply_text,
+            actions,
+            verdicts=verdicts,
+            recipient=recipient,
+            own_domains=tuple(own_domains),
+            evidence_snapshot=evidence_snapshot,
+            message_id=None if message_id is None else str(message_id),
+        )
+    except Exception as err:  # S4: the text is refused, the request does not fail
+        _log.warning("reply_text_check_failed", error=type(err).__name__)
+        return [{"check": CHECK_FAILED, "detail": "the checks of the text failed; it is refused"}]
+
+
+def _reply_text_checks_of(
+    reply_text: str,
+    actions: Sequence[Mapping[str, Any]],
+    *,
+    verdicts: Sequence[Mapping[str, Any]],
+    recipient: str | None,
+    own_domains: tuple[str, ...],
+    evidence_snapshot: object,
+    message_id: str | None,
+) -> list[dict[str, str]]:
     allowed = _action_amounts(actions)
     findings: list[dict[str, str]] = []
     mismatched: list[tuple[int, str]] = []
@@ -356,6 +387,8 @@ def reply_text_findings(
             "unreadable_date": bool(unreadable_date),
         },
         own_domains=own_domains,
+        approved=allowed,
+        message_id=message_id,
     )
     findings += [f.as_dict() for f in internal_data_findings(reply_text)]
     findings += [
@@ -370,6 +403,8 @@ def untraced_number_checks(
     *,
     specific: Mapping[str, Any] | None = None,
     own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
+    approved: Iterable[tuple[int, str]] = (),
+    message_id: str | None = None,
 ) -> list[dict[str, str]]:
     """M6 gate round 3: the numbers of an approver's text that the draft's evidence does not
     hold, without those a specific check already names (`specific`, lead ruling A7). No valid
@@ -377,9 +412,9 @@ def untraced_number_checks(
     (nothing to trace)."""
     spec = dict(specific or {})
     try:
-        evidence = NumberEvidence.from_json(snapshot)
+        evidence = NumberEvidence.from_json(snapshot, message_id=message_id)
     except ValueError:
-        if not untraced_numbers(reply_text, NumberEvidence(), own_domains=own_domains):
+        if not has_numbers(reply_text):
             return []
         return [
             {
@@ -388,6 +423,7 @@ def untraced_number_checks(
                 " in the text can be traced; ask the agent for a new draft",
             }
         ]
+    evidence.money |= set(approved)  # S3: the amounts this decision approves
     return [
         {"check": UNTRACED_NUMBER, "detail": u.detail}
         for u in without_specific(
@@ -416,6 +452,7 @@ async def _reply_text_checks(
         recipient=message.from_addr if message is not None else None,
         own_domains=own_domains,
         evidence_snapshot=await draft_evidence(session, req.message_id),
+        message_id=req.message_id,
     )
 
 

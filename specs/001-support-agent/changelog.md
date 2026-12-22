@@ -211,6 +211,18 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   value or holds it in another role; the two BDD scenarios of features/04 and 09 got a trusted
   source in which the duration belongs to something else. The demo cassettes are not checked by
   this commit: they replay only under `make demo` (run by the lead).
+- **M6 gate round 3, every number has one role and evidence of that role** (lead brief S1 to
+  S6, rulings T1b, T2 to T11, 2026-12-22; m6-plan agent decision 23, FOR OWNER REVIEW):
+  `common.number_evidence` is rewritten as one role per number and one decision against evidence
+  of that role, default deny, with the evidence typed by origin. The snapshot (version 2) is bound
+  to its message; the decision API counts the approved amounts as evidence; no check crashes a
+  run (`guard_failed` / `check_failed`, a 422 at the API); the unverified-sender rule counts the
+  new kinds and any finding in a commitment sentence. Snapshots of version 1 already stored in
+  the dev database are no longer read: `guard_output` rebuilds the evidence for such a draft and
+  the decision API fails closed on a text with a number, as for a draft without a snapshot. Plan
+  §8 lists the rule, the known limits (T5 same type with another meaning, T1b, T4, T10) and the
+  remaining false alarms by class (T9). Older tests changed by the test-author for this rule are
+  named in their own commit.
 - **Odoo-only BDD leg run outside `make test-odoo`** (implementer, gate rounds 2 and 3): three
   test runs used the marker `not live` instead of make check's, so the `@odoo` BDD legs ran
   against the Odoo container (2026-12-22 08:28 UTC a wider run and a single rerun of the

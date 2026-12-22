@@ -1,731 +1,576 @@
-"""Every number in a reply comes from the evidence of the run (M6 gate round 3, evidence rule;
-lead rulings E1 to E8 and R1 to R8, 2026-12-22).
+"""Every number in a reply has one role and evidence of that role (M6 gate round 3, evidence
+rule, second version; lead brief S1 to S6 and rulings T1b, T2 to T11, 2026-12-22).
 
-The evidence is what the drafter was given and code holds: the verdicts, the typed tool results,
-the executed actions, the knowledge-base chunks, the facts code derived and, untrusted, the
-buyer's message. `number_evidence_from` turns it into a `NumberEvidence`: values typed by code
-and the short context strings rule R1 needs, never a document text. It round-trips through JSON
-(`to_json` / `from_json`) for `reply_drafts.evidence_snapshot`, which the decision API reads.
+S1, one decision point, default deny: every number of a text (digits, a number word, a range end,
+a fraction word) gets exactly one role from its own form and position (`_role`, `_word_role`), and
+`NumberEvidence.accepts` accepts it only against evidence of that role. No role is a finding; there
+is no money-sentence switch. The roles: amount and percentage (the shared reader), date (a complete
+date), day of the month ("am 15.", "Monday 15", "the 15th"), calendar week ("KW 15"), year (after
+a year word), time of day, duration (a time unit by stem, "Kalendertagen", "dreijährige"), range
+(both ends the role of the word after it; T2: an evidence range, or both ends single values),
+goods quantity (a count noun or a noun of a product name; T6), identifier (letters, or digits
+after an identifier label; T7: six or more digits equal to an evidence identifier need no label,
+except directly after a commitment term or amount word in a commitment sentence), verbatim (the
+number with a content word next to it as a trusted text writes it, "Net 30"), list marker (a
+sequence 1, 2, 3 at line starts or after "Step"), fraction (half, "Fünftel", an ordinal before a
+partitive or in the plural; T3). Digits before an unknown noun are a finding whose detail tells the
+redraft how to write the quantity (T4); number words two to twelve before one stay unchecked.
 
-`untraced_numbers(text, evidence)` checks every digit group and number word of a model-written
-(or approver-written) text by value and by kind. Amounts and percentages read with their token,
-and dates read completely, are compared by the existing trace checks and are skipped here.
-- time of day ("14:00"): verbatim in a trusted text;
-- day and month ("12/01", "12.01."): an evidence date in either order, year or not; a range of
-  two evidence numbers ("5-10") or the same shape in a trusted text ("30/70") is no date;
-- day ordinal ("15th"): the day of an evidence date;
-- identifier (letters with digits, or digit groups joined by - / # _ . :): the same chain in the
-  evidence; the buyer's message counts;
-- decimal without a currency: the same token in a trusted text as no money value (an HS code);
-  otherwise a finding (`money_value_without_currency` when it equals an evidence money value);
-- whole number, typed by the noun after it (a range and up to two words may stand between):
-  before a time noun an evidence duration of the same length and unit, in every sentence (R2);
-  before a goods or measure noun an evidence quantity of that kind (the buyer's count with its
-  noun only in a sentence without a commitment term); with no noun, in a money sentence its own
-  words verbatim in a trusted text ("Net 30", "+49 40 1234567"; R1), outside money sentences any
-  evidence number; a year an evidence year; a digit string the typed evidence holds as an
-  identifier (a SKU);
-- number words two to twelve (R3, R3a): before a time noun as R2; in a money sentence before a
-  goods noun as R2, and a finding when no word follows ("We will refund twelve."); words that are
-  ordinary words too ("due", "once", "un") only directly before a goods or time noun ("entro due
-  settimane"); above twelve the value must be an evidence number; fraction and multiple words
-  ("half", "twice", "Drittel") in a money sentence are findings;
-- a currency token outside every read amount with a number-shaped word beside it ("zehntausend
-  Euro"), a word built on a percent stem ("zehnprozentigen"), and two currencies in one unit where
-  one is only "$" or "dollars" are findings.
-A money sentence has a commitment term or an amount word. List markers ("1." at a line start,
-"Step 2:" at a sentence start) are recognised by position. Cost: linear in the text.
+S2, trust by origin: `NumberEvidence.add_facts` reads typed fields (money from `*_minor`, durations
+and goods quantities from the field name, ISO dates); text from outside (the buyer's message and
+reference, a PO number, notes, names) yields identifiers only, and the buyer's goods phrase
+("order of 20 cartons") only for the same phrase in a sentence without a commitment term (T1b).
+Product names yield nouns only. Numbers, durations and phrases from free text come only from KB
+chunks and policy text (`add_text`). The evidence round-trips through JSON (`to_json` /
+`from_json`) for `reply_drafts.evidence_snapshot`, bound to its message (S3).
+
+S4: `untraced_numbers` never raises; a failure is one `check_failed` finding, so the reply is held.
+S5: web addresses (any "label.label" with a letter-only last part, "//host", link targets, the
+defanged forms) must be in the evidence or be our own host. S6: every step is linear.
 """
 
 from __future__ import annotations
 
 import re
-from bisect import bisect_left, bisect_right
+from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from decimal import Decimal, InvalidOperation
+from datetime import date
+from decimal import Decimal
 from functools import lru_cache
-from itertools import pairwise
 from typing import Any, cast
 
-from common.money_text import read_text
-from common.number_words import number_word_value
+from common.money_text import is_currency_word, read_text
+from common.number_words import number_word_value, ordinal_value
 from common.written import (
     AMBIGUOUS_NUMBER_WORDS,
     AMOUNT_NOUNS,
     COUNT_NOUNS,
+    ID_LABELS,
+    TIME_NOUNS,
     Token,
     is_commitment_sentence,
     normalise,
     tokens,
 )
-from common.written_dates import (
-    TIME_OF_DAY,
-    extract_dates,
-    read_date_spans,
-    sentence_spans,
-    unreadable_dates,
-)
+from common.written_dates import is_month_word, read_dates, sentence_spans
 
 UNTRACED_NUMBER = "untraced_number"
+_VERSION = 2
+_MAX_DIGITS = 18
 
-_PAY_VERBS = (
-    "pay", "pays", "paid", "bezahlt", "zahlen", "payé", "payée", "payer", "pagado", "pagar",
-    "pagato", "pagare", "betaald", "betalen", "pago", "pagou",
-)  # fmt: skip
-AMOUNT_WORDS = re.compile(
-    r"(?<![^\W\d_])(?:"
-    + "|".join(sorted((re.escape(w) for w in {*AMOUNT_NOUNS, *_PAY_VERBS}), key=len, reverse=True))
-    + r")(?![^\W\d_])",
-    re.IGNORECASE,
+
+def _words(text: str) -> list[str]:
+    return text.split()
+
+
+# --- closed classes ------------------------------------------------------------------------------
+_FUNCTION_WORDS = frozenset(
+    _words(
+        """about above across after against along among around as at before behind below beside
+    between beyond but by despite down during except for from in inside into like near of off on
+    onto out over past per since than through till to toward towards under until up upon via with
+    within without and or nor so yet if because although though while unless whether once when
+    where then also either neither both i me my mine the a an this that these those each every
+    some any no all
+    another other such what which who we us our ours you your yours he him his she her it its they
+    them their will shall would should can could may might must have has had be been being is are
+    was were do does did not
+    ab an auf aus bei bis durch für gegen hinter innerhalb mit nach neben ohne seit über um unter
+    von vor während wegen zu zwischen binnen pro und oder aber sondern denn doch als wie wenn weil
+    dass ob der die das den dem des ein eine einen einem einer eines kein keine diese dieses jede
+    jeden alle wir uns unser unsere ihr ihre ihnen sie es sich werden wird wurde haben hat sind ist
+    war kann können muss soll sollte nicht zum zur im am ins beim vom
+    à après avant avec chez contre dans de depuis dès devant durant en entre par parmi pendant pour
+    sans selon sous sur vers et ou mais donc ni car que qu quand si comme le la les l un une des du
+    au aux ce cet cette ces chaque tout tous toutes nous notre nos vous votre vos il elle ils elles
+    leur leurs se son sa ses on y est sont sera été avoir ai a avons avez ont va peut doit ne pas
+    ante bajo con desde hacia hasta para por según sin sobre tras e o u pero sino porque aunque
+    cuando el los las lo una unos unas al del este esta estos estas ese esa cada todo toda todos
+    todas nos nuestro nuestra usted ustedes él ellos ellas le les su sus ser es son será estar está
+    haber he ha han hemos puede pueden debe no
+    ad allo alla ai agli alle da dal dallo dalla dai dagli dalle di dello della dei degli delle nel
+    nello nella nei negli nelle su sul sulla sui per tra fra entro oltre senza verso dopo prima ed
+    od ma perché che né il gli uno questo questa questi queste ogni tutti tutte noi ci nostro
+    nostra voi lui lei loro suo sua è sono sarà stato avere ho ha abbiamo hanno può possono deve
+    non
+    aan achter binnen bij boven buiten door langs met na naar naast om onder op over sinds te tegen
+    tot tussen uit van voor zonder en maar want dus dat omdat de het een deze dit die elk elke alle
+    geen wij we ons onze u uw hij zijn zij ze haar hun zich is was wordt worden zal zullen kan
+    kunnen moet niet
+    ao aos às do da dos das no na nos nas pelo pela num numa porém nem embora enquanto pois os as
+    um uns umas cada nós nosso nossa você vocês ele ela eles elas lhe lhes seu sua seus suas é são
+    será ter tem temos têm vai pode podem deve devem não"""
+    )
 )
-_UNITS = {
-    "day": "day days tag tage tagen werktag werktage werktagen arbeitstag arbeitstage arbeitstagen "
-    "jour jours día días dia dias giorno giorni dag dagen werkdag werkdagen",
-    "week": "week weeks woche wochen semaine semaines semana semanas settimana settimane weken",
-    "month": "month months monat monate monaten mois mes meses mese mesi maand maanden mês",
-    "year": "year years jahr jahre jahren ans année années año años anno anni jaar jaren ano anos",
-    "hour": "hour hours stunde stunden heure heures hora horas ora ore uur uren",
-    "minute": "minute minutes minuten minuto minutos minuti",
+_YEAR_WORDS = frozenset(
+    _words(
+        "in im en nel em since until year seit jahr depuis année desde año dal anno sinds jaar ano "
+        "fiscal fy dans"
+    )
+)
+_DAY_WORDS = frozenset(_words("am den le il op día dia giorno"))  # "am 15.", "el día 15"
+_THE_DAY = frozenset(_words("on by until till from before after"))  # "by the 15"
+_WEEKDAYS = frozenset(
+    _words("""monday tuesday wednesday thursday friday saturday sunday montag dienstag mittwoch
+    donnerstag freitag samstag sonntag lundi mardi mercredi jeudi vendredi samedi dimanche lunes
+    martes miércoles jueves viernes sábado domingo lunedì martedì mercoledì giovedì venerdì sabato
+    domenica maandag dinsdag woensdag donderdag vrijdag zaterdag zondag segunda terça quarta
+    quinta sexta""")
+)
+_WEEK_LABELS = frozenset(_words("week kw cw woche kalenderwoche semaine semana settimana"))
+_STEP_LABELS = frozenset(_words("step schritt étape etape paso passo stap"))
+_LABELS = ID_LABELS | {"n", "id", "sku", "doc", "document", "dokument", "documento", "version"}
+_DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
+# the identifier labels that name one kind of field: digits after them need that kind
+_LABEL_CLASS = {
+    **dict.fromkeys(_words("sku article artikel art item"), "sku"),
+    **dict.fromkeys(_words("version"), "version"),
+    **dict.fromkeys(_words("doc document dokument documento"), "document"),
 }
-TIME_UNIT: dict[str, str] = {w: u for u, ws in _UNITS.items() for w in ws.split()}
-_TWO_WORD_DAY = frozenset({"business", "working", "calendar"})
-MEASURE_NOUNS = frozenset(
-    {"kg", "kgs", "lb", "lbs", "cbm", "teu", "feu", "tonne", "tonnes", "kilos", "kilo", "cm", "km"}
-)
+_CLASSES = frozenset(_LABEL_CLASS.values())
+
+
+def _field_class(key: str) -> str | None:
+    if key in ("sku", "default_code", "product_code", "article", "item_code"):
+        return "sku"
+    if key in ("version", "order_version"):
+        return "version"
+    if key in ("doc_id", "document_id", "document"):
+        return "document"
+    return None
+
+
 _RANGE = frozenset(
-    {"-", "\u2013", "\u2014", "to", "bis", "à", "a", "al", "tot", "até", "au", "and", "und", "et",
-     "y", "e", "en", "or", "oder", "ou", "o", "of"}
-)  # fmt: skip
-_JOINERS = frozenset({"and", "und", "et", "y", "e", "en"})
-_FIELD_DURATION = ("day", "week", "month", "year", "hour", "minute")
-_FIELD_GOODS = re.compile(
-    r"qty|quantit|packages|pieces|cartons|units|pallets|count|missing|delivered", re.IGNORECASE
+    _words(
+        "- \u2010 \u2011 \u2012 \u2015 \u2212 \u2013 \u2014 to bis à a al tot até au and und et y e"
+        " en or oder ou o"
+    )
 )
-_CHAIN_MARKS = "-/#_.:"
-_FRACTIONS = re.compile(
-    r"(?<![^\W\d_])(?:half|halves|third|thirds|quarter|quarters|double|twice|triple|thrice|"
-    r"hälfte|haelfte|halb|halbe|halben|drittel|viertel|doppelt|doppelte|doppelten|dreifach|"
-    r"moitié|moitie|tiers|quart|"
-    r"mitad|medio|media|tercio|cuarto|doble|"
-    r"metà|meta|mezzo|terzo|quarto|doppio|triplo|"
-    r"helft|halve|derde|kwart|dubbel|dubbele|driedubbel|"
-    r"metade|meio|terço|terco|dobro|"
-    r"(?:a|an|half|one|two|three|four|five|six|ten)\s+dozens?|dozens\s+of|"
-    r"dutzend|douzaine|docena|dozzina|dozijn|dúzia|duzia)(?![^\W\d_]|-)",
-    re.IGNORECASE,
+_COUNT = (COUNT_NOUNS - TIME_NOUNS) | {"units", "sets"}
+_ORDINAL_SUFFIX = re.compile(r"\d{1,2}(?:st|nd|rd|th|e|er|ème|eme|º|ª|°)", re.IGNORECASE)
+_TIME = re.compile(r"\d{1,2}:\d{2}")
+# time units by stem: the head of a compound is its end (Kalendertagen, workdays, dreijährige)
+_UNIT_END = [
+    ("fortnight", r"fortnights?|quinzaines?|quincenas?|quindicin[ae]|quinzenas?"),
+    ("weekend", r"weekends?|weekeinden?|wochenenden?"),  # T10
+    ("day", r"days?|tag(?:e|en|es|s)?|tägig\w*|dagen|daags\w*|journées?|giorn[oi]|giornat[ae]"),
+    ("week", r"weeks?|wochen?|wöchig\w*|weken|semaines?|semanas?|settiman[ae]"),
+    ("month", r"months?|monat(?:e|en|s)?|monatig\w*|maand(?:en)?"),
+    ("year", r"years?|jahr(?:e|en|es)?|jährig\w*|jaren|jarig\w*|années?"),
+    ("quarter", r"quarters?|quartal(?:e|en|s)?|kwarta(?:a)?l(?:en)?|trimestr(?:es?|i)"),
+    ("hour", r"hours?|stunden?|stündig\w*|heures?"),
+    ("night", r"nights?|nacht|nächten?|nuits?|noches?|nott[ei]|noites?"),
+    ("minute", r"minutes?|minuten"),
+]
+_UNIT_RE = [(u, re.compile(rf"(?:{p})$")) for u, p in _UNIT_END]
+_UNIT_WORD = {
+    **dict.fromkeys(_words("dag dia día dias días jour jours"), "day"),
+    **dict.fromkeys(_words("week"), "week"),
+    **dict.fromkeys(_words("mois mes meses mese mesi mês"), "month"),
+    **dict.fromkeys(_words("an ans año años anno anni ano anos jaar yr yrs"), "year"),
+    **dict.fromkeys(_words("hr hrs uur uren hora horas ora ore"), "hour"),
+}
+_FRACTION = re.compile(
+    r"half|halves|hälfte|halb\w*|drittel|viertel|moitié|tiers|quart|mitad|medio|"
+    r"media|tercio|metà|mezzo|helft|halve|derde|kwart|metade|meio|terço|double|twice|triple|"
+    r"thrice|doppelt\w*|dreifach\w*|doble|doppio|triplo|dubbel\w*|dobro|dutzend|douzaine|"
+    r"docena|dozzina|dozijn|dúzia",
 )
-_NUMBER_SHAPED = re.compile(
-    r"(?:tausend|hundert|zehn|zig|ßig|mille|mila|cento|cents|cent|cientos|ciento|cien|mil|duizend|"
-    r"honderd|tien|tig|zentos|centos|hundred|thousand|teen|ty)$|^(?:zwei|drei|vier|fünf|sechs|"
-    r"sieben|acht|neun|zehn|dieci|venti|trenta|quaranta|cinquanta|vijf|zes|zeven|negen)\w{3,}",
-    re.IGNORECASE,
+_NUMBER_SHAPED = re.compile(  # only next to a currency word: a number word no reader reads
+    r"(?:tausend|hundert|zehn|zig|ßig|mille|mila|cento|cents|cent|cientos|ciento|cien|mil|duizend"
+    r"|honderd|tien|tig|hundred|thousand|teen|ty)$|^(?:zwei|drei|vier|fünf|sechs|sieben|acht|neun"
+    r"|zehn|elf|zwölf|dieci|venti|trenta|vijf|zes|zeven|negen|twaalf|elf)\w{3,}"
 )
+# after an ordinal, the words that make it a fraction ("a tenth of", "la tercera parte del")
+_PARTITIVE = frozenset(_words("of des der du de del dello della dell van do da dos das"))
 _GOODS_COMMITMENT = re.compile(  # ruling c: a promise about goods is a commitment too
     r"(?<![^\W\d_])(?:replac\w*|resend\w*|re-?ship\w*|ersetz\w*|ersatz\w*|nachliefer\w*|"
-    r"remplac\w*|réexpédi\w*|reemplaz\w*|reenví\w*|reenvi\w*|sostitu\w*|rispedi\w*|"
+    r"rempla[cç]\w*|réexpédi\w*|reemplaz\w*|reenví\w*|reenvi\w*|sostitu\w*|rispedi\w*|"
     r"vervang\w*|substitu\w*|reenvia\w*)",
     re.IGNORECASE,
 )
-_PERCENT_STEM = re.compile(r"prozent|percent|pourcent|porcent|procent|percento", re.IGNORECASE)
-# the shapes of guards.output's PII checks (an e-mail address, a bank account)
-_EMAIL = re.compile(r"(?<![\w.%+-])[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
-# top-level domains a bare domain is recognised by (a file name such as "invoice.pdf" is none)
-TLDS = (
-    "com", "net", "org", "info", "biz", "io", "co", "app", "dev", "shop", "store", "online",
-    "eu", "de", "fr", "es", "it", "nl", "pt", "be", "at", "ch", "uk", "dk", "se", "no", "fi",
-    "pl", "cz", "us", "ca", "au", "nz", "cn", "jp", "in", "br", "example", "test",
-)  # fmt: skip
-# a web address: a scheme, "www.", or a domain with a path ("evil.example/pay"); an e-mail
-# address is not one (its domain follows "@")
-_WEB = re.compile(
-    r"(?:https?://|www\.)[^\s<>()\[\]\"']+"
-    r"|(?<![\w@.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/[^\s<>()\[\]\"']*"
-    r"|(?<![\w@.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:" + "|".join(TLDS) + r")(?::\d+)?(?![\w-])",
+_PERCENT_STEM = re.compile(r"prozent|percent|pourcent|porcent|procent", re.IGNORECASE)
+_ARTICLES = frozenset(
+    _words("the der die das den dem des le la les l el los las il lo gli i de het o a os as")
+)
+_LATIN_PREFIX = {"bi": 2, "tri": 3, "quadri": 4, "cuatri": 4, "quinqu": 5, "quinqui": 5}
+_LATIN_YEARS = re.compile(
+    r"(bi|tri|quadri|cuatri|quinqui?)en+(?:al|ale|ali|ales|ial|io|nio|nal|el)s?"
+)
+_DOZEN = frozenset(_words("dozen dozens dutzend douzaine docena dozzina dúzia"))
+_PERCENT_PHRASES = frozenset(
+    {("pour", "cent"), ("por", "ciento"), ("per", "cento"), ("por", "cento")}
+)
+_GROUPED = re.compile(r"\d{1,3}(?:[,.\u00a0 ]\d{3})+")
+_TABLE_GOODS = re.compile(r"qty|quantit|menge|anzahl|pcs|pieces|units|count|cantidad|quantità")
+_DOC_EXT = frozenset(_words("pdf docx xlsx csv jpg png"))
+_ADDR = re.compile(
+    r"(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,30}:)?//[^\s<>\"'()\[\]]+"
+    r"|\bftp:[^\s<>\"']*"
+    r"|(?<![\w@.%+-])[\w-]+(?:\.[\w-]+)*\.(?P<tld>[^\W\d_]{2,})(?![\w@-])(?::\d+)?"
+    r"(?:[/?#][^\s<>\"'()\[\]]*)?",
     re.IGNORECASE,
 )
-
-
-def _address(link: str) -> str:
-    """A web address as compared: lower case, no scheme, no "www.", no trailing mark or slash."""
-    low = link.lower().rstrip(".,;:!?")
-    low = re.sub(r"^https?://", "", low)
-    low = low.removeprefix("www.")
-    return low.rstrip("/")
-
-
-_IBAN = re.compile(
-    r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Za-z0-9])"
+_TARGET = re.compile(r"\]\(\s*([^)\s]+)|href\s*=\s*[\"']?([^\"'\s>]+)", re.IGNORECASE)
+_DEFANG = re.compile(r"\[\.\]|\(\.\)|\[dot\]|\(dot\)|%2e|[\u3002\uff0e\u2024\ufe52]", re.IGNORECASE)
+_ISO_DT = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?")
+_OUTSIDE = frozenset(
+    _words(
+        "reference po_no client_order_ref note notes name consignee company contact contact_name "
+        "partner_name email subject street city address customer_note"
+    )
 )
-_NUMERIC_DATE = re.compile(r"(?:0?[1-9]|1[0-2])[./-](?:0?[1-9]|1[0-2])[./-]\d{2,4}")
-_ISO_TIME = re.compile(r"T(\d\d:\d\d)(?::\d\d)?")
-_SHORT = 64  # the longest typed string kept whole as an identifier
-_PCT_FIELD = re.compile(r"percent|pct|_rate$", re.IGNORECASE)
-
-Kind = tuple[str, str]  # (duration|goods|measure, unit)
+_OUTSIDE_ENDS = ("_name", "_note", "_notes", "_ref", "_reference", "_email", "_address")
 
 
-_VERSION = 1
+def _outside(key: str) -> bool:
+    """A field whose text the buyer or a person typed: identifiers only, never a value."""
+    return key in _OUTSIDE or (key.endswith(_OUTSIDE_ENDS) and key not in _PRODUCT)
+
+
+_PRODUCT = frozenset(_words("desc description product product_name name title"))
+_PHRASE_FIELDS = frozenset(_words("payment_terms statement basis"))
+_INT_GOODS = re.compile(r"qty|quantit|packages|pieces|cartons|units|pallets|count|missing|damaged")
+_INT_IDENT = re.compile(r"(?:^|_)(?:id|no|nr|number|ref|version|sku|code)$")
+_PCT_FIELD = re.compile(r"percent|pct|_rate$")
 _SETS = (
-    "money", "percentages", "dates", "numbers", "typed", "idents", "contexts",
-    "buyer_numbers", "buyer_typed", "buyer_idents", "addresses",
-)  # fmt: skip
+    "money",
+    "percentages",
+    "dates",
+    "times",
+    "durations",
+    "ranges",
+    "goods",
+    "idents",
+    "buyer_goods",
+    "digit_ids",
+    "nouns",
+    "products",
+    "phrases",
+    "addresses",
+)
 
 
-class NumberEvidence:
-    """The values of a run's evidence, typed by code (module docstring). Built with `add_facts`
-    (typed tool, verdict, action and derived JSON), `add_text` (a trusted text: a policy, a KB
-    chunk) and `add_buyer_text` (the buyer's message, untrusted). Its contents are never printed:
-    `repr` names only the number of values."""
-
-    def __init__(self) -> None:
-        self.money: set[tuple[int, str]] = set()
-        self.percentages: set[str] = set()
-        self.dates: set[tuple[int | None, int, int]] = set()
-        self.numbers: set[int] = set()
-        self.typed: set[tuple[int, str, str]] = set()
-        self.idents: set[str] = set()
-        self.contexts: set[str] = set()
-        self.buyer_numbers: set[int] = set()
-        self.buyer_typed: set[tuple[int, str, str]] = set()
-        self.buyer_idents: set[str] = set()
-        # web addresses of trusted facts and texts (never the buyer's): lead ruling 2026-12-22
-        self.addresses: set[str] = set()
-
-    # -- what it holds --
-    @property
-    def years(self) -> frozenset[int]:
-        return frozenset(y for y, _, _ in self.dates if y is not None)
-
-    def money_majors(self) -> frozenset[Decimal]:
-        return frozenset(Decimal(m) / 100 for m, _ in self.money)
-
-    def __repr__(self) -> str:
-        return f"NumberEvidence(<{sum(len(getattr(self, k)) for k in _SETS)} values>)"
-
-    __str__ = __repr__
-
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, NumberEvidence) and self.to_json() == other.to_json()
-
-    __hash__ = None  # type: ignore[assignment]  # mutable
-
-    # -- building --
-    def add_facts(self, value: object) -> NumberEvidence:
-        """Typed JSON: money from `*_minor` fields with the nearest currency, percentages from
-        fields named for one, whole numbers typed by their field name (a duration unit in the name,
-        or a goods quantity), strings as trusted texts (short ones with a digit also as
-        identifiers)."""
-        self._value(value, None, "")
-        return self
-
-    def add_text(self, text: str) -> NumberEvidence:
-        """A trusted text: amounts, percentages, dates, typed whole numbers, identifier chains,
-        and the short context strings of its numbers (R1); never the text itself."""
-        norm = normalise(text)
-        reading = read_text(text)
-        self.money |= {(m.amount_minor, m.currency) for m in reading.amounts}
-        self.percentages |= {_pct(p) for p in reading.percentages}
-        self.dates |= {(d.year, d.month, d.day) for d in extract_dates(text)}
-        skip = _Spans([*reading.read_spans, *read_date_spans(norm)])
-        toks = _toks(norm)
-        self.addresses |= {_address(m[0]) for m in _WEB.finditer(norm)}
-        self.contexts |= {m[1] for m in _ISO_TIME.finditer(text)}
-        self.contexts |= {m[0] for m in TIME_OF_DAY.finditer(norm)}
-        for i, j in _chains(toks):
-            part = toks[i:j]
-            if not any(t.kind == "num" for t in part):
-                continue
-            chain = norm[part[0].start : part[-1].end].lower()
-            if _is_identifier(part):
-                self.idents.add(chain)
-                continue
-            first = part[0]
-            if skip.covers(first.start, first.end):
-                continue
-            if re.search(r"[.,]\d", chain):
-                self.idents.add(chain)  # a decimal outside an amount: an HS code, a version
-            elif first.text.isdigit():
-                n = int(first.text)
-                self.numbers.add(n)
-                kind = noun_after(toks, i)
-                if kind is not None:
-                    self.typed.add((n, *kind))
-            self.contexts.update(_context_pairs(norm, toks, i))
-        for q, t in enumerate(toks):
-            low = t.text.lower()
-            if t.kind != "word" or low in COUNT_NOUNS:
-                continue
-            value = number_word_value(low)
-            if value is None:
-                continue
-            kind = noun_after(toks, q)
-            if kind is not None:
-                self.numbers.add(value)
-                self.typed.add((value, *kind))
-            self.contexts.update(_context_pairs(norm, toks, q))
-        return self
-
-    def add_buyer_text(self, text: str) -> NumberEvidence:
-        """The buyer's message, untrusted: the numbers and identifiers a reply may repeat, and
-        goods counts with their noun (ruling c); never an amount, percentage, date, duration or
-        context string (R1)."""
-        norm = normalise(text)
-        toks = _toks(norm)
-        for i, j in _chains(toks):
-            part = toks[i:j]
-            if not any(t.kind == "num" for t in part):
-                continue
-            if _is_identifier(part):
-                self.buyer_idents.add(norm[part[0].start : part[-1].end].lower())
-            elif part[0].text.isdigit():
-                n = int(part[0].text)
-                self.buyer_numbers.add(n)
-                kind = noun_after(toks, i)
-                if kind is not None and kind[0] != "duration":
-                    self.buyer_typed.add((n, *kind))
-        return self
-
-    def _value(self, value: object, currency: str | None, key: str) -> None:
-        if isinstance(value, Mapping):
-            fields = cast(Mapping[str, Any], value)
-            own = fields.get("currency")
-            cur = own if isinstance(own, str) else currency
-            for k, v in fields.items():
-                if isinstance(v, bool):
-                    continue
-                if isinstance(v, int) and str(k).endswith("_minor"):
-                    if cur:
-                        self.money.add((v, cur))
-                    continue
-                self._value(v, cur, str(k))
-        elif isinstance(value, list | tuple):
-            for v in cast(Sequence[object], value):
-                self._value(v, currency, key)
-        elif isinstance(value, bool) or value is None:
-            return
-        elif isinstance(value, int | float | Decimal) and _PCT_FIELD.search(key):
-            self.percentages.add(_pct(Decimal(str(value))))
-        elif isinstance(value, int):
-            self.numbers.add(value)
-            low = key.lower()
-            unit = next((u for u in _FIELD_DURATION if u in low), None)
-            if unit is not None:
-                self.typed.add((value, "duration", unit))
-            elif _FIELD_GOODS.search(low):
-                self.typed.add((value, "goods", ""))
-        elif isinstance(value, str):
-            short = value.strip()
-            if len(short) <= _SHORT and any(c.isdigit() for c in short):
-                self.idents.add(short.lower())
-            self.add_text(value)
-
-    # -- the snapshot --
-    def to_json(self) -> dict[str, Any]:
-        def triples(xs: set[tuple[int, str, str]]) -> list[list[Any]]:
-            return [list(x) for x in sorted(xs)]
-
-        return {
-            "version": _VERSION,
-            "money": [list(x) for x in sorted(self.money)],
-            "percentages": sorted(self.percentages),
-            "dates": [list(x) for x in sorted(self.dates, key=lambda d: (d[0] or 0, d[1], d[2]))],
-            "numbers": sorted(self.numbers),
-            "typed": triples(self.typed),
-            "idents": sorted(self.idents),
-            "contexts": sorted(self.contexts),
-            "buyer_numbers": sorted(self.buyer_numbers),
-            "buyer_typed": triples(self.buyer_typed),
-            "buyer_idents": sorted(self.buyer_idents),
-            "addresses": sorted(self.addresses),
-        }
-
-    @classmethod
-    def from_json(cls, data: object) -> NumberEvidence:
-        """The inverse of `to_json`; anything else (another version, a missing or unknown key, a
-        value of the wrong shape) raises `ValueError`, so a reader fails closed."""
-        if not isinstance(data, Mapping):
-            raise ValueError("not an evidence snapshot")
-        data = cast(Mapping[str, Any], data)
-        if data.get("version") != _VERSION:
-            raise ValueError("not an evidence snapshot of this version")
-        if set(data) != {"version", *_SETS}:
-            raise ValueError("an evidence snapshot with other keys")
-        try:
-            ev = cls()
-            ev.money = {(_int(m), _str(c)) for m, c in data["money"]}
-            ev.percentages = {_str(p) for p in data["percentages"]}
-            ev.dates = {
-                (None if y is None else _int(y), _int(m), _int(d)) for y, m, d in data["dates"]
-            }
-            ev.numbers = {_int(n) for n in data["numbers"]}
-            ev.typed = {(_int(n), _str(k), _str(u)) for n, k, u in data["typed"]}
-            ev.idents = {_str(s) for s in data["idents"]}
-            ev.contexts = {_str(s) for s in data["contexts"]}
-            ev.buyer_numbers = {_int(n) for n in data["buyer_numbers"]}
-            ev.buyer_typed = {(_int(n), _str(k), _str(u)) for n, k, u in data["buyer_typed"]}
-            ev.buyer_idents = {_str(s) for s in data["buyer_idents"]}
-            ev.addresses = {_str(s) for s in data["addresses"]}
-        except (TypeError, ValueError) as exc:
-            raise ValueError("an evidence snapshot of the wrong shape") from exc
-        return ev
+def time_unit(word: str) -> str | None:
+    w = word.lower()
+    if (
+        w in _WEEKDAYS
+        or w in ("today", "holiday", "holidays", "birthday", "heute")
+        or w.endswith(
+            ("percentage", "percentages", "advantage", "advantages", "vintage", "stage", "stages")
+        )
+    ):
+        return None  # English words that end like a German "-tage"
+    if w in _UNIT_WORD:
+        return _UNIT_WORD[w]
+    for unit, rx in _UNIT_RE:
+        if rx.search(w):
+            return unit
+    return None
 
 
-def _int(x: object) -> int:
-    if isinstance(x, bool) or not isinstance(x, int):
-        raise ValueError("not an integer")
-    return x
-
-
-def _str(x: object) -> str:
-    if not isinstance(x, str):
-        raise ValueError("not a string")
-    return x
+def _stem(word: str) -> str:
+    w = word.lower()
+    for end in ("es", "s", "en", "n", "e"):
+        if w.endswith(end) and len(w) - len(end) >= 3:
+            return w[: -len(end)]
+    return w
 
 
 def _pct(p: Decimal) -> str:
     return format(p.normalize(), "f")
 
 
-# --- token helpers -------------------------------------------------------------------------------
-def _toks(norm: str) -> list[Token]:
-    return [t for t in tokens(norm) if t.kind != "sp"]
+def _address(link: str) -> str:
+    low = _DEFANG.sub(".", link.lower()).rstrip(".,;:!?)")
+    low = re.sub(r"^[a-z][a-z0-9+.-]*:(?://)?|^//", "", low).removeprefix("www.")
+    return low.rstrip("/")
 
 
-def _low(toks: Sequence[Token], k: int) -> str:
-    return toks[k].text.lower() if 0 <= k < len(toks) and toks[k].kind == "word" else ""
+def _host(addr: str) -> str:
+    return re.split(r"[/?#:]", addr, maxsplit=1)[0]
 
 
-# the word "goods" itself is a goods noun (R2: "two damaged goods" counts goods)
-_GOODS_NOUNS = frozenset(
-    {"goods", "ware", "waren", "marchandise", "marchandises", "mercancía", "mercancías",
-     "mercancia", "mercancias", "merce", "merci", "goederen", "mercadoria", "mercadorias"}
-)  # fmt: skip
+# --- the words of a text -------------------------------------------------------------------------
+@dataclass(frozen=True)
+class _Num:
+    """One number of a text with its role: `role` names it, `value` what it is compared by."""
+
+    role: str  # amount percentage date day week year time duration range goods identifier
+    # list verbatim fraction number unknown_noun unchecked (words 2-12) long_identifier
+    value: Any
+    text: str
+    key: tuple[object, ...] = ()
+    at: int = -1  # the offset whose sentence decides a commitment (goods, long identifiers)
+    phrase: str = ""  # T1b: "order of 20 cartons", the goods phrase a buyer's quantity needs
 
 
-# the partitive words directly after a number ("3 of the 12", "3 von den 12", "3 des 12")
-_PARTITIVES = frozenset(
-    {"of", "von", "der", "de", "des", "du", "di", "dei", "degli", "delle", "della", "del", "van",
-     "das", "dos", "da", "do", "unter", "entre", "tra", "fra", "among"}
-)  # fmt: skip
+class _Text:
+    """A normalised text, its tokens (no blanks) and what the readers read in it."""
+
+    def __init__(self, text: str) -> None:
+        self.norm = norm = _DEFANG.sub(".", normalise(text))
+        self.toks = [t for t in tokens(norm) if t.kind != "sp"]
+        self.reading = read_text(text)
+        self.dates = read_dates(norm)
+        spans = sorted(
+            [
+                *self.reading.read_spans,
+                *self.reading.reported_spans,
+                *((s, e) for s, e, _ in self.dates),
+            ]
+        )
+        self.starts = [s for s, _ in spans]
+        self.ends: list[int] = []
+        top = -1
+        for _, e in spans:
+            top = max(top, e)
+            self.ends.append(top)
+        self.run = self._runs()  # per token: the run of numbers ("+49 40 1234567") it is in
+        self.consumed: set[int] = set()  # the further ends of a range read with its first end
+        self.sentences = sentence_spans(norm)
+        self._committed: dict[int, bool] = {}
+        self._money: dict[int, bool] = {}
+        self.line_start = self._line_starts()
+        self.markers = self._markers()
+        self.cells = self._table_columns()
+
+    def commitment(self, at: int) -> bool:
+        """Whether the sentence at offset `at` has a commitment term."""
+        k = bisect_right(self.sentences, (at, 1 << 62)) - 1
+        if k not in self._committed:
+            a, b = self.sentences[k] if k >= 0 else (0, len(self.norm))
+            sentence = self.norm[a:b]
+            self._committed[k] = is_commitment_sentence(sentence) or bool(
+                _GOODS_COMMITMENT.search(sentence)
+            )
+        return self._committed[k]
+
+    def money_sentence(self, at: int) -> bool:
+        """Whether the sentence at offset `at` has an amount noun ("total", "refund")."""
+        k = bisect_right(self.sentences, (at, 1 << 62)) - 1
+        if k not in self._money:
+            a, b = self.sentences[k] if k >= 0 else (0, len(self.norm))
+            words = re.findall(r"[^\W\d_]+", self.norm[a:b].lower())
+            self._money[k] = any(w in AMOUNT_NOUNS for w in words)
+        return self._money[k]
+
+    def covered(self, t: Token) -> bool:
+        k = bisect_right(self.starts, t.start) - 1
+        return k >= 0 and self.ends[k] >= t.end
+
+    def word(self, k: int) -> str:
+        toks = self.toks
+        return toks[k].text.lower() if 0 <= k < len(toks) and toks[k].kind == "word" else ""
+
+    def glued(self, k: int) -> bool:
+        return 0 < k < len(self.toks) and self.toks[k].start == self.toks[k - 1].end
+
+    def _runs(self) -> list[tuple[int, int]]:
+        toks, out, a = self.toks, [(k, k) for k in range(len(self.toks))], None
+        for k in range(len(toks) + 1):
+            inside = k < len(toks) and (toks[k].kind == "num" or toks[k].text in ("+", "(", "/"))
+            if inside and a is None:
+                a = k
+            elif not inside and a is not None:
+                for q in range(a, k):
+                    out[q] = (a, k - 1)
+                a = None
+        return out
+
+    def _line_starts(self) -> set[int]:
+        out: set[int] = set()
+        first = True
+        for k, t in enumerate(self.toks):
+            if t.kind == "nl":
+                first = True
+            elif first and t.kind == "p" and t.text in "-*#>":
+                continue
+            elif first:
+                out.add(k)
+                first = False
+        return out
+
+    def _markers(self) -> frozenset[int]:
+        """The numbers of a list "1. 2. 3." at line starts or after a step word, if they run
+        1, 2, ... without a gap (a lone "1." at a line start is one item)."""
+        seen: set[int] = set()
+        for k, t in enumerate(self.toks):
+            if t.kind != "num" or not t.text.isdigit() or len(t.text) > 3:
+                continue
+            nxt = self.toks[k + 1].text if k + 1 < len(self.toks) else ""
+            if (k in self.line_start and nxt in (".", ")")) or self.word(k - 1) in _STEP_LABELS:
+                seen.add(int(t.text))
+        run = 0
+        while run + 1 in seen:
+            run += 1
+        return frozenset(range(1, run + 1))
+
+    def _table_columns(self) -> dict[int, str]:
+        """Token index -> header cell text, for the tokens in the cells of a table row."""
+        out: dict[int, str] = {}
+        header: list[str] | None = None
+        cell = 0
+        line: list[int] = []
+        for k in range(len(self.toks) + 1):
+            if k < len(self.toks) and self.toks[k].kind != "nl":
+                line.append(k)
+                continue
+            bars = [q for q in line if self.toks[q].text == "|"]
+            if not bars:
+                header = None
+            else:
+                texts: list[list[int]] = [[]]
+                for q in line:
+                    if self.toks[q].text == "|":
+                        texts.append([])
+                    else:
+                        texts[-1].append(q)
+                if line and self.toks[line[0]].text == "|":
+                    texts = texts[1:]
+                if header is None:
+                    header = [" ".join(self.toks[q].text.lower() for q in c) for c in texts]
+                else:
+                    for cell, qs in enumerate(texts):
+                        for q in qs:
+                            out[q] = header[cell] if cell < len(header) else ""
+            line = []
+        return out
 
 
-def noun_after(toks: Sequence[Token], k: int) -> Kind | None:
-    """The kind of the noun the number at token `k` counts: a time noun (`duration` and its unit)
-    or a goods or measure noun, after an optional range ("5 to 10", "3-5") and up to two other
-    words ("3 damaged cartons", "5 business days")."""
-    j = k + 1
-    if j + 1 < len(toks) and toks[j].text.lower() in _RANGE and toks[j + 1].kind == "num":
-        j += 2
-    elif j < len(toks) and toks[j].text.lower() in _PARTITIVES:
-        # lead ruling B2: a partitive directly after the number ("3 of the 12 cartons", "3 von
-        # den 12 Kartons"): the noun of the number inside counts for it too (that number is
-        # checked on its own)
+def _value_word(txt: _Text, k: int) -> tuple[int | None, int]:
+    """The value of a number word at token k ("twenty-five" over three tokens) and its last
+    token."""
+    w = txt.word(k)
+    if not w:
+        return None, k
+    best, last, q, joined = number_word_value(w), k, k, w
+    while (  # "twenty-five", "quatre-vingt-dix": the longest hyphen chain with a value
+        q + 2 < len(txt.toks)
+        and q - k < 6
+        and txt.toks[q + 1].text == "-"
+        and txt.glued(q + 1)
+        and txt.glued(q + 2)
+        and txt.word(q + 2)
+    ):
+        joined = f"{joined}-{txt.word(q + 2)}"
+        q += 2
+        v = number_word_value(joined)
+        if v is not None:
+            best, last = v, q
+    return best, last
+
+
+def _after(txt: _Text, k: int, nouns: set[str], inner: bool = False) -> tuple[str, str, list[int]]:
+    """What the number ending at token k counts: ("duration", unit), ("goods", noun),
+    ("unknown", noun) or ("none", ""), and the token indexes of the further range ends
+    ("5 to 10 days", "two or seven days")."""
+    toks, j = txt.toks, k + 1
+    ends: list[int] = []
+    while j + 1 < len(toks) and len(ends) < 3 and toks[j].text.lower() in _RANGE:
+        nxt = toks[j + 1]
+        if nxt.kind == "num" and nxt.text.isdigit():
+            ends.append(j + 1)
+            j += 2
+        elif _value_word(txt, j + 1)[0] is not None:
+            ends.append(j + 1)
+            j = _value_word(txt, j + 1)[1] + 1
+        else:
+            break
+    if j < len(toks) and toks[j].text == "-" and txt.glued(j):
+        j += 1  # "three-year"
+    if txt.word(j) == "out" and txt.word(j + 1) == "of":
+        j += 1  # "12 out of 15 cartons"
+    # B2: "3 of the 12 cartons" counts cartons
+    if not ends and not inner and txt.word(j) in _PARTITIVE:
         q = j + 1
-        while q < len(toks) and toks[q].kind == "word" and toks[q].text.lower() in _FUNCTION_WORDS:
+        while q < j + 3 and txt.word(q) in _ARTICLES:
             q += 1
-        if q < len(toks) and toks[q].kind == "num":
-            return noun_after(toks, q)
+        if q < len(toks) and toks[q].kind == "num" and toks[q].text.isdigit():
+            kind, unit, _ = _after(txt, q, nouns, inner=True)
+            return kind, unit, []
+        inner_value, last = _value_word(txt, q)
+        if inner_value is not None:
+            kind, unit, _ = _after(txt, last, nouns, inner=True)
+            return kind, unit, []
+    words: list[str] = []
+    while len(words) < 3:
+        w = txt.word(j + len(words))
+        if not w or w in _FUNCTION_WORDS or (w not in _COUNT and number_word_value(w) is not None):
+            break
+        words.append(w)
+    head = next((q for q, w in enumerate(words) if time_unit(w) is not None), None)
+    kind = "duration"
+    if head is None:
+        head = next((q for q, w in enumerate(words) if w in _COUNT or _stem(w) in nouns), None)
+        kind = "goods"
+    if head is not None and (head + 1 >= len(words) or words[head + 1] not in AMOUNT_NOUNS):
+        w = words[head]
+        return kind, (time_unit(w) or "") if kind == "duration" else w, ends
+    first = words[0] if words else ""
+    return ("unknown", first, ends) if first else ("none", "", ends)
+
+
+def _compound(word: str) -> tuple[str, Any] | None:
+    """A number word inside a word: "dreijährige" (a duration), "zehnprozentigen" (a percent)."""
+    w = word.lower()
+    if len(w) > 40:
         return None
-    skipped = 0
-    while j < len(toks) and toks[j].kind == "word" and skipped <= 2:
-        w = toks[j].text.lower()
-        if w in _FUNCTION_WORDS:
-            return None  # lead ruling B2: "7 the damaged goods", "two and damaged goods"
-        if w in _TWO_WORD_DAY and _low(toks, j + 1) in ("day", "days"):
-            return ("duration", "day")
-        if w in TIME_UNIT:
-            return ("duration", TIME_UNIT[w])
-        if w in MEASURE_NOUNS:
-            return ("measure", w)
-        if w in COUNT_NOUNS or w in _GOODS_NOUNS:
-            return ("goods", "")
-        if number_word_value(w) is not None:
-            return None
-        skipped += 1
-        j += 1
+    if (m := _LATIN_YEARS.fullmatch(w)) is not None:  # "trienal", "biennale", "triennial"
+        return "duration", (_LATIN_PREFIX[m[1]], "year")
+    for p in range(3, len(w) - 2):
+        v = number_word_value(w[:p])
+        if v is None or v < 2:
+            continue
+        if (u := time_unit(w[p:])) is not None:
+            return "duration", (v, u)
+        if _PERCENT_STEM.match(w[p:]):
+            return "percent_compound", v
     return None
 
 
-def _noun_directly_after(toks: Sequence[Token], k: int) -> bool:
-    w = _low(toks, k + 1)
-    return bool(w) and (
-        w in COUNT_NOUNS or w in TIME_UNIT or w in MEASURE_NOUNS or w in _TWO_WORD_DAY
-    )
-
-
-def _chains(toks: Sequence[Token]) -> list[tuple[int, int]]:
-    """Token ranges [i, j) glued with no blank (words, numbers and - / # _ . : between them);
-    trailing marks belong to no chain. Linear: every token is looked at once."""
-    out: list[tuple[int, int]] = []
-    i = 0
-    while i < len(toks):
-        j = i + 1
-        while (
-            j < len(toks)
-            and toks[j].start == toks[j - 1].end
-            and (
-                toks[j].kind in ("word", "num")
-                or (toks[j].kind == "p" and toks[j].text in _CHAIN_MARKS)
-            )
-            and (
-                toks[j - 1].kind in ("word", "num")
-                or (toks[j - 1].kind == "p" and toks[j - 1].text in _CHAIN_MARKS)
-            )
-        ):
-            j += 1
-        end = j
-        while j - 1 > i and toks[j - 1].kind == "p":
-            j -= 1
-        out.append((i, j))
-        i = end
+def _phrases(txt: _Text, a: int, b: int) -> list[str]:
+    """The phrases of the number tokens a..b with a content word next to them (rule g); a run of
+    more than eight tokens has none (linear cost)."""
+    a, b = txt.run[a][0], txt.run[b][1]
+    if b - a > 8:
+        return []
+    toks = txt.toks
+    run = " ".join(t.text.lower() for t in toks[a : b + 1])
+    out: list[str] = []
+    left = a - 1 if a > 0 and toks[a - 1].text != ":" else a - 2
+    for k, fmt in ((left, "{w} {r}"), (b + 1, "{r} {w}")):
+        w = txt.word(k)
+        if w and w not in _FUNCTION_WORDS and number_word_value(w) is None:
+            out.append(fmt.format(w=w, r=run))
     return out
 
 
-def _is_identifier(part: Sequence[Token]) -> bool:
-    return any(t.kind == "word" for t in part) or sum(t.kind == "num" for t in part) > 1
+def _chains(txt: _Text) -> Iterable[tuple[int, int]]:
+    """Token ranges [a, b] glued with no blank (words, numbers, and - / # _ . : between them);
+    trailing marks belong to no chain. Linear."""
+    toks, a, n = txt.toks, 0, len(txt.toks)
 
+    def link(t: Token) -> bool:
+        return t.kind in ("word", "num") or (t.kind == "p" and t.text in "-/#_.:\u2013")
 
-def _squash(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().lower()
-
-
-def _context_pairs(norm: str, toks: Sequence[Token], q: int) -> list[str]:
-    t = toks[q]
-    pairs: list[str] = []
-    if q > 0 and toks[q - 1].kind in ("word", "num", "p") and toks[q - 1].text not in ".,;:!?":
-        pairs.append(_squash(norm[toks[q - 1].start : t.end]))
-    if q + 1 < len(toks) and toks[q + 1].kind in ("word", "num"):
-        pairs.append(_squash(norm[t.start : toks[q + 1].end]))
-    return pairs
-
-
-class _Spans:
-    """Sorted spans with a running maximum of their ends: covers / overlaps in log time."""
-
-    def __init__(self, spans: Iterable[tuple[int, int]]) -> None:
-        self.spans = sorted(spans)
-        self.starts = [s for s, _ in self.spans]
-        self.max_end: list[int] = []
-        top = -1
-        for _, e in self.spans:
-            top = max(top, e)
-            self.max_end.append(top)
-
-    def covers(self, a: int, b: int) -> bool:
-        k = bisect_right(self.starts, a) - 1
-        return k >= 0 and self.max_end[k] >= b
-
-    def overlaps(self, a: int, b: int) -> bool:
-        k = bisect_left(self.starts, b) - 1
-        return k >= 0 and self.max_end[k] > a
-
-
-# --- the evidence of a run ---------------------------------------------------------------------
-def number_evidence_from(
-    *,
-    facts: Iterable[object] = (),
-    kb_texts: Iterable[str] = (),
-    buyer_texts: Iterable[str] = (),
-) -> NumberEvidence:
-    """The `NumberEvidence` of a run: its typed facts (verdicts, tool results, executed actions,
-    derived facts), its KB chunks and the buyer's message."""
-    ev = NumberEvidence()
-    for item in facts:
-        ev.add_facts(item)
-    for text in kb_texts:
-        ev.add_text(text)
-    for text in buyer_texts:
-        ev.add_buyer_text(text)
-    return ev
-
-
-# --- the check ---------------------------------------------------------------------------------
-@dataclass(frozen=True)
-class Untraced:
-    """One number of a text that the evidence does not hold: `kind` names what was written and
-    `text` is the written number (a number in a reply is no secret; the detail names it so an
-    approver can find it)."""
-
-    kind: str
-    text: str
-    check: str = UNTRACED_NUMBER
-    # what a specific check would name the same number by (lead ruling A7): ("amount", minor,
-    # currency), ("percentage", "5"), ("unreadable",); not part of the comparison
-    key: tuple[object, ...] = field(default=(), compare=False, repr=False)
-
-    @property
-    def detail(self) -> str:
-        """The kind, and the written number so an approver can find it; an identifier is named by
-        its kind only (it may be another party's data)."""
-        kind = self.kind.replace("_", " ")
-        if self.kind in ("identifier", "web_address"):
-            return f"an {kind} that the evidence of this run does not hold"
-        return f"{self.text[:40]}: a {kind} that the evidence of this run does not hold"
-
-
-def _units(norm: str) -> list[tuple[int, int]]:
-    out: list[tuple[int, int]] = []
-    pos = 0
-    for line in norm.split("\n"):
-        if line.strip():
-            if "|" in line:  # a table row is one unit (lead ruling A2)
-                out.append((pos, pos + len(line)))
-            else:
-                out.extend((pos + a, pos + b) for a, b in sentence_spans(line))
-        pos += len(line) + 1
-    return out
-
-
-# an HTML link's target ('href="..."', "href='...'", href=...)
-_HREF = re.compile(r"""href\s*=\s*["']?([^"'\s>]+)""", re.IGNORECASE)
-
-
-def _defang(text: str) -> str:
-    """A defanged address made whole again: "hxxp://" is "http://", "[.]" and "(.)" are "."."""
-    out = re.sub(r"hxxp", "http", text, flags=re.IGNORECASE)
-    return re.sub(r"\[\.\]|\(\.\)|\[dot\]", ".", out, flags=re.IGNORECASE)
-
-
-def _table_cells(
-    norm: str, units: Sequence[tuple[int, int]]
-) -> dict[int, tuple[list[str], list[tuple[int, int]]]]:
-    """Per table row unit: the header cells of its table and the row's cell spans. A table is a
-    run of lines with a cell bar ("|") of which there are two or more, or a line that starts
-    with one; its first line is the header."""
-    lines: list[tuple[int, int]] = []
-    pos = 0
-    for line in norm.split("\n"):
-        lines.append((pos, pos + len(line)))
-        pos += len(line) + 1
-
-    def cells(a: int, b: int) -> list[tuple[int, int]]:
-        line = norm[a:b]
-        bars = [k for k, ch in enumerate(line) if ch == "|"]
-        edges = [-1, *bars, len(line)]
-        out = [(a + x + 1, a + y) for x, y in pairwise(edges)]
-        if line.lstrip().startswith("|"):
-            out = out[1:]
-        if line.rstrip().endswith("|"):
-            out = out[:-1]
-        return out
-
-    starts = {a: q for q, (a, _) in enumerate(units)}
-    result: dict[int, tuple[list[str], list[tuple[int, int]]]] = {}
-    k = 0
-    while k < len(lines):
-        if "|" not in norm[slice(*lines[k])]:
-            k += 1
-            continue
-        m = k
-        while m < len(lines) and "|" in norm[slice(*lines[m])]:
-            m += 1
-        if m - k >= 2 or norm[slice(*lines[k])].lstrip().startswith("|"):
-            header = [norm[a:b] for a, b in cells(*lines[k])]
-            for a, b in lines[k:m]:
-                q = starts.get(a)
-                if q is not None:
-                    result[q] = (header, cells(a, b))
-        k = m
-    return result
-
-
-def _decimal(text: str) -> Decimal | None:
-    t = text
-    if "," in t and "." in t:
-        if t.rfind(".") > t.rfind(","):
-            t = t.replace(",", "")
-        else:
-            t = t.replace(".", "").replace(",", ".")
-    elif "," in t:
-        head, _, tail = t.rpartition(",")
-        t = head.replace(",", "") + "." + tail if len(tail) != 3 else t.replace(",", "")
-    try:
-        return Decimal(t)
-    except InvalidOperation:
-        return None
+    while a < n:
+        b = a
+        while b + 1 < n and txt.glued(b + 1) and link(toks[b]) and link(toks[b + 1]):
+            b += 1
+        nxt = b + 1
+        while b > a and toks[b].kind == "p":
+            b -= 1
+        yield a, b
+        a = nxt
 
 
 _BARE_DOLLAR = re.compile(r"(?<![A-Za-z])\$|dollars?(?![^\W\d_])", re.IGNORECASE)
-# lead rulings R3a and A3: the closed classes of the seven reply languages (prepositions,
-# conjunctions, articles and determiners, pronouns, auxiliaries and modals); a number word in a
-# money sentence before one of them, or before the end of the clause, counts nothing
-_CLOSED_CLASSES = {
-    "en": """about above across after against along among around as at before behind below
-        beneath beside besides between beyond but by despite down during except for from in
-        inside into like near of off on onto out outside over past per since than through
-        throughout till to toward towards under underneath unlike until up upon via with within
-        without and or nor so yet if because although though while whereas unless whether once
-        when where then also either neither both the a an this that these those each every
-        some any no all another other such what which who whom whose i me my mine we us our
-        ours you your yours he him his she her hers it its they them their theirs myself
-        ourselves yourself yourselves himself herself itself themselves one will shall would
-        should can could may might must have has had having be been being is are was were am
-        do does did done not""",
-    "de": """ab an auf aus außer bei bis durch entgegen entlang für gegen gegenüber hinter in
-        innerhalb mit nach neben ohne seit trotz über um unter von vor während wegen zu zwischen
-        binnen per pro statt anstatt und oder aber sondern denn doch sowie als wie wenn weil dass
-        ob obwohl falls damit bevor nachdem sobald solange während der die das den dem des ein
-        eine einen einem einer eines kein keine keinen keinem keiner dieser diese dieses diesen
-        diesem jener jene jedes jede jeden jedem jeder alle ich mich mir mein meine meinen
-        meinem meiner wir uns unser unsere unseren unserem unserer du dich dir dein deine ihr
-        euch euer eure er ihn ihm sein seine seinen seinem seiner sie ihnen ihre ihren ihrem
-        ihrer es sich man werden wird wurde wurden worden haben hat hatte hatten habe sind ist
-        war waren sein bin bist seid kann können konnte konnten muss müssen soll sollen sollte
-        darf dürfen will wollen möchte möchten nicht zum zur im am ins beim vom""",
-    "fr": """à après avant avec chez contre dans de depuis derrière dès devant durant en entre
-        envers hors jusque jusqu malgré par parmi pendant pour sans selon sous sur vers via et
-        ou mais donc or ni car que qu quand si comme lorsque puisque quoique le la les l un une
-        des du au aux ce cet cette ces chaque tout toute tous toutes aucun aucune je j me m moi
-        mon ma mes nous notre nos tu te toi ton ta tes vous votre vos il elle ils elles lui leur
-        leurs eux se s son sa ses on y être est sont était étaient sera seront été avoir ai a as
-        avons avez ont avait avaient aura auront eu va vont allons allez peut peuvent pouvons
-        pouvez doit doivent devons devez ne pas""",
-    "es": """a ante bajo con contra de desde durante en entre hacia hasta mediante para por
-        según sin sobre tras vía y e o u pero sino ni que porque aunque si cuando como mientras
-        pues el la los las lo un una unos unas al del este esta estos estas ese esa esos esas
-        cada todo toda todos todas ningún ninguna yo me mí mi mis nosotros nosotras nos nuestro
-        nuestra nuestros nuestras tú te ti tu tus usted ustedes él ella ellos ellas le les se su
-        sus ser es son era eran será serán sido estar está están estaba haber he ha han hemos
-        había habían habrá va van vamos puede pueden podemos debe deben debemos no""",
-    "it": """a ad al allo alla ai agli alle da dal dallo dalla dai dagli dalle di del dello
-        della dei degli delle in nel nello nella nei negli nelle con su sul sullo sulla sui
-        sugli sulle per tra fra entro oltre senza verso durante dopo prima presso tramite e ed o
-        od ma però perché che se quando come mentre né il lo la i gli le l un uno una questo
-        questa questi queste quel quella quei quelle ogni ciascun ciascuna tutto tutta tutti
-        tutte nessun nessuna io mi me mio mia miei mie noi ci nostro nostra nostri nostre tu ti
-        te tuo tua voi vi vostro vostra lui lei loro gli si suo sua suoi sue essere è sono era
-        erano sarà saranno stato stata avere ho hai ha abbiamo avete hanno aveva avranno va
-        vanno può possono possiamo deve devono dobbiamo non""",
-    "nl": """aan achter binnen bij boven buiten door langs met na naar naast om onder op over
-        per sinds te tegen tot tussen uit van via voor zonder en of maar want dus noch dat als
-        omdat hoewel wanneer terwijl indien de het een deze dit die dat elk elke ieder iedere
-        alle geen ik me mij mijn wij we ons onze jij je jou jouw jullie u uw hij hem zijn zij
-        ze haar hen hun het zich is zijn was waren wordt worden werd werden zal zullen zou
-        zouden heb hebt heeft hebben had hadden kan kunnen kon moet moeten mag mogen wil willen
-        niet""",
-    "pt": """a ante após até com contra de desde em entre para perante por sem sob sobre trás
-        via ao aos à às do da dos das no na nos nas pelo pela pelos pelas num numa e ou mas
-        porém nem que porque embora se quando como enquanto pois o os as um uma uns umas este
-        esta estes estas esse essa esses essas cada todo toda todos todas nenhum nenhuma eu me
-        mim meu minha meus minhas nós nos nosso nossa nossos nossas tu te ti teu tua você vocês
-        ele ela eles elas lhe lhes se seu sua seus suas ser é são era eram será serão sido
-        estar está estão estava ter tenho tem temos têm tinha terá vai vão vamos pode podem
-        podemos deve devem devemos não""",
-}
-_FUNCTION_WORDS = frozenset(w for ws in _CLOSED_CLASSES.values() for w in ws.split())
-_NOT_A_NOUN = _FUNCTION_WORDS
-
-# the words that place a bare year in time (lead ruling on the year rule, 2026-12-22)
-_YEAR_WORDS = frozenset(
-    {"in", "im", "en", "nel", "em", "since", "until", "year", "seit", "jahr", "depuis", "année",
-     "desde", "año", "dal", "anno", "sinds", "jaar", "ano", "fiscal", "fy", "dans"}
-)  # fmt: skip
-# lead ruling A5: a whole number written in groups of three ("1,150", "1 150", "1.150")
-_GROUPED = re.compile(r"\d{1,3}(?:([,. ])\d{3})(?:\1\d{3})*")
+_GAP = re.compile(r"[\s()\[\]/|\-]*")
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=512)
 def _currency_code(token: str) -> str | None:
     """The ISO code of a currency token ("CAD", "$", "euros"), as the money reader reads it."""
     for probe in (f"{token} 1.00", f"1.00 {token}"):
@@ -735,425 +580,704 @@ def _currency_code(token: str) -> str | None:
     return None
 
 
-class _Check:
-    def __init__(
-        self, text: str, evidence: NumberEvidence, own_domains: Iterable[str] = ()
-    ) -> None:
-        self.ev = evidence
-        # our own domains, bare (no path): the PII check's own domains are no other party's
-        self.own = {d.lower().strip() for d in own_domains}
-        self.extra_links: list[str] = []
-        self.norm = normalise(text)
-        self.reading = read_text(text)
-        self.read = _Spans(self.reading.read_spans)
-        self.reported = _Spans(self.reading.reported_spans)
-        self.dates = _Spans(read_date_spans(self.norm))
-        self.money_tokens = _Spans(self.reading.money_spans)
-        # e-mail addresses and bank accounts are the PII checks' (guards.output); a web address
-        # must be one of the evidence's (`web_address`), and then its digits are part of it
-        self.links = [(m.start(), m.end(), _address(m[0])) for m in _WEB.finditer(self.norm)]
-        # lead ruling A1: an HTML link's target (read before markup is removed) and a defanged
-        # form ("hxxp://", "evil[.]example") are addresses too; they exempt no digit
-        seen = {link for _, _, link in self.links}
-        for raw in (
-            *_HREF.findall(text),
-            *_WEB.findall(_defang(text)),
-            *_WEB.findall(_defang(self.norm)),
-        ):
-            link = _address(raw)
-            if link not in seen:
-                seen.add(link)
-                self.extra_links.append(link)
-        self.other = _Spans(
-            [
-                *((m.start(), m.end()) for rx in (_EMAIL, _IBAN) for m in rx.finditer(self.norm)),
-                *((a, b) for a, b, link in self.links if link in evidence.addresses),
-            ]
-        )
-        self.toks = _toks(self.norm)
-        # the fragments the unreadable-date check reports (A7: that check names their numbers)
-        spans: list[tuple[int, int]] = []
-        start = 0
-        for frag in unreadable_dates(self.norm):
-            at = self.norm.find(frag, start)
-            if at >= 0:
-                spans.append((at, at + len(frag)))
-                start = at
-        self.bad_dates = _Spans(spans)
-        self.units = _units(self.norm)
-        self.table = _table_cells(self.norm, self.units)
-        self.unit_starts = [a for a, _ in self.units]
-        self.unit_kind: dict[int, tuple[bool, bool]] = {}
-        self.majors = evidence.money_majors()
-        self.out: list[Untraced] = []
+def _currency_findings(txt: _Text) -> Iterable[_Num]:
+    """Lead ruling E4 (narrowed): a second currency directly at one amount, with only blanks,
+    brackets, a slash or a cell bar between ("USD 960.00 (CAD)", "960.00 USD/CAD"), unless it is
+    the currency of a number next to it ("EUR 96.00 EUR 37.00"); and an amount read from a bare
+    "$" or "dollars" (not "USD", "US$", "US dollars") in a text with any other currency ("Amount
+    (CAD)" over "$960.00"). Never accepted."""
+    r, norm = txt.reading, txt.norm
+    spans = sorted(r.money_spans)
+    if not spans or not r.amounts:
+        return
+    span_starts = [a for a, _ in spans]
 
-    def unit_index(self, pos: int) -> int:
-        return bisect_right(self.unit_starts, pos) - 1
-
-    def _kind(self, pos: int) -> tuple[bool, bool]:
-        """(money sentence, commitment term) of the unit at `pos`, computed once per unit."""
-        q = self.unit_index(pos)
-        if q not in self.unit_kind:
-            unit = self.norm[self.units[q][0] : self.units[q][1]] if q >= 0 else ""
-            commitment = is_commitment_sentence(unit) or _GOODS_COMMITMENT.search(unit) is not None
-            a, b = self.units[q] if q >= 0 else (0, 0)
-            money = (
-                commitment
-                or AMOUNT_WORDS.search(unit) is not None
-                or self.read.overlaps(a, b)  # an amount the reader read (lead ruling A3)
-            )
-            self.unit_kind[q] = (money, commitment)
-        return self.unit_kind[q]
-
-    def money_unit(self, pos: int) -> bool:
-        if self._kind(pos)[0]:
-            return True
-        # lead ruling A2: in a table, the header cell of the number's column counts as well
-        cells = self.table.get(self.unit_index(pos))
-        if cells is None:
-            return False
-        header, spans = cells
-        col = next((c for c, (a, b) in enumerate(spans) if a <= pos < b), None)
+    def is_percent(b: int) -> bool:
+        q = bisect_right(span_starts, b - 1)
         return (
-            col is not None and col < len(header) and AMOUNT_WORDS.search(header[col]) is not None
+            q < len(spans)
+            and 0 <= spans[q][0] - b <= 3
+            and _currency_code(norm[spans[q][0] : spans[q][1]]) is None
         )
 
-    def commitment_unit(self, pos: int) -> bool:
-        return self._kind(pos)[1]
-
-    def in_context(self, q: int) -> bool:
-        return any(p in self.ev.contexts for p in _context_pairs(self.norm, self.toks, q))
-
-    def whole(self, n: int, q: int, written: str, pos: int) -> None:
-        """R1 and R2 for a whole number (or a number word before a noun) at token `q`."""
-        ev, kind = self.ev, noun_after(self.toks, q)
-        if kind is not None and kind[0] == "duration":
-            if (n, *kind) not in ev.typed:
-                self.out.append(Untraced("duration", f"{written} {kind[1]}"))
-            return
-        if kind is not None:
-            buyer_ok = not self.commitment_unit(pos) and (n, *kind) in ev.buyer_typed
-            if (n, *kind) not in ev.typed and not buyer_ok:
-                self.out.append(Untraced(f"{kind[0]}_count", written))
-            return
-        if self.in_context(q):
-            return
-        if self.money_unit(pos):
-            self.out.append(Untraced("bare_number_in_a_money_sentence", written))
-        elif n in ev.numbers or n in ev.buyer_numbers:
-            return
-        elif Decimal(n) in self.majors:
-            self.out.append(Untraced("money_value_without_currency", written))
-        else:
-            self.out.append(Untraced("number", written))
-
-    def list_marker(self, i: int, j: int) -> bool:
-        """E2, by position: "1." at the start of a line, "Step 2:" at the start of a sentence."""
-        toks, norm = self.toks, self.norm
-        part = toks[i:j]
-        if len(part) != 1 or not part[0].text.isdigit():
-            return False
-        a, b = part[0].start, part[0].end
-        nxt = toks[j] if j < len(toks) else None
-        head = norm[:a].rstrip(" *_#>-")
+    # the amount spans in reading order, each with the currency the reader gave it
+    amount_spans = [x for x in sorted(r.read_spans) if not is_percent(x[1])]
+    if len(amount_spans) != len(r.amounts):
+        amount_spans = []
+    own = {x: m.currency for x, m in zip(amount_spans, r.amounts, strict=False)}
+    starts = [a for a, _ in amount_spans]
+    codes = {m.currency for m in r.amounts}
+    bare = False
+    for s, e in spans:
+        code = _currency_code(norm[s:e])
+        if code is None:
+            continue
+        codes.add(code)
+        k = bisect_right(starts, s) - 1
+        near = [amount_spans[q] for q in (k, k + 1) if 0 <= q < len(amount_spans)]
+        near = [(a, b) for a, b in near if 0 <= ((s - b) if b <= s else (a - e)) <= 16]
+        if all(own[x] != code for x in near):  # not the currency of a number next to it
+            for a, b in near:
+                lo, hi = (b, s) if b <= s else (e, a)
+                gap = norm[lo:hi]
+                q = bisect_right(span_starts, lo)
+                while q < len(spans) and spans[q][1] <= hi:
+                    gap = gap.replace(norm[spans[q][0] : spans[q][1]], "")
+                    q += 1
+                if _GAP.fullmatch(gap):
+                    yield _Num("second_currency", None, norm[s:e])
+                    break
         if (
-            (not head or head.endswith("\n"))
-            and nxt is not None
-            and nxt.text in ".)"
-            and nxt.start == b
+            not bare
+            and _BARE_DOLLAR.fullmatch(norm[s:e])
+            and not re.search(r"\bU\.?S\.?\s*$", norm[max(0, s - 5) : s], re.IGNORECASE)
+            and any(a <= e + 2 and s - 2 <= b for a, b in near)
         ):
-            return True
-        prev = toks[i - 1] if i > 0 else None
-        if prev is None or prev.kind != "word" or nxt is None or nxt.text != ":":
-            return False
-        u = self.unit_index(a)
-        return u >= 0 and not norm[self.units[u][0] : prev.start].strip()
+            bare = True
+    if bare and len(codes) > 1:
+        yield _Num("two_currencies_with_a_bare_dollar", None, "$")
 
-    def values(self) -> None:
-        """Amounts (value and currency), percentages and dates as the readers read them; a
-        fragment the money reader cannot read is a finding as well."""
-        ev, reading = self.ev, self.reading
-        self.out += [
-            Untraced("web_address", link)
-            for link in [*(x for _, _, x in self.links), *self.extra_links]
-            if link not in ev.addresses and link not in self.own
-        ]
-        self.out += [
-            Untraced("unreadable_amount", u, key=("unreadable",)) for u in reading.unreadable
-        ]
-        for m in reading.amounts:
-            if (m.amount_minor, m.currency) not in ev.money:
-                self.out.append(
-                    Untraced(
-                        "amount",
-                        f"{m.currency} {Decimal(m.amount_minor) / 100}",
-                        key=("amount", m.amount_minor, m.currency),
-                    )
-                )
-        self.out += [
-            Untraced("percentage", f"{_pct(p)} %", key=("percentage", _pct(p)))
-            for p in reading.percentages
-            if _pct(p) not in ev.percentages
-        ]
-        spans = read_date_spans(self.norm)
-        refs = extract_dates(self.norm)
-        for q, d in enumerate(refs):
-            forms = {(d.month, d.day)}
-            if len(spans) == len(refs) and _NUMERIC_DATE.fullmatch(self.norm[slice(*spans[q])]):
-                forms.add((d.day, d.month))  # "02/01/2026": either order of two numbers <= 12
-            if not any(
-                (mm, dd) in forms and (d.year is None or y is None or y == d.year)
-                for y, mm, dd in ev.dates
-            ):
-                year = "" if d.year is None else f"{d.year}-"
-                self.out.append(Untraced("date", f"{year}{d.month:02d}-{d.day:02d}"))
 
-    def numbers(self) -> None:
-        for i, j in _chains(self.toks):
-            n0 = len(self.out)
-            self._chain(i, j)
-            a, b = self.toks[i].start, self.toks[j - 1].end
-            if len(self.out) > n0 and self.bad_dates.overlaps(a, b):
-                # "January 2027": the unreadable-date check names these numbers (A7)
-                self.out[n0:] = [replace(u, key=("unreadable_date",)) for u in self.out[n0:]]
+_EMAIL = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+")
 
-    def _chain(self, i: int, j: int) -> None:
-        ev, norm, toks = self.ev, self.norm, self.toks
-        part = toks[i:j]
-        nums = [t for t in part if t.kind == "num"]
-        if not nums:
-            return
-        a, b = part[0].start, part[-1].end
-        chain = norm[a:b]
-        low = chain.lower()
-        if (
-            self.read.overlaps(a, b)
-            or self.dates.covers(a, b)
-            or self.reported.overlaps(a, b)
-            or self.other.overlaps(a, b)
-        ):
-            return
-        if self.list_marker(i, j):
-            return
-        if TIME_OF_DAY.fullmatch(chain):
-            if chain not in ev.contexts:
-                self.out.append(Untraced("time_of_day", chain))
-            return
-        has_letter = any(t.kind == "word" for t in part)
-        dm = re.fullmatch(r"(\d{1,2})[./-](\d{1,2})\.?", chain)
-        if dm and not has_letter:
-            x, y = int(dm[1]), int(dm[2])
-            if x <= 31 and y <= 31 and min(x, y) <= 12:
-                if any((mm, dd) in ((y, x), (x, y)) for _, mm, dd in ev.dates):
-                    return
-                if "-" in chain and {x, y} <= ev.numbers:
-                    return  # a range of two evidence numbers ("5-10 giorni")
-                if low.rstrip(".") not in ev.idents:  # "30/70" in a trusted text
-                    self.out.append(Untraced("day_and_month", chain))
-                return
-        od = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th|e|er|º|°)", chain, re.IGNORECASE)
-        if od:
-            if not any(dd == int(od[1]) for _, _, dd in ev.dates):
-                self.out.append(Untraced("day_ordinal", chain))
-            return
-        if _is_identifier(part):
-            if low not in ev.idents and low not in ev.buyer_idents:
-                self.out.append(Untraced("identifier", chain))
-            return
-        written = nums[0].text
-        if len(nums) == 1 and len(part) == 1 and _GROUPED.fullmatch(written):
-            digits = re.sub(r"\D", "", written)
-            if len(digits) > 18:  # no quantity of ours has more digits
-                self.out.append(Untraced("number", written[:40]))
-            else:
-                self.whole(int(digits), i, written, a)
-            return
-        if re.search(r"[.,]\d", written):
-            value = _decimal(written)
-            if low in ev.idents and value not in self.majors:
-                return  # a decimal a trusted text holds as no money value (an HS code)
-            money = value is not None and value in self.majors
-            kind = "money_value_without_currency" if money else "decimal"
-            self.out.append(Untraced(kind, written))
-            return
-        if not written.isdigit():
-            self.out.append(Untraced("number", written))
-            return
-        n = int(written)
-        if 1900 <= n <= 2099:
-            # lead ruling (year): in a money sentence a bare year is accounted for only as an
-            # evidence date's year directly after a word that places it in time ("in 2027",
-            # "since 2027"); never after "of", "to", "is", a pronoun or an article, and never
-            # by a goods quantity or amount of the same value ("We will refund you 2027.")
-            before = _low(toks, i - 1) if i > 0 else ""
-            if self.money_unit(a):
-                if n in ev.years and before in _YEAR_WORDS:
-                    return
-            elif n in ev.years or n in ev.numbers:
-                return
-        if low in ev.idents:
-            return  # a digit string the typed evidence holds as an identifier (a SKU)
-        self.whole(n, i, written, a)
 
-    def currencies(self) -> None:
-        toks, read = self.toks, self.read
-        by_start = {t.start: q for q, t in enumerate(toks)}
-        for s, e in self.reading.money_spans:
-            if read.overlaps(s, e) or self.reported.overlaps(s, e):
-                continue
-            k = by_start.get(s)
-            if k is None:
-                continue
-            near = [toks[q] for q in (k - 2, k - 1, k + 1, k + 2) if 0 <= q < len(toks)]
-            if any(t.kind == "num" and read.covers(t.start, t.end) for t in near):
-                continue
-            for q in (k - 1, k + 1):
-                if 0 <= q < len(toks) and toks[q].kind == "word":
-                    w = toks[q].text
-                    if number_word_value(w.lower()) is not None or _NUMBER_SHAPED.search(w):
-                        self.out.append(Untraced("number_shaped_word_beside_a_currency", w))
-                        break
-        for t in toks:
-            if (
-                t.kind == "word"
-                and _PERCENT_STEM.search(t.text)
-                and not _PERCENT_STEM.fullmatch(t.text)
-                and not read.overlaps(t.start, t.end)
-            ):
-                self.out.append(Untraced("percent_compound", t.text))
-        spans = self.reading.money_spans
-        starts = [x for x, _ in spans]
-        for a, b in self.units:
-            unit_amounts = [m.currency for m in read_text(self.norm[a:b]).amounts]
-            if not unit_amounts:
-                continue
-            lo, hi = bisect_left(starts, a), bisect_left(starts, b)
-            for s, e in spans[lo:hi]:
-                code = _currency_code(self.norm[s:e])
-                if code is not None and code not in unit_amounts and self._at_an_amount(s, e):
-                    self.out.append(Untraced("currency_without_its_amount", self.norm[s:e]))
-        # E4 over the whole text: a bare "$"/"dollars" amount and any other currency anywhere
-        # ("Amount (CAD)" over "$960.00" in a table, "960 dollars (CAD)")
-        codes = {m.currency for m in self.reading.amounts}
-        codes |= {c for s, e in spans if (c := _currency_code(self.norm[s:e])) is not None}
-        if len(codes) > 1 and self._bare_dollar_amount():
-            self.out.append(Untraced("two_currencies_with_a_bare_dollar", "$"))
+def _in_spans(spans: list[tuple[int, int]], a: int, b: int) -> bool:
+    k = bisect_right(spans, (a, 1 << 62)) - 1
+    return k >= 0 and spans[k][1] >= b
 
-    def _at_an_amount(self, s: int, e: int) -> bool:
-        """Lead ruling (E4 narrowed): a currency token directly at one amount, with only blanks,
-        brackets, a slash or the amount's own currency token between ("USD 960.00 (CAD)",
-        "960.00 USD/CAD"); a currency elsewhere in the sentence is no finding."""
-        spans = self.reading.money_spans
-        for a, b in self.reading.read_spans:
-            lo, hi = (b, s) if b <= s else (e, a)
-            if hi - lo > 16:
-                continue
-            gap = self.norm[lo:hi]
-            for x, y in spans:
-                if lo <= x and y <= hi:
-                    gap = gap.replace(self.norm[x:y], "")
-            if re.fullmatch(r"[\s()\[\]/|\-]*", gap):
-                return True
-        return False
 
-    def _bare_dollar_amount(self) -> bool:
-        """An amount read as USD from a bare "$" or "dollars" ("$960.00", "960 dollars"), not
-        from "USD", "US$" or "US dollars": with another currency in the text it is a finding."""
-        for s, e in self.reading.money_spans:
-            token = self.norm[s:e]
-            if not _BARE_DOLLAR.fullmatch(token):
-                continue
-            if re.search(r"(?:\bU\.?S\.?\s*)$", self.norm[max(0, s - 5) : s], re.IGNORECASE):
-                continue
-            if self.read.overlaps(max(0, s - 2), e + 2):
-                return True
-        return False
+def _product_key(name: str) -> str:
+    return " ".join(normalise(name).lower().split())
 
-    def number_words(self) -> None:
-        toks = self.toks
-        k = 0
-        while k < len(toks):
-            t = toks[k]
-            low = t.text.lower()
+
+def _in_product_names(txt: _Text, products: set[str]) -> set[int]:
+    """T11: the tokens inside a full product name of the evidence, repeated contiguously and
+    case-insensitively ("Set of 6 glass tumblers"); a part of a name is none. Linear per name."""
+    if not products:
+        return set()
+    low = txt.norm.lower()
+    starts = [t.start for t in txt.toks]
+    out: set[int] = set()
+    for name in products:
+        pattern = re.compile(
+            r"(?<![^\W_])" + r"\s+".join(re.escape(w) for w in name.split()) + r"(?![^\W_])"
+        )
+        for m in pattern.finditer(low):
+            k = bisect_right(starts, m.start()) - 1
+            while 0 <= k < len(txt.toks) and txt.toks[k].start < m.end():
+                if txt.toks[k].start >= m.start():
+                    out.add(k)
+                k += 1
+    return out
+
+
+def _numbers(txt: _Text, ev: NumberEvidence) -> Iterable[_Num]:
+    """Every number of the text with its one role (S1); amounts, percentages and dates come from
+    the shared readers."""
+    r = txt.reading
+    for m in r.amounts:
+        yield _Num(
+            "amount",
+            (m.amount_minor, m.currency),
+            f"{m.currency} {m.amount_minor}",
+            ("amount", m.amount_minor, m.currency),
+        )
+    for p in r.percentages:
+        yield _Num("percentage", _pct(p), f"{_pct(p)} %", ("percentage", _pct(p)))
+    for u in r.unreadable:
+        yield _Num("unreadable", None, u, ("unreadable",))
+    for s, e, d in txt.dates:  # "02/01/2026": two numbers <= 12 in either order
+        swap = d.day <= 12 and d.month <= 12 and not re.search(r"[^\W\d_]", txt.norm[s:e])
+        text = f"{d.year or ''}-{d.month}-{d.day}"
+        yield _Num("date", (d.year, d.month, d.day), text, ("either_order",) if swap else ())
+    yield from _currency_findings(txt)
+    toks = txt.toks
+    named = _in_product_names(txt, ev.products)
+    mails = [(m.start(), m.end()) for m in _EMAIL.finditer(txt.norm)]
+    for a, b in _chains(txt):
+        if a in txt.consumed:
+            continue
+        part = toks[a : b + 1]
+        if all(q in named for q in range(a, b + 1)):
+            continue  # T11: digits of a full product name of the evidence
+        if _in_spans(mails, toks[a].start, toks[b].end):
+            continue  # an e-mail address: the PII checks judge it
+
+        if any(t.kind == "num" for t in part):
+            if not all(txt.covered(t) for t in part if t.kind == "num"):
+                n = _role(txt, ev, a, b)
+                yield n if n.at >= 0 else replace(n, at=toks[a].start)
+            continue
+        k = a
+        while k <= b:
+            t, w = toks[k], toks[k].text.lower()
             if (
                 t.kind != "word"
-                or low in COUNT_NOUNS
-                or number_word_value(low) is None
-                or self.money_tokens.overlaps(t.start, t.end)
+                or (w in AMBIGUOUS_NUMBER_WORDS and not _ambiguous_is_number(txt, k))
+                or (txt.word(k - 1), w) in _PERCENT_PHRASES  # "1 pour cent" is a percent
+                or txt.covered(t)
+                or k in txt.consumed
             ):
                 k += 1
                 continue
-            m, words = k, list[str]()
-            while m < len(toks):
-                w = toks[m]
-                low_m = w.text.lower()
-                glued = (
-                    w.kind == "p"
-                    and w.text == "-"
-                    and words
-                    and w.start == toks[m - 1].end
-                    and m + 1 < len(toks)
-                    and toks[m + 1].start == w.end
-                    and toks[m + 1].kind == "word"
+            nxt = txt.word(k + 1)  # "3 dozen", "de dozen." (Dutch boxes) vs "a dozen cartons"
+            noun = w in _COUNT and (
+                not nxt
+                or nxt in _FUNCTION_WORDS
+                or (
+                    k > 0
+                    and (
+                        toks[k - 1].kind == "num" or number_word_value(txt.word(k - 1)) is not None
+                    )
                 )
-                if glued or (
-                    w.kind == "word"
-                    and (number_word_value(low_m) is not None or (words and low_m in _JOINERS))
-                ):
-                    words.append(low_m)
-                    m += 1
-                    continue
-                break
-            while words and (words[-1] == "-" or words[-1] in _JOINERS):
-                words.pop()
-                m -= 1
-            joined = self.norm[toks[k].start : toks[m - 1].end].lower()
-            value = (
-                number_word_value(joined)
-                or number_word_value(" ".join(w for w in words if w != "-"))
-                or max(number_word_value(w) or 0 for w in words)
             )
-            last = m - 1
-            kind = noun_after(toks, last)
-            written = joined
-            if 2 <= value <= 12 and len(words) == 1:
-                duration = kind is not None and kind[0] == "duration"
-                if words[0] in AMBIGUOUS_NUMBER_WORDS:
-                    if duration and _noun_directly_after(toks, k):
-                        self.whole(value, k, written, t.start)  # "entro due settimane"
-                    elif (
-                        self.money_unit(t.start)
-                        and m < len(toks)
-                        and toks[m].text[:1].isupper()
-                        and toks[m].text.lower() in _NOT_A_NOUN
-                    ):  # ruling A3: "due We will refund ..." (a capital: a new clause starts)
-                        self.out.append(Untraced("number_word_in_a_money_sentence", written))
-                elif duration:
-                    self.whole(value, k, written, t.start)
-                elif kind is not None and self.money_unit(t.start):
-                    self.whole(value, k, written, t.start)  # R3a/R2: "for the two damaged goods"
-                elif self.money_unit(t.start) and (
-                    m >= len(toks) or toks[m].kind != "word" or toks[m].text.lower() in _NOT_A_NOUN
-                ):
-                    self.out.append(Untraced("number_word_in_a_money_sentence", written))
-            elif value == 0 and len(words) == 1 and self.money_unit(t.start):
-                # lead ruling A8: "zero"/"null" in a money sentence, unless a goods or time noun
-                # follows and the evidence holds 0 of that type
-                if kind is not None:
-                    self.whole(0, last, written, t.start)
+            v, last = (None, k) if noun else _value_word(txt, k)
+            if v is not None and w in _DOZEN:  # E5: "a dozen cartons" is a multiple word
+                yield _Num("fraction", tuple(_phrases(txt, k, k)), t.text, at=t.start)
+                k = last + 1
+                continue
+            if v is not None:
+                if v >= 2 or v == 0:  # A8: zero and null are checked; one is a known limit
+                    n = _word_role(txt, ev, k, last, v)
+                    yield n if n.at >= 0 else replace(n, at=t.start)
+                k = last + 1
+                continue
+            o = ordinal_value(w) or 0
+            plural = w.endswith("s") and (ordinal_value(w[:-1]) or 0) >= 2
+            part_of = txt.word(k + 1) in _PARTITIVE or (
+                txt.word(k + 1) in ("parte", "part") and txt.word(k + 2) in _PARTITIVE
+            )
+            quarter = w in ("quarter", "quarters") and part_of  # else a time unit (T10)
+            if _FRACTION.fullmatch(w) or _tel(w) or quarter or plural or (o >= 2 and part_of):
+                yield _Num("fraction", tuple(_phrases(txt, k, k)), t.text, at=t.start)
+            elif (c := _compound(w)) is not None:
+                yield _Num(*c, t.text) if c[0] == "duration" else _Num("number", None, t.text)
+            elif _NUMBER_SHAPED.search(w) and (
+                is_currency_word(txt.word(k + 1)) or is_currency_word(txt.word(k - 1))
+            ):
+                yield _Num("number", None, t.text)  # "zehntausend Euro": no reader reads it
+            k += 1
+
+
+def _tel(w: str) -> bool:  # "Fünftel", "Zehntel", "vijfde" is an ordinal
+    return w.endswith("tel") and any(number_word_value(w[:-n]) for n in (3, 4))
+
+
+def _role(txt: _Text, ev: NumberEvidence, a: int, b: int) -> _Num:
+    """The one role of the digits at tokens a..b, from their form and position (S1)."""
+    toks = txt.toks
+    part = toks[a : b + 1]
+    text = txt.norm[part[0].start : part[-1].end]
+    low = text.lower()
+    if any(t.kind == "num" and len(re.sub(r"\D", "", t.text)) > _MAX_DIGITS for t in part):
+        return _Num("number", None, text[:40])  # never int() (S4)
+    before = txt.word(a - 1)
+    if not before and a > 0 and toks[a - 1].text in ".:#(°º":
+        before = txt.word(a - 2)  # "No. 5", "Order: 5", "#5"
+    if _TIME.fullmatch(low):  # "12 April 14:00": the time after a date is a time
+        return _Num("time", low.zfill(5), text)
+    if is_month_word(before) or is_month_word(txt.word(b + 1)):
+        return _Num("unreadable_date", None, text, ("unreadable_date",))
+    if _ORDINAL_SUFFIX.fullmatch(low):
+        return _Num("day", int(re.sub(r"\D", "", low)), text)
+    nxt = toks[b + 1] if b + 1 < len(toks) else None  # "weighs 50 pounds": a measure
+    if (
+        nxt is not None
+        and any(x <= nxt.start < y for x, y in txt.reading.weight_spans)
+        and not txt.money_sentence(nxt.start)  # "The total is 960 pounds net" stays money
+    ):
+        digits_only = re.sub(r"\D", "", low)
+        return _Num("goods", int(digits_only) if digits_only else 0, text)
+    has_letter = any(t.kind == "word" for t in part)
+    nums = [t for t in part if t.kind == "num"]
+    is_range = len(part) == 3 and len(nums) == 2 and part[1].text in _DASHES
+    if has_letter:
+        return _Num("identifier", low, text)
+    if before in _LABELS and low.replace(".", "").isdigit():
+        cls = _LABEL_CLASS.get(before)  # "SKU 7" needs a SKU 7, not a version 7
+        return _Num("identifier", f"{cls}:{low}" if cls else low, text)
+    ra, rb = txt.run[a][0], txt.run[b][1]
+    digits = ""
+    if rb - ra <= 8:  # S6: only a short run can be one identifier; amounts and dates are no part
+        digits = "".join(
+            c for t in toks[ra : rb + 1] if not txt.covered(t) for c in t.text if c.isdigit()
+        )
+    if len(digits) >= 6:  # T7: a long identifier needs no label
+        q = ra - 1
+        while q >= 0 and (txt.word(q) in _FUNCTION_WORDS or toks[q].text in "+(:"):
+            q -= 1
+        after_term = txt.word(q) in AMOUNT_NOUNS or is_commitment_sentence(txt.word(q) or "-")
+        return _Num("long_identifier", (digits, after_term), text, at=part[0].start)
+    day_month = _day_month(txt, part, b)
+    if is_range or day_month is not None:
+        kind, unit, _ = _after(txt, b, ev.nouns)
+        ends = (
+            (int(nums[0].text), int(nums[1].text))
+            if is_range and all(n.text.isdigit() for n in nums)
+            else None
+        )
+        if kind in ("duration", "goods") and ends is not None:
+            return _Num(
+                "range", (kind, unit if kind == "duration" else "", ends), text, at=part[0].start
+            )
+        if day_month is not None:  # "12/01", "12-01", "12.01.": an evidence date in either order
+            return _Num("day_month", (day_month, tuple(_phrases(txt, a, b))), text)
+        return _Num("number", None, text)
+    grouped = _GROUPED.fullmatch(text)  # A5: "1,150", "1 150", "1.150" by value and type
+    if not grouped and (len(nums) > 1 or not nums[0].text.isdigit()):
+        return _Num("verbatim", tuple(_phrases(txt, a, b)), text)  # "30/70", "1,250.00", "7.5"
+    n = int(re.sub(r"\D", "", text))
+    if before in _WEEK_LABELS:
+        return _Num("week", n, text)
+    if n in txt.markers and (a in txt.line_start or before in _STEP_LABELS):
+        return _Num("list", n, text)
+    header = txt.cells.get(a)
+    if header is not None and (
+        _TABLE_GOODS.search(header) or any(w in _COUNT for w in header.split())
+    ):
+        return _Num("goods", n, text, at=part[0].start)
+    kind, unit, ends = _after(txt, b, ev.nouns)
+    if kind in ("duration", "goods"):
+        num = _with_range(txt, kind, unit, n, ends, text, part[0].start)
+        return replace(num, phrase=_goods_phrase(txt, a, b)) if num.role == "goods" else num
+    if (
+        before in _DAY_WORDS
+        or before in _WEEKDAYS
+        or (before in ("the", "el") and txt.word(a - 2) in _THE_DAY)
+    ):
+        return _Num("day", n, text)
+    if 1900 <= n <= 2100 and before in _YEAR_WORDS:
+        return _Num("year", n, text)
+    if kind == "unknown":  # T4: a finding unless verbatim; the detail says how to write it
+        return _Num("unknown_noun", tuple(_phrases(txt, a, b)), text)
+    return _Num("verbatim", tuple(_phrases(txt, a, b)), text)
+
+
+def _day_month(txt: _Text, part: list[Token], b: int) -> tuple[int, int] | None:
+    """The two numbers of a day and month without a year ("12/01", "12-01", "12.01." with its
+    closing dot), when they can be one in either order."""
+    if len(part) == 3 and part[1].text in "-/" and all(t.kind == "num" for t in part[::2]):
+        x, y = part[0].text, part[2].text
+    elif (
+        len(part) == 1
+        and (m := re.fullmatch(r"(\d{1,2})\.(\d{1,2})", part[0].text)) is not None
+        and b + 1 < len(txt.toks)
+        and txt.toks[b + 1].text == "."
+        and txt.glued(b + 1)
+    ):
+        x, y = m[1], m[2]
+    else:
+        return None
+    if not (x.isdigit() and y.isdigit() and len(x) <= 2 and len(y) <= 2):
+        return None
+    d, m2 = int(x), int(y)
+    if (1 <= d <= 31 and 1 <= m2 <= 12) or (1 <= m2 <= 31 and 1 <= d <= 12):
+        return d, m2
+    return None
+
+
+def _ambiguous_is_number(txt: _Text, k: int) -> bool:
+    """R3a, A3: a word that is an ordinary word too ("due", "sei", "una") counts as a number only
+    directly before a time unit ("entro due settimane") or before a capitalised closed-class word
+    ("due We will refund ..."); its value one stays a known limit."""
+    v = number_word_value(txt.word(k))
+    if v is None or v < 2:
+        return False
+    nxt = txt.toks[k + 1] if k + 1 < len(txt.toks) else None
+    if nxt is None or nxt.kind != "word":
+        return False
+    low = nxt.text.lower()
+    if low in _FUNCTION_WORDS:  # "Once an order": "an" is no time unit here
+        return nxt.text[:1].isupper()
+    return time_unit(low) is not None
+
+
+def _goods_phrase(txt: _Text, a: int, b: int) -> str:
+    """T1b: content word + partitive + number + noun, contiguous ("order of 20 cartons")."""
+    w, p, noun = txt.word(a - 2), txt.word(a - 1), txt.word(b + 1)
+    if w and noun and p in _PARTITIVE | {"von", "di"} and w not in _FUNCTION_WORDS:
+        return f"{w} {p} {txt.toks[a].text} {noun}"
+    return ""
+
+
+def _with_range(
+    txt: _Text, kind: str, unit: str, n: int, ends: list[int], text: str, at: int
+) -> _Num:
+    vals = [n]
+    txt.consumed.update(ends)
+    for q in ends:
+        t = txt.toks[q]
+        vals.append(int(t.text) if t.kind == "num" else (_value_word(txt, q)[0] or -1))
+    if len(vals) > 1:
+        return _Num("range", (kind, unit if kind == "duration" else "", tuple(vals)), text, at=at)
+    return _Num(kind, (n, unit) if kind == "duration" else n, text, at=at)
+
+
+def _word_role(txt: _Text, ev: NumberEvidence, k: int, last: int, v: int) -> _Num:
+    text = txt.norm[txt.toks[k].start : txt.toks[last].end]
+    if txt.word(k - 1) in _WEEK_LABELS:
+        return _Num("week", v, text)
+    nxt = (
+        txt.word(last + 2)
+        if txt.toks[last + 1 : last + 2] and txt.toks[last + 1].text == "-"
+        else txt.word(last + 1)
+    )
+    if _PERCENT_STEM.match(nxt):  # "five-percent", "fünf Prozent"
+        return _Num("percentage", str(v), text, ("percentage", str(v)))
+    kind, unit, ends = _after(txt, last, ev.nouns)
+    if kind in ("duration", "goods"):
+        return _with_range(txt, kind, unit, v, ends, text, txt.toks[k].start)
+    if kind == "unknown" and 2 <= v <= 12:
+        return _Num("unchecked", v, text)  # known limit (S1 e)
+    return _Num("verbatim", tuple(_phrases(txt, k, last)), text)
+
+
+# --- the evidence ------------------------------------------------------------------------------
+class NumberEvidence:
+    """The values of a run's evidence by role. Built with `add_facts` (typed JSON, by field),
+    `add_text` (a KB chunk or a policy text) and `add_buyer_text` (identifiers only)."""
+
+    def __init__(self) -> None:
+        self.money: set[tuple[int, str]] = set()
+        self.percentages: set[str] = set()
+        self.dates: set[tuple[int | None, int, int]] = set()
+        self.times: set[str] = set()
+        self.durations: set[tuple[int, str]] = set()
+        self.ranges: set[tuple[str, str, tuple[int, ...]]] = set()
+        self.goods: set[int] = set()
+        self.buyer_goods: set[str] = set()  # T1b: the buyer's goods phrases
+        self.digit_ids: set[str] = set()  # T7: identifiers of six or more digits, no separators
+        self.idents: set[str] = set()
+        self.nouns: set[str] = set()
+        self.products: set[str] = set()  # T11: full product names, one identifier token each
+        self.phrases: set[str] = set()
+        self.addresses: set[str] = set()
+        self.message_id: str | None = None
+
+    def __repr__(self) -> str:
+        return f"NumberEvidence(<{sum(len(getattr(self, k)) for k in _SETS)} values>)"
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, NumberEvidence) and self.to_json() == other.to_json()
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def accepts(self, n: _Num, txt: _Text | None = None) -> bool:
+        """The one decision (S1): a number is accepted only by evidence of its role."""
+        r, v = n.role, n.value
+        committed = txt is not None and n.at >= 0 and txt.commitment(n.at)
+        if r == "goods" and n.phrase in self.buyer_goods and not committed:  # T1b
+            return True
+        if r == "long_identifier":  # T7
+            digits, after_term = v
+            return digits in self.digit_ids and not (after_term and committed)
+        if r in ("amount", "percentage", "time", "goods", "identifier"):
+            held: dict[str, set[Any]] = {
+                "amount": self.money,
+                "percentage": self.percentages,
+                "time": self.times,
+                "goods": self.goods,
+                "identifier": self.idents,
+            }
+            if r == "identifier" and (typed := v.partition(":"))[1] and typed[0] in _CLASSES:
+                cls, _, bare = typed  # a labelled number: its own kind, or a plain identifier
+                return v in self.idents or (
+                    bare in self.idents
+                    and not any(f"{c}:{bare}" in self.idents for c in _CLASSES - {cls})
+                )
+            return v in held[r]
+        if r == "date":
+            y, m, d = v
+            forms = {(m, d), (d, m)} if n.key == ("either_order",) else {(m, d)}
+            return any((em, ed) in forms and (y is None or y == ey) for ey, em, ed in self.dates)
+        if r == "day":
+            return any(d == v for _, _, d in self.dates)
+        if r == "day_month":
+            (x, y), phrases = v
+            return any({(d, m), (m, d)} & {(x, y)} for _, m, d in self.dates) or any(
+                p in self.phrases for p in phrases
+            )
+        if r == "week":
+            return any(date(y, m, d).isocalendar()[1] == v for y, m, d in self.dates if y)
+        if r == "year":
+            return any(y == v for y, _, _ in self.dates)
+        if r == "duration":
+            return v in self.durations
+        if r == "range":  # an evidence range, or each end a single value of the evidence
+            kind, unit, vals = v
+            if v in self.ranges:
+                return True
+            return all(
+                ((x, unit) in self.durations) if kind == "duration" else x in self.goods
+                for x in vals
+            )
+        if r in ("verbatim", "fraction", "unknown_noun"):
+            return bool(v) and any(p in self.phrases for p in v)
+        return r in ("list", "unchecked")
+
+    # -- building (S2) --
+    def add_facts(self, value: object, origin: str = "record") -> NumberEvidence:
+        if isinstance(value, Mapping):
+            m = cast(Mapping[str, Any], value)
+            if m.get("kind") == "order_not_found":
+                origin = "not_found"
+            elif "decision" in m and "policy_id" in m:
+                origin = "policy"
+        self._value(cast(object, value), None, "", origin)
+        return self
+
+    def _value(self, value: object, cur: str | None, key: str, origin: str) -> None:
+        k = key.lower()
+        if isinstance(value, Mapping):
+            fields = cast(Mapping[str, Any], value)
+            own = fields.get("currency")
+            cur = own if isinstance(own, str) else cur
+            for f, v in fields.items():
+                if isinstance(v, int) and not isinstance(v, bool) and str(f).endswith("_minor"):
+                    if cur:
+                        self.money.add((v, cur))
                 else:
-                    self.out.append(Untraced("number_word_in_a_money_sentence", written))
-            elif value > 12:
-                if kind is not None or self.money_unit(t.start):
-                    # lead ruling B1: in a money sentence the strict rule of digits (R1, R2)
-                    self.whole(value, last, written, t.start)
-                elif value not in self.ev.numbers:
-                    self.out.append(Untraced("number_word", written))
-            k = m
-        for a, b in self.units:
-            found = _FRACTIONS.search(self.norm, a, b)
-            if found and self.money_unit(a):
-                self.out.append(Untraced("fraction_or_multiple", found[0]))
+                    self._value(v, cur, str(f), origin)
+        elif isinstance(value, list | tuple):
+            for v in cast(Sequence[object], value):
+                self._value(v, cur, key, origin)
+        elif isinstance(value, bool) or value is None:
+            return
+        elif isinstance(value, int | float | Decimal) and _PCT_FIELD.search(k):
+            self.percentages.add(_pct(Decimal(str(value))))
+        elif isinstance(value, int):
+            unit = next((u for u in ("day", "week", "month", "year", "hour") if u in k), None)
+            if unit:
+                self.durations.add((value, unit))
+            elif _INT_GOODS.search(k):
+                self.goods.add(value)
+            elif _INT_IDENT.search(k):
+                self.idents.add(str(value))
+                if (cls := _field_class(k)) is not None:
+                    self.idents.add(f"{cls}:{value}")
+                if value >= 100000:
+                    self.digit_ids.add(str(value))
+        elif isinstance(value, str):
+            self._string(value, k, origin)
+
+    def _string(self, s: str, k: str, origin: str) -> None:
+        low = s.strip().lower()
+        if len(low) <= 64 and " " not in low and any(c.isdigit() for c in low):
+            self.idents.add(low)
+            if (cls := _field_class(k)) is not None:
+                self.idents.add(f"{cls}:{low}")
+        self._digit_id(low)  # T7: "+49 40 1234567" compared without separators
+        for c in low.split():
+            c = c.strip(".,;:!?()[]\"'")
+            if len(c) <= 64 and re.search(r"\d", c) and re.search(r"[^\W\d_]", c):
+                self.idents.add(c)
+        toks = [t for t in tokens(normalise(s)) if t.kind != "sp"]
+        for q, t in enumerate(toks):  # "PO 5120": digits after an identifier label
+            label = next((x for x in toks[max(0, q - 2) : q][::-1] if x.kind == "word"), None)
+            if t.kind == "num" and label is not None and label.text.lower() in _LABELS:
+                self.idents.add(t.text.lower())
+                self._digit_id(t.text)
+        if _outside(k) or (origin == "not_found" and k == "reference"):
+            return  # text from outside: the same identifier only
+        if k in _PRODUCT:
+            self.nouns |= {_stem(w) for w in re.findall(r"[^\W\d_]{3,}", low)}
+            name = _product_key(s)
+            content = [w for w in re.findall(r"[^\W\d_]+", name) if w not in _FUNCTION_WORDS]
+            if len(content) >= 2 and len(name) <= 200:
+                self.products.add(name)
+            return
+        if origin == "policy" or k in _PHRASE_FIELDS:
+            self.add_text(s)
+            return
+        for m in _ISO_DT.finditer(s):
+            self.dates.add((int(m[1]), int(m[2]), int(m[3])))
+            if m[4]:
+                self.times.add(m[4].zfill(5))
+        self.addresses |= {_address(m[0]) for m in _ADDR.finditer(s) if _is_address(m)}
+
+    def _digit_id(self, ident: str) -> None:
+        digits = re.sub(r"[\s./+()-]", "", ident)
+        if len(digits) >= 6 and digits.isdigit():
+            self.digit_ids.add(digits)  # T7
+
+    def add_text(self, text: str) -> NumberEvidence:
+        """A trusted text (a KB chunk, a policy text): every number by its role."""
+        txt = _Text(text)
+        for n in _numbers(txt, self):
+            self._add(n)
+        for t in range(len(txt.toks)):
+            if txt.toks[t].kind == "num":
+                self.phrases.update(_phrases(txt, t, t))
+        self.addresses |= {_address(m[0]) for m in _ADDR.finditer(txt.norm) if _is_address(m)}
+        return self
+
+    def _add(self, n: _Num) -> None:
+        r, v = n.role, n.value
+        if r == "amount":
+            self.money.add(v)
+        elif r == "percentage":
+            self.percentages.add(v)
+        elif r == "date":
+            self.dates.add(v)
+        elif r == "time":
+            self.times.add(str(v).zfill(5))
+        elif r == "duration":
+            self.durations.add(v)
+        elif r == "goods":
+            self.goods.add(v)
+        elif r == "identifier":
+            self.idents.add(v)
+            cls, _, bare = v.partition(":")
+            if bare and cls in _CLASSES:
+                self.idents.add(bare)  # "SKU 7" in a trusted text is also a plain 7
+            self._digit_id(v)
+        elif r == "range":
+            self.ranges.add(v)  # its ends are no single values ("5-10 days" is no "5 days")
+        elif r in ("verbatim", "fraction", "unknown_noun"):
+            self.phrases.update(v)
+        elif r == "long_identifier":
+            self.digit_ids.add(v[0])
+
+    def add_buyer_text(self, text: str) -> NumberEvidence:
+        """The buyer's message: identifiers, and goods quantities for the goods role (T1)."""
+        self._string(text, "note", "outside")
+        for n in _numbers(_Text(text), self):
+            if n.role == "goods" and n.phrase:
+                self.buyer_goods.add(n.phrase)
+        return self
+
+    # -- the snapshot --
+    def to_json(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"version": _VERSION, "message_id": self.message_id}
+        for k in _SETS:
+            values = cast(set[object], getattr(self, k))
+            out[k] = sorted((_listed(x) for x in values), key=repr)
+        return out
+
+    @classmethod
+    def from_json(cls, data: object, *, message_id: str | None = None) -> NumberEvidence:
+        """The inverse of `to_json`; another version or shape, or the snapshot of another message
+        (S3), raises ValueError."""
+        if not isinstance(data, Mapping):
+            raise ValueError("not an evidence snapshot")
+        d = cast(Mapping[str, Any], data)
+        if d.get("version") != _VERSION or set(d) != {"version", "message_id", *_SETS}:
+            raise ValueError("not an evidence snapshot of this version")
+        if message_id is not None and d["message_id"] != message_id:
+            raise ValueError("the evidence snapshot of another message")
+        ev = cls()
+        try:
+            ev.message_id = d["message_id"]
+            ev.money = {(int(m), str(c)) for m, c in d["money"]}
+            ev.percentages = {str(p) for p in d["percentages"]}
+            ev.dates = {(y, int(m), int(dd)) for y, m, dd in d["dates"]}
+            ev.times = {str(t) for t in d["times"]}
+            ev.durations = {(int(n), str(u)) for n, u in d["durations"]}
+            ev.ranges = {(str(k), str(u), tuple(int(x) for x in v)) for k, u, v in d["ranges"]}
+            ev.goods = {int(n) for n in d["goods"]}
+            for k in (
+                "idents",
+                "buyer_goods",
+                "digit_ids",
+                "nouns",
+                "products",
+                "phrases",
+                "addresses",
+            ):
+                setattr(ev, k, {str(s) for s in d[k]})
+        except (TypeError, ValueError) as exc:
+            raise ValueError("an evidence snapshot of the wrong shape") from exc
+        return ev
+
+
+def _listed(x: object) -> object:
+    return list(cast(tuple[object, ...], x)) if isinstance(x, tuple) else x
+
+
+def _is_address(m: re.Match[str]) -> bool:
+    tld = (m["tld"] or "").lower()
+    return not (tld in _DOC_EXT and not re.search(r"[/?#:]", m[0][m.end("tld") - m.start() :]))
+
+
+def number_evidence_from(
+    *,
+    facts: Iterable[object] = (),
+    kb_texts: Iterable[str] = (),
+    buyer_texts: Iterable[str] = (),
+    policy_texts: Iterable[str] = (),
+    message_id: str | None = None,
+) -> NumberEvidence:
+    ev = NumberEvidence()
+    ev.message_id = message_id
+    for item in facts:
+        ev.add_facts(item)
+    for text in [*kb_texts, *policy_texts]:
+        ev.add_text(text)
+    for text in buyer_texts:
+        ev.add_buyer_text(text)
+    return ev
+
+
+# --- the check ---------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Untraced:
+    kind: str
+    text: str
+    check: str = UNTRACED_NUMBER
+    key: tuple[object, ...] = field(default=(), compare=False, repr=False)
+    # in a sentence with a commitment term: account data for an unverified sender (T8)
+    committed: bool = field(default=False, compare=False, repr=False)
+
+    @property
+    def detail(self) -> str:
+        kind = self.kind.replace("_", " ")
+        if self.kind == "unknown_noun":  # T4: reaches only the redraft
+            return (
+                f"{self.text[:40]}: a quantity before a word that names no goods of the"
+                ' evidence; write it with a count noun ("40 pieces", "40 Stück") or with'
+                " the product name as the evidence writes it"
+            )
+        if self.kind in ("identifier", "web_address", "long_identifier"):
+            article = "an" if kind[0] in "aeiou" else "a"
+            return f"{article} {kind} that the evidence of this run does not hold"
+        shown = self.text.lower() if self.text.isalpha() else self.text  # a number word
+        return f"{shown[:40]}: a {kind} that the evidence of this run does not hold"
+
+
+def untraced_numbers(
+    text: str, evidence: NumberEvidence, *, own_domains: Iterable[str] = ()
+) -> list[Untraced]:
+    """Every number and web address of `text` that `evidence` does not accept by its role. The
+    check never raises (S4): a failure is one finding, so the reply is held."""
+    try:
+        txt = _Text(text)
+        out = [
+            Untraced(n.role, n.text, key=n.key, committed=n.at >= 0 and txt.commitment(n.at))
+            for n in _numbers(txt, evidence)
+            if not evidence.accepts(n, txt)
+        ]
+        own = {d.lower() for d in own_domains}
+        links = [m[0] for m in _ADDR.finditer(txt.norm) if _is_address(m)]
+        links += [m[1] or m[2] for m in _TARGET.finditer(text)]  # before tags are stripped
+        for link in links:
+            addr = _address(link)
+            if addr not in evidence.addresses and _host(addr) not in own:
+                out.append(Untraced("web_address", link))
+        return list(dict.fromkeys(out))
+    except Exception:  # S4: the check can never crash a run
+        return [Untraced("check_failed", "the number check failed")]
+
+
+def has_numbers(text: str) -> bool:
+    """Whether a text has any number or address at all (a text without a snapshot fails closed
+    if it has one)."""
+    try:
+        txt = _Text(text)
+        return any(True for _ in _numbers(txt, NumberEvidence())) or bool(
+            _ADDR.search(txt.norm) or _TARGET.search(text)
+        )
+    except Exception:  # S4
+        return True
 
 
 def without_specific(
@@ -1164,10 +1288,6 @@ def without_specific(
     unreadable: bool = False,
     unreadable_date: bool = False,
 ) -> list[Untraced]:
-    """Lead ruling A7, one number one finding: `items` without the numbers a specific check
-    already names (an amount of `amounts`, a percentage of `percentages`, an unreadable
-    fragment when the unreadable check reported, a number of an unreadable date when the
-    unreadable-date check reported)."""
     keys: set[tuple[object, ...]] = {("amount", m, c) for m, c in amounts}
     keys |= {("percentage", _pct(p)) for p in percentages}
     if unreadable:
@@ -1177,28 +1297,13 @@ def without_specific(
     return [u for u in items if not u.key or u.key not in keys]
 
 
-def untraced_numbers(
-    text: str, evidence: NumberEvidence, *, own_domains: Iterable[str] = ()
-) -> list[Untraced]:
-    """Every number of `text` that `evidence` does not hold (module docstring); a bare domain of
-    `own_domains` (no path) is no untraced address."""
-    check = _Check(text, evidence, own_domains)
-    check.values()
-    check.numbers()
-    check.currencies()
-    check.number_words()
-    return check.out
-
-
 __all__ = [
-    "AMOUNT_WORDS",
-    "MEASURE_NOUNS",
-    "TIME_UNIT",
     "UNTRACED_NUMBER",
     "NumberEvidence",
     "Untraced",
-    "noun_after",
+    "has_numbers",
     "number_evidence_from",
+    "time_unit",
     "untraced_numbers",
     "without_specific",
 ]
