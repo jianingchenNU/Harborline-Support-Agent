@@ -1,0 +1,22 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "464badb5390511f7fe77a421674a17a316c32dea6e896f26c225e6c4d7bb7335",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T02:20:03Z",
+  "response": {
+    "content": "{\"category\":\"damage\",\"description\":\"A cardboard carton on a wooden pallet labeled 'PALLET 2 OF 6' is visibly crushed and torn, with its top flaps collapsed and a large dark hole in the side. A mirrored 'FRAGILE' label is on the box, and broken pieces lie on the floor beside the pallet.\"}",
+    "structured": {
+      "category": "damage",
+      "description": "A cardboard carton on a wooden pallet labeled 'PALLET 2 OF 6' is visibly crushed and torn, with its top flaps collapsed and a large dark hole in the side. A mirrored 'FRAGILE' label is on the box, and broken pieces lie on the floor beside the pallet."
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 968,
+      "output_tokens": 116
+    }
+  },
+  "suite": "demo"
+}
