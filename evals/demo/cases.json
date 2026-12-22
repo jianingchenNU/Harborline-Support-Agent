@@ -44,15 +44,17 @@
    },
    "expect": {
     "kind": "claim_credit_note_reply",
-    "ticket_status": "resolved",
-    "review_reason": null,
+    "ticket_status": "human_review",
+    "review_reason": "autonomy_review",
     "writes": [
      "create_claim",
      "issue_credit_note"
     ],
     "approvals_min": 1,
     "approvals_max": 3,
-    "reply": true
+    "reply": false,
+    "held_reply": true,
+    "held_reply_amount": "GBP 469.44"
    }
   },
   {

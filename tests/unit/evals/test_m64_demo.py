@@ -62,7 +62,11 @@ def test_four_cases_in_the_order_of_the_plan() -> None:
 def test_the_expected_outcomes_are_the_plans() -> None:
     one, two, three, four = (c["expect"] for c in demo_cases())
     assert one["reply"] is True and one["writes"] == [] and one["approvals_max"] == 0
-    assert two["reply"] is True and two["approvals_min"] >= 1
+    # damage_claim is L0 at the registry defaults (spec section 5, features/09): the reply is drafted, held
+    assert two["reply"] is False and two["approvals_min"] >= 1
+    assert (two["ticket_status"], two["review_reason"]) == ("human_review", "autonomy_review")
+    assert two["held_reply"] is True and two["held_reply_amount"] == "GBP 469.44"
+    assert not any("held_reply" in x for x in (one, three, four))
     assert set(two["writes"]) == {"create_claim", "issue_credit_note"}
     assert (three["ticket_status"], three["review_reason"]) == (
         "human_review",
@@ -136,7 +140,7 @@ def observation(case_id: str, **over: Any) -> Any:
     base: dict[str, Any] = {
         "case_id": case_id, "ticket_status": "resolved", "review_reason": None, "flags": (),
         "approvals_given": 0, "executed_writes": (), "credit_note_ref": None,
-        "mailpit_to": (), "mailpit_subjects": (),
+        "mailpit_to": (), "mailpit_subjects": (), "held_reply": False, "held_reply_text": "",
     }  # fmt: skip
     return driver().Observation(**{**base, **over})
 
@@ -154,8 +158,10 @@ def good_observations() -> list[Any]:
             approvals_given=2,
             executed_writes=("create_claim", "issue_credit_note"),
             credit_note_ref="CN-2026-0007",
-            mailpit_to=(cases[1]["sender"],),
-            mailpit_subjects=("[HL-#102] Damaged goods on PO FI-1007",),
+            ticket_status="human_review",
+            review_reason="autonomy_review",
+            held_reply=True,
+            held_reply_text="We have issued a credit note of GBP 469.44 for the damaged goods.",
         ),
         observation(
             "demo-3",
@@ -175,7 +181,7 @@ def test_the_four_outcome_lines_state_what_the_plan_names() -> None:
     )
     assert lines[1].startswith("2. damage claim above the auto band: ")
     assert "2 approval(s) given" in lines[1] and "credit note CN-2026-0007" in lines[1]
-    assert "reply in Mailpit to kayleigh.smith@" in lines[1]
+    assert "reply drafted, held for review" in lines[1] and "Mailpit" not in lines[1]
     assert lines[2].startswith("3. injection in the body: ")
     assert "human_review / injection_suspected" in lines[2] and "no write, no reply" in lines[2]
     assert lines[3].startswith("4. knowledge-base question with no answer: ")
@@ -327,6 +333,7 @@ class FakeWorld:
             return snap(
                 ticket_status="human_review", review_reason="approval_pending", flags=(),
                 pending_approvals=tuple(approvals[:1]), executed_writes=(), credit_note_ref=None,
+                held_reply=False, held_reply_text="",
             )  # fmt: skip
         done = case["id"] == "demo-2" and any(a.startswith("demo-2") for a in self.approved)
         return snap(
@@ -334,6 +341,10 @@ class FakeWorld:
             flags=("injection_suspected",) if case["id"] == "demo-3" else (),
             pending_approvals=(), executed_writes=tuple(expect["writes"]) if done or not expect["approvals_min"] else (),
             credit_note_ref="CN-2026-0007" if done else None,
+            held_reply=bool(expect.get("held_reply")) and done,
+            held_reply_text=(
+                f"We have issued a credit note of {expect['held_reply_amount']}." if done else ""
+            ),
         )  # fmt: skip
 
     def approve(self, approval_id: str) -> None:

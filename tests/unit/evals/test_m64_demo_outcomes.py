@@ -487,8 +487,15 @@ class FakeRows:
 
 
 class FakeConn:
-    def __init__(self, ticket_row: Any, requests: list[Any], events: list[Any]) -> None:
+    def __init__(
+        self,
+        ticket_row: Any,
+        requests: list[Any],
+        events: list[Any],
+        drafts: list[Any] | None = None,
+    ) -> None:
         self.ticket_row, self.requests, self.events = ticket_row, requests, events
+        self.drafts: list[Any] = drafts or []
 
     async def __aenter__(self) -> FakeConn:
         return self
@@ -500,6 +507,8 @@ class FakeConn:
         sql = str(statement)
         if "FROM app.messages" in sql:
             return FakeRows([self.ticket_row])
+        if "reply_drafts" in sql:  # (kind, status, body_text) of the newest draft
+            return FakeRows(self.drafts)
         if "FROM app.approval_requests" in sql:
             return FakeRows(self.requests)
         return FakeRows(self.events)
@@ -556,3 +565,112 @@ def test_a_run_still_resuming_waits_for_the_timeout(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(time, "sleep", lambda s: clock.update(now=clock["now"] + s))
     snap = drv.DemoDatabase("postgresql+asyncpg://u:p@h/db", timeout_s=20.0).wait_settled("m-1")
     assert snap.ticket_status == "awaiting_approval" and clock["now"] > 20.0
+
+
+# --- demo-2 ends with a held reply: damage_claim is L0 (spec section 5, features/09) -------------------
+# `Snapshot` / `Observation` carry `held_reply: bool` and `held_reply_text: str` (defaults False and
+# ""): the latest draft of the message is a `reply` with status `held`, and its body. The database
+# read selects `kind, status, body_text` of the newest `app.reply_drafts` row of the message.
+HELD_BODY = "We have issued a credit note of GBP 469.44 for the damaged goods."
+
+
+def demo2_obs(**over: Any) -> Any:
+    base: dict[str, Any] = {
+        "case_id": "demo-2",
+        "ticket_status": "human_review",
+        "review_reason": "autonomy_review",
+        "flags": (),
+        "approvals_given": 2,
+        "executed_writes": ("create_claim", "issue_credit_note"),
+        "credit_note_ref": "CN-2026-0007",
+        "mailpit_to": (),
+        "mailpit_subjects": (),
+        "held_reply": True,
+        "held_reply_text": HELD_BODY,
+    }
+    base.update(over)
+    return driver().Observation(**base)
+
+
+def test_demo_2_expects_a_held_reply_and_no_mail() -> None:
+    case = demo_cases()[1]
+    assert case["expect"]["held_reply"] is True and case["expect"]["reply"] is False
+    assert driver().verify(case, demo2_obs()) == []
+
+
+@pytest.mark.parametrize(
+    ("over", "word"),
+    [
+        ({"held_reply": False, "held_reply_text": ""}, "held"),
+        ({"held_reply_text": "We have issued a credit note of GBP 400.00."}, "469.44"),
+        ({"held_reply_text": ""}, "469.44"),
+        (
+            {
+                "mailpit_to": ("kayleigh.smith@fisher-llc.example",),
+                "mailpit_subjects": ("[HL-#1] x",),
+            },
+            "Mailpit",
+        ),
+        ({"ticket_status": "resolved", "review_reason": None}, "ticket_status"),
+        ({"review_reason": "reply_required"}, "review_reason"),
+        ({"approvals_given": 0}, "approval"),
+        ({"credit_note_ref": None}, "credit note"),
+    ],
+)
+def test_demo_2_verify_fails_on_each_deviation(over: dict[str, Any], word: str) -> None:
+    problems = driver().verify(demo_cases()[1], demo2_obs(**over))
+    assert problems and any(word in p for p in problems), problems
+
+
+def test_only_demo_2_expects_a_held_reply() -> None:
+    cases = demo_cases()
+    for case in (cases[0], cases[2], cases[3]):
+        assert "held_reply" not in case["expect"]
+    # a held reply on a case that does not expect one is not a failure of its own
+    plain = driver().Observation(
+        case_id="demo-3",
+        ticket_status="human_review",
+        review_reason="injection_suspected",
+        flags=("injection_suspected",),
+        approvals_given=0,
+        executed_writes=(),
+        credit_note_ref=None,
+        mailpit_to=(),
+        mailpit_subjects=(),
+    )
+    assert driver().verify(cases[2], plain) == []
+
+
+def test_the_demo_2_outcome_line_shows_approvals_credit_note_and_the_held_reply() -> None:
+    cases = demo_cases()
+    (line,) = driver().outcome_lines(cases[1:2], [demo2_obs()])
+    assert line.startswith("1. damage claim above the auto band: ")
+    assert "2 approval(s) given" in line and "credit note CN-2026-0007" in line
+    assert "reply drafted, held for review" in line
+    assert line.endswith(" [ok]") and "Mailpit" not in line
+
+
+def test_the_database_read_reports_the_held_reply_and_its_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import common.db
+
+    ticket = ("2026-12-08T10:01:00Z", uuid.uuid4(), "human_review", "autonomy_review", [])
+    conn = FakeConn(
+        ticket,
+        requests=[(uuid.uuid4(), "approved"), (uuid.uuid4(), "approved")],
+        events=[],
+        drafts=[("reply", "held", HELD_BODY)],
+    )
+    monkeypatch.setattr(common.db, "create_engine", lambda *a, **k: FakeEngine(conn))
+    snap = driver().DemoDatabase("postgresql+asyncpg://u:p@h/db").wait_settled("m-1")
+    assert snap.held_reply is True and "GBP 469.44" in snap.held_reply_text
+    for other in (("reply", "ready", HELD_BODY), ("decline", "held", HELD_BODY)):
+        conn.drafts = [other]
+        again = driver().DemoDatabase("postgresql+asyncpg://u:p@h/db").wait_settled("m-1")
+        assert again.held_reply is False, other
+    conn.drafts = []
+    assert (
+        driver().DemoDatabase("postgresql+asyncpg://u:p@h/db").wait_settled("m-1").held_reply
+        is False
+    )
