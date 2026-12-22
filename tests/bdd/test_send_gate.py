@@ -23,9 +23,8 @@ import pytest
 from pytest_bdd import given, parsers, scenario, then, when
 
 from common.config import Settings
-from fakes.contacts import ANNA
 from fakes.intake_env import IntakeEnv
-from fakes.m61_env import Drafted, cleanup, drive
+from fakes.m61_env import Drafted, cleanup, drive, own_sender
 from fakes.m63_env import (
     REPO,
     Late,
@@ -122,7 +121,7 @@ def _in_reply_to(ctx: dict[str, Any]) -> None:
     result: Drafted = ctx["result"]
     assert ctx["email"].in_reply_to == result.ids["rfc_message_id"]
     assert ctx["email"].references[-1] == result.ids["rfc_message_id"]
-    assert ctx["email"].to == ANNA
+    assert ctx["email"].to == own_sender(result.env)  # this test's own verified address
 
 
 @then(

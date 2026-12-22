@@ -118,6 +118,7 @@ from langchain_core.runnables import Runnable, RunnableLambda
 
 from fakes import fake_chat_model as fcm
 from fakes.fake_chat_model import FakeResponse
+from fakes.per_object import PerObject
 
 REPO = Path(__file__).resolve().parents[2]
 GUARD_PROMPT = REPO / "packages" / "agent" / "prompts" / "guard_output.md"
@@ -212,7 +213,7 @@ GuardAnswer = Mapping[str, Any] | Callable[[GuardContext], Mapping[str, Any]] | 
 
 # scripted answers (consumed per model, in order; the last one repeats); empty = always pass
 GUARD_ANSWERS: list[GuardAnswer] = []
-GUARD_REQUESTS: dict[int, list[list[BaseMessage]]] = {}
+GUARD_REQUESTS: PerObject[list[list[BaseMessage]]] = PerObject()
 
 
 def script_guard(*answers: GuardAnswer) -> None:
@@ -228,7 +229,7 @@ def reset_guard() -> None:
 
 def guard_requests(model: Any) -> list[list[BaseMessage]]:
     """Every request the Haiku guard sent through `model` (not counted in `model.calls`)."""
-    return GUARD_REQUESTS.get(id(model), [])
+    return GUARD_REQUESTS.get(model, []) or []
 
 
 def guard_runnable(model: Any, schema: Any, include_raw: bool) -> Runnable[Any, Any]:
@@ -236,7 +237,7 @@ def guard_runnable(model: Any, schema: Any, include_raw: bool) -> Runnable[Any, 
 
     async def arun(value: Any) -> Any:
         messages = list(value) if isinstance(value, list) else [value]
-        sent = GUARD_REQUESTS.setdefault(id(model), [])
+        sent = GUARD_REQUESTS.setdefault(model, list)
         sent.append(messages)
         index = len(sent) - 1
         answer: GuardAnswer = (

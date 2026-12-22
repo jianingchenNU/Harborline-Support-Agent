@@ -13,6 +13,7 @@ import uuid
 import psycopg
 import pytest
 
+from fakes import deployed
 from fakes.m54a_pg import settings
 from fakes.migration_db import DATABASE, MigrationDb, url_of
 
@@ -43,7 +44,7 @@ def test_the_app_role_has_no_createdb_and_no_superuser(migration_db: MigrationDb
 def test_the_url_differs_from_the_dev_url_only_in_the_database_name() -> None:
     from sqlalchemy.engine import make_url
 
-    dev = settings().database_url.get_secret_value()
+    dev = deployed.checked_url(settings().database_url, "owner", "DATABASE_URL")
     url, dsn = url_of(dev)
     a, b = make_url(dev), make_url(url)
     assert b.database == DATABASE

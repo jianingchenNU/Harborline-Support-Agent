@@ -132,6 +132,7 @@ from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
 from fakes.m51c_env import deliver
 from fakes.mcp_write_env import _read, _write  # pyright: ignore
+from fakes.per_object import PerObject
 from fakes.sop_env import (
     BUYER,
     PO,
@@ -288,18 +289,18 @@ def auto_payload(ctx: DraftContext) -> dict[str, Any]:
 
 
 # model id -> scripted answers (consumed in order; the last one repeats) and every request
-SCRIPTS: dict[int, list[DraftAnswer]] = {}
-DRAFT_REQUESTS: dict[int, list[list[BaseMessage]]] = {}
+SCRIPTS: PerObject[list[DraftAnswer]] = PerObject()
+DRAFT_REQUESTS: PerObject[list[list[BaseMessage]]] = PerObject()
 
 
 def script_drafts(model: Any, *answers: DraftAnswer) -> None:
     """The drafter answers of `model`, in order (a dict, a callable of the parsed context, or a
     `FakeResponse` for an outage); the last one repeats."""
-    SCRIPTS[id(model)] = list(answers)
+    SCRIPTS.set(model, list(answers))
 
 
 def draft_requests(model: Any) -> list[list[BaseMessage]]:
-    return DRAFT_REQUESTS.get(id(model), [])
+    return DRAFT_REQUESTS.get(model, []) or []
 
 
 def draft_result(model: Any, messages: list[BaseMessage]) -> ChatResult | None:
@@ -309,9 +310,10 @@ def draft_result(model: Any, messages: list[BaseMessage]) -> ChatResult | None:
     unaffected."""
     if not is_draft_call(messages):
         return None
-    DRAFT_REQUESTS.setdefault(id(model), []).append(list(messages))
-    queue = SCRIPTS.get(id(model))
-    index = len(DRAFT_REQUESTS[id(model)]) - 1
+    sent = DRAFT_REQUESTS.setdefault(model, list)
+    sent.append(list(messages))
+    queue = SCRIPTS.get(model)
+    index = len(sent) - 1
     answer: DraftAnswer = auto_payload if not queue else queue[min(index, len(queue) - 1)]
     if isinstance(answer, FakeResponse):
         resp = answer
@@ -334,7 +336,7 @@ def draft_result(model: Any, messages: list[BaseMessage]) -> ChatResult | None:
 
 
 def structured_requests(model: Any) -> list[dict[str, Any]]:
-    return fcm.STRUCTURED_REQUESTS.get(id(model), [])
+    return fcm.STRUCTURED_REQUESTS.get(model, []) or []
 
 
 def drafter_requests(model: Any) -> list[dict[str, Any]]:
@@ -583,14 +585,12 @@ async def any_outbound(env: IntakeEnv, ticket_id: Any) -> list[dict[str, Any]]:
     return await rows(env, "SELECT * FROM app.outbound_messages WHERE ticket_id = :t", t=ticket_id)
 
 
-_TMP: dict[int, Path] = {}
+_TMP: PerObject[Path] = PerObject()
 
 
 def env_tmp(env: IntakeEnv) -> Path:
     """A private temp directory per env (ERP seeds are written into it)."""
-    if id(env) not in _TMP:
-        _TMP[id(env)] = Path(tempfile.mkdtemp(prefix="m61-"))
-    return _TMP[id(env)]
+    return _TMP.setdefault(env, lambda: Path(tempfile.mkdtemp(prefix="m61-")))
 
 
 def cleanup() -> None:

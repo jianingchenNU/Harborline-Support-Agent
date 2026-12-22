@@ -25,14 +25,16 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
 
+from fakes.per_object import PerObject
+
 M = TypeVar("M", bound=BaseModel)
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "llm"
 
-# M6.1: every `with_structured_output(schema, **kwargs)` request, per model instance (`id(model)`):
+# M6.1: every `with_structured_output(schema, **kwargs)` request, per model instance (`PerObject`):
 # `{"schema": <the schema's name>, **kwargs}`, so a test can pin HOW a call site asked for the
 # structured output (the drafter: `method="json_schema"`, reasoning role).
-STRUCTURED_REQUESTS: dict[int, list[dict[str, Any]]] = {}
+STRUCTURED_REQUESTS: PerObject[list[dict[str, Any]]] = PerObject()
 
 
 class FakeModelError(Exception):
@@ -189,7 +191,7 @@ class FakeChatModel(BaseChatModel):
     def with_structured_output(  # type: ignore[override]  # pyright: ignore[reportIncompatibleMethodOverride]
         self, schema: type[M], *, include_raw: bool = False, **kwargs: Any
     ) -> Runnable[LanguageModelInput, M]:
-        STRUCTURED_REQUESTS.setdefault(id(self), []).append(
+        STRUCTURED_REQUESTS.setdefault(self, list).append(
             {"schema": getattr(schema, "__name__", str(schema)), **kwargs}
         )
         if getattr(schema, "__name__", "") == "GuardVerdict":

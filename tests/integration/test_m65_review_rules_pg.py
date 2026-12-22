@@ -148,6 +148,31 @@ async def test_a_list_that_does_not_prove_one_open_order_is_a_clarifying_questio
         assert needle not in draft["body_text"] and needle not in outside_email(run)
 
 
+@pytest.mark.parametrize("fetched", [PO, "NH-4102"], ids=["delivered", "cancelled"])
+async def test_no_open_order_and_no_reference_is_a_clarifying_question_without_order_data(
+    intake: IntakeEnv, fetched: str
+) -> None:
+    """Zero open orders (SO-2026-01842 DELIVERED, SO-2026-01500 CANCELLED): the owner accepts
+    answering only with EXACTLY ONE open order. A model that fetched a closed one anyway gets no
+    answer from it: the buyer is asked which order is meant."""
+    run = await drive(
+        intake,
+        NO_REF,
+        script=[call("list_orders"), call("get_order", ref=fetched), FINISH],
+        facts={},
+        mcp=drafting_mcp(env_tmp(intake)),  # the default order is delivered: nothing is open
+        answers=[answer()],
+    )
+    assert run.result.review_reason == "needs_info"
+    assert (run.ticket.status, run.ticket.status_reason) == ("awaiting_customer", "needs_info")
+    assert tool_lines(run) == []
+    (draft,) = await drafts_if_table(intake, run.ids["ticket_id"])
+    assert draft["kind"] == "clarifying_question"
+    for needle in (PO, SO, "NH-4102", "SO-2026-01500"):
+        assert needle not in draft["body_text"]
+        assert needle not in outside_email(run)
+
+
 async def test_an_unfiltered_untruncated_list_with_one_open_order_still_proves_it(
     intake: IntakeEnv,
 ) -> None:
