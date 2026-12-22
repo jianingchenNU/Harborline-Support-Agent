@@ -70,6 +70,7 @@ from agent.state import TicketState
 from agent.tools.kb_search import render_retrieved
 from common.approvals.models import ReplyDraft
 from common.logging import get_logger
+from common.number_evidence import NumberEvidence, number_evidence_from
 from common.tickets.events import append_event
 from common.tickets.models import Message
 from guards.output import Finding, Pair, evidence_from, pii_values
@@ -122,6 +123,8 @@ class Inputs:
     source: list[str] = field(default_factory=list[str])
     allowed_pii: list[str] = field(default_factory=list[str])
     kb: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
+    # M6 gate 3: the evidence the draft was written with (`reply_drafts.evidence_snapshot`)
+    evidence_snapshot: Mapping[str, Any] | None = None
 
 
 def _output(row: ReplyDraft, handoff: object = None) -> DraftOutput | None:
@@ -181,6 +184,7 @@ async def read_inputs(
             source=[run.current, *(m.text for m in run.earlier)],
             allowed_pii=pii_values(run.current),
             kb=kb,
+            evidence_snapshot=row.evidence_snapshot,
         )
         await session.rollback()
     return inputs
@@ -240,6 +244,31 @@ def draft_context(state: TicketState, from_buyer: bool) -> Context:
     )
 
 
+def run_number_evidence(
+    inputs: Inputs,
+    seen: Context,
+    facts: Sequence[tuple[str, Mapping[str, Any]]],
+    kb_texts: Sequence[str],
+) -> NumberEvidence:
+    """M6 gate 3: the evidence `draft_reply` stored with the draft; a draft stored without one
+    (before migration 0012) is judged by the same evidence built from what this pass reads."""
+    if inputs.evidence_snapshot is not None:
+        try:
+            return NumberEvidence.from_json(inputs.evidence_snapshot)
+        except ValueError:
+            _log.warning("evidence_snapshot_invalid")
+    return number_evidence_from(
+        facts=[
+            *(v for _, v in seen.verdicts),
+            *(c for _, c in seen.tools),
+            *seen.executed,
+            *(c for _, c in facts),
+        ],
+        kb_texts=kb_texts,
+        buyer_texts=inputs.source,
+    )
+
+
 async def judge(
     ctx: RunContext, state: TicketState, inputs: Inputs, draft: Mapping[str, Any]
 ) -> tuple[GuardOutcome, list[Finding]]:
@@ -273,6 +302,7 @@ async def judge(
         kb_texts=kb_texts,
         derived=[content for _, content in facts],
     )
+    number_evidence = run_number_evidence(inputs, seen, facts, kb_texts)
     source = "\n".join(
         [
             *inputs.source,
@@ -296,6 +326,7 @@ async def judge(
         restricted=is_restricted(state),
         allowed_pii=inputs.allowed_pii,
         superseded=seen.superseded,
+        number_evidence=number_evidence,
     )
     if code:  # lead ruling: a code finding goes to the redraft or the hold, no model call
         return GuardOutcome(findings=tuple(code), unavailable=False), code

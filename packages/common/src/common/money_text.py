@@ -168,6 +168,11 @@ RANGE_WORDS = frozenset(
     }
 )  # fmt: skip
 _RANGE_MARKS = frozenset("-\u2013\u2014/")
+# the words of an amount range (ruling B); a conjunction ("EUR 96.00 and 12 cartons") is none
+_AMOUNT_RANGE_WORDS = frozenset(
+    {"to", "till", "through", "bis", "à", "a", "hasta", "fino", "tot", "até"}
+)
+_NOT_A_GAP_AFTER = BRACKETS | set(".,;:!?")
 _LEFT_JOIN = frozenset(":=/-")  # between a currency and the number after it ("EUR: 960")
 # currency words several currencies share: a qualifying word beside one means another currency
 _GENERIC_CURRENCY = re.compile(
@@ -457,14 +462,25 @@ def read_text(text: str) -> Reading:
             in_ident.update(q for q in range(k, m + 1) if items[q].kind == "num")
         k = m + 1
 
+    spans_cache: list[list[tuple[int, int]]] = []
+    commitment_cache: dict[int, bool] = {}
+
     def commitment_at(pos: int) -> bool:
+        """The sentence at `pos` has a commitment term. The sentences are split once and each is
+        judged once (M6 gate 3, R7: no rescan per number)."""
         from common.written import is_commitment_sentence
         from common.written_dates import sentence_spans
 
-        for a, b in sentence_spans(norm):
-            if a <= pos < b:
-                return is_commitment_sentence(norm[a:b])
-        return False
+        if not spans_cache:
+            spans_cache.append(sentence_spans(norm))
+        spans = spans_cache[0]
+        q = bisect_right(spans, (pos, len(norm) + 1)) - 1
+        if q < 0 or not (spans[q][0] <= pos < spans[q][1]):
+            return False
+        if q not in commitment_cache:
+            a, b = spans[q]
+            commitment_cache[q] = is_commitment_sentence(norm[a:b])
+        return commitment_cache[q]
 
     def labelled(i: int) -> bool:
         """A number right after an identifier label, before a currency with a number of its own
@@ -523,9 +539,15 @@ def read_text(text: str) -> Reading:
             if is_cur(k) and k is not None:
                 return k, j
         j = seq.next(i, nl=1)
-        if j is not None and items[j].kind == "p" and items[j].text not in BRACKETS | set(".,;:!?"):
+        if j is not None and items[j].kind == "p" and items[j].text not in _NOT_A_GAP_AFTER:
             k = seq.next(j, nl=1)
             if is_cur(k) and k is not None:
+                if items[j].text == "|":
+                    # lead ruling A4: a cell bar ends a token, so "article 4471 | EUR 96.00" is
+                    # the article and EUR 96.00; "37.00 | EUR" alone is still one amount
+                    after = seq.next(k, nl=0)
+                    if after is not None and items[after].kind == "num":
+                        return None
                 return k, j
         return None
 
@@ -582,6 +604,9 @@ def read_text(text: str) -> Reading:
                 return True  # "Mexican dollars", "Jamaican dollars"
         return False
 
+    owner_of: dict[int, int] = {}  # currency index -> the first number paired with it
+    for j, c in paired.items():
+        owner_of.setdefault(c, j)
     for i in range(n):
         it = items[i]
         if it.kind != "num" or i in in_date:
@@ -664,7 +689,7 @@ def read_text(text: str) -> Reading:
             report(i, nxt if nxt is not None else i)  # "We refund USD 30 days after"
             continue
         if cur is None:
-            owner = next((j for j, c in paired.items() if c == neighbour), None)
+            owner = owner_of.get(neighbour)  # R7: one lookup, not a scan of `paired`
             complete = (
                 owner is not None
                 and owner < neighbour < i
@@ -718,6 +743,28 @@ def read_text(text: str) -> Reading:
             report(i, far)
             reported.add(far)
             continue
+        # lead ruling B (M6 gate 3): a range of amounts is no single commitment, so the number on
+        # the far side of a range mark or word is reported with it ("EUR 100-200", "100-200 EUR",
+        # "EUR 1,150.00-1,200.00"); restored when the money-sentence rule was deleted
+        mark = seq.next(i, nl=0) if cur < i else seq.prev(i, nl=0)
+        if mark is not None and (
+            (items[mark].kind == "p" and items[mark].text in _RANGE_MARKS)
+            or word(mark) in _AMOUNT_RANGE_WORDS
+        ):
+            other = seq.next(mark, nl=0) if cur < i else seq.prev(mark, nl=0)
+            if (
+                other is not None
+                and items[other].kind == "num"
+                and not followed_by_pct(other)
+                and other not in in_date
+                and other not in in_ident
+                and other not in paired
+                and word(seq.next(other, nl=0) if cur < i else seq.prev(other, nl=0))
+                not in UNIT_WORDS  # "EUR 96.00 - 5 days later": a count, no range
+            ):
+                report(i, other)
+                reported.add(other)
+                continue
         value = _parse(it.text, _decimals(items[cur].code))
         if value is None:
             report(i, cur)
@@ -768,6 +815,13 @@ def read_text(text: str) -> Reading:
         if word(before) in PAYMENT_PREPOSITIONS and word(after) in UNIT_WORDS:
             continue  # "in EUR one week after"
         if (
+            it.kind == "pct"
+            and left is not None
+            and items[left].start in percent_starts
+            and word(after) in UNIT_WORDS
+        ):
+            continue  # "a 5 % drei Paletten": the percent is read, the words count pallets
+        if (
             right == run_end
             and items[right].text.lower() in AMBIGUOUS_NUMBER_WORDS
             and not is_boundary(items[after] if after is not None else None)  # type: ignore[arg-type]
@@ -817,12 +871,10 @@ def percentages_in_text(text: str) -> list[Decimal]:
 
 def unreadable_amounts(text: str) -> list[str]:
     """The fragments of `text` where a number beside a currency or percent token cannot be read
-    completely, and the numbers of a money sentence nobody accounts for
-    (`common.money_sentences`); each is a finding of its own (`unreadable_amount`), never an
-    amount."""
-    from common.money_sentences import unaccounted_numbers  # imports this module
-
-    return [*read_text(text).unreadable, *unaccounted_numbers(text)]
+    completely; each is a finding of its own (`unreadable_amount`), never an amount. (M6 gate
+    round 3: the money-sentence rule that also reported numbers nobody accounted for is replaced
+    by the evidence rule, `common.number_evidence`.)"""
+    return list(read_text(text).unreadable)
 
 
 def is_currency_word(word: str) -> bool:

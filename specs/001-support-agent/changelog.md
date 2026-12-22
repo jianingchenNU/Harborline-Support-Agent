@@ -190,6 +190,37 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   whose rows reach a model request (drafter, gather, classifier, guard): the drafter's earlier
   messages and drafts, the attachments and the KB candidates already have a fixed order; the rest
   read single rows.
+- **M6 gate round 3, every number in a reply comes from the evidence** (lead rulings E1 to E8,
+  R1 to R8, R3a, (a) to (d), A1 to A8, B, B1, B2 and the year rule, 2026-12-22; m6-plan agent
+  decision 22, FOR OWNER REVIEW): `common.number_evidence` types the run's evidence by code (the
+  verdicts, tool results, executed actions, derived facts, the context's KB chunks and,
+  untrusted, the buyer's messages) and `untraced_numbers` holds every number of a reply that it
+  does not hold (`untraced_number`). The drafter checks the model-written paragraphs; the
+  evidence is stored with the draft (`reply_drafts.evidence_snapshot`, migration 0012,
+  additive, applied to the dev database with `alembic upgrade head`); `guard_output` and the
+  decision API judge by it (no snapshot: the API fails closed on a text with a number). The
+  money-sentence rule of round 3 (`common.money_sentences`) and its accepting rules are deleted;
+  `account_data_findings` holds every money or date number of a text without evidence itself
+  (A6). Plan §8 lists the rule, the decisions within the rulings and the known limits, with one
+  accepted false alarm (a refusal that repeats the buyer's date). Measured before the commit:
+  the 70 ordinary replies 0 alarms; the recorded drafter paragraphs the replays reach 0 findings
+  (a superseded round-2 recording of `rp-d01` holds the buyer's date; the round-1 reply-dev
+  recordings show an `etd` the case files no longer carry). Older tests moved to the evidence
+  rule by the test-author (c23b66e, e5fee9f, 53ede3b and the rulings commits after them): the
+  sentences that had to be held are now held by the evidence rule with evidence that lacks their
+  value or holds it in another role; the two BDD scenarios of features/04 and 09 got a trusted
+  source in which the duration belongs to something else. The demo cassettes are not checked by
+  this commit: they replay only under `make demo` (run by the lead).
+- **Odoo-only BDD leg run outside `make test-odoo`** (implementer, gate rounds 2 and 3): three
+  test runs used the marker `not live` instead of make check's, so the `@odoo` BDD legs ran
+  against the Odoo container (2026-12-22 08:28 UTC a wider run and a single rerun of the
+  credit-note scenario, 12:24 UTC a wider run). The status, PO, JSON-2 and least-privilege legs
+  only read (the least-privilege leg reuses or, on first use, creates its fixture bank account
+  through `odoo shell`, then its write as the integration user is refused). The credit-note leg
+  reads the order and its claims and is refused by commerce-mcp's claim-quantity check before
+  any ERP write (all 200 units of P-200 are on claims of earlier `make test-odoo` runs); the
+  delivery it arranges goes to the fake logistics gateway. Nothing was changed or deleted in Odoo
+  to repair it.
 - **Approval-token purge** (since M5b): each decision deletes every expired or closed approval
   token. Kept as designed; it also applies to rows left by tests in the dev database.
 

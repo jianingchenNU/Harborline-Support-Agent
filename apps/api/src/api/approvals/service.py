@@ -16,6 +16,7 @@ import copy
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
@@ -31,6 +32,12 @@ from common.approvals.models import ApprovalDecision, ApprovalRequest, ReplyDraf
 from common.logging import get_logger
 from common.money import Money
 from common.money_text import amounts_in_text, unreadable_amounts
+from common.number_evidence import (
+    UNTRACED_NUMBER,
+    NumberEvidence,
+    untraced_numbers,
+    without_specific,
+)
 from common.tickets import Ticket, TicketStatus, agent_actionable, append_event, set_status
 from common.tickets.models import Message
 from guards.output import (
@@ -278,6 +285,7 @@ def reply_text_findings(
     verdicts: Sequence[Mapping[str, Any]] = (),
     recipient: str | None = None,
     own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
+    evidence_snapshot: object = None,
 ) -> list[dict[str, str]]:
     """The code checks of an approver's reply text (change F: they block): a blank text is
     `empty_reply`; every money amount of the text must be the amount of one of the actions the
@@ -289,13 +297,19 @@ def reply_text_findings(
     units, never the text. M6 gate round 1: amounts in ordinary written forms are read by the one
     shared reader (`common.money_text`), and a number beside a currency or percent word that
     cannot be read is `unreadable_amount`; M6 gate round 2: a number beside a month name that
-    is no complete date is `unreadable_date`."""
+    is no complete date is `unreadable_date`. M6 gate round 3 (rulings R4, E7): every number of
+    the text must be held by `evidence_snapshot`, the evidence of the run that wrote the draft
+    (`reply_drafts.evidence_snapshot`), else `untraced_number` naming the number; without a valid
+    snapshot (a draft written before migration 0012) a text with any number fails closed."""
     if not reply_text.strip():
         return [{"check": "empty_reply", "detail": "the reply text is empty"}]
+    own_domains = tuple(own_domains)
     allowed = _action_amounts(actions)
     findings: list[dict[str, str]] = []
+    mismatched: list[tuple[int, str]] = []
     for money in amounts_in_text(reply_text):
         if (money.amount_minor, money.currency) not in allowed:
+            mismatched.append((money.amount_minor, money.currency))
             findings.append(
                 {
                     "check": "amount_mismatch",
@@ -303,37 +317,87 @@ def reply_text_findings(
                     " amount of the approved actions",
                 }
             )
+    unreadable = unreadable_amounts(reply_text)
     findings += [
         {
             "check": "unreadable_amount",
-            "detail": "a number in a money sentence is not read as an amount, percentage, date,"
-            " identifier or count (a number word, a multiplier, a split or unclear amount);"
-            " write the amount in digits with its currency",
+            "detail": "a number beside a currency or percent word cannot be read (a number word"
+            " or a multiplier); write it in digits",
         }
-        for _ in unreadable_amounts(reply_text)
+        for _ in unreadable
     ]
+    unreadable_date = unreadable_dates(reply_text)
     findings += [
         {
             "check": "unreadable_date",
             "detail": "a number beside a month name cannot be read as a complete date; write"
             " the day, month and year",
         }
-        for _ in unreadable_dates(reply_text)
+        for _ in unreadable_date
     ]
     allowed_percentages = evidence_from(verdicts=verdicts).percentages
+    discounts: list[Decimal] = []
     for pct in dict.fromkeys(extract_percentages(reply_text)):
         if pct not in allowed_percentages:
+            discounts.append(pct)
             findings.append(
                 {
                     "check": "unauthorized_discount",
                     "detail": f"a percentage of {pct} that no verdict carries",
                 }
             )
+    findings += untraced_number_checks(
+        reply_text,
+        evidence_snapshot,
+        specific={
+            "amounts": mismatched,
+            "percentages": discounts,
+            "unreadable": bool(unreadable),
+            "unreadable_date": bool(unreadable_date),
+        },
+        own_domains=own_domains,
+    )
     findings += [f.as_dict() for f in internal_data_findings(reply_text)]
     findings += [
         f.as_dict() for f in pii_findings(reply_text, recipient=recipient, own_domains=own_domains)
     ]
     return findings
+
+
+def untraced_number_checks(
+    reply_text: str,
+    snapshot: object,
+    *,
+    specific: Mapping[str, Any] | None = None,
+    own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
+) -> list[dict[str, str]]:
+    """M6 gate round 3: the numbers of an approver's text that the draft's evidence does not
+    hold, without those a specific check already names (`specific`, lead ruling A7). No valid
+    snapshot: one finding when the text has any number (fail closed), none when it has none
+    (nothing to trace)."""
+    spec = dict(specific or {})
+    try:
+        evidence = NumberEvidence.from_json(snapshot)
+    except ValueError:
+        if not untraced_numbers(reply_text, NumberEvidence(), own_domains=own_domains):
+            return []
+        return [
+            {
+                "check": UNTRACED_NUMBER,
+                "detail": "the evidence of the run is not available for this draft, so no number"
+                " in the text can be traced; ask the agent for a new draft",
+            }
+        ]
+    return [
+        {"check": UNTRACED_NUMBER, "detail": u.detail}
+        for u in without_specific(
+            untraced_numbers(reply_text, evidence, own_domains=own_domains),
+            amounts=spec.get("amounts", ()),
+            percentages=spec.get("percentages", ()),
+            unreadable=bool(spec.get("unreadable", False)),
+            unreadable_date=bool(spec.get("unreadable_date", False)),
+        )
+    ]
 
 
 async def _reply_text_checks(
@@ -351,7 +415,20 @@ async def _reply_text_checks(
         verdicts=[v for v in _as_list(req.verdicts) if isinstance(v, Mapping)],
         recipient=message.from_addr if message is not None else None,
         own_domains=own_domains,
+        evidence_snapshot=await draft_evidence(session, req.message_id),
     )
+
+
+async def draft_evidence(session: AsyncSession, message_id: UUID) -> object:
+    """M6 gate 3: the evidence snapshot of the latest draft the agent wrote for the message (an
+    approver's version carries its draft's snapshot too); None when there is none."""
+    stmt = (
+        select(ReplyDraft.evidence_snapshot)
+        .where(ReplyDraft.message_id == message_id, ReplyDraft.author == "agent")
+        .order_by(ReplyDraft.version.desc())
+        .limit(1)
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()
 
 
 async def reply_text_precheck(
@@ -468,6 +545,10 @@ async def _store_reply_text(
             author=_actor(user),
             edited_by=user.user_id,
             findings=[dict(f) for f in findings],
+            # M6 gate 3: the approver's text was judged by the evidence of the agent's draft
+            evidence_snapshot=next(
+                (r.evidence_snapshot for r in reversed(rows) if r.author == "agent"), None
+            ),
         )
     )
     await session.flush()

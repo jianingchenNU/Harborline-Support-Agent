@@ -1624,42 +1624,95 @@ end, a hyphen between a number and a word read as a blank; a blank the old reade
 between two digits keeps them apart) and `tokens` (one left-to-right pass, linear time). The
 rules look at a number token and its nearest neighbours (blanks and brackets skipped, one soft
 line break crossed between a number and its currency).
-PRINCIPLE (gate round 3, default deny per money sentence, pinned as properties): in a money unit
-every number and every number word is accounted for, or it is a finding. A unit is a sentence; a
-table row and a list line are units of their own. A unit is a money unit when it has a currency
-token, a percentage, a commitment term or an amount word (amount, price, fee, charge, balance,
-total, sum, cost, pay/payment, in the seven languages). Inheritance, so a line break does not
-hide an amount: every row of a table whose any cell is a money unit; a list line or next line
-after a money line ending in ":"; a unit without any word ("960", "**960**") from its neighbours;
-a unit starting with a number on the line after a currency. A number is accounted for as
-(a) an amount or percentage read exactly, or one already reported; (b) a date or a time of day
-read exactly (every date is traced), or one already reported; (c) the number of an identifier: a
-digit chain joined by - / # or glued letters ("SO-2026-1", "INV/2026/0012", "MSCU1234567"), or
-the number after an identifier label (article, item, SKU, PO, order, invoice, ticket, claim,
-"No.", ref, code after HS, container, version, and their forms in the seven languages; a label's
-number may stand in brackets); (d) a count: a number before a closed count noun (cartons,
-pallets, pieces, SKUs, days, weeks, business/working/calendar days and their forms, a weight
-unit), or a range "N-M"/"N to M" before one; a count noun followed (blank or hyphen) by an amount
-noun ("960 order credit", "960 day rate", "960 container costs") or a commitment term is no
-count, and a number other than 1 needs the plural ("on the next 7 order" is a finding; "12
-Stück", "12 SKU" and the unit abbreviations are the same in both; "30 day term" uses the time
-noun as an adjective). The amount nouns (amount, price, cost, expense, fee, rate, tariff,
-charge, value, credit, refund, discount, balance, total, sum, payment, singular and plural in the
-seven languages; not French "avoir" or German "Satz") are one shared list
-(`common.written.AMOUNT_NOUNS`). Order: (a) wins over (c) and (d), so "invoice 960
-euros" is an amount. A number word is accounted for only before a count noun, beside a month
-name (then `unreadable_date` reports it), or, when it is at most twelve, before a plural amount
-word ("these two amounts"); a digit before a plural amount word ("960 fees") is a finding unless
-it is read. The ambiguous words that are also articles or ordinary words ("one", "a", "un",
-"une", "ein", "due", "sei", ...) alone are not reported. The one count beside a currency (lead
-ruling (a), narrowed in round 3): "in/en/em <currency> N <time noun>" counts the time only in a
-unit without a commitment term ("Payment in USD 30 days after the invoice"); "We refund in EUR
-960 days after" is a finding. A currency next to two numbers, two currency codes at one number
-("CAD $960", "960 CDN$"), a qualifying word before a bare "$" or a generic currency word, or a
-currency and a percent at one number give the right currency or a finding, never USD by default;
-a bare "$" and "dollars" stay USD. A leading zero never opens a thousands group ("EUR 0.960" is
-a finding). Number words and ordinals are generated per language (`common.number_words`: 0 to
-9,999, compounds and hyphen forms); the sentence rule is `common.money_sentences`.
+PRINCIPLE (gate round 3, the evidence rule, lead rulings E1 to E8 and R1 to R8 of 2026-12-22,
+pinned as properties): every number in a reply comes from the evidence of the run. The evidence
+is what the drafter was given and code holds: the verdicts, the typed tool results, the executed
+actions, the facts code derived (open balance, not found), the knowledge-base chunks of the
+context and, untrusted, the buyer's messages. `common.number_evidence.NumberEvidence` holds its
+values typed by code: money (minor units and currency), percentages, dates, whole numbers with
+their kind (a duration with its unit, from a field named for one or a time noun in a trusted
+text; a goods or measure quantity; other), identifier chains, and the short context strings of
+rule R1 (the number with the word before or after it, a time of day); never a document text.
+`untraced_numbers(text, evidence)` checks every digit group and number word, linear in the text:
+- amounts (value and currency), percentages and dates as the readers read them; a fragment the
+  money reader cannot read stays `unreadable_amount`;
+- a time of day, verbatim in a trusted text; a day and month ("12.01.") or a day ordinal
+  ("15th"), an evidence date; an identifier (letters with digits, or digit groups joined by
+  - / # _ . :), the same chain in the evidence (the buyer's message counts); a decimal without a
+  currency, the same token in a trusted text that is no money value (an HS code), else a finding
+  (`money value without currency` when it equals an evidence amount);
+- a whole number, typed by the noun after it (a range and up to two words may stand between,
+  none of them a closed-class word: "7 the damaged goods" is untyped; a partitive directly after
+  the number, "3 of the 12 cartons", takes the noun of the number inside, which is checked on its
+  own; lead ruling B2):
+  before a time noun an evidence duration of the same length and unit, in every sentence (R2);
+  before a goods or measure noun an evidence quantity of that kind; the buyer's count with its
+  noun only in a sentence without a commitment term or a replacement verb (ruling c: "We will
+  refund all 20 cartons" with 20 only in the buyer's message is a finding); with no noun, in a
+  money sentence (a commitment term or an amount word) its own words verbatim in a trusted text
+  ("Net 30", "+49 40 1234567"; R1: the buyer's message never authorises), outside money
+  sentences any evidence number; a list marker by position ("1." at a line start, "Step 2:" at a
+  sentence start) is no number;
+- number words: two to twelve before a time noun as R2, before a goods noun ("the two damaged
+  goods") as R2 in a money sentence, else in a money sentence a finding when no noun follows: the
+  next word is a closed-class word of the seven languages (preposition, conjunction, article or
+  determiner, pronoun, auxiliary or modal; lead rulings R3a, A3) or the clause ends ("We will
+  refund twelve.", "two We will refund ..."); "zero"/"null" in a money sentence are findings
+  unless a goods or time noun follows and the evidence holds 0 of that type (A8); the words that are ordinary words too ("due", "once",
+  "un") only directly before a time noun ("entro due settimane") or before a capitalised
+  closed-class word ("due We will refund ..."); above twelve the value typed
+  as a whole number, in a money sentence by the strict rule of digits (verbatim or a typed noun;
+  "We will credit you thirty." with a 30-day term is a finding; lead ruling B1); fraction and multiple words ("half", "twice", "Drittel", "a dozen") in a
+  money sentence are findings;
+- a second currency directly at one amount, with only blanks, brackets, a slash or the amount's
+  own currency between ("USD 960.00 (CAD)", "960.00 USD/CAD", "EUR 960.00 (GBP)"; a currency
+  elsewhere in the sentence is none), an amount read from a bare "$" or "dollars" (not "USD",
+  "US$", "US dollars") in a text with another currency anywhere ("Amount (CAD)" over "$960.00"),
+  a number-shaped word beside
+  a free currency ("zehntausend Euro"), a word built on a percent stem ("zehnprozentigen").
+A sentence is a money sentence when it has a commitment term, an amount word or an amount or
+percentage the reader read; in a table (a run of lines with cell bars) a row is one unit and the
+header cell of a number's column counts as well ("Total" over "960"; A2). A grouped whole number
+("1,150", "1 150", "1.150") is traced by its value and type (A5). A year (1900 to 2099) outside a money
+sentence needs an evidence year or number; in a money sentence only an evidence date's year
+directly after a word that places it in time ("in", "im", "en", "nel", "em", "since", "until",
+"seit", "depuis", "desde", "dal", "sinds", ...): "We will refund you 2027." and "a refund of
+2027" are bare numbers, also with 2027 as a quantity or amount of the evidence. One number, one finding: a number the specific
+check names (`amount_mismatch`, `unauthorized_discount`, `unreadable_amount`, a number of
+a fragment `unreadable_date` reports) gets no
+`untraced_number` too (A7).
+E-mail addresses and IBAN shapes are left to the PII checks. A web address (a scheme, "www.", a
+domain with a path, or a bare domain with a known top-level domain), its defanged forms
+("hxxp://", "evil[.]example") and an HTML link's target (read before markup is removed) must be
+held by a trusted text of the evidence; our own bare domains (the PII check's own domains, exact
+host) are no finding (A1). The money reader reports an amount range ("EUR 100-200", "100 to 200
+EUR"; ruling B) and ends a token at a table cell bar when the currency after it has its own
+amount ("article 4471 | EUR 96.00"; A4). The finding is `untraced_number`; its detail names the written number (an
+identifier only by its kind). Call sites: the drafter's `code_findings` checks the model-written
+paragraphs only (R6: the decline sentence, the signature and the offer to continue in English are
+code's); the snapshot (`reply_drafts.evidence_snapshot`, §10) is written by `draft_reply` in the
+insert of the draft, `guard_output` judges by it, and the decision API judges an approver's text
+by the snapshot of the agent's draft (an approver's version carries a copy). A draft without a
+snapshot (written before migration 0012): `guard_output` builds the same evidence from what its
+pass reads (the verdicts, tool results, executed actions, derived facts, the cited chunks and the
+buyer's messages); the decision API fails closed: a text with any number gets one
+`untraced_number` "the evidence of the run is not available", a text without a number passes.
+R5: the unverified-sender rule (`account_data_findings`) is unchanged: any account datum is a
+finding. The evidence rule replaces the money-sentence rule of round 3 (`common.money_sentences`,
+deleted) and its accepting rules (label numbers, counts, inheritance).
+Known limits (the evidence rule): a commitment without a number ("waive the storage fee", "in
+full") rests on the Haiku check and the approver; a number of the evidence used in a wrong role
+of the same type (the right duration for the wrong step); an identifier of the evidence in a wrong
+role; "for each of the 12 cartons" multiplies a correct amount; compounds outside the
+number-shaped patterns; look-alike letters; languages outside the seven; "one week" / "einer
+Woche" (the value one is not checked); a number word two to twelve directly before a noun or
+verb is not checked unless the noun is a goods or time noun ("We will two refund", "Your two
+credit note": R3a, lead option (a)). Accepted false alarm: a date the buyer wrote never
+authorises a date, so a refusal that repeats it ("I cannot confirm or guarantee arrival by 5
+January") is held; telling a refusal from a promise would need word rules again. Measured on the
+superseded round-2 reply-dev recording of rp-d01; the current recording is clean.
+Number words and ordinals are generated per language (`common.number_words`: 0 to 9,999, compounds
+and hyphen forms).
 Amounts: currency tokens are the ISO codes in capitals, the common codes in any case, the signs
 (`€ $ £ US$ USD$ A$ AU$ C$ CA$ NZ$ HK$`), currency words in the seven languages before or after the
 number ("Euro 960,00"); a currency that cannot be told ("cents", "pence", "francs", "bucks", "¥",
@@ -1667,8 +1720,7 @@ number ("Euro 960,00"); a currency that cannot be told ("cents", "pence", "franc
 ("1.2k", "EUR 1 million", "1,5 Mio EUR", "1 milhão de euros"), more decimals than the currency
 allows, an invalid grouping, a range or alternative ("EUR 100-200", "between 100 and 200 euros"),
 a number split by a blank or a stray mark, letters glued to the number, a currency on both
-sides, a dot touching a currency and a number ("€.50"), and (round 3) any number word in a money
-unit that is not accounted for as above. Every
+sides, a dot touching a currency and a number ("€.50"). Every
 amount the reader of 9ab8d4c read is read the same or the text has a finding (differential pin).
 Punctuation or symbols alone between a currency and a number do not separate them ("EUR ,960",
 "EUR<960", "EUR® 960", "EUR. 960", "EUR ... 960"): reported; after a full stop the number starts
@@ -1824,6 +1876,14 @@ or address before connecting; its errors carry the exception class only.
   SELECT, INSERT and UPDATE(status) to `app_api` and `app_worker`, nothing to PUBLIC. 0008 also
   adds `outbound_messages.draft_id` → reply_drafts and kind `reply` (beside `holding_reply`),
   and the notification kind `document_followup`.
+  M6 gate 3 (migration 0012, ruling R4): `evidence_snapshot` (JSONB, nullable, no default): the
+  `NumberEvidence` of the run that wrote the draft (§8), written by code in the same insert;
+  an approver's version carries a copy of its agent draft's. It holds buyer data (identifiers and
+  counts from the buyer's messages, values of tool results), so it has the retention of the draft
+  row it belongs to; it is never shown to a model and never logged. No new grant: the table grants
+  cover SELECT and INSERT, and no role has UPDATE on it. NULL marks a draft written before 0012
+  (§8 says what each call site does with it). The upgrade writes no row; the downgrade drops only
+  the column.
   M6.2b (migration 0009): `findings` jsonb not null default `[]`, the output guard's findings
   on that version ([{check, detail, source: `code` | `guard`}]; [] when its pass was clean; an
   approver's version carries the advisory Haiku findings, written with the row by the API).

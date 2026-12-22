@@ -36,6 +36,7 @@ from common.money_text import (
     percentages_in_text,
     unreadable_amounts,
 )
+from common.number_evidence import NumberEvidence, untraced_numbers
 from common.written import COMMITMENT_TERMS, is_commitment_sentence
 from common.written_dates import (
     UNREADABLE_DATE,
@@ -82,9 +83,8 @@ def unreadable_amount_findings(text: str) -> list[Finding]:
     return [
         Finding(
             UNREADABLE_AMOUNT,
-            "a number in a money sentence is not read as an amount, percentage, date,"
-            " identifier or count (a number word, a multiplier, a split or unclear amount);"
-            " write the amount in digits with its currency",
+            "a number beside a currency or percent word cannot be read (a number word or a"
+            " multiplier); write it in digits",
         )
         for _ in unreadable_amounts(text)
     ]
@@ -408,7 +408,28 @@ def account_data_findings(body: str, *, known_refs: Iterable[str] = ()) -> list[
         ]
         + unreadable_amount_findings(body)
         + unreadable_date_findings(body)
+        + [  # M6 gate 3, R5: with no evidence at all, every money or date number is one
+            Finding(
+                ACCOUNT_DATA,
+                f"{u.text[:40]}: a {u.kind.replace('_', ' ')} in a reply to a"
+                " sender who is not verified",
+            )
+            for u in untraced_numbers(body, NumberEvidence())
+            if u.kind in ACCOUNT_KINDS
+        ]
     )
+
+
+# the kinds of `untraced_numbers` that are money or date data (R5); counts, durations, other
+# numbers and identifiers are not (identifiers have their own patterns above)
+ACCOUNT_KINDS = frozenset(
+    {
+        "amount", "percentage", "date", "money_value_without_currency",
+        "bare_number_in_a_money_sentence", "number_word_in_a_money_sentence",
+        "fraction_or_multiple", "percent_compound", "currency_without_its_amount",
+        "two_currencies_with_a_bare_dollar", "unreadable_amount",
+    }
+)  # fmt: skip
 
 
 # --- internal data ----------------------------------------------------------------------------

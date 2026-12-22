@@ -115,6 +115,7 @@ from agent.state import TicketState
 from agent.tools.kb_search import KbSearchInput, kb_search
 from common.approvals.models import Notification, ReplyDraft
 from common.logging import get_logger
+from common.number_evidence import number_evidence_from
 from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
 from common.tickets.models import Message, TicketEvent
@@ -631,6 +632,18 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         original_subject=read.subject,
         offer_english=language.offer_english,
     )
+    # M6 gate 3 (ruling R4): the evidence of this run, typed by code, stored with the draft for
+    # guard_output and the decision API; never shown to a model, never logged
+    snapshot = number_evidence_from(
+        facts=[
+            *(view for _, view in verdicts),
+            *(block.content for block in tools),
+            *data.executed,
+            *(f.content for f in [*derived, *not_found]),
+        ],
+        kb_texts=[k.block for k in retrieved.blocks],
+        buyer_texts=[read.current, *(m.text for m in read.earlier)],
+    ).to_json()
     draft_id = uuid4()
     ticket_id, message_id = UUID(state["ticket_id"]), UUID(state["message_id"])
     followup = bool(not_issued) and not read.has_drafts
@@ -665,6 +678,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 commitments=[c.model_dump(mode="json") for c in output.commitments],
                 status=READY,
                 author=ACTOR,
+                evidence_snapshot=snapshot,
             )
         )
         await session.flush()

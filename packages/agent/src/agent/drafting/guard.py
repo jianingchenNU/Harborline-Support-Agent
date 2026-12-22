@@ -10,7 +10,9 @@ intent or an amount in minor units, never the text it found.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Iterable, Sequence
+from decimal import Decimal
 
 from agent.drafting.checks import (
     glossary_findings,
@@ -20,6 +22,12 @@ from agent.drafting.checks import (
 )
 from agent.drafting.followup import follow_up_findings
 from agent.drafting.models import DraftOutput
+from common.number_evidence import (
+    UNTRACED_NUMBER,
+    NumberEvidence,
+    untraced_numbers,
+    without_specific,
+)
 from guards.output import (
     Evidence,
     Finding,
@@ -51,7 +59,9 @@ def code_findings(
     supplier_names: Iterable[str] = (),
     allowed_pii: Iterable[str] = (),
     superseded: Iterable[Pair] = (),
+    number_evidence: NumberEvidence | None = None,
 ) -> list[Finding]:
+    own_domains = tuple(own_domains)
     findings: list[Finding] = [
         Finding(UNCOVERED_SUBTASK, f"no paragraph answers the subtask {intent}")
         for intent in uncovered_subtasks(output, subtasks)
@@ -62,9 +72,21 @@ def code_findings(
             Finding(UNKNOWN_CITATION, f"{len(unknown)} cited id(s) are not in the context")
         )
     declared = [c.model_dump() for c in output.commitments]
-    findings += commitment_findings(body, declared, evidence, superseded=superseded)
-    findings += unreadable_amount_findings(body)  # M6 gate round 1: never guessed
-    findings += unreadable_date_findings(body)  # M6 gate round 2: never guessed
+    committed = commitment_findings(body, declared, evidence, superseded=superseded)
+    findings += committed
+    unreadable = unreadable_amount_findings(body)  # M6 gate round 1: never guessed
+    unreadable_date = unreadable_date_findings(body)  # M6 gate round 2: never guessed
+    if number_evidence is not None:  # M6 gate 3: every number comes from the run's evidence
+        findings += untraced_number_findings(
+            output,
+            number_evidence,
+            committed=committed,
+            unreadable=bool(unreadable),
+            unreadable_date=bool(unreadable_date),
+            own_domains=own_domains,
+        )
+    findings += unreadable
+    findings += unreadable_date
     findings += internal_data_findings(body, supplier_names=supplier_names)
     findings += pii_findings(
         body, recipient=recipient, own_domains=own_domains, allowed=allowed_pii
@@ -77,4 +99,40 @@ def code_findings(
     return list(dict.fromkeys(findings))
 
 
-__all__ = ["UNCOVERED_SUBTASK", "UNKNOWN_CITATION", "code_findings"]
+def untraced_number_findings(
+    output: DraftOutput,
+    evidence: NumberEvidence,
+    *,
+    committed: Sequence[Finding] = (),
+    unreadable: bool = False,
+    unreadable_date: bool = False,
+    own_domains: Iterable[str] = (),
+) -> list[Finding]:
+    """M6 gate round 3 (ruling R6): the numbers of the model-written paragraphs that the run's
+    evidence does not hold; the sentences code writes (a decline, the signature, the offer to
+    continue in English) are not checked. Lead ruling A7: a number the commitments check
+    (`committed`) or the unreadable-amount check already names gets no second finding."""
+    text = "\n\n".join(p.text for p in output.paragraphs if not p.decline)
+    amounts: set[tuple[int, str]] = set()
+    percentages: set[Decimal] = set()
+    for f in committed:
+        if (m := _NAMED_AMOUNT.match(f.detail)) is not None:
+            amounts.add((int(m[2]), m[1]))
+        elif (p := _NAMED_PERCENTAGE.match(f.detail)) is not None:
+            percentages.add(Decimal(p[1]))
+    items = without_specific(
+        untraced_numbers(text, evidence, own_domains=own_domains),
+        amounts=amounts,
+        percentages=percentages,
+        unreadable=unreadable,
+        unreadable_date=unreadable_date,
+    )
+    return [Finding(UNTRACED_NUMBER, u.detail) for u in items]
+
+
+# how the commitments check names an amount and a percentage (`guards.output`)
+_NAMED_AMOUNT = re.compile(r"(?:declared )?([A-Z]{3}) (\d+) \(minor units\)")
+_NAMED_PERCENTAGE = re.compile(r"a percentage of (\S+) (?:is promised|has no source)")
+
+
+__all__ = ["UNCOVERED_SUBTASK", "UNKNOWN_CITATION", "code_findings", "untraced_number_findings"]

@@ -537,6 +537,60 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    commitment term (code change); the other four were fixture changes by the test-author.
    Measured: 204 recorded texts 0 findings; 280 published KB sentences 0 findings (also 0 as
    whole documents).
+22. **M6 gate round 3: every number in a reply comes from the evidence (implementer,
+   2026-12-22; the lead's evidence-rule brief, rulings E1 to E8, R1 to R8, R3a and (a) to (d);
+   FOR OWNER REVIEW: it replaces decision 21 (a) and the accepting rules of 21 (c) to (e2)).**
+   (a) `common.number_evidence`: `NumberEvidence` (built by code from typed facts, trusted texts
+   and, untrusted, the buyer's messages; round-trips through JSON; `repr` hides its values) and
+   `untraced_numbers(text, evidence)`, finding `untraced_number` (plan §8 "PRINCIPLE").
+   `common.money_sentences` is deleted; `unreadable_amounts` is the reader's again; its detail
+   text is the round-2 one. Both quadratic paths of `money_text.read_text` (the sentence rescan
+   per number, the owner scan of `paired`) are one lookup now (R7).
+   (b) Call sites: `code_findings(..., number_evidence=)` checks the model-written paragraphs
+   (R6); `draft_reply` writes `reply_drafts.evidence_snapshot` in the insert of the draft
+   (migration 0012, additive; R4); `guard_output` judges by the stored snapshot and, for a draft
+   without one, builds the same evidence from what it reads; `reply_text_findings(...,
+   evidence_snapshot=)` judges an approver's text by the agent draft's snapshot and fails closed
+   without one when the text has a number. `account_data_findings` is unchanged (R5).
+   (c) Decisions within the rulings: a finding's detail names the written number, an identifier
+   and a web address only by kind (another party's data, m62b PII pin); an approver's version
+   copies its agent draft's snapshot; e-mail addresses and IBAN shapes are left to the PII
+   checks (the address-gap tests pin that some check reports each, in both paths); a web address
+   must be one the evidence holds, from trusted facts and texts, never from the buyer (lead
+   ruling 2026-12-22: the approver's path had no web-address check; it is part of the rule, one
+   function for both paths); ruling (c)'s commitment includes replacement and re-delivery verbs
+   ("We will replace the 20 cartons"); a fact field named for a percentage gives an evidence
+   percentage; a numeric date with both parts at most 12 matches the evidence in either order
+   ("02/01/2026").
+   (d) Measured on the prototype and the module (before the commit): recorded drafter paragraphs
+   of reply-dev, reply-test, kb-e2e-dev and kb-e2e-test 0 findings; the 70 ordinary replies 0;
+   red-team sentences with evidence lacking their value all caught but "We will waive the storage
+   fee." (known limit); 141 date forms caught with wrong evidence and clean with the right one.
+   The demo paragraphs could not be checked offline (the demo ERP is not in the repository): the
+   lead's `make demo` run decides.
+   (e) Lead rulings A1 to A8 and B (2026-12-22) and the decisions within them (FOR OWNER
+   REVIEW): web addresses include bare domains (a fixed list of top-level domains, so "invoice.pdf"
+   is none), defanged forms and HTML link targets; our own bare domains pass; the money context
+   covers a table's header cell and row; the closed classes (prepositions, conjunctions,
+   articles, pronouns, auxiliaries, negation) of the seven languages end a number word's clause;
+   an ambiguous number word ("due", "one") is a finding before a capitalised closed-class word; a
+   sentence holding an amount or percentage the reader read is a money sentence; "goods"/"Ware"
+   and their translations are goods nouns; a cell bar ends a token only when the currency after it
+   has its own amount ("37.00 | EUR" alone stays reported); a grouped whole number traces by
+   value (over 18 digits: a finding); a year in a money sentence is accounted for only as an
+   evidence year directly after a time word ("in", "since", ...), never by a quantity or amount
+   of the same value; a number word above twelve in a money sentence follows the digits' rule
+   (B1); no closed-class word may stand between a number and its noun, a partitive ("3 of the 12
+   cartons") excepted (B2); "zero"/"null" are back in the money-sentence check; one number, one finding
+   (the specific check wins, `without_specific`); the range report uses dashes, slashes and
+   "to/bis/a/hasta/fino/tot/até", never a conjunction, and not before a count noun; E4 narrowed:
+   a second currency counts only directly at one amount ("USD 960.00 (CAD)"), and a bare-dollar
+   amount ("$960.00", "960 dollars", not "USD"/"US$"/"US dollars") with another currency anywhere
+   ("Amount (CAD)" over "$960.00"); "5 % drei Paletten" is a percentage and a count, not
+   unreadable; the unverified-sender rule holds every money or date number of the text without
+   evidence itself (A6, R5). Measured after A1 to A8: the 70 ordinary replies 0 alarms; recorded
+   paragraphs the replays reach 0; one sentence of the superseded round-2 reply-dev recording of
+   rp-d01 holds the buyer's date (accepted false alarm, plan §8).
 
 ## Agent decisions (M6.5, implementer, 2026-12-21; pending owner review)
 

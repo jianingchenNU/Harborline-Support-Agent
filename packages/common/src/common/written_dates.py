@@ -1,5 +1,5 @@
 """Written dates and sentences (M6 gate round 3: moved from `guards.output` so that the
-money-sentence rule of `common.money_sentences` can read dates; `guards.output` re-exports every
+evidence rule of `common.number_evidence` can read dates; `guards.output` re-exports every
 public name).
 
 - `extract_dates`: ISO, numeric and written dates in en/de/fr/es/it/nl/pt; a date without a year
