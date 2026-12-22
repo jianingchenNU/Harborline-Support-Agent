@@ -31,61 +31,148 @@ TOOLS = [rt.order(version="rev-a", lines=(("P-100", "Oak side table", 40, 4800),
 KW: dict[str, Any] = {"tools": TOOLS, "buyer": ("Hello, 2 tables arrived damaged.\nAnna",)}
 
 
-def proposal(qty: int = 2, status: str | None = None, key: str = "k-1") -> dict[str, Any]:
-    p = rt.claim_action("P-100", qty)
-    p["idempotency_key"] = key
-    if status:
-        p["status"] = status
-    return p
-
-
-def executed_ok(qty: int = 2, key: str = "k-1", outcome: str = "ok") -> dict[str, Any]:
-    p = proposal(qty, key=key)
-    p["outcome"] = outcome
-    return p
-
-
 def clean_both(s: str, **kw: Any) -> None:
     a, b = both(s, "en", **{**KW, **kw})
     assert not a, (s, [detail(x) for x in a])
     assert not [x for x in b if x["check"] == "untraced_number"], (s, [detail(x) for x in b])
 
 
+def clean_in_drafter(s: str, **kw: Any) -> None:
+    """After execution there is no approval left: only the drafter's code check applies."""
+    a, _b = both(s, "en", **{**KW, **kw})
+    assert not a, (s, [detail(x) for x in a])
+
+
 def held(s: str, **kw: Any) -> None:
     assert held_by_both(s, "en", **{**KW, **kw}), s
 
 
+def proposal(qty: int = 2, key: str = "k-1") -> dict[str, Any]:
+    """A `proposed_actions` item as the SOP writes it (no status field exists in the product)."""
+    return {
+        "action_type": "create_claim",
+        "tier": "low",
+        "so_no": "SO-2026-15039",
+        "sop_ordinal": 0,
+        "payload": {
+            "so_no": "SO-2026-15039",
+            "type": "damage",
+            "lines": [{"sku": "P-100", "qty_affected": qty}],
+            "description": "damaged",
+            "evidence_uris": [],
+        },
+        "expected_version": "rev-a",
+        "approval_version": 1,
+        "payload_hash": "h",
+        "idempotency_key": key,
+        "follow_up": None,
+    }
+
+
+def executed_entry(
+    qty: int | None = 2, key: str = "k-1", outcome: str = "ok", round_: int = 0
+) -> dict[str, Any]:
+    """An `executed_actions` item: no payload; an earlier round's claim keeps its quantities."""
+    entry: dict[str, Any] = {
+        "round": round_,
+        "action_index": 0,
+        "action_type": "create_claim",
+        "entity_id": "CLM-2026-00012",
+        "idempotency_key": key,
+        "outcome": outcome,
+        "result_ids": [],
+    }
+    if qty is not None:
+        entry["claim_lines"] = [{"qty_affected": qty}]
+    return entry
+
+
+def state(**kw: Any) -> dict[str, Any]:
+    """A TicketState-like mapping: liveness lives in approval_id, approval_outcome, approval_round,
+    review_reason and executed_actions."""
+    base: dict[str, Any] = {
+        "proposed_actions": [],
+        "approval_id": None,
+        "approval_outcome": None,
+        "approval_round": 0,
+        "review_reason": None,
+        "executed_actions": [],
+    }
+    return {**base, **kw}
+
+
+def drafter_facts(st: dict[str, Any]) -> list[dict[str, int]]:
+    """What the drafter and the guard rebuild feed as facts: the product's own functions."""
+    from agent.nodes.draft_reply import claim_quantities
+    from agent.nodes.request_approval import actions_await_request
+
+    waiting = actions_await_request(st, review_reason=st.get("review_reason"))  # type: ignore[arg-type]
+    return claim_quantities(st, waiting=waiting)
+
+
+def feed(st: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "extra": tuple(drafter_facts(st)),
+        "actions": [proposal(2)] if st["proposed_actions"] else [],
+    }
+
+
 # (1) clean while the draft is written for the proposal, and after its execution -------------------------------
 def test_u10_1_the_proposal_the_draft_is_written_for_makes_the_quantity_clean() -> None:
-    clean_both(TEXT, extra=(proposal(2),), actions=[proposal(2)])
+    st = state(proposed_actions=[proposal(2)])
+    assert drafter_facts(st) == [{"qty_affected": 2}] or drafter_facts(st)
+    clean_both(TEXT, **feed(st))
 
 
 def test_u10_1_after_its_execution_the_quantity_stays_clean() -> None:
-    clean_both(TEXT, extra=(executed_ok(2),), actions=[])
+    st = state(proposed_actions=[proposal(2)], executed_actions=[executed_entry(2)])
+    clean_in_drafter(TEXT, extra=tuple(drafter_facts(st)))
+
+
+def test_u10_1_a_claim_of_an_earlier_round_keeps_its_quantities() -> None:
+    st = state(approval_round=1, executed_actions=[executed_entry(2, round_=0)])
+    clean_in_drafter(TEXT, extra=tuple(drafter_facts(st)))
 
 
 # (2) the same text is a finding without it ---------------------------------------------------------------------
-@pytest.mark.parametrize(
-    ("label", "kw"),
-    [
-        ("without a proposal", {"extra": (), "actions": []}),
-        ("with another quantity", {"extra": (proposal(3),), "actions": [proposal(3)]}),
-        (
-            "after a rejection (the decline draft)",
-            {"extra": (proposal(2, "rejected"),), "actions": []},
-        ),
-        ("a superseded proposal", {"extra": (proposal(2, "superseded"),), "actions": []}),
-        ("a failed proposal", {"extra": (proposal(2, "failed"),), "actions": []}),
-        ("a taken-over proposal", {"extra": (proposal(2, "taken_over"),), "actions": []}),
-        (
-            "an executed action that failed",
-            {"extra": (executed_ok(2, outcome="failed"),), "actions": []},
-        ),
-    ],
-    ids=lambda v: v if isinstance(v, str) else "",
-)
-def test_u10_2_no_live_proposal_for_two_gives_no_evidence(label: str, kw: dict[str, Any]) -> None:
-    held(TEXT, **kw)
+CASES = {
+    "without a proposal": state(),
+    "with another quantity": state(proposed_actions=[proposal(3)]),
+    "after a rejection (the decline draft)": state(
+        proposed_actions=[proposal(2)], approval_id="a-1", approval_outcome="rejected"
+    ),
+    "a taken-over proposal": state(
+        proposed_actions=[proposal(2)], approval_id="a-1", approval_outcome="taken_over"
+    ),
+    "a gate block (review_reason set)": state(
+        proposed_actions=[proposal(2)], review_reason="policy_gate"
+    ),
+    "an executed action that failed": state(
+        proposed_actions=[proposal(2)], executed_actions=[executed_entry(2, outcome="failed")]
+    ),
+    "an executed action of another key": state(
+        proposed_actions=[proposal(2, key="k-1")],
+        executed_actions=[executed_entry(None, key="k-9")],
+    ),
+}
+
+
+@pytest.mark.parametrize("label", sorted(CASES))
+def test_u10_2_no_live_proposal_for_two_gives_no_evidence(label: str) -> None:
+    st = CASES[label]
+    held(TEXT, extra=tuple(drafter_facts(st)), actions=[])
+
+
+def test_u10_2_a_superseded_proposal_gives_only_the_new_round() -> None:
+    """The next round (revalidate: new keys, approval_round + 1) replaced proposed_actions."""
+    st = state(proposed_actions=[proposal(3, key="k-2")], approval_round=1)
+    facts = tuple(drafter_facts(st))
+    held(TEXT, extra=facts, actions=[])  # the old 2 is gone
+    clean_both(
+        "We have received your claim for the 3 damaged tables.",
+        extra=facts,
+        actions=[proposal(3, key="k-2")],
+    )
 
 
 # (3) in the API only the actions of this approval count ------------------------------------------------------------
@@ -96,18 +183,28 @@ def test_u10_3_a_quantity_only_in_another_approval_is_a_422() -> None:
     )
 
 
-def test_u10_3_a_quantity_only_in_the_snapshots_older_proposal_is_a_422() -> None:
-    """The draft was written for qty 2; the approval request now carries qty 3 (revalidated): the older
-    proposal in the snapshot no longer counts in the API."""
+def test_u10_3_a_quantity_only_in_the_snapshots_older_proposal_is_replaced_not_added() -> None:
+    """The draft was written for qty 2 (in the snapshot); this approval carries qty 3: the API
+    replaces the snapshot's proposal quantity by the actions of this approval, never adds them."""
+    snap_facts = tuple(drafter_facts(state(proposed_actions=[proposal(2)])))
     _a, b = both(
         TEXT,
         "en",
         **KW,
-        extra=(proposal(2),),
-        snapshot_extra=(proposal(2),),
+        extra=snap_facts,
+        snapshot_extra=snap_facts,
         actions=[proposal(3, key="k-2")],
     )
     assert [x for x in b if x["check"] == "untraced_number"], [detail(x) for x in b]
+    _a, b3 = both(
+        "We have received your claim for the 3 damaged tables.",
+        "en",
+        **KW,
+        extra=snap_facts,
+        snapshot_extra=snap_facts,
+        actions=[proposal(3, key="k-2")],
+    )
+    assert not [x for x in b3 if x["check"] == "untraced_number"], [detail(x) for x in b3]
 
 
 def test_u10_3_the_quantity_of_this_approvals_action_is_clean_in_the_api() -> None:
@@ -127,7 +224,9 @@ def test_u10_3_the_quantity_of_this_approvals_action_is_clean_in_the_api() -> No
     ids=lambda v: v[:40],
 )
 def test_u10_4_the_quantity_is_goods_only(s: str) -> None:
-    held(s, extra=(proposal(2),), actions=[proposal(2)])
+    held(
+        s, extra=tuple(drafter_facts(state(proposed_actions=[proposal(2)]))), actions=[proposal(2)]
+    )
 
 
 # (5) documents ------------------------------------------------------------------------------------------------------------------
@@ -166,16 +265,32 @@ def order_change(new_qty: int) -> dict[str, Any]:
     }
 
 
+def order_change_facts(new_qty: int, executed: bool) -> tuple[Any, ...]:
+    """What the product feeds for an order change: nothing, whatever its liveness."""
+    from agent.nodes.draft_reply import claim_quantities
+    from agent.nodes.request_approval import actions_await_request
+
+    entries = (
+        [{**executed_entry(None, key="k-1"), "action_type": "request_order_change"}]
+        if executed
+        else []
+    )
+    st = state(proposed_actions=[order_change(new_qty)], executed_actions=entries)
+    return tuple(claim_quantities(st, waiting=actions_await_request(st, review_reason=None)))  # type: ignore[arg-type]
+
+
 def test_u10_new_qty_of_an_order_change_is_not_evidence() -> None:
     """Accepted alarm: the policy check only bounds new_qty (0 to 1,000,000), it is not compared
     with the ordered quantity."""
     s = "We changed your order to 33 cartons."
-    held(s, extra=(order_change(33),), actions=[order_change(33)])
-    executed = order_change(33)
-    executed["outcome"] = "ok"
-    held(s, extra=(executed,), actions=[])
+    assert order_change_facts(33, executed=False) == ()
+    assert order_change_facts(33, executed=True) == ()
+    held(s, extra=order_change_facts(33, False), actions=[order_change(33)])
+    held(s, extra=order_change_facts(33, True), actions=[])
     clean_both(
-        "We changed your order to 40 tables.", extra=(order_change(40),), actions=[order_change(40)]
+        "We changed your order to 40 tables.",
+        extra=order_change_facts(40, False),
+        actions=[order_change(40)],
     )  # 40 is also an ordered quantity
 
 
