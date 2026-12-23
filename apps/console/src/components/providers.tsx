@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { onUnauthenticated } from "@/api/client";
 import { createQueryClient } from "@/api/query-client";
+import { rememberPage } from "@/api/session";
 
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(createQueryClient);
@@ -16,6 +17,7 @@ export function Providers({ children }: { children: ReactNode }) {
       onUnauthenticated(() => {
         // The session has ended: nothing that was read with it stays in memory.
         client.clear();
+        rememberPage();
         router.replace("/sign-in");
       }),
     [client, router],

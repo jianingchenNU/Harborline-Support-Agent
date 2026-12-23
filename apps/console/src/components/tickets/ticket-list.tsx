@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import type { TicketList as TicketListAnswer, TicketSummary } from "@/api/types";
+import { DueText } from "@/components/due-text";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { FlagLabels, StatusLabel } from "@/components/status-label";
 import { buttonVariants } from "@/components/ui/button";
@@ -16,7 +17,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { UntrustedText } from "@/components/untrusted-text";
-import { TimeText } from "@/components/values";
 import { usePolledQuery } from "@/hooks/use-polled-query";
 import { cn } from "@/lib/cn";
 import { codeWords } from "@/lib/format";
@@ -184,13 +184,4 @@ export function TicketStatus({ ticket }: { ticket: TicketSummary }) {
 export function AssigneeText({ assignee }: { assignee: TicketSummary["assignee"] }) {
   if (assignee === null) return <span className="text-muted-foreground">Nobody</span>;
   return assignee.name === null ? "Unknown user" : <UntrustedText text={assignee.name} />;
-}
-
-export function DueText({ due, overdue }: { due: string | null; overdue: boolean }) {
-  return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      {due ? <TimeText value={due} /> : <span className="text-muted-foreground">No due time</span>}
-      {overdue && <StatusLabel kind="flag" value="overdue" />}
-    </span>
-  );
 }

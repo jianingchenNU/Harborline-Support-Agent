@@ -5,7 +5,17 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { TicketFrame } from "@/components/tickets/ticket-frame";
 import { TicketView } from "@/components/tickets/ticket-view";
 
-import { APPROVAL, approval, detail, draft, lee, message, sam, TICKET } from "./fixtures";
+import {
+  APPROVAL,
+  approval,
+  detail,
+  draft,
+  lee,
+  message,
+  NEXT_DRAFT,
+  sam,
+  TICKET,
+} from "./fixtures";
 import { refuse, showAs, ticketApi } from "./page";
 import { route } from "./route";
 
@@ -236,9 +246,33 @@ test("the case file for the roles that get it", async () => {
   }
 });
 
+test("every draft names its sources, as text without a link", async () => {
+  const kb = { doc_id: "claims", version: "3", title: "<i>Claims</i>", section: ["Damage"] };
+  show(
+    detail({
+      drafts: [
+        draft({
+          citations: [
+            { id: "kb:claims:3:2", kind: "kb", kb },
+            { id: "not_found:https://evil.example", kind: "not_found", kb: null },
+          ],
+        }),
+        draft({ id: NEXT_DRAFT, status: "superseded" }),
+      ],
+    }),
+    page,
+  );
+  const held = await section("Held reply");
+  const sources = within(held).getByRole("list", { name: "Sources" });
+  expect(sources).toHaveTextContent("Our document: <i>Claims</i> / Damage, version 3");
+  expect(sources).toHaveTextContent("Reference without a record: not_found:https://evil.example");
+  expect(sources.querySelectorAll("a, i")).toHaveLength(0);
+  expect(await section("Other drafts")).toHaveTextContent("The draft reply names no source.");
+});
+
 test("fields the console does not know break nothing and are not shown", async () => {
   const ticket = {
-    ...detail({ drafts: [{ ...draft(), citations: ["kb-secret"] } as never] }),
+    ...detail({ drafts: [{ ...draft(), draft_extra: ["kb-secret"] } as never] }),
     ticket_extra: "surprise",
   };
   show(ticket, page);

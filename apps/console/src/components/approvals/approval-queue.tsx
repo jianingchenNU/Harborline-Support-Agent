@@ -3,9 +3,9 @@
 import Link from "next/link";
 
 import type { ApprovalQueue as ApprovalQueueAnswer, ApprovalQueueItem } from "@/api/types";
+import { DueText } from "@/components/due-text";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { FlagLabels } from "@/components/status-label";
-import { DueText } from "@/components/tickets/ticket-list";
 import {
   Table,
   TableBody,

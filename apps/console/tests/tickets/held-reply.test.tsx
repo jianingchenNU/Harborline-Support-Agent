@@ -236,3 +236,61 @@ test("a person who only looks is not disturbed when someone else decides", async
   expect(await screen.findByRole("region", { name: "Drafts" })).toHaveTextContent("Sent");
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+test("the release names the address, as plain text with hidden characters marked", async () => {
+  await open(detail({}, { to_addr: "<b>buyer</b>\u202E@example.com" }));
+  await press("Release…");
+  const confirmation = screen.getByRole("group", { name: "Release this reply?" });
+  expect(confirmation).toHaveTextContent(
+    "The reply goes to: <b>buyer</b>hidden: U+202E@example.com",
+  );
+  expect(confirmation.querySelector("b, a")).toBeNull();
+  await press("Cancel");
+  await press("Discard…");
+  expect(screen.queryByText(/The reply goes to/)).not.toBeInTheDocument();
+});
+
+test("without an address there is no release, even if the API named no block", async () => {
+  await open(detail({}, { to_addr: null }));
+  expect(button("Release…")).toBeDisabled();
+  expect(button("Release…")).toHaveAccessibleDescription(
+    expect.stringContaining("There is no verified address to send it to."),
+  );
+  expect(button("Discard…")).toBeEnabled();
+});
+
+const readAgain = () =>
+  act(async () => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+
+test("another address locks the open release; the decision begins anew", async () => {
+  await open(detail());
+  onPost(RELEASE, released);
+  await press("Release…");
+  await userEvent.type(screen.getByLabelText(/Comment/), "to the first address");
+  state.ticket = detail({}, { to_addr: "other@example.com" });
+  await readAgain();
+  expect(await screen.findByRole("alert")).toHaveTextContent("What you entered was not sent.");
+  expect(button("Yes, release and send")).toBeDisabled();
+  await press("Decide again");
+  expect(screen.getByRole("group")).toHaveTextContent("The reply goes to: other@example.com");
+  expect(screen.getByLabelText(/Comment/)).toHaveValue("");
+  await press("Yes, release and send");
+  await screen.findByText(/^Released\./);
+  expect(state.posts).toEqual([[RELEASE, '{"comment":""}']]);
+});
+
+test("an address that is gone ends the open release; a discard does not depend on it", async () => {
+  await open(detail());
+  await press("Release…");
+  state.ticket = detail({}, { to_addr: null });
+  await readAgain();
+  expect(await screen.findByRole("alert")).toHaveTextContent("nothing left to decide here");
+  await press("Close");
+  await press("Discard…");
+  state.ticket = detail({}, { to_addr: "other@example.com" });
+  await readAgain();
+  await vi.waitFor(() => expect(screen.queryByText(/no verified address/)).toBeNull());
+  expect(button("Yes, discard")).toBeEnabled();
+});

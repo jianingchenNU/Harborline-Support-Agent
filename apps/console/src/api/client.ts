@@ -18,6 +18,33 @@ export class ApiError extends Error {
   }
 }
 
+/** Tells the API that a person is here; a request without it does not prolong the session. */
+export const ACTIVE_HEADER = "X-Harborline-Active";
+
+// After this an input that no request could deliver says nothing about now. Without a limit a
+// forgotten tab whose polling keeps failing would send the header, and hold the session, for ever.
+const RETRY_INPUT_MS = 5 * 60_000;
+
+/** When the person last did something in this tab; null once a request has carried it. */
+let lastInput: number | null = null;
+
+if (typeof window !== "undefined") {
+  for (const type of ["pointerdown", "keydown", "wheel"]) {
+    window.addEventListener(type, () => (lastInput = Date.now()), { capture: true, passive: true });
+  }
+}
+
+function takeInput(): number | null {
+  const input = lastInput;
+  lastInput = null;
+  return input;
+}
+
+/** The request that carried it failed, so the next one carries it again. */
+function giveBackInput(input: number | null): void {
+  if (input !== null && Date.now() - input < RETRY_INPUT_MS) lastInput ??= input;
+}
+
 const unauthenticated = new Set<() => void>();
 
 /** Called on every 401 except the one of a sign-in attempt. Returns the unsubscribe function. */
@@ -40,6 +67,8 @@ export async function api<T>(
     throw new ApiError(400, "invalid_path");
   }
   const headers: Record<string, string> = { Accept: "application/json", [CONSOLE_HEADER]: "1" };
+  const input = takeInput();
+  if (input !== null) headers[ACTIVE_HEADER] = "1";
   if (body !== undefined) headers["Content-Type"] = "application/json";
   let response: Response;
   let text: string;
@@ -55,10 +84,12 @@ export async function api<T>(
     });
     text = await response.text();
   } catch (error) {
+    giveBackInput(input);
     if (signal?.aborted) throw error;
     throw new ApiError(0, "no_answer");
   }
   if (response.ok) return parse(text, response.status) as T;
+  if (response.status >= 500) giveBackInput(input); // perhaps not from the API at all
   if (response.status === 401 && path !== "/v1/auth/login") {
     unauthenticated.forEach((listener) => listener());
   }

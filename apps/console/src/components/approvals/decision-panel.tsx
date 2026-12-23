@@ -12,8 +12,8 @@ import type {
   TicketDetail,
 } from "@/api/types";
 import { ActionLine } from "@/components/approvals/action-list";
+import { ConfirmPanel } from "@/components/confirm-panel";
 import { ConflictNotice } from "@/components/conflict-notice";
-import { ConfirmPanel } from "@/components/tickets/confirm-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

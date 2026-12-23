@@ -6,7 +6,7 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { api, ApiError } from "@/api/client";
 import { mayPass } from "@/api/query-client";
-import { SESSION_PATH } from "@/api/session";
+import { SESSION_PATH, takePage } from "@/api/session";
 import type { LoginBody, SignedInUser } from "@/api/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -41,7 +41,7 @@ export function SignInForm() {
       const user = await api<SignedInUser>("POST", "/v1/auth/login", { body });
       client.clear();
       client.setQueryData([SESSION_PATH], user);
-      router.replace("/");
+      router.replace(takePage());
     } catch (error) {
       setMessage(
         error instanceof ApiError && !mayPass(error)
