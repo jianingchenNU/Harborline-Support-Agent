@@ -485,6 +485,12 @@ def _money_header(row: str, lex: Lexicon, money_in_row: bool) -> bool:
     return money_in_row or bool(words & lex.amount_nouns)
 
 
+def _line_numbers(norm: str, starts: Sequence[int]) -> list[int]:
+    """How many newlines come before each start (one pass over the text, then a search)."""
+    newlines = [m.start() for m in re.finditer("\n", norm)]
+    return [bisect_left(newlines, s) for s in starts]
+
+
 def _contexts(
     norm: str, units: list[tuple[int, int, bool]], money_spans: list[tuple[int, int]], lang: str
 ) -> list[bool]:
@@ -497,7 +503,7 @@ def _contexts(
 
     own = [is_commitment_sentence(norm[s:e], lang=lang) for s, e, _ in units]
     ctx = list(own)
-    line_of = [norm.count("\n", 0, s) for s, _, _ in units]
+    line_of = _line_numbers(norm, [s for s, _, _ in units])
     # a table: consecutive table rows; in context when a row commits or its header names money
     k = 0
     while k < len(units):
