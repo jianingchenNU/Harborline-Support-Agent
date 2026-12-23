@@ -1,0 +1,264 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { http } from "msw";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import { TicketFrame } from "@/components/tickets/ticket-frame";
+import { TicketView } from "@/components/tickets/ticket-view";
+
+import { APPROVAL, approval, detail, draft, lee, message, sam, TICKET } from "./fixtures";
+import { refuse, showAs, ticketApi } from "./page";
+import { route } from "./route";
+
+vi.mock("next/navigation", async () => (await import("./route")).navigation());
+
+const { server, show } = ticketApi();
+const page = (
+  <TicketFrame>
+    <TicketView />
+  </TicketFrame>
+);
+const section = (name: string) => screen.findByRole("region", { name });
+
+beforeEach(() => {
+  route.ticketId = TICKET;
+});
+
+test("text from outside stays text, and hidden characters are visible", async () => {
+  const hostile = '<a href="https://evil.example">pay</a><img src=x> \u202Etxt';
+  show(
+    detail({
+      messages: [
+        message({
+          from_addr: "<b>x</b>@example.com",
+          subject: hostile,
+          body_text: hostile,
+          body_en: hostile + " en",
+          attachments: [
+            {
+              id: "a",
+              filename: "photo\u202Egpj.exe",
+              mime: "image/jpeg",
+              size: 20_480,
+              quarantined: true,
+              quarantine_reason: "content_mismatch",
+              summary: { category: "damage", description: hostile },
+            },
+          ],
+        }),
+      ],
+      drafts: [draft({ body_text: hostile })],
+    }),
+    page,
+  );
+  const messages = await section("Messages");
+  expect(messages).toHaveTextContent('<a href="https://evil.example">pay</a><img src=x>');
+  expect(messages).toHaveTextContent("photohidden: U+202Egpj.exe");
+  expect(messages).toHaveTextContent("What the model saw (damage)");
+  expect(messages).toHaveTextContent("Attachment quarantined content_mismatch");
+  for (const region of screen.getAllByRole("region")) {
+    expect(region.querySelectorAll("a, img, iframe, script")).toHaveLength(0);
+  }
+});
+
+test("a message of someone who is not the ticket's buyer is labelled", async () => {
+  show(
+    detail({
+      messages: [
+        message({ id: "m1" }),
+        message({ id: "m2", from_ticket_buyer: false }), // verified, but of another buyer
+        message({
+          id: "m3",
+          from_ticket_buyer: false,
+          sender_verified: false,
+          verification_reasons: ["dmarc_fail"],
+        }),
+        message({
+          id: "m4",
+          direction: "outbound",
+          sender_verified: null,
+          from_ticket_buyer: null,
+        }),
+      ],
+    }),
+    page,
+  );
+  const cards = within(await section("Messages")).getAllByRole("article");
+  const label = "Not from this ticket's buyer";
+  expect(cards.map((card) => card.textContent?.includes(label))).toEqual([
+    false,
+    true,
+    true,
+    false,
+  ]);
+  expect(cards[2]).toHaveTextContent("Unverified sender");
+  expect(cards[2]).toHaveTextContent("dmarc_fail");
+});
+
+test("classification, findings, age, actions", async () => {
+  const written = new Date(Date.now() - 3 * 3_600_000 - 60_000).toISOString();
+  show(
+    detail({
+      messages: [
+        message({
+          classification: {
+            primary: { intent: "damage_claim", confidence: 0.93, evidence: "cups arrived broken" },
+            entities: {
+              so_numbers: ["S00042"],
+              amounts: [{ amount_minor: 46944, currency: "GBP" }],
+            },
+            urgency: "high",
+            sentiment: "negative",
+            language: "en",
+            injection_suspected: false,
+          },
+        }),
+      ],
+      drafts: [
+        draft({
+          created_at: written,
+          findings: [{ check: "untraced_number", detail: "The number 12", source: "guard" }],
+        }),
+      ],
+      executed_actions: [
+        {
+          event_id: 5,
+          at: "2026-12-08T09:04:00Z",
+          approval_id: null,
+          round: 0,
+          action_index: 0,
+          action_type: "create_claim",
+          entity_id: "S00042",
+          outcome: "ok",
+          error_type: null,
+          code: null,
+          result_ids: { claim_id: 77 },
+        },
+        {
+          event_id: 6,
+          at: "2026-12-08T09:04:30Z",
+          approval_id: APPROVAL,
+          round: 0,
+          action_index: 0,
+          action_type: "issue_credit_note",
+          entity_id: "S00042",
+          outcome: "conflict",
+          error_type: "Conflict",
+          code: "version_changed",
+          result_ids: {},
+        },
+      ],
+    }),
+    page,
+  );
+  const messages = await section("Messages");
+  expect(messages).toHaveTextContent("Damage claim (93 %)");
+  expect(messages).toHaveTextContent("cups arrived broken");
+  expect(messages).toHaveTextContent("S00042");
+  expect(messages).toHaveTextContent("GBP 469.44");
+  const held = await section("Held reply");
+  expect(held).toHaveTextContent("(3 hours ago)");
+  expect(held).toHaveTextContent("untraced_number: The number 12 (found by the model check)");
+  const actions = within(await section("Actions")).getAllByRole("listitem");
+  expect(actions[0]).toHaveTextContent("✓Done");
+  expect(actions[0]).toHaveTextContent("claim_id77");
+  expect(actions[1]).toHaveTextContent("Not done: conflict");
+  expect(actions[1]).toHaveTextContent("Conflict, version_changed");
+});
+
+test("the approval is a link only for a role that may open it", async () => {
+  const ticket = detail({ approvals: [approval({ overdue: true })] });
+  const { unmount } = show(ticket, page, sam);
+  expect(await screen.findByRole("link", { name: "Issue credit note" })).toHaveAttribute(
+    "href",
+    `/approvals/${APPROVAL}`,
+  );
+  expect(await section("Approvals")).toHaveTextContent("Overdue");
+  unmount();
+  show(ticket, page, lee);
+  expect(await section("Approvals")).toHaveTextContent("Issue credit note");
+  expect(screen.queryByRole("link", { name: "Issue credit note" })).not.toBeInTheDocument();
+});
+
+test("who may not read a case file sees that one exists", async () => {
+  show(detail({ case_files: { count: 1, items: null } }), page);
+  expect(await section("Case file")).toHaveTextContent(
+    "This ticket has 1 case file. Only a supervisor, compliance or an admin can read it.",
+  );
+});
+
+test("the case file for the roles that get it", async () => {
+  const entities = {
+    so_numbers: ["S00042"],
+    po_numbers: [],
+    invoice_numbers: [],
+    bl_numbers: [],
+    container_numbers: [],
+  };
+  show(
+    detail({
+      case_files: {
+        count: 1,
+        items: [
+          {
+            id: "c",
+            message_id: "m",
+            created_at: "2026-12-08T09:04:00Z",
+            reasons: ["payment_details_change"],
+            flags: [],
+            signals: ["reply_to_differs"],
+            intents: null,
+            sender: {
+              from_header: "Buyer <buyer@example.com>",
+              reply_to: "other@example.org",
+              verified: false,
+              verification_reasons: ["dmarc_fail"],
+            },
+            entities,
+            proposed_actions: [{ action_type: "update_contact", tier: "R4", entity_id: null }],
+            verdicts: [
+              { policy_id: "P1", policy_version: "3", decision: "escalate", rule_ids: ["r-1"] },
+            ],
+          },
+        ],
+      },
+    }),
+    page,
+    sam,
+  );
+  const block = await section("Case file");
+  for (const text of [
+    "payment_details_change",
+    "other@example.org",
+    "update_contact R4",
+    "P1 3: escalate (r-1)",
+  ]) {
+    expect(block).toHaveTextContent(text);
+  }
+});
+
+test("fields the console does not know break nothing and are not shown", async () => {
+  const ticket = {
+    ...detail({ drafts: [{ ...draft(), citations: ["kb-secret"] } as never] }),
+    ticket_extra: "surprise",
+  };
+  show(ticket, page);
+  await section("Held reply");
+  expect(document.body).not.toHaveTextContent(/kb-secret|surprise/);
+});
+
+test("a ticket that does not exist, and an address that is no ticket", async () => {
+  server.use(http.get(`/v1/tickets/${TICKET}`, () => refuse(404, "not_found")));
+  const { unmount } = showAs(lee, page);
+  expect(await screen.findByText("This ticket does not exist")).toBeInTheDocument();
+  unmount();
+  route.ticketId = "..%2Fapprovals";
+  showAs(lee, page); // no request: one without a handler would fail the test
+  expect(screen.getByText("This ticket does not exist")).toBeInTheDocument();
+});
+
+test("a first read that fails can be tried again", async () => {
+  server.use(http.get(`/v1/tickets/${TICKET}`, () => refuse(422, "validation_error")));
+  showAs(lee, page);
+  await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+  expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+});

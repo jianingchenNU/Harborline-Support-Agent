@@ -32,6 +32,22 @@ export const LABELS = {
     discarded: ["Discarded", "stop"],
     superseded: ["Replaced by a newer draft", "neutral"],
   },
+  delivery: {
+    pending: ["Sending has not started", "waiting"],
+    sending: ["Being sent", "waiting"],
+    sent: ["Sent", "good"],
+    failed: ["Sending failed", "stop"],
+  },
+  priority: {
+    low: ["Low", "neutral"],
+    normal: ["Normal", "neutral"],
+    high: ["High", "warning"],
+    critical: ["Critical", "stop"],
+  },
+  /** Outcome of an executed action. */
+  outcome: {
+    ok: ["Done", "good"],
+  },
   flag: {
     bec_suspected: ["Suspected payment fraud", "stop"],
     injection_suspected: ["Suspected injection", "stop"],
@@ -50,10 +66,17 @@ export const LABELS = {
     processing_stuck: ["Processing stuck", "warning"],
     review_requested: ["Review requested", "waiting"],
     tool_not_allowed: ["Tool not allowed", "warning"],
+    not_ticket_buyer: ["Not from this ticket's buyer", "stop"],
     overdue: ["Overdue", "warning"],
+    reply_held: ["Reply held", "waiting"],
     example: ["Example, no agent run", "neutral"],
   },
 } as const satisfies Record<string, Labels>;
+
+/** Flags the API sets on a ticket, for the filter of the list; the others are made here. */
+export const TICKET_FLAGS = Object.keys(LABELS.flag).filter(
+  (flag) => !["not_ticket_buyer", "reply_held", "overdue", "example"].includes(flag),
+);
 
 export type LabelKind = keyof typeof LABELS;
 

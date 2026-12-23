@@ -51,3 +51,29 @@ export function formatTime(iso: string): string {
   }
   return `${TIME.format(time)} UTC`;
 }
+
+/** How long ago, measured at `now` (milliseconds); null when it cannot be told. */
+export function formatAge(iso: string, now: number): string | null {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (!(minutes >= 0)) return null; // not readable, or a clock that is ahead of this one
+  if (minutes < 1) return "less than a minute";
+  if (minutes < 60) return count(minutes, "minute");
+  if (minutes < 48 * 60) return count(Math.floor(minutes / 60), "hour");
+  return count(Math.floor(minutes / (24 * 60)), "day");
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1000) return count(bytes, "byte");
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} kB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+export function count(n: number, unit: string): string {
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
+/** "issue_credit_note" → "Issue credit note". For codes of closed sets; others stay as sent. */
+export function codeWords(code: string): string {
+  const words = code.replaceAll("_", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
