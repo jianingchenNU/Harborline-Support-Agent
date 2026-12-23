@@ -68,12 +68,20 @@ async def sent(env: Env, ticket: Any, message: Any, draft: Any) -> None:
 
 
 async def run(
-    env: Env, who: User, sender: str, arrange: Any, *, own: bool = False
+    env: Env,
+    who: User,
+    sender: str,
+    arrange: Any,
+    *,
+    own: bool = False,
+    answered: list[Any] | None = None,
 ) -> tuple[str, str | None]:
     """The reply to M is sent by `sender`; `arrange(ticket, other)` runs before the move."""
     source, kind = sender.split("_")
     if source == "released":
         ticket, message, draft = await held_ticket(env)
+        if answered is not None:
+            answered.append(message)
         await env.owner_sql(
             "UPDATE app.reply_drafts SET status = 'released', kind = :k WHERE id = :d",
             k="clarifying_question" if kind == "question" else "reply",
@@ -207,10 +215,15 @@ async def test_the_release_counts_after_the_last_close_only(
     who = await env.user(["specialist"])
     released = sender.startswith("released")
 
+    answered: list[Any] = []
+
     async def close(ticket: Any) -> None:
         source = "human_review" if released else "in_progress"
         await status_record(env, ticket, source, closed)
-        await status_record(env, ticket, closed, source)
+        if released:  # back in review, for the answered message's own held reply
+            await status_record(env, ticket, closed, source, "autonomy_review", answered[0])
+        else:
+            await status_record(env, ticket, closed, source)
 
     async def arrange(ticket: Any, other: Any) -> None:
         if when == "after":
@@ -219,5 +232,5 @@ async def test_the_release_counts_after_the_last_close_only(
         if when == "before":
             await close(ticket)
 
-    status, _ = await run(env, who, sender, arrange)
+    status, _ = await run(env, who, sender, arrange, answered=answered)
     assert status == ("resolved" if when == "before" else "human_review")
