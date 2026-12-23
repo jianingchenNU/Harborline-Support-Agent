@@ -124,6 +124,73 @@ Decided here, because the plan left it open:
    types in the same merge.
 9. The amount in the escalation case file is always null (a bug older than M7); it is task M8.8.
 
+### M7.B3 to M7.B7 and the screens (2026-12-23); agent decisions pending owner review
+**Migration 0013** (`user_sessions`, `reply_decisions`, two draft statuses, two column grants on the KB).
+1. An ended session never changes again, and `reply_decisions` is append-only, for every role, the owner
+   of the schema included. There is no password table; `approval_decisions.pat_id` stays NOT NULL.
+2. The downgrade deletes no draft and no record of a sent mail. The first task sheet of the lead would
+   have deleted such records; corrected before the migration was written.
+
+**Sign-in and sessions (M7.B4).**
+3. 8 hours at most and 30 minutes idle. The screens read every 5 seconds, so reading alone does not
+   count as activity: only a POST, or a request with `X-Harborline-Active: 1`, which the console sends
+   after mouse or keyboard input. Otherwise a forgotten tab would stay signed in for 8 hours.
+4. A login and every cookie request that is not GET or HEAD needs `X-Harborline-Console: 1` and the
+   configured `CONSOLE_ORIGIN`; a wrong value of that setting stops every service that reads the
+   settings. Cookie and access token together are a 401.
+5. The public login has no body size limit of its own (follow-up for the production proxy, M9).
+
+**Reads (M7.B5).**
+6. One pure rule, `agent.release_policy.release_check`, says whether a held reply may be released or
+   discarded; the page, the API and the worker use it. An unknown hold or ticket reason blocks. The
+   ticket reasons `approval_rejected` and `action_blocked` do not, because a drafted decline has them.
+7. A message that the worker has not finished blocks a release like a newer message of the buyer.
+8. The audit trail shows an allowlist of keys per event type. The approval detail no longer returns
+   `evidence_uris` (internal storage addresses), which it did before.
+
+**Release and discard (M7.B6).**
+9. A released reply that may not be sent any more goes back to `held` with a reason, two of them new:
+   `newer_message` and `ticket_changed`. Neither can be released.
+10. A decision is always later than the hold it decides and a new hold later than the newest decision,
+    whatever the clocks of the API and the worker say.
+11. The claim, send and outcome steps of `send_reply` moved to `agent.reply_send`, used by the graph
+    node and the release job. No node name and no graph version changes.
+
+Known limits: after a crash between the claim and the mail server the buyer may have got no mail; the
+ticket is flagged `reply_uncertain` when the job runs again and the reply is never sent again. A second release in the short
+moment before the job ends may not be queued although the answer says so; "Release again" on the page
+repeats it, without showing the address again.
+
+**Screens (M7.C1 to C4).**
+12. Changing an amount needs a reason on the screen; the API accepts an empty one. The form also locks
+    when the draft, the address or the ticket's flags change.
+13. After a session ended, signing in leads back to the page, kept in memory only.
+14. Versions that differ from the plan because the newest were only days old: TanStack Query 5.108.7,
+    MSW 3.0.11. Three helper packages of the type generator are overridden (development only).
+
+**Demo (M7.B7).**
+15. `make up` starts the console too; `make demo` runs without it and stops one that is running.
+16. The labelled example is HL-#100000 and exists in the demo database only. After its last key the API
+    makes a short-lived execution token that nothing uses.
+
+**Question for the owner (behaviour of M6.3, unchanged):** a buyer who writes HUMAN on a ticket that is
+already in `human_review` puts it into the specialist queue, but the ticket keeps its older reason.
+
+Older tests changed, with the reason (no assertion about behaviour loosened):
+- Migration head 0013 instead of 0012: `test_m61_migration_pg`, `test_m65_migration_0011_pg`,
+  `test_m65_migration_roundtrips_pg`, `test_m6g3_evidence_snapshot_pg`, `test_m54a_roles_pg`; the last
+  one also has the new grants.
+- `test_m65_suite_never_changes_foreign_rows`: allowlist entry for the migration test, whose destructive
+  statements are refused or rolled back.
+- `test_feature_collection`: `14_console.feature` joins the completeness gate.
+- `m54b_env` (fake): the recording queue knows the release job.
+
+Tests of this phase changed after they were written: the lists "in the contract but not built yet"
+(`test_console_contract`, `test_console_contract_pg`) shrank as the operations were built and are now
+empty, and the test that such operations answer 404 is gone with them; the pin on the missing KB
+grant names the granted columns; `test_without_a_present_release_nothing_is_sent[newer_version]`
+wants `held` with `ticket_changed` instead of `released` (decision 9 was taken after the test).
+
 ## v1.1.22 — 2026-12-22 (M6: drafting and guards, reply rulings of M6.5, evals; agent decisions pending owner review)
 
 ### Gate round 4 failed; the reader work is stopped (owner ruling 2026-12-22)
