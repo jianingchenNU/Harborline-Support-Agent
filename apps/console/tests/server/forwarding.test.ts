@@ -190,7 +190,7 @@ test.each([
   expect(seen).toEqual([]);
 });
 
-test.each(["/", "/sign-in", "/tickets/unknown-page"])(
+test.each(["/", "/sign-in", "/tickets", "/tickets/1/audit", "/unknown-page"])(
   "the page %s has the policy and its own nonce on every script and style",
   async (path) => {
     const [first, second] = [await send(path), await send(path)];
