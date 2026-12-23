@@ -10,8 +10,12 @@ queue or with an assignee, except exactly
 (b) a person released the reply to a newer message while this one only had a held reply (M8.9);
 (c) a person discarded this message's reply and released another one afterwards.
 
-Also: at most one mail row per draft and one mail per row; and at the end, a ticket in review on
-which nothing is open for anybody but the held reply can be ended by releasing it."""
+Also: at most one mail row per draft and one mail per row. And a ticket in review on which nothing
+is open for anybody but the newest held reply can be ended by releasing it, PROVIDED the ticket's
+buyer sent no message after the answered one. When he did, the owner's approved rule applies (plan
+§3.1 item 5: "No newer buyer message may exist, else 409 newer_message"), answered or not: a known
+limit, a question to the owner in M8.9. That case is checked too: the release answers 409
+`newer_message` and the ticket is in the review queue or has an assignee."""
 
 from __future__ import annotations
 
@@ -30,8 +34,10 @@ from fakes.fake_chat_model import FakeResponse
 from fakes.m7b6_env import (
     ReleaseWorker,
     age_replies,
+    answer,
     discard,
     query,
+    refused,
     release,
     shown_held,
     ticket_of,
@@ -426,13 +432,50 @@ class Run:
             f"message {number} holds the only open reply, ticket reason {reason}: {blocked}",
         )
 
+    async def _buyer_wrote_later(self, ticket: uuid.UUID, message: uuid.UUID) -> bool:
+        """The ticket's buyer (a verified sender of it) wrote after the answered message."""
+        sql = (
+            "SELECT m.id FROM app.messages m JOIN app.tickets t ON t.id = m.ticket_id"
+            " WHERE t.id = :t AND m.direction = 'inbound' AND m.sender_verified"
+            " AND m.buyer_id = t.buyer_id"
+        )
+        theirs = {r["id"] for r in await query(self.world.api, sql, t=ticket)}
+        return any(m in theirs for m in self.inbound[self.inbound.index(message) + 1 :])
+
+    async def _blocked_by_the_later_message(
+        self, after: str, ticket: uuid.UUID, draft: uuid.UUID, message: uuid.UUID
+    ) -> Violation | None:
+        """The excluded case (M8.9): refused as `newer_message`, and still with a person."""
+        self.seen["later_buyer_message_blocks"] = True
+        response = await release(self.world.api, await self.person(), ticket, draft)
+        if answer(response) == refused("newer_message") and await self._with_a_person(ticket):
+            return None
+        return Violation(
+            "newer_message_rule",
+            after,
+            f"message {self.inbound.index(message) + 1}, a later buyer message: the release "
+            f"answered {answer(response)}, or the ticket is in no review queue",
+        )
+
+    async def _with_a_person(self, ticket: uuid.UUID) -> bool:
+        row = await ticket_of(self.world.api, ticket)
+        if row["assignee_id"] is not None:
+            return True
+        path = f"/v1/tickets?queue=review&cursor={row['ticket_no'] + 1}"
+        response = await self.world.api.call(await self.person(), "GET", path)
+        assert response.status_code == 200, response.text
+        return str(ticket) in [i["id"] for i in response.json()["items"]]
+
     async def check_releasable(self, after: str) -> Violation | None:
-        """Read only: such a reply is offered for release."""
+        """Changes nothing: such a reply is offered for release, or refused for the later buyer
+        message."""
         found = await self._only_the_held_reply_is_open()
         if found is None:
             return None
         self.seen["only_the_held_reply_open"] = True
-        _, _, mine, reason, shown = found
+        ticket, draft, mine, reason, shown = found
+        if await self._buyer_wrote_later(ticket, mine):
+            return await self._blocked_by_the_later_message(after, ticket, draft, mine)
         blocked = shown["release_blocked_by"]
         if blocked is None or blocked == RATE_LIMITED:  # over in a day: proved at the end
             return None
@@ -443,8 +486,10 @@ class Run:
         found = await self._only_the_held_reply_is_open()
         if found is None:
             return None
-        self.seen["released_at_the_end"] = True
         ticket, draft, mine, reason, shown = found
+        if await self._buyer_wrote_later(ticket, mine):
+            return None  # checked after the last step
+        self.seen["released_at_the_end"] = True
         if shown["release_blocked_by"] == RATE_LIMITED:  # a day passes
             self.seen["rate_limit_waited_out"] = True
             sql = "SELECT id FROM app.outbound_messages WHERE ticket_id = ANY(:t)"

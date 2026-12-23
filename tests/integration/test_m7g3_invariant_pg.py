@@ -52,3 +52,17 @@ async def test_no_message_is_forgotten(
     if log:
         _record(Path(log), seed, outcome)
     assert outcome.violation is None, f"seed {seed}: {outcome.steps}\n{outcome.violation}"
+
+
+async def test_a_later_answered_message_blocks_the_release_of_an_approved_reply(
+    tmp_path: Path, signing_keys: SigningKeys
+) -> None:
+    """The known limit of the owner's rule `newer_message` (plan §3.1 item 5, M8.9), kept as a
+    fixed sequence so that a change of the behaviour shows: the claim waits for approval, the
+    order question after it is answered by itself, the approved claim's reply is held and its
+    release is refused. The ticket stays with a person."""
+    steps = ["claim_l0", "clean_l1", "approve"]
+    outcome = await play(tmp_path, signing_keys, scripted(steps))
+    assert outcome.violation is None, str(outcome.violation)
+    assert outcome.steps == steps
+    assert "later_buyer_message_blocks" in outcome.seen
