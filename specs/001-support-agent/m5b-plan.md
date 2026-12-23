@@ -1241,6 +1241,10 @@ would otherwise run the cron on the wall clock against the dev database and act 
   (`BusinessCalendar`, Asia/Shanghai, 09–18 Mon–Fri).
 
 ### 7.3 Holding reply — at most one per ticket, through the outbound port
+> Since M6 gate 4 (owner ruling 2026-12-22) the eligibility below is the send decision of every
+> automatic email, taken at the decision and again at the claim under the ticket's and the
+> recipient's locks, rate limit included; `claimed_at` is on the wall clock. See plan §4.1b.
+
 - **Eligibility** (all must hold, else nothing is written): ticket not `escalated`, not taken over,
   not `closed`; no R4 trigger or `sanctions_hit` / `bec_suspected` flag on the ticket; the
   approval's message is from a verified contact of the ticket's buyer (`messages.sender_verified`

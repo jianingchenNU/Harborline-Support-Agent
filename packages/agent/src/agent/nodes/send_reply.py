@@ -20,7 +20,8 @@ with `send_gate.send_facts` / `recent_replies` / `run_autonomy` and decides with
 takeover, an escalation, HUMAN, ... between the two nodes or while the run was dead) is held with
 that reason by `send_gate.hold_draft` in the node's effect: nothing claimed, nothing sent, the run
 goes to `human_review`. Two runs to one recipient serialise on the address lock, so the count the
-second one reads includes the first one's claim.
+second one reads includes the first one's claim. The locks, the time, the count and the decision
+are `decide_under_locks`, which the SLA job's holding reply (`worker.sla`) uses too.
 
 Then, in the node's effect:
 - sent: the row `sent` (`sent_at` = the run clock), an `app.messages` row of direction
@@ -39,7 +40,7 @@ A re-run of the message (a crash after the claim): a row `sent` completes as aft
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -69,12 +70,12 @@ from agent.nodes.send_gate import (
 )
 from agent.outbound import OutboundEmail
 from agent.runs.effects import fenced_transaction
-from agent.send_policy import decide_send
+from agent.send_policy import SendDecision, SendFacts, decide_send
 from agent.state import TicketState
 from common.approvals.models import OutboundMessage, ReplyDraft
 from common.logging import get_logger
 from common.tickets.events import append_event
-from common.tickets.models import Message
+from common.tickets.models import Message, Ticket
 
 NAME = "send_reply"
 ACTOR = "system"
@@ -160,26 +161,49 @@ async def _decide_again(
     autonomy: str,
     wall_now: Callable[[], datetime],
 ) -> datetime:
-    """Lock the ticket, then the recipient, read the time, and take `send_gate`'s decision again
-    on facts read now; raise `_NotSendable` when the draft may no longer go out. Returns the time
-    the count used, which is also the claim's `claimed_at`."""
+    """Take `send_gate`'s decision again under the locks; raise `_NotSendable` when the draft may
+    no longer go out. Returns the time the count used, which is also the claim's `claimed_at`."""
     ticket = await load_ticket(session, state)
-    await session.refresh(ticket, with_for_update=True)  # the ticket lock, first
-    await session.execute(
-        text("SELECT pg_advisory_xact_lock(:key)"), {"key": address_lock_key(to_addr)}
-    )  # then the recipient's lock, held until the claim commits
-    # the time AFTER both locks (the wall clock: M6.4 demo clock, else the run clock), never
-    # before the newest claim to this recipient: a clock that stepped back, or another host's
-    # clock, cannot leave a committed claim outside the count
-    newest = await _newest_claim(session, to_addr)
-    now = wall_now() if newest is None else max(wall_now(), newest)
-    message = await load_message(session, state)
-    recent = await recent_replies(session, to_addr, now)
-    decision = decide_send(send_facts(state, ticket, message, autonomy=autonomy, recent=recent))
+
+    async def facts(recent: int) -> SendFacts:
+        message = await load_message(session, state)
+        return send_facts(state, ticket, message, autonomy=autonomy, recent=recent)
+
+    decision, now = await decide_under_locks(session, ticket, to_addr, facts, wall_now)
     if not decision.send:
         _log.info("send_reply_held", ticket_id=state["ticket_id"], reason=decision.reason)
         raise _NotSendable(decision.reason or "autonomy_review")
     return now
+
+
+async def decide_under_locks(
+    session: AsyncSession,
+    ticket: Ticket,
+    to_addr: str,
+    facts: Callable[[int], Awaitable[SendFacts]],
+    wall_now: Callable[[], datetime],
+) -> tuple[SendDecision, datetime]:
+    """The send decision of a claim, for every automatic email: lock the ticket row, then the
+    recipient (`to_addr` in lower case), read the time, count, and decide on `facts(recent)`, read
+    under the locks. The claim is written in the same transaction with the returned time."""
+    await session.refresh(ticket, with_for_update=True)  # the ticket lock, first
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"), {"key": address_lock_key(to_addr)}
+    )  # then the recipient's lock, held until the claim commits
+    recent, now = await count_replies(session, to_addr, wall_now)
+    return decide_send(await facts(recent)), now
+
+
+async def count_replies(
+    session: AsyncSession, to_addr: str, wall_now: Callable[[], datetime]
+) -> tuple[int, datetime]:
+    """(automatic replies to the recipient in the rate window, the time that count used)."""
+    # at a claim the time is read AFTER both locks (the wall clock: M6.4 demo clock, else the run
+    # clock), never before the newest claim to this recipient: a clock that stepped back, or
+    # another host's clock, cannot leave a committed claim outside the count
+    newest = await _newest_claim(session, to_addr)
+    now = wall_now() if newest is None else max(wall_now(), newest)
+    return await recent_replies(session, to_addr, now), now
 
 
 async def _newest_claim(session: AsyncSession, to_addr: str) -> datetime | None:
@@ -403,5 +427,7 @@ __all__ = [
     "REPLY_UNCERTAIN",
     "SEND_FAILED",
     "address_lock_key",
+    "count_replies",
+    "decide_under_locks",
     "send_reply",
 ]

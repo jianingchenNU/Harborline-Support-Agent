@@ -12,10 +12,15 @@ One run (`approval_sla_tick`, registered in `worker.main.WorkerSettings.cron_job
    - reassign (`now >= due_at`): `assigned_to = pool:<first missing role>`, one notification per
      missing role's pool (finance before supervisor), event `approval.reassigned`, and the
      holding reply decided (a `pending` row of `outbound_messages`; the partial unique index on
-     the ticket makes it once per ticket) when the buyer's message is eligible (§7.3).
+     the ticket makes it once per ticket) when the buyer's message is eligible (§7.3) and the
+     send decision of every other automatic email (`agent.send_policy.decide_send`) lets it go
+     (M6 gate 4, owner ruling 2026-12-22); held = no row, the reminder and reassignment stay.
    On a ticket the agent may not act on (escalated, taken over, closed, or with a flag of
    `NOT_ACTIONABLE_FLAGS`) the cron does nothing at all (FR-ESC-02, C-3; agent decision M5.6).
-2. the outbox: a `pending` holding reply is claimed (`sending`, committed) and only then sent
+2. the outbox: the decision is taken again at the claim, under the ticket lock and then the
+   recipient's lock, with the rate limit (`send_reply.decide_under_locks`); held = the row
+   `failed` with the reason, never sent later. A `pending` reply that may go out is claimed
+   (`sending`, committed) and only then sent
    through the outbound port; `sent` or `failed` afterwards. A claimed row is never sent again.
    M6.3: the worker's port is the SMTP adapter when SMTP_HOST is set, so holding replies really
    send (In-Reply-To and References = the buyer message's Message-ID).
@@ -25,7 +30,9 @@ One run (`approval_sla_tick`, registered in `worker.main.WorkerSettings.cron_job
 The job does nothing unless `ctx["approval_sla_enabled"]` is True (`on_startup` copies the setting
 APPROVAL_SLA_CRON_ENABLED, default off, so a dev worker never acts on test rows); a ctx without
 the key counts as disabled (fails closed).
-Time is the injected clock (`ctx["clock"]`): markers, `claimed_at` and `sent_at` come from it.
+Time is the injected clock (`ctx["clock"]`): due times, markers and `sent_at` come from it.
+`claimed_at`, the rate window and the age of a claim use the wall clock (`ctx["wall_clock"]`,
+else the injected clock), as `send_reply` does.
 The job raises nothing for one request or row that fails (it is logged and the next run tries
 again); a `BaseException` (a dying process) goes through. No model is called (D-NOMODEL); the
 cron neither reads nor writes approval keys or tokens.
@@ -42,17 +49,22 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.approvals import AWAITING, given_role_keys
+from agent.nodes.send_gate import holding_reply_facts, verified_address
+from agent.nodes.send_reply import count_replies, decide_under_locks
 from agent.outbound import OutboundEmail, OutboundMail
+from agent.send_policy import SendFacts, decide_send
 from agent.templates import load_template
 from common.approvals.sla import REASSIGN, REMIND, due_steps, missing_roles
 from common.logging import get_logger
 from common.mailheaders import is_auto_reply
 from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
+from common.tickets.models import Message, Ticket
 from common.tickets.status import TicketStatus
 from common.time import utcnow
 
 SessionFactory = async_sessionmaker[AsyncSession]
+Clock = Callable[[], datetime]
 
 ACTOR = "system"
 TEMPLATE = "holding_reply"
@@ -79,7 +91,7 @@ _REQUEST = text(
     " FROM app.approval_requests WHERE id = :i FOR UPDATE"
 )
 _STATUS = text("SELECT status FROM app.approval_status WHERE id = :i")
-_TICKET = text("SELECT status, assignee_id, flags, buyer_id FROM app.tickets WHERE id = :t")
+_TICKET = text("SELECT status, assignee_id, flags FROM app.tickets WHERE id = :t")
 _MARK = text(
     "INSERT INTO app.approval_sla_actions (approval_id, kind, at) VALUES (:i, :k, :at)"
     " ON CONFLICT DO NOTHING RETURNING kind"
@@ -89,9 +101,6 @@ _NOTIFY = text(
     " VALUES (:r, :k, :i, :t)"
 )
 _REASSIGN = text("UPDATE app.approval_requests SET assigned_to = :to WHERE id = :i")
-_MESSAGE = text(
-    "SELECT sender_verified, buyer_id, auth_results, headers FROM app.messages WHERE id = :m"
-)
 _DECIDE_REPLY = text(
     "INSERT INTO app.outbound_messages (ticket_id, message_id, kind, template_version, to_addr,"
     " status) VALUES (:t, :m, 'holding_reply', :v, :to, 'pending')"
@@ -102,8 +111,8 @@ _PENDING = text(
     " ORDER BY created_at, id"
 )
 _PENDING_ROW = text(
-    "SELECT o.ticket_id, o.to_addr, o.template_version, t.status, t.assignee_id, t.flags,"
-    " t.ticket_no, m.message_id AS rfc_id, m.subject"
+    "SELECT o.ticket_id, o.message_id, o.to_addr, o.template_version, t.ticket_no,"
+    " m.message_id AS rfc_id, m.subject"
     " FROM app.outbound_messages o JOIN app.tickets t ON t.id = o.ticket_id"
     " JOIN app.messages m ON m.id = o.message_id"
     " WHERE o.id = :o AND o.status = 'pending'"
@@ -143,7 +152,8 @@ async def approval_sla_tick(ctx: dict[str, Any]) -> dict[str, int]:
         return {}  # off (default) or the key is missing: fail closed, no table is touched
     factory: SessionFactory = ctx["session_factory"]
     outbound: OutboundMail = ctx["outbound"]
-    clock: Callable[[], datetime] = ctx.get("clock") or utcnow
+    clock: Clock = ctx.get("clock") or utcnow
+    wall: Clock = ctx.get("wall_clock") or clock
     counts = {"steps": 0, "sent": 0, "failed": 0, "uncertain": 0, "errors": 0}
 
     async with factory() as session:
@@ -152,7 +162,7 @@ async def approval_sla_tick(ctx: dict[str, Any]) -> dict[str, int]:
     for approval_id in ids:
         try:
             for kind in (REMIND, REASSIGN):
-                if await _step(factory, approval_id, kind, clock()):
+                if await _step(factory, approval_id, kind, clock(), wall):
                     counts["steps"] += 1
         except Exception as err:
             counts["errors"] += 1
@@ -165,7 +175,7 @@ async def approval_sla_tick(ctx: dict[str, Any]) -> dict[str, int]:
         await session.rollback()
     for outbound_id in pending:
         try:
-            outcome = await _send_holding_reply(factory, outbound, outbound_id, clock)
+            outcome = await _send_holding_reply(factory, outbound, outbound_id, clock, wall)
         except Exception as err:
             counts["errors"] += 1
             _log.warning(
@@ -176,15 +186,22 @@ async def approval_sla_tick(ctx: dict[str, Any]) -> dict[str, int]:
             counts[outcome] += 1
 
     try:
-        counts["uncertain"] += await _flag_uncertain(factory, clock)
+        counts["uncertain"] += await _flag_uncertain(factory, clock, wall)
     except Exception as err:
         counts["errors"] += 1
         _log.warning("holding_reply_uncertain_check_failed", error=type(err).__name__)
     return counts
 
 
-async def _step(factory: SessionFactory, approval_id: UUID, kind: str, now: datetime) -> bool:
-    """One SLA step of one request in one transaction; True when this run did it."""
+async def _step(
+    factory: SessionFactory,
+    approval_id: UUID,
+    kind: str,
+    now: datetime,
+    wall_now: Clock | None = None,
+) -> bool:
+    """One SLA step of one request in one transaction; True when this run did it. `wall_now`
+    (the rate window's clock) defaults to `now`."""
     async with factory() as session, session.begin():
         req = (await session.execute(_REQUEST, {"i": approval_id})).mappings().one_or_none()
         if req is None:
@@ -203,7 +220,7 @@ async def _step(factory: SessionFactory, approval_id: UUID, kind: str, now: date
         if kind == REMIND:
             await _remind(session, approval_id, req)
         else:
-            await _reassign(session, approval_id, req, ticket)
+            await _reassign(session, approval_id, req, wall_now or (lambda: now))
         return True
 
 
@@ -226,7 +243,7 @@ async def _reassign(
     session: AsyncSession,
     approval_id: UUID,
     req: Mapping[Any, Any],
-    ticket: Mapping[Any, Any],
+    wall_now: Clock,
 ) -> None:
     given = await given_role_keys(session, approval_id, int(req["revision"]))
     missing = missing_roles(list(req["approvers_required"]), given)
@@ -245,25 +262,27 @@ async def _reassign(
         actor=ACTOR,
         payload={"approval_id": str(approval_id), "from": str(req["assigned_to"]), "to": pools},
     )
-    await _decide_holding_reply(session, req, ticket)
+    await _decide_holding_reply(session, req, wall_now)
 
 
 async def _decide_holding_reply(
-    session: AsyncSession, req: Mapping[Any, Any], ticket: Mapping[Any, Any]
+    session: AsyncSession, req: Mapping[Any, Any], wall_now: Clock
 ) -> None:
-    """The holding reply decided once per ticket (§7.3) when the buyer's message is eligible:
-    from a verified contact of the ticket's buyer, not automatic mail, with a verified address
-    (the reply goes there, never to the From header)."""
-    message = (await session.execute(_MESSAGE, {"m": req["message_id"]})).mappings().one_or_none()
-    if message is None or ticket["buyer_id"] is None:
+    """The holding reply decided once per ticket (§7.3): the buyer's message is not automatic mail
+    and the send decision lets a reply to its verified address go (never the From header). No lock
+    is taken here (this run holds the request row, and the API locks the ticket before it): the
+    decision that counts for the mail is the one at the claim."""
+    ticket = await session.get(Ticket, req["ticket_id"])
+    message = await session.get(Message, req["message_id"])
+    if ticket is None or message is None or is_auto_reply(message.headers or {}):
         return
-    if not message["sender_verified"] or message["buyer_id"] != ticket["buyer_id"]:
+    address = verified_address(message.auth_results)
+    if address is None:
         return
-    if is_auto_reply(cast(Mapping[str, Any], message["headers"] or {})):
-        return
-    auth = cast(Mapping[str, Any], message["auth_results"] or {})
-    address = auth.get("address")
-    if not isinstance(address, str) or not address.strip():
+    recent, _ = await count_replies(session, address, wall_now)
+    decision = decide_send(holding_reply_facts(ticket, message, address, recent))
+    if not decision.send:
+        _log.info("holding_reply_held", ticket_id=str(ticket.id), reason=decision.reason)
         return
     await session.execute(
         _DECIDE_REPLY,
@@ -271,7 +290,7 @@ async def _decide_holding_reply(
             "t": req["ticket_id"],
             "m": req["message_id"],
             "v": load_template(TEMPLATE).version,
-            "to": address.strip(),
+            "to": address,
         },
     )
 
@@ -289,22 +308,23 @@ async def _send_holding_reply(
     factory: SessionFactory,
     outbound: OutboundMail,
     outbound_id: UUID,
-    clock: Callable[[], datetime],
+    clock: Clock,
+    wall_now: Clock | None = None,
 ) -> str | None:
-    """Claim (committed), then send through the port, then record the outcome. Returns "sent",
-    "failed" or None (another run claimed it, or nothing to do)."""
+    """Decide again and claim (one committed transaction), then send through the port, then
+    record the outcome. Returns "sent", "failed" or None (another run claimed it, or nothing to
+    do). `wall_now` defaults to `clock`."""
     async with factory() as session, session.begin():
         row = (await session.execute(_PENDING_ROW, {"o": outbound_id})).mappings().one_or_none()
         if row is None:
             return None
-        if not _may_act(row["status"], row["assignee_id"], row["flags"]):
-            # the ticket changed after the decision: the buyer gets nothing from the agent now
+        held, now = await _decide_at_claim(session, row, wall_now or clock)
+        if held is not None:  # the buyer gets nothing from the agent now, and nothing later
             if (await session.execute(_FAILED, {"o": outbound_id, "from": "pending"})).first():
-                await _outcome_event(
-                    session, "failed", row, outbound_id, reason="ticket_not_actionable"
-                )
-            return "failed"
-        if (await session.execute(_CLAIM, {"o": outbound_id, "now": clock()})).first() is None:
+                await _outcome_event(session, "failed", row, outbound_id, reason=held)
+                return "failed"
+            return None
+        if (await session.execute(_CLAIM, {"o": outbound_id, "now": now})).first() is None:
             return None
     prompt = load_template(TEMPLATE)
     email = OutboundEmail(
@@ -326,6 +346,24 @@ async def _send_holding_reply(
         if (await session.execute(_SENT, {"o": outbound_id, "now": clock()})).first():
             await _outcome_event(session, "sent", row, outbound_id)
     return "sent"
+
+
+async def _decide_at_claim(
+    session: AsyncSession, row: Mapping[Any, Any], wall_now: Clock
+) -> tuple[str | None, datetime]:
+    """(why the pending reply may not go out, or None; the claim's time), on facts read under the
+    ticket's and the recipient's locks."""
+    to_addr = str(row["to_addr"]).strip().lower()
+    ticket = await session.get_one(Ticket, row["ticket_id"])
+
+    async def facts(recent: int) -> SendFacts:
+        message = await session.get_one(Message, row["message_id"])
+        return holding_reply_facts(ticket, message, to_addr, recent)
+
+    decision, now = await decide_under_locks(session, ticket, to_addr, facts, wall_now)
+    if ticket.status == TicketStatus.CLOSED.value:  # no reason of the send decision names it
+        return "ticket_not_actionable", now
+    return decision.reason, now
 
 
 async def _outcome_event(
@@ -352,12 +390,13 @@ async def _outcome_event(
     )
 
 
-async def _flag_uncertain(factory: SessionFactory, clock: Callable[[], datetime]) -> int:
+async def _flag_uncertain(factory: SessionFactory, clock: Clock, wall_now: Clock) -> int:
     """Rows claimed 10 minutes ago or more and still `sending`: never sent again; the ticket is
-    flagged `holding_reply_uncertain` with one event (a human checks the mail provider)."""
+    flagged `holding_reply_uncertain` with one event (a human checks the mail provider). The age
+    is measured on the wall clock, which stamped `claimed_at`."""
     now = clock()
     async with factory() as session:
-        stale = list(await session.execute(_STALE, {"cutoff": now - UNCERTAIN_AFTER}))
+        stale = list(await session.execute(_STALE, {"cutoff": wall_now() - UNCERTAIN_AFTER}))
         await session.rollback()
     flagged = 0
     for outbound_id, ticket_id in stale:

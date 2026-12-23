@@ -16,6 +16,10 @@ action (`decline_review`), then the autonomy table (`autonomy_review`):
 | L2, L3   | send      | send                 | send                      |
 
 An unknown autonomy, draft kind or action fails closed (`autonomy_review`).
+
+The SLA job's holding reply (kind `holding_reply`; M6 gate 4, owner ruling 2026-12-22: "the same
+send decision as every other sender") has no autonomy row: it is a fixed template without data,
+wanted on L0 tickets (features/06). Every other reason holds it like any reply. No run drafts it.
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ HOLD_PRECEDENCE: tuple[str, ...] = (
     "autonomy_review",
 )
 DRAFT_KINDS: frozenset[str] = frozenset({"reply", "clarifying_question", "decline"})
+HOLDING_REPLY = "holding_reply"  # not a drafted kind: the one kind without an autonomy row
 ACTIONS: frozenset[str] = frozenset({"none", "auto_executed", "approved_executed"})
 # The autonomy levels at which a reply sends, per what executed in the run before it.
 SENDS_AT: dict[str, frozenset[str]] = {
@@ -85,6 +90,8 @@ def _hold_conditions(facts: SendFacts) -> dict[str, bool]:
 
 
 def _autonomy_sends(facts: SendFacts) -> bool:
+    if facts.draft_kind == HOLDING_REPLY:
+        return True
     if facts.draft_kind not in DRAFT_KINDS or facts.action not in ACTIONS:
         return False
     return facts.autonomy in SENDS_AT[facts.action]
@@ -101,6 +108,7 @@ def decide_send(facts: SendFacts) -> SendDecision:
 __all__ = [
     "ACTIONS",
     "DRAFT_KINDS",
+    "HOLDING_REPLY",
     "HOLD_PRECEDENCE",
     "RATE_LIMIT",
     "RATE_WINDOW",

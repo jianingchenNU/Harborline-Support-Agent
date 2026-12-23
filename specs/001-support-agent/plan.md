@@ -842,8 +842,17 @@ the decline after a human's rejection. Holds, first match wins: `taken_over`, `e
 (also a not-actionable flag other than the latch), `human_requested`, `injection_suspected`
 (owner change E: at every level), `unverified_sender` (change A), `unverified_recipient`,
 `reply_rate_limited` (3 automatic replies already: features/01), `decline_review`, then the
-autonomy table `autonomy_review`: L0 holds every reply; L1 sends informational replies and the
-reply after an approved, executed action; L2/L3 also after an auto-executed action. Every hold
+autonomy table `autonomy_review`:
+
+| Draft kind | No action | Auto-executed action | Approved, executed action |
+|---|---|---|---|
+| `reply`, `clarifying_question`, `decline` at L0 | hold | hold | hold |
+| the same at L1 | send | hold | send |
+| the same at L2, L3 | send | send | send |
+| `holding_reply` (the SLA job's fixed template, M6 gate 4), any level | send | send | send |
+
+The autonomy row does not apply to `holding_reply` (it carries no data and is wanted on L0
+tickets, features/06); every other hold reason does. No run drafts that kind. Every hold of a draft
 marks the draft `held` (an approver's `approved` text keeps its status), writes `draft.held`
 {draft_id, reason} and goes to `human_review`; the ticket's reason is the run's own when it
 names a human-needed condition (anything but none, `needs_info`, `reply_required`), else the
@@ -880,8 +889,23 @@ of the recipient's counted rows)`, so a wall clock that steps back or differs be
 cannot leave a claim outside the count; that one value is the count's `now` and the new row's
 `claimed_at`. Lock order: ticket first,
 then address, everywhere. The rate SQL is unchanged. A node effect recorded earlier is returned
-first; a row claimed already keeps the resume behaviour above. Known limit: the SLA holding reply
-(`worker.sla`) claims its row without the address lock; it is counted, not limited. Known limit
+first; a row claimed already keeps the resume behaviour above.
+**The SLA job's holding reply takes the same decision** (`worker.sla`; M6 gate round 4, finding 5;
+owner ruling 2026-12-22: "the SLA job sends nothing on a ticket that may not get automatic email. It
+uses the same send decision as every other sender"). `decide_send` runs on
+`send_gate.holding_reply_facts` (ticket flags, status and assignee; the message is from a verified
+contact of the ticket's buyer; the recipient is that message's verified address) twice: at the
+reassignment (held = no outbound row; reminder and reassignment to people still happen, because
+`injection_suspected` is not a not-actionable flag), without a lock, and at the claim, where it
+counts. The claim uses `send_reply.decide_under_locks`, the one place that takes the locks: ticket
+row `FOR UPDATE`, recipient's advisory lock, time, count, decision, then the claim, in one
+transaction. So a holding reply and a reply racing for one recipient never make a fourth. Held at
+the claim: the row `failed`, event `message.holding_reply_failed` with the decision's reason (a
+closed ticket: `ticket_not_actionable`), never sent later. The rate window, `claimed_at` and the
+10-minute age of an uncertain claim are on the wall clock (`ctx["wall_clock"]`, the one given to
+`GraphDeps`); due times, markers and `sent_at` stay on the job clock. On a ticket the agent may not
+act on no step runs and none is marked; when a person clears that condition before any step ran, a
+later run decides anew (accepted, lead ruling C2). Known limit
 (M6 gate round 3, non-blocking finding 6): `now` is the newest `claimed_at` when that is ahead of
 the wall clock, so one claim stamped by a clock that ran far ahead moves the 24 h window forward
 for that recipient until the wall clock catches up (more replies are refused, never more sent).
@@ -1240,8 +1264,8 @@ crash and a re-run; no email or payload text).
   As built (M5.6, `worker.sla.approval_sla_tick`, cron `approval_sla` every minute, off unless
   `APPROVAL_SLA_CRON_ENABLED=true`): reminder to `assigned_to` at `remind_at`; at `due_at`
   reassignment to the pools of the missing roles and at most one templated holding reply per
-  ticket (fixed template `agent/templates/holding_reply.md`, claimed before sending; the port
-  refuses until M6.3, so it ends `failed`); nothing on a ticket the agent may not act on.
+  ticket (fixed template `agent/templates/holding_reply.md`, claimed before sending; sent only
+  when the send decision of §4.1b allows it); nothing on a ticket the agent may not act on.
 - Sweeper (M5.7, `worker.sweeper.sweep`, cron `sweeper` every 5 min, off unless
   `SWEEPER_ENABLED=true`): re-enqueues unprocessed inbound messages older than 10 min
   (`sweep:<id>:<k>`, k = 1..3; then flag `processing_stuck`) and decided approvals not resumed
@@ -1688,7 +1712,10 @@ code check has this scope and no other:
   time word of the language, or by one describing word and a count noun: "2 damaged cartons"; a
   range or part only from the smaller number to the larger). Anything else is `untraced_number`;
   an amount must be an authorised one. A number word counts only when its currency word or symbol
-  belongs to it.
+  belongs to it. These contexts (";", the list after ":", the table, the neighbouring line) are
+  applied to numbers without a currency only, not to amounts (gate round 4, finding 3): an amount
+  with a currency must be an authorised one only when its own sentence, cut by `split_sentences`
+  (also at ";" and a line break), holds a commitment term; elsewhere it needs only a source.
 - Kept from gate rounds 1 to 3: the amount and date reader (`common.money_text`,
   `common.written_dates`), the send-time fix, the fixed order of cited chunks and of earlier
   messages, the payload-only amount for approvals, and the address and bank-detail checks: any
@@ -1705,6 +1732,23 @@ code check has this scope and no other:
 - No check crashes a run: an exception while building the evidence stores no snapshot
   (`draft_reply`) or holds the draft (`guard_failed`); the API refuses (422). Every step is linear
   in the text (the cost suite at 80,000 characters).
+**Gaps owned by the model check from M8 on** (gate round 4 failed on them; owner ruling 2026-12-22:
+the reader stays as it is, no rule is added; tasks.md M8.0). Each of these passes the drafter's code
+checks today:
+1. A bare number read as a quantity: "We will credit 50 per carton."
+2. "may" read as the month: "Your refund of 500 may take a few days to arrive."
+3. An amount that has only a source, outside the sentence that promises it: "We agreed the refund;
+   EUR 1,150.00 will be sent." when EUR 1,150.00 is only the order total (also after a line break,
+   in a list or in a table; the decision API holds it, because there only the approved actions'
+   amounts count).
+4. Date and percentage spellings: "Your order arrives on 2027‑01‑15." (U+2011 hyphens), nl "Uw
+   bestelling komt op 15de januari.", nl "U ontvangt een 10-procentige verlaging op alles."
+
+Until then a reply of a run with a money SOP is always seen by a person (every SOP with a money
+policy or a money action is L0, and nothing in the running system raises it; pinned by
+`tests/unit/worker/test_m6g4_l0_pin.py`). Not covered by that pin: the SOPs at L1 and L2
+(SOP-ORD-01, SOP-PAY-01, SOP-ORD-04, SOP-DOC-01, SOP-KB-01, SOP-KB-02, SOP-SAL-02, SOP-NOI-01) send
+automatically, and money wording in their replies is owned by the model check from M8 on.
 Known limits (owner ruling B3 and lead readings M3 to M5; the Haiku guard and, for actions, the
 policy engine and the approver are the layers behind them):
 - Quantities of goods, durations and counts are not checked against the evidence ("We will refund
@@ -1733,6 +1777,16 @@ policy engine and the approver are the layers behind them):
   number and a generic currency word ("960 Canadian dollars", "960 CDN$") are `unreadable_amount`;
   two full numeric dates joined by a dash are both read. A token of the buyer's that is a number
   with a unit or a short period code ("5k", "500net", "KW3") is no identifier.
+- Gate round 4, owned by the model check from M8 on: a one- or two-digit number at a line start
+  before "." or ")" is a list marker ("We will refund\n50.", "We will refund you:\n50) thanks"); a
+  clock time in a promise ("We will refund 12:50.", "We will refund 5.00 pm"); currency words and
+  lower-case codes that are not in the lexicons, outside a commitment sentence ("960 pesos", "960
+  dirhams", "500 roubles", "960 sgd", es "500 pesos", "500 soles", nl "500 gulden", it "500 lire").
+- Listed false holds (gate round 4): es "Tenga en cuenta: 500 cajas llegan pronto a su empresa."
+  ("cuenta:" is read as an account label) and fr "Votre préparation compte 500 cartons.".
+- Known deviation (gate round 4, finding 12): the date evidence of the decision API is wider than
+  the owner's ruling. The snapshot is built from all retrieved chunks, not only the cited ones, so an
+  approver's text may state a date of an uncited chunk. Decided in tasks.md M8.0.
 - Lead rulings c1 to c10 (2026-12-22), listed limits: a day and month in digits without a date
   preposition, weekday or date label ("Your order arrives 12/01."); a bare "$" is USD and must
   trace as USD ("$960.00 and EUR 880.00", a table with "$960.00" and "EUR 880.00"); a currency or
@@ -1828,8 +1882,8 @@ texts and the 280 published KB sentences: no finding of this rule; the amount ch
 four recorded paragraphs listed under "Reply numbers" (the KB's "USD 500").
 Known limits: relative dates ("next Tuesday", "tomorrow", "week 3"); an amount written in words in
 a sentence without any money token, amount word or commitment term ("we send nine hundred and
-sixty"); currency words, number words and month names outside the seven reply languages ("öre",
-"złoty", "maj"); misspelt currency, number or month words; look-alike letters of another script
+sixty"); currency words that are not in the lexicons, in the seven reply languages too ("pesos",
+"dirhams", "gulden"), and number words and month names of other languages ("öre", "złoty", "maj"); misspelt currency, number or month words; look-alike letters of another script
 in a currency or month word; a bare number directly after an identifier label is taken as that
 identifier ("We refund order 960", "The refund for invoice 960 is approved", "credit no. 960");
 a count noun followed by a phrase that is not one amount noun ("960 pieces of silver").
@@ -2223,6 +2277,6 @@ EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authenticat
 
 **Demo clock (M6.4, lead ruling; exists only for the demo set).** `HARBORLINE_FIXED_NOW` (ISO-8601 with an offset; empty = unset; a naive value is refused) is read by `common.config.Settings.fixed_now` (api, worker) and `commerce_mcp.settings.McpSettings.fixed_now` (commerce-mcp). One factory, `common.clock.resolve_clock(fixed_now, *, model_mode, erp_adapter)`: unset → the real UTC clock (`common.time.utcnow`); set → a constant clock, ONLY with `MODEL_MODE=replay` and `ERP_ADAPTER=fake` in api and worker; commerce-mcp has no model (no `MODEL_MODE`, no `model_mode` setting: the isolation pins stand) and passes `model_mode=None`, which keeps only the adapter condition (`ERP_ADAPTER=fake`); the replay condition is enforced by api and worker on the same `make demo` command. Otherwise `Settings` (mode or adapter) and `McpSettings` (adapter) refuse to be built and `api.app.create_app`, `worker.main.on_startup` (before it opens anything) and `commerce_mcp.asgi.build_app` (before any other check) raise `FixedClockRefused`, so a service whose settings skipped validation refuses too. The resolved clock is the service clock: the api's (webhook, PATs, approval-token minting), the worker's (`GraphDeps.clock` and the jobs' `ctx["clock"]`: leases, `processed_at`, SLA cron, sweeper), commerce-mcp's (`Deps.clock`: approval-token validation, policy dates; the mcp store's timestamps; the fake ERP's clock, from which every time of `FakeErpAdapter` now comes: claims, credit notes, refunds, cancellation fees, idempotency log, FX `as_of`). Why all three: a token minted at a fixed api clock is expired at a wall-clock commerce-mcp, and a claim opened at the fake ERP's wall clock is outside the 7-day window of the demo order delivered 2026-12-06. Compose passes `HARBORLINE_FIXED_NOW: ${HARBORLINE_FIXED_NOW:-}` to api, worker and commerce-mcp only (commerce-mcp gets no `MODEL_MODE`); only `make demo` sets it (`2026-12-08T10:00:00Z`, with `MODEL_MODE=replay ERP_ADAPTER=fake`); a later `make up` restores the real clock. Known limit, accepted for the demo: under a constant clock a lease never expires by time and no SLA deadline passes (the sweeper and SLA cron are off by default). `commerce_mcp.asgi.app` is built on first access (module `__getattr__`), so importing `build_app` no longer builds an app from the environment; uvicorn reads `app` at start-up, so every guard of `build_app` still runs before serving.
 
-**Wall clock (M6.4, lead ruling 2026-12-21, after the first live demo recording).** The run clock above is compared with the database's own `now()` in two places, and there a fixed clock meets the real one. A wall clock is used there; it equals the run clock everywhere, except under `HARBORLINE_FIXED_NOW`, where it is the real UTC clock. (a) Approval tokens: `api.approvals.minting.mint_tokens(..., wall_clock=None)`; None (production) → the row's `expires_at` is the JWT `exp`; given → the row's `expires_at` is `wall_clock()` + (exp − iat), the JWT claims stay on the run clock (commerce-mcp validates them on its own fixed clock). `api.app.create_app` passes `common.time.utcnow` only when `settings.fixed_now` is set (through `approval_routes.build_router` and `service.decide`). The view `approval_tokens_ready`, `purge_tokens`, `agent.approvals.read_token` and their `now()` guards are unchanged. (b) The reply rate window: `GraphDeps.wall_clock` (None → the run clock; `GraphDeps.wall_now()`) is the `now` of `send_gate.recent_replies` and the `claimed_at` `send_reply` stamps; the count's SQL is unchanged. `worker.main.start(..., wall_clock=None)` sets the real clock when its settings fix the clock; the demo recorder, which passes the demo clock itself, passes the real clock too. The demo driver signs the webhook with the demo clock (`WebhookPoster(api_url, secret, *, clock)`, read per post; the api's ±300 s window is unchanged) and, before it posts, reads the automatic replies to the demo senders over the real last 24 h (read only) and exits 2 when a sender is already at `RATE_LIMIT` (`evals.demo.driver.rate_limit_problems`). `make demo` builds the images on its first `up`. Demo-only limits, unchanged: the SLA cron (off by default) claims holding replies on the run clock, and its stale-`sending` check compares `claimed_at` with the run clock, so under a fixed clock a reply row claimed on the wall clock is never stale.
+**Wall clock (M6.4, lead ruling 2026-12-21, after the first live demo recording).** The run clock above is compared with the database's own `now()` in two places, and there a fixed clock meets the real one. A wall clock is used there; it equals the run clock everywhere, except under `HARBORLINE_FIXED_NOW`, where it is the real UTC clock. (a) Approval tokens: `api.approvals.minting.mint_tokens(..., wall_clock=None)`; None (production) → the row's `expires_at` is the JWT `exp`; given → the row's `expires_at` is `wall_clock()` + (exp − iat), the JWT claims stay on the run clock (commerce-mcp validates them on its own fixed clock). `api.app.create_app` passes `common.time.utcnow` only when `settings.fixed_now` is set (through `approval_routes.build_router` and `service.decide`). The view `approval_tokens_ready`, `purge_tokens`, `agent.approvals.read_token` and their `now()` guards are unchanged. (b) The reply rate window: `GraphDeps.wall_clock` (None → the run clock; `GraphDeps.wall_now()`) is the `now` of `send_gate.recent_replies` and the `claimed_at` `send_reply` stamps; the count's SQL is unchanged. `worker.main.start(..., wall_clock=None)` sets the real clock when its settings fix the clock; the demo recorder, which passes the demo clock itself, passes the real clock too. The demo driver signs the webhook with the demo clock (`WebhookPoster(api_url, secret, *, clock)`, read per post; the api's ±300 s window is unchanged) and, before it posts, reads the automatic replies to the demo senders over the real last 24 h (read only) and exits 2 when a sender is already at `RATE_LIMIT` (`evals.demo.driver.rate_limit_problems`). `make demo` builds the images on its first `up`. (c) The SLA cron (M6 gate 4): `worker.main.start` puts the same wall clock into the job context (`ctx["wall_clock"]`); the holding reply's rate window, its `claimed_at` and the age of a `sending` row use it.
 
 **Demo database (M6.4, owner ruling 2026-12-21).** `make demo` runs on its own database, `harborline_demo`, never on the dev database `harborline`, so it does not depend on how often it ran before (the reply rate limit and its refusal check are unchanged; on a fresh demo database the check finds nothing). `scripts/demo_db.py` has three commands. `template` builds `harborline_demo_template` when it is missing or its database comment is not the current fingerprint: as the superuser (`docker compose exec -T postgres psql`) it creates the database (owner `app`, from `template0`), the `vector` extension, the schemas `app`, `logistics`, `mcp` and `lg_checkpoints` with the owners and revokes of `infra/postgres/bootstrap.sql`, and the per-database search paths and CONNECT grants; then, as the host roles with only the database name changed, the three Alembic upgrades, `scripts/checkpoints_setup.py`, the KB ingest of `kb/` (TEI), the demo supervisor (`scripts/users.py create`), and the logistics rows of every order of the four demo buyers from `data/build` (47 orders, 43 shipments: an order's status in `list_orders` comes from its logistics events, so the orders no demo case posts about are loaded too), loaded with `logistics_mock.load.load_dir` and advanced to the simulation clock 2026-12-09T00:00:00Z as `/v1/sim/advance` does. Nothing is read from the dev database. The fingerprint (sha256 of the three migration directories, `kb/`, the `rag` code, `evals/demo/cases.json`, `scripts/users.py`, `scripts/checkpoints_setup.py`, `scripts/demo_db.py` and the seed rows used: the demo buyers' orders, their lines and logistics rows) is written as the template's comment last, so a failed build is rebuilt next time. `reset` removes and recreates `harborline_demo` from the template and applies the search paths and CONNECT grants (a new database copies neither). `run -- CMD` runs a command with every database setting of the host pointed at `harborline_demo` (Valkey database 2), after checking with `select current_database()` over every connection string it hands to the command (DATABASE_URL, API_DATABASE_URL, MCP_DATABASE_URL, MCP_MIGRATE_DATABASE_URL, CHECKPOINT_DATABASE_URL, the checkpointer's plain `postgresql://` string through an async driver, and LOGISTICS_DATABASE_URL; M6 gate round 1, finding 6). Only the two names can be created or removed (`checked_name`, applied inside the one function that removes a database); no role gets the right to create databases; no connection string is printed and a failed step names only the step and the exception type. Compose reads `${HARBORLINE_DB_NAME:-harborline}` in the database URLs of api, worker (both), commerce-mcp and logistics-mock and `${HARBORLINE_VALKEY_DB:-1}` in the Valkey URL of api and worker; only `make demo` sets them, so `make up` is the dev stack again. The driver and the recorder refuse (exit 2) unless `current_database()` is `harborline_demo`; to re-record the demo, run `make test-live SUITE=demo` through `scripts/demo_db.py run --` on the demo stack. MinIO (attachments, bucket `harborline-messages`) and Mailpit are shared with the dev stack: a demo run adds objects and mails there and removes none; the driver reads only the mails sent after its own start. Known: the dev database's logistics rows of three delivered orders of the demo buyers (SO-2026-12591, -12676, -12685) carry ARRI/DISC actual times one day apart from `data/build` advanced today (an older advance seeded the dev database); their statuses and every tool result the demo reads are equal (checked 2026-12-21).

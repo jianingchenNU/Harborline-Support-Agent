@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.deps import load_message, load_ticket, record_effect, run_context
 from agent.drafting.version import draft_seq, executed_ok
 from agent.nodes.risk_gate import FAIL_CLOSED_AUTONOMY, AutonomyFor, autonomy_of, run_flags
-from agent.send_policy import RATE_WINDOW, SendFacts, decide_send
+from agent.send_policy import HOLDING_REPLY, RATE_WINDOW, SendFacts, decide_send
 from agent.sop.context import from_ticket_buyer
 from agent.state import TicketState
 from common.approvals.models import OutboundMessage, ReplyDraft
@@ -82,7 +82,13 @@ def executed_kind(state: TicketState) -> str:
 
 def reply_address(state: TicketState) -> str | None:
     """The verified address of THIS message's sender (lower case), or None."""
-    sender = cast(Mapping[str, Any], state.get("sender") or {})
+    return verified_address(state.get("sender"))
+
+
+def verified_address(record: object) -> str | None:
+    """The address of a sender record (the state's `sender`, `messages.auth_results`) that says
+    it is verified (lower case), or None."""
+    sender = cast(Mapping[str, Any], record or {})
     address = sender.get("address")
     if sender.get("verified") is not True or not isinstance(address, str) or "@" not in address:
         return None
@@ -100,6 +106,38 @@ async def recent_replies(session: AsyncSession, to_addr: str, now: datetime) -> 
     return int((await session.execute(stmt)).scalar_one())
 
 
+class _TicketFacts(TypedDict):
+    injection_suspected: bool
+    escalated: bool
+    taken_over: bool
+    human_latch: bool
+
+
+def _ticket_facts(ticket: Ticket) -> _TicketFacts:
+    """What the ticket row alone says, the same for every automatic email."""
+    flags = set(ticket.flags or [])
+    return {
+        "injection_suspected": INJECTION_SUSPECTED in flags,
+        "escalated": ticket.status == TicketStatus.ESCALATED.value
+        or bool((NOT_ACTIONABLE_FLAGS - {HUMAN_REQUESTED}) & flags),
+        "taken_over": ticket.assignee_id is not None,
+        "human_latch": HUMAN_REQUESTED in flags,
+    }
+
+
+def holding_reply_facts(ticket: Ticket, message: Message, to_addr: str, recent: int) -> SendFacts:
+    """The facts of the SLA job's holding reply (M6 gate 4), from the rows only: there is no run.
+    The recipient is verified when `to_addr` is the message's verified address."""
+    return SendFacts(
+        autonomy=FAIL_CLOSED_AUTONOMY,
+        draft_kind=HOLDING_REPLY,
+        sender_verified=from_ticket_buyer(message, ticket),
+        recipient_verified=verified_address(message.auth_results) == to_addr.strip().lower(),
+        recent_replies=recent,
+        **_ticket_facts(ticket),
+    )
+
+
 def send_facts(
     state: TicketState,
     ticket: Ticket,
@@ -109,7 +147,9 @@ def send_facts(
     recent: int,
 ) -> SendFacts:
     draft = state.get("draft") or {}
-    flags = set(ticket.flags or [])
+    on_ticket = _ticket_facts(ticket)
+    if INJECTION_SUSPECTED in run_flags(state):
+        on_ticket["injection_suspected"] = True
     reason = state.get("review_reason")
     sender = state.get("sender") or {}
     sender_verified = (
@@ -122,15 +162,11 @@ def send_facts(
         autonomy=autonomy,
         draft_kind=str(draft.get("kind")),
         action=executed_kind(state),
-        injection_suspected=INJECTION_SUSPECTED in flags or INJECTION_SUSPECTED in run_flags(state),
         sender_verified=sender_verified,
         recipient_verified=reply_address(state) is not None and reason != UNVERIFIED_RECIPIENT,
-        escalated=ticket.status == TicketStatus.ESCALATED.value
-        or bool((NOT_ACTIONABLE_FLAGS - {HUMAN_REQUESTED}) & flags),
-        taken_over=ticket.assignee_id is not None,
-        human_latch=HUMAN_REQUESTED in flags,
         recent_replies=recent,
         human_rejected=state.get("approval_outcome") == "rejected",
+        **on_ticket,
     )
 
 
@@ -199,9 +235,11 @@ __all__ = [
     "UNVERIFIED_SENDER",
     "executed_kind",
     "hold_draft",
+    "holding_reply_facts",
     "recent_replies",
     "reply_address",
     "run_autonomy",
     "send_facts",
     "send_gate",
+    "verified_address",
 ]

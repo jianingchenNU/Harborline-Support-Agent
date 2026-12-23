@@ -2,6 +2,60 @@
 
 ## v1.1.22 — 2026-12-22 (M6: drafting and guards, reply rulings of M6.5, evals; agent decisions pending owner review)
 
+### Gate round 4 failed; the reader work is stopped (owner ruling 2026-12-22)
+**M6 gate round 4, the last round allowed, FAILED on 2fc5948 with five blocking findings:** four in
+the reader of numbers and dates in replies, one in the SLA job. **The owner stopped the reader
+work.** The reasons: understanding what a sentence promises is the model's job, not the job of
+rules. The code reader was asked to do language understanding in seven languages, the guard
+prompt told the model that code had already checked the numbers, and the reviews measured the
+reader with the model check set to pass everything. That is why it failed four rounds. The owner
+calls it their own division of work and changed it. The reader stays exactly as at 2fc5948: no new
+rule, no new spelling, no tightening.
+
+Gaps 1 to 4 are **not fixed**. They are **owned by the model check from M8 on** (tasks.md M8.0):
+
+| Gap | Example that passes the drafter's code checks |
+|---|---|
+| 1 a bare number read as a quantity | "We will credit 50 per carton." |
+| 2 "may" read as the month | "Your refund of 500 may take a few days to arrive." |
+| 3 an amount that has only a source, outside the promising sentence | "We agreed the refund; EUR 1,150.00 will be sent." (EUR 1,150.00 is only the order total) |
+| 4 spellings of dates and percentages | "Your order arrives on 2027‑01‑15." (U+2011); nl "Uw bestelling komt op 15de januari."; nl "U ontvangt een 10-procentige verlaging op alles." |
+
+- **Gap 5 is closed, tests first** (1927cd8, 4f9fac7, 4cb7fc0): the SLA job mailed its holding reply on
+  a ticket with `injection_suspected`, and claimed without the recipient's lock or the rate limit.
+  It now uses `decide_send` with the draft kind `holding_reply`, at the reassignment and again at
+  the claim under the locks `send_reply` uses (one shared function): `injection_suspected`, an
+  unverified sender or recipient, `escalated` (also by flag), taken over, `human_requested` and the
+  rate limit hold it. Only the autonomy row does not apply to it (a fixed template without data).
+  The buyer's email is held; reminder and reassignment to people still happen on an
+  `injection_suspected` ticket. `claimed_at`, the rate window and the age of an uncertain claim are on
+  the wall clock, as for replies. Plan §4.1b.
+- **Accepted (lead ruling C2):** a condition that a person clears before any SLA step ran does not
+  hold for good: a later run decides anew. Once the reassignment step of a request was taken with
+  the reply held, that request sends none later; a row that failed is never sent.
+- **The L0 pin** (`tests/unit/worker/test_m6g4_l0_pin.py`) covers the time until M8: every SOP with a
+  money policy or a money action has default autonomy L0, and no setting, argument or environment
+  variable raises it. So a reply about a claim, refund or credit is always seen by a person before it
+  is sent. **Raising it waits for the M8 task** "money statements are judged by the model" (M8.0).
+- **Not covered by the pin:** SOP-ORD-01, SOP-PAY-01, SOP-ORD-04 and the other SOPs at L1 or L2
+  (SOP-DOC-01, SOP-KB-01, SOP-KB-02, SOP-SAL-02, SOP-NOI-01) send automatically. Money wording in
+  their replies is owned by the model check from M8 on. The containers only replay recordings. The
+  lead recommends no live use before M8.0 is done (pending owner review).
+- **The reviewer's non-blocking findings:**
+
+| Finding | What happens |
+|---|---|
+| 6 `rest-api.md` check 9 misses finding names and the 422 for NUL and lone surrogates | fixed, docs only |
+| 7 the guard prompt says that code has already checked amounts, dates and percentages, which is not true outside the scope | M8.0 (a prompt change needs new recordings) |
+| 8 a one- or two-digit number at a line start is a list marker ("We will refund\n50.") | known limit, model check from M8 on |
+| 9 clock times in a promise pass ("We will refund 12:50.") | known limit, model check from M8 on |
+| 10 currency words not in the lexicons pass outside a commitment sentence ("960 pesos", nl "500 gulden") | known limit, model check from M8 on; plan §8 corrected |
+| 11 two false holds were not listed (es "Tenga en cuenta: 500 cajas ...", fr "Votre préparation compte 500 cartons.") | listed in plan §8, safe direction; M8.0 measures false holds |
+| 12 the decision API accepts a date from a retrieved chunk that is not cited | known deviation from the owner's ruling, plan §8; decided in M8.0 |
+| 13 two internal-data lists: the `08` step checks another one than production uses | M8.0: one list |
+
+- **Older tests changed for gap 5 and the pin:** none.
+
 ### Owner rulings on the reply eval (2026-12-21), as built in M6.5
 1. **Handoff.** `DraftOutput.handoff` is null, `conflicting_records`, `missing_data` or
    `needs_specialist`. With a handoff the ticket ends `human_review` with that reason and
@@ -129,7 +183,7 @@ The full lists are in m6-plan "Agent decisions (M6.4)" and "Agent decisions (M6.
   "11,000.00 EUR due"). `send_reply` decides again at the claim under the ticket lock and the
   recipient's advisory lock, and holds a draft that may no longer go out. `demo_db.py run`
   verifies all six connection strings (m6-plan agent decision 18). Known limits: relative dates
-  are not read; the SLA holding reply claims without the address lock.
+  are not read; the SLA holding reply claims without the address lock (closed in M6 gate 4).
 - **M6.2a seed ship-to:** an order with `ship_to_country` / `consignee` gets its own ship-to
   partner (a company child of the buyer) as `partner_shipping_id`; without one, Odoo returns the
   buyer's own address and the fake returns None, which destination screening treats as no hit

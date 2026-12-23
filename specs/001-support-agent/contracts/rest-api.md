@@ -112,7 +112,15 @@ is locked first, then the request row. Checks in this order (m5b-plan §3.3), fi
    422 `reply_text_rejected` `{findings: [{check, detail}]}` (`empty_reply`, `amount_mismatch`;
    M6.2b: `unauthorized_discount` for a percentage no verdict carries, `internal_data`,
    `other_party_pii` for an email, phone, IBAN or street address that is not the ticket
-   sender's or ours), nothing stored as approved; accepted text is checked by the advisory
+   sender's or ours; M6 gate rounds 1 to 3: `unreadable_amount` and `unreadable_date` for a number
+   beside a currency, percent word or month name that cannot be read, `untraced_commitment` for a
+   date the evidence of the run does not hold, `untraced_number` for a number of a commitment
+   sentence, a web address or a bank detail it does not hold, or when the draft has no valid
+   evidence and the text needs it, `unknown_language` when the draft's language is missing or not
+   supported, `wrong_language` for a text or sentence in another language, `check_failed` when a
+   check raised), nothing stored as approved. Before that, at the request body: a NUL character or
+   a lone surrogate in `reply_text` or `comment`, or a `comment` over 1,000 characters, is a 422
+   validation error; accepted text is checked by the advisory
    Haiku guard before the decision transaction opens (M6.2b change F: no model call under row
    locks; at most 30 s; its findings never block; an error or timeout is
    one finding `guard_unavailable`) and stored as a new `reply_drafts` version (status

@@ -464,8 +464,8 @@ send_document follows the spec. The 2026-12-19 ruling grouped it with the two R2
    transaction advisory lock (one bigint key, SHA-256 over a namespace and the lower-cased
    address); a draft no longer sendable is held in the node's effect (`send_gate.hold_draft`);
    a node effect recorded earlier is returned before anything is read, so a recorded hold is not
-   overtaken by a later decision. Known limit: the SLA holding reply claims without the address
-   lock (it is counted, not limited).
+   overtaken by a later decision. The SLA holding reply claimed without the address lock until
+   M6 gate 4, which closed that limit (plan §4.1b).
    (c) F6: `scripts/demo_db.py verify_databases` checks all six connection strings `run` hands to
    the child (the checkpointer's plain URL through `postgresql+asyncpg`); the template
    fingerprint changes with the script, so the next `make demo` rebuilds the template. Checked on

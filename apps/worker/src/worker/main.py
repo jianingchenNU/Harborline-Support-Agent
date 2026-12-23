@@ -422,6 +422,7 @@ async def start(
     await pool.open()
     ctx["checkpoint_pool"] = pool
     ctx["clock"] = clock  # the jobs' clock (leases, processed_at)
+    ctx["wall_clock"] = wall_clock  # the SLA job's claims and rate window, as GraphDeps.wall_clock
     engine = create_engine(settings.database_url.get_secret_value())
     ctx["engine"] = engine
     session_factory = make_session_factory(engine)
