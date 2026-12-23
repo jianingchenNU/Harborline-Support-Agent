@@ -16,10 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.nodes.human_review import EVENT_REVIEW_REQUESTED
 from agent.nodes.send_gate import holding_reply_facts, verified_address
 from agent.nodes.send_reply import count_replies
-from agent.release_policy import HeldState
+from agent.release_policy import RELEASABLE_TICKET_REASONS, HeldState
 from agent.sop.context import from_ticket_buyer
 from common.approvals.models import ReplyDraft
 from common.tickets.models import Message, Ticket, TicketEvent
+from common.tickets.service import STATUS_CHANGED
+from common.tickets.status import TicketStatus
 
 # The place of the message `m` among those of the same `received_at` (a fixed demo clock)
 MESSAGE_SEQ = (
@@ -81,6 +83,35 @@ async def reply_facts(
     return ReplyFacts(to_addr, state, counted_at)
 
 
+async def other_needs_person(session: AsyncSession, ticket_id: UUID, message_id: UUID) -> bool:
+    """Another message of the ticket has a `ticket.review_requested` event with a reason that may
+    not be released, written after the ticket was last `resolved` or `closed`."""
+    reason = func.coalesce(TicketEvent.payload["reason"].astext, "")
+    last_end = (
+        select(func.coalesce(func.max(TicketEvent.id), 0))
+        .where(
+            TicketEvent.ticket_id == ticket_id,
+            TicketEvent.type == STATUS_CHANGED,
+            TicketEvent.payload["to"].astext.in_(
+                (TicketStatus.RESOLVED.value, TicketStatus.CLOSED.value)
+            ),
+        )
+        .scalar_subquery()
+    )
+    stmt = (
+        select(TicketEvent.id)
+        .where(
+            TicketEvent.ticket_id == ticket_id,
+            TicketEvent.type == EVENT_REVIEW_REQUESTED,
+            TicketEvent.payload["message_id"].astext != str(message_id),
+            reason.not_in(RELEASABLE_TICKET_REASONS),
+            TicketEvent.id > last_end,
+        )
+        .limit(1)
+    )
+    return (await session.execute(stmt)).first() is not None
+
+
 async def _run_reason(session: AsyncSession, ticket_id: UUID, message_id: UUID) -> str | None:
     """The reason of the newest `ticket.review_requested` event of the message, None without an
     event. An event without a reason gives "", which is not releasable."""
@@ -108,4 +139,11 @@ async def newest_draft_id(session: AsyncSession, ticket_id: UUID) -> UUID | None
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
-__all__ = ["MESSAGE_SEQ", "ReplyFacts", "newest_draft_id", "reply_facts", "reply_recipient"]
+__all__ = [
+    "MESSAGE_SEQ",
+    "ReplyFacts",
+    "newest_draft_id",
+    "other_needs_person",
+    "reply_facts",
+    "reply_recipient",
+]

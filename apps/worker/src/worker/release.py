@@ -8,7 +8,8 @@
    (`draft.held` with the new reason; nothing claimed, nothing sent). The commit is the claim.
 2. The mail goes to the port, once, with no lock held.
 3. A second fenced transaction records the outcome: sent (the ticket `resolved`, or
-   `awaiting_customer` after a clarifying question) or failed (the draft held, `send_failed`).
+   `awaiting_customer` after a clarifying question, unless another message of the ticket still
+   needs a person) or failed (the draft held, `send_failed`).
 
 A row that exists already is never sent again: one left in `sending` (a run that died, lost its
 lease or could not record the outcome) flags the ticket `reply_uncertain`, once. Only the mail
@@ -28,7 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.approvals import other_pending
-from agent.held_reply import newest_draft_id, reply_facts, reply_recipient
+from agent.held_reply import newest_draft_id, other_needs_person, reply_facts, reply_recipient
 from agent.nodes.send_gate import EVENT_HELD, hold_draft
 from agent.nodes.send_reply import lock_recipient
 from agent.nodes.update_ticket import CLARIFYING_QUESTION, NEEDS_INFO
@@ -194,11 +195,13 @@ async def _move_ticket(
     session: AsyncSession, ticket: Ticket, draft: ReplyDraft, now: datetime
 ) -> None:
     """As `update_ticket` does after a sent reply. A ticket that left the queue during the send
-    (somebody took it, an escalation) or waits for another message's approval stays."""
+    (somebody took it, an escalation) or waits for another message's approval stays; so does one on
+    which another message still needs a person, who ends it by taking it."""
     if (
         ticket.status != TicketStatus.HUMAN_REVIEW.value
         or not agent_actionable(ticket.status, ticket.assignee_id, ticket.flags or [])
         or await other_pending(session, ticket.id, draft.message_id)
+        or await other_needs_person(session, ticket.id, draft.message_id)
     ):
         return
     if draft.kind == CLARIFYING_QUESTION:

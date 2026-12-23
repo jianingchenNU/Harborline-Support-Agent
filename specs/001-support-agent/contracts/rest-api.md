@@ -126,7 +126,10 @@ repeated release queues it again, which is how a lost job is repeated. The job r
 ticket's run lease and sends only when the newest decision is the release, the draft is `released` and
 has no mail row, and the same blocks allow it now. It commits the mail row (`sending`) before it sends.
 Sent: `reply.sent`, the ticket `resolved`, or `awaiting_customer` after a clarifying question; a ticket
-that left `human_review` during the send stays as it is. Refused by the mail server: `reply.failed`, held as
+that left `human_review` during the send stays as it is, and so does a ticket on which another message
+still needs a person: a `ticket.review_requested` event of that message, newer than the ticket's last change
+to `resolved` or `closed`, with a reason that "Held reply" below does not allow. A person ends such a ticket
+by taking it. Refused by the mail server: `reply.failed`, held as
 `send_failed`, never tried again. A row left in `sending`: flag `reply_uncertain`, never sent again.
 Any other failure of the job (the database, a lost lease) makes it run again after a short wait, at most 20
 times: before the mail row it then sends, after it it finds the row `sending`. The queue keeps no result of
@@ -388,7 +391,9 @@ Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
   `model_unavailable`; with any other reason the transition is refused (`Conflict`, nothing
   changes; enforced by `common.tickets.service.set_status`). (2) It is taken only by the worker
   for the first accepted classification of a message whose sender is verified as a contact of
-  the ticket's buyer. `escalated → triaged` does not exist. `status_reason` is cleared.
+  the ticket's buyer. `escalated → triaged` does not exist. `status_reason` is cleared. When the
+  run of that message needs a person itself, the ticket goes on `triaged → human_review` with
+  that run's reason, in the same transaction.
 - `resolved → reopened` is taken by the worker, only for a message from a verified contact of
   the ticket's buyer (see "Who may change a ticket").
 - Every status change writes one `ticket.status_changed` event (`{from, to, reason}`) to
@@ -476,7 +481,7 @@ messages not from the ticket's buyer and outages change neither value.
   `classification_schema_error` or `model_unavailable`: the reason is gone, so intent, priority
   and `sla_due_at` are set, the status becomes `triaged` and `ticket.triaged` is emitted —
   only when the message is from a verified contact of the ticket's buyer; otherwise the status
-  stays.
+  stays. If this run needs a person itself, `human_review` with its own reason follows.
 - A never-triaged ticket in `human_review` for any other reason, or `escalated`: the status
   stays (a human owns it); intent, priority and `sla_due_at` are set; no `ticket.triaged`.
   A ticket in `human_review` / `escalated` that already has an intent keeps its status too.

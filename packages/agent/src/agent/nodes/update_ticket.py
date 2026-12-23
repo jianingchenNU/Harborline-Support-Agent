@@ -20,7 +20,10 @@ ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-12-17
   when the review reason is `low_confidence`, `classification_schema_error` or
   `model_unavailable` AND the message is from a verified contact of the ticket's buyer (the
   reason is gone; owner rulings 2 and 3, second set; an unverified creating message never
-  takes this exit, it sets the fields and the status stays). A ticket in
+  takes this exit, it sets the fields and the status stays). When this same run needs a person
+  itself (it went through `human_review`: a held draft, a handoff), the ticket then goes
+  `triaged → human_review` with the run's own reason (M7 gate round 1), and is not resolved,
+  also when the run sent its reply. A ticket in
   `human_review` for any other reason, a ticket in `human_review` that already has an intent,
   and an `escalated` ticket keep their status: a human owns it;
 - event `ticket.triaged` (carries priority and urgency): at most one per ticket, emitted at the
@@ -36,7 +39,8 @@ ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-12-17
   a raise from an existing priority, `from` is never null (`ticket.triaged` carries the first
   priority).
 
-These events and the `→ triaged` change follow from model output: actor "agent" (ruling 1).
+These events and the `→ triaged` change follow from model output: actor "agent" (ruling 1). The
+move back to `human_review` has the actor of its reason, as in `human_review`.
 
 `updated_at` is set to the run clock for every message that may change the ticket. Automatic
 mail (FR-INT-04) and a message not from the ticket's buyer never touch it: the 14-day reopen
@@ -56,6 +60,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.approvals import other_pending
 from agent.classification import Classification
 from agent.deps import load_message, load_ticket, record_effect, run_context
+from agent.nodes.human_review import actor_for, effective_reason, needs_person
 from agent.state import TicketState
 from common.logging import get_logger
 from common.tickets.actionable import agent_actionable
@@ -311,7 +316,21 @@ async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str,
         )
         # `request_approval` applies it before the run parks (M5.4c): never twice
         if may_change and accepted and not state.get("classification_applied"):
+            before = ticket.status
             await apply_classification(session, state, ticket, ctx.deps.calendar)
+            if (
+                before == TicketStatus.HUMAN_REVIEW.value
+                and ticket.status == TicketStatus.TRIAGED.value
+                and needs_person(state)
+            ):  # the review exit ended the old reason; this run has its own
+                reason = effective_reason(state)
+                await set_status(
+                    session,
+                    ticket,
+                    TicketStatus.HUMAN_REVIEW,
+                    reason=reason,
+                    actor=actor_for(reason),
+                )
         if may_change and asks_customer(state):
             await await_customer(session, ticket)
         elif may_change and resolves(state):

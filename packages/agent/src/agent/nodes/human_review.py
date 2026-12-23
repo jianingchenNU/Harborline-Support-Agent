@@ -76,6 +76,12 @@ def actor_for(reason: str) -> str:
     return "agent" if reason in MODEL_OUTPUT_REASONS else "system"
 
 
+def needs_person(state: TicketState) -> bool:
+    """This run went through `human_review`: it needs a person, for `effective_reason`. The routes
+    of the graph decide that; nothing after this node decides it again."""
+    return NAME in (state.get("path") or [])
+
+
 _log = get_logger(__name__)
 
 
@@ -165,7 +171,9 @@ __all__ = [
     "REVIEW_REQUESTED",
     "TAKEN_OVER",
     "UNVERIFIED_SENDER",
+    "actor_for",
     "effective_reason",
     "hand_to_human",
     "human_review",
+    "needs_person",
 ]

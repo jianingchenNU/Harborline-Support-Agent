@@ -515,7 +515,10 @@ low-confidence or schema-failed message, automatic mail, a message not from the 
 - **Status.** `→ triaged` from `new` or `reopened`; and, at the first triage, from
   `human_review` when the review reason is `low_confidence`, `classification_schema_error` or
   `model_unavailable` (the reason is gone; owner ruling 2026-12-17; `set_status` refuses the
-  edge for any other reason). A never-triaged ticket in `human_review` for another reason, or
+  edge for any other reason). When the same run needs a person itself (it went through
+  `human_review`: a held draft, a handoff, also one whose reply was sent), `update_ticket` then
+  moves the ticket `triaged → human_review` with the run's own reason, in the same transaction
+  (M7 gate round 1); it is not resolved. A never-triaged ticket in `human_review` for another reason, or
   `escalated`, gets intent, priority and `sla_due_at` but keeps its status, without
   `ticket.triaged`; a human-owned ticket that already has an intent keeps its status as well.
 - **Resolved and reopened by this message** (status `reopened` when the run reaches
@@ -900,7 +903,9 @@ M7 gate round 1: a ticket in `human_review` keeps its first reason, so `human_re
 other reason as `ticket.review_requested`, and `release_check` judges the reason of the run that wrote the
 draft before the ticket's own. No release before that run has ended (`processed_at`). Every failure of the
 job but the mail server's refusal is a `Retry`; the worker keeps no job results (`keep_result = 0`, the two
-cron jobs 3600 s), because a kept result blocks the job id. API and
+cron jobs 3600 s), because a kept result blocks the job id. After the send the
+ticket stays in `human_review` while another message of it still needs a person
+(`agent.held_reply.other_needs_person`). API and
 events: rest-api.md, "Release and discard".
 **The SLA job's holding reply takes the same decision** (`worker.sla`; M6 gate round 4, finding 5;
 owner ruling 2026-12-22: "the SLA job sends nothing on a ticket that may not get automatic email. It
