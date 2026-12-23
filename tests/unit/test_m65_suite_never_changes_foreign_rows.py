@@ -11,7 +11,7 @@ SCHEMA app`) in a test is allowed only when it is one of:
 - the migration database, through the `migration_db` fixture.
 Anything else (an unfiltered DELETE, a TRUNCATE, a DROP) in any other file fails here. The SLA cron
 and the sweeper act on EVERY due row of the database they run on: their worlds run on
-`harborline_migrations_test`, never on the dev database.
+the migration database of their pytest worker, never on the dev database.
 """
 
 from __future__ import annotations

@@ -180,8 +180,8 @@ def test_t_mig_1_the_database_is_at_revision_0011_and_alembic_check_is_clean() -
 
 
 def test_t_mig_1_migration_0006_goes_down_and_up_again(migration_db: MigrationDb) -> None:
-    """The original round trip (M5.4a), as it was before M6.5, run on its OWN database
-    `harborline_migrations_test` (owner ruling 2026-12-21: a downgrade deletes real rows, so it
+    """The original round trip (M5.4a), as it was before M6.5, run on its OWN database,
+    `fakes.migration_db` (owner ruling 2026-12-21: a downgrade deletes real rows, so it
     never runs on the dev database): upgrade head, `alembic check` clean, downgrade to 0005
     (exit 0; `users` and `pat_audit` gone), upgrade head (exit 0; `users` back), check clean."""
     up0 = migration_db.alembic("upgrade", "head")

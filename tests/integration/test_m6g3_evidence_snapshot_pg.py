@@ -8,7 +8,7 @@
 - the decision API judges the approver's text by it; NULL (an older draft) fails closed.
 
 Run on the dev Postgres (read-only SELECTs, rolled-back transactions, own ids) and on
-`harborline_migrations_test`. Needs `make up` and `make migrate`.
+the migration database of its worker. Needs `make up` and `make migrate`.
 """
 
 from __future__ import annotations

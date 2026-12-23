@@ -5,13 +5,15 @@ UV ?= uv
 PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 
 COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
+# The databases of the test suite: never the dev one (scripts/test_db.py, plan §13).
+TEST_DB := $(UV) run --frozen python -m scripts.test_db
 # Second Alembic env: logistics-mock (schema `logistics`, role `logistics`).
 LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alembic.ini
 # Third Alembic env: commerce-mcp (schema `mcp`; runs as the owner role `mcp` from
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit
+.PHONY: test-only test-db-clean dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -33,8 +35,15 @@ hooks: ## Install the git pre-commit hook (ruff on staged Python files)
 typecheck: ## pyright (strict on packages/*)
 	$(UV) run --frozen pyright
 
-test: ## Deterministic tests (no live models, no Odoo)
-	$(UV) run --frozen pytest -m "$(PYTEST_MARKERS)"
+test: ## Deterministic tests (no live models, no Odoo) in parallel, each worker on its own database (TEST_WORKERS=N)
+	$(TEST_DB) pytest $(if $(TEST_WORKERS),--workers $(TEST_WORKERS)) -- -q -m "$(PYTEST_MARKERS)" $(PYTEST_ARGS)
+
+test-only: ## Some tests on their own database, one process: make test-only T="tests/unit/worker -k sla"
+	@test -n "$(T)" || { echo "make test-only needs T: make test-only T=tests/<path>" >&2; exit 2; }
+	$(TEST_DB) pytest --workers 1 -- -m "$(PYTEST_MARKERS)" $(T)
+
+test-db-clean: ## Drop the test databases of this worktree (before git worktree remove)
+	$(TEST_DB) clean
 
 migrate: ## Apply Alembic migrations (schemas app, logistics, mcp), then the LangGraph checkpoint tables (schema lg_checkpoints, as app_worker); run make up first (pg-bootstrap creates the roles, e.g. mcp_app, app_worker)
 	$(UV) run --frozen alembic upgrade head
@@ -42,13 +51,10 @@ migrate: ## Apply Alembic migrations (schemas app, logistics, mcp), then the Lan
 	$(MCP_ALEMBIC) upgrade head
 	$(UV) run --frozen python scripts/checkpoints_setup.py
 
-alembic-check: migrate ## Fail if models and migrations differ (all three Alembic envs)
-	$(UV) run --frozen alembic check
-	$(LOGISTICS_ALEMBIC) check
-	$(MCP_ALEMBIC) check
+alembic-check: ## Fail if models and migrations differ (all three Alembic envs, on the test template)
+	$(TEST_DB) alembic-check
 
-# migrate runs before test: the integration tests use the migrated schemas.
-check: lint typecheck migrate test alembic-check ## Lint + typecheck + tests + alembic check
+check: lint typecheck alembic-check test ## Lint + typecheck + alembic check + tests
 
 env: ## Create .env, or append keys new in .env.example (never changes existing lines)
 	./scripts/dev_env.sh
@@ -113,7 +119,7 @@ reset-odoo: ## Restore Odoo from data/snapshots (made by make seed) and re-issue
 
 test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against the real Odoo (resets first)
 	$(UV) run --frozen python data/snapshot_guard.py clear
-	$(UV) run --frozen pytest -m odoo -q
+	$(TEST_DB) pytest --workers 1 -- -m odoo -q
 
 eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md; then the SOP suites (need make up + make migrate): sop-dev with each gather model and sop-test → <date>-sop-dev-fast.md, <date>-sop-dev-reasoning.md, <date>-sop-test.md; then the M6.4 suites (reply and KB end-to-end need make up + make migrate): reply-dev, reply-test, guard-dev, guard-test, kb-e2e-dev, kb-e2e-test → <date>-<suite>-replay.md, rendered from each replay's results
 	$(UV) run --frozen python -m evals.run --report evals/reports/$$(date -u +%F).md --split-report evals/reports/$$(date -u +%F)-bitext-split.md

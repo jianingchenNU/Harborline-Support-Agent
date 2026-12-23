@@ -56,10 +56,20 @@ jobs:
         run: docker compose --env-file .env -f infra/compose.dev.yml up -d --wait postgres valkey minio mailpit
       - name: Bootstrap roles/schemas (logistics, mcp, mcp_app, app_worker + lg_checkpoints; one-shot)
         run: docker compose --env-file .env -f infra/compose.dev.yml run --rm pg-bootstrap
+      # The same targets as `make check`: every pytest worker (one per core) on its own databases,
+      # made from a template (scripts/test_db.py). `harborline` has no tables yet on purpose: a
+      # test that used it would fail here, and the next step shows that nothing wrote to it.
+      - run: make alembic-check
+      - run: make test
+      - name: No test touched the dev database
+        run: |
+          found=$(docker compose --env-file .env -f infra/compose.dev.yml exec -T postgres \
+            psql -U postgres -d harborline -XAtc "select count(*) from pg_class c join pg_namespace n
+            on n.oid = c.relnamespace where n.nspname in ('app','logistics','mcp','lg_checkpoints')")
+          echo "objects in the schemas of the dev database: $found"
+          test "$found" = 0
       # Alembic (app, logistics, mcp), then scripts/checkpoints_setup.py as app_worker.
       - run: make migrate
-      - run: make test
-      - run: make alembic-check
       - name: Service logs on failure
         if: failure()
         run: docker compose --env-file .env -f infra/compose.dev.yml logs --tail=200

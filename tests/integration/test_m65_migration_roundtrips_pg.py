@@ -1,9 +1,9 @@
 """M6.5 migration round trips on their own database (owner ruling 2026-12-21).
 
-`harborline_migrations_test` exists (pg-bootstrap), is owned by the owner role the migrations run
-as, and the app role can neither create databases nor is a superuser. On it: head -> 0010 -> head
-with a `handoff` notification present: the downgrade discards the row its constraint cannot hold,
-the upgrade accepts the kind again; `alembic check` is clean each time.
+The database of `fakes.migration_db` (scripts/test_db.py) is owned by the owner role the migrations
+run as, and the app role can neither create databases nor is a superuser. On it: head -> 0010 ->
+head with a `handoff` notification present: the downgrade discards the row its constraint cannot
+hold, the upgrade accepts the kind again; `alembic check` is clean each time.
 """
 
 from __future__ import annotations

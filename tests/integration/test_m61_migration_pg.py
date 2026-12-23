@@ -198,8 +198,8 @@ async def test_the_runtime_roles_have_the_grants_of_the_other_app_tables() -> No
 def test_alembic_check_is_clean_and_the_migration_goes_down_and_up_again(
     migration_db: MigrationDb,
 ) -> None:
-    """The original round trip (M6.1), as it was before M6.5, run on its OWN database
-    `harborline_migrations_test` (owner ruling 2026-12-21: the downgrade of 0008 deletes every
+    """The original round trip (M6.1), as it was before M6.5, run on its OWN database,
+    `fakes.migration_db` (owner ruling 2026-12-21: the downgrade of 0008 deletes every
     outbound reply and drops reply_drafts, so it never runs on the dev database): `alembic check`
     (exit 0), downgrade to 0007 (exit 0), upgrade head (exit 0), head is 0011, check clean."""
     up0 = migration_db.alembic("upgrade", "head")
