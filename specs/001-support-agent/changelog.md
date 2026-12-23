@@ -1,5 +1,55 @@
 # Spec changelog
 
+## v1.1.24 — 2026-12-23 (M7 accepted and merged; owner decision for M7b)
+
+### A. M7 is accepted
+PR #9 was merged as f418bd8 (parents c75833b and f05f6ec; the tree equals the tree of f05f6ec). **The other
+agent decisions of v1.1.23 are accepted as built.** Section C below changes some of them.
+
+Correction to the M7 report: three edits, not two, were refused by the safety check of Claude Code against
+dangerous deletions and then made with other tools (console skeleton 476a4dd; twice in task M7.B2, 8836dca).
+None contained a deletion of project files; none touched `.claude/`, permission settings, `features/`, the
+constitution, `.env` or `.secrets`. All three are in the merged tree.
+
+### B. What the owner found by using the console
+1. People decide about a damage claim without seeing the photo. The earlier acceptance of "no attachment
+   download" was wrong for images.
+2. People cannot change a reply before it goes out. The decision API takes `reply_text`, the console offers
+   no way to use it, and a release allows no change.
+3. After a takeover nobody can answer: the agent stops and the person has no text field. The second half of
+   FR-ESC-02 (the agent drafts suggestions on request) was never built and was in no task.
+
+### C. M7b "people finish the work in the console" (no model call, no recording, USD 0)
+**No code before the owner approves the plan.** The owner writes and commits the feature file. Scope:
+1. **Photos:** the approval page and the ticket page show the buyer's images, larger on click, the model's
+   description beside them and labelled as made by a model. Served by the API to a signed-in user who may
+   see the ticket, never by a storage link; raster images only, never a quarantined file, type taken from
+   the content, no script can run from it. Other attachment types stay as they are.
+2. **Edit before sending:** whoever may release a held reply may change its text first; an approver may
+   change the draft in the console. Both texts are kept; the audit trail names the person.
+3. **Own reply after a takeover:** the ticket's owner writes and sends it, also where the agent declined to
+   answer. The worker sends it, exactly once.
+4. **Close ticket**, with a reason.
+5. **Checks on a person's text:** code blocks an explicit amount that is not authorised, another party's
+   data and internal data, and says what to change. The model check is advisory; where it is unavailable,
+   as in replay, the page says "not checked" and does not block.
+6. **Unverified sender:** the plan proposes how a person answers. Today's address rule is not widened
+   without the owner's decision.
+7. **Answers to M8.9, moved here:** an answered later mail no longer blocks a release; with two held replies
+   the ticket stays open after one is sent. The matched sanctions entry is shown to compliance and
+   supervisors only. The console shows `human_requested` first and keeps the older reason visible; a
+   stricter reason such as `injection_suspected` is never hidden.
+8. **Texts:** on a resolved ticket "Take ticket" says what a takeover does there (later messages from this
+   buyer come to the person instead of the agent). The approval page says in one sentence what the
+   approval does and whether money moves; for a claim "Step 1 of 2: registers the claim, no money moves"
+   and "Step 2 of 2: issues a credit note of GBP 469.44".
+9. **`make demo-ui`:** a person sees the photo, edits the reply of email 2 before the release, and answers
+   emails 3 and 4 by hand after taking them.
+10. The plan lists the behaviour that needs Gherkin.
+
+### D. New M8 task directly after M8.0: AI drafts on request (FR-ESC-02)
+Task M8.0b. It follows M8.0 so that prompts are recorded once.
+
 ## v1.1.23 — 2026-12-23 (M6 accepted and merged; owner rulings for M7)
 
 M6 is accepted. PR #8 was merged as c75833b (parents aafaf03 and 65615af; the tree equals the tree
