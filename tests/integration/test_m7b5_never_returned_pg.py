@@ -20,7 +20,7 @@ from api.console.events import SHOWN_KEYS
 from api.console.operations import OPERATIONS
 from fakes import m7b5_env as rows
 from fakes.console_contract import NEVER, operation_of
-from fakes.m7b5_env import add_passage, insert
+from fakes.m7b5_env import add_passage, insert, own_documents
 from fakes.m54a_pg import digest, new_token
 from fakes.m54b_env import Env, credit_note, eur
 from fakes.m54b_fixtures import env, signing_keys
