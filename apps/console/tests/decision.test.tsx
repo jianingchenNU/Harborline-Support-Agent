@@ -113,7 +113,7 @@ test("a newer revision that arrives while the form is open locks it", async () =
   revision = 2;
   await act(() => reloadPaths(client, ["/v1/approvals"]));
   await screen.findByText("revision 2, stale");
-  expect(screen.getByRole("alert")).toHaveTextContent("Nothing has been sent.");
+  expect(screen.getByRole("alert")).toHaveTextContent("What you entered was not sent.");
   expect(approve()).toBeDisabled();
   await userEvent.click(screen.getByRole("button", { name: "Decide again" }));
   expect(approve()).toBeEnabled();

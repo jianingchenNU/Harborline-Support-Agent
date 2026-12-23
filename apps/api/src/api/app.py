@@ -27,6 +27,7 @@ from api.approvals import minting
 from api.approvals import routes as approval_routes
 from api.approvals.service import REPLY_GUARD_TIMEOUT_S, ReplyGuard
 from api.auth import PatAuthMiddleware, Unauthenticated, unauthenticated_response
+from api.console import routes as console_routes
 from api.inbound import (
     ArqEnqueuer,
     GenericAdapter,
@@ -214,6 +215,13 @@ def create_app(
     app.include_router(
         sessions.build_router(
             session_factory=session_factory, clock=clock, session_clock=session_clock
+        )
+    )
+    app.include_router(
+        console_routes.build_router(
+            session_factory=session_factory,
+            clock=clock,
+            wall_clock=utcnow if settings.fixed_now is not None else clock,
         )
     )
     # Approver authentication (M5.4a, m5b-plan §3.1): /v1/approvals and /v1/tickets need a

@@ -1,0 +1,16 @@
+import type { ErrorTexts } from "@/lib/error-texts/kinds";
+import { holdReasonText } from "@/lib/hold-reasons";
+
+/** Codes of release and discard; the general codes are in src/lib/error-text.ts. */
+export const TICKET_ERRORS: ErrorTexts = {
+  already_decided: ({ status }) => {
+    if (status === "released") return "This reply has already been released.";
+    if (status === "discarded") return "This reply has already been discarded.";
+    return "This reply has already been decided.";
+  },
+  newer_message: "The buyer has written again since this reply was drafted.",
+  not_discardable: ({ reason }) => `This reply cannot be discarded. ${holdReasonText(reason)}`,
+  not_held: "This reply is no longer waiting for a person.",
+  not_releasable: ({ reason }) => `This reply cannot be released. ${holdReasonText(reason)}`,
+  stale_draft: "There is a newer draft of this reply.",
+};

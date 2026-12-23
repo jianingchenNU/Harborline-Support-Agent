@@ -1,7 +1,7 @@
 """The console contract document, `contracts/openapi-console.json` (M7.B2).
 
-It is made from the real approval router and from `planned_router`, which declares the
-operations that later tasks build (M7.B4 to B6). **Nothing here is served**: `api.app` never
+It is made from the real routers and from `planned_router`, which declares the
+operations that later tasks build (M7.B4, M7.B6). **Nothing here is served**: `api.app` never
 imports this module, and a planned function has no body. A task that builds an operation adds the
 real route with the same `docs(...)` and deletes it here; the document must not change by that.
 """
@@ -13,11 +13,12 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, FastAPI, Path, Query
+from fastapi import APIRouter, FastAPI, Path
 
 from api import sessions
 from api.approvals import routes as approval_routes
 from api.console import models as m
+from api.console import routes as console_routes
 from api.console.operations import OPERATIONS, docs
 
 SESSION_COOKIE = "__Host-hl_session"
@@ -53,34 +54,11 @@ DESCRIPTION = (
 
 TicketId = Annotated[UUID, Path()]
 DraftId = Annotated[UUID, Path()]
-Cursor = Annotated[str | None, Query(description="`next_cursor` of the page before; opaque.")]
 
 
 def planned_router() -> APIRouter:
     """The operations that no running API serves yet."""
     router = APIRouter(prefix="/v1")
-
-    @router.get("/tickets", **docs("tickets_list"))
-    async def tickets(  # pyright: ignore[reportUnusedFunction]
-        queue: Annotated[
-            m.TicketQueue | None, Query(description="Defined in rest-api.md; absent: all tickets.")
-        ] = None,
-        status: m.TicketStatusName | None = None,
-        reason: Annotated[str | None, Query(description="Equals `status_reason`.")] = None,
-        flag: Annotated[str | None, Query(description="One of `flags`.")] = None,
-        cursor: Cursor = None,
-    ) -> Any:
-        raise NotImplementedError
-
-    @router.get("/tickets/{ticket_id}", **docs("tickets_detail"))
-    async def ticket(ticket_id: TicketId) -> Any:  # pyright: ignore[reportUnusedFunction]
-        raise NotImplementedError
-
-    @router.get("/tickets/{ticket_id}/events", **docs("tickets_events"))
-    async def events(  # pyright: ignore[reportUnusedFunction]
-        ticket_id: TicketId, cursor: Cursor = None
-    ) -> Any:
-        raise NotImplementedError
 
     @router.post("/tickets/{ticket_id}/drafts/{draft_id}/release", **docs("drafts_release"))
     async def release(  # pyright: ignore[reportUnusedFunction]
@@ -116,6 +94,13 @@ def contract_document() -> dict[str, Any]:
             session_factory=_not_used,
             clock=lambda: datetime.now(UTC),
             session_clock=lambda: datetime.now(UTC),
+        )
+    )
+    app.include_router(
+        console_routes.build_router(
+            session_factory=_not_used,
+            clock=lambda: datetime.now(UTC),
+            wall_clock=lambda: datetime.now(UTC),
         )
     )
     app.include_router(planned_router())
