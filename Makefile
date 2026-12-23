@@ -13,7 +13,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: test-only test-db-clean dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit
+.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -54,7 +54,13 @@ migrate: ## Apply Alembic migrations (schemas app, logistics, mcp), then the Lan
 alembic-check: ## Fail if models and migrations differ (all three Alembic envs, on the test template)
 	$(TEST_DB) alembic-check
 
-check: lint typecheck alembic-check test ## Lint + typecheck + alembic check + tests
+# The stages are lint, typecheck, alembic-check and test; the dev database is not touched (it is
+# migrated by make migrate alone). Log with commit, tree, exit codes and durations: .check-logs/.
+check: ## Lint + typecheck + alembic check + tests; the last line says PASS or FAIL
+	@$(UV) run --frozen python -m scripts.check
+
+link-env: ## In a second git worktree: use the main worktree's .env (make env and make up refuse there)
+	@./scripts/link_env.sh
 
 env: ## Create .env, or append keys new in .env.example (never changes existing lines)
 	./scripts/dev_env.sh
