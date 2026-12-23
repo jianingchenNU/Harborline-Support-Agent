@@ -2,3 +2,4 @@
 .npm-cache/
 next-env.d.ts
 package-lock.json
+src/api/generated/
