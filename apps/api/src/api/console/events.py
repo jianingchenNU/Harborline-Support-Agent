@@ -78,7 +78,7 @@ _SHOWN = {
     "ticket.review_requested": "message_id reason",
     "ticket.sanctions_hit": "message_id list_version",
     "ticket.sla_restarted": "message_id sla_due_at_from sla_due_at_to priority",
-    "ticket.status_changed": "from to reason",
+    "ticket.status_changed": "from to reason message_id",
     "ticket.taken_over": "user_id open_approvals previous_assignee",
     "ticket.triaged": "message_id primary_intent urgency priority sla_business_hours sla_due_at"
     " subtasks",

@@ -29,7 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.approvals import other_pending
-from agent.held_reply import newest_draft_id, other_needs_person, reply_facts, reply_recipient
+from agent.held_reply import newest_draft_id, other_open_need, reply_facts, reply_recipient
 from agent.nodes.send_gate import EVENT_HELD, hold_draft
 from agent.nodes.send_reply import lock_recipient
 from agent.nodes.update_ticket import CLARIFYING_QUESTION, NEEDS_INFO
@@ -196,12 +196,12 @@ async def _move_ticket(
 ) -> None:
     """As `update_ticket` does after a sent reply. A ticket that left the queue during the send
     (somebody took it, an escalation) or waits for another message's approval stays; so does one on
-    which another message still needs a person, who ends it by taking it."""
+    which another message still needs a person (`other_open_need`), who ends it by taking it."""
     if (
         ticket.status != TicketStatus.HUMAN_REVIEW.value
         or not agent_actionable(ticket.status, ticket.assignee_id, ticket.flags or [])
         or await other_pending(session, ticket.id, draft.message_id)
-        or await other_needs_person(session, ticket.id, draft.message_id) is not None
+        or await other_open_need(session, ticket, draft.message_id, person_released=True)
     ):
         return
     if draft.kind == CLARIFYING_QUESTION:

@@ -15,24 +15,12 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.held_reply import reply_facts
+from agent.held_reply import held_draft, reply_facts
 from agent.release_policy import ReleaseCheck, release_check
 from common.tickets.models import Message, Ticket
 
-# The newest draft of the ticket `t` when it is held and nobody has decided it since. An approver's
-# text keeps the status `approved` when it is held, so the `draft.held` event says that it is; a
-# decision older than the last hold does not count (the worker held the reply again).
-HELD_JOIN = """
- LEFT JOIN LATERAL (
-   SELECT d.id AS draft_id, d.message_id, h.reason, h.at
-   FROM (SELECT id, message_id, status FROM app.reply_drafts WHERE ticket_id = t.id
-         ORDER BY created_at DESC, version DESC, id DESC LIMIT 1) d
-   JOIN LATERAL (SELECT e.at, coalesce(e.payload ->> 'reason', '') AS reason
-         FROM app.ticket_events e WHERE e.ticket_id = t.id AND e.type = 'draft.held'
-         AND e.payload ->> 'draft_id' = d.id::text ORDER BY e.id DESC LIMIT 1) h ON true
-   WHERE d.status IN ('held', 'approved') AND NOT EXISTS (
-         SELECT 1 FROM app.reply_decisions r WHERE r.draft_id = d.id AND r.at > h.at)
- ) held ON true"""
+# The newest draft of the ticket `t` when it is held and undecided (`agent.held_reply`)
+HELD_JOIN = f" LEFT JOIN LATERAL ({held_draft('ticket_id = t.id')}) held ON true"
 
 _HELD = text(
     "SELECT held.draft_id, held.message_id, held.reason, held.at,"

@@ -94,7 +94,7 @@ async def test_an_event_older_than_the_last_close_does_not_count(
     assert await release_and_send(env, lee, ticket, draft) == MOVED[kind]
 
 
-@pytest.mark.parametrize("reason", ["autonomy_review", "decline_review", "approval_rejected"])
+@pytest.mark.parametrize("reason", ["autonomy_review", "decline_review"])
 @pytest.mark.parametrize("kind", KINDS)
 async def test_another_messages_releasable_reason_does_not_count(
     env: Env, kind: str, reason: str

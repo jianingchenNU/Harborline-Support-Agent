@@ -40,8 +40,8 @@ ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-12-17
   priority).
 
 After a sent reply the ticket is `resolved`, or `awaiting_customer` after a clarifying question
-(M6.3). When another message of the ticket still needs a person (`agent.held_reply`,
-`other_needs_person`; M7 gate round 1) it goes to `human_review` with that message's reason instead.
+(M6.3). When another message of the ticket still needs a person (the rule and its table:
+`agent.held_reply.other_open_need`) it goes to `human_review` with that message's reason instead.
 
 These events and the `→ triaged` change follow from model output: actor "agent" (ruling 1). The
 move back to `human_review` has the actor of its reason, as in `human_review`.
@@ -64,7 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.approvals import other_pending
 from agent.classification import Classification
 from agent.deps import load_message, load_ticket, record_effect, run_context
-from agent.held_reply import other_needs_person
+from agent.held_reply import other_open_need
 from agent.nodes.human_review import actor_for, effective_reason, needs_person
 from agent.state import TicketState
 from common.logging import get_logger
@@ -284,11 +284,16 @@ def resolves(state: TicketState) -> bool:
 async def _kept_for_other(session: AsyncSession, state: TicketState, ticket: Ticket) -> bool:
     """Instead of ending the ticket after a sent reply: `human_review` with the reason of another
     message that still needs a person. False when there is none."""
-    reason = await other_needs_person(session, ticket.id, UUID(state["message_id"]))
-    if reason is None:
+    need = await other_open_need(session, ticket, UUID(state["message_id"]), person_released=False)
+    if need is None:
         return False
     await set_status(
-        session, ticket, TicketStatus.HUMAN_REVIEW, reason=reason, actor=actor_for(reason)
+        session,
+        ticket,
+        TicketStatus.HUMAN_REVIEW,
+        reason=need.reason,
+        actor=actor_for(need.reason),
+        message_id=need.message_id,
     )
     return True
 
@@ -349,6 +354,7 @@ async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str,
                     TicketStatus.HUMAN_REVIEW,
                     reason=reason,
                     actor=actor_for(reason),
+                    message_id=UUID(state["message_id"]),
                 )
         if may_change and asks_customer(state):
             await await_customer(session, state, ticket)
