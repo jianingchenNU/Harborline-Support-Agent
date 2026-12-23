@@ -358,6 +358,10 @@ async def test_without_a_present_release_nothing_is_sent(env: Env, state: str) -
     worker = ReleaseWorker(env)
     await worker.run(draft)
     await assert_no_mail(env, worker, ticket, draft)
+    if state == "newer_version":  # never left `released` without a mail: held again, and why
+        status = "held"
+        last = (await events(env, ticket, "draft.held"))[-1]
+        assert last["payload"] == {"draft_id": str(draft), "reason": "ticket_changed"}
     assert (await draft_row(env, draft))["status"] == status
 
 
