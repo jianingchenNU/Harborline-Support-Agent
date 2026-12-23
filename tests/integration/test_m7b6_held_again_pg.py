@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from arq import Retry
 
 from fakes.m7b5_env import add_draft, held_ticket
 from fakes.m7b6_env import (
@@ -88,7 +89,8 @@ async def test_a_lease_lost_during_the_send_never_gives_a_second_mail(env: Env) 
         )
 
     worker.outbound.before = steal
-    assert await worker.run(draft) == "lease_lost"
+    with pytest.raises(Retry):  # gate round 1, S1: somebody has to find the row `sending`
+        await worker.run(draft)
     assert [r["status"] for r in await mail_rows(env, draft)] == ["sending"]
     other = ReleaseWorker(env, holder="release-w2")
     other.later()

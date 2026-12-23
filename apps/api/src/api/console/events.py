@@ -76,7 +76,7 @@ _SHOWN = {
     "ticket.priority_raised": "from to message_id sla_due_at_from sla_due_at_to",
     "ticket.processing_stuck": "message_id",
     "ticket.review_requested": "message_id reason",
-    "ticket.sanctions_hit": "message_id matched list_version",
+    "ticket.sanctions_hit": "message_id list_version",
     "ticket.sla_restarted": "message_id sla_due_at_from sla_due_at_to priority",
     "ticket.status_changed": "from to reason",
     "ticket.taken_over": "user_id open_approvals previous_assignee",
