@@ -7,7 +7,8 @@ queue or with an assignee, except exactly
 
 (a) the review exit of owner ruling 13: the message's only need is the move into review it made
     itself for a model reason, nothing was drafted, and the ticket left review by that exit since;
-(b) a person released the reply to a newer message while this one only had a held reply (M8.9);
+(b) a person released the reply to a newer message while this one only had a held reply, never
+    released (M8.9);
 (c) a person discarded this message's reply and released another one afterwards.
 
 Also: at most one mail row per draft and one mail per row. And a ticket in review on which nothing
@@ -77,6 +78,8 @@ CLAIM_MAILS = ["claim_l0", "claim_l1"]
 MAILS = [*PLAIN_MAILS, *CLAIM_MAILS]
 APPROVAL_ACTIONS = ["approve", "blocked", "reject", "expiry"]
 DRAFT_ACTIONS = ["release", "release_refused", "release_crash", "release_cut", "discard"]
+# M7 gate round 4: the person releases, the job runs later (at any later step) or never
+DRAFT_ACTIONS += ["release_unrun", "late_job"]
 ACTIONS = [*APPROVAL_ACTIONS, *DRAFT_ACTIONS, "takeover"]
 # the send policy's limit per address: a matter of time, not of who needs a person
 RATE_LIMITED = {"code": "not_releasable", "reason": "reply_rate_limited"}
@@ -84,6 +87,7 @@ RATE_LIMITED = {"code": "not_releasable", "reason": "reply_rate_limited"}
 # hands off seldom gets to a sent reply
 WEIGHTS = {"clean_l0": 4, "clean_l1": 4, "question_l0": 2, "question_l1": 2, "release": 5}
 WEIGHTS |= {"release_refused": 2, "release_crash": 2, "release_cut": 2, "approve": 3}
+WEIGHTS |= {"release_unrun": 3, "late_job": 4}
 
 
 @dataclass(frozen=True)
@@ -113,6 +117,7 @@ class Run:
         self.inbound: list[uuid.UUID] = []
         self.outbounds: list[Any] = []
         self.claimed = False
+        self.unrun: list[uuid.UUID] = []  # released drafts whose job has not run
         self.holders = 0
         self.levels = {"claim": "L0", "order": "L0"}
         self.people: dict[str, User] = {}
@@ -168,8 +173,11 @@ class Run:
             _, shown = held
             if shown["release_blocked_by"] is None:
                 steps += ["release", "release_refused", "release_crash", "release_cut"]
+                steps.append("release_unrun")
             if shown["can_discard"]:
                 steps.append("discard")
+        if self.unrun:
+            steps.append("late_job")
         row = await ticket_of(self.world.api, self.ticket)
         if row["assignee_id"] is None and row["status"] not in ("closed", "resolved", "new"):
             steps.append("takeover")
@@ -189,6 +197,10 @@ class Run:
             response = await self.world.api.takeover(who, self.ticket)
             assert response.status_code == 200, response.text
             await self._drain()
+        elif name == "late_job":
+            job = ReleaseWorker(self.world.api)
+            self.outbounds.append(job.outbound)
+            await job.run(self.unrun.pop(0))
         else:
             await self._draft(name)
 
@@ -304,6 +316,9 @@ class Run:
             return
         response = await release(api, who, ticket, draft)
         assert response.status_code == 200, response.text
+        if name == "release_unrun":
+            self.unrun.append(draft)
+            return
         job = ReleaseWorker(api)
         self.outbounds.append(job.outbound)
         if name == "release_refused":
@@ -593,6 +608,10 @@ class Facts:
             return False
         if set(self.needs(message, ticket)) - RELEASABLE:
             return False
+        if any(
+            d["draft_id"] == drafts[-1]["id"] and d["decision"] == "release" for d in self.decisions
+        ):
+            return False  # a released reply that was not sent is more than a held one (round 4)
         holds = [
             e["payload"]["reason"]
             for e in self.events

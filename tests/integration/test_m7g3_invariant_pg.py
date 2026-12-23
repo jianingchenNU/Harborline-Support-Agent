@@ -66,3 +66,26 @@ async def test_a_later_answered_message_blocks_the_release_of_an_approved_reply(
     assert outcome.violation is None, str(outcome.violation)
     assert outcome.steps == steps
     assert "later_buyer_message_blocks" in outcome.seen
+
+
+# M7 gate round 4, S1: a released reply that was not sent yet, and a later one is released
+S1 = {
+    "job_after_the_next_message": [
+        "clean_l0", "release_unrun", "clean_l0", "late_job", "release",
+    ],
+    "job_after_the_next_release": [
+        "clean_l0", "release_unrun", "clean_l0", "release", "late_job",
+    ],
+    "then_a_clarifying_question": [
+        "clean_l0", "release_unrun", "question_l0", "late_job", "release",
+    ],
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", S1)
+async def test_a_released_reply_not_sent_yet_is_not_forgotten(
+    tmp_path: Path, signing_keys: SigningKeys, name: str
+) -> None:
+    outcome = await play(tmp_path, signing_keys, scripted(S1[name]))
+    assert outcome.violation is None, f"{outcome.steps}\n{outcome.violation}"
+    assert outcome.steps == S1[name]
