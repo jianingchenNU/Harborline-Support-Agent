@@ -1,5 +1,37 @@
 # Spec changelog
 
+## v1.1.23 — 2026-12-23 (M6 accepted and merged; owner rulings for M7)
+
+M6 is accepted. PR #8 was merged as c75833b (parents aafaf03 and 65615af; the tree equals the tree
+of 65615af). The two commits after a48bee9 touch the CI workflow and three test files only: the
+first CI run of M6 failed 17 cases that relied on Mailpit, the generated seed or KB rows of the
+developer machine.
+
+### Owner rulings on M6 (2026-12-22)
+1. **The agent decisions of v1.1.22 are accepted as built**, including the demo reply held at L0, the
+   handoff rules and the lead's recommendation: **no live use before M8.0**.
+2. **Lock order between the SLA step and the approver's decision or takeover** (delta review of
+   v1.1.22): fixed test first, as the first Tier 1 task of the M7 backend track, before the console
+   uses those clicks. **Until then the SLA cron stays off.**
+3. **M8.0 "money statements are judged by the model" is the first task of M8.**
+
+### Owner rulings on how M7 is built (2026-12-22)
+1. **Tests faster and isolated first** (M9.7 brought forward), before any feature work: unit tests in
+   parallel across the cores; integration tests on databases of their own, one per worker, created
+   from a template, never on the dev database, so that two agents can run tests at the same time.
+   Totals before and after are equal, nothing is skipped, durations are reported.
+2. **One full run per commit:** `make check` writes its log with the commit hash; the lead does not
+   repeat it on the same commit and tree. The gate reviewer still runs its own.
+3. **At most three parallel tracks**, each in its own git worktree with its own test databases:
+   backend, ticket screens, approval screens. One agent owns a file at a time; the contract, the
+   Makefile, compose and CI change only on the backend track. Normal merges into `m7-console`.
+4. **Two tiers.** Tier 1 (a test commit, then an implementation commit): sign-in and sessions,
+   anything that sends mail or decides an approval, release and discard, the migration and grants,
+   anything that touches `packages/policy`, the guards or commerce-mcp. Tier 2 (one agent, tests and
+   code in one commit): screens, components, the demo script, docs, screenshots, CI and build files.
+   Tests still exist and pass, and the gate review covers everything.
+5. **A draft pull request from the first day**, so that CI runs on every push.
+
 ## v1.1.22 — 2026-12-22 (M6: drafting and guards, reply rulings of M6.5, evals; agent decisions pending owner review)
 
 ### Gate round 4 failed; the reader work is stopped (owner ruling 2026-12-22)
