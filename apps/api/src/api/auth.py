@@ -9,6 +9,9 @@ shape is checked first, so a malformed value never reaches the database. Roles a
 `app.users` on every request, never from the token. The token, the header and the digest are
 never logged, echoed or put into an exception message (owner ruling 5).
 
+A request with the console's session cookie is authenticated before this by
+`api.sessions.SessionAuthMiddleware` (M7.B4), which leaves the same `AuthenticatedUser`.
+
 Routes read the result from `request.state.user` (`authenticated_user`).
 """
 
@@ -32,7 +35,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from common.approvals.models import PersonalAccessToken, User
 
-PROTECTED_PREFIXES = ("/v1/approvals", "/v1/tickets")
+PROTECTED_PREFIXES = ("/v1/approvals", "/v1/tickets", "/v1/auth/me", "/v1/auth/logout")
 _BEARER = re.compile(r"Bearer (hlpat_[A-Za-z0-9_-]{43})")
 _AUDIT_EXPIRED = text(
     "INSERT INTO app.pat_audit (pat_id, user_id, action, actor, at)"
@@ -123,7 +126,8 @@ def is_protected(path: str) -> bool:
 
 class PatAuthMiddleware:
     """ASGI middleware: authenticates every request under the protected prefixes before routing
-    and body validation; stores the `AuthenticatedUser` in `scope["state"]["user"]`."""
+    and body validation; stores the `AuthenticatedUser` in `scope["state"]["user"]`. A request
+    that a console session already authenticated passes."""
 
     def __init__(
         self,
@@ -138,6 +142,9 @@ class PatAuthMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not is_protected(str(scope.get("path", ""))):
+            await self.app(scope, receive, send)
+            return
+        if isinstance(scope.get("state", {}).get("user"), AuthenticatedUser):
             await self.app(scope, receive, send)
             return
         values = Headers(scope=scope).getlist("authorization")

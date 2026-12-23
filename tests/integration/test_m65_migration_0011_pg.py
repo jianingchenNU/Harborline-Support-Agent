@@ -39,13 +39,13 @@ def alembic(*args: str) -> subprocess.CompletedProcess[str]:
 
 def test_the_database_is_at_0011_and_alembic_check_is_clean() -> None:
     cur = alembic("current")
-    assert "0012 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
+    assert "0013 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
     check = alembic("check")
     assert check.returncode == 0, check.stdout + check.stderr
 
 
 def test_the_revision_chains_onto_0010_and_is_the_head() -> None:
-    assert mig.head() == "0012"
+    assert mig.head() == "0013"
     assert str(mig.revisions()["0011"].down_revision) == "0010"
 
 

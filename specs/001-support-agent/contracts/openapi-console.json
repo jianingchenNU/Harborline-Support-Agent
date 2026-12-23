@@ -3207,6 +3207,18 @@
             "format": "date-time",
             "title": "Held At"
           },
+          "to_addr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Addr",
+            "description": "The verified address a release would send to. Null when there is none: then it is not releasable."
+          },
           "release_blocked_by": {
             "anyOf": [
               {
@@ -3230,6 +3242,7 @@
           "message_id",
           "reason",
           "held_at",
+          "to_addr",
           "release_blocked_by",
           "can_discard"
         ],
@@ -4149,7 +4162,7 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Payload",
-            "description": "Ids, codes, amounts and versions (rest-api.md, event tables), without the keys `raw_sha256` and `against`."
+            "description": "Ids, codes, amounts and versions: the keys rest-api.md allows for the type (`What the audit trail shows`); empty for a type it does not name."
           },
           "policy_version": {
             "anyOf": [

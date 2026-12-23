@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -13,6 +14,12 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from common.clock import fixed_clock_allowed, refusal_message
 from common.money import Money
+
+# scheme://host[:port] as a browser writes it in the Origin header
+_ORIGIN = re.compile(
+    r"(?P<scheme>https?)://[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::(?P<port>[1-9][0-9]{0,4}))?"
+)
+_DEFAULT_PORT = {"http": 80, "https": 443}
 
 
 class Settings(BaseSettings):
@@ -108,6 +115,10 @@ class Settings(BaseSettings):
     # the API signs (private key, PKCS8 PEM). Both written by scripts/approval_keys.py in dev.
     approval_verify_keys_file: Path | None = None
     approval_signing_key_file: Path | None = None
+    # M7.B4: the one origin the console is served from, compared exactly with the Origin header of
+    # a sign-in and of every console request that changes something. Anything but
+    # scheme://host[:port] stops the start.
+    console_origin: str = "http://localhost:3000"
     # M5.6 approval SLA cron (worker): off unless enabled. A running dev worker would otherwise
     # run it on the wall clock against the dev database and act on test rows during `make check`.
     approval_sla_cron_enabled: bool = False
@@ -176,6 +187,22 @@ class Settings(BaseSettings):
     def _blank_host_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("console_origin", mode="after")
+    @classmethod
+    def _one_exact_origin(cls, value: str) -> str:
+        match = _ORIGIN.fullmatch(value)
+        port = int(match["port"]) if match and match["port"] else None
+        if (
+            match is None
+            or (port is not None and port > 65535)
+            or port == _DEFAULT_PORT[match["scheme"]]
+        ):
+            raise ValueError(
+                "CONSOLE_ORIGIN must be http(s)://host[:port]: lower case, no path or trailing"
+                " slash, no default port"
+            )
         return value
 
     @field_validator("valkey_url", mode="after")

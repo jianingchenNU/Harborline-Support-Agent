@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
@@ -22,18 +23,19 @@ KEY_ORDER = ("finance", "supervisor")  # "the first missing role in the order fi
 KEY_INVALIDATED = "approval.key_invalidated"
 
 _KEY_ROWS = text(
-    "SELECT d.id, d.user_id, d.role_key, d.decision, d.pat_id, d.replaces_decision_id, d.at,"
+    "SELECT d.approval_id, d.revision, d.id, d.user_id, d.role_key, d.decision,"
+    " d.pat_id, d.replaces_decision_id, d.at,"
     " u.active, u.roles, p.revoked_at, p.expires_at"
     " FROM app.approval_decisions d"
     " JOIN app.users u ON u.id = d.user_id"
     " JOIN app.personal_access_tokens p ON p.id = d.pat_id"
-    " WHERE d.approval_id = :approval_id AND d.revision = :revision"
+    " WHERE d.approval_id = ANY(CAST(:approval_ids AS uuid[]))"
     " AND d.decision IN ('approve', 'edit')"
     " ORDER BY d.at, d.id"
 )
 _RECORDED = text(
     "SELECT payload ->> 'decision_id' AS decision_id FROM app.ticket_events"
-    " WHERE ticket_id = :ticket_id AND type = :type AND payload ->> 'approval_id' = :approval_id"
+    " WHERE ticket_id = ANY(CAST(:ticket_ids AS uuid[])) AND type = :type"
 )
 
 
@@ -90,6 +92,11 @@ def _cause(
     return None
 
 
+def is_overdue(status: str, due_at: datetime, now: datetime) -> bool:
+    """Due (the moment itself included, as in the SLA cron) and still waiting for a decision."""
+    return status == "awaiting_approval" and due_at <= now
+
+
 async def key_state(
     session: AsyncSession,
     *,
@@ -98,16 +105,31 @@ async def key_state(
     revision: int,
     now: datetime,
 ) -> KeyState:
-    rows = (
-        await session.execute(_KEY_ROWS, {"approval_id": approval_id, "revision": revision})
-    ).all()
-    recorded = {
-        r.decision_id
-        for r in await session.execute(
-            _RECORDED,
-            {"ticket_id": ticket_id, "type": KEY_INVALIDATED, "approval_id": str(approval_id)},
-        )
-    }
+    states = await key_states(session, [(approval_id, ticket_id, revision)], now=now)
+    return states[approval_id]
+
+
+async def key_states(
+    session: AsyncSession, requests: Sequence[tuple[UUID, UUID, int]], *, now: datetime
+) -> dict[UUID, KeyState]:
+    """The keys of some requests, each (approval id, ticket id, revision), by approval id: two
+    statements for any number of requests."""
+    if not requests:
+        return {}
+    revisions = {approval_id: revision for approval_id, _, revision in requests}
+    keys: dict[UUID, list[Any]] = {approval_id: [] for approval_id in revisions}
+    for r in await session.execute(_KEY_ROWS, {"approval_ids": list(revisions)}):
+        if r.revision == revisions[r.approval_id]:
+            keys[r.approval_id].append(r)
+    invalidated = await session.execute(
+        _RECORDED,
+        {"ticket_ids": list({t for _, t, _ in requests}), "type": KEY_INVALIDATED},
+    )
+    recorded = {r.decision_id for r in invalidated}  # ids of decisions, so of one request each
+    return {approval_id: _state(rows, recorded, now) for approval_id, rows in keys.items()}
+
+
+def _state(rows: Sequence[Any], recorded: set[str], now: datetime) -> KeyState:
     state = KeyState()
     replaced = {r.replaces_decision_id for r in rows if r.replaces_decision_id is not None}
     for r in rows:
@@ -138,4 +160,13 @@ def key_to_give(user_roles: frozenset[str], required: Sequence[str], state: KeyS
     return None
 
 
-__all__ = ["KEY_INVALIDATED", "KEY_ORDER", "Key", "KeyState", "key_state", "key_to_give"]
+__all__ = [
+    "KEY_INVALIDATED",
+    "KEY_ORDER",
+    "Key",
+    "KeyState",
+    "is_overdue",
+    "key_state",
+    "key_states",
+    "key_to_give",
+]

@@ -1,6 +1,7 @@
 """FastAPI application factory: ops endpoints (/healthz, /readyz, /metrics), the inbound
-email webhook (api.inbound), approver authentication (api.auth) and the approval API
-(api.approvals: queue, detail, decision, takeover, token minting)."""
+email webhook (api.inbound), approver authentication (api.auth), the console sign-in and its
+sessions (api.sessions) and the approval API (api.approvals: queue, detail, decision,
+takeover, token minting)."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from datetime import datetime
 from arq.connections import RedisSettings
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from langchain_core.language_models import BaseChatModel
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, generate_latest
 from starlette.routing import Route
@@ -21,10 +22,12 @@ from starlette.routing import Route
 from agent.drafting.guard_model import ROLE as GUARD_ROLE
 from agent.drafting.guard_model import reply_text_guard
 from agent.llm.router import ModelRouter, build_runtime_router
+from api import sessions
 from api.approvals import minting
 from api.approvals import routes as approval_routes
 from api.approvals.service import REPLY_GUARD_TIMEOUT_S, ReplyGuard
 from api.auth import PatAuthMiddleware, Unauthenticated, unauthenticated_response
+from api.console import routes as console_routes
 from api.inbound import (
     ArqEnqueuer,
     GenericAdapter,
@@ -128,6 +131,7 @@ def create_app(
     clock: Callable[[], datetime] | None = None,
     require_signing_key: bool = False,
     reply_guard: ReplyGuard | None = None,
+    session_clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     # M6.4: the service clock; a fixed demo clock (common.clock) only with replay models and the
@@ -136,6 +140,8 @@ def create_app(
         settings.fixed_now, model_mode=settings.model_mode, erp_adapter=settings.erp_adapter
     )
     clock = clock or service_clock
+    # M7.B4: console sessions live on the real clock, also when the service clock stands (demo)
+    session_clock = session_clock or utcnow
     webhook_secret = _webhook_secret(settings)
 
     signing_key = _signing_key(settings, required=require_signing_key)
@@ -206,10 +212,30 @@ def create_app(
             wall_clock=utcnow if settings.fixed_now is not None else None,
         )
     )
+    app.include_router(
+        sessions.build_router(
+            session_factory=session_factory, clock=clock, session_clock=session_clock
+        )
+    )
+    app.include_router(
+        console_routes.build_router(
+            session_factory=session_factory,
+            clock=clock,
+            wall_clock=utcnow if settings.fixed_now is not None else clock,
+        )
+    )
     # Approver authentication (M5.4a, m5b-plan §3.1): /v1/approvals and /v1/tickets need a
     # personal access token, checked before routing and body validation (401 for every cause).
     # The inbound webhook keeps its HMAC.
     app.add_middleware(PatAuthMiddleware, session_factory=session_factory, clock=clock)
+    # M7.B4: added later, so it runs first: origin rule, session cookie, private answers
+    app.add_middleware(
+        sessions.SessionAuthMiddleware,
+        session_factory=session_factory,
+        clock=clock,
+        session_clock=session_clock,
+        console_origin=settings.console_origin,
+    )
 
     @app.exception_handler(Unauthenticated)
     async def _unauthenticated(  # pyright: ignore[reportUnusedFunction]
@@ -223,6 +249,14 @@ def create_app(
     ) -> Response:
         # No detail: the input (which may hold anything a client sent) is never echoed.
         return JSONResponse({"error": "validation_error"}, status_code=422)
+
+    @app.exception_handler(Exception)
+    async def _internal_error(  # pyright: ignore[reportUnusedFunction]
+        request: Request, _exc: Exception
+    ) -> Response:
+        # Starlette's own answer, made outside every middleware: the headers are set here
+        headers = sessions.PRIVATE_HEADERS if sessions.is_console_path(request.url.path) else None
+        return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)
 
     registry = CollectorRegistry()
     requests_total = Counter(

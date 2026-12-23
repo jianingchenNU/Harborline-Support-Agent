@@ -28,8 +28,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.approvals import minting, service
 from api.approvals.errors import ApiError
-from api.approvals.keys import key_state
+from api.approvals.keys import is_overdue, key_state, key_states
 from api.auth import AuthenticatedUser, authenticated_user
+from api.console.citations import Citations
 from api.console.models import KeyRole, RequestStatus
 from api.console.operations import docs
 from common.logging import get_logger
@@ -45,28 +46,30 @@ _PURGE = text(
 )
 _QUEUE = text(
     "SELECT r.id, r.ticket_id, t.ticket_no, r.round, r.tier, r.approvers_required,"
-    " r.assigned_to, r.due_at, r.revision, s.status"
+    " r.assigned_to, r.due_at, r.revision, s.status, t.flags AS ticket_flags"
     " FROM app.approval_requests r"
     " JOIN app.approval_status s ON s.id = r.id"
     " JOIN app.tickets t ON t.id = r.ticket_id"
     " WHERE s.status = :status ORDER BY r.due_at, r.id LIMIT :limit"
 )
 _DETAIL = text(
-    "SELECT r.*, t.ticket_no, s.status AS effective_status, s.closure_reason"
+    "SELECT r.*, t.ticket_no, t.flags AS ticket_flags, s.status AS effective_status,"
+    " s.closure_reason"
     " FROM app.approval_requests r"
     " JOIN app.approval_status s ON s.id = r.id"
     " JOIN app.tickets t ON t.id = r.ticket_id"
     " WHERE r.id = :id"
 )
 _DECISIONS = text(
-    "SELECT id, revision, user_id, decision, role_key, edited_action, policy_version, comment,"
-    " at, replaces_decision_id FROM app.approval_decisions WHERE approval_id = :id"
-    " ORDER BY at, id"
+    "SELECT d.id, d.revision, d.user_id, u.name AS user_name, d.decision, d.role_key,"
+    " d.edited_action, d.policy_version, d.comment, d.at, d.replaces_decision_id"
+    " FROM app.approval_decisions d JOIN app.users u ON u.id = d.user_id"
+    " WHERE d.approval_id = :id ORDER BY d.at, d.id"
 )
 
 # M6.1: the latest non-superseded draft of the request's message, and its stored photos
 _DRAFT = text(
-    "SELECT id, version, kind, language, subject, body_text, status, findings"
+    "SELECT id, version, kind, language, subject, body_text, status, findings, citations"
     " FROM app.reply_drafts"
     " WHERE message_id = :m AND status <> 'superseded' ORDER BY version DESC LIMIT 1"
 )
@@ -94,6 +97,17 @@ async def purge_tokens(session_factory: SessionFactory) -> None:
 
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
+
+
+def _shown_actions(actions: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Without `evidence_uris`, the storage addresses of a claim's photos (rest-api.md, "Never
+    returned"); the photos themselves are in `photos`."""
+    return [
+        {**a, "payload": {k: v for k, v in a["payload"].items() if k != "evidence_uris"}}
+        if isinstance(a.get("payload"), dict)
+        else a
+        for a in actions
+    ]
 
 
 def build_router(
@@ -161,10 +175,11 @@ def build_router(
         items: list[dict[str, Any]] = []
         async with session_factory() as session:
             rows = (await session.execute(_QUEUE, {"status": status, "limit": QUEUE_LIMIT})).all()
+            states = await key_states(
+                session, [(r.id, r.ticket_id, r.revision) for r in rows], now=now
+            )
             for r in rows:
-                state = await key_state(
-                    session, approval_id=r.id, ticket_id=r.ticket_id, revision=r.revision, now=now
-                )
+                state = states[r.id]
                 missing = state.missing(r.approvers_required)
                 if role is not None and role not in missing:
                     continue
@@ -181,7 +196,9 @@ def build_router(
                         "keys_missing": missing,
                         "assigned_to": r.assigned_to,
                         "due_at": _iso(r.due_at),
+                        "overdue": is_overdue(r.status, r.due_at, now),
                         "status": r.status,
+                        "ticket_flags": r.ticket_flags,
                     }
                 )
         return JSONResponse({"items": items})
@@ -200,16 +217,19 @@ def build_router(
             r = (await session.execute(_DETAIL, {"id": approval_id})).mappings().one_or_none()
             if r is None:
                 return ApiError(404, "not_found").response()
+            now = clock()
             state = await key_state(
                 session,
                 approval_id=approval_id,
                 ticket_id=r["ticket_id"],
                 revision=r["revision"],
-                now=clock(),
+                now=now,
             )
             decisions = (await session.execute(_DECISIONS, {"id": approval_id})).mappings().all()
             draft = (await session.execute(_DRAFT, {"m": r["message_id"]})).mappings().first()
             photos = (await session.execute(_PHOTOS, {"m": r["message_id"]})).mappings().all()
+            cited = [] if draft is None else list(draft["citations"])
+            sources = await Citations.load(session, [cited])
         actions = r["approved_actions"] if r["approved_actions"] is not None else r["actions"]
         return JSONResponse(
             {
@@ -228,15 +248,18 @@ def build_router(
                 "assigned_to": r["assigned_to"],
                 "requested_at": _iso(r["requested_at"]),
                 "due_at": _iso(r["due_at"]),
+                "overdue": is_overdue(r["effective_status"], r["due_at"], now),
                 "decided_at": _iso(r["decided_at"]),
-                "actions": actions,
-                "proposed_actions": r["actions"],
+                "ticket_flags": r["ticket_flags"],
+                "actions": _shown_actions(actions),
+                "proposed_actions": _shown_actions(r["actions"]),
                 "verdicts": r["verdicts"],
                 "decisions": [
                     {
                         "id": str(d["id"]),
                         "revision": d["revision"],
                         "user_id": str(d["user_id"]),
+                        "user_name": d["user_name"],
                         "decision": d["decision"],
                         "role_key": d["role_key"],
                         "edited_action": d["edited_action"],
@@ -261,6 +284,7 @@ def build_router(
                     "status": draft["status"],
                     # M6.2b: the output guard's findings on this version [{check, detail, source}]
                     "findings": list(draft["findings"] or []),
+                    "citations": [c.model_dump(mode="json") for c in sources.of(cited)],
                 },
                 "photos": [
                     {

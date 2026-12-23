@@ -21,17 +21,8 @@ from api.console.contract import contract_document
 from api.console.models import ErrorBody
 from api.console.operations import OPERATIONS
 
-# (operation, path in the body); M7.B5 adds these
-UNSERVED_FIELDS: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("approvals_list", "items[].overdue"),
-        ("approvals_list", "items[].ticket_flags"),
-        ("approvals_detail", "overdue"),
-        ("approvals_detail", "ticket_flags"),
-        ("approvals_detail", "draft_reply.citations"),
-        ("approvals_detail", "decisions[].user_name"),
-    }
-)
+# (operation, path in the body); every field is served since M7.B5
+UNSERVED_FIELDS: frozenset[tuple[str, str]] = frozenset()
 # the keys an error carries besides `error`
 DETAILS: dict[str, frozenset[str]] = {
     "not_pending": frozenset({"status"}),
@@ -41,6 +32,32 @@ DETAILS: dict[str, frozenset[str]] = {
     "not_discardable": frozenset({"reason"}),
     "reply_text_rejected": frozenset({"findings"}),
     "edit_rejected_by_policy": frozenset({"decision", "rule_ids"}),
+}
+
+# names of stored values that no response may have (rest-api.md "Never returned")
+NEVER = {
+    "access_token",
+    "token",
+    "token_sha256",
+    "pat_id",
+    "session_id",
+    "digest",
+    "password",
+    "raw_uri",
+    "raw_sha256",
+    "uri",
+    "sha256",
+    "headers",
+    "auth_results",
+    "authentication_results",
+    "extracted_text",
+    "policy_facts",
+    "sop_facts",
+    "evidence_snapshot",
+    "thread_id",
+    "checkpoint_ns",
+    "jti",
+    "against",
 }
 
 
@@ -120,4 +137,4 @@ def check_response(method: str, path: str, response: httpx.Response) -> None:
     assert set(body) - {"error"} == DETAILS.get(code, frozenset()), f"{code}: {sorted(body)}"
 
 
-__all__ = ["DETAILS", "UNSERVED_FIELDS", "check_body", "check_response", "operation_of"]
+__all__ = ["DETAILS", "NEVER", "UNSERVED_FIELDS", "check_body", "check_response", "operation_of"]

@@ -1031,6 +1031,12 @@ export type HeldReply = {
      */
     held_at: string;
     /**
+     * To Addr
+     *
+     * The verified address a release would send to. Null when there is none: then it is not releasable.
+     */
+    to_addr: string | null;
+    /**
      * Null: a specialist or a supervisor may release it. The release checks again.
      */
     release_blocked_by: ReleaseBlock | null;
@@ -1526,7 +1532,7 @@ export type TicketEventItem = {
     /**
      * Payload
      *
-     * Ids, codes, amounts and versions (rest-api.md, event tables), without the keys `raw_sha256` and `against`.
+     * Ids, codes, amounts and versions: the keys rest-api.md allows for the type (`What the audit trail shows`); empty for a type it does not name.
      */
     payload: {
         [key: string]: unknown;
