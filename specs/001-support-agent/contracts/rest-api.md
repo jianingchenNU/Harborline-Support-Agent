@@ -146,13 +146,17 @@ while the ticket is still there, and every `ticket.review_requested` after the l
 
 A reply that did not surely go out is an open need of its message too, whoever sent it: `reply.failed`
 (`send_failed`) and `message.reply_uncertain` (`reply_uncertain`) after the last change to `resolved` or
-`closed`, and a mail row still `sending` without that event (`reply_uncertain`, always). No newer record of
-the message ends it, only a `reply.sent` for the same message does.
+`closed`, and a mail row still `sending` without that event (`reply_uncertain`, always). So is a reply that a
+person released and that was not sent: the job has not run, or it held the draft again. It counts when its
+`reply.released` is after that last change; its reason is that of the draft's last `draft.held` after the
+release (such as `ticket_changed`), else that of the release. A discard of the draft ends it. No newer record
+of the message ends any of these, only a `reply.sent` for the same message does.
 
 No sent reply ends a ticket while another message has an open need:
 
 | Reason of the need | After a released reply | After a reply the agent sent itself |
 |---|---|---|
+| any, of a reply that was released and not sent | counts | counts |
 | `autonomy_review`, `decline_review`, `reply_rate_limited` | does not count: the person saw the ticket | counts while that message's newest draft is still held and undecided |
 | any other, also `action_blocked`, `approval_rejected`, `send_failed` and `reply_uncertain` | counts | counts |
 
