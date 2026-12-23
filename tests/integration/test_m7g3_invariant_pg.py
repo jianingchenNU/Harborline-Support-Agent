@@ -2,6 +2,12 @@
 """M7 gate round 3, the permanent invariant test over random sequences of mails and actions on
 one ticket. The invariant and its three exceptions: `fakes.m7g3_sequences`.
 
+THIS TEST IS A NET: it finds combinations nobody thought of. The single fixes are protected by
+their dedicated tests (`test_m7g1*` to `test_m7g4*`); a fixed sequence here does not replace one.
+Not generated yet (M8.9): handoffs at L1, a refused or crashed send inside the graph, low
+confidence, a schema error, injection, a contact of another buyer, an outsider's HUMAN or legal
+mail.
+
 A fixed set of seeds runs here. A larger run, for a gate:
 
     M7G3_SEEDS=0:5000 M7G3_LOG=/tmp/seq.jsonl python -m scripts.test_db pytest --workers 8 \\
@@ -89,3 +95,29 @@ async def test_a_released_reply_not_sent_yet_is_not_forgotten(
     outcome = await play(tmp_path, signing_keys, scripted(S1[name]))
     assert outcome.violation is None, f"{outcome.steps}\n{outcome.violation}"
     assert outcome.steps == S1[name]
+
+
+# the fixes of rounds 1 to 3, one sequence each
+EARLIER = {
+    "review_exit_and_held_again_in_review": ["model_outage", "clean_l0", "release"],
+    "same_model_reason_twice": ["model_outage", "model_outage", "clean_l1"],
+    "action_blocked_brought_the_ticket": ["claim_l0", "blocked", "clean_l0", "release"],
+    "rejected_brought_the_ticket": ["claim_l0", "reject", "clean_l0", "release"],
+    "graph_send_over_a_held_reply": ["claim_l1", "clean_l0", "approve"],
+    "handoff_of_an_earlier_message": [
+        "clean_l0", "handoff_missing_data", "clean_l0", "release",
+    ],
+    "graph_send_over_a_handoff": ["claim_l1", "handoff_missing_data", "approve"],
+    "refused_release": ["clean_l0", "release_refused", "clean_l0", "release"],
+    "uncertain_release": ["clean_l0", "release_crash", "clean_l0", "release"],
+    "cut_off_release": ["clean_l0", "release_cut", "clean_l0", "release"],
+    "lookup_outage_on_a_resolved_ticket": ["clean_l1", "lookup_outage"],
+    "lookup_outage_while_awaiting_the_customer": ["question_l1", "lookup_outage"],
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", EARLIER)
+async def test_an_earlier_fix_holds(tmp_path: Path, signing_keys: SigningKeys, name: str) -> None:
+    outcome = await play(tmp_path, signing_keys, scripted(EARLIER[name]))
+    assert outcome.violation is None, f"{outcome.steps}\n{outcome.violation}"
+    assert outcome.steps == EARLIER[name]
