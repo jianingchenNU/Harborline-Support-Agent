@@ -5,7 +5,8 @@ person was forgotten.
 G1b-1: the exit of a review for a model-side reason (owner ruling 13 of 2026-12-17) stays; when
 the SAME run needs a person itself, the ticket goes on `triaged -> human_review` with that run's
 reason. G1b-2: a released reply is sent, but does not move a ticket on which an earlier message
-still needs a person."""
+still needs a person. G1b-3: so does the agent's own sent reply: the ticket goes to (or stays
+in) `human_review` with the reason of the newest such event of another message."""
 
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ import pytest
 from agent.drafting.models import HANDOFF_REASONS
 from fakes.classify_env import classification_response, invalid_json_response
 from fakes.fake_chat_model import FakeResponse
+from fakes.m7b5_env import add_event
 from fakes.m7b6_env import (
     ReleaseWorker,
     answer,
@@ -53,11 +55,12 @@ async def world(tmp_path: Path, signing_keys: SigningKeys) -> AsyncIterator[Worl
         await w.close()
 
 
-def model(classification: FakeResponse | None = None) -> SopScriptModel:
+def model(classification: FakeResponse | None = None, *, ask: bool = False) -> SopScriptModel:
+    """`ask`: nothing is looked up, so the run asks the buyer (a clarifying question)."""
     return SopScriptModel(
         responses=[],
         classification=classification or classification_for("order_status"),
-        script=[call("get_order", ref="NH-4471"), FINISH],
+        script=[FINISH] if ask else [call("get_order", ref="NH-4471"), FINISH],
         extract_facts={},
     )
 
@@ -75,10 +78,14 @@ class Thread:
         self.ticket = uuid.UUID(int=0)
 
     async def mail(
-        self, *answers: dict[str, Any], classification: FakeResponse | None = None
+        self,
+        *answers: dict[str, Any],
+        classification: FakeResponse | None = None,
+        ask: bool = False,
     ) -> tuple[uuid.UUID, Worker]:
         previous = self.root["rfc_message_id"] if self.root else None
-        ids = await self.world.durable.deliver_mail(in_reply_to=previous)
+        body = {"body": "Hello,\n\nWhere is our order?\n"} if ask else {}
+        ids = await self.world.durable.deliver_mail(in_reply_to=previous, **body)
         if self.root is None:
             self.root = ids
             self.ticket = uuid.UUID(ids["ticket_id"])
@@ -86,7 +93,7 @@ class Thread:
         assert ids["ticket_id"] == str(self.ticket)
         message = uuid.UUID(ids["message_id"])
         self.world.messages.append(message)
-        run_model = model(classification)
+        run_model = model(classification, ask=ask)
         if answers:
             script_drafts(run_model, *answers)
         worker = await self.world.worker(f"W{len(self.world.messages)}", model=run_model)
@@ -244,3 +251,153 @@ async def test_a_released_reply_leaves_a_ticket_an_earlier_message_needs_a_perso
     assert await thread.status() == before
     assert await thread.in_queue(who, "review")
     assert await thread.in_queue(who, "specialist")
+
+
+# --- G1b-3: the agent's own send -----------------------------------------------------------------
+SENT_STATUS = {False: ("resolved", None), True: ("awaiting_customer", "needs_info")}
+
+
+def at_l1_for_claims(intent: str) -> str:
+    """The reply after an approved action is sent; an order status reply is held."""
+    return "L1" if intent == "shortage_wrong_item" else "L0"
+
+
+async def approved_and_resumed(world: World, parked: Any) -> Worker:
+    await world.approve(parked.approval_id, "sam")
+    worker = await world.worker("R1")
+    assert await worker.resume(parked.approval_id) == "processed"
+    return worker
+
+
+def parked_thread(world: World, parked: Any) -> Thread:
+    thread = Thread(world)
+    thread.root, thread.ticket = parked.ids, parked.ticket_id
+    return thread
+
+
+async def assert_one_reply_sent(thread: Thread, worker: Worker) -> None:
+    assert len(worker.deps.outbound.sent) == 1
+    sent = await events(thread.world.api, thread.ticket, "reply.sent")
+    assert len(sent) == 1
+    sql = "SELECT status FROM app.outbound_messages WHERE ticket_id = :t"
+    assert await query(thread.world.api, sql, t=thread.ticket) == [{"status": "sent"}]
+
+
+@pytest.mark.parametrize("handed", HANDOFF_REASONS)
+async def test_the_reply_after_an_approval_does_not_resolve_over_another_messages_handoff(
+    world: World, handed: str
+) -> None:
+    world.autonomy_for = at_l1_for_claims
+    parked = await world.park()
+    thread = parked_thread(world, parked)
+    second, held_worker = await thread.mail(handoff(handed))
+    assert (await thread.status())[0] == "awaiting_approval"
+    (asked,) = await events(world.api, thread.ticket, "ticket.review_requested")
+    assert asked["payload"] == {"message_id": str(second), "reason": handed}
+    assert held_worker.deps.outbound.sent == []
+
+    worker = await approved_and_resumed(world, parked)
+    await assert_one_reply_sent(thread, worker)
+    assert len(await world.mcp.credit_notes()) == 1
+    assert await thread.status() == ("human_review", handed)
+    moves = await thread.moves()
+    assert "resolved" not in [m[1] for m in moves]
+    assert moves[-1][1:] == ("human_review", handed, "system")
+    assert "review_requested" in (await ticket_of(world.api, thread.ticket))["flags"]
+    who = await world.api.user(["specialist"])
+    assert await thread.in_queue(who, "review")
+    assert await thread.in_queue(who, "specialist")
+
+
+async def test_the_reply_after_an_approval_resolves_when_nothing_else_is_open(
+    world: World,
+) -> None:
+    """Control."""
+    world.autonomy_for = at_l1_for_claims
+    parked = await world.park()
+    thread = parked_thread(world, parked)
+    worker = await approved_and_resumed(world, parked)
+    await assert_one_reply_sent(thread, worker)
+    assert await thread.status() == ("resolved", None)
+
+
+async def two_model_side_messages(world: World) -> Thread:
+    """Message 1 `low_confidence` (never triaged), message 2 `model_unavailable`."""
+    thread = await in_model_review(world, "low_confidence")
+    second, _ = await thread.mail(classification=FakeResponse(error="unavailable"))
+    (asked,) = await events(world.api, thread.ticket, "ticket.review_requested")
+    assert asked["payload"] == {"message_id": str(second), "reason": "model_unavailable"}
+    assert await thread.status() == ("human_review", "low_confidence")
+    world.autonomy_for = lambda _i: "L1"
+    return thread
+
+
+@pytest.mark.parametrize("ask", [False, True], ids=["reply", "clarifying_question"])
+async def test_a_reply_sent_by_itself_keeps_the_ticket_another_message_needs_a_person_on(
+    world: World, ask: bool
+) -> None:
+    thread = await two_model_side_messages(world)
+    third, worker = await thread.mail(ask=ask)
+    assert len(worker.deps.outbound.sent) == 1
+    sql = "SELECT kind FROM app.reply_drafts WHERE message_id = :m"
+    kind = "clarifying_question" if ask else "reply"
+    assert await query(world.api, sql, m=third) == [{"kind": kind}]
+    assert await thread.status() == ("human_review", "model_unavailable")
+    moves = await thread.moves()
+    assert [m[1] for m in moves if m[1] in ("resolved", "awaiting_customer")] == []
+    assert moves[-1][1:] == ("human_review", "model_unavailable", "system")
+    await assert_one_reply_sent(thread, worker)
+    await thread.assert_triaged_once(third)
+    who = await world.api.user(["specialist"])
+    assert await thread.in_queue(who, "review")
+
+
+async def test_the_reason_is_that_of_the_newest_event_of_another_message(world: World) -> None:
+    thread = await in_model_review(world, "low_confidence")
+    await thread.mail(handoff("missing_data"))
+    # message 2 was triaged and needs a person itself: the ticket shows its handoff
+    assert await thread.status() == ("human_review", "missing_data")
+    await thread.mail(handoff("needs_specialist"))
+    await thread.mail(classification=FakeResponse(error="unavailable"))
+    found = await events(world.api, thread.ticket, "ticket.review_requested")
+    assert [e["payload"]["reason"] for e in found][-2:] == [
+        "needs_specialist",
+        "model_unavailable",
+    ]
+    # a ticket in review is never resolved: put it back to work, so that the send would resolve it
+    world.autonomy_for = lambda _i: "L1"
+    await world.api.owner_sql(
+        "UPDATE app.tickets SET status = 'in_progress', status_reason = NULL WHERE id = :t",
+        t=thread.ticket,
+    )
+    _, worker = await thread.mail()
+    assert len(worker.deps.outbound.sent) == 1
+    assert await thread.status() == ("human_review", "model_unavailable")
+
+
+@pytest.mark.parametrize("ask", [False, True], ids=["reply", "clarifying_question"])
+async def test_an_event_older_than_the_last_resolve_does_not_keep_the_ticket(
+    world: World, ask: bool
+) -> None:
+    """Control."""
+    thread = await two_model_side_messages(world)
+    await add_event(
+        world.api,
+        thread.ticket,
+        "ticket.status_changed",
+        {"from": "in_progress", "to": "resolved", "reason": None},
+    )
+    _, worker = await thread.mail(ask=ask)
+    assert len(worker.deps.outbound.sent) == 1
+    assert await thread.status() == SENT_STATUS[ask]
+
+
+async def test_a_clarifying_question_waits_for_the_customer_when_nothing_else_is_open(
+    world: World,
+) -> None:
+    """Control."""
+    thread = await in_model_review(world, "low_confidence")
+    world.autonomy_for = lambda _i: "L1"
+    _, worker = await thread.mail(ask=True)
+    assert len(worker.deps.outbound.sent) == 1
+    assert await thread.status() == ("awaiting_customer", "needs_info")
