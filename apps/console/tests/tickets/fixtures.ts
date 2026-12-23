@@ -39,6 +39,7 @@ export function summary(over: Partial<TicketSummary> = {}): TicketSummary {
     sla_due_at: "2026-12-08T16:00:00Z",
     overdue: false,
     has_held_reply: true,
+    new_message: false,
     created_at: "2026-12-08T09:00:00Z",
     updated_at: "2026-12-08T09:05:00Z",
     ...over,

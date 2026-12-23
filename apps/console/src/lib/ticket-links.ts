@@ -2,6 +2,7 @@ import type { ApiPath } from "@/api/client";
 import type { TicketQueue } from "@/api/types";
 
 export const QUEUES: readonly { queue: TicketQueue | "all"; name: string }[] = [
+  { queue: "mine", name: "Mine" },
   { queue: "review", name: "Review" },
   { queue: "specialist", name: "Specialist" },
   { queue: "awaiting_approval", name: "Awaiting approval" },

@@ -174,7 +174,7 @@ Approved 2026-12-23 in a smaller form: `m7b-plan.md` (changelog v1.1.25). No mod
 - [ ] M7b.2 Edit before sending: at a release and at the last approval; the check of a person's text
 - [ ] M7b.3 Own reply after a takeover
 - [ ] M7b.4 Close ticket, with a reason
-- [ ] M7b.5 The list "Mine"
+- [x] M7b.5 The list "Mine"
 - [ ] M7b.6 Texts: approval, takeover of a resolved ticket, `human_requested` first
 - [ ] M7b.7 `make demo-ui`, `docs/demo.md`, screenshots
 - **Gate:** the scenarios of `15_console_replies.feature` pass; one gate review, one check of the fixes.

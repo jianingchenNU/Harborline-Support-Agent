@@ -551,7 +551,8 @@
                     "review",
                     "specialist",
                     "awaiting_approval",
-                    "escalated"
+                    "escalated",
+                    "mine"
                   ],
                   "type": "string"
                 },
@@ -4021,6 +4022,11 @@
             "title": "Has Held Reply",
             "description": "`held_reply` of the ticket is not null."
           },
+          "new_message": {
+            "type": "boolean",
+            "title": "New Message",
+            "description": "A message came after a person took the ticket and after the last reply. False without an assignee."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -4126,6 +4132,7 @@
           "sla_due_at",
           "overdue",
           "has_held_reply",
+          "new_message",
           "created_at",
           "updated_at",
           "language",
@@ -4346,7 +4353,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "Highest `ticket_no` first, 50 per page."
+            "description": "Highest `ticket_no` first, 50 per page. In the queue `mine` those with a new message come first."
           },
           "next_cursor": {
             "anyOf": [
@@ -4641,6 +4648,11 @@
             "title": "Has Held Reply",
             "description": "`held_reply` of the ticket is not null."
           },
+          "new_message": {
+            "type": "boolean",
+            "title": "New Message",
+            "description": "A message came after a person took the ticket and after the last reply. False without an assignee."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -4666,6 +4678,7 @@
           "sla_due_at",
           "overdue",
           "has_held_reply",
+          "new_message",
           "created_at",
           "updated_at"
         ],

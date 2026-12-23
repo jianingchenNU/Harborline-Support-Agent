@@ -165,7 +165,7 @@ function Rows({ items }: { items: readonly TicketSummary[] }) {
   );
 }
 
-/** Status, its reason as the API names it, and the mark for a held reply. */
+/** Status, its reason as the API names it, and the marks for a new message and a held reply. */
 export function TicketStatus({ ticket }: { ticket: TicketSummary }) {
   return (
     <span className="flex flex-wrap items-center gap-1">
@@ -176,6 +176,7 @@ export function TicketStatus({ ticket }: { ticket: TicketSummary }) {
           <UntrustedText text={ticket.status_reason} />
         </span>
       )}
+      {ticket.new_message && <StatusLabel kind="flag" value="new_message" />}
       {ticket.has_held_reply && <StatusLabel kind="flag" value="reply_held" />}
     </span>
   );

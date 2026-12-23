@@ -83,7 +83,7 @@ DraftKind = Literal["reply", "clarifying_question", "decline"]
 CitationKind = Literal["kb", "tool", "verdict", "derived", "not_found", "executed"]
 DraftStatus = Literal["ready", "held", "superseded", "approved", "released", "discarded"]
 DeliveryStatus = Literal["pending", "sending", "sent", "failed"]
-TicketQueue = Literal["review", "specialist", "awaiting_approval", "escalated"]
+TicketQueue = Literal["review", "specialist", "awaiting_approval", "escalated", "mine"]
 ActorType = Literal["user", "agent", "system"]
 
 ErrorCode = Literal[
@@ -426,12 +426,19 @@ class TicketSummary(_Model):
         " `resolved` nor `closed`."
     )
     has_held_reply: StrictBool = Field(description="`held_reply` of the ticket is not null.")
+    new_message: StrictBool = Field(
+        description="A message came after a person took the ticket and after the last reply."
+        " False without an assignee."
+    )
     created_at: datetime
     updated_at: datetime
 
 
 class TicketList(_Model):
-    items: list[TicketSummary] = Field(description="Highest `ticket_no` first, 50 per page.")
+    items: list[TicketSummary] = Field(
+        description="Highest `ticket_no` first, 50 per page. In the queue `mine` those with a new"
+        " message come first."
+    )
     next_cursor: str | None = Field(description="Null on the last page.")
 
 
