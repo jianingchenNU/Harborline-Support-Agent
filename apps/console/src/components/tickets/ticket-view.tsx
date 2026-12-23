@@ -24,7 +24,7 @@ function View({ id }: { id: string }) {
       <Section title="Messages">
         {ticket.messages.length === 0 && <EmptyState>No messages</EmptyState>}
         {ticket.messages.map((message) => (
-          <MessageCard key={message.id} message={message} />
+          <MessageCard key={message.id} message={message} photosOf={ticket.id} />
         ))}
       </Section>
       <Section title={ticket.held_reply ? "Other drafts" : "Drafts"}>

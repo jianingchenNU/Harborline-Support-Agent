@@ -72,8 +72,15 @@ test("shows everything a decision needs", async () => {
   const buyer = await region("What the buyer wrote");
   expect(await within(buyer).findByText("Twelve cups arrived broken.")).toBeInTheDocument();
   const evidence = await region("Evidence");
-  expect(evidence).toHaveTextContent("cups.jpg: what the model saw (damage): Broken cups");
-  expect(evidence).toHaveTextContent("blurred.jpg: no summary");
+  const [cups, blurred] = within(evidence).getAllByRole("figure");
+  expect(cups).toHaveTextContent(
+    "cups.jpgDescription made by a model, may be wrong (damage):Broken cups in a carton",
+  );
+  expect(blurred).toHaveTextContent("blurred.jpgNo description");
+  expect(within(cups!).getByRole("img")).toHaveAttribute(
+    "src",
+    `/v1/tickets/${TICKET}/attachments/${TICKET}/image`,
+  );
   expect(evidence).toHaveTextContent("Our document: Claims / Damage / Proof, version 3");
   expect(evidence).toHaveTextContent("old, version 1 (this passage is not stored now)");
   expect(evidence).toHaveTextContent("Result of a lookup: tool:s1-c2");
@@ -152,8 +159,10 @@ test("text from outside stays text, with hidden characters marked", async () => 
     sam,
     detail({ messages: [message({ body_text: hostile, sender_verified: false })] }, null),
   );
-  expect(await screen.findByText("Unverified sender")).toBeInTheDocument();
-  expect(container.querySelector("img")).toBeNull();
+  await within(await region("What the buyer wrote")).findByText("Unverified sender");
+  const images = [...container.querySelectorAll("img")].map((image) => image.getAttribute("src"));
+  expect(images).toEqual([`/v1/tickets/${TICKET}/attachments/${TICKET}/image`]); // the photo itself
+  expect(await region("Evidence")).toHaveTextContent("Unverified sender");
   expect(container.textContent).not.toContain("\u202e");
   expect(container.textContent?.split("U+202E")).toHaveLength(13); // each of the 12 places
   for (const link of screen.getAllByRole("link")) {

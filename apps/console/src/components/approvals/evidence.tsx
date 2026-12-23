@@ -1,24 +1,32 @@
 import type { ApprovalPhoto, DraftReply } from "@/api/types";
 import { Findings } from "@/components/findings";
+import { Photo } from "@/components/photo";
 import { StatusLabel } from "@/components/status-label";
 import { UntrustedText } from "@/components/untrusted-text";
 import { codeWords } from "@/lib/format";
 
-/** File names and what the vision model saw; never the file itself. */
-export function Photos({ photos }: { photos: readonly ApprovalPhoto[] }) {
+/** The buyer's photos of this request, each with the model's description. */
+export function Photos({
+  ticketId,
+  photos,
+  unverified,
+}: {
+  ticketId: string;
+  photos: readonly ApprovalPhoto[];
+  unverified: boolean;
+}) {
   if (photos.length === 0) return <p className="text-sm">The message has no photos.</p>;
   return (
-    <ul aria-label="Photos" className="list-disc pl-5 text-sm">
+    <ul aria-label="Photos" className="grid gap-4">
       {photos.map(({ attachment_id, filename, summary }) => (
         <li key={attachment_id}>
-          <UntrustedText text={filename} />:{" "}
-          {summary ? (
-            <>
-              what the model saw ({summary.category}): <UntrustedText text={summary.description} />
-            </>
-          ) : (
-            "no summary, nobody has described this photo"
-          )}
+          <Photo
+            ticketId={ticketId}
+            attachmentId={attachment_id}
+            filename={filename}
+            summary={summary}
+            unverified={unverified}
+          />
         </li>
       ))}
     </ul>

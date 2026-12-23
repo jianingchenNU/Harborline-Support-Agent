@@ -41,6 +41,10 @@ export const listPath = (filter: TicketFilter): ApiPath => `/v1/tickets${query(f
 export const ticketPage = (id: string): string => `/tickets/${encodeURIComponent(id)}`;
 export const ticketPath = (id: string): ApiPath => `/v1/tickets/${encodeURIComponent(id)}`;
 
+/** The address of a photo, for <img>: the browser sends the session cookie with it. */
+export const photoPath = (ticketId: string, attachmentId: string): string =>
+  `${ticketPath(ticketId)}/attachments/${encodeURIComponent(attachmentId)}/image`;
+
 /** The id of a ticket or an approval in the page's address: a UUID, or null. */
 export function readUuid(value: unknown): string | null {
   return typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)

@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 
@@ -63,11 +64,40 @@ test("text from outside stays text, and hidden characters are visible", async ()
   const messages = await section("Messages");
   expect(messages).toHaveTextContent('<a href="https://evil.example">pay</a><img src=x>');
   expect(messages).toHaveTextContent("photohidden: U+202Egpj.exe");
-  expect(messages).toHaveTextContent("What the model saw (damage)");
+  expect(messages).toHaveTextContent("Description made by a model, may be wrong (damage)");
   expect(messages).toHaveTextContent("Attachment quarantined content_mismatch");
   for (const region of screen.getAllByRole("region")) {
     expect(region.querySelectorAll("a, img, iframe, script")).toHaveLength(0);
   }
+});
+
+test("a photo of the buyer, larger with the keyboard and small again with Escape", async () => {
+  const photo = {
+    id: APPROVAL,
+    filename: "cups.jpg",
+    mime: "image/jpeg",
+    size: 20_480,
+    quarantined: false,
+    quarantine_reason: null,
+    summary: { category: "damage" as const, description: "Broken cups" },
+  };
+  const user = userEvent.setup();
+  show(detail({ messages: [message({ attachments: [photo] })] }), page);
+  const figure = await screen.findByRole("figure");
+  expect(figure).toHaveTextContent(
+    "Description made by a model, may be wrong (damage):Broken cups",
+  );
+  expect(figure).not.toHaveTextContent("Unverified sender");
+  const image = within(figure).getByRole("img");
+  expect(image).toHaveAttribute("src", `/v1/tickets/${TICKET}/attachments/${APPROVAL}/image`);
+  const button = within(figure).getByRole("button", { name: "Show the photo larger" });
+  button.focus();
+  await user.keyboard("{Enter}");
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  await user.keyboard("{Escape}");
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  fireEvent.error(image);
+  expect(figure).toHaveTextContent("This photo cannot be shown.");
 });
 
 test("a message of someone who is not the ticket's buyer is labelled", async () => {

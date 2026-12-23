@@ -436,7 +436,8 @@ class TicketList(_Model):
 
 
 class MessageAttachment(_Model):
-    """A name and a summary; there is no download."""
+    """A name and a summary. A photo that is not quarantined is served by `tickets_image`; there
+    is no other download."""
 
     id: UUID
     filename: str
