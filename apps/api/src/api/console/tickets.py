@@ -29,7 +29,16 @@ from common.tickets.models import Ticket
 LIST_PAGE = 50
 EVENT_PAGE = 100
 CASE_FILE_ROLES = frozenset({"supervisor", "compliance", "admin"})
-REVIEW_FLAGS = ("unverified_reply", "cross_account_reference", "review_requested")
+# Flags that ask for a person on a ticket whose status may not (rest-api.md, "Queues")
+REVIEW_FLAGS = (
+    "unverified_reply",
+    "cross_account_reference",
+    "review_requested",
+    "lookup_unavailable",
+    "processing_stuck",
+    "reply_uncertain",
+    "escalation_signal",
+)
 SPECIALIST_KINDS = ("human_requested", "handoff")
 DONE = frozenset({"resolved", "closed"})
 

@@ -142,13 +142,19 @@ possible as for any hold.
 `ticket.status_changed` when it brings the ticket into `human_review`, else in `ticket.review_requested`. The
 open needs of a ticket are the newest record of each message, counting the last move into `human_review`
 while the ticket is still there, and every `ticket.review_requested` after the last change to `resolved` or
-`closed`. A record without `message_id` (an older row) counts as another message's. No sent reply ends a
-ticket while another message has an open need:
+`closed`. A record without `message_id` (an older row) counts as another message's.
+
+A reply that did not surely go out is an open need of its message too, whoever sent it: `reply.failed`
+(`send_failed`) and `message.reply_uncertain` (`reply_uncertain`) after the last change to `resolved` or
+`closed`, and a mail row still `sending` without that event (`reply_uncertain`, always). No newer record of
+the message ends it, only a `reply.sent` for the same message does.
+
+No sent reply ends a ticket while another message has an open need:
 
 | Reason of the need | After a released reply | After a reply the agent sent itself |
 |---|---|---|
 | `autonomy_review`, `decline_review`, `reply_rate_limited` | does not count: the person saw the ticket | counts while that message's newest draft is still held and undecided |
-| any other, also `action_blocked` and `approval_rejected` | counts | counts |
+| any other, also `action_blocked`, `approval_rejected`, `send_failed` and `reply_uncertain` | counts | counts |
 
 The mail is sent in all cases. A ticket in `human_review` stays there with the reason it shows; one that the
 agent's own reply would make `resolved` or `awaiting_customer` goes to `human_review` with the newest such
@@ -158,7 +164,7 @@ reason and the `message_id` of its message. A person ends such a ticket by takin
 
 | Queue | Tickets |
 |---|---|
-| `review` | status `human_review`; also a ticket that is not `closed`, has no assignee and has the flag `unverified_reply`, `cross_account_reference` or `review_requested` (its status stays, so the flag is the only signal) |
+| `review` | status `human_review`; also a ticket that is not `closed`, has no assignee and has the flag `unverified_reply`, `cross_account_reference`, `review_requested`, `lookup_unavailable`, `processing_stuck`, `reply_uncertain` or `escalation_signal` (its status stays, so the flag is the only signal) |
 | `specialist` | no assignee, not `resolved` or `closed`, and flag `human_requested` or a notification to `pool:specialist` (kinds `human_requested`, `handoff`) |
 | `awaiting_approval`, `escalated` | the status of that name |
 
@@ -345,7 +351,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `draft.discarded` | M7.B6: a person discarded a held reply (actor `user:<uuid>`) | `draft_id`, `reason` (of the hold it decides) |
 | `reply.sent` | M6.3: `send_reply` sent the reply, M7.B6: or the job `release_reply` (actor `system`) | `draft_id`, `outbound_id`, `message_id` (the sent mail's Message-ID) |
 | `reply.failed` | M6.3: the outbound port refused the reply (never retried) | `draft_id`, `outbound_id`, `reason` (exception class name) |
-| `message.reply_uncertain` | M6.3: a re-run found the draft's reply row still `sending` (flag `reply_uncertain`, once; never resent) | `draft_id`, `outbound_id` |
+| `message.reply_uncertain` | M6.3: a re-run found the draft's reply row still `sending` (flag `reply_uncertain`, once per ticket; the event once per draft; M7.B6: also `release_reply`; never resent) | `draft_id`, `outbound_id` |
 | `ticket.human_requested` | M6.3: the buyer replied HUMAN (flag `human_requested`, notification `human_requested` to `pool:specialist`, status `human_review` / `human_requested`) | `pool` |
 | `ticket.followup_created` | M6.1: a document the order has not issued yet (notification `document_followup` to the documentation pool, once per message) | `pool`, `document_type`, `reason` |
 | `ticket.cross_account_reference` | M6.1: a reference that is another buyer's order (flag `cross_account_reference`, set once; actor `system`) | `message_id`, `sop_id` (never the reference or the other buyer) |
