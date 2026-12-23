@@ -186,6 +186,7 @@ function DecisionForm({
           The reply goes to: <UntrustedText text={held.to_addr} />
         </p>
       )}
+      {action === "release" && draft && <Unanswered ticket={ticket} draft={draft} />}
       <ConflictNotice decision={decision} onClose={allowed ? undefined : onClose} />
       <form
         key={decision.formKey}
@@ -217,6 +218,36 @@ function DecisionForm({
         </div>
       </form>
     </ConfirmPanel>
+  );
+}
+
+/** The buyer's other messages without a sent reply: this release may end the ticket for them too. */
+function Unanswered({ ticket, draft }: { ticket: TicketDetail; draft: TicketDraft }) {
+  const answered = new Set(
+    ticket.drafts.filter((d) => d.delivery?.status === "sent").map((d) => d.message_id),
+  );
+  const open = ticket.messages.filter(
+    (m) =>
+      m.direction === "inbound" &&
+      m.from_ticket_buyer &&
+      m.id !== draft.message_id &&
+      !answered.has(m.id),
+  );
+  if (open.length === 0) return null;
+  return (
+    <div className="text-sm">
+      <p>
+        <strong>No reply was sent to these messages of the buyer.</strong> This release can end the
+        ticket. Check that the reply answers them too, or take the ticket instead.
+      </p>
+      <ul aria-label="Messages without a sent reply" className="list-disc pl-5">
+        {open.map((m) => (
+          <li key={m.id}>
+            <TimeText value={m.received_at} />: <UntrustedText text={m.subject ?? "(no subject)"} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
