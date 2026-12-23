@@ -1,0 +1,12 @@
+{
+ "note": "What `make demo-ui` expects instead of cases.json (which stays as recorded): a person releases the held reply of demo-2, so it is sent and the ticket is resolved. `wait_release`: the driver waits for that decision.",
+ "expect": {
+  "demo-2": {
+   "ticket_status": "resolved",
+   "review_reason": null,
+   "reply": true,
+   "held_reply": false,
+   "wait_release": true
+  }
+ }
+}

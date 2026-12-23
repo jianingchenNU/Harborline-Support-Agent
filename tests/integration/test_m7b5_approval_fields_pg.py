@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 
-from fakes.m7b5_env import add_draft, add_event, add_passage
+from fakes.m7b5_env import add_draft, add_event, add_passage, own_documents
 from fakes.m54a_pg import NOW
 from fakes.m54b_env import Env, SigningKeys, Spec, create_claim, eur, items_of
 from fakes.m54b_fixtures import env, signing_keys

@@ -103,7 +103,9 @@ class Mailbox(Protocol):
 
 
 class Approver(Protocol):
-    def approve(self, approval_id: str) -> None: ...
+    def approve(self, approval_id: str) -> bool | None:
+        """False: the request was not approved (a person decided otherwise, or not at all)."""
+        ...
 
 
 def redact(text: str) -> str:
@@ -185,6 +187,7 @@ def outcome_lines(
     observations: Sequence[Observation],
     *,
     replay: bool = True,
+    miss_text: str = MISS_TEXT,
 ) -> list[str]:
     """One line per case, `N. <title>: <outcome> [ok]` or `... [FAIL: <problems>]`. A run that
     ended `model_unavailable` is a cassette miss in replay; in a recording it is named as such
@@ -198,7 +201,7 @@ def outcome_lines(
             continue
         problems = verify(case, obs)
         if obs.review_reason == "model_unavailable":  # the container's replay found no cassette
-            problems = [*problems, MISS_TEXT if replay else RECORDING_UNAVAILABLE_TEXT]
+            problems = [*problems, miss_text if replay else RECORDING_UNAVAILABLE_TEXT]
         mark = "[ok]" if not problems else f"[FAIL: {'; '.join(problems)}]"
         lines.append(redact(f"{n}. {case['title']}: {_describe(case, obs)} {mark}"))
     return lines
@@ -354,12 +357,16 @@ def run_demo(
     out: Callable[[str], None],
     recent: Callable[[Sequence[str]], Mapping[str, int]] | None = None,
     replay: bool = True,
+    release: Callable[[str], None] | None = None,
+    miss_text: str = MISS_TEXT,
 ) -> int:
     """Post each email, give each approval its run asks for (at most `MAX_APPROVALS` in all),
     read the outcome; print the four lines. 0 iff every outcome is as expected. `recent` (the
     driver's `DemoDatabase.recent_reply_counts`): read before anything is posted; a sender at
     the reply rate limit (`rate_limit_problems`) or a failed read → 2, nothing posted.
-    `replay=False` (the recorder): a model-unavailable run is not called a cassette miss."""
+    `replay=False` (the recorder): a model-unavailable run is not called a cassette miss.
+    `make demo-ui`: `release(message_id)` waits for a person's decision about the held reply of a
+    case that expects one (`wait_release`), and `miss_text` names a model-unavailable run."""
     if recent is not None:
         try:
             counts = recent(sorted({sender_of(c) for c in cases}))
@@ -379,11 +386,16 @@ def run_demo(
         given = 0
         snap = db.wait_settled(message_id)
         while snap.pending_approvals and given_total < MAX_APPROVALS:
-            approver.approve(snap.pending_approvals[0])
+            approved = approver.approve(snap.pending_approvals[0])
+            snap = db.wait_settled(message_id)
+            if approved is False:
+                break
             given += 1
             given_total += 1
+        if release is not None and case["expect"].get("wait_release") and snap.held_reply:
+            release(message_id)
             snap = db.wait_settled(message_id)
-        if snap.pending_approvals:
+        if snap.pending_approvals and given_total >= MAX_APPROVALS:
             out(redact(f"{case['id']}: stopped after {MAX_APPROVALS} approvals in all"))
         to, subjects = mail.messages_for(case, since)
         observations.append(
@@ -401,7 +413,7 @@ def run_demo(
                 held_reply_text=snap.held_reply_text,
             )
         )
-    lines = outcome_lines(cases, observations, replay=replay)
+    lines = outcome_lines(cases, observations, replay=replay, miss_text=miss_text)
     for line in lines:
         out(line)
     return 0 if all(line.endswith(" [ok]") for line in lines) else 1
@@ -684,7 +696,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--api-url", default="http://127.0.0.1:18000")
     parser.add_argument("--mailpit-url", default="http://127.0.0.1:18025")
     parser.add_argument("--seed-dir", type=Path, default=SEED_DIR)
+    parser.add_argument("--console", metavar="URL", help="a person decides in the console at URL")
+    parser.add_argument("--console-file", type=Path, help="where the sign-in file is written")
     args = parser.parse_args(argv)
+    if (args.console is None) != (args.console_file is None):
+        parser.error("--console and --console-file go together")
     cases = load_cases()
     problems = preflight(cases, args.seed_dir)
     if problems:
@@ -716,7 +732,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     secret = settings.email_webhook_secret
     credential = os.environ.get(PAT_ENV, "")
-    if secret is None or not credential:
+    if secret is None or not (credential or args.console):
         print(
             f"make demo sets {PAT_ENV} and the settings carry the webhook secret", file=sys.stderr
         )
@@ -724,11 +740,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     from evals.demo.record import demo_clock
 
     fixed = demo_clock()  # the api's fixed clock (make demo sets the same instant)
+    post = WebhookPoster(args.api_url, secret.get_secret_value(), clock=lambda: fixed)
+    mail = MailpitMailbox(args.mailpit_url)
+    if args.console:
+        from evals.demo.console import run_with_console
+
+        return run_with_console(
+            cases,
+            post=post,
+            db=db,
+            mail=mail,
+            out=lambda line: print(redact(line), flush=True),
+            clock=fixed,
+            address=args.console,
+            file=args.console_file,
+            database_url=settings.database_url.get_secret_value(),
+        )
     code = run_demo(
         cases,
-        post=WebhookPoster(args.api_url, secret.get_secret_value(), clock=lambda: fixed),
+        post=post,
         db=db,
-        mail=MailpitMailbox(args.mailpit_url),
+        mail=mail,
         approver=PatApprover(args.api_url, credential),
         out=lambda line: print(redact(line)),
         recent=db.recent_reply_counts,

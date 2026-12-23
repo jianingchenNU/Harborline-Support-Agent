@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from sqlalchemy import event as sa_event
 from sqlalchemy import text
 
@@ -53,12 +54,26 @@ async def insert(env: Env, table: str, **values: Any) -> Any:
         return result.scalar_one() if returning else None
 
 
+_documents: list[uuid.UUID] = []  # written by `add_passage` in the present test
+
+
+@pytest.fixture(autouse=True)
+async def own_documents(env: Env) -> AsyncIterator[None]:
+    """Removes the test's own KB documents: the replay of the KB suites refuses a knowledge base
+    with a document that `kb/` does not have. Import it where `add_passage` is used."""
+    _documents.clear()
+    yield
+    if _documents:
+        await env.owner_sql("DELETE FROM app.kb_documents WHERE id = ANY(:ids)", ids=_documents)
+
+
 async def add_passage(env: Env, doc_id: str, path: list[str], insert_: Any = insert) -> str:
     """Passage 1 of version v2 of a document, whose title is `path[0]`; returns its id."""
     document = await insert_(
         env, "kb_documents", doc_id=doc_id, version="v2", title=path[0], status="superseded",
         effective_from=T0, lang="en", tags=[], content_sha256="0",
     )  # fmt: skip
+    _documents.append(document)
     chunk_id = f"{doc_id}:v2:001"
     await insert_(
         env, "kb_chunks", document_id=document, ordinal=1, chunk_id=chunk_id, section_path=path,
