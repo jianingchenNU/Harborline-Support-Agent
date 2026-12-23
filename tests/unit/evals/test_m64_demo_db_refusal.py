@@ -18,7 +18,7 @@ import pytest
 from pydantic import SecretStr
 from test_m64_demo_recording import FakeProbes, Runner, refusals, run_main
 
-from fakes.m64_env import EVALS
+from fakes.m64_env import EVALS, evals_module
 
 PASSWORD = "s3cret-Pw-NEVER-SHOWN"
 
@@ -54,6 +54,9 @@ def run_driver_main(
     import common.config as config
 
     d = driver()
+    # `evals.demo.record` binds `preflight` by name at import: import it before the stubs
+    # below, or a first import inside `main` keeps the stub for every later test
+    evals_module("demo.record")
     posted: list[str] = []
 
     class Poster:

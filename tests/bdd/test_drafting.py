@@ -285,9 +285,7 @@ def _other_owns(ctx: dict[str, Any], buyer: str, so_no: str) -> None:
 def _kb_published(
     intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any], title: str, version: str
 ) -> None:
-    if not ctx.get("kb_ingested"):
-        run(ingest_kb(intake))
-        ctx["kb_ingested"] = True
+    load_kb(intake, run, ctx)
     row = run(kb_row(intake, title, version))
     assert row == "published", (title, version, row)
 
@@ -296,10 +294,16 @@ def _kb_published(
 def _kb_superseded(
     intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any], title: str, version: str
 ) -> None:
+    load_kb(intake, run, ctx)
+    assert run(kb_row(intake, title, version)) == "superseded"
+
+
+def load_kb(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any]) -> None:
+    """The real KB corpus, once per scenario, inside the env's rolled-back transaction: no
+    scenario reads the KB rows a database happens to hold."""
     if not ctx.get("kb_ingested"):
         run(ingest_kb(intake))
         ctx["kb_ingested"] = True
-    assert run(kb_row(intake, title, version)) == "superseded"
 
 
 async def kb_row(intake: IntakeEnv, title: str, version: str) -> str | None:
@@ -423,6 +427,7 @@ def _ticket_processed(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[st
     async def photos(ids: dict[str, Any]) -> None:
         await add_photos(intake, ids["message_id"], damage_photos(2))
 
+    load_kb(intake, run, ctx)
     go(
         intake,
         run,
@@ -888,6 +893,7 @@ def _asks_coo(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, Any])
             [paragraph(s, text, *ids) for s in c.subtasks or ("shipping_docs_request",)]
         )
 
+    load_kb(intake, run, ctx)
     go(
         intake,
         run,
@@ -1096,6 +1102,7 @@ def _any_llm_call(intake: IntakeEnv, run: Callable[[Any], Any], ctx: dict[str, A
     marks = {"email": "EMAIL-MARK-7731", "attachment": "ATTACH-MARK-5521"}
     pdf = pdf_with_text(marks["attachment"], "please note the delivery terms")
     body = f"Hola,\n\n{SPANISH} {marks['email']}\n"
+    load_kb(intake, run, ctx)
     go(
         intake,
         run,

@@ -45,6 +45,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import tempfile
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -281,7 +282,14 @@ def default_ids(settings: Settings) -> dict[str, str]:
 
 
 def refusals(settings: Settings, probes: Any, model_ids: dict[str, str] | None = None) -> list[str]:
-    return record().refusals(settings, model_ids=model_ids or default_ids(settings), probes=probes)
+    # the preflight reads a seed: the test's own, never the generated data/build
+    with tempfile.TemporaryDirectory() as tmp:
+        return record().refusals(
+            settings,
+            model_ids=model_ids or default_ids(settings),
+            probes=probes,
+            seed_dir=write_demo_seed(Path(tmp) / "seed"),
+        )
 
 
 def test_a_clean_stack_has_no_refusal() -> None:
