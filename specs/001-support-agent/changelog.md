@@ -69,6 +69,8 @@ Older tests changed, with the reason (no limit and no expected value loosened):
 - `intake_env` (fixture): the owner role raises the ticket sequence; before, this worked only when
   another test had run first.
 - Migration round trips: one database per worker instead of the shared `harborline_migrations_test`.
+- `test_feature_collection`: 14 feature files instead of 13; the owner added `14_console.feature`
+  (6add827).
 
 ## v1.1.22 — 2026-12-22 (M6: drafting and guards, reply rulings of M6.5, evals; agent decisions pending owner review)
 
