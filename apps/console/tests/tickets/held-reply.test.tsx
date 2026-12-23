@@ -226,6 +226,28 @@ test("a release whose sending was not queued can be repeated by the person", asy
   expect(state.posts.map(([, body]) => body)).toEqual(['{"comment":""}', "{}"]);
 });
 
+const sending = {
+  drafts: [draft({ status: "released", delivery: { status: "sending", sent_at: null } })],
+};
+
+test("a sending without a result can be checked again", async () => {
+  await open(detail(sending, null));
+  expect(screen.getByText(/there is no result yet/)).toBeInTheDocument();
+  expect(button("Release again")).not.toBeInTheDocument();
+  onPost(RELEASE, () =>
+    HttpResponse.json({ draft_id: DRAFT, status: "released", send_enqueued: true }),
+  );
+  await press("Check again");
+  expect(await screen.findByText("The check is queued.")).toBeInTheDocument();
+  expect(state.posts).toEqual([[RELEASE, "{}"]]);
+});
+
+test("a ticket that already says the reply may have gone out offers no check", async () => {
+  show(detail({ ...sending, flags: ["reply_uncertain"] }, null), page);
+  await screen.findByRole("region", { name: "Drafts" });
+  expect(button("Check again")).not.toBeInTheDocument();
+});
+
 test("a person who only looks is not disturbed when someone else decides", async () => {
   await open(detail(), lee);
   state.ticket = detail(

@@ -101,8 +101,8 @@ def write_private(path: Path, content: str) -> None:
 
 
 async def write_access_file(engine: AsyncEngine, path: Path, address: str) -> None:
-    """One access token per console account, valid for a day, to `path` and nowhere else."""
-    blocks = [f"Harborline demo: sign in at {address}. Valid for one day, demo database only."]
+    """One access token per console account to `path` and nowhere else."""
+    blocks = [f"Harborline demo: sign in at {address}. The tokens work only while this demo runs."]
     async with engine.begin() as conn:
         for email, name, roles in DEMO_ACCOUNTS:
             if email == DEMO_SUPERVISOR:
@@ -361,7 +361,7 @@ def introduction(address: str, file: Path) -> list[str]:
     return [
         "",
         f"The console is ready: open {address} (localhost, not 127.0.0.1: sign-in needs it).",
-        f"Access tokens of Sam, Fei and Lee, valid for one day: {file.absolute()}",
+        f"Access tokens of Sam, Fei and Lee, for this demo only: {file.absolute()}",
         "Sign in with Sam's. docs/demo.md is the guide.",
         f"Before you decide: {ONLY_APPROVE}.",
         f"HL-#{EXAMPLE_TICKET_NO} is an example that needs two people (Sam, then Fei); nothing is "
