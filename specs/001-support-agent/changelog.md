@@ -1,5 +1,23 @@
 # Spec changelog
 
+## v1.1.25 — 2026-12-23 (M7b approved in a smaller form; a lighter process)
+
+### Owner decision
+1. **M7b is approved as in `m7b-plan.md`.** This replaces section C of v1.1.24 where the two differ. Moved to
+   M8.9, with today's behaviour until then: checking a sender again, the matched sanctions entry, the change to
+   `newer_message`, and two held replies on one ticket.
+2. **The check of a person's text replaces the M6 rule for approvers' texts** (M6 change F, where every
+   untraced amount, percentage, date or number blocked): only an unauthorised amount or percentage in a promising
+   sentence blocks, besides another party's data and internal data; the rest warns.
+3. **The process for this and later phases:** features first, few tests, one agent per feature with code and
+   tests in one commit, no design review, one gate review and one check of the fixes. The full process stays
+   only for actions that move money and for sign-in.
+4. AGENTS.md: the test commands and rules of M7.0, and: a refused command or edit is never made with another tool.
+
+### Agent decisions
+
+### Older tests changed, with the reason
+
 ## v1.1.24 — 2026-12-23 (M7 accepted and merged; owner decision for M7b)
 
 ### A. M7 is accepted
