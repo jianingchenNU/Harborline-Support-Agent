@@ -15,7 +15,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.nodes.human_review import DEFAULT_REASON, EVENT_REVIEW_REQUESTED
-from agent.nodes.send_gate import holding_reply_facts, verified_address
+from agent.nodes.send_gate import EVENT_HELD, holding_reply_facts, verified_address
 from agent.nodes.send_reply import count_replies
 from agent.release_policy import RELEASABLE, HeldState
 from agent.reply_send import (
@@ -32,6 +32,8 @@ from common.approvals.models import ReplyDraft
 from common.tickets.models import Message, Ticket, TicketEvent
 from common.tickets.service import STATUS_CHANGED
 from common.tickets.status import TicketStatus
+
+EVENT_RELEASED = "reply.released"  # written by the API with the decision (`api.replies`)
 
 # The place of the message `m` among those of the same `received_at` (a fixed demo clock)
 MESSAGE_SEQ = (
@@ -100,10 +102,22 @@ _OPEN_NEED = text(
    WHERE o.ticket_id = :t AND o.kind = '{KIND}' AND o.status = '{SENDING}' AND NOT EXISTS (
      SELECT 1 FROM app.ticket_events e WHERE e.ticket_id = :t AND e.type = '{EVENT_UNCERTAIN}'
      AND e.payload ->> 'draft_id' = d.id::text)
- ), need AS (
-   SELECT id, message_id, reason FROM newest
    UNION ALL
-   SELECT l.id, l.message_id::text, l.reason FROM lost l WHERE NOT EXISTS (
+   SELECT coalesce(h.id, r.id), d.message_id,
+          coalesce(nullif(coalesce(h.reason, r.reason), ''), :unspecified)
+   FROM app.reply_drafts d
+   JOIN LATERAL (SELECT e.id, e.payload ->> 'reason' AS reason FROM app.ticket_events e
+     WHERE e.ticket_id = :t AND e.type = '{EVENT_RELEASED}'
+     AND e.payload ->> 'draft_id' = d.id::text ORDER BY e.id DESC LIMIT 1) r ON true
+   LEFT JOIN LATERAL (SELECT e.id, e.payload ->> 'reason' AS reason FROM app.ticket_events e
+     WHERE e.ticket_id = :t AND e.type = '{EVENT_HELD}' AND e.id > r.id
+     AND e.payload ->> 'draft_id' = d.id::text ORDER BY e.id DESC LIMIT 1) h ON true
+   WHERE d.ticket_id = :t AND r.id > (SELECT id FROM ended) AND NOT EXISTS (
+     SELECT 1 FROM app.reply_decisions x WHERE x.draft_id = d.id AND x.decision = 'discard')
+ ), need AS (
+   SELECT id, message_id, reason, false AS lost FROM newest
+   UNION ALL
+   SELECT l.id, l.message_id::text, l.reason, true FROM lost l WHERE NOT EXISTS (
      SELECT 1 FROM app.ticket_events e
      JOIN app.reply_drafts d ON d.id::text = e.payload ->> 'draft_id'
      WHERE e.ticket_id = :t AND e.type = '{EVENT_SENT}' AND d.ticket_id = :t
@@ -111,8 +125,9 @@ _OPEN_NEED = text(
  )
  SELECT n.message_id, n.reason FROM need n
  WHERE n.message_id IS DISTINCT FROM :m AND (
-   n.reason <> ALL(CAST(:releasable AS text[]))
-   OR (NOT :person_released AND EXISTS (
+   n.lost OR n.reason <> ALL(CAST(:releasable AS text[]))
+   OR (NOT :person_released AND NOT EXISTS (
+     SELECT 1 FROM need l WHERE l.lost AND l.message_id = n.message_id) AND EXISTS (
      {held_draft("ticket_id = :t AND message_id::text = n.message_id")})))
  ORDER BY n.id DESC NULLS FIRST LIMIT 1"""
 )
@@ -182,20 +197,22 @@ async def other_open_need(
     | `ticket.status_changed` to `human_review` | brought the ticket into review | the last one, while the ticket is still in `human_review` |
     | `ticket.review_requested` | found it in review already, or another request pending | after the last change to `resolved` or `closed` |
 
-    and beside it every reply to the message that did not surely go out, whoever sent it. No other
-    record overtakes these, only a `reply.sent` for the same message does:
+    and beside it every reply to the message that was to go out and did not surely do so, whoever
+    sent it. No other record overtakes these, only a `reply.sent` for the same message does:
 
     | Record | Reason | Counts |
     |---|---|---|
     | `reply.failed` | `send_failed` | after the last change to `resolved` or `closed` |
     | `message.reply_uncertain` | `reply_uncertain` | the same |
     | a mail row still `sending` without that event (the job was cut off) | `reply_uncertain` | always: sends of one ticket run under its lease, so none is in flight now |
+    | `reply.released` of a draft that nobody discarded since (a discard is final): the job has not run, or held it again | that of the draft's last `draft.held` after the release (`ticket_changed`, ...), else that of the release: the hold it decided | when the release is after the last change to `resolved` or `closed`, by event id: one order for all records, whatever the clocks say |
 
     A record without a message id (an older row) belongs to no message, so to another one.
 
     | Reason of the need | A person released the reply | The graph sent it |
     |---|---|---|
-    | in `RELEASABLE`: only a held reply waits | does not keep: the person saw the ticket | keeps while the newest draft of that message is held and undecided |
+    | any, of a reply in the second table | keeps | keeps |
+    | in `RELEASABLE`: only a held reply waits | does not keep: the person saw the ticket | keeps while the newest draft of that message is held and undecided; the reason of a reply in the second table goes first |
     | any other, or none | keeps | keeps |
     """  # noqa: E501 - tables
     found = await session.execute(

@@ -261,17 +261,32 @@ also when the reason is the one the ticket shows.
     graph, API and release job. After every step each buyer message has been answered or its ticket is in
     a queue or has an owner; the exceptions are listed in the test, each with its own condition. A larger
     run of 10,000 sequences on a trial version of the fix found no forgotten message and no second mail. So
-    did 2,000 on the final version.
+    did 2,000 on the final version. This test is a net, not a proof: gate round 4 removed 13 fixes and
+    guards one at a time, and it noticed 5. The dedicated tests noticed the other 8.
 32. The release dialog lists the buyer's messages that have no sent reply.
 
 Known limits after round 3, questions for the owner (task M8.9):
 - Of two held replies on one ticket only the newest can be released, and that ends the ticket. The first
   message is then never answered. Should the ticket stay open instead? M7 has no action that closes one.
+- Discarding the reply to one message and then releasing the reply to a later one ends the ticket too; the
+  first message then has no answer. The release dialog lists it.
+- The release dialog does not list a known buyer's mail that arrived while the contact lookup was down. The
+  flag keeps that ticket in the review queue.
+- "Check again" is offered for the newest draft only. When the send of an older reply was cut off, the
+  page shows "Being sent" for it; the ticket stays in review.
 - The flags of the review queue are never removed. A ticket that is resolved with one of them stays in
   the queue until a person takes it.
 - A newer message of the buyer blocks a release (decision D4), also when that message was answered
   already. The ticket stays in review, but the held reply can never be sent. Should an answered message
   still block?
+
+**Gate round 4 (913b8ce): PASS**, no blocking finding, two findings that should be fixed (S1, S2) and five
+notes. S2 and the notes are in item 31 and in the known limits above.
+33. S1, fixed after round 4, test first: a reply that a person released but that was not sent yet was
+    forgotten when the reply to a later message was released, and the ticket ended. Such a reply now keeps
+    the ticket in review until it is sent or discarded, or a person takes the ticket. Of 2,000 seeded
+    sequences 4 lost a message before the fix, none after it. The reviewer of round 4 checked this change
+    alone (913b8ce..fe53805) and advised to merge it; it is not part of the PASS on 913b8ce.
 
 **Question for the owner (behaviour of M6.3, unchanged):** a buyer who writes HUMAN on a ticket that is
 already in `human_review` puts it into the specialist queue, but the ticket keeps its older reason.
