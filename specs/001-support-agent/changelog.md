@@ -33,13 +33,23 @@ developer machine.
 5. **A draft pull request from the first day**, so that CI runs on every push.
 
 ### M7.0 tests faster and isolated: result and agent decisions pending owner review (2026-12-23)
-**Open: two worktrees at once are not reliably green.** Two double runs were made; each time one
-worktree passed and the other failed one test,
-`test_m6g3_poison_addresses_cost.py` [nums lines] (cost ratio 3.08 and 3.12, limit 3.0). The cause is
-`common/reply_numbers.py`, `_contexts`: it counts the newlines from the start of the text again for
-every number, so the cost grows quadratically. The reader is frozen by the owner ruling of
-2026-12-22, so the code is unchanged and the limit is not loosened: **the owner decides.** M7.0 stays
-unticked until then.
+**Two worktrees at once: green twice in a row** (c940cf8 with 15,227 tests and fc40f68 with 15,256
+tests, `make check` 227 to 229 s each, all four runs PASS). Before, two double runs had each failed
+one cost test in one worktree: `common/reply_numbers.py` counted the newlines from the start of the
+text again for every number, so its cost grew quadratically.
+
+**Owner ruling 2026-12-23:** the speed of the frozen reader may change, as a Tier 1 change: "Frozen"
+means what the reader decides, not how fast it runs. Done in 163d396 (tests) and c940cf8: only the
+line numbers are computed differently; no rule, lexicon, finding or message text. Evidence:
+- Property tests: the line numbers equal the old computation, kept in the test as the reference, and
+  the findings with either computation are equal. The cost test is unchanged.
+- The reader of 2fc5948 and the new one were run on every distinct input recorded from the full test
+  suite and all replays (texts up to 20,000 characters): 15,583 inputs, 3,181 findings, every field
+  equal. Also equal on 84 inputs of the cost shapes up to 80,000 characters.
+- Every suite replayed before and after with the same result per case, and with the committed
+  outcome. `reply-test` and `guard-test` are recorded with older prompts and cannot be replayed (since
+  M6): for them only "same before and after" is shown.
+- `make demo` passed with its four outcomes before the commit.
 
 Measured on this machine (12 workers): tests 1,790 s before, 151 to 153 s after; `make check` 179 to
 184 s. CI test step 32 min 26 s before, about 14.6 min after (2 workers; with 4 workers two cost tests
@@ -75,6 +85,14 @@ Older tests changed, with the reason (no limit and no expected value loosened):
 - Migration round trips: one database per worker instead of the shared `harborline_migrations_test`.
 - `test_feature_collection`: 14 feature files instead of 13; the owner added `14_console.feature`
   (6add827).
+
+### M7.B1 lock order of the SLA step (2026-12-23)
+The SLA step locks the ticket, then the approval request, as the approver's decision and takeover do
+(m5b-plan §3.3); status, due times, flags and assignee are read under both locks. Tests first
+(1b15bc1): 29 tests, 20 red on the old code, 8 of them by a real deadlock. An approver's click that
+meets a step now waits and succeeds; a step that waited behind a final decision, a takeover or an
+escalation does nothing. No other place takes the two rows in the wrong order. **The SLA cron stays
+off by default.** No older test changed.
 
 ## v1.1.22 — 2026-12-22 (M6: drafting and guards, reply rulings of M6.5, evals; agent decisions pending owner review)
 
