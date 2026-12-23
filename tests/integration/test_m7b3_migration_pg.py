@@ -105,7 +105,7 @@ INSERT_DECISION = (
 INSERT_DRAFT = (
     "INSERT INTO app.reply_drafts (id, ticket_id, message_id, version, kind, language, subject,"
     " body_text, paragraphs, status, author) VALUES (:id, :t, :m, :v, 'reply', 'en', 's', 'b',"
-    " CAST('[]' AS jsonb), :status, 'agent')"
+    " CAST('[]' AS jsonb), :status, :author)"
 )
 
 
@@ -141,11 +141,19 @@ async def add_draft(
     message_id: uuid.UUID,
     version: int,
     status: str = "held",
+    author: str = "agent",
 ) -> uuid.UUID:
     draft_id = uuid.uuid4()
     await c.execute(
         text(INSERT_DRAFT),
-        {"id": draft_id, "t": ticket_id, "m": message_id, "v": version, "status": status},
+        {
+            "id": draft_id,
+            "t": ticket_id,
+            "m": message_id,
+            "v": version,
+            "status": status,
+            "author": author,
+        },
     )
     return draft_id
 
@@ -778,21 +786,24 @@ async def seed_older_rows(db: MigrationDb) -> dict[str, Any]:
 
 async def seed_new_rows(db: MigrationDb, who: dict[str, Any]) -> dict[str, str]:
     """Rows only 0013 can hold. Returns the status each draft of a new status has after the
-    downgrade: a released one whose mail has a row is `ready` (what an automatically sent reply
-    has), every other one `held`."""
+    downgrade: a released one whose mail has a row that did not fail is `ready` (what an
+    automatically sent reply has) or `approved` (an approver's text), every other one `held`."""
     after: dict[str, str] = {}
     async with on_migration_db(db) as c:
         t, m = who["ticket_id"], who["message_id"]
-        for version, (status, outbound, expected) in enumerate(
+        approver = f"user:{who['user_id']}"
+        for version, (status, author, outbound, expected) in enumerate(
             (
-                ("released", "sent", "ready"),
-                ("released", "sending", "ready"),
-                ("released", None, "held"),
-                ("discarded", None, "held"),
+                ("released", "agent", "sent", "ready"),
+                ("released", "agent", "sending", "ready"),
+                ("released", "agent", "failed", "held"),
+                ("released", "agent", None, "held"),
+                ("released", approver, "sent", "approved"),
+                ("discarded", "agent", None, "held"),
             ),
             start=5,
         ):
-            draft = await add_draft(c, t, m, version, status)
+            draft = await add_draft(c, t, m, version, status, author)
             after[str(draft)] = expected
             decision = "discard" if status == "discarded" else "release"
             await c.execute(text(INSERT_DECISION), decision_args(who, draft, decision=decision))
@@ -885,8 +896,9 @@ async def test_up_down_up_keeps_every_row(migration_db: MigrationDb) -> None:
                     id=uuid.uuid4(),
                     t=who["ticket_id"],
                     m=who["message_id"],
-                    v=9,
+                    v=21,
                     status=draft_status,
+                    author="agent",
                 )
                 assert "ck_reply_drafts_status" in message
         downgraded = snapshot(migration_db, tables)
@@ -896,7 +908,7 @@ async def test_up_down_up_keeps_every_row(migration_db: MigrationDb) -> None:
     assert snapshot(migration_db, tables) == downgraded, "the second upgrade changed a row"
     assert snapshot(migration_db, list(NEW_TABLES)) == {t: [] for t in NEW_TABLES}
     async with on_migration_db(migration_db, commit=False) as c:
-        for version, draft_status in enumerate(NEW_STATUSES, start=9):
+        for version, draft_status in enumerate(NEW_STATUSES, start=21):
             await add_draft(c, who["ticket_id"], who["message_id"], version, draft_status)
     assert kb_grants(migration_db) == {
         ("kb_documents", "doc_id"),
