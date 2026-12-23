@@ -85,6 +85,7 @@ The third and fourth email are posted after you have released the reply to the s
 - Real: the agent's steps, the policy, the approvals, the database, the search in the knowledge base.
 - Recorded: the model's answers. They are replayed, no model is called.
 - Simulated: the ERP and the shipping data, the buyers, the mailbox, and the date (8 December 2026).
+  Drafts and the audit trail carry the real time instead, so you see two dates side by side.
 - The example with two keys is made up. No agent run stands behind it.
 
 ## Limits

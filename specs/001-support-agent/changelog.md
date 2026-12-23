@@ -173,6 +173,17 @@ repeats it, without showing the address again.
 16. The labelled example is HL-#100000 and exists in the demo database only. After its last key the API
     makes a short-lived execution token that nothing uses.
 
+**Browser tests (M7.B8).**
+17. `make console-e2e-all` starts the demo, takes twelve steps in a real browser and waits for the four
+    results; green twice in a row, 1 min 28 s each. Local only, Chromium only, not in CI. The browser
+    container uses the host's network, because the cookie and the origin check need
+    `http://localhost`. Playwright 1.66.0, because 1.66.1 was only days old.
+18. A supervisor who tries to give the second key too gets 403, as `rest-api.md` says; a decision that
+    somebody else has overtaken gets 409.
+19. Every browser run writes the five pictures of `docs/img/` again, with new times.
+20. The demo shows two dates: 8 December 2026 for mails and approvals, the real time for drafts and the
+    audit trail. `docs/demo.md` says so; the clocks are unchanged.
+
 **Question for the owner (behaviour of M6.3, unchanged):** a buyer who writes HUMAN on a ticket that is
 already in `human_review` puts it into the specialist queue, but the ticket keeps its older reason.
 
