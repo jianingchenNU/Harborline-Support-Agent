@@ -10,7 +10,10 @@ WORKDIR /src
 COPY apps/console/package.json apps/console/package-lock.json apps/console/.npmrc ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY apps/console ./
-RUN npm run build
+# Where /v1/auth, /v1/tickets and /v1/approvals are forwarded to: scheme://host[:port]. Fixed in the
+# build; setting it on the running container changes nothing.
+ARG CONSOLE_API_ORIGIN=http://api:8000
+RUN CONSOLE_API_ORIGIN="$CONSOLE_API_ORIGIN" npm run build
 
 # `output: standalone` copies .env files it finds into its output. None can be there:
 # Dockerfile.dockerignore keeps them out of the build context (CI checks the image).

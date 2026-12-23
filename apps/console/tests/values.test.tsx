@@ -1,0 +1,79 @@
+import { render, screen } from "@testing-library/react";
+import { expect, test } from "vitest";
+
+import { ApiError } from "@/api/client";
+import { EmptyState, ErrorState } from "@/components/states";
+import { FlagLabels, StatusLabel } from "@/components/status-label";
+import { TimeText } from "@/components/values";
+import { formatMoney, formatTime } from "@/lib/format";
+import { labelOf } from "@/lib/labels";
+
+test.each([
+  [46944, "GBP", "GBP 469.44"],
+  [123456789, "USD", "USD 1,234,567.89"],
+  [5, "EUR", "EUR 0.05"],
+  [0, "EUR", "EUR 0.00"],
+  [-1050, "EUR", "EUR -10.50"],
+  [1500, "JPY", "JPY 1,500"],
+  [1500, "KWD", "KWD 1.500"],
+  [9007199254740991, "USD", "USD 90,071,992,547,409.91"],
+  [1500, "XYZ", "1,500 minor units of XYZ"],
+  [1500, "constructor", "1,500 minor units of constructor"],
+  [1.5, "USD", "Amount not readable"],
+  [2 ** 53, "USD", "Amount not readable"],
+])("%d %s is shown as %s", (amount_minor, currency, expected) => {
+  expect(formatMoney({ amount_minor, currency })).toBe(expected);
+});
+
+test.each([
+  ["2026-12-08T10:42:00+00:00", "08 Dec 2026, 10:42 UTC"],
+  ["2026-12-08T10:42:00.123456Z", "08 Dec 2026, 10:42 UTC"],
+  ["2026-12-08T00:30:00+01:00", "07 Dec 2026, 23:30 UTC"],
+  ["2026-12-08T10:42:00", "Time not readable"],
+  ["soon", "Time not readable"],
+])("the time %s is shown as %s", (iso, expected) => {
+  expect(formatTime(iso)).toBe(expected);
+});
+
+test("a time keeps its exact value for machines", () => {
+  render(<TimeText value="2026-12-08T10:42:00Z" />);
+  expect(screen.getByText("08 Dec 2026, 10:42 UTC")).toHaveAttribute(
+    "datetime",
+    "2026-12-08T10:42:00Z",
+  );
+});
+
+test("a status is words and a sign, not colour alone", () => {
+  const { container } = render(<StatusLabel kind="ticket" value="human_review" />);
+  expect(container).toHaveTextContent("…Human review");
+});
+
+test("an unknown value is shown as it came", () => {
+  expect(labelOf("flag", "new_flag")).toEqual({ text: "new_flag", tone: "neutral" });
+  expect(labelOf("flag", "toString")).toEqual({ text: "toString", tone: "neutral" });
+});
+
+test("all flags are listed; without flags there is no list", () => {
+  const { rerender } = render(<FlagLabels flags={["bec_suspected", "unverified_sender"]} />);
+  expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "✕Suspected payment fraud",
+    "!Unverified sender",
+  ]);
+  rerender(<FlagLabels flags={[]} />);
+  expect(screen.queryByRole("list")).not.toBeInTheDocument();
+});
+
+test("empty and error states", () => {
+  render(
+    <>
+      <EmptyState>No tickets in this queue</EmptyState>
+      <ErrorState error={new ApiError(409, "not_releasable")} />
+      <ErrorState error={new ApiError(418, "teapot")} />
+      <ErrorState error={new Error("secret detail")} />
+    </>,
+  );
+  expect(screen.getByText("No tickets in this queue")).toBeInTheDocument();
+  expect(screen.getByText("This reply cannot be released.")).toBeInTheDocument();
+  expect(screen.getByText("The service refused the request (teapot).")).toBeInTheDocument();
+  expect(screen.queryByText(/secret detail/)).not.toBeInTheDocument();
+});
