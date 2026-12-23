@@ -260,12 +260,15 @@ also when the reason is the one the ticket shows.
 31. A permanent test runs 60 seeded sequences of mails, outages, approvals and decisions through the real
     graph, API and release job. After every step each buyer message has been answered or its ticket is in
     a queue or has an owner; the exceptions are listed in the test, each with its own condition. A larger
-    run of 10,000 sequences on a trial version of the fix found no forgotten message and no second mail.
+    run of 10,000 sequences on a trial version of the fix found no forgotten message and no second mail. So
+    did 2,000 on the final version.
 32. The release dialog lists the buyer's messages that have no sent reply.
 
 Known limits after round 3, questions for the owner (task M8.9):
 - Of two held replies on one ticket only the newest can be released, and that ends the ticket. The first
   message is then never answered. Should the ticket stay open instead? M7 has no action that closes one.
+- The flags of the review queue are never removed. A ticket that is resolved with one of them stays in
+  the queue until a person takes it.
 - A newer message of the buyer blocks a release (decision D4), also when that message was answered
   already. The ticket stays in review, but the held reply can never be sent. Should an answered message
   still block?
