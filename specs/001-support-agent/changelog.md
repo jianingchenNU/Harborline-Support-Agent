@@ -248,6 +248,28 @@ Tests of this phase changed in round 2: the case `approval_rejected` of
 `test_a_clean_reply_on_message_two_is_released_and_sent_once` expects the event `ticket.review_requested`
 also when the reason is the one the ticket shows.
 
+**Gate round 3 (6997449): FAIL, two blocking findings**, reproduced by the reviewer; fixed test first.
+29. Blocking: a released reply that the mail server refused, or whose result is unknown, was forgotten when
+    the reply to a later message was released: the ticket was resolved. Such a reply now keeps the ticket
+    in review, whoever sent it, until a reply to the same message is sent or a person takes the ticket. An
+    uncertain reply now has its own event per draft.
+30. Blocking: a known buyer's mail that arrived while the contact lookup was down only set the flag
+    `lookup_unavailable`, and no queue showed it. The review queue now also lists the flags
+    `lookup_unavailable`, `processing_stuck`, `reply_uncertain` and `escalation_signal`. A test holds
+    every ticket flag against a table of where a person sees it; a new flag without an entry fails.
+31. A permanent test runs 60 seeded sequences of mails, outages, approvals and decisions through the real
+    graph, API and release job. After every step each buyer message has been answered or its ticket is in
+    a queue or has an owner; the exceptions are listed in the test, each with its own condition. A larger
+    run of 10,000 sequences on a trial version of the fix found no forgotten message and no second mail.
+32. The release dialog lists the buyer's messages that have no sent reply.
+
+Known limits after round 3, questions for the owner (task M8.9):
+- Of two held replies on one ticket only the newest can be released, and that ends the ticket. The first
+  message is then never answered. Should the ticket stay open instead? M7 has no action that closes one.
+- A newer message of the buyer blocks a release (decision D4), also when that message was answered
+  already. The ticket stays in review, but the held reply can never be sent. Should an answered message
+  still block?
+
 **Question for the owner (behaviour of M6.3, unchanged):** a buyer who writes HUMAN on a ticket that is
 already in `human_review` puts it into the specialist queue, but the ticket keeps its older reason.
 
