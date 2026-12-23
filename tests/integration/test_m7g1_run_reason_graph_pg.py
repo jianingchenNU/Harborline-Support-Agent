@@ -172,10 +172,13 @@ async def test_a_guard_failed_run_on_message_two_writes_its_reason_too(world: Wo
 
 
 async def test_a_clean_reply_on_message_two_is_released_and_sent_once(world: World) -> None:
-    """Control: the run's reason is the ticket's, so nothing is written and nothing blocks."""
+    """Control: the run's reason is the ticket's. It is written too (M7.G2) and, being a
+    releasable one, blocks nothing."""
     two = await two_messages(world)
     draft = two.draft["id"]
-    assert await review_events(world, two.ticket) == []
+    assert await review_events(world, two.ticket) == [
+        ("system", {"message_id": str(two.message), "reason": "autonomy_review"})
+    ]
     held = await shown_held(world.api, two.who, two.ticket)
     assert held is not None
     assert held["release_blocked_by"] is None
