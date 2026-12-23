@@ -78,10 +78,8 @@ against that file only. This section says what the shapes mean.
 | GET | `/approvals?status=&role=`, `/approvals/{id}` | supervisor, finance, compliance | Queue and detail | M5.4b |
 | POST | `/approvals/{id}/decision` | supervisor, finance | Decide; see "Approvals (M5b)" | M5.4b |
 
-"All" is specialist, supervisor, finance, compliance and admin. Until its task is done, an operation
-is only in the contract: the running API answers 404 `{"detail": "Not Found"}` (without a valid
-token 401 below `/tickets`). Not in M7: own-text reply, close ticket, draft feedback, a stream of
-updates (the screens poll every 5 seconds).
+"All" is specialist, supervisor, finance, compliance and admin. Not in M7: own-text reply, close ticket,
+draft feedback, a stream of updates (the screens poll every 5 seconds).
 
 **Session (M7.B4).** The body of the login is the only place a personal access token goes; there is
 no password. A malformed, unknown, expired or revoked token and an inactive user give the same 401
@@ -117,6 +115,23 @@ before it sends. If they changed, it puts the draft back to `held`; a release af
 decision: every check runs again and it gets its own `reply_decisions` row. `outbound_messages` has at
 most one row per draft, so a draft gives at most one mail; once that row exists, no new release is
 possible.
+
+**Release and discard (M7.B6).** One transaction, under the lock of the ticket row and then of the
+recipient. Order of the checks: 422 (body), 403 `role_not_permitted`, 404 (also when the draft belongs to
+another ticket), a decision that stands (above; the other decision: `already_decided`), `stale_draft`,
+then the blocks of "Held reply" below. The decision's time is later than that of the hold it decides,
+and a new hold is later than the newest decision, whatever the clock says. A discard leaves the ticket
+in `human_review`. After the commit a release queues the job `release_reply` (`release:<draft_id>`); a
+repeated release queues it again, which is how a lost job is repeated. The job runs under the
+ticket's run lease and sends only when the newest decision is the release, the draft is `released` and
+has no mail row, and the same blocks allow it now. It commits the mail row (`sending`) before it sends.
+Sent: `reply.sent`, the ticket `resolved`, or `awaiting_customer` after a clarifying question; a ticket
+that left `human_review` during the send stays as it is. Refused by the mail server: `reply.failed`, held as
+`send_failed`, never tried again. A row left in `sending`: flag `reply_uncertain`, never sent again.
+May not be sent any more: back to `held` with one of the send policy's reasons, `newer_message` (the buyer
+wrote again, or a message is not finished) or `ticket_changed` (anything else: the ticket left
+`human_review` or got another reason, or there is a newer draft). These last two cannot be released; a discard is
+possible as for any hold.
 
 **Queues** (`queue=`; a ticket may be in more than one):
 
@@ -303,8 +318,10 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `draft.created` | M6.1: `draft_reply` stored a draft (actor `agent`) | `message_id`, `draft_id`, `version`, `kind`, `language`; M6.4: `coverage` for a KB-only draft |
 | `ticket.handoff` | M6.5a: a draft handed the ticket to a person (actor `system`); `pool:specialist` is notified (kind `handoff`) | `message_id`, `reason`, `pool` |
 | `draft.not_covered` | M6.4: a KB-only draft declared `not_covered`; no draft stored, the ticket goes to `human_review` / `no_grounding` (actor `agent`) | `message_id`, `coverage` |
-| `draft.held` | M6.1: `send_gate` held the draft; M6.3: also `send_reply` after a failing send | `draft_id`, `reason` (M6.3: a send-policy hold reason, `send_failed`; M6.1 rows may say `send_not_enabled`) |
-| `reply.sent` | M6.3: `send_reply` sent the reply (actor `system`) | `draft_id`, `outbound_id`, `message_id` (the sent mail's Message-ID) |
+| `draft.held` | M6.1: `send_gate` held the draft; M6.3: also `send_reply` after a failing send; M7.B6: also `release_reply`, when a released reply may not be sent or its send failed | `draft_id`, `reason` (M6.3: a send-policy hold reason, `send_failed`; M7.B6: `newer_message`, `ticket_changed`; M6.1 rows may say `send_not_enabled`) |
+| `reply.released` | M7.B6: a person released a held reply (actor `user:<uuid>`); a repeated release writes none | `draft_id`, `reason` (of the hold it decides) |
+| `draft.discarded` | M7.B6: a person discarded a held reply (actor `user:<uuid>`) | `draft_id`, `reason` (of the hold it decides) |
+| `reply.sent` | M6.3: `send_reply` sent the reply, M7.B6: or the job `release_reply` (actor `system`) | `draft_id`, `outbound_id`, `message_id` (the sent mail's Message-ID) |
 | `reply.failed` | M6.3: the outbound port refused the reply (never retried) | `draft_id`, `outbound_id`, `reason` (exception class name) |
 | `message.reply_uncertain` | M6.3: a re-run found the draft's reply row still `sending` (flag `reply_uncertain`, once; never resent) | `draft_id`, `outbound_id` |
 | `ticket.human_requested` | M6.3: the buyer replied HUMAN (flag `human_requested`, notification `human_requested` to `pool:specialist`, status `human_review` / `human_requested`) | `pool` |

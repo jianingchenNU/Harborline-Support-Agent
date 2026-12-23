@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from agent.send_policy import HOLDING_REPLY, SendFacts, decide_send
+from agent.send_policy import HOLDING_REPLY, SendDecision, SendFacts, decide_send
 from common.tickets.status import TicketStatus
 
 ReleaseBlockCode = Literal["not_held", "not_releasable", "newer_message"]
@@ -33,6 +33,9 @@ SEND_FAILED = "send_failed"
 REPLY_UNCERTAIN = "reply_uncertain"
 MAY_HAVE_GONE_OUT: frozenset[str] = frozenset({SEND_FAILED, REPLY_UNCERTAIN})
 MAIL_FAILED = "failed"
+# Hold reasons that only the worker gives, to a released reply (M7.B6); not releasable
+NEWER_MESSAGE = "newer_message"
+TICKET_CHANGED = "ticket_changed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,19 +72,41 @@ def release_check(state: HeldState) -> ReleaseCheck:
         return ReleaseCheck("not_releasable", state.ticket_reason, can_discard)
     if state.newer_message:
         return ReleaseCheck("newer_message", None, can_discard)
-    # a holding reply is the one kind without an autonomy row
-    decision = decide_send(replace(state.facts, draft_kind=HOLDING_REPLY, human_rejected=False))
+    decision = _present_facts(state)
     if not decision.send:
         return ReleaseCheck("not_releasable", decision.reason, can_discard)
     return ReleaseCheck(None, None, can_discard)
 
 
+def _present_facts(state: HeldState) -> SendDecision:
+    # a holding reply is the one kind without an autonomy row
+    return decide_send(replace(state.facts, draft_kind=HOLDING_REPLY, human_rejected=False))
+
+
+def held_again_reason(state: HeldState) -> str | None:
+    """Why the worker may not send a RELEASED reply without a mail row and holds it again (M7.B6),
+    None when it may. `release_check` decides, this only names the new hold: a reason that was never
+    releasable stays as it is; then `newer_message`, the send policy's own reasons, and
+    `ticket_changed` for the rest."""
+    check = release_check(state)
+    if check.code is None:
+        return None
+    if state.hold_reason not in RELEASABLE:
+        return state.hold_reason or TICKET_CHANGED
+    if check.code == NEWER_MESSAGE:
+        return NEWER_MESSAGE
+    return _present_facts(state).reason or TICKET_CHANGED
+
+
 __all__ = [
     "MAY_HAVE_GONE_OUT",
+    "NEWER_MESSAGE",
     "RELEASABLE",
     "RELEASABLE_TICKET_REASONS",
+    "TICKET_CHANGED",
     "HeldState",
     "ReleaseBlockCode",
     "ReleaseCheck",
+    "held_again_reason",
     "release_check",
 ]

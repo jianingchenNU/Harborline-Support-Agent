@@ -38,6 +38,7 @@ _SHOWN = {
     "attachment.quarantined": f"{_ATTACHMENT} reason",
     "attachment.vision_failed": f"{_ATTACHMENT} error",
     "draft.created": "message_id draft_id version kind language coverage",
+    "draft.discarded": "draft_id reason",
     "draft.held": "draft_id reason",
     "draft.not_covered": "message_id coverage",
     "message.auto_ignored": "message_id reason",
@@ -50,6 +51,7 @@ _SHOWN = {
     "message.received": "message_id rfc_message_id threaded_by",
     "message.reply_uncertain": "draft_id outbound_id",
     "reply.failed": "draft_id outbound_id reason",
+    "reply.released": "draft_id reason",
     "reply.sent": "draft_id outbound_id message_id",
     "risk_gate.decided": "message_id action_type entity_id idempotency_key outcome approvers"
     " reasons review_reason",

@@ -18,11 +18,12 @@ from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.classification import Classification
+from agent.held_reply import MESSAGE_SEQ
 from api.approvals.keys import is_overdue, key_states
 from api.console import models as m
 from api.console.citations import Citations
 from api.console.events import shown_payload
-from api.console.held import HELD_JOIN, MESSAGE_SEQ, load_held
+from api.console.held import HELD_JOIN, load_held
 from common.tickets.models import Ticket
 
 LIST_PAGE = 50

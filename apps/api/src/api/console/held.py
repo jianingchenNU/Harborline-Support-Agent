@@ -15,10 +15,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.nodes.send_gate import holding_reply_facts, verified_address
-from agent.nodes.send_reply import count_replies
-from agent.release_policy import HeldState, ReleaseCheck, release_check
-from agent.sop.context import from_ticket_buyer
+from agent.held_reply import reply_facts
+from agent.release_policy import ReleaseCheck, release_check
 from common.tickets.models import Message, Ticket
 
 # The newest draft of the ticket `t` when it is held and nobody has decided it since. An approver's
@@ -36,26 +34,11 @@ HELD_JOIN = """
          SELECT 1 FROM app.reply_decisions r WHERE r.draft_id = d.id AND r.at > h.at)
  ) held ON true"""
 
-# The place of the message `m` among those of the same `received_at` (a fixed demo clock)
-MESSAGE_SEQ = (
-    "coalesce((SELECT max(e.id) FROM app.ticket_events e WHERE e.ticket_id = m.ticket_id"
-    " AND ((e.type = 'message.received' AND e.payload ->> 'message_id' = m.id::text)"
-    " OR (e.type = 'reply.sent' AND e.payload ->> 'message_id' = m.message_id))), 0)"
-)
-
 _HELD = text(
     "SELECT held.draft_id, held.message_id, held.reason, held.at,"
     " (SELECT o.status FROM app.outbound_messages o WHERE o.draft_id = held.draft_id"
     "  AND o.kind = 'reply') AS mail_status"
     f" FROM app.tickets t{HELD_JOIN} WHERE t.id = :t AND held.draft_id IS NOT NULL"
-)
-# A message the worker has not finished counts too: it may be the buyer's.
-_NEWER = text(
-    "WITH m AS (SELECT m.id, m.received_at, m.direction, m.processed_at, m.sender_verified,"
-    f" m.buyer_id, {MESSAGE_SEQ} AS seq FROM app.messages m WHERE m.ticket_id = :t)"
-    " SELECT EXISTS (SELECT 1 FROM m n, m a WHERE a.id = :m AND n.id <> a.id"
-    " AND n.direction = 'inbound' AND (n.received_at, n.seq) > (a.received_at, a.seq)"
-    " AND (n.processed_at IS NULL OR (n.sender_verified AND n.buyer_id = :buyer)))"
 )
 
 
@@ -76,24 +59,16 @@ async def load_held(
     row = (await session.execute(_HELD, {"t": ticket.id})).one_or_none()
     if row is None:
         return None
-    message = await session.get_one(Message, row.message_id)
-    to_addr = verified_address(message.auth_results) if from_ticket_buyer(message, ticket) else None
-    recent = 0 if to_addr is None else (await count_replies(session, to_addr, wall_now))[0]
-    newer = await session.execute(
-        _NEWER, {"t": ticket.id, "m": message.id, "buyer": ticket.buyer_id}
+    facts = await reply_facts(
+        session,
+        ticket,
+        await session.get_one(Message, row.message_id),
+        hold_reason=row.reason,
+        mail_status=row.mail_status,
+        wall_now=wall_now,
     )
-    check = release_check(
-        HeldState(
-            ticket_status=ticket.status,
-            ticket_reason=ticket.status_reason,
-            assigned=ticket.assignee_id is not None,
-            hold_reason=row.reason,
-            mail_status=row.mail_status,
-            newer_message=bool(newer.scalar_one()),
-            facts=holding_reply_facts(ticket, message, to_addr or "", recent),
-        )
-    )
-    return Held(row.draft_id, row.message_id, row.reason, row.at, to_addr, check)
+    check = release_check(facts.state)
+    return Held(row.draft_id, row.message_id, row.reason, row.at, facts.to_addr, check)
 
 
-__all__ = ["HELD_JOIN", "MESSAGE_SEQ", "Held", "load_held"]
+__all__ = ["HELD_JOIN", "Held", "load_held"]

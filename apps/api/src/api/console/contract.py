@@ -1,25 +1,21 @@
 """The console contract document, `contracts/openapi-console.json` (M7.B2).
 
-It is made from the real routers and from `planned_router`, which declares the
-operations that later tasks build (M7.B4, M7.B6). **Nothing here is served**: `api.app` never
-imports this module, and a planned function has no body. A task that builds an operation adds the
-real route with the same `docs(...)` and deletes it here; the document must not change by that.
+It is made from the real routers. **Nothing here is served**: `api.app` never imports this module.
+An operation is documented by the `docs(...)` of its route.
 """
 
 from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import Annotated, Any
-from uuid import UUID
+from typing import Any
 
-from fastapi import APIRouter, FastAPI, Path
+from fastapi import FastAPI
 
-from api import sessions
+from api import replies, sessions
 from api.approvals import routes as approval_routes
-from api.console import models as m
 from api.console import routes as console_routes
-from api.console.operations import OPERATIONS, docs
+from api.console.operations import OPERATIONS
 
 SESSION_COOKIE = "__Host-hl_session"
 CONSOLE_HEADER = "X-Harborline-Console"
@@ -52,28 +48,6 @@ DESCRIPTION = (
     " An error the service did not foresee is a 500 with a plain text body."
 )
 
-TicketId = Annotated[UUID, Path()]
-DraftId = Annotated[UUID, Path()]
-
-
-def planned_router() -> APIRouter:
-    """The operations that no running API serves yet."""
-    router = APIRouter(prefix="/v1")
-
-    @router.post("/tickets/{ticket_id}/drafts/{draft_id}/release", **docs("drafts_release"))
-    async def release(  # pyright: ignore[reportUnusedFunction]
-        ticket_id: TicketId, draft_id: DraftId, body: m.ReplyDecisionBody
-    ) -> Any:
-        raise NotImplementedError
-
-    @router.post("/tickets/{ticket_id}/drafts/{draft_id}/discard", **docs("drafts_discard"))
-    async def discard(  # pyright: ignore[reportUnusedFunction]
-        ticket_id: TicketId, draft_id: DraftId, body: m.ReplyDecisionBody
-    ) -> Any:
-        raise NotImplementedError
-
-    return router
-
 
 def _not_used(*_args: Any, **_kwargs: Any) -> Any:
     raise RuntimeError("the contract app only documents routes")
@@ -103,7 +77,13 @@ def contract_document() -> dict[str, Any]:
             wall_clock=lambda: datetime.now(UTC),
         )
     )
-    app.include_router(planned_router())
+    app.include_router(
+        replies.build_router(
+            session_factory=_not_used,
+            enqueuer=_not_used,  # pyright: ignore[reportArgumentType]
+            wall_clock=lambda: datetime.now(UTC),
+        )
+    )
     document = app.openapi()
     document["components"]["securitySchemes"] = SECURITY_SCHEMES
     document["security"] = [{"session": []}, {"accessToken": []}]
@@ -113,7 +93,7 @@ def contract_document() -> dict[str, Any]:
                 operation.setdefault("parameters", []).append(CONSOLE_HEADER_PARAMETER)
             if OPERATIONS[operation["operationId"]].roles is None:
                 operation["security"] = []
-    # by path, so that a route may move from the planned router to a real one unseen
+    # by path: the order of the routers does not matter
     document["paths"] = dict(sorted(document["paths"].items()))
     return document
 
@@ -127,5 +107,4 @@ __all__ = [
     "SESSION_COOKIE",
     "contract_document",
     "contract_text",
-    "planned_router",
 ]
