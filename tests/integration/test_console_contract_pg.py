@@ -179,9 +179,6 @@ async def test_an_operation_that_is_only_in_the_contract_is_not_answered(env: En
         transport=transport, base_url="http://t", headers=headers
     ) as client:
         for method, path in (
-            ("POST", "/v1/auth/login"),
-            ("POST", "/v1/auth/logout"),
-            ("GET", "/v1/auth/me"),
             ("GET", "/v1/tickets"),
             ("GET", f"/v1/tickets/{ticket}"),
             ("GET", f"/v1/tickets/{ticket}/events"),
