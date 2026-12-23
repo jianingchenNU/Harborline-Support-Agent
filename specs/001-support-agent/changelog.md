@@ -218,6 +218,36 @@ Known limits after round 1: a job that is cut off after five minutes, after the 
 If somebody takes a ticket in the moment in which the agent sends a clarifying question, the ticket
 keeps its new owner but its status is changed once more (older than M7).
 
+**Gate round 2 (f1beb1f): FAIL, one blocking finding**, reproduced by the reviewer; fixed test first.
+27. Blocking: item 24 knew only the reasons that came after the ticket was in review. The reason that
+    brought it there was stored without its message, so for `action_blocked` (an approved credit note
+    that was never made) and `approval_rejected` (a decline that was never sent) a released reply to a
+    later message still resolved the ticket. Now every run that ends with a person leaves its reason
+    with its message id, and one rule decides after every sent reply, whoever sends it:
+    - after a person's release, another message keeps the ticket in review for every reason except
+      `autonomy_review`, `decline_review` and `reply_rate_limited`;
+    - after a send by the agent, for every reason; for those three only while that reply is still held.
+    A matrix test runs every reason the code knows through every way it can arise and every sender.
+28. The rule keeps a ticket too long rather than too short. A decline that was sent does not end the need
+    of its own message for a later send by the agent, and a review entry from before this change has no
+    message id and counts as another message's. A person ends such a ticket by taking it.
+
+Known limits after round 2:
+- Two held replies on one ticket can block each other after an approval (task M8.9). The ticket stays in
+  review, nothing wrong is sent, but the buyer must be answered outside the system.
+- When a second reply of the same ticket ends without a known result, it gets no event of its own and no
+  "Check again", because the ticket has the flag already.
+- After "Check again" the page offers the button again only when it is loaded again.
+- Three rare ways around the rule: (a) while a later message waits for an approval after the review exit,
+  an earlier message's need is not in the review queue until the approval is decided; (b) a ticket made
+  by an automatic mail can be closed although an unverified reply to it was processed first; (c) a run
+  started before graph 1.3 can take the review exit without a reply.
+
+Tests of this phase changed in round 2: the case `approval_rejected` of
+`test_another_messages_releasable_reason_does_not_count` moved into the matrix with the opposite result;
+`test_a_clean_reply_on_message_two_is_released_and_sent_once` expects the event `ticket.review_requested`
+also when the reason is the one the ticket shows.
+
 **Question for the owner (behaviour of M6.3, unchanged):** a buyer who writes HUMAN on a ticket that is
 already in `human_review` puts it into the specialist queue, but the ticket keeps its older reason.
 

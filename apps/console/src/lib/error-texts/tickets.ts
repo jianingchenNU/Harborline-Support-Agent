@@ -8,7 +8,8 @@ export const TICKET_ERRORS: ErrorTexts = {
     if (status === "discarded") return "This reply has already been discarded.";
     return "This reply has already been decided.";
   },
-  newer_message: "The buyer has written again since this reply was drafted.",
+  newer_message:
+    "The buyer has written again since this reply was drafted, or a message is still being processed.",
   not_discardable: ({ reason }) => `This reply cannot be discarded. ${holdReasonText(reason)}`,
   not_held: "This reply is no longer waiting for a person.",
   not_releasable: ({ reason }) => `This reply cannot be released. ${holdReasonText(reason)}`,

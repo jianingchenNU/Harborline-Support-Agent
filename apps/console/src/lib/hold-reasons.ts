@@ -49,7 +49,10 @@ export function releaseOffer(held: HeldReply): ReleaseOffer {
   }
   switch (block.code) {
     case "newer_message":
-      return { kind: "blocked", why: "The buyer has written again since this reply was drafted." };
+      return {
+        kind: "blocked",
+        why: "The buyer has written again since this reply was drafted, or a message is still being processed.",
+      };
     case "not_held":
       return { kind: "blocked", why: "The ticket is not waiting for a person, or has an owner." };
     case "not_releasable":
