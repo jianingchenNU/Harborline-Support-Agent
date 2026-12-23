@@ -875,7 +875,7 @@ taken-over or not-actionable ticket), or, after a clarifying question, moves it 
 `awaiting_customer` / `needs_info`. A failing send: row `failed`, event `reply.failed` {draft_id,
 outbound_id, reason: exception class}, the draft held (`send_failed`) → `human_review`; never
 retried. A re-run finding the draft's row `sending` sends nothing: flag `reply_uncertain`, event
-`message.reply_uncertain` once, reason `reply_uncertain`.
+`message.reply_uncertain` once per draft, reason `reply_uncertain`.
 The send decision is taken again at the claim (M6 gate round 1, finding 4): inside the claim
 transaction and before the row is added, `send_reply` locks the ticket (`FOR UPDATE`), then the
 recipient (`pg_advisory_xact_lock(send_reply.address_lock_key(address))`: a signed 64-bit key from
@@ -902,7 +902,8 @@ nothing over a `released` or `discarded` draft; only the job puts a released one
 M7 gate rounds 1 and 2: every run that ends with a person leaves its reason with its message id, in
 `ticket.status_changed` when it brings the ticket into `human_review`, else (the ticket is there already and
 keeps its first reason, or another request is pending) in `ticket.review_requested`, and `release_check` judges the reason of the run that wrote the
-draft before the ticket's own. No release before that run has ended (`processed_at`). Every failure of the
+draft before the ticket's own. A reply that failed, is uncertain or was cut off is an open need too, read from
+`reply.failed`, `message.reply_uncertain` and the mail row `sending` (M7 gate round 3). No release before that run has ended (`processed_at`). Every failure of the
 job but the mail server's refusal is a `Retry`; the worker keeps no job results (`keep_result = 0`, the two
 cron jobs 3600 s), because a kept result blocks the job id. While another message of
 the ticket has an open need (one rule with its table, `agent.held_reply.other_open_need`; rest-api.md, "Open

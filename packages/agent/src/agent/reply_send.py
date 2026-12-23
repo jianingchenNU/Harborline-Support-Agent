@@ -29,7 +29,7 @@ from agent.outbound import OutboundEmail, OutboundMail
 from common.approvals.models import OutboundMessage, ReplyDraft
 from common.logging import get_logger
 from common.tickets.events import append_event
-from common.tickets.models import Message, Ticket
+from common.tickets.models import Message, Ticket, TicketEvent
 
 ACTOR = "system"
 KIND = "reply"
@@ -189,11 +189,18 @@ async def write_failed(
 async def write_uncertain(
     session: AsyncSession, ticket: Ticket, *, draft_id: UUID, outbound_id: UUID
 ) -> None:
-    """A row left in `sending` (the mail may have gone out): the ticket's flag and event, once."""
+    """A row left in `sending` (the mail may have gone out): the ticket's flag, once per ticket,
+    and the event, once per draft."""
     await session.refresh(ticket, with_for_update=True)
-    if REPLY_UNCERTAIN in ticket.flags:
+    if REPLY_UNCERTAIN not in ticket.flags:
+        ticket.flags = [*ticket.flags, REPLY_UNCERTAIN]
+    written = select(TicketEvent.id).where(
+        TicketEvent.ticket_id == ticket.id,
+        TicketEvent.type == EVENT_UNCERTAIN,
+        TicketEvent.payload["draft_id"].astext == str(draft_id),
+    )
+    if (await session.execute(written.limit(1))).first() is not None:
         return
-    ticket.flags = [*ticket.flags, REPLY_UNCERTAIN]
     await append_event(
         session,
         ticket_id=ticket.id,
@@ -208,6 +215,7 @@ __all__ = [
     "EVENT_SENT",
     "EVENT_UNCERTAIN",
     "FAILED",
+    "KIND",
     "REPLY_UNCERTAIN",
     "SENDING",
     "SEND_FAILED",

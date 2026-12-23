@@ -18,6 +18,15 @@ from agent.nodes.human_review import DEFAULT_REASON, EVENT_REVIEW_REQUESTED
 from agent.nodes.send_gate import holding_reply_facts, verified_address
 from agent.nodes.send_reply import count_replies
 from agent.release_policy import RELEASABLE, HeldState
+from agent.reply_send import (
+    EVENT_FAILED,
+    EVENT_SENT,
+    EVENT_UNCERTAIN,
+    KIND,
+    REPLY_UNCERTAIN,
+    SEND_FAILED,
+    SENDING,
+)
 from agent.sop.context import from_ticket_buyer
 from common.approvals.models import ReplyDraft
 from common.tickets.models import Message, Ticket, TicketEvent
@@ -63,27 +72,49 @@ def held_draft(of: str) -> str:
 # `other_open_need`, which says what it means
 _OPEN_NEED = text(
     f"""
- WITH record AS (
+ WITH ended AS (
+   SELECT coalesce(max(e.id), 0) AS id FROM app.ticket_events e WHERE e.ticket_id = :t
+   AND e.type = '{STATUS_CHANGED}' AND e.payload ->> 'to' IN ('resolved', 'closed')
+ ), record AS (
    SELECT e.id, e.payload ->> 'message_id' AS message_id,
           coalesce(nullif(e.payload ->> 'reason', ''), :unspecified) AS reason
    FROM app.ticket_events e
    WHERE e.ticket_id = :t AND (
-     (e.type = '{EVENT_REVIEW_REQUESTED}' AND e.id > coalesce(
-        (SELECT max(x.id) FROM app.ticket_events x WHERE x.ticket_id = :t
-         AND x.type = '{STATUS_CHANGED}' AND x.payload ->> 'to' IN ('resolved', 'closed')), 0))
+     (e.type = '{EVENT_REVIEW_REQUESTED}' AND e.id > (SELECT id FROM ended))
      OR (:in_review AND e.id =
         (SELECT max(x.id) FROM app.ticket_events x WHERE x.ticket_id = :t
          AND x.type = '{STATUS_CHANGED}' AND x.payload ->> 'to' = 'human_review')))
  ), newest AS (
    SELECT DISTINCT ON (coalesce(message_id, id::text)) id, message_id, reason
    FROM record ORDER BY coalesce(message_id, id::text), id DESC
+ ), lost AS (
+   SELECT e.id, d.message_id,
+          CASE e.type WHEN '{EVENT_FAILED}' THEN '{SEND_FAILED}' ELSE '{REPLY_UNCERTAIN}' END
+            AS reason
+   FROM app.ticket_events e JOIN app.reply_drafts d ON d.id::text = e.payload ->> 'draft_id'
+   WHERE e.ticket_id = :t AND d.ticket_id = :t AND e.id > (SELECT id FROM ended)
+     AND e.type IN ('{EVENT_FAILED}', '{EVENT_UNCERTAIN}')
+   UNION ALL
+   SELECT NULL, d.message_id, '{REPLY_UNCERTAIN}'
+   FROM app.outbound_messages o JOIN app.reply_drafts d ON d.id = o.draft_id
+   WHERE o.ticket_id = :t AND o.kind = '{KIND}' AND o.status = '{SENDING}' AND NOT EXISTS (
+     SELECT 1 FROM app.ticket_events e WHERE e.ticket_id = :t AND e.type = '{EVENT_UNCERTAIN}'
+     AND e.payload ->> 'draft_id' = d.id::text)
+ ), need AS (
+   SELECT id, message_id, reason FROM newest
+   UNION ALL
+   SELECT l.id, l.message_id::text, l.reason FROM lost l WHERE NOT EXISTS (
+     SELECT 1 FROM app.ticket_events e
+     JOIN app.reply_drafts d ON d.id::text = e.payload ->> 'draft_id'
+     WHERE e.ticket_id = :t AND e.type = '{EVENT_SENT}' AND d.ticket_id = :t
+       AND d.message_id = l.message_id)
  )
- SELECT n.message_id, n.reason FROM newest n
+ SELECT n.message_id, n.reason FROM need n
  WHERE n.message_id IS DISTINCT FROM :m AND (
    n.reason <> ALL(CAST(:releasable AS text[]))
    OR (NOT :person_released AND EXISTS (
      {held_draft("ticket_id = :t AND message_id::text = n.message_id")})))
- ORDER BY n.id DESC LIMIT 1"""
+ ORDER BY n.id DESC NULLS FIRST LIMIT 1"""
 )
 
 
@@ -144,12 +175,21 @@ async def other_open_need(
     `message_id` was sent and before the ticket is ended: the newest open need of ANOTHER message
     that keeps the ticket in `human_review`, or None.
 
-    The open needs of a ticket are the newest record of each message, from two kinds of record:
+    The open needs of a ticket are, for each message, the newest record of a run that needed a person:
 
-    | Record | Written when a run needs a person and | Counts |
+    | Record | Written when the run | Counts |
     |---|---|---|
-    | `ticket.status_changed` to `human_review` | it brought the ticket into review | the last one, while the ticket is still in `human_review` |
-    | `ticket.review_requested` | the ticket was in review already, or another request was pending | after the last change to `resolved` or `closed` |
+    | `ticket.status_changed` to `human_review` | brought the ticket into review | the last one, while the ticket is still in `human_review` |
+    | `ticket.review_requested` | found it in review already, or another request pending | after the last change to `resolved` or `closed` |
+
+    and beside it every reply to the message that did not surely go out, whoever sent it. No other
+    record overtakes these, only a `reply.sent` for the same message does:
+
+    | Record | Reason | Counts |
+    |---|---|---|
+    | `reply.failed` | `send_failed` | after the last change to `resolved` or `closed` |
+    | `message.reply_uncertain` | `reply_uncertain` | the same |
+    | a mail row still `sending` without that event (the job was cut off) | `reply_uncertain` | always: sends of one ticket run under its lease, so none is in flight now |
 
     A record without a message id (an older row) belongs to no message, so to another one.
 
