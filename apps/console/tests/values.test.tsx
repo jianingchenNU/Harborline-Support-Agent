@@ -5,7 +5,7 @@ import { ApiError } from "@/api/client";
 import { EmptyState, ErrorState } from "@/components/states";
 import { FlagLabels, StatusLabel } from "@/components/status-label";
 import { TimeText } from "@/components/values";
-import { formatMoney, formatTime } from "@/lib/format";
+import { formatAge, formatMoney, formatSize, formatTime } from "@/lib/format";
 import { labelOf } from "@/lib/labels";
 
 test.each([
@@ -67,13 +67,35 @@ test("empty and error states", () => {
   render(
     <>
       <EmptyState>No tickets in this queue</EmptyState>
-      <ErrorState error={new ApiError(409, "not_releasable")} />
+      <ErrorState error={new ApiError(409, "not_releasable", { reason: "guard_failed" })} />
       <ErrorState error={new ApiError(418, "teapot")} />
       <ErrorState error={new Error("secret detail")} />
     </>,
   );
   expect(screen.getByText("No tickets in this queue")).toBeInTheDocument();
-  expect(screen.getByText("This reply cannot be released.")).toBeInTheDocument();
+  expect(
+    screen.getByText("This reply cannot be released. The text failed the output checks."),
+  ).toBeInTheDocument();
   expect(screen.getByText("The service refused the request (teapot).")).toBeInTheDocument();
   expect(screen.queryByText(/secret detail/)).not.toBeInTheDocument();
+});
+
+test.each([
+  ["2026-12-08T10:00:30Z", "less than a minute"],
+  ["2026-12-08T09:59:00Z", "2 minutes"],
+  ["2026-12-08T09:00:00Z", "1 hour"],
+  ["2026-12-05T10:01:00Z", "3 days"],
+  ["2026-12-08T11:00:00Z", null],
+  ["soon", null],
+])("the age of %s", (iso, expected) => {
+  expect(formatAge(iso, Date.parse("2026-12-08T10:01:00Z"))).toBe(expected);
+});
+
+test("file sizes", () => {
+  expect([1, 999, 20_480, 2_500_000].map(formatSize)).toEqual([
+    "1 byte",
+    "999 bytes",
+    "20 kB",
+    "2.5 MB",
+  ]);
 });

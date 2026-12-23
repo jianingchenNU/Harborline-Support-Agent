@@ -9,8 +9,11 @@ import { errorText } from "@/lib/error-text";
 /** The answer to a decision that did not count or may not have; shows nothing otherwise. */
 export function ConflictNotice<Result>({
   decision: { state, decideAgain, reloadAgain },
+  onClose,
 }: {
   decision: { state: DecisionState<Result>; decideAgain: () => void; reloadAgain: () => void };
+  /** Given when the reload shows that nothing is left to decide: "Close" replaces the choice. */
+  onClose?: () => void;
 }) {
   if (state.status === "refused") {
     return (
@@ -30,7 +33,9 @@ export function ConflictNotice<Result>({
       <AlertDescription>
         {state.error && (!unknown || mayPass(state.error)) && <p>{errorText(state.error)}</p>}
         {!unknown && (
-          <p>{state.error ? "Your decision was not recorded." : "Nothing has been sent."}</p>
+          <p>
+            {state.error ? "Your decision was not recorded." : "What you entered was not sent."}
+          </p>
         )}
         {state.reload === "running" && <p>Loading the current state…</p>}
         {state.reload === "failed" && (
@@ -44,10 +49,12 @@ export function ConflictNotice<Result>({
         {state.reload === "finished" && (
           <>
             <p>
-              The current state is shown. Check it, then decide again. Nothing is sent by itself.
+              {onClose
+                ? "The current state is shown. There is nothing left to decide here."
+                : "The current state is shown. Check it, then decide again. Nothing is sent by itself."}
             </p>
-            <Button variant="outline" size="sm" onClick={decideAgain}>
-              Decide again
+            <Button variant="outline" size="sm" onClick={onClose ?? decideAgain}>
+              {onClose ? "Close" : "Decide again"}
             </Button>
           </>
         )}

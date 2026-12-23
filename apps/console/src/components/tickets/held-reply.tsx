@@ -1,0 +1,253 @@
+"use client";
+
+import { useId, useState } from "react";
+
+import { api } from "@/api/client";
+import { hasRole, useUser } from "@/api/session";
+import type {
+  DiscardResult,
+  ReleaseResult,
+  ReplyDecisionBody,
+  TicketDetail,
+  TicketDraft,
+} from "@/api/types";
+import { ConflictNotice } from "@/components/conflict-notice";
+import { Section } from "@/components/section";
+import { ConfirmPanel } from "@/components/tickets/confirm-panel";
+import { DraftCard } from "@/components/tickets/drafts";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { TimeText } from "@/components/values";
+import { useDecision } from "@/hooks/use-decision";
+import { holdReasonText, releaseOffer } from "@/lib/hold-reasons";
+import { ticketPath } from "@/lib/ticket-links";
+
+type Action = "release" | "discard";
+
+/** The reply that waits for a person, and the two decisions about it. */
+export function HeldReplySection({ ticket, now }: { ticket: TicketDetail; now: number }) {
+  const user = useUser();
+  const mayDecide = hasRole(user, ["specialist", "supervisor"]);
+  // Stays open when the held reply is gone, so that the answer or the conflict can be read.
+  const [open, setOpen] = useState<Action | null>(null);
+  const [closed, setClosed] = useState<Action | null>(null); // whose button gets the focus back
+  const held = ticket.held_reply;
+  const draft = ticket.drafts.find(({ id }) => id === held?.draft_id);
+  const waiting = unsentRelease(ticket);
+  if (held === null && open === null && !(waiting && mayDecide)) return null;
+
+  const offer = held && releaseOffer(held);
+  return (
+    <Section title="Held reply">
+      {held && offer && (
+        <>
+          <p className="text-sm">
+            Held since <TimeText value={held.held_at} />. {holdReasonText(held.reason)}
+          </p>
+          {offer.kind !== "open" && (
+            <p id="release-blocked" className="text-sm">
+              <strong>It cannot be released{offer.kind === "blocked" && " now"}.</strong>{" "}
+              {offer.why}
+            </p>
+          )}
+          {draft ? (
+            <DraftCard draft={draft} now={now} />
+          ) : (
+            <p className="text-sm">
+              The text of this reply is not available, so nobody can decide.
+            </p>
+          )}
+        </>
+      )}
+      {open !== null && (
+        <DecisionForm
+          key={open}
+          action={open}
+          ticket={ticket}
+          draft={draft}
+          onClose={() => {
+            setClosed(open);
+            setOpen(null);
+          }}
+        />
+      )}
+      {open === null && held && offer && !mayDecide && (
+        <p className="text-sm text-muted-foreground">
+          A specialist or a supervisor decides about this reply.
+        </p>
+      )}
+      {open === null && held && offer && mayDecide && draft && (
+        <div className="flex gap-2">
+          {offer.kind !== "never" && (
+            <Button
+              disabled={offer.kind === "blocked"}
+              aria-describedby={offer.kind === "blocked" ? "release-blocked" : undefined}
+              autoFocus={closed === "release"}
+              onClick={() => setOpen("release")}
+            >
+              Release…
+            </Button>
+          )}
+          {held.can_discard && (
+            <Button
+              variant="outline"
+              autoFocus={closed === "discard"}
+              onClick={() => setOpen("discard")}
+            >
+              Discard…
+            </Button>
+          )}
+        </div>
+      )}
+      {open === null && waiting && mayDecide && (
+        <ReleaseAgain key={waiting.id} ticket={ticket} draft={waiting} />
+      )}
+    </Section>
+  );
+}
+
+/** The newest draft, if it was released and no send has been started. */
+function unsentRelease({ drafts, held_reply }: TicketDetail): TicketDraft | null {
+  const newest = drafts.at(-1);
+  const unsent = newest?.status === "released" && newest.delivery === null;
+  return held_reply === null && unsent ? newest : null;
+}
+
+function decisionPath(ticket: TicketDetail, draftId: string, action: Action) {
+  return `${ticketPath(ticket.id)}/drafts/${encodeURIComponent(draftId)}/${action}` as const;
+}
+
+const WORDS = {
+  release: {
+    title: "Release this reply?",
+    effect:
+      "The reply is sent to the buyer exactly as shown. Its text cannot be changed, and a sent reply cannot be called back.",
+    button: "Yes, release and send",
+  },
+  discard: {
+    title: "Discard this reply?",
+    effect: "The reply will never be sent. The ticket stays in human review.",
+    button: "Yes, discard",
+  },
+} as const;
+
+function DecisionForm({
+  action,
+  ticket,
+  draft,
+  onClose,
+}: {
+  action: Action;
+  ticket: TicketDetail;
+  draft: TicketDraft | undefined;
+  onClose: () => void;
+}) {
+  const commentId = useId();
+  const held = ticket.held_reply;
+  const decision = useDecision({
+    version: held?.draft_id ?? "none",
+    send: (body: ReplyDecisionBody, draftId) =>
+      api<ReleaseResult | DiscardResult>("POST", decisionPath(ticket, String(draftId), action), {
+        body,
+      }),
+    reload: ["/v1/tickets"],
+  });
+  const { state } = decision;
+
+  if (state.status === "done") {
+    return (
+      <div role="status" className="grid justify-items-start gap-2 text-sm">
+        <p>{doneText(state.result)}</p>
+        <Button variant="outline" size="sm" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    );
+  }
+  const allowed =
+    held !== null &&
+    draft !== undefined &&
+    (action === "discard" ? held.can_discard : releaseOffer(held).kind === "open");
+  return (
+    <ConfirmPanel title={WORDS[action].title}>
+      <p className="text-sm">{WORDS[action].effect}</p>
+      <ConflictNotice decision={decision} onClose={allowed ? undefined : onClose} />
+      <form
+        key={decision.formKey}
+        className="grid gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const comment = new FormData(event.currentTarget).get("comment");
+          if (allowed) void decision.decide({ comment: String(comment ?? "") });
+        }}
+      >
+        <Label htmlFor={commentId}>Comment (optional, for the audit trail)</Label>
+        <Textarea id={commentId} name="comment" maxLength={1000} readOnly={decision.locked} />
+        <div className="flex gap-2">
+          <Button
+            type="submit"
+            variant={action === "discard" ? "destructive" : "default"}
+            disabled={decision.locked || !allowed}
+          >
+            {state.status === "sending" ? "Sending your decision…" : WORDS[action].button}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={state.status === "sending"}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </ConfirmPanel>
+  );
+}
+
+function doneText(result: ReleaseResult | DiscardResult): string {
+  if (result.status === "discarded") {
+    return "Discarded. This reply will never be sent; the ticket stays in human review.";
+  }
+  return result.send_enqueued
+    ? "Released. The service checks the reply once more and then sends it, once."
+    : "Released, but the sending is not queued yet. Close this and use “Release again”.";
+}
+
+/** A release that counts while nothing is on its way; repeating it can never send twice. */
+function ReleaseAgain({ ticket, draft }: { ticket: TicketDetail; draft: TicketDraft }) {
+  const decision = useDecision({
+    version: draft.id,
+    send: (body: ReplyDecisionBody, draftId) =>
+      api<ReleaseResult>("POST", decisionPath(ticket, String(draftId), "release"), { body }),
+    reload: ["/v1/tickets"],
+  });
+  const { state } = decision;
+  const queued = state.status === "done" && state.result.send_enqueued;
+  return (
+    <div className="grid justify-items-start gap-2 text-sm">
+      <p role="status">
+        {queued
+          ? "The sending is queued."
+          : "This reply is released, but sending has not started. If that does not change soon, release it again. It is still sent only once."}
+      </p>
+      <ConflictNotice decision={decision} />
+      {state.status === "done" && !queued && (
+        <Button variant="outline" size="sm" onClick={decision.decideAgain}>
+          Not queued. Try once more…
+        </Button>
+      )}
+      {state.status !== "done" && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={decision.locked}
+          onClick={() => void decision.decide({})}
+        >
+          Release again
+        </Button>
+      )}
+    </div>
+  );
+}

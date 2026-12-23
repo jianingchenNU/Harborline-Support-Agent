@@ -7,7 +7,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { api, ApiError } from "@/api/client";
 import { mayPass } from "@/api/query-client";
 import { SESSION_PATH } from "@/api/session";
-import type { LoginRequest, SignedInUser } from "@/api/types";
+import type { LoginBody, SignedInUser } from "@/api/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,7 +29,7 @@ export function SignInForm() {
     event.preventDefault();
     const field = input.current;
     if (field === null || sending) return;
-    const body: LoginRequest = { access_token: field.value.trim() };
+    const body: LoginBody = { access_token: field.value.trim() };
     field.value = "";
     if (body.access_token === "") {
       setMessage("Enter your access token.");
