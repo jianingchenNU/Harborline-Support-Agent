@@ -201,7 +201,7 @@ async def _move_ticket(
         ticket.status != TicketStatus.HUMAN_REVIEW.value
         or not agent_actionable(ticket.status, ticket.assignee_id, ticket.flags or [])
         or await other_pending(session, ticket.id, draft.message_id)
-        or await other_needs_person(session, ticket.id, draft.message_id)
+        or await other_needs_person(session, ticket.id, draft.message_id) is not None
     ):
         return
     if draft.kind == CLARIFYING_QUESTION:

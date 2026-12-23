@@ -129,7 +129,8 @@ Sent: `reply.sent`, the ticket `resolved`, or `awaiting_customer` after a clarif
 that left `human_review` during the send stays as it is, and so does a ticket on which another message
 still needs a person: a `ticket.review_requested` event of that message, newer than the ticket's last change
 to `resolved` or `closed`, with a reason that "Held reply" below does not allow. A person ends such a ticket
-by taking it. Refused by the mail server: `reply.failed`, held as
+by taking it. The agent's own sent reply follows the same rule: a ticket that it would make `resolved` or
+`awaiting_customer` goes to `human_review` with the newest such reason. Refused by the mail server: `reply.failed`, held as
 `send_failed`, never tried again. A row left in `sending`: flag `reply_uncertain`, never sent again.
 Any other failure of the job (the database, a lost lease) makes it run again after a short wait, at most 20
 times: before the mail row it then sends, after it it finds the row `sending`. The queue keeps no result of

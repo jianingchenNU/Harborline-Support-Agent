@@ -39,6 +39,10 @@ ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-12-17
   a raise from an existing priority, `from` is never null (`ticket.triaged` carries the first
   priority).
 
+After a sent reply the ticket is `resolved`, or `awaiting_customer` after a clarifying question
+(M6.3). When another message of the ticket still needs a person (`agent.held_reply`,
+`other_needs_person`; M7 gate round 1) it goes to `human_review` with that message's reason instead.
+
 These events and the `→ triaged` change follow from model output: actor "agent" (ruling 1). The
 move back to `human_review` has the actor of its reason, as in `human_review`.
 
@@ -60,6 +64,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.approvals import other_pending
 from agent.classification import Classification
 from agent.deps import load_message, load_ticket, record_effect, run_context
+from agent.held_reply import other_needs_person
 from agent.nodes.human_review import actor_for, effective_reason, needs_person
 from agent.state import TicketState
 from common.logging import get_logger
@@ -276,6 +281,18 @@ def resolves(state: TicketState) -> bool:
     return draft.get("kind") != CLARIFYING_QUESTION and state.get("reply_sent") is not None
 
 
+async def _kept_for_other(session: AsyncSession, state: TicketState, ticket: Ticket) -> bool:
+    """Instead of ending the ticket after a sent reply: `human_review` with the reason of another
+    message that still needs a person. False when there is none."""
+    reason = await other_needs_person(session, ticket.id, UUID(state["message_id"]))
+    if reason is None:
+        return False
+    await set_status(
+        session, ticket, TicketStatus.HUMAN_REVIEW, reason=reason, actor=actor_for(reason)
+    )
+    return True
+
+
 async def resolve(session: AsyncSession, state: TicketState, ticket: Ticket) -> None:
     status = TicketStatus(ticket.status)
     if status not in _RESOLVE_FROM or not agent_actionable(
@@ -286,14 +303,16 @@ async def resolve(session: AsyncSession, state: TicketState, ticket: Ticket) -> 
         session, ticket.id, UUID(state["message_id"])
     ):
         return
+    if await _kept_for_other(session, state, ticket):
+        return
     if status in _VIA_IN_PROGRESS:
         await set_status(session, ticket, TicketStatus.IN_PROGRESS, actor=ACTOR_SYSTEM)
     await set_status(session, ticket, TicketStatus.RESOLVED, actor=ACTOR_SYSTEM)
 
 
-async def await_customer(session: AsyncSession, ticket: Ticket) -> None:
+async def await_customer(session: AsyncSession, state: TicketState, ticket: Ticket) -> None:
     status = TicketStatus(ticket.status)
-    if status not in _AWAIT_FROM:
+    if status not in _AWAIT_FROM or await _kept_for_other(session, state, ticket):
         return
     if status is not TicketStatus.IN_PROGRESS:
         await set_status(session, ticket, TicketStatus.IN_PROGRESS, actor=ACTOR_SYSTEM)
@@ -332,7 +351,7 @@ async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str,
                     actor=actor_for(reason),
                 )
         if may_change and asks_customer(state):
-            await await_customer(session, ticket)
+            await await_customer(session, state, ticket)
         elif may_change and resolves(state):
             await resolve(session, state, ticket)
         if may_change and not state.get("auto_reply"):

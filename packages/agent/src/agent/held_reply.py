@@ -13,7 +13,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.nodes.human_review import EVENT_REVIEW_REQUESTED
+from agent.nodes.human_review import DEFAULT_REASON, EVENT_REVIEW_REQUESTED
 from agent.nodes.send_gate import holding_reply_facts, verified_address
 from agent.nodes.send_reply import count_replies
 from agent.release_policy import RELEASABLE_TICKET_REASONS, HeldState
@@ -83,10 +83,14 @@ async def reply_facts(
     return ReplyFacts(to_addr, state, counted_at)
 
 
-async def other_needs_person(session: AsyncSession, ticket_id: UUID, message_id: UUID) -> bool:
-    """Another message of the ticket has a `ticket.review_requested` event with a reason that may
-    not be released, written after the ticket was last `resolved` or `closed`."""
-    reason = func.coalesce(TicketEvent.payload["reason"].astext, "")
+async def other_needs_person(
+    session: AsyncSession, ticket_id: UUID, message_id: UUID
+) -> str | None:
+    """Why another message of the ticket still needs a person, None when none does: the reason of
+    the newest `ticket.review_requested` event of another message that has a reason which may not
+    be released and was written after the ticket was last `resolved` or `closed`. A sent reply,
+    the graph's own (`update_ticket`) or a released one (`worker.release`), ends no such ticket."""
+    reason = func.coalesce(func.nullif(TicketEvent.payload["reason"].astext, ""), DEFAULT_REASON)
     last_end = (
         select(func.coalesce(func.max(TicketEvent.id), 0))
         .where(
@@ -99,7 +103,7 @@ async def other_needs_person(session: AsyncSession, ticket_id: UUID, message_id:
         .scalar_subquery()
     )
     stmt = (
-        select(TicketEvent.id)
+        select(reason)
         .where(
             TicketEvent.ticket_id == ticket_id,
             TicketEvent.type == EVENT_REVIEW_REQUESTED,
@@ -107,9 +111,10 @@ async def other_needs_person(session: AsyncSession, ticket_id: UUID, message_id:
             reason.not_in(RELEASABLE_TICKET_REASONS),
             TicketEvent.id > last_end,
         )
+        .order_by(TicketEvent.id.desc())
         .limit(1)
     )
-    return (await session.execute(stmt)).first() is not None
+    return (await session.execute(stmt)).scalar_one_or_none()
 
 
 async def _run_reason(session: AsyncSession, ticket_id: UUID, message_id: UUID) -> str | None:
