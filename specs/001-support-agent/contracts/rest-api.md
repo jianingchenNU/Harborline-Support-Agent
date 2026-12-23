@@ -149,8 +149,10 @@ A reply that did not surely go out is an open need of its message too, whoever s
 `closed`, and a mail row still `sending` without that event (`reply_uncertain`, always). So is a reply that a
 person released and that was not sent: the job has not run, or it held the draft again. It counts when its
 `reply.released` is after that last change; its reason is that of the draft's last `draft.held` after the
-release (such as `ticket_changed`), else that of the release. A discard of the draft ends it. No newer record
-of the message ends any of these, only a `reply.sent` for the same message does.
+release (such as `ticket_changed`), else that of the release. A discard of the draft ends it. Apart
+from that discard, no newer record of the message ends any of these, only a `reply.sent` for the same message
+does. Once a newer message has a draft, the older one can be neither released nor discarded (`stale_draft`):
+a person ends such a need by taking the ticket.
 
 No sent reply ends a ticket while another message has an open need:
 
