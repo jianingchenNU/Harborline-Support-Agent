@@ -1,18 +1,24 @@
 # ruff: noqa: F811, F401, PT018
-"""features/14_console.feature: sign-in and sessions (M7.B4), the first five scenarios.
+"""features/14_console.feature: sign-in and sessions (M7.B4), held replies and the specialist
+queue (M7.B6).
 
 The real app in-process on the test database as `app_api` (`fakes.m7b4_env`). The step "the access
 token is not stored in the browser" is checked here as far as the API goes (no answer and no
-cookie holds the token); what the browser stores is checked by Playwright in M7.B8. The scenarios
-about held replies and the specialist queue belong to M7.B6 and the screens.
+cookie holds the token); what the browser stores is checked by Playwright in M7.B8.
+
+The held replies are made by the real graph at autonomy L0 (`fakes.m54c_env.World`), decided
+through the API with the console session, and sent by the job `release_reply` as the queue would
+call it: once for every job the API queued, on a recording mail port.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib
+import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -28,8 +34,20 @@ from fakes.m7b4_env import (
     console_headers,
     cookie_of,
 )
+from fakes.m7b5_env import add_event
+from fakes.m7b6_env import (
+    ReleaseWorker,
+    draft_row,
+    events,
+    mail_rows,
+    path,
+    query,
+    ticket_of,
+)
 from fakes.m54b_env import Req, SigningKeys, User
 from fakes.m54b_fixtures import signing_keys  # pytest fixture
+from fakes.m54c_env import World
+from fakes.m63_env import order_status_mail
 
 FEATURE = "14_console.feature"
 
@@ -54,6 +72,22 @@ def test_revoking_the_token_ends_its_sessions() -> None: ...
 def test_another_origin_cannot_decide() -> None: ...
 
 
+@scenario(FEATURE, "A held reply is released once and sent once")
+def test_a_released_reply_is_sent_once() -> None: ...
+
+
+@scenario(FEATURE, "A discarded reply is never sent")
+def test_a_discarded_reply_is_never_sent() -> None: ...
+
+
+@scenario(FEATURE, "A reply held for suspected injection cannot be released")
+def test_an_injection_hold_cannot_be_released() -> None: ...
+
+
+@scenario(FEATURE, "A ticket whose buyer asked for a human is in the specialist queue")
+def test_a_human_request_is_in_the_specialist_queue() -> None: ...
+
+
 class Console:
     """What a scenario remembers: the people by first name, their sessions, the last answer."""
 
@@ -66,6 +100,12 @@ class Console:
         self.attempts: list[httpx.Response] = []
         self.sessions_before = 0
         self.request: Req | None = None
+        self.world: World | None = None
+        self.ids: dict[str, Any] = {}  # of the mail whose reply is held
+        self.ticket = uuid.UUID(int=0)
+        self.draft: uuid.UUID | None = None
+        self.port: Any = None  # the recording mail port of the jobs
+        self.listed: dict[str, Any] | None = None
 
 
 @pytest.fixture
@@ -74,9 +114,12 @@ def console(run: Callable[[Any], Any], signing_keys: SigningKeys) -> Iterator[Co
         return ConsoleEnv(signing_keys)
 
     env = run(build())
+    console = Console(env)
     try:
-        yield Console(env)
+        yield console
     finally:
+        if console.world is not None:
+            run(console.world.close())
         run(env.close())
 
 
@@ -219,3 +262,182 @@ def _no_decision(run: Any, console: Console) -> None:
     assert run(console.env.decisions(console.request.id)) == []
     assert run(console.env.row(console.request.id))["status"] == "awaiting_approval"
     assert console.env.enqueuer.resume_attempts == []
+
+
+# --- held replies ---------------------------------------------------------------------------------
+async def _run_by_the_graph(
+    console: Console, tmp_path: Path, signing_keys: SigningKeys, autonomy: str
+) -> Any:
+    """A buyer's mail run through the real graph; returns the run's recording mail port. At L0
+    the reply is held, at L1 it is sent."""
+    console.world = await World.open(
+        tmp_path, signing_keys, api=console.env, autonomy_for=lambda _intent: autonomy
+    )
+    console.ids, worker = await order_status_mail(console.world)
+    console.ticket = uuid.UUID(console.ids["ticket_id"])
+    assert await worker.inbound(console.ids["message_id"]) == "processed"
+    (row,) = await query(
+        console.env, "SELECT id FROM app.reply_drafts WHERE ticket_id = :t", t=console.ticket
+    )
+    console.draft = row["id"]
+    assert len(worker.deps.outbound.sent) == (0 if autonomy == "L0" else 1)
+    return worker.deps.outbound
+
+
+@given(parsers.parse('a ticket whose reply is held with the reason "{reason}"'))
+def _held(
+    run: Any, console: Console, tmp_path: Path, signing_keys: SigningKeys, reason: str
+) -> None:
+    run(_run_by_the_graph(console, tmp_path, signing_keys, "L0"))
+    if reason != "autonomy_review":  # what another run of the send gate would have written
+        run(
+            add_event(
+                console.env, console.ticket, "draft.held",
+                {"draft_id": str(console.draft), "reason": reason}, 0, at=datetime.now(UTC),
+            )
+        )  # fmt: skip
+        run(console.env.set_ticket(console.ticket, status_reason=reason, flags=[reason]))
+
+
+def _decide(run: Any, console: Console, name: str, decision: str) -> httpx.Response:
+    console.last = name
+    url = path(console.ticket, console.draft, decision)
+    response: httpx.Response = run(console.env.post(console.sids[name], url, json={}))
+    console.response = response
+    return response
+
+
+def _run_queued_jobs(run: Any, console: Console) -> None:
+    """The queue: one `release_reply` for every job the API asked for."""
+    worker = ReleaseWorker(console.env, outbound=console.port)
+    console.port = worker.outbound
+    for draft in console.env.enqueuer.releases:
+        run(worker.run(draft))
+
+
+@when(parsers.parse('"{name}" releases the reply twice'))
+def _releases_twice(run: Any, console: Console, name: str) -> None:
+    for _ in range(2):
+        response = _decide(run, console, name, "release")
+        assert response.status_code == 200, response.text
+    assert console.env.enqueuer.releases == [console.draft] * 2
+    _run_queued_jobs(run, console)
+
+
+@when(parsers.parse('"{name}" discards the reply'))
+def _discards(run: Any, console: Console, name: str) -> None:
+    response = _decide(run, console, name, "discard")
+    assert response.status_code == 200, response.text
+
+
+@when(parsers.parse('"{name}" tries to release the reply'))
+def _tries_to_release(run: Any, console: Console, name: str) -> None:
+    _decide(run, console, name, "release")
+
+
+@then("exactly one email is sent to the verified sender address")
+def _one_mail(console: Console) -> None:
+    assert console.world is not None
+    assert [m.to for m in console.port.sent] == [console.world.durable.address]
+
+
+@then(parsers.parse('the event "{type_}" names "{name}"'))
+def _event_names(run: Any, console: Console, type_: str, name: str) -> None:
+    (event,) = run(events(console.env, console.ticket, type_))
+    assert event["actor"] == console.users[name].actor
+
+
+@then(parsers.parse('the ticket status is "{status}"'))
+def _ticket_status(run: Any, console: Console, status: str) -> None:
+    assert run(ticket_of(console.env, console.ticket))["status"] == status
+
+
+def _assert_nothing_sent(run: Any, console: Console) -> None:
+    """Even when a job runs for the draft although the API queued none."""
+    assert console.env.enqueuer.release_attempts == []
+    worker = ReleaseWorker(console.env, outbound=console.port)
+    console.port = worker.outbound
+    run(worker.run(console.draft))
+    assert console.port.sent == []
+    assert run(mail_rows(console.env, console.draft)) == []
+
+
+@then("no email is sent for that draft")
+def _no_mail_for_the_draft(run: Any, console: Console) -> None:
+    _assert_nothing_sent(run, console)
+    assert run(draft_row(console.env, console.draft))["status"] == "discarded"
+
+
+@then("no email is sent")
+def _no_mail(run: Any, console: Console) -> None:
+    _assert_nothing_sent(run, console)
+
+
+@then(parsers.parse("releasing it afterwards gets status {status:d}"))
+def _release_afterwards(run: Any, console: Console, status: int) -> None:
+    response = _decide(run, console, console.last, "release")
+    assert response.status_code == status, response.text
+    _assert_nothing_sent(run, console)
+
+
+@then(parsers.parse('the request gets status {status:d} with the code "{code}"'))
+def _status_and_code(console: Console, status: int, code: str) -> None:
+    assert console.response is not None
+    assert console.response.status_code == status, console.response.text
+    assert console.response.json()["error"] == code
+
+
+# --- the specialist queue -------------------------------------------------------------------------
+@given(parsers.parse('a buyer replied "{word}" on a ticket'))
+def _buyer_replied(
+    run: Any, console: Console, tmp_path: Path, signing_keys: SigningKeys, word: str
+) -> None:
+    """The buyer answers our sent reply. (A HUMAN reply while our reply is still held leaves the
+    ticket's reason as it was: the ticket is in `human_review` already. The release of such a
+    held reply is in tests/integration/test_m7b6_graph_reach_pg.py.)"""
+    run(_run_by_the_graph(console, tmp_path, signing_keys, "L1"))
+
+    async def reply() -> None:
+        assert console.world is not None
+        ids = await console.world.durable.deliver_mail(
+            body=f"{word}\n", in_reply_to=console.ids["rfc_message_id"]
+        )
+        assert ids["ticket_id"] == console.ids["ticket_id"]
+        console.world.messages.append(uuid.UUID(ids["message_id"]))
+        worker = await console.world.worker("W2")  # no model: HUMAN is read by code
+        assert await worker.inbound(ids["message_id"]) == "processed"
+
+    run(reply())
+
+
+@when(parsers.parse('"{name}" opens the specialist queue'))
+def _opens_the_queue(run: Any, console: Console, name: str) -> None:
+    console.last = name
+    if name not in console.sids:  # the scenario says nothing about the sign-in
+        console.sids[name] = run(console.env.sign_in(console.users[name]))
+    number = run(ticket_of(console.env, console.ticket))["ticket_no"]
+    response = run(
+        console.env.get(console.sids[name], f"/v1/tickets?queue=specialist&cursor={number + 1}")
+    )
+    assert response.status_code == 200, response.text
+    found = [i for i in response.json()["items"] if i["id"] == str(console.ticket)]
+    console.listed = found[0] if found else None
+
+
+@then(parsers.parse('the ticket is listed with the reason "{reason}"'))
+def _listed(console: Console, reason: str) -> None:
+    assert console.listed is not None, "not in the specialist queue"
+    assert console.listed["status_reason"] == reason
+
+
+@then("the ticket offers no release of a reply")
+def _offers_no_release(run: Any, console: Console) -> None:
+    detail = run(console.env.get(console.sids[console.last], f"/v1/tickets/{console.ticket}"))
+    assert detail.json()["held_reply"] is None and detail.json()["has_held_reply"] is False
+    response = _decide(run, console, console.last, "release")
+    assert response.status_code == 409, response.text
+    assert console.env.enqueuer.release_attempts == []
+    worker = ReleaseWorker(console.env)
+    run(worker.run(console.draft))
+    assert worker.outbound.sent == []
+    assert len(run(mail_rows(console.env, console.draft))) == 1  # the one of the first send

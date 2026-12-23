@@ -538,6 +538,25 @@ def test_every_scenario_of_01_to_09_is_bound_or_deferred() -> None:
     assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 
 
+# --- completeness (M7.B6): every scenario of 14 is bound, none deferred -----------------------------
+CONSOLE_FEATURE = "14_console.feature"
+
+
+def _expected_14() -> dict[tuple[str, str], int]:
+    return {
+        (CONSOLE_FEATURE, s.name): example_rows(s)
+        for s in _parse_all()[CONSOLE_FEATURE].scenarios.values()
+    }
+
+
+def test_every_scenario_of_the_console_feature_is_bound() -> None:
+    expected = _expected_14()
+    assert len(expected) == 9  # 5 sign-in (M7.B4), 3 held replies and the queue (M7.B6)
+    assert set(expected).isdisjoint(DEFERRED)
+    reasons = unbound_reasons(expected, _collected())
+    assert reasons == {}, f"not really bound: {reasons}"
+
+
 # --- self-tests of the checker: it cannot be fooled ----------------------------------------------
 _SELF_FEATURE = """\
 Feature: Checker self-test

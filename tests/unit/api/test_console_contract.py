@@ -33,18 +33,8 @@ from policy.engine import DECISIONS
 REPO = Path(__file__).resolve().parents[3]
 
 # In the contract, but no running API answers them. The task that builds one shortens the list.
-UNSERVED_OPERATIONS = {
-    "drafts_release",  # M7.B6
-    "drafts_discard",
-}
-UNSERVED_ERROR_CODES = {
-    "stale_draft",  # M7.B6
-    "not_held",
-    "not_releasable",
-    "not_discardable",
-    "newer_message",
-    "already_decided",
-}
+UNSERVED_OPERATIONS: set[str] = set()
+UNSERVED_ERROR_CODES: set[str] = set()
 
 
 def operations(document: dict[str, Any]) -> dict[str, tuple[str, str, dict[str, Any]]]:

@@ -1,15 +1,12 @@
 # ruff: noqa: F811, F401
 """M7.B2: the contract against the database: every stored field has a column that `app_api` may
-read and the same nullability, every closed set is the CHECK constraint, and an operation that is
-only in the contract is a plain 404."""
+read and the same nullability, and every closed set is the CHECK constraint."""
 
 from __future__ import annotations
 
 import re
-import uuid
 from typing import Any, get_args
 
-import httpx
 import pytest
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -167,20 +164,3 @@ async def test_the_closed_sets_are_the_check_constraints(env: Env) -> None:
         assert values[name] == set(get_args(closed_set)) - not_yet, name
     status = values["ck_approval_requests_status"] | values["ck_approval_request_closures_status"]
     assert status == set(get_args(m.RequestStatus))
-
-
-async def test_an_operation_that_is_only_in_the_contract_is_not_answered(env: Env) -> None:
-    """With a valid token, so that the 404 is the router's and not a refusal."""
-    sam = await env.user(["supervisor"])
-    ticket, draft = await env.ticket(), uuid.uuid4()
-    transport = httpx.ASGITransport(app=env.app)
-    headers = {"Authorization": f"Bearer {sam.token}"}
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://t", headers=headers
-    ) as client:
-        for method, path in (
-            ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/release"),
-            ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/discard"),
-        ):
-            resp = await client.request(method, path, json={} if method == "POST" else None)
-            assert (resp.status_code, resp.json()) == (404, {"detail": "Not Found"}), path
