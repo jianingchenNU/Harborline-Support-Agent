@@ -62,7 +62,7 @@ SOURCES: list[tuple[type[BaseModel], str, dict[str, str]]] = [
             f: f
             for f in (
                 "id", "message_id", "version", "kind", "status", "language", "subject",
-                "body_text", "author", "created_at", "findings",
+                "body_text", "author", "created_at", "findings", "citations",
             )
         },
     ),
@@ -116,6 +116,28 @@ async def test_every_stored_field_has_a_readable_column_of_the_same_nullability(
             accepts_null = type(None) in get_args(model.model_fields[field].annotation)
             assert readable, (table, column)
             assert accepts_null == nullable, (model.__name__, field)
+
+
+# what the title and the section of a `kb` citation need; M7.B3 grants exactly these columns
+KB_SOURCE = {("kb_documents", c) for c in ("doc_id", "version", "title")} | {
+    ("kb_chunks", c) for c in ("chunk_id", "section_path")
+}
+
+
+async def test_the_api_may_not_read_the_source_of_a_kb_citation_yet(env: Env) -> None:
+    """M7.B3 changes the last line to `== KB_SOURCE`."""
+    async with env.owner.connect() as c:
+        rows = await c.execute(
+            text(
+                "SELECT table_name, column_name,"
+                " has_column_privilege('app_api', format('app.%I', table_name), column_name,"
+                " 'SELECT') FROM information_schema.columns"
+                " WHERE table_schema = 'app' AND table_name IN ('kb_documents', 'kb_chunks')"
+            )
+        )
+        columns = {(r[0], r[1]): r[2] for r in rows}
+    assert set(columns) >= KB_SOURCE
+    assert {column for column, readable in columns.items() if readable} == set()
 
 
 # constraint -> (closed set of the contract, values the database does not accept yet: M7.B3)

@@ -80,6 +80,7 @@ TicketStatusName = Literal[
 ]
 Priority = Literal["low", "normal", "high", "critical"]
 DraftKind = Literal["reply", "clarifying_question", "decline"]
+CitationKind = Literal["kb", "tool", "verdict", "derived", "not_found", "executed"]
 # `released` and `discarded` come with the migration of M7.B3
 DraftStatus = Literal["ready", "held", "superseded", "approved", "released", "discarded"]
 DeliveryStatus = Literal["pending", "sending", "sent", "failed"]
@@ -160,6 +161,34 @@ class ErrorBody(_Model):
     )
 
 
+class KbSource(_Model):
+    """The passage of our own documents behind a `kb` citation, as stored now."""
+
+    doc_id: str = Field(description="Stable name of the document, from the citation's id.")
+    version: str = Field(description="The cited version, from the citation's id.")
+    title: str | None = Field(description="Null when this version is no longer stored.")
+    section: list[str] | None = Field(
+        description="Headings from the outermost to the innermost, without the title; empty for"
+        " the introduction. Null when the passage is no longer stored."
+    )
+
+
+class Citation(_Model):
+    """One source the drafter named for the text. Nothing here says that the source supports the
+    text: that is for the approver to judge."""
+
+    id: str = Field(
+        description="As stored, `<kind>:<rest>`; unique in the draft. The rest of a `not_found`"
+        " id is as the buyer wrote it (untrusted text)."
+    )
+    kind: CitationKind = Field(
+        description="`kb`: a passage of our documents. `tool`: the result of a tool call."
+        " `verdict`: the policy verdict of an intent. `derived`: an open balance computed by code."
+        " `not_found`: a reference with no record. `executed`: an action that was carried out."
+    )
+    kb: KbSource | None = Field(description="Only for `kb`; null for every other kind.")
+
+
 class PhotoSummary(VisionSummary):
     """What the vision model saw in a photo (model output, untrusted text)."""
 
@@ -197,6 +226,9 @@ class ApprovalQueueItem(_Model):
         description="Set by the server: due and still waiting for a decision."
     )
     status: RequestStatus
+    ticket_flags: list[str] = Field(
+        description="The ticket's flags now, for the risk reasons; `example` marks demo data."
+    )
 
 
 class ApprovalQueue(_Model):
@@ -292,6 +324,9 @@ class DraftReply(_Model):
     body_text: str
     status: DraftStatus
     findings: list[Finding]
+    citations: list[Citation] = Field(
+        description="In the order of the text; empty for a text an approver wrote."
+    )
 
 
 class ApprovalPhoto(_Model):
@@ -304,7 +339,10 @@ class ApprovalDetail(_Model):
     id: UUID
     ticket_id: UUID
     ticket_no: StrictInt
-    message_id: UUID = Field(description="The buyer message the request belongs to.")
+    message_id: UUID = Field(
+        description="The buyer message the request belongs to; its text is in `messages` of"
+        " `GET /v1/tickets/{ticket_id}`."
+    )
     round: StrictInt
     tier: Tier
     status: RequestStatus
@@ -318,6 +356,10 @@ class ApprovalDetail(_Model):
     due_at: datetime
     overdue: StrictBool
     decided_at: datetime | None
+    ticket_flags: list[str] = Field(
+        description="The ticket's flags now. With `verdicts[].reasons` they are the risk reasons;"
+        " `example` marks demo data."
+    )
     actions: list[ApprovalAction] = Field(description="As approved once edited, else proposed.")
     proposed_actions: list[ApprovalAction] = Field(
         description="As the agent proposed them: the upper limit of an edited amount."
@@ -458,6 +500,9 @@ class TicketDraft(_Model):
     author: Actor
     created_at: datetime
     findings: list[Finding]
+    citations: list[Citation] = Field(
+        description="In the order of the text; empty for a text an approver wrote."
+    )
     delivery: DraftDelivery | None = Field(description="Null until a send was started.")
 
 
@@ -638,7 +683,7 @@ class ReplyDecisionBody(_Model):
 
 
 class ReleaseResult(_Model):
-    """The same answer when the release is repeated."""
+    """The same answer when the release is repeated while the draft is `released`."""
 
     draft_id: UUID
     status: Literal["released"]

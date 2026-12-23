@@ -80,8 +80,8 @@ against that file only. This section says what the shapes mean.
 
 "All" is specialist, supervisor, finance, compliance and admin. Until its task is done, an operation
 is only in the contract: the running API answers 404 `{"detail": "Not Found"}` (without a valid
-token 401 below `/tickets`). The fields `overdue` (both approval reads) and `decisions[].user_name`
-come with M7.B5. Not in M7: own-text reply, close ticket, draft feedback, a stream of updates (the
+token 401 below `/tickets`). The fields `overdue` and `ticket_flags` (both approval reads),
+`decisions[].user_name` and `draft_reply.citations` come with M7.B5. Not in M7: own-text reply, close ticket, draft feedback, a stream of updates (the
 screens poll every 5 seconds).
 
 **Session (M7.B4).** The body of the login is the only place a personal access token goes; there is
@@ -112,7 +112,12 @@ is sent a second time by itself.
 | `not_discardable` | the mail may have gone out (`send_failed`, `reply_uncertain`) | `reason` |
 | `newer_message` | the buyer wrote again after the draft | |
 
-Repeating a release, or a discard, gives the same 200 again.
+**Repeating a decision.** A release of a draft that is `released`, or a discard of a draft that is
+`discarded`, gives the same 200 again and writes nothing new. The worker checks the present facts
+before it sends. If they changed, it puts the draft back to `held`; a release after that is a new
+decision: every check runs again and it gets its own `reply_decisions` row. `outbound_messages` has at
+most one row per draft, so a draft gives at most one mail; once that row exists, no new release is
+possible.
 
 **Queues** (`queue=`; a ticket may be in more than one):
 
@@ -127,6 +132,24 @@ from the draft's `draft.held` event, because an approver's text keeps the status
 held. `reason` is the reason of that event. `release_blocked_by.reason` may be another one: a draft
 held for `autonomy_review` cannot be released when the ticket's own reason is a handoff
 (`conflicting_records`, `missing_data`, `needs_specialist`).
+
+**What the approval page shows** (FR-HITL-02):
+
+| Asked for | From |
+|---|---|
+| proposed actions, policy verdict with rule ids | `actions`, `proposed_actions`, `verdicts` |
+| evidence | `draft_reply.citations`, `verdicts[].computed`, `photos` |
+| customer excerpt | `GET /tickets/{ticket_id}`: the entry of `messages` whose `id` is the request's `message_id` (`body_text`; `body_en` is the English working text). Every role that may open an approval may open its ticket |
+| risk reasons | `verdicts[].reasons` and `ticket_flags` (the flags now, not those at the request) |
+| draft reply | `draft_reply` |
+
+**Citations** (`draft_reply.citations`, and `drafts[].citations` of a ticket) are the ids stored with the
+draft, in the order of the text; a text an approver wrote has none. An id names a source the model
+gave; it does not prove that the source supports the text. For `kb:<doc_id>:<version>:<ordinal>` the
+document and the version come from the id itself, title and section from the knowledge base as stored
+now: null when the version or the passage is gone, and the section may be another one when the same
+version was ingested again with a changed text. `tool:s<n>-c<m>` is a call of an SOP run: the API
+gives only the id, not the tool's name or its result.
 
 **Never returned**, by any console operation:
 - approval tokens; access tokens, session ids and their digests; the id of an access token;

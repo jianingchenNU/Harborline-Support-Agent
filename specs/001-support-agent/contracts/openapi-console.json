@@ -1573,7 +1573,7 @@
             "type": "string",
             "format": "uuid",
             "title": "Message Id",
-            "description": "The buyer message the request belongs to."
+            "description": "The buyer message the request belongs to; its text is in `messages` of `GET /v1/tickets/{ticket_id}`."
           },
           "round": {
             "type": "integer",
@@ -1695,6 +1695,14 @@
             ],
             "title": "Decided At"
           },
+          "ticket_flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ticket Flags",
+            "description": "The ticket's flags now. With `verdicts[].reasons` they are the risk reasons; `example` marks demo data."
+          },
           "actions": {
             "items": {
               "$ref": "#/components/schemas/ApprovalAction"
@@ -1772,6 +1780,7 @@
           "due_at",
           "overdue",
           "decided_at",
+          "ticket_flags",
           "actions",
           "proposed_actions",
           "verdicts",
@@ -1925,6 +1934,14 @@
               "consumed"
             ],
             "title": "Status"
+          },
+          "ticket_flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ticket Flags",
+            "description": "The ticket's flags now, for the risk reasons; `example` marks demo data."
           }
         },
         "additionalProperties": false,
@@ -1942,7 +1959,8 @@
           "assigned_to",
           "due_at",
           "overdue",
-          "status"
+          "status",
+          "ticket_flags"
         ],
         "title": "ApprovalQueueItem"
       },
@@ -2338,6 +2356,48 @@
         ],
         "title": "CaseVerdict"
       },
+      "Citation": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "As stored, `<kind>:<rest>`; unique in the draft. The rest of a `not_found` id is as the buyer wrote it (untrusted text)."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "kb",
+              "tool",
+              "verdict",
+              "derived",
+              "not_found",
+              "executed"
+            ],
+            "title": "Kind",
+            "description": "`kb`: a passage of our documents. `tool`: the result of a tool call. `verdict`: the policy verdict of an intent. `derived`: an open balance computed by code. `not_found`: a reference with no record. `executed`: an action that was carried out."
+          },
+          "kb": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KbSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for `kb`; null for every other kind."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "kb"
+        ],
+        "title": "Citation",
+        "description": "One source the drafter named for the text. Nothing here says that the source supports the\ntext: that is for the approver to judge."
+      },
       "Classification": {
         "properties": {
           "primary": {
@@ -2730,6 +2790,14 @@
             },
             "type": "array",
             "title": "Findings"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array",
+            "title": "Citations",
+            "description": "In the order of the text; empty for a text an approver wrote."
           }
         },
         "additionalProperties": false,
@@ -2742,7 +2810,8 @@
           "subject",
           "body_text",
           "status",
-          "findings"
+          "findings",
+          "citations"
         ],
         "title": "DraftReply",
         "description": "The latest draft of the request's message that is not superseded."
@@ -3219,6 +3288,57 @@
         ],
         "title": "IntentScore"
       },
+      "KbSource": {
+        "properties": {
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id",
+            "description": "Stable name of the document, from the citation's id."
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "description": "The cited version, from the citation's id."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "Null when this version is no longer stored."
+          },
+          "section": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section",
+            "description": "Headings from the outermost to the innermost, without the title; empty for the introduction. Null when the passage is no longer stored."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "doc_id",
+          "version",
+          "title",
+          "section"
+        ],
+        "title": "KbSource",
+        "description": "The passage of our own documents behind a `kb` citation, as stored now."
+      },
       "LoginBody": {
         "properties": {
           "access_token": {
@@ -3398,7 +3518,7 @@
           "send_enqueued"
         ],
         "title": "ReleaseResult",
-        "description": "The same answer when the release is repeated."
+        "description": "The same answer when the release is repeated while the draft is `released`."
       },
       "ReplyDecisionBody": {
         "properties": {
@@ -3967,6 +4087,14 @@
             "type": "array",
             "title": "Findings"
           },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            },
+            "type": "array",
+            "title": "Citations",
+            "description": "In the order of the text; empty for a text an approver wrote."
+          },
           "delivery": {
             "anyOf": [
               {
@@ -3993,6 +4121,7 @@
           "author",
           "created_at",
           "findings",
+          "citations",
           "delivery"
         ],
         "title": "TicketDraft",

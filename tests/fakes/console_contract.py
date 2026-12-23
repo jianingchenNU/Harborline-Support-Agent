@@ -25,7 +25,10 @@ from api.console.operations import OPERATIONS
 UNSERVED_FIELDS: frozenset[tuple[str, str]] = frozenset(
     {
         ("approvals_list", "items[].overdue"),
+        ("approvals_list", "items[].ticket_flags"),
         ("approvals_detail", "overdue"),
+        ("approvals_detail", "ticket_flags"),
+        ("approvals_detail", "draft_reply.citations"),
         ("approvals_detail", "decisions[].user_name"),
     }
 )

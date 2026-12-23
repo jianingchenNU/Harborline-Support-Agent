@@ -14,6 +14,8 @@ import pytest
 from pydantic import ValidationError
 from scripts import console_contract
 
+from agent.drafting.context import DraftContextInput, KbBlock, ToolBlock, known_ids
+from agent.drafting.derived import DerivedFact, NotFoundFact
 from agent.nodes.escalate import case_file_payload
 from api.approvals import routes, service
 from api.console import models as m
@@ -195,6 +197,23 @@ def test_a_release_comment_the_database_cannot_hold_is_refused(bad: str) -> None
 def test_the_access_token_is_not_in_the_text_of_the_login_body() -> None:
     body = m.LoginBody.model_validate({"access_token": "hlpat_secret"})
     assert "hlpat_secret" not in repr(body) + str(body) + body.model_dump_json()
+
+
+def test_the_citation_kinds_are_those_a_draft_may_cite() -> None:
+    ids = known_ids(
+        DraftContextInput(
+            language="en",
+            subtasks=["order_status"],
+            current="",
+            verdicts=[("order_status", {})],
+            tools=[ToolBlock(tag="s0-c0", content=None)],
+            kb=[KbBlock(chunk_id="refund-policy:v1:002", block="")],
+            executed=[{"action_type": "issue_refund"}],
+            derived=[DerivedFact(tag="derived:open_balance:INV-1", content={})],
+            not_found=[NotFoundFact(tag="not_found:SO-1", content={})],
+        )
+    )
+    assert {i.partition(":")[0] for i in ids} == set(get_args(m.CitationKind))
 
 
 # --- the case file: the shape `escalate` stores -------------------------------------------------
