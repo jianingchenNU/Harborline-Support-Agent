@@ -83,6 +83,8 @@ test.each([
   "needs_specialist",
   "send_failed",
   "reply_uncertain",
+  "newer_message",
+  "ticket_changed",
   "a_reason_of_tomorrow",
 ])("no release is offered for %s", async (reason) => {
   // Even if the API named no block, and also when only the block names the reason.

@@ -20,6 +20,8 @@ const TEXTS: Readonly<Record<string, string>> = {
   needs_specialist: "The case needs a specialist.",
   send_failed: "Sending failed, and the reply may have gone out.",
   reply_uncertain: "The reply may already have gone out.",
+  newer_message: "The buyer wrote again before the released reply was sent.",
+  ticket_changed: "The ticket changed before the released reply was sent.",
 };
 
 export function holdReasonText(reason: unknown): string {
