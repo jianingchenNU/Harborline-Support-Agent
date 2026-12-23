@@ -73,6 +73,7 @@ def contract_document() -> dict[str, Any]:
     app.include_router(
         console_routes.build_router(
             session_factory=_not_used,
+            object_store=_not_used,  # pyright: ignore[reportArgumentType]
             clock=lambda: datetime.now(UTC),
             wall_clock=lambda: datetime.now(UTC),
         )

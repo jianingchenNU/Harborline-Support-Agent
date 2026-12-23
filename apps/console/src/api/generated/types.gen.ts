@@ -1115,7 +1115,8 @@ export type LoginBody = {
 /**
  * MessageAttachment
  *
- * A name and a summary; there is no download.
+ * A name and a summary. A photo that is not quarantined is served by `tickets_image`; there
+ * is no other download.
  */
 export type MessageAttachment = {
     /**
@@ -2127,6 +2128,48 @@ export type TicketsDetailResponses = {
 };
 
 export type TicketsDetailResponse = TicketsDetailResponses[keyof TicketsDetailResponses];
+
+export type TicketsImageData = {
+    body?: never;
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+        /**
+         * Attachment Id
+         */
+        attachment_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/attachments/{attachment_id}/image';
+};
+
+export type TicketsImageErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type TicketsImageError = TicketsImageErrors[keyof TicketsImageErrors];
+
+export type TicketsImageResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type TicketsImageResponse = TicketsImageResponses[keyof TicketsImageResponses];
 
 export type DraftsDiscardData = {
     body: ReplyDecisionBody;

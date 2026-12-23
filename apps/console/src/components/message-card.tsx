@@ -1,4 +1,5 @@
 import type { Classification, MessageAttachment, TicketMessage } from "@/api/types";
+import { Photo } from "@/components/photo";
 import { Facts } from "@/components/section";
 import { StatusLabel } from "@/components/status-label";
 import { UntrustedText } from "@/components/untrusted-text";
@@ -6,7 +7,14 @@ import { MoneyText, TimeText } from "@/components/values";
 import { codeWords, formatSize } from "@/lib/format";
 
 /** One message of the thread. Everything in it is text from outside. */
-export function MessageCard({ message }: { message: TicketMessage }) {
+export function MessageCard({
+  message,
+  photosOf,
+}: {
+  message: TicketMessage;
+  /** The message's ticket, to show its photos; without it only their names are listed. */
+  photosOf?: string;
+}) {
   const inbound = message.direction === "inbound";
   return (
     <article
@@ -53,14 +61,32 @@ export function MessageCard({ message }: { message: TicketMessage }) {
           <UntrustedText block text={message.body_en} className="pt-2" />
         </details>
       )}
-      {message.attachments.length > 0 && <Attachments items={message.attachments} />}
+      {message.attachments.length > 0 && (
+        <Attachments
+          items={message.attachments}
+          photosOf={photosOf}
+          unverified={message.sender_verified !== true}
+        />
+      )}
       {message.classification && <ClassificationText value={message.classification} />}
     </article>
   );
 }
 
-/** Names and summaries only: the console never offers a file from outside. */
-function Attachments({ items }: { items: readonly MessageAttachment[] }) {
+/** A photo that is not quarantined can be served; the API looks at its content again. */
+const isPhoto = ({ mime, quarantined }: MessageAttachment) =>
+  !quarantined && mime.trim().toLowerCase().startsWith("image/");
+
+/** Names, descriptions and the photos: the console offers no other file from outside. */
+function Attachments({
+  items,
+  photosOf,
+  unverified,
+}: {
+  items: readonly MessageAttachment[];
+  photosOf: string | undefined;
+  unverified: boolean;
+}) {
   return (
     <div className="text-sm">
       <p className="font-medium">Attachments (no download)</p>
@@ -76,11 +102,21 @@ function Attachments({ items }: { items: readonly MessageAttachment[] }) {
                 <UntrustedText text={item.quarantine_reason ?? ""} />
               </>
             )}
-            {item.summary && (
-              <p>
-                What the model saw ({item.summary.category}):{" "}
-                <UntrustedText text={item.summary.description} />
-              </p>
+            {photosOf !== undefined && isPhoto(item) ? (
+              <Photo
+                ticketId={photosOf}
+                attachmentId={item.id}
+                filename={item.filename}
+                summary={item.summary}
+                unverified={unverified}
+              />
+            ) : (
+              item.summary && (
+                <p>
+                  Description made by a model, may be wrong ({item.summary.category}):{" "}
+                  <UntrustedText text={item.summary.description} />
+                </p>
+              )
             )}
           </li>
         ))}

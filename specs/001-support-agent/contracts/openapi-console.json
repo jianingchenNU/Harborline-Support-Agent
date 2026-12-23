@@ -770,6 +770,112 @@
         ]
       }
     },
+    "/v1/tickets/{ticket_id}/attachments/{attachment_id}/image": {
+      "get": {
+        "summary": "One photo of a buyer",
+        "description": "The type comes from the content. 404 also for a quarantined file, for a file that is not a JPEG, PNG, GIF or WebP image and for a file of another ticket.",
+        "operationId": "tickets_image",
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ticket Id"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`",
+            "x-error-codes": [
+              "validation_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
     "/v1/tickets/{ticket_id}/drafts/{draft_id}/discard": {
       "post": {
         "summary": "Discard a held reply",
@@ -3427,7 +3533,7 @@
           "summary"
         ],
         "title": "MessageAttachment",
-        "description": "A name and a summary; there is no download."
+        "description": "A name and a summary. A photo that is not quarantined is served by `tickets_image`; there\nis no other download."
       },
       "Money": {
         "properties": {

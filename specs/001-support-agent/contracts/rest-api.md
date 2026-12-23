@@ -72,6 +72,7 @@ against that file only. This section says what the shapes mean.
 | GET | `/tickets?queue=&status=&reason=&flag=&cursor=` | all | Ticket list | M7.B5 |
 | GET | `/tickets/{id}` | all | Thread, drafts, held reply, approvals, executed actions, case files | M7.B5 |
 | GET | `/tickets/{id}/events?cursor=` | all | Audit trail | M7.B5 |
+| GET | `/tickets/{id}/attachments/{attachment_id}/image` | all | One photo of the buyer | M7b.1 |
 | POST | `/tickets/{id}/drafts/{draft_id}/release` | specialist, supervisor | Release a held reply | M7.B6 |
 | POST | `/tickets/{id}/drafts/{draft_id}/discard` | specialist, supervisor | Discard a held reply | M7.B6 |
 | POST | `/tickets/{id}/takeover` | all; an escalated ticket: compliance, admin | Take the ticket over; the agent stops | M5.4b |
@@ -203,6 +204,13 @@ which the release, the discard and the worker's check of M7.B6 use too. The firs
 | customer excerpt | `GET /tickets/{ticket_id}`: the entry of `messages` whose `id` is the request's `message_id` (`body_text`; `body_en` is the English working text). Every role that may open an approval may open its ticket |
 | risk reasons | `verdicts[].reasons` and `ticket_flags` (the flags now, not those at the request) |
 | draft reply | `draft_reply` |
+
+**Photos (M7b.1).** `/tickets/{id}/attachments/{attachment_id}/image` serves the bytes of a photo. The type
+is read from the first bytes (JPEG, PNG, GIF, WebP), never from the mail's declaration or the file name. 404
+`not_found` for a file of another ticket, a quarantined one, one that is not such an image and one that is not
+stored. Headers: `nosniff`, `no-store`, `Content-Security-Policy: default-src 'none'; sandbox`,
+`Cross-Origin-Resource-Policy: same-origin`. There is no other download. The screens label the description as
+made by a model and mark a photo from a sender who is not verified.
 
 **Citations** (`draft_reply.citations`, and `drafts[].citations` of a ticket) are the ids stored with the
 draft, in the order of the text; a text an approver wrote has none. An id names a source the model

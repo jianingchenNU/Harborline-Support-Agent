@@ -189,12 +189,13 @@ def create_app(
         )
         app.state.own_enqueuer = own
         enqueuer = own
+    object_store = object_store or S3ObjectStore.from_settings(settings)
     adapters: dict[str, InboundEmailAdapter] = {"generic": GenericAdapter(webhook_secret, clock)}
     app.include_router(
         build_router(
             adapters=adapters,
             session_factory=session_factory,
-            object_store=object_store or S3ObjectStore.from_settings(settings),
+            object_store=object_store,
             enqueuer=enqueuer,
             clock=clock,
             max_body_bytes=settings.email_max_body_bytes,
@@ -220,6 +221,7 @@ def create_app(
     app.include_router(
         console_routes.build_router(
             session_factory=session_factory,
+            object_store=object_store,
             clock=clock,
             wall_clock=utcnow if settings.fixed_now is not None else clock,
         )

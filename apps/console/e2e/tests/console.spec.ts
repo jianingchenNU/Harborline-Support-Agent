@@ -135,7 +135,9 @@ test("the approval page shows the rules and the evidence, and Sam approves", asy
   await expect(page.getByRole("heading", { name: `Approval for ${DAMAGE}` })).toBeVisible();
   await expect(section(page, "Proposed actions")).toContainText(/[A-Z]{2,}-\d+/); // a rule id
   await expect(section(page, "What the buyer wrote")).toContainText(BUYER);
-  await expect(page.getByRole("list", { name: "Photos" })).toContainText("what the model saw");
+  await expect(page.getByRole("list", { name: "Photos" })).toContainText(
+    "Description made by a model",
+  );
   await picture(page, "02-approval-evidence", page.getByRole("group", { name: "Policy verdict" }));
 
   await page.getByRole("button", { name: "Approve…" }).click();
