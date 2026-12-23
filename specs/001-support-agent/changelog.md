@@ -128,7 +128,9 @@ Decided here, because the plan left it open:
 **Migration 0013** (`user_sessions`, `reply_decisions`, two draft statuses, two column grants on the KB).
 1. An ended session never changes again, and `reply_decisions` is append-only, for every role, the owner
    of the schema included. There is no password table; `approval_decisions.pat_id` stays NOT NULL.
-2. The downgrade deletes no draft and no record of a sent mail. The first task sheet of the lead would
+2. The downgrade deletes no draft and no record of a sent mail. It does drop the table of decisions, so a
+   discarded reply is an ordinary held one after a downgrade and a new upgrade, and must be discarded
+   again. The first task sheet of the lead would
    have deleted such records; corrected before the migration was written.
 
 **Sign-in and sessions (M7.B4).**
@@ -157,9 +159,9 @@ Decided here, because the plan left it open:
     node and the release job. No node name and no graph version changes.
 
 Known limits: after a crash between the claim and the mail server the buyer may have got no mail; the
-ticket is flagged `reply_uncertain` when the job runs again and the reply is never sent again. A second release in the short
-moment before the job ends may not be queued although the answer says so; "Release again" on the page
-repeats it, without showing the address again.
+ticket is flagged `reply_uncertain` when the job runs again and the reply is never sent again. A second
+release in the short moment before the job ends may not be queued although the answer says so; "Release
+again" on the page repeats it, without showing the address again.
 
 **Screens (M7.C1 to C4).**
 12. Changing an amount needs a reason on the screen; the API accepts an empty one. The form also locks
@@ -184,6 +186,38 @@ repeats it, without showing the address again.
 20. The demo shows two dates: 8 December 2026 for mails and approvals, the real time for drafts and the
     audit trail. `docs/demo.md` says so; the clocks are unchanged.
 
+**Gate round 1 (5a12c3d): FAIL, one blocking finding**, reproduced by the reviewer; fixed test first.
+21. Blocking: a run that needs a person (a handoff, for example) on a ticket that was already in
+    `human_review` left the ticket's older reason in place, so its reply could be released and the ticket
+    was resolved. Now the run's reason is written as the event `ticket.review_requested`, and the
+    release rule blocks on it. A reply also cannot be released before the run that wrote it has ended.
+    The reason shown on the ticket is still the older one.
+22. A failure after the mail was sent, before the result was stored, left the reply in "Being sent"
+    without a flag. The job now runs again and flags `reply_uncertain`; the page offers "Check again".
+23. A job that arq had given up kept its result for an hour, and that blocked the same job. "Release
+    again" then queued nothing, although the answer said so. Results are no longer kept, which also
+    corrects the resume job of an approval (older than M7). The two timed jobs now keep theirs for an hour.
+24. Three more places where a ticket that needs a person was forgotten, found while fixing 21:
+    - A ticket in review for a model-side reason leaves it with the first understood message (owner
+      ruling of 2026-12-17, unchanged). When that same run needed a person, its held reply was then in
+      no queue, and a handoff that was sent by itself was even resolved. This is older than M7. Now the
+      ticket takes the exit as ruled and then goes back to `human_review` with the run's reason.
+    - Releasing the reply to a later message resolved a ticket on which an earlier message still needed
+      a person. The reply is still sent, but the ticket stays in review until a person takes it.
+    - The same for a reply that the agent sends by itself or after an approval: the ticket then goes to
+      `human_review` with the open reason of the other message, instead of `resolved` or
+      `awaiting_customer`. A model-side reason of a later message counts too (the safe side).
+25. The audit trail no longer shows which entry of the sanctions list matched, because every role can read it.
+    The console now shows it nowhere; it is stored in the event. Question for the owner: should compliance
+    see it?
+26. The guide said that the demo's access tokens are valid for one day. The demo's clock stands still, so
+    they work as long as the demo runs; the guide and the demo now say so.
+
+Known limits after round 1: a job that is cut off after five minutes, after the mail was claimed, leaves
+"Being sent" without a flag until somebody presses "Check again" (the mail server has 10 s to answer).
+If somebody takes a ticket in the moment in which the agent sends a clarifying question, the ticket
+keeps its new owner but its status is changed once more (older than M7).
+
 **Question for the owner (behaviour of M6.3, unchanged):** a buyer who writes HUMAN on a ticket that is
 already in `human_review` puts it into the specialist queue, but the ticket keeps its older reason.
 
@@ -200,7 +234,9 @@ Tests of this phase changed after they were written: the lists "in the contract 
 (`test_console_contract`, `test_console_contract_pg`) shrank as the operations were built and are now
 empty, and the test that such operations answer 404 is gone with them; the pin on the missing KB
 grant names the granted columns; `test_without_a_present_release_nothing_is_sent[newer_version]`
-wants `held` with `ticket_changed` instead of `released` (decision 9 was taken after the test).
+wants `held` with `ticket_changed` instead of `released` (decision 9 was taken after the test);
+`test_a_lease_lost_during_the_send_never_gives_a_second_mail` wants a retry instead of the result
+`lease_lost`, because that result was the fault of finding 22.
 
 ## v1.1.22 — 2026-12-22 (M6: drafting and guards, reply rulings of M6.5, evals; agent decisions pending owner review)
 
