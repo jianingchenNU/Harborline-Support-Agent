@@ -137,7 +137,7 @@ async def test_the_api_may_not_read_the_source_of_a_kb_citation_yet(env: Env) ->
         )
         columns = {(r[0], r[1]): r[2] for r in rows}
     assert set(columns) >= KB_SOURCE
-    assert {column for column, readable in columns.items() if readable} == set()
+    assert {column for column, readable in columns.items() if readable} == KB_SOURCE
 
 
 # constraint -> (closed set of the contract, values the database does not accept yet: M7.B3)
@@ -148,7 +148,7 @@ CHECKS: dict[str, tuple[Any, set[str]]] = {
     "ck_approval_decisions_decision": (m.DecisionKind, set()),
     "ck_approval_decisions_role_key": (m.KeyRole, set()),
     "ck_reply_drafts_kind": (m.DraftKind, set()),
-    "ck_reply_drafts_status": (m.DraftStatus, {"released", "discarded"}),
+    "ck_reply_drafts_status": (m.DraftStatus, set()),
     "ck_outbound_messages_status": (m.DeliveryStatus, set()),
     "ck_users_roles": (m.Role, set()),
 }

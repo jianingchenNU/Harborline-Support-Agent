@@ -214,7 +214,7 @@ def test_alembic_check_is_clean_and_the_migration_goes_down_and_up_again(
         up = migration_db.alembic("upgrade", "head")
     assert up.returncode == 0, up.stdout + up.stderr
     cur = migration_db.alembic("current")
-    assert "0012 (head)" in cur.stdout + cur.stderr  # M6.5a added 0011 (notification kind handoff)
+    assert "0013 (head)" in cur.stdout + cur.stderr  # M7.B3 added 0013 (sessions, reply decisions)
     again = migration_db.alembic("check")
     assert again.returncode == 0, again.stdout + again.stderr
 
