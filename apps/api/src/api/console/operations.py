@@ -1,0 +1,203 @@
+"""The console's operations: roles, answers and error codes of each (M7.B2).
+
+`docs(<operation id>)` gives the keyword arguments of the route decorator, so that a route that
+exists and one that is still planned (`api.console.contract`) are documented from the same entry.
+This documents only: roles and errors are enforced by the code of the route.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import BaseModel
+
+from api.console import models as m
+
+ALL_ROLES: tuple[m.Role, ...] = ("specialist", "supervisor", "finance", "compliance", "admin")
+APPROVAL_READERS: tuple[m.Role, ...] = ("supervisor", "finance", "compliance")
+APPROVERS: tuple[m.Role, ...] = ("supervisor", "finance")
+RELEASERS: tuple[m.Role, ...] = ("specialist", "supervisor")
+
+STATUS_TEXT = {
+    401: "Not signed in",
+    403: "Not allowed",
+    404: "Not found",
+    409: "The state changed: load it again and decide again",
+    422: "Refused as sent",
+    500: "The approval tokens could not be made; nothing was decided",
+}
+Errors = dict[int, tuple[m.ErrorCode, ...]]
+
+
+@dataclass(frozen=True)
+class Operation:
+    summary: str
+    result: type[BaseModel] | None
+    errors: Errors
+    roles: tuple[m.Role, ...] | None = ALL_ROLES  # None: public
+    description: str | None = None
+    status: int = 200
+    headers: dict[str, Any] = field(default_factory=dict[str, Any])
+
+
+OPERATIONS: dict[str, Operation] = {
+    "auth_login": Operation(
+        "Sign in with a personal access token",
+        m.SessionUser,
+        {401: ("unauthenticated",), 403: ("origin_not_allowed",), 422: ("validation_error",)},
+        roles=None,
+        description="Sets the session cookie. The body has no token and no session id.",
+        headers={
+            "Set-Cookie": {
+                "description": "`__Host-hl_session`; HttpOnly; Secure; SameSite=Strict; Path=/",
+                "schema": {"type": "string"},
+            }
+        },
+    ),
+    "auth_logout": Operation(
+        "Sign out",
+        None,
+        {401: ("unauthenticated",), 403: ("origin_not_allowed",)},
+        description="Ends the session and clears the cookie.",
+        status=204,
+    ),
+    "auth_me": Operation("The signed-in person", m.SessionUser, {401: ("unauthenticated",)}),
+    "tickets_list": Operation(
+        "Tickets, by queue or filter",
+        m.TicketList,
+        {401: ("unauthenticated",), 422: ("validation_error",)},
+        description="All filters given must hold. An invalid cursor is a 422.",
+    ),
+    "tickets_detail": Operation(
+        "One ticket",
+        m.TicketDetail,
+        {401: ("unauthenticated",), 404: ("not_found",), 422: ("validation_error",)},
+    ),
+    "tickets_events": Operation(
+        "The audit trail of a ticket",
+        m.TicketEventList,
+        {401: ("unauthenticated",), 404: ("not_found",), 422: ("validation_error",)},
+    ),
+    "tickets_takeover": Operation(
+        "Take a ticket over",
+        m.TakeoverResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted"),
+            404: ("not_found",),
+            422: ("validation_error",),
+        },
+        description="An escalated ticket only by compliance or admin (403 `role_not_permitted`)."
+        " The taker can no longer decide approvals of the ticket.",
+    ),
+    "drafts_release": Operation(
+        "Release a held reply",
+        m.ReleaseResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted"),
+            404: ("not_found",),
+            409: (
+                "already_decided",
+                "stale_draft",
+                "not_held",
+                "not_releasable",
+                "newer_message",
+            ),
+            422: ("validation_error",),
+        },
+        roles=RELEASERS,
+        description="Records the decision; the worker checks again and sends, at most once.",
+    ),
+    "drafts_discard": Operation(
+        "Discard a held reply",
+        m.DiscardResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted"),
+            404: ("not_found",),
+            409: ("already_decided", "stale_draft", "not_held", "not_discardable"),
+            422: ("validation_error",),
+        },
+        roles=RELEASERS,
+        description="The reply is never sent; the ticket stays in `human_review`.",
+    ),
+    "approvals_list": Operation(
+        "Approval requests, by status",
+        m.ApprovalQueue,
+        {
+            401: ("unauthenticated",),
+            403: ("role_not_permitted",),
+            422: ("validation_error",),
+        },
+        roles=APPROVAL_READERS,
+        description="`role` keeps the requests whose key of that role is missing.",
+    ),
+    "approvals_detail": Operation(
+        "One approval request",
+        m.ApprovalDetail,
+        {
+            401: ("unauthenticated",),
+            403: ("role_not_permitted",),
+            404: ("not_found",),
+            422: ("validation_error",),
+        },
+        roles=APPROVAL_READERS,
+    ),
+    "approvals_decide": Operation(
+        "Decide an approval request",
+        m.DecisionResult,
+        {
+            401: ("unauthenticated",),
+            403: (
+                "origin_not_allowed",
+                "requester_cannot_approve",
+                "role_not_permitted",
+                "no_missing_key_for_role",
+                "distinct_approvers_required",
+            ),
+            404: ("not_found",),
+            409: ("not_pending", "stale_revision", "ticket_not_actionable"),
+            422: (
+                "validation_error",
+                "edit_not_allowed",
+                "edit_currency_mismatch",
+                "invalid_amount",
+                "edit_exceeds_proposed_amount",
+                "edit_rejected_by_policy",
+                "reply_text_rejected",
+            ),
+            500: ("mint_failed", "mint_refused"),
+        },
+        roles=APPROVERS,
+        description="Order of the checks: rest-api.md, `Approvals`.",
+    ),
+}
+
+
+def docs(operation_id: str) -> dict[str, Any]:
+    """The documentation arguments of `APIRouter.get` / `.post` for one operation."""
+    op = OPERATIONS[operation_id]
+    responses: dict[int, dict[str, Any]] = {
+        status: {
+            "model": m.ErrorBody,
+            "description": f"{STATUS_TEXT[status]}: {', '.join(f'`{c}`' for c in codes)}",
+            "x-error-codes": list(codes),
+        }
+        for status, codes in op.errors.items()
+    }
+    if op.headers:
+        responses[op.status] = {"headers": op.headers}
+    return {
+        "operation_id": operation_id,
+        "summary": op.summary,
+        "description": op.description or "",
+        "status_code": op.status,
+        "response_model": op.result,
+        "responses": responses,
+        "openapi_extra": {"x-roles": list(op.roles or ())},  # empty: public
+    }
+
+
+__all__ = ["OPERATIONS", "Operation", "docs"]

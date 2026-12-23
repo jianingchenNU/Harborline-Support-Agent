@@ -13,7 +13,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit
+.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -209,6 +209,9 @@ console-check: console-install ## Console: install, lint + format check, types, 
 	$(CONSOLE_OFFLINE) npm run typecheck
 	$(CONSOLE_OFFLINE) npm run test
 	$(CONSOLE_OFFLINE) npm run build
+
+console-contract: ## Write contracts/openapi-console.json from the API's models (a test fails when they differ)
+	$(UV) run --frozen python -m scripts.console_contract
 
 console-audit: ## Console: npm audit of the runtime packages; fails on a high or critical advisory
 	$(CONSOLE_RUN) $(CONSOLE_NODE_IMAGE) npm audit --omit=dev --audit-level=high

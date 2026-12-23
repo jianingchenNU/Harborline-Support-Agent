@@ -44,6 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from common.config import Settings
 from common.money import Money
 from fakes import m54a_pg as pg
+from fakes.console_contract import check_response
 from fakes.intake_env import build_app, make_settings
 from policy import evaluate
 from policy.actions import TIERS, payload_hash
@@ -437,8 +438,11 @@ class Env:
         ) as client:
             if content is not None:
                 headers["Content-Type"] = "application/json"
-                return await client.request(method, path, headers=headers, content=content)
-            return await client.request(method, path, headers=headers, json=body)
+                resp = await client.request(method, path, headers=headers, content=content)
+            else:
+                resp = await client.request(method, path, headers=headers, json=body)
+        check_response(method, path, resp)  # M7.B2: every answer fits the console contract
+        return resp
 
     async def decide(
         self,

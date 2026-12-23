@@ -94,6 +94,24 @@ meets a step now waits and succeeds; a step that waited behind a final decision,
 escalation does nothing. No other place takes the two rows in the wrong order. **The SLA cron stays
 off by default.** No older test changed.
 
+### M7.B2 the console contract (2026-12-23); agent decisions pending owner review
+`contracts/openapi-console.json` with twelve operations, four of them served today. Every answer of the
+approval and takeover routes in the API tests is now checked against its model; no status code, body
+or check of a decision changed. `DecisionBody.comment` already had its limit of 1,000 characters
+(M6). plan.md: the session and polling replace JWT and the event stream (D1, D7); draft status `sent`
+is removed, the database never had it (K8).
+
+Decided here, because the plan left it open:
+1. The header of the console's requests is `X-Harborline-Console: 1`; its refusal is 403
+   `origin_not_allowed`.
+2. `already_decided` for a release after a discard and the reverse; `not_discardable` for a draft whose
+   mail may have gone out. A failed check of the present facts (flags, sender, rate limit) at a
+   release is `not_releasable` with its reason.
+3. No console operation answers 503: the login limiter that needed it is gone with the password.
+4. Ticket pages: 50 per page, highest number first; events: 100 per page, by id. Queue definitions in
+   `rest-api.md`.
+5. The event list leaves out `raw_sha256` and `against`; a case file is shown without its tool facts.
+
 ## v1.1.22 — 2026-12-22 (M6: drafting and guards, reply rulings of M6.5, evals; agent decisions pending owner review)
 
 ### Gate round 4 failed; the reader work is stopped (owner ruling 2026-12-22)
