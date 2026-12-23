@@ -166,7 +166,8 @@ The case-file block (`case_files.items`) is for supervisor, compliance and admin
 `count` and null.
 
 ## Approvals (M5b; built in M5.4a/M5.4b, design in `m5b-plan.md` §3, §6.4)
-**Authentication first** (the access token alone until M7.B4 adds the console session). Every request under `/v1/approvals` and `/v1/tickets` carries
+**Authentication first.** Every request under `/v1/approvals` and `/v1/tickets` carries the console's
+session cookie (see "Session (M7.B4)", checked by `api.sessions.SessionAuthMiddleware`) or
 `Authorization: Bearer hlpat_<43 base64url chars>` (a personal access token, issued by
 `scripts/users.py`, ≤ 30 days, stored as SHA-256 only). Every failure — no header, another
 scheme, a malformed value, an unknown, revoked or expired token, an inactive user — is the same

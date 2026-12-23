@@ -225,6 +225,8 @@ BAD_BODIES: dict[str, tuple[str | None, bytes]] = {
     "no field": (JSON_TYPE, b"{}"),
     "another field": (JSON_TYPE, b'{"access_token": "%s", "x": 1}' % TOKEN.encode()),
     "a number": (JSON_TYPE, b'{"access_token": 7}'),
+    "another JSON type": ("application/x+json", b'{"access_token": "%s"}' % TOKEN.encode()),
+    "not UTF-8": (JSON_TYPE, b'{"access_token": "\xff%s"}' % TOKEN.encode()),
     "a list": (JSON_TYPE, b'["%s"]' % TOKEN.encode()),
 }
 
@@ -241,6 +243,16 @@ async def test_a_login_body_that_is_not_json_is_422_and_nothing_is_echoed(case: 
     assert "hlpat_" not in response.text
     assert "set-cookie" not in response.headers
     assert factory.calls == 0
+    assert_private_headers(response)
+
+
+async def test_an_answer_to_an_unforeseen_error_is_private_too() -> None:
+    """The database fails: 500, nothing secret, no cookie."""
+    method, url, headers, content = write_request(LOGIN, console_headers())
+    response, factory = await call(method, url, headers, content=content)
+    assert (response.status_code, response.text) == (500, "Internal Server Error")
+    assert factory.calls == 1
+    assert "set-cookie" not in response.headers
     assert_private_headers(response)
 
 
@@ -319,6 +331,14 @@ BAD_ORIGINS = [
     "http://localhost:",
     "http://localhost:3000,http://evil.example",
     "http://localhost:3000 http://evil.example",
+    "",
+    "http://localhost:80",
+    "https://console.harborline.example:443",
+    "ftp://localhost:3000",
+    "HTTP://localhost:3000",
+    "http://Localhost:3000",
+    "http://localhost:03000",
+    "http://localhost:3000\n",
 ]
 
 

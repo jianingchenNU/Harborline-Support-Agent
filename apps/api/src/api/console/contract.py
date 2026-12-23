@@ -15,6 +15,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, FastAPI, Path, Query
 
+from api import sessions
 from api.approvals import routes as approval_routes
 from api.console import models as m
 from api.console.operations import OPERATIONS, docs
@@ -58,18 +59,6 @@ Cursor = Annotated[str | None, Query(description="`next_cursor` of the page befo
 def planned_router() -> APIRouter:
     """The operations that no running API serves yet."""
     router = APIRouter(prefix="/v1")
-
-    @router.post("/auth/login", **docs("auth_login"))
-    async def login(body: m.LoginBody) -> Any:  # pyright: ignore[reportUnusedFunction]
-        raise NotImplementedError
-
-    @router.post("/auth/logout", **docs("auth_logout"))
-    async def logout() -> Any:  # pyright: ignore[reportUnusedFunction]
-        raise NotImplementedError
-
-    @router.get("/auth/me", **docs("auth_me"))
-    async def me() -> Any:  # pyright: ignore[reportUnusedFunction]
-        raise NotImplementedError
 
     @router.get("/tickets", **docs("tickets_list"))
     async def tickets(  # pyright: ignore[reportUnusedFunction]
@@ -120,6 +109,13 @@ def contract_document() -> dict[str, Any]:
             enqueuer=_not_used,  # pyright: ignore[reportArgumentType]
             signing_key=lambda: None,
             clock=lambda: datetime.now(UTC),
+        )
+    )
+    app.include_router(
+        sessions.build_router(
+            session_factory=_not_used,
+            clock=lambda: datetime.now(UTC),
+            session_clock=lambda: datetime.now(UTC),
         )
     )
     app.include_router(planned_router())
