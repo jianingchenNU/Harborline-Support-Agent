@@ -895,7 +895,12 @@ graph; no node and no `GRAPH_VERSION` changes. It uses the claim, send, sent, fa
 of `send_reply` (`agent.reply_send`, one implementation), the same lock order and the same time rule.
 `agent.release_policy.release_check` decides, as on the ticket page: the autonomy and the decline row are
 replaced by the person's decision, every other hold reason still holds. `hold_draft` and `draft_reply` write
-nothing over a `released` or `discarded` draft; only the job puts a released one back to `held`. API and
+nothing over a `released` or `discarded` draft; only the job puts a released one back to `held`.
+M7 gate round 1: a ticket in `human_review` keeps its first reason, so `human_review` writes a later run's
+other reason as `ticket.review_requested`, and `release_check` judges the reason of the run that wrote the
+draft before the ticket's own. No release before that run has ended (`processed_at`). Every failure of the
+job but the mail server's refusal is a `Retry`; the worker keeps no job results (`keep_result = 0`, the two
+cron jobs 3600 s), because a kept result blocks the job id. API and
 events: rest-api.md, "Release and discard".
 **The SLA job's holding reply takes the same decision** (`worker.sla`; M6 gate round 4, finding 5;
 owner ruling 2026-12-22: "the SLA job sends nothing on a ticket that may not get automatic email. It

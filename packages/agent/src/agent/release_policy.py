@@ -6,8 +6,9 @@ block that applies:
 
 1. `not_held`: the ticket is not in `human_review`, or somebody owns it;
 2. `not_releasable`: a mail row exists for the draft (it may have gone out: `reply_uncertain`, or
-   `send_failed` when the row failed); then the reason of the hold; then the ticket's own reason;
-3. `newer_message`: the buyer wrote again;
+   `send_failed` when the row failed); then the reason of the hold; then the reason of
+   the run that wrote the draft; then the ticket's own reason;
+3. `newer_message`: the buyer wrote again, or the run of the answered message has not ended;
 4. `not_releasable`: a present fact forbids it (`agent.send_policy.decide_send` without its
    autonomy and decline rows: the person's decision replaces exactly those two).
 
@@ -41,7 +42,9 @@ TICKET_CHANGED = "ticket_changed"
 @dataclass(frozen=True, slots=True)
 class HeldState:
     """`mail_status`: of the draft's `outbound_messages` row, None without one. `facts`: read
-    now; their autonomy, draft kind and `human_rejected` do not matter."""
+    now; their autonomy, draft kind and `human_rejected` do not matter. `run_reason`: why the run
+    that wrote the draft needs a person, when the ticket does not show it (it had a reason
+    already); None without one."""
 
     ticket_status: str
     ticket_reason: str | None
@@ -50,6 +53,7 @@ class HeldState:
     mail_status: str | None
     newer_message: bool
     facts: SendFacts
+    run_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +72,8 @@ def release_check(state: HeldState) -> ReleaseCheck:
     can_discard = state.hold_reason not in MAY_HAVE_GONE_OUT
     if state.hold_reason not in RELEASABLE:
         return ReleaseCheck("not_releasable", state.hold_reason, can_discard)
+    if state.run_reason is not None and state.run_reason not in RELEASABLE_TICKET_REASONS:
+        return ReleaseCheck("not_releasable", state.run_reason, can_discard)
     if state.ticket_reason not in RELEASABLE_TICKET_REASONS:
         return ReleaseCheck("not_releasable", state.ticket_reason, can_discard)
     if state.newer_message:

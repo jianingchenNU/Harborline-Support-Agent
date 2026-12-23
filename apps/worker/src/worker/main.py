@@ -86,6 +86,10 @@ PROCESS_HOLDER = f"{socket.gethostname()}:{os.getpid()}"
 # of a lease held by another run; a fixed wait while another message's run is pending.
 MIN_DEFER = timedelta(seconds=1)
 THREAD_BUSY_DEFER = timedelta(seconds=30)
+# After a failure of `release_reply`: long enough for a short database outage to end
+RELEASE_RETRY_DEFER = timedelta(seconds=15)
+# The two cron jobs keep their result: arq refuses a second run of the same minute while it exists
+CRON_KEEP_RESULT_S = 3600
 
 _log = get_logger(__name__)
 
@@ -269,9 +273,24 @@ async def release_reply(ctx: dict[str, Any], draft_id: str) -> str:
 
     Enqueued by the API as `release:<draft_id>`, again when the release is repeated. Runs under the
     ticket's lease, so never beside a graph run or another send of the ticket: `Retry` while
-    another run holds it. Results: "unknown" (no such draft), "lease_lost", and those of
+    another run holds it. Results: "unknown" (no such draft) and those of
     `worker.release.send_released`.
+
+    Every failure but the mail server's refusal, a lost lease too, is a `Retry` (M7 gate round 1).
+    Before the claim nothing was sent, and the next run sends. After the claim the mail may have
+    gone out: the next run finds the row `sending`, flags the ticket `reply_uncertain` and sends
+    nothing. The log names the exception class only.
     """
+    try:
+        return await _release_reply(ctx, draft_id)
+    except Retry:
+        raise
+    except Exception as err:
+        _log.warning("release_reply_retry", draft_id=draft_id, error=type(err).__name__)
+        raise Retry(defer=RELEASE_RETRY_DEFER) from None
+
+
+async def _release_reply(ctx: dict[str, Any], draft_id: str) -> str:
     factory: SessionFactory = ctx["session_factory"]
     holder: str = ctx.get("holder") or PROCESS_HOLDER
     duration: timedelta = ctx.get("lease_duration") or LEASE_DURATION
@@ -297,8 +316,6 @@ async def release_reply(ctx: dict[str, Any], draft_id: str) -> str:
             wall_now=ctx.get("wall_clock") or clock,
             reply_from=ctx["reply_from"],
         )
-    except LeaseLost:
-        return await _lease_lost(factory, lease, clock=clock)
     except BaseException:
         await release(factory, lease, now=clock())
         raise
@@ -545,6 +562,10 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
 async def forget_inbound_result(ctx: dict[str, Any]) -> None:
     """Drop the stored result of an inbound job right after it ended.
 
+    Since M7 gate round 1 this worker keeps no result of these jobs (`WorkerSettings.keep_result`;
+    arq does not call this hook for a job it gives up on). The hook stays for a result that an
+    older worker left under the same id.
+
     arq refuses to enqueue a job id while its result exists (kept 1 h by default). Without this
     a redelivery of a message whose job FAILED would be answered 200 but queue nothing. The
     exactly-once guard is `messages.processed_at`, not the job id. The same holds for the
@@ -573,6 +594,7 @@ class WorkerSettings:
             unique=True,
             max_tries=1,
             timeout=50,
+            keep_result=CRON_KEEP_RESULT_S,
         ),
         # m5b-plan §8 (ARQ1, ARQ2): every five minutes and at start-up, never retried; the
         # sweep's own job ids carry the round / a time bucket, the row locks make it once.
@@ -583,10 +605,14 @@ class WorkerSettings:
             run_at_startup=True,
             unique=True,
             max_tries=1,
+            keep_result=CRON_KEEP_RESULT_S,
         ),
     ]
     health_check_interval: ClassVar[int] = 30  # seconds; `python -m worker --check` reads it
     # A deferred job (`Retry`) counts as a try: 20 tries cover a dead run's 5-minute lease and
     # a pending run of another message (30 s per wait).
     max_tries: ClassVar[int] = 20
+    # No result is kept, also not that of a job arq gives up on (its tries used up, an unknown
+    # function): a kept result blocks the job id, and "Release again" would queue nothing.
+    keep_result: ClassVar[int] = 0
     # redis_settings is injected at start-up (worker.__main__) so importing needs no config.

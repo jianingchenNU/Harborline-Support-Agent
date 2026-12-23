@@ -10,15 +10,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.nodes.human_review import EVENT_REVIEW_REQUESTED
 from agent.nodes.send_gate import holding_reply_facts, verified_address
 from agent.nodes.send_reply import count_replies
 from agent.release_policy import HeldState
 from agent.sop.context import from_ticket_buyer
 from common.approvals.models import ReplyDraft
-from common.tickets.models import Message, Ticket
+from common.tickets.models import Message, Ticket, TicketEvent
 
 # The place of the message `m` among those of the same `received_at` (a fixed demo clock)
 MESSAGE_SEQ = (
@@ -26,11 +27,13 @@ MESSAGE_SEQ = (
     " AND ((e.type = 'message.received' AND e.payload ->> 'message_id' = m.id::text)"
     " OR (e.type = 'reply.sent' AND e.payload ->> 'message_id' = m.message_id))), 0)"
 )
-# A message the worker has not finished counts too: it may be the buyer's.
+# A message the worker has not finished counts too: it may be the buyer's. So does the answered
+# message itself: its run may still give a reason that needs a person.
 _NEWER = text(
     "WITH m AS (SELECT m.id, m.received_at, m.direction, m.processed_at, m.sender_verified,"
     f" m.buyer_id, {MESSAGE_SEQ} AS seq FROM app.messages m WHERE m.ticket_id = :t)"
-    " SELECT EXISTS (SELECT 1 FROM m n, m a WHERE a.id = :m AND n.id <> a.id"
+    " SELECT EXISTS (SELECT 1 FROM m a WHERE a.id = :m AND a.processed_at IS NULL)"
+    " OR EXISTS (SELECT 1 FROM m n, m a WHERE a.id = :m AND n.id <> a.id"
     " AND n.direction = 'inbound' AND (n.received_at, n.seq) > (a.received_at, a.seq)"
     " AND (n.processed_at IS NULL OR (n.sender_verified AND n.buyer_id = :buyer)))"
 )
@@ -73,8 +76,25 @@ async def reply_facts(
         mail_status=mail_status,
         newer_message=bool(newer.scalar_one()),
         facts=holding_reply_facts(ticket, message, to_addr or "", recent),
+        run_reason=await _run_reason(session, ticket.id, message.id),
     )
     return ReplyFacts(to_addr, state, counted_at)
+
+
+async def _run_reason(session: AsyncSession, ticket_id: UUID, message_id: UUID) -> str | None:
+    """The reason of the newest `ticket.review_requested` event of the message, None without an
+    event. An event without a reason gives "", which is not releasable."""
+    stmt = (
+        select(func.coalesce(TicketEvent.payload["reason"].astext, ""))
+        .where(
+            TicketEvent.ticket_id == ticket_id,
+            TicketEvent.type == EVENT_REVIEW_REQUESTED,
+            TicketEvent.payload["message_id"].astext == str(message_id),
+        )
+        .order_by(TicketEvent.id.desc())
+        .limit(1)
+    )
+    return (await session.execute(stmt)).scalar_one_or_none()
 
 
 async def newest_draft_id(session: AsyncSession, ticket_id: UUID) -> UUID | None:

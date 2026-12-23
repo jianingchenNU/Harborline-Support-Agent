@@ -10,9 +10,11 @@
 3. A second fenced transaction records the outcome: sent (the ticket `resolved`, or
    `awaiting_customer` after a clarifying question) or failed (the draft held, `send_failed`).
 
-A row that exists already is never sent again: one left in `sending` (a run that died, or lost its
-lease) flags the ticket `reply_uncertain`, once. The steps are those of the graph's `send_reply`
-(`agent.reply_send`).
+A row that exists already is never sent again: one left in `sending` (a run that died, lost its
+lease or could not record the outcome) flags the ticket `reply_uncertain`, once. Only the mail
+server's refusal is handled here; every other failure goes through, and the job makes arq run it
+again (`worker.main.release_reply`), so that a later run finds such a row. The steps are those of
+the graph's `send_reply` (`agent.reply_send`).
 """
 
 from __future__ import annotations
@@ -23,7 +25,6 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent.approvals import other_pending
@@ -75,13 +76,11 @@ async def send_released(
     reply_from: str,
 ) -> str:
     """ "sent", "failed", "held", "uncertain", or why there was nothing to do: "already_sent",
-    "already_failed", "already_claimed", "not_released". `LeaseLost` goes through."""
-    try:
-        async with fenced_transaction(factory, lease, clock=clock) as session:
-            claimed = await _claim_or_hold(session, lease.ticket_id, draft_id, wall_now)
-    except IntegrityError:  # the unique index: the draft has a mail row; nothing was written here
-        _log.warning("release_already_claimed", draft_id=str(draft_id))
-        return "already_claimed"
+    "already_failed", "not_released". Any failure but the mail server's refusal goes through:
+    `LeaseLost`, a database error, also the unique index of the mail row (the next run reads
+    that row)."""
+    async with fenced_transaction(factory, lease, clock=clock) as session:
+        claimed = await _claim_or_hold(session, lease.ticket_id, draft_id, wall_now)
     if isinstance(claimed, str):
         _log.info("release_not_sent", draft_id=str(draft_id), outcome=claimed)
         return claimed
