@@ -84,14 +84,16 @@ _CANDIDATES = text(
     "          WHERE a.approval_id = r.id AND a.kind = 'reassign')))"
     " ORDER BY r.requested_at, r.id"
 )
-# The request row is locked first: overlapping runs for one request queue here, and a decision
-# of the API (which updates the same row) is either before or after the whole step.
+# Lock order of a step, as in the API (m5b-plan §3.3): the ticket row, then the request row.
+# Overlapping runs queue at the ticket, and a decision or takeover of the API is either before or
+# after the whole step. A request never changes its ticket, so its id is read without a lock.
+_TICKET_OF = text("SELECT ticket_id FROM app.approval_requests WHERE id = :i")
 _REQUEST = text(
     "SELECT ticket_id, message_id, assigned_to, approvers_required, revision, remind_at, due_at"
     " FROM app.approval_requests WHERE id = :i FOR UPDATE"
 )
 _STATUS = text("SELECT status FROM app.approval_status WHERE id = :i")
-_TICKET = text("SELECT status, assignee_id, flags FROM app.tickets WHERE id = :t")
+_TICKET = text("SELECT status, assignee_id, flags FROM app.tickets WHERE id = :t FOR UPDATE")
 _MARK = text(
     "INSERT INTO app.approval_sla_actions (approval_id, kind, at) VALUES (:i, :k, :at)"
     " ON CONFLICT DO NOTHING RETURNING kind"
@@ -203,13 +205,14 @@ async def _step(
     """One SLA step of one request in one transaction; True when this run did it. `wall_now`
     (the rate window's clock) defaults to `now`."""
     async with factory() as session, session.begin():
-        req = (await session.execute(_REQUEST, {"i": approval_id})).mappings().one_or_none()
-        if req is None:
+        ticket_id = (await session.execute(_TICKET_OF, {"i": approval_id})).scalar_one_or_none()
+        if ticket_id is None:
             return False
+        ticket = (await session.execute(_TICKET, {"t": ticket_id})).mappings().one()
+        req = (await session.execute(_REQUEST, {"i": approval_id})).mappings().one()
         status = (await session.execute(_STATUS, {"i": approval_id})).scalar_one_or_none()
         if status != AWAITING or kind not in due_steps(now, req["remind_at"], req["due_at"]):
             return False
-        ticket = (await session.execute(_TICKET, {"t": req["ticket_id"]})).mappings().one()
         if not _may_act(ticket["status"], ticket["assignee_id"], ticket["flags"]):
             return False
         marked = (
@@ -269,8 +272,8 @@ async def _decide_holding_reply(
     session: AsyncSession, req: Mapping[Any, Any], wall_now: Clock
 ) -> None:
     """The holding reply decided once per ticket (§7.3): the buyer's message is not automatic mail
-    and the send decision lets a reply to its verified address go (never the From header). No lock
-    is taken here (this run holds the request row, and the API locks the ticket before it): the
+    and the send decision lets a reply to its verified address go (never the From header). The
+    step already holds the ticket and the request; the recipient's lock is not taken here: the
     decision that counts for the mail is the one at the claim."""
     ticket = await session.get(Ticket, req["ticket_id"])
     message = await session.get(Message, req["message_id"])
