@@ -127,6 +127,7 @@ export function detail(
             message_id: MESSAGE,
             reason: "autonomy_review",
             held_at: "2026-12-08T09:05:00Z",
+            to_addr: "buyer@example.com",
             release_blocked_by: null,
             can_discard: true,
             ...held,
