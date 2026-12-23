@@ -32,6 +32,44 @@ developer machine.
    Tests still exist and pass, and the gate review covers everything.
 5. **A draft pull request from the first day**, so that CI runs on every push.
 
+### M7.0 tests faster and isolated: result and agent decisions pending owner review (2026-12-23)
+**Open: two worktrees at once are not reliably green.** Two double runs were made; each time one
+worktree passed and the other failed one test,
+`test_m6g3_poison_addresses_cost.py` [nums lines] (cost ratio 3.08 and 3.12, limit 3.0). The cause is
+`common/reply_numbers.py`, `_contexts`: it counts the newlines from the start of the text again for
+every number, so the cost grows quadratically. The reader is frozen by the owner ruling of
+2026-12-22, so the code is unchanged and the limit is not loosened: **the owner decides.** M7.0 stays
+unticked until then.
+
+Measured on this machine (12 workers): tests 1,790 s before, 151 to 153 s after; `make check` 179 to
+184 s. CI test step 32 min 26 s before, about 14.6 min after (2 workers; with 4 workers two cost tests
+went over their limit in one of two runs). Compared by test id and outcome: 15,102 before, all
+present and passed after, plus 118 new tests of M7.0. Nothing skipped.
+
+Decisions:
+1. One pytest run for unit and database tests, because unit tests write to the database too.
+2. `make check` no longer migrates the dev database; `make migrate` does. A plain `pytest` has no
+   database: `make test-only T=...` runs some tests.
+3. A second worktree links the main `.env` (`make link-env`); `make env`, `make up` and `make demo`
+   refuse there.
+4. The guard against the dev database works inside the test process. Child processes inherit the
+   settings of the worker but are not guarded themselves.
+
+Older tests changed, with the reason (no limit and no expected value loosened):
+- `test_m6g3_poison_addresses_cost`, `test_m6g3_evidence_rule`, `test_m6g2_linear_cost`: the same
+  limits now apply to the CPU time of the check, not to wall time, which includes the load of the
+  machine. Time spent waiting would no longer be seen; these checks do not wait.
+- `test_m64_demo_db_pg`: the server-wide database list leaves out the databases of other test runs,
+  which come and go meanwhile. "Row counts unchanged" now looks at the worker's own database, since
+  no test reaches the dev database any more.
+- `test_m56_sla_cron_pg`, `test_extract_child`: fixed test ids instead of a uuid or build time.
+- `test_m65_fakes_never_share_state`: garbage collection looks at new objects only.
+- `test_readiness_odoo_key`: the address that must not answer is a dead local port.
+- `test_live_tag_handling`: python path for the inner pytest run.
+- `intake_env` (fixture): the owner role raises the ticket sequence; before, this worked only when
+  another test had run first.
+- Migration round trips: one database per worker instead of the shared `harborline_migrations_test`.
+
 ## v1.1.22 — 2026-12-22 (M6: drafting and guards, reply rulings of M6.5, evals; agent decisions pending owner review)
 
 ### Gate round 4 failed; the reader work is stopped (owner ruling 2026-12-22)
