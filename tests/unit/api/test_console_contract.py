@@ -34,9 +34,6 @@ REPO = Path(__file__).resolve().parents[3]
 
 # In the contract, but no running API answers them. The task that builds one shortens the list.
 UNSERVED_OPERATIONS = {
-    "auth_login",  # M7.B4
-    "auth_logout",
-    "auth_me",
     "tickets_list",  # M7.B5
     "tickets_detail",
     "tickets_events",
@@ -44,7 +41,6 @@ UNSERVED_OPERATIONS = {
     "drafts_discard",
 }
 UNSERVED_ERROR_CODES = {
-    "origin_not_allowed",  # M7.B4
     "stale_draft",  # M7.B6
     "not_held",
     "not_releasable",

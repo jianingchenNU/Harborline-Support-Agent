@@ -150,7 +150,7 @@ The owner approved the plan on 2026-12-22 (sign-in with the access token, a serv
 - [x] M7.B1 Lock order: the SLA step locks the ticket before the approval request, as the API does (changelog v1.1.23). The SLA cron stays off by default.
 - [x] M7.B2 The console contract: response models, error codes per operation, `contracts/openapi-console.json` (`make console-contract`) with a drift test; the answers of the approval and takeover routes are checked against the models; operations not built yet are only in the contract
 - [x] M7.B3 Migration: `user_sessions`, `reply_decisions`, draft statuses `released` and `discarded`, grants; no existing row changed. For the KB citations of a draft, `app_api` gets `SELECT (doc_id, version, title)` on `app.kb_documents` and `SELECT (chunk_id, section_path)` on `app.kb_chunks`, no other column (`test_console_contract_pg.py` holds the state before). `reply_decisions` can hold more than one release of a draft (rest-api.md, "Repeating a decision")
-- [ ] M7.B4 Sign-in with the access token, sessions, sign-out, origin defence
+- [x] M7.B4 Sign-in with the access token, sessions, sign-out, origin defence
 - [ ] M7.B5 Read operations (tickets, ticket, events), the queues, `overdue`, `ticket_flags`, `decisions[].user_name` and `draft_reply.citations` on the approvals (FR-HITL-02); the "never returned" test over every console answer
 - [ ] M7.B6 Release and discard of a held reply: API decision, worker check and send, at most once
 - [ ] M7.B7 `make demo-ui` and `docs/demo.md`

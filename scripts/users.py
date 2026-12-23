@@ -9,10 +9,10 @@
 Connects as the schema owner `app` through the host-side `DATABASE_URL` (environment or .env).
 `issue-token` prints the token ONCE to stdout with `print` (never through a logger) and stores
 only its SHA-256; nothing else it prints contains the token or the digest. Issuance and
-revocation write `app.pat_audit` in the same transaction as the PAT row. Every command prints
+revocation write `app.pat_audit` in the same transaction as the PAT row; `revoke-token` and
+`deactivate` also end the open console sessions concerned there (M7.B4). Every command prints
 one audit line to stdout; failures go to stderr with a non-zero exit code. Roles are read from
-`app.users` on every API request, so `create` with other roles needs no new token (M7 replaces
-issuance with login and keeps the table).
+`app.users` on every API request, so `create` with other roles needs no new token.
 """
 
 from __future__ import annotations
@@ -26,9 +26,10 @@ import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import text
+from sqlalchemy import ColumnElement, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from common.approvals.models import UserSession
 from common.config import get_settings
 from common.db import create_engine
 
@@ -141,6 +142,18 @@ async def list_tokens(conn: AsyncConnection, args: argparse.Namespace) -> list[s
     return lines
 
 
+async def _end_sessions(
+    conn: AsyncConnection, where: ColumnElement[bool], reason: str, now: datetime
+) -> None:
+    """End the open console sessions of a token or a user; an ended row is never touched."""
+    statement = (
+        update(UserSession)
+        .where(where, UserSession.ended_at.is_(None))
+        .values(ended_at=now, end_reason=reason)
+    )
+    await conn.execute(statement)
+
+
 async def revoke_token(conn: AsyncConnection, args: argparse.Namespace) -> list[str]:
     try:
         pat_id = uuid.UUID(str(args.id))
@@ -165,12 +178,14 @@ async def revoke_token(conn: AsyncConnection, args: argparse.Namespace) -> list[
         ),
         {"p": pat_id, "u": row.user_id, "a": ACTOR, "at": now},
     )
+    await _end_sessions(conn, UserSession.pat_id == pat_id, "token_revoked", now)
     return [f"users: revoked token {pat_id}"]
 
 
 async def deactivate(conn: AsyncConnection, args: argparse.Namespace) -> list[str]:
     user_id, _ = await _user_id(conn, args.email)
     await conn.execute(text("UPDATE app.users SET active = false WHERE id = :u"), {"u": user_id})
+    await _end_sessions(conn, UserSession.user_id == user_id, "user_inactive", datetime.now(UTC))
     return [f"users: deactivated user {user_id} email={args.email}"]
 
 
