@@ -79,5 +79,5 @@ def test_head_to_0010_and_back_with_a_handoff_row_present(migration_db: Migratio
     with migration_db.connect() as c:
         c.execute(insert, (ticket,))  # accepted again
     cur = migration_db.alembic("current")
-    assert "0012 (head)" in cur.stdout + cur.stderr
+    assert "0013 (head)" in cur.stdout + cur.stderr
     assert migration_db.alembic("check").returncode == 0

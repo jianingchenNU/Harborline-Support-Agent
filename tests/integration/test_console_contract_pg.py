@@ -124,8 +124,8 @@ KB_SOURCE = {("kb_documents", c) for c in ("doc_id", "version", "title")} | {
 }
 
 
-async def test_the_api_may_not_read_the_source_of_a_kb_citation_yet(env: Env) -> None:
-    """M7.B3 changes the last line to `== KB_SOURCE`."""
+async def test_the_api_reads_of_the_knowledge_base_only_the_source_of_a_citation(env: Env) -> None:
+    """Migration 0013: these columns of `kb_documents` and `kb_chunks` and no other."""
     async with env.owner.connect() as c:
         rows = await c.execute(
             text(
@@ -137,7 +137,7 @@ async def test_the_api_may_not_read_the_source_of_a_kb_citation_yet(env: Env) ->
         )
         columns = {(r[0], r[1]): r[2] for r in rows}
     assert set(columns) >= KB_SOURCE
-    assert {column for column, readable in columns.items() if readable} == set()
+    assert {column for column, readable in columns.items() if readable} == KB_SOURCE
 
 
 # constraint -> (closed set of the contract, values the database does not accept yet: M7.B3)
@@ -148,7 +148,7 @@ CHECKS: dict[str, tuple[Any, set[str]]] = {
     "ck_approval_decisions_decision": (m.DecisionKind, set()),
     "ck_approval_decisions_role_key": (m.KeyRole, set()),
     "ck_reply_drafts_kind": (m.DraftKind, set()),
-    "ck_reply_drafts_status": (m.DraftStatus, {"released", "discarded"}),
+    "ck_reply_drafts_status": (m.DraftStatus, set()),
     "ck_outbound_messages_status": (m.DeliveryStatus, set()),
     "ck_users_roles": (m.Role, set()),
 }
