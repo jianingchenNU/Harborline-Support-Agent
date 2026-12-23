@@ -86,9 +86,9 @@ def readers() -> dict[str, Callable[[str], Any]]:
 def timed(fn: Callable[..., Any], text: str) -> float:
     best = float("inf")
     for _ in range(2):
-        start = time.perf_counter()
+        start = time.thread_time()  # CPU time: a reader never waits, a busy machine is no cost
         fn(text, lang=lang_of(text))
-        best = min(best, time.perf_counter() - start)
+        best = min(best, time.thread_time() - start)
     return best
 
 

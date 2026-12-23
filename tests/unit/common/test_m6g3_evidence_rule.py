@@ -650,9 +650,9 @@ def test_the_cost_grows_linearly_on_the_red_teams_shapes(shape: str) -> None:
         s = SHAPES[shape](n)
         best = 1e9
         for _ in range(2):
-            t = time.perf_counter()
+            t = time.thread_time()  # CPU time: the check never waits, a busy machine is no cost
             findings(s, ev)
-            best = min(best, time.perf_counter() - t)
+            best = min(best, time.thread_time() - t)
         return best
 
     small, large = run(6000), run(24000)
