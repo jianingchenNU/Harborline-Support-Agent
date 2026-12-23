@@ -119,6 +119,7 @@ export function detail(
     escalated_to: null,
     messages: [message()],
     drafts: [draft()],
+    has_held_reply: held !== null,
     held_reply:
       held === null
         ? null

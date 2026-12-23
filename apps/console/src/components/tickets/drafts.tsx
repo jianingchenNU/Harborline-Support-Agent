@@ -1,4 +1,6 @@
-import type { EventActor, Finding, TicketDraft } from "@/api/types";
+import type { EventActor, TicketDraft } from "@/api/types";
+import { Citations } from "@/components/citations";
+import { Findings } from "@/components/findings";
 import { StatusLabel } from "@/components/status-label";
 import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
@@ -29,26 +31,8 @@ export function DraftCard({ draft, now }: { draft: TicketDraft; now: number }) {
       </p>
       <UntrustedText block text={draft.body_text} />
       <Findings findings={draft.findings} />
+      <Citations citations={draft.citations} />
     </article>
-  );
-}
-
-export function Findings({ findings }: { findings: readonly Finding[] }) {
-  if (findings.length === 0) {
-    return <p className="text-sm text-muted-foreground">The checks found nothing.</p>;
-  }
-  return (
-    <div className="text-sm">
-      <p className="font-medium">What the checks found</p>
-      <ul className="list-disc pl-5">
-        {findings.map(({ check, detail, source }, index) => (
-          <li key={index}>
-            <UntrustedText text={check} />: <UntrustedText text={detail} />
-            {source === "guard" && " (found by the model check)"}
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
 

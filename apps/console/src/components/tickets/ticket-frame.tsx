@@ -5,11 +5,12 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
 import type { TicketDetail } from "@/api/types";
+import { DueText } from "@/components/due-text";
 import { Facts } from "@/components/section";
 import { ErrorState, LoadingState } from "@/components/states";
 import { FlagLabels, StatusLabel } from "@/components/status-label";
 import { TakeTicket } from "@/components/tickets/take-ticket";
-import { AssigneeText, DueText, TicketStatus } from "@/components/tickets/ticket-list";
+import { AssigneeText, TicketStatus } from "@/components/tickets/ticket-list";
 import { useTicket, useTicketId } from "@/components/tickets/use-ticket";
 import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";

@@ -1,5 +1,5 @@
 import type { ApprovalAction, ApprovalDetail, Money } from "@/api/types";
-import { formatMoney } from "@/lib/format";
+import { decimalsOf, formatMoney } from "@/lib/format";
 
 /** An action whose amount a person may lower; the server checks every point again. */
 export interface EditableAmount {
@@ -25,14 +25,6 @@ export function editableAmounts(approval: ApprovalDetail): EditableAmount[] {
     if (decimalsOf(proposed.currency) === undefined) return [];
     return [{ index, action, current, proposed }];
   });
-}
-
-/** Read off formatMoney, so that typing and showing an amount never use two tables. */
-export function decimalsOf(currency: string): number | undefined {
-  const start = `${currency} `;
-  const zero = formatMoney({ amount_minor: 0, currency });
-  if (!zero.startsWith(start)) return undefined;
-  return zero.slice(start.length).split(".")[1]?.length ?? 0;
 }
 
 export type ParsedAmount = { amount: Money } | { problem: string };

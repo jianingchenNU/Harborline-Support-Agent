@@ -41,8 +41,8 @@ export const listPath = (filter: TicketFilter): ApiPath => `/v1/tickets${query(f
 export const ticketPage = (id: string): string => `/tickets/${encodeURIComponent(id)}`;
 export const ticketPath = (id: string): ApiPath => `/v1/tickets/${encodeURIComponent(id)}`;
 
-/** The id in the page's address: a UUID, or null. */
-export function readTicketId(value: unknown): string | null {
+/** The id of a ticket or an approval in the page's address: a UUID, or null. */
+export function readUuid(value: unknown): string | null {
   return typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
     ? value
     : null;

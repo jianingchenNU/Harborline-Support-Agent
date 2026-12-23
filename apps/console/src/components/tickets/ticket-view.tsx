@@ -1,10 +1,10 @@
 "use client";
 
+import { MessageCard } from "@/components/message-card";
 import { Section } from "@/components/section";
 import { EmptyState } from "@/components/states";
 import { DraftCard } from "@/components/tickets/drafts";
 import { HeldReplySection } from "@/components/tickets/held-reply";
-import { MessageCard } from "@/components/tickets/thread";
 import { Approvals, CaseFileBlock, ExecutedActions } from "@/components/tickets/ticket-records";
 import { useTicket, useTicketId } from "@/components/tickets/use-ticket";
 

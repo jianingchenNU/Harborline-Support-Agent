@@ -40,7 +40,11 @@ export function releaseOffer(held: HeldReply): ReleaseOffer {
   const reasons = [held.reason, ...(block?.code === "not_releasable" ? [block.reason] : [])];
   const never = reasons.find((reason) => reason === null || !RELEASABLE.has(reason));
   if (never !== undefined) return { kind: "never", why: holdReasonText(never) };
-  if (block === null) return { kind: "open" };
+  if (block === null) {
+    return held.to_addr
+      ? { kind: "open" }
+      : { kind: "blocked", why: "There is no verified address to send it to." };
+  }
   switch (block.code) {
     case "newer_message":
       return { kind: "blocked", why: "The buyer has written again since this reply was drafted." };

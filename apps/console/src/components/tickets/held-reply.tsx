@@ -11,13 +11,14 @@ import type {
   TicketDetail,
   TicketDraft,
 } from "@/api/types";
+import { ConfirmPanel } from "@/components/confirm-panel";
 import { ConflictNotice } from "@/components/conflict-notice";
 import { Section } from "@/components/section";
-import { ConfirmPanel } from "@/components/tickets/confirm-panel";
 import { DraftCard } from "@/components/tickets/drafts";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
 import { useDecision } from "@/hooks/use-decision";
 import { holdReasonText, releaseOffer } from "@/lib/hold-reasons";
@@ -146,11 +147,13 @@ function DecisionForm({
   const commentId = useId();
   const held = ticket.held_reply;
   const decision = useDecision({
-    version: held?.draft_id ?? "none",
-    send: (body: ReplyDecisionBody, draftId) =>
-      api<ReleaseResult | DiscardResult>("POST", decisionPath(ticket, String(draftId), action), {
+    version: reviewedReply(held, action),
+    send: (body: ReplyDecisionBody, version) => {
+      const [draftId = ""] = String(version).split(" ");
+      return api<ReleaseResult | DiscardResult>("POST", decisionPath(ticket, draftId, action), {
         body,
-      }),
+      });
+    },
     reload: ["/v1/tickets"],
   });
   const { state } = decision;
@@ -172,6 +175,11 @@ function DecisionForm({
   return (
     <ConfirmPanel title={WORDS[action].title}>
       <p className="text-sm">{WORDS[action].effect}</p>
+      {action === "release" && held?.to_addr && (
+        <p>
+          The reply goes to: <UntrustedText text={held.to_addr} />
+        </p>
+      )}
       <ConflictNotice decision={decision} onClose={allowed ? undefined : onClose} />
       <form
         key={decision.formKey}
@@ -204,6 +212,12 @@ function DecisionForm({
       </form>
     </ConfirmPanel>
   );
+}
+
+/** What the person decides on: the draft, and for a release also the address it goes to. */
+function reviewedReply(held: TicketDetail["held_reply"], action: Action): string {
+  if (held === null) return "none";
+  return action === "release" ? `${held.draft_id} ${held.to_addr ?? ""}` : held.draft_id;
 }
 
 function doneText(result: ReleaseResult | DiscardResult): string {

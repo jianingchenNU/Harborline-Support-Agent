@@ -6,22 +6,23 @@ import { useParams } from "next/navigation";
 import type { ApprovalDetail, TicketDetail } from "@/api/types";
 import { ActionList } from "@/components/approvals/action-list";
 import { approvalPath, DecisionPanel } from "@/components/approvals/decision-panel";
-import { Citations, DraftText, Photos } from "@/components/approvals/evidence";
+import { DraftText, Photos } from "@/components/approvals/evidence";
 import { Decisions, Keys } from "@/components/approvals/keys";
+import { Citations } from "@/components/citations";
+import { DueText } from "@/components/due-text";
+import { MessageCard } from "@/components/message-card";
 import { Facts, Section } from "@/components/section";
 import { ErrorState, LoadingState } from "@/components/states";
 import { FlagLabels, StatusLabel } from "@/components/status-label";
-import { MessageCard } from "@/components/tickets/thread";
-import { DueText } from "@/components/tickets/ticket-list";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { TimeText } from "@/components/values";
 import { usePolledQuery } from "@/hooks/use-polled-query";
 import { codeWords } from "@/lib/format";
-import { readTicketId, ticketPage, ticketPath } from "@/lib/ticket-links";
+import { readUuid, ticketPage, ticketPath } from "@/lib/ticket-links";
 
 /** One approval request with everything a decision needs (FR-HITL-02), and the decision. */
 export function ApprovalView() {
-  const id = readTicketId(useParams<{ approvalId?: string }>().approvalId); // any UUID
+  const id = readUuid(useParams<{ approvalId?: string }>().approvalId);
   return id === null ? <NoApproval /> : <Loaded key={id} id={id} />;
 }
 

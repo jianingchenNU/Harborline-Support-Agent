@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
-import { decimalsOf, editableAmounts, parseAmount } from "@/lib/approval-amount";
-import { formatMoney } from "@/lib/format";
+import { editableAmounts, parseAmount } from "@/lib/approval-amount";
+import { decimalsOf, formatMoney } from "@/lib/format";
 
 import { creditNote, request } from "./fixtures";
 

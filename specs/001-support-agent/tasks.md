@@ -157,9 +157,9 @@ The owner approved the plan on 2026-12-22 (sign-in with the access token, a serv
 - [ ] M7.B8 (M7.4) Playwright e2e on the demo stack, run locally: approve a refund end-to-end; five screenshots in `docs/img/`
 
 **Screens** (built against the contract only)
-- [ ] M7.C1 (M7.1) Console base: shell, sign-in, forwarding, API client, generated types, shared parts
-- [ ] M7.C2 (M7.1, M7.5) Ticket screens: queues, ticket with thread, draft and findings, release, discard, take ticket; audit trail; specialist queue. No trace link before M8.2
-- [ ] M7.C3 (M7.2) Approval queue and approval page: approve, edit the amount, reject, takeover, two-key display
+- [x] M7.C1 (M7.1) Console base: shell, sign-in, forwarding, API client, generated types, shared parts
+- [x] M7.C2 (M7.1, M7.5) Ticket screens: queues, ticket with thread, draft and findings, release, discard, take ticket; audit trail; specialist queue. No trace link before M8.2
+- [x] M7.C3 (M7.2) Approval queue and approval page: approve, edit the amount, reject, takeover, two-key display
 - **Note (M7.5):** specialist queue (owner ruling 2026-12-21, M6.3): the specialist queue lists tickets with flag `human_requested` (status `human_review`, reason `human_requested`, notification to `pool:specialist`; `assignee_id` unchanged until a specialist takes the ticket)
 - **Note (M7, owner ruling 2026-12-17, third set):** the review queue lists flagged tickets (`unverified_reply`, `cross_account_reference`); a flagged ticket keeps its status, so the flag is the only signal.
 - **Note (M7, owner ruling 2026-12-17, changelog v1.1.8):** care attributes on products (dishwasher, microwave and similar), if wanted later: product care facts come from product data, not the KB; `kb/care-instructions.md` only points to the specification of the product.
