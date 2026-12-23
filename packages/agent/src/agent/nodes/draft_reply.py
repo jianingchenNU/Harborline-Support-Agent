@@ -45,8 +45,9 @@ M6.5 (owner rulings of 2026-12-21):
   `verdict:` id through to the output guard, whose code checks report `unknown_citation` and
   trigger the one redraft (lead ruling): it is never accepted or sent.
 
-The effect (one fenced transaction): the earlier non-superseded drafts of the message become
-`superseded`, the new version is stored (`ready`; `send_gate` holds it), event `draft.created`
+The effect (one fenced transaction): the earlier drafts of the message become `superseded`, except
+one that a person released or discarded (M7.B6), the new version is stored (`ready`; `send_gate`
+holds it), event `draft.created`
 {draft_id, message_id, version, kind, language} (actor `agent`: the text is model output). A
 requested document that is not issued gives ONE `document_followup` notification to
 `pool:documentation` and ONE event `ticket.followup_created` per message. An `approved` draft of
@@ -113,7 +114,7 @@ from agent.sop.context import from_ticket_buyer
 from agent.sop.facts import document_types_of, documents_issued
 from agent.state import TicketState
 from agent.tools.kb_search import KbSearchInput, kb_search
-from common.approvals.models import Notification, ReplyDraft
+from common.approvals.models import DECIDED_DRAFT_STATUSES, Notification, ReplyDraft
 from common.logging import get_logger
 from common.reply_numbers import reply_evidence_from
 from common.tickets.actionable import agent_actionable
@@ -687,7 +688,11 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         version = (latest or 0) + 1
         await session.execute(
             sql_update(ReplyDraft)
-            .where(ReplyDraft.message_id == message_id, ReplyDraft.status != SUPERSEDED)
+            # a decision of a person stays (M7.B6): `released` and `discarded` are never overwritten
+            .where(
+                ReplyDraft.message_id == message_id,
+                ReplyDraft.status.not_in((SUPERSEDED, *DECIDED_DRAFT_STATUSES)),
+            )
             .values(status=SUPERSEDED)
         )
         session.add(

@@ -46,8 +46,7 @@ from typing import Any
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
-from sqlalchemy import func, select, text, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,23 +68,30 @@ from agent.nodes.send_gate import (
     send_facts,
 )
 from agent.outbound import OutboundEmail
+from agent.reply_send import (
+    EVENT_FAILED,
+    EVENT_SENT,
+    EVENT_UNCERTAIN,
+    FAILED,
+    REPLY_UNCERTAIN,
+    SEND_FAILED,
+    SENT,
+    claim_reply,
+    deliver,
+    reply_email,
+    reply_row,
+    write_failed,
+    write_sent,
+    write_uncertain,
+)
 from agent.runs.effects import fenced_transaction
 from agent.send_policy import SendDecision, SendFacts, decide_send
 from agent.state import TicketState
-from common.approvals.models import OutboundMessage, ReplyDraft
+from common.approvals.models import OutboundMessage
 from common.logging import get_logger
-from common.tickets.events import append_event
-from common.tickets.models import Message, Ticket
+from common.tickets.models import Ticket
 
 NAME = "send_reply"
-ACTOR = "system"
-KIND = "reply"
-SENDING, SENT, FAILED = "sending", "sent", "failed"
-SEND_FAILED = "send_failed"
-REPLY_UNCERTAIN = "reply_uncertain"  # review reason and ticket flag
-EVENT_SENT = "reply.sent"
-EVENT_FAILED = "reply.failed"
-EVENT_UNCERTAIN = "message.reply_uncertain"
 # the first key of the two-key advisory lock family is not used: one bigint key per address,
 # derived from a namespace so it cannot meet another feature's keys by chance
 ADDRESS_LOCK_NAMESPACE = b"harborline:reply-recipient:"
@@ -106,7 +112,7 @@ async def send_reply(state: TicketState, config: RunnableConfig) -> dict[str, An
     if stored is not None:  # the node's effect (a hold, a send, a failure) is recorded already
         return stored
     async with ctx.session() as session:  # a short read
-        existing = await _reply_row(session, draft_id)
+        existing = await reply_row(session, draft_id)
         await session.rollback()
     if existing is not None:
         return await _after_rerun(ctx, state, draft, existing, seq)
@@ -118,24 +124,30 @@ async def send_reply(state: TicketState, config: RunnableConfig) -> dict[str, An
         ) as session:
             # the rate window's time is read under both locks (M6 gate round 2, finding 1)
             now = await _decide_again(session, state, to_addr, autonomy, ctx.deps.wall_now)
-            row = await _claim(session, state, draft, to_addr, now)
-            email = await _email(session, state, row, to_addr)
+            row = await claim_reply(
+                session,
+                ticket_id=UUID(state["ticket_id"]),
+                message_id=UUID(state["message_id"]),
+                draft_id=draft_id,
+                version=draft.get("version"),
+                to_addr=to_addr,
+                now=now,
+            )
+            email = await reply_email(session, await load_message(session, state), row)
             outbound_id = row.id
     except _NotSendable as held:  # rolled back: nothing claimed
         return await _record_hold(ctx, state, draft, held.reason, seq)
     except IntegrityError:  # another run claimed the draft meanwhile: it may have gone out
         async with ctx.session() as session:
-            existing = await _reply_row(session, draft_id)
+            existing = await reply_row(session, draft_id)
             await session.rollback()
         if existing is None:  # pragma: no cover - the claim failed for another reason
             raise
         return await _after_rerun(ctx, state, draft, existing, seq)
 
-    try:
-        returned_id = await ctx.deps.outbound.send(email)
-    except Exception as err:  # the mail server refused or did not answer: never retried
-        _log.warning("reply_send_failed", ticket_id=state["ticket_id"], error=type(err).__name__)
-        return await _record_failed(ctx, state, draft, outbound_id, type(err).__name__, seq)
+    returned_id, failure = await deliver(ctx.deps.outbound, email)
+    if failure is not None:
+        return await _record_failed(ctx, state, draft, outbound_id, failure, seq)
     return await _record_sent(ctx, state, draft, outbound_id, email, returned_id, seq)
 
 
@@ -187,11 +199,17 @@ async def decide_under_locks(
     recipient (`to_addr` in lower case), read the time, count, and decide on `facts(recent)`, read
     under the locks. The claim is written in the same transaction with the returned time."""
     await session.refresh(ticket, with_for_update=True)  # the ticket lock, first
-    await session.execute(
-        text("SELECT pg_advisory_xact_lock(:key)"), {"key": address_lock_key(to_addr)}
-    )  # then the recipient's lock, held until the claim commits
+    await lock_recipient(session, to_addr)  # then the recipient's lock, until the claim commits
     recent, now = await count_replies(session, to_addr, wall_now)
     return decide_send(await facts(recent)), now
+
+
+async def lock_recipient(session: AsyncSession, to_addr: str) -> None:
+    """The recipient's advisory lock, until the transaction ends. The ticket row is locked before
+    it, everywhere."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"), {"key": address_lock_key(to_addr)}
+    )
 
 
 async def count_replies(
@@ -229,57 +247,6 @@ async def _record_hold(
     return await record_effect(ctx, NAME, write, seq=seq)
 
 
-async def _reply_row(session: AsyncSession, draft_id: UUID) -> tuple[UUID, str] | None:
-    """(id, status) of the draft's reply row, if it was claimed already."""
-    stmt = select(OutboundMessage.id, OutboundMessage.status).where(
-        OutboundMessage.draft_id == draft_id, OutboundMessage.kind == KIND
-    )
-    found = (await session.execute(stmt)).one_or_none()
-    return None if found is None else (found[0], str(found[1]))
-
-
-async def _claim(
-    session: AsyncSession,
-    state: TicketState,
-    draft: dict[str, Any],
-    to_addr: str,
-    now: datetime,
-) -> OutboundMessage:
-    row = OutboundMessage(
-        ticket_id=UUID(state["ticket_id"]),
-        message_id=UUID(state["message_id"]),
-        kind=KIND,
-        template_version=f"draft:{draft.get('version')}",
-        to_addr=to_addr,
-        status=SENDING,
-        claimed_at=now,
-        draft_id=UUID(str(draft["draft_id"])),
-    )
-    session.add(row)
-    await session.flush()
-    return row
-
-
-async def _email(
-    session: AsyncSession, state: TicketState, row: OutboundMessage, to_addr: str
-) -> OutboundEmail:
-    message = await load_message(session, state)
-    stored = await session.get(ReplyDraft, row.draft_id)
-    if stored is None:  # pragma: no cover - the FK holds it
-        raise RuntimeError("the claimed draft does not exist")
-    references = tuple(r for r in (message.references or []) if r)
-    if message.message_id not in references:
-        references = (*references, message.message_id)
-    return OutboundEmail(
-        to=to_addr,
-        subject=stored.subject,
-        body_text=stored.body_text,
-        in_reply_to=message.message_id,
-        references=references,
-        ticket_id=UUID(state["ticket_id"]),
-    )
-
-
 async def _record_sent(
     ctx: RunContext,
     state: TicketState,
@@ -290,42 +257,14 @@ async def _record_sent(
     seq: int,
 ) -> dict[str, Any]:
     async def write(session: AsyncSession) -> dict[str, Any]:
-        now = ctx.deps.clock()
-        await session.execute(
-            update(OutboundMessage)
-            .where(OutboundMessage.id == outbound_id)
-            .values(status=SENT, sent_at=now)
-        )
-        inserted = await session.execute(
-            pg_insert(Message)
-            .values(
-                ticket_id=email.ticket_id,
-                direction="outbound",
-                message_id=returned_id,
-                in_reply_to=email.in_reply_to,
-                references=list(email.references),
-                from_addr=ctx.deps.reply_from,
-                to_addrs=[email.to],
-                subject=email.subject,
-                body_text=email.body_text,
-                received_at=now,
-                processed_at=now,
-            )
-            .on_conflict_do_nothing(index_elements=["message_id"])
-            .returning(Message.id)
-        )
-        if inserted.first() is None:  # a Message-ID already stored: the mail went out anyway
-            _log.warning("reply_message_id_exists", ticket_id=state["ticket_id"])
-        await append_event(
+        await write_sent(
             session,
-            ticket_id=email.ticket_id,
-            type=EVENT_SENT,
-            actor=ACTOR,
-            payload={
-                "draft_id": str(draft["draft_id"]),
-                "outbound_id": str(outbound_id),
-                "message_id": returned_id,
-            },
+            draft_id=UUID(str(draft["draft_id"])),
+            outbound_id=outbound_id,
+            email=email,
+            returned_id=returned_id,
+            from_addr=ctx.deps.reply_from,
+            now=ctx.deps.clock(),
         )
         return _sent_update(outbound_id)
 
@@ -345,24 +284,13 @@ async def _record_failed(
     seq: int,
 ) -> dict[str, Any]:
     async def write(session: AsyncSession) -> dict[str, Any]:
-        ticket_id = UUID(state["ticket_id"])
-        await session.execute(
-            update(OutboundMessage)
-            .where(OutboundMessage.id == outbound_id, OutboundMessage.status == SENDING)
-            .values(status=FAILED)
-        )
-        await append_event(
+        await write_failed(
             session,
-            ticket_id=ticket_id,
-            type=EVENT_FAILED,
-            actor=ACTOR,
-            payload={
-                "draft_id": str(draft["draft_id"]),
-                "outbound_id": str(outbound_id),
-                "reason": cause,
-            },
+            ticket_id=UUID(state["ticket_id"]),
+            draft=draft,
+            outbound_id=outbound_id,
+            cause=cause,
         )
-        await hold_draft(session, ticket_id, draft, SEND_FAILED)
         return _failed_update(draft)
 
     return await record_effect(ctx, NAME, write, seq=seq)
@@ -393,16 +321,9 @@ async def _after_rerun(
 
     async def uncertain(session: AsyncSession) -> dict[str, Any]:
         ticket = await load_ticket(session, state)
-        await session.refresh(ticket, with_for_update=True)
-        if REPLY_UNCERTAIN not in ticket.flags:
-            ticket.flags = [*ticket.flags, REPLY_UNCERTAIN]
-            await append_event(
-                session,
-                ticket_id=ticket.id,
-                type=EVENT_UNCERTAIN,
-                actor=ACTOR,
-                payload={"draft_id": str(draft["draft_id"]), "outbound_id": str(outbound_id)},
-            )
+        await write_uncertain(
+            session, ticket, draft_id=UUID(str(draft["draft_id"])), outbound_id=outbound_id
+        )
         return {
             "path": [NAME],
             "reply_hold": {"reason": REPLY_UNCERTAIN},
@@ -429,5 +350,6 @@ __all__ = [
     "address_lock_key",
     "count_replies",
     "decide_under_locks",
+    "lock_recipient",
     "send_reply",
 ]

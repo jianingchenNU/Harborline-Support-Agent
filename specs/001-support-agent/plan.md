@@ -890,6 +890,13 @@ cannot leave a claim outside the count; that one value is the count's `now` and 
 `claimed_at`. Lock order: ticket first,
 then address, everywhere. The rate SQL is unchanged. A node effect recorded earlier is returned
 first; a row claimed already keeps the resume behaviour above.
+**A reply that a person released (M7.B6).** The job `release_reply` (`worker.release`) sends it, not the
+graph; no node and no `GRAPH_VERSION` changes. It uses the claim, send, sent, failed and uncertain steps
+of `send_reply` (`agent.reply_send`, one implementation), the same lock order and the same time rule.
+`agent.release_policy.release_check` decides, as on the ticket page: the autonomy and the decline row are
+replaced by the person's decision, every other hold reason still holds. `hold_draft` and `draft_reply` write
+nothing over a `released` or `discarded` draft; only the job puts a released one back to `held`. API and
+events: rest-api.md, "Release and discard".
 **The SLA job's holding reply takes the same decision** (`worker.sla`; M6 gate round 4, finding 5;
 owner ruling 2026-12-22: "the SLA job sends nothing on a ticket that may not get automatic email. It
 uses the same send decision as every other sender"). `decide_send` runs on
@@ -897,7 +904,7 @@ uses the same send decision as every other sender"). `decide_send` runs on
 contact of the ticket's buyer; the recipient is that message's verified address) twice: at the
 reassignment (held = no outbound row; reminder and reassignment to people still happen, because
 `injection_suspected` is not a not-actionable flag), without a lock, and at the claim, where it
-counts. The claim uses `send_reply.decide_under_locks`, the one place that takes the locks: ticket
+counts. The claim uses `send_reply.decide_under_locks`, as the graph does: ticket
 row `FOR UPDATE`, recipient's advisory lock, time, count, decision, then the claim, in one
 transaction. So a holding reply and a reply racing for one recipient never make a fourth. Held at
 the claim: the row `failed`, event `message.holding_reply_failed` with the decision's reason (a

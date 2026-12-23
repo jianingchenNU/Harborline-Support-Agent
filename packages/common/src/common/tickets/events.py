@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -19,8 +20,10 @@ async def append_event(
     payload: dict[str, Any] | None = None,
     policy_version: str | None = None,
     trace_id: str | None = None,
+    at: datetime | None = None,
 ) -> TicketEvent:
-    """Add one event and flush it (the caller owns the transaction)."""
+    """Add one event and flush it (the caller owns the transaction). `at`: None is the real clock
+    now."""
     event = TicketEvent(
         ticket_id=ticket_id,
         type=type,
@@ -28,6 +31,7 @@ async def append_event(
         payload=dict(payload) if payload else {},
         policy_version=policy_version,
         trace_id=trace_id,
+        **({} if at is None else {"at": at}),
     )
     session.add(event)
     await session.flush()

@@ -56,6 +56,10 @@ class RecordingEnqueuer:
         """The eval decides no approval; a resume would be recorded like a message."""
         self.enqueued.append(approval_id)
 
+    async def enqueue_release(self, draft_id: UUID) -> None:
+        """The eval releases no reply either (M7.B6)."""
+        self.enqueued.append(draft_id)
+
 
 class EvalIntake:
     """`await EvalIntake.open()`, then `close()` (rolls everything back)."""

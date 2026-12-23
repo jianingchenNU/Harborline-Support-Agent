@@ -23,7 +23,7 @@ reason (`agent.nodes.human_review.effective_reason`; lead ruling: no held draft 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, TypedDict, cast
 from uuid import UUID
 
@@ -37,12 +37,19 @@ from agent.nodes.risk_gate import FAIL_CLOSED_AUTONOMY, AutonomyFor, autonomy_of
 from agent.send_policy import HOLDING_REPLY, RATE_WINDOW, SendFacts, decide_send
 from agent.sop.context import from_ticket_buyer
 from agent.state import TicketState
-from common.approvals.models import OutboundMessage, ReplyDraft
+from common.approvals.models import (
+    DECIDED_DRAFT_STATUSES,
+    DRAFT_RELEASED,
+    OutboundMessage,
+    ReplyDecision,
+    ReplyDraft,
+)
 from common.logging import get_logger
 from common.tickets.actionable import NOT_ACTIONABLE_FLAGS
 from common.tickets.events import append_event
 from common.tickets.models import Message, Ticket
 from common.tickets.status import TicketStatus
+from common.time import utcnow
 
 NAME = "send_gate"
 UNVERIFIED_SENDER = "unverified_sender"
@@ -211,21 +218,37 @@ async def hold_draft(
     session: AsyncSession, ticket_id: UUID, draft: dict[str, Any], reason: str
 ) -> None:
     """Mark the draft `held` (an approver's `approved` text keeps its status; `draft` is updated
-    in place) and write `draft.held` {draft_id, reason}."""
-    draft_id = str(draft["draft_id"])
+    in place) and write `draft.held` {draft_id, reason}.
+
+    M7.B6: nothing is written over a person's decision: a `discarded` draft stays, a `released`
+    one is held again only by the release job, which says so (`draft["status"]` is `released`).
+    The hold is later than the newest decision whatever the clock says, because a hold counts
+    only until a decision with a later time (`api.console.held`)."""
+    draft_id = UUID(str(draft["draft_id"]))
+    keep = {APPROVED, *DECIDED_DRAFT_STATUSES}
+    if draft.get("status") == DRAFT_RELEASED:
+        keep.remove(DRAFT_RELEASED)
+    stored = await session.scalar(select(ReplyDraft.status).where(ReplyDraft.id == draft_id))
+    if stored in keep and stored != APPROVED:
+        _log.warning("hold_after_decision", ticket_id=str(ticket_id), status=stored, reason=reason)
+        return
     if draft.get("status") != APPROVED:
         await session.execute(
             update(ReplyDraft)
-            .where(ReplyDraft.id == UUID(draft_id), ReplyDraft.status != APPROVED)
+            .where(ReplyDraft.id == draft_id, ReplyDraft.status.not_in(keep))
             .values(status=HELD)
         )
         draft["status"] = HELD
+    decided_at = await session.scalar(
+        select(func.max(ReplyDecision.at)).where(ReplyDecision.draft_id == draft_id)
+    )
     await append_event(
         session,
         ticket_id=ticket_id,
         type=EVENT_HELD,
         actor=ACTOR,
-        payload={"draft_id": draft_id, "reason": reason},
+        payload={"draft_id": str(draft_id), "reason": reason},
+        at=None if decided_at is None else max(utcnow(), decided_at + timedelta(microseconds=1)),
     )
 
 

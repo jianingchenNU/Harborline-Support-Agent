@@ -58,6 +58,7 @@ from agent.runs.lease import LEASE_DURATION, Lease, LeaseLost, acquire, live_unt
 from agent.runs.move import move_if_routed
 from agent.tools.mcp_http import McpHttpToolCaller
 from agent.tools.schemas import ToolSchemas
+from common.approvals.models import ReplyDraft
 from common.clock import resolve_clock
 from common.config import Settings, get_settings
 from common.db import create_engine, make_session_factory
@@ -67,13 +68,15 @@ from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
 from rag.embedding import TeiEmbedder
 from rag.rerank import TeiReranker
+from worker.release import send_released
 from worker.sla import approval_sla_tick
 from worker.sweeper import sweep
 
 INBOUND_JOB_PREFIX = "inbound:"  # api.inbound.inbound_job_id
 RESUME_JOB = "resume_approval"
 RESUME_JOB_PREFIX = "resume:"  # m5b-plan §4.3: the API enqueues `resume:<approval_id>`
-FORGOTTEN_PREFIXES = (INBOUND_JOB_PREFIX, RESUME_JOB_PREFIX)
+RELEASE_JOB_PREFIX = "release:"  # M7.B6: the API enqueues `release:<draft_id>`
+FORGOTTEN_PREFIXES = (INBOUND_JOB_PREFIX, RESUME_JOB_PREFIX, RELEASE_JOB_PREFIX)
 CHECKPOINT_SCHEMA = "lg_checkpoints"
 # Holder name of this process's runs when the context names none (one per process; a live
 # lease blocks every other run, also one of the same process, so the name need not be unique
@@ -261,6 +264,48 @@ async def resume_approval(ctx: dict[str, Any], approval_id: str) -> str:
     return outcome
 
 
+async def release_reply(ctx: dict[str, Any], draft_id: str) -> str:
+    """Send a reply that a person released (M7.B6; `worker.release`), at most once.
+
+    Enqueued by the API as `release:<draft_id>`, again when the release is repeated. Runs under the
+    ticket's lease, so never beside a graph run or another send of the ticket: `Retry` while
+    another run holds it. Results: "unknown" (no such draft), "lease_lost", and those of
+    `worker.release.send_released`.
+    """
+    factory: SessionFactory = ctx["session_factory"]
+    holder: str = ctx.get("holder") or PROCESS_HOLDER
+    duration: timedelta = ctx.get("lease_duration") or LEASE_DURATION
+    clock: Callable[[], datetime] = ctx.get("clock") or utcnow
+    try:
+        did = UUID(draft_id)
+    except ValueError:
+        return "unknown"
+    async with factory() as session:
+        stmt = select(ReplyDraft.ticket_id, ReplyDraft.message_id).where(ReplyDraft.id == did)
+        found = (await session.execute(stmt)).one_or_none()
+        await session.rollback()
+    if found is None:
+        return "unknown"
+    lease = await _lease(factory, found[0], found[1], holder=holder, now=clock(), duration=duration)
+    try:
+        outcome = await send_released(
+            factory,
+            ctx["outbound"],
+            lease,
+            did,
+            clock=clock,
+            wall_now=ctx.get("wall_clock") or clock,
+            reply_from=ctx["reply_from"],
+        )
+    except LeaseLost:
+        return await _lease_lost(factory, lease, clock=clock)
+    except BaseException:
+        await release(factory, lease, now=clock())
+        raise
+    await release(factory, lease, now=clock())
+    return outcome
+
+
 async def _set_processed(
     factory: SessionFactory, lease: Lease, mid: UUID, *, clock: Callable[[], datetime]
 ) -> None:
@@ -437,6 +482,7 @@ async def start(
     # The one outbound port of the process: the graph's and the approval SLA cron's (M5.6).
     outbound = build_outbound(settings)
     ctx["outbound"] = outbound
+    ctx["reply_from"] = settings.smtp_from  # M7.B6: the From address of a released reply
     _log.info("outbound_mail", adapter=type(outbound).__name__)
     # M5.6: the SLA cron is registered always, but runs only when enabled (default off).
     ctx["approval_sla_enabled"] = settings.approval_sla_cron_enabled
@@ -504,6 +550,7 @@ async def forget_inbound_result(ctx: dict[str, Any]) -> None:
     exactly-once guard is `messages.processed_at`, not the job id. The same holds for the
     resume job (`resume:<approval_id>`, m5b-plan §4.3 S13): a re-enqueue after a finished resume
     job must run (the guards are the request's effective status and `processed_at`).
+    And for `release:<draft_id>` (M7.B6): "Release again" must run (the guard is the mail row).
     """
     job_id = str(ctx.get("job_id", ""))
     if job_id.startswith(FORGOTTEN_PREFIXES):
@@ -511,7 +558,7 @@ async def forget_inbound_result(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [ping, process_inbound_message, resume_approval]
+    functions: ClassVar[list[Any]] = [ping, process_inbound_message, resume_approval, release_reply]
     on_startup = on_startup
     on_shutdown = on_shutdown
     after_job_end = forget_inbound_result

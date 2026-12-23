@@ -282,6 +282,11 @@ class OutboundMessage(Base):
     draft_id: Mapped[UUID | None] = mapped_column(ForeignKey("app.reply_drafts.id"))
 
 
+# M7.B6: what a person decided about a held draft; no graph run may overwrite these statuses
+DRAFT_RELEASED, DRAFT_DISCARDED = "released", "discarded"
+DECIDED_DRAFT_STATUSES = (DRAFT_RELEASED, DRAFT_DISCARDED)
+
+
 class ReplyDraft(Base):
     """M6.1 (migration 0008): one version of the reply drafted for a message. A version's text
     never changes (the runtime roles may update `status`; the worker also `findings`, M6.2b);
@@ -392,6 +397,9 @@ class TicketWatcher(Base):
 
 __all__ = [
     "APPROVER_ROLES",
+    "DECIDED_DRAFT_STATUSES",
+    "DRAFT_DISCARDED",
+    "DRAFT_RELEASED",
     "PAT_AUDIT_ACTIONS",
     "PAT_MAX_DAYS",
     "PAT_PREFIX",

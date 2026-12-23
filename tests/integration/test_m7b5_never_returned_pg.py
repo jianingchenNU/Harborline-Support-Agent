@@ -210,6 +210,7 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
 
     # --- every answer ----------------------------------------------------------------------------
     number = (await env.ticket_row(ticket))["ticket_no"]
+    free = [await rows.held_ticket(env) for _ in range(2)]  # one to release, one to discard
     calls: list[tuple[str, str, dict[str, Any] | None]] = [
         ("GET", f"/v1/tickets?cursor={number + 1}", None),
         ("GET", f"/v1/tickets/{ticket}", None),
@@ -220,6 +221,11 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
         ("GET", f"/v1/approvals/{closed}", None),
         ("POST", f"/v1/approvals/{approval}/decision", {"decision": "approve", "revision": 1}),
         ("POST", f"/v1/tickets/{ticket}/takeover", {}),
+        # M7.B6: on the marked ticket (refused: it has an owner) and on tickets that accept
+        ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/release", {}),
+        ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/discard", {}),
+        ("POST", f"/v1/tickets/{free[0][0]}/drafts/{free[0][2]}/release", {}),
+        ("POST", f"/v1/tickets/{free[1][0]}/drafts/{free[1][2]}/discard", {}),
     ]
     paths = env.app.openapi()["paths"].items()
     served = {

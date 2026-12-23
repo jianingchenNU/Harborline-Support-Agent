@@ -1,7 +1,7 @@
 """FastAPI application factory: ops endpoints (/healthz, /readyz, /metrics), the inbound
 email webhook (api.inbound), approver authentication (api.auth), the console sign-in and its
-sessions (api.sessions) and the approval API (api.approvals: queue, detail, decision,
-takeover, token minting)."""
+sessions (api.sessions), the release and discard of held replies (api.replies) and the approval
+API (api.approvals: queue, detail, decision, takeover, token minting)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from starlette.routing import Route
 from agent.drafting.guard_model import ROLE as GUARD_ROLE
 from agent.drafting.guard_model import reply_text_guard
 from agent.llm.router import ModelRouter, build_runtime_router
-from api import sessions
+from api import replies, sessions
 from api.approvals import minting
 from api.approvals import routes as approval_routes
 from api.approvals.service import REPLY_GUARD_TIMEOUT_S, ReplyGuard
@@ -221,6 +221,13 @@ def create_app(
         console_routes.build_router(
             session_factory=session_factory,
             clock=clock,
+            wall_clock=utcnow if settings.fixed_now is not None else clock,
+        )
+    )
+    app.include_router(
+        replies.build_router(
+            session_factory=session_factory,
+            enqueuer=enqueuer,
             wall_clock=utcnow if settings.fixed_now is not None else clock,
         )
     )
