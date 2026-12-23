@@ -54,6 +54,10 @@ Decisions:
    refuse there.
 4. The guard against the dev database works inside the test process. Child processes inherit the
    settings of the worker but are not guarded themselves.
+5. Every test database gets its own range of ticket numbers. Mailpit is shared by all databases, and
+   the first version of M7.0 started each at 100001: after `make demo`, whose first ticket has that
+   number, `test_the_sla_holding_reply_goes_through_the_adapter_into_mailpit` found two mails and
+   failed, and its cleanup deleted the mail of the demo.
 
 Older tests changed, with the reason (no limit and no expected value loosened):
 - `test_m6g3_poison_addresses_cost`, `test_m6g3_evidence_rule`, `test_m6g2_linear_cost`: the same

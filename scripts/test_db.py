@@ -30,6 +30,7 @@ import fcntl
 import hashlib
 import os
 import re
+import secrets
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping, Sequence
@@ -58,6 +59,7 @@ ALEMBIC = {
     "logistics": "services/logistics-mock/alembic.ini",
     "mcp": "services/commerce-mcp/alembic.ini",
 }
+TICKET_RANGE = 5_000  # ticket numbers per test database
 # What the template is made from. A change of any of these files rebuilds it.
 TEMPLATE_INPUTS = (
     "alembic.ini",
@@ -167,6 +169,14 @@ def create_statements(name: str, fam: str, template: str | None) -> list[str]:
     ]
 
 
+def ticket_number_starts(count: int) -> list[int]:
+    """A range of ticket numbers per database, at a new place in every run. Mailpit is shared by
+    every database (other workers, other worktrees, `make demo`) and tests find and delete mail by
+    the ticket number in its subject, so two databases must not give the same one."""
+    first = secrets.randbelow((99_000_000 - TICKET_RANGE * count) // TICKET_RANGE)
+    return [1_000_000 + TICKET_RANGE * (first + i) for i in range(count)]
+
+
 def fingerprint(root: Path = REPO) -> str:
     digest = hashlib.sha256()
     for path in sorted({p for g in TEMPLATE_INPUTS for p in root.glob(g) if p.is_file()}):
@@ -245,6 +255,11 @@ def run_pytest(ex: Psql, fam: str, workers: int, dist: str, args: Sequence[str])
     stale = [n for n in existing(ex, fam) if n != template]
     create = [sql for n in clones for sql in create_statements(n, fam, template)]
     ex.many(MAINTENANCE_DATABASE, drop_statements(stale, fam) + create)
+    with ThreadPoolExecutor() as pool:
+        statements = (
+            f"SELECT setval('app.ticket_no_seq', {n})" for n in ticket_number_starts(len(clones))
+        )
+        list(pool.map(ex.run, clones, statements))
     argv = [sys.executable, "-m", "pytest"]
     if workers > 1:
         # a dead worker is a failed run, never a silent replacement

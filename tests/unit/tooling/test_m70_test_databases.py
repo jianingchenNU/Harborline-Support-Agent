@@ -6,6 +6,7 @@ test, it does not reach a database."""
 
 from __future__ import annotations
 
+import itertools
 import os
 import subprocess
 import sys
@@ -16,6 +17,7 @@ import asyncpg
 import psycopg
 import pytest
 from scripts import test_db
+from sqlalchemy.engine import make_url
 
 from fakes import db_isolation as iso
 
@@ -214,3 +216,26 @@ def test_secret_values_come_from_the_env_file(tmp_path: Path) -> None:
     got = test_db.secret_values(env)
     assert {"aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"} <= got
     assert ".secrets/odoo_api_key" not in got and "15432" not in got
+
+
+def test_every_database_of_a_run_has_its_own_range_of_ticket_numbers() -> None:
+    for _ in range(200):
+        starts = test_db.ticket_number_starts(48)
+        assert len(set(starts)) == 48
+        assert min(b - a for a, b in itertools.pairwise(starts)) >= test_db.TICKET_RANGE
+        # above every number of a dev or demo database, at most eight digits like a real one
+        assert starts[0] >= 1_000_000 and starts[-1] + test_db.TICKET_RANGE <= 99_999_999
+
+
+def test_the_databases_of_this_worker_do_not_start_at_the_first_ticket_number() -> None:
+    """Mailpit is shared: a mail of `make demo` about ticket 100001 was taken for one of a test."""
+    url = make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql")
+    seen: list[int] = []  # the range of each database
+    for name in (url.database, os.environ[iso.ENV_MIGRATION]):
+        dsn = url.set(database=name).render_as_string(hide_password=False)
+        with psycopg.connect(dsn) as conn:
+            row = conn.execute("SELECT last_value FROM app.ticket_no_seq").fetchone()
+        assert row is not None
+        assert row[0] >= 1_000_000
+        seen.append(row[0] // test_db.TICKET_RANGE)
+    assert seen[0] != seen[1]
