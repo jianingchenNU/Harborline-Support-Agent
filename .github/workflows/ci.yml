@@ -56,11 +56,12 @@ jobs:
         run: docker compose --env-file .env -f infra/compose.dev.yml up -d --wait postgres valkey minio mailpit
       - name: Bootstrap roles/schemas (logistics, mcp, mcp_app, app_worker + lg_checkpoints; one-shot)
         run: docker compose --env-file .env -f infra/compose.dev.yml run --rm pg-bootstrap
-      # The same targets as `make check`: every pytest worker (one per core) on its own databases,
-      # made from a template (scripts/test_db.py). `harborline` has no tables yet on purpose: a
+      # The same targets as `make check`: every pytest worker on its own databases, made from a
+      # template (scripts/test_db.py). Two workers: the runner's 4 vCPUs are 2 cores, and with 4
+      # workers two tests with a 2 s cost limit measured 2.05 and 2.13 s (M7.0). `harborline` has no tables yet on purpose: a
       # test that used it would fail here, and the next step shows that nothing wrote to it.
       - run: make alembic-check
-      - run: make test
+      - run: make test TEST_WORKERS=2
       - name: No test touched the dev database
         run: |
           found=$(docker compose --env-file .env -f infra/compose.dev.yml exec -T postgres \
