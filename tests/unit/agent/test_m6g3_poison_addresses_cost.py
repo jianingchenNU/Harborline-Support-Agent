@@ -301,11 +301,12 @@ def test_s6_the_cost_of_every_shape_is_linear_and_nothing_raises(shape: str) -> 
         gc.disable()  # a collection inside the timed call is no cost of the check
         signal.alarm(15)
         try:
-            t = time.perf_counter()
+            # CPU time of this thread: the check never waits, and a busy machine is no cost of it
+            t = time.thread_time()
             commitment_number_findings(text, small, lang="en")
             reply_evidence_from(kb=[(text, "en")], lang="en")
             reply_evidence_from(buyer_texts=[text], lang="en")
-            times.append(time.perf_counter() - t)
+            times.append(time.thread_time() - t)
         finally:
             signal.alarm(0)
             gc.enable()

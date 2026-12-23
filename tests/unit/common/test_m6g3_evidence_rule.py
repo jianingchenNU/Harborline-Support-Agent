@@ -33,6 +33,7 @@ from fakes.number_evidence_builders import (
     plausible,
 )
 from fakes.scope import in_scope
+from fakes.steady_gc import no_collection
 
 DATA = json.loads(
     (Path(__file__).parent / "data" / "m6g3_evidence_redteam.json").read_text("utf-8")
@@ -650,9 +651,10 @@ def test_the_cost_grows_linearly_on_the_red_teams_shapes(shape: str) -> None:
         s = SHAPES[shape](n)
         best = 1e9
         for _ in range(2):
-            t = time.perf_counter()
-            findings(s, ev)
-            best = min(best, time.perf_counter() - t)
+            with no_collection():
+                t = time.thread_time()  # CPU time: the check never waits, a busy machine is no cost
+                findings(s, ev)
+                best = min(best, time.thread_time() - t)
         return best
 
     small, large = run(6000), run(24000)

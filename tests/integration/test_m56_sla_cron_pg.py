@@ -50,7 +50,9 @@ async def test_nothing_happens_before_half_the_sla(sla: SlaWorld) -> None:
     assert await sla.untouched(req)
 
 
-@pytest.mark.parametrize("assigned", ["pool:supervisor", f"user:{uuid.uuid4()}"])
+@pytest.mark.parametrize(
+    "assigned", ["pool:supervisor", f"user:{uuid.uuid4()}"], ids=["pool:supervisor", "user"]
+)
 async def test_one_reminder_goes_to_the_assigned_approver_at_half_the_sla(
     sla: SlaWorld, assigned: str
 ) -> None:

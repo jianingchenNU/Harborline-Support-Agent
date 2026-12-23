@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .hypothesis/
+.check-logs/
 *.egg-info/
 dist/
 build/

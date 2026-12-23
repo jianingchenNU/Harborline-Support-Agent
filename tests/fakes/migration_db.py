@@ -1,16 +1,16 @@
-"""The database on which migration round trips run: `harborline_migrations_test`.
+"""The database on which migration round trips run: `hl_t_<worktree>_m<worker>`.
 
 A test that downgrades a migration deletes real rows (0008 deletes every outbound reply and drops
 `reply_drafts`; 0006 drops approvals, decisions, users and pat_audit; 0010 and 0011 delete their
-notification kinds). It therefore NEVER runs on the dev database. `pg-bootstrap`
-(infra/postgres/bootstrap.sql, on every `make up`) creates this database, owned by the owner role
-the migrations run as.
+notification kinds). It therefore NEVER runs on the dev database, nor on the database the other
+tests of its worker use. `scripts/test_db.py` creates one such database per pytest worker, a clone
+of the test template at head (M7.0; until then every run shared `harborline_migrations_test`).
 
 `migration_db` (a fixture of `tests/integration/conftest`-style files: import it) derives the URL
 from the test settings' DATABASE_URL by replacing ONLY the database name, holds a PostgreSQL
-advisory lock for the whole test (two parallel runs queue, never interleave), and FAILS (no skip)
-unless `select current_database()` is exactly `harborline_migrations_test`; a missing database
-fails with "run make up". Alembic runs against it with DATABASE_URL set in the child's environment.
+advisory lock for the whole test (nothing else uses the database meanwhile), and FAILS (no skip)
+unless `select current_database()` is exactly that database; a missing one fails too. Alembic runs
+against it with DATABASE_URL set in the child's environment.
 """
 
 from __future__ import annotations
@@ -25,10 +25,10 @@ import psycopg
 import pytest
 from sqlalchemy.engine import make_url
 
-from fakes import deployed
+from fakes import db_isolation, deployed
 from fakes.m54a_pg import REPO, settings
 
-DATABASE = "harborline_migrations_test"
+DATABASE = os.environ[db_isolation.ENV_MIGRATION]  # set by tests/conftest.py, no default
 LOCK_KEY = 6_100_065  # one advisory lock key for every migration round trip
 
 
@@ -68,7 +68,9 @@ def acquire() -> tuple[MigrationDb, psycopg.Connection[Any]]:
     try:
         lock = psycopg.connect(dsn, autocommit=True)
     except psycopg.OperationalError as err:
-        pytest.fail(f"the database {DATABASE} is not reachable: run make up ({err})")
+        pytest.fail(
+            f"the database {DATABASE} is not reachable: run make test-only ({type(err).__name__})"
+        )
     name = lock.execute("select current_database()").fetchone()
     if name != (DATABASE,):
         lock.close()

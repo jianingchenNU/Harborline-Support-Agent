@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 
 from fakes.lang import lang_of
+from fakes.steady_gc import no_collection
 
 SMALL, LARGE, HUGE = 6_000, 24_000, 80_000
 RATIO_LIMIT = 9.0
@@ -86,9 +87,10 @@ def readers() -> dict[str, Callable[[str], Any]]:
 def timed(fn: Callable[..., Any], text: str) -> float:
     best = float("inf")
     for _ in range(2):
-        start = time.perf_counter()
-        fn(text, lang=lang_of(text))
-        best = min(best, time.perf_counter() - start)
+        with no_collection():
+            start = time.thread_time()  # CPU time: a reader never waits, a busy machine is no cost
+            fn(text, lang=lang_of(text))
+            best = min(best, time.thread_time() - start)
     return best
 
 

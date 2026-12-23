@@ -1,0 +1,11 @@
+# Used instead of the root .dockerignore for this Dockerfile. Only apps/console enters the build.
+*
+!apps/console
+**/.env*
+**/node_modules
+**/.next
+**/.npm-cache
+**/*.tsbuildinfo
+**/next-env.d.ts
+apps/console/tests
+apps/console/e2e

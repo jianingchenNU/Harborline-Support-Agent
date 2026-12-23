@@ -11,7 +11,7 @@ SCHEMA app`) in a test is allowed only when it is one of:
 - the migration database, through the `migration_db` fixture.
 Anything else (an unfiltered DELETE, a TRUNCATE, a DROP) in any other file fails here. The SLA cron
 and the sweeper act on EVERY due row of the database they run on: their worlds run on
-`harborline_migrations_test`, never on the dev database.
+the migration database of their pytest worker, never on the dev database.
 """
 
 from __future__ import annotations
@@ -37,6 +37,9 @@ ROLLED_BACK_OR_REFUSED = {
         "every statement runs on rolled_back(role) and is refused or undone"
     ),
     "tests/integration/test_m61_migration_pg.py": "privilege listings, no statement is run",
+    "tests/integration/test_m7b3_migration_pg.py": (
+        "rolled_back(role) only, every destructive statement is refused"
+    ),
     "tests/integration/test_photo_evidence_view.py": "rolled-back transaction; refused statements",
     "tests/integration/test_photo_evidence_reader_pg.py": "an injection string passed as DATA to a reader",
     "tests/integration/test_kb_retrieval.py": "an injection string passed as DATA to a query",

@@ -58,6 +58,7 @@ from agent.runs.lease import LEASE_DURATION, Lease, LeaseLost, acquire, live_unt
 from agent.runs.move import move_if_routed
 from agent.tools.mcp_http import McpHttpToolCaller
 from agent.tools.schemas import ToolSchemas
+from common.approvals.models import ReplyDraft
 from common.clock import resolve_clock
 from common.config import Settings, get_settings
 from common.db import create_engine, make_session_factory
@@ -67,13 +68,15 @@ from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
 from rag.embedding import TeiEmbedder
 from rag.rerank import TeiReranker
+from worker.release import send_released
 from worker.sla import approval_sla_tick
 from worker.sweeper import sweep
 
 INBOUND_JOB_PREFIX = "inbound:"  # api.inbound.inbound_job_id
 RESUME_JOB = "resume_approval"
 RESUME_JOB_PREFIX = "resume:"  # m5b-plan §4.3: the API enqueues `resume:<approval_id>`
-FORGOTTEN_PREFIXES = (INBOUND_JOB_PREFIX, RESUME_JOB_PREFIX)
+RELEASE_JOB_PREFIX = "release:"  # M7.B6: the API enqueues `release:<draft_id>`
+FORGOTTEN_PREFIXES = (INBOUND_JOB_PREFIX, RESUME_JOB_PREFIX, RELEASE_JOB_PREFIX)
 CHECKPOINT_SCHEMA = "lg_checkpoints"
 # Holder name of this process's runs when the context names none (one per process; a live
 # lease blocks every other run, also one of the same process, so the name need not be unique
@@ -83,6 +86,10 @@ PROCESS_HOLDER = f"{socket.gethostname()}:{os.getpid()}"
 # of a lease held by another run; a fixed wait while another message's run is pending.
 MIN_DEFER = timedelta(seconds=1)
 THREAD_BUSY_DEFER = timedelta(seconds=30)
+# After a failure of `release_reply`: long enough for a short database outage to end
+RELEASE_RETRY_DEFER = timedelta(seconds=15)
+# The two cron jobs keep their result: arq refuses a second run of the same minute while it exists
+CRON_KEEP_RESULT_S = 3600
 
 _log = get_logger(__name__)
 
@@ -254,6 +261,61 @@ async def resume_approval(ctx: dict[str, Any], approval_id: str) -> str:
             await _set_processed(factory, lease, ref.message_id, clock=clock)
     except LeaseLost:
         return await _lease_lost(factory, lease, clock=clock)
+    except BaseException:
+        await release(factory, lease, now=clock())
+        raise
+    await release(factory, lease, now=clock())
+    return outcome
+
+
+async def release_reply(ctx: dict[str, Any], draft_id: str) -> str:
+    """Send a reply that a person released (M7.B6; `worker.release`), at most once.
+
+    Enqueued by the API as `release:<draft_id>`, again when the release is repeated. Runs under the
+    ticket's lease, so never beside a graph run or another send of the ticket: `Retry` while
+    another run holds it. Results: "unknown" (no such draft) and those of
+    `worker.release.send_released`.
+
+    Every failure but the mail server's refusal, a lost lease too, is a `Retry` (M7 gate round 1).
+    Before the claim nothing was sent, and the next run sends. After the claim the mail may have
+    gone out: the next run finds the row `sending`, flags the ticket `reply_uncertain` and sends
+    nothing. The log names the exception class only.
+    """
+    try:
+        return await _release_reply(ctx, draft_id)
+    except Retry:
+        raise
+    except Exception as err:
+        _log.warning("release_reply_retry", draft_id=draft_id, error=type(err).__name__)
+        raise Retry(defer=RELEASE_RETRY_DEFER) from None
+
+
+async def _release_reply(ctx: dict[str, Any], draft_id: str) -> str:
+    factory: SessionFactory = ctx["session_factory"]
+    holder: str = ctx.get("holder") or PROCESS_HOLDER
+    duration: timedelta = ctx.get("lease_duration") or LEASE_DURATION
+    clock: Callable[[], datetime] = ctx.get("clock") or utcnow
+    try:
+        did = UUID(draft_id)
+    except ValueError:
+        return "unknown"
+    async with factory() as session:
+        stmt = select(ReplyDraft.ticket_id, ReplyDraft.message_id).where(ReplyDraft.id == did)
+        found = (await session.execute(stmt)).one_or_none()
+        await session.rollback()
+    if found is None:
+        return "unknown"
+    lease = await _lease(factory, found[0], found[1], holder=holder, now=clock(), duration=duration)
+    try:
+        outcome = await send_released(
+            factory,
+            ctx["outbound"],
+            lease,
+            did,
+            clock=clock,
+            wall_now=ctx.get("wall_clock") or clock,
+            reply_from=ctx["reply_from"],
+        )
     except BaseException:
         await release(factory, lease, now=clock())
         raise
@@ -437,6 +499,7 @@ async def start(
     # The one outbound port of the process: the graph's and the approval SLA cron's (M5.6).
     outbound = build_outbound(settings)
     ctx["outbound"] = outbound
+    ctx["reply_from"] = settings.smtp_from  # M7.B6: the From address of a released reply
     _log.info("outbound_mail", adapter=type(outbound).__name__)
     # M5.6: the SLA cron is registered always, but runs only when enabled (default off).
     ctx["approval_sla_enabled"] = settings.approval_sla_cron_enabled
@@ -499,11 +562,16 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
 async def forget_inbound_result(ctx: dict[str, Any]) -> None:
     """Drop the stored result of an inbound job right after it ended.
 
+    Since M7 gate round 1 this worker keeps no result of these jobs (`WorkerSettings.keep_result`;
+    arq does not call this hook for a job it gives up on). The hook stays for a result that an
+    older worker left under the same id.
+
     arq refuses to enqueue a job id while its result exists (kept 1 h by default). Without this
     a redelivery of a message whose job FAILED would be answered 200 but queue nothing. The
     exactly-once guard is `messages.processed_at`, not the job id. The same holds for the
     resume job (`resume:<approval_id>`, m5b-plan §4.3 S13): a re-enqueue after a finished resume
     job must run (the guards are the request's effective status and `processed_at`).
+    And for `release:<draft_id>` (M7.B6): "Release again" must run (the guard is the mail row).
     """
     job_id = str(ctx.get("job_id", ""))
     if job_id.startswith(FORGOTTEN_PREFIXES):
@@ -511,7 +579,7 @@ async def forget_inbound_result(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [ping, process_inbound_message, resume_approval]
+    functions: ClassVar[list[Any]] = [ping, process_inbound_message, resume_approval, release_reply]
     on_startup = on_startup
     on_shutdown = on_shutdown
     after_job_end = forget_inbound_result
@@ -526,6 +594,7 @@ class WorkerSettings:
             unique=True,
             max_tries=1,
             timeout=50,
+            keep_result=CRON_KEEP_RESULT_S,
         ),
         # m5b-plan §8 (ARQ1, ARQ2): every five minutes and at start-up, never retried; the
         # sweep's own job ids carry the round / a time bucket, the row locks make it once.
@@ -536,10 +605,14 @@ class WorkerSettings:
             run_at_startup=True,
             unique=True,
             max_tries=1,
+            keep_result=CRON_KEEP_RESULT_S,
         ),
     ]
     health_check_interval: ClassVar[int] = 30  # seconds; `python -m worker --check` reads it
     # A deferred job (`Retry`) counts as a try: 20 tries cover a dead run's 5-minute lease and
     # a pending run of another message (30 s per wait).
     max_tries: ClassVar[int] = 20
+    # No result is kept, also not that of a job arq gives up on (its tries used up, an unknown
+    # function): a kept result blocks the job id, and "Release again" would queue nothing.
+    keep_result: ClassVar[int] = 0
     # redis_settings is injected at start-up (worker.__main__) so importing needs no config.

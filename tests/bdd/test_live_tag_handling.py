@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-ROOT_CONFTEST = Path(__file__).resolve().parents[1] / "conftest.py"
+TESTS = Path(__file__).resolve().parents[1]
+ROOT_CONFTEST = TESTS / "conftest.py"
 
 MODULE = """
 import pytest
@@ -25,8 +26,9 @@ def test_plain():
 @pytest.fixture
 def project(pytester: pytest.Pytester) -> pytest.Pytester:
     pytester.makeini(
-        """
+        f"""
         [pytest]
+        pythonpath = {TESTS}
         markers =
             deterministic: fake models
             live: real models

@@ -1,0 +1,187 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+
+import type { TicketList as TicketListAnswer, TicketSummary } from "@/api/types";
+import { DueText } from "@/components/due-text";
+import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import { FlagLabels, StatusLabel } from "@/components/status-label";
+import { buttonVariants } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { UntrustedText } from "@/components/untrusted-text";
+import { usePolledQuery } from "@/hooks/use-polled-query";
+import { cn } from "@/lib/cn";
+import { codeWords } from "@/lib/format";
+import { labelOf, TICKET_FLAGS } from "@/lib/labels";
+import {
+  listPage,
+  listPath,
+  QUEUES,
+  readFilter,
+  type TicketFilter,
+  ticketPage,
+} from "@/lib/ticket-links";
+
+/** The ticket list. Queue, flag and page are in the address, so a list can be opened again. */
+export function TicketList() {
+  const filter = readFilter(useSearchParams());
+  return (
+    <>
+      <h1 className="mb-4 text-2xl font-semibold">Tickets</h1>
+      <nav aria-label="Queues" className="mb-4 flex flex-wrap gap-4 border-b text-sm">
+        {QUEUES.map(({ queue, name }) => {
+          const here = queue === filter.queue;
+          return (
+            <Link
+              key={queue}
+              href={listPage({ ...filter, queue, cursor: null })}
+              aria-current={here ? "page" : undefined}
+              className={cn(
+                "border-b-2 border-transparent px-1 py-2",
+                here && "border-foreground font-semibold",
+              )}
+            >
+              {name}
+            </Link>
+          );
+        })}
+      </nav>
+      <FlagFilter filter={filter} />
+      <Page key={listPath(filter)} filter={filter} />
+    </>
+  );
+}
+
+function FlagFilter({ filter }: { filter: TicketFilter }) {
+  const router = useRouter();
+  const known = filter.flag === null || TICKET_FLAGS.includes(filter.flag);
+  const flags = known ? TICKET_FLAGS : [...TICKET_FLAGS, filter.flag as string];
+  return (
+    <p className="mb-4 flex items-center gap-2 text-sm">
+      <label htmlFor="flag">Flag</label>
+      <select
+        id="flag"
+        value={filter.flag ?? ""}
+        onChange={(event) =>
+          router.push(listPage({ ...filter, flag: event.target.value || null, cursor: null }))
+        }
+        className="h-9 rounded-md border border-input bg-background px-2"
+      >
+        <option value="">Any or none</option>
+        {flags.map((flag) => (
+          <option key={flag} value={flag}>
+            {labelOf("flag", flag).text}
+          </option>
+        ))}
+      </select>
+    </p>
+  );
+}
+
+function Page({ filter }: { filter: TicketFilter }) {
+  const { data, error, refetch } = usePolledQuery<TicketListAnswer>(listPath(filter));
+  const first = { ...filter, cursor: null };
+  if (data === undefined && error === null) return <LoadingState />;
+  return (
+    <div className="grid gap-4">
+      {error && (
+        <ErrorState
+          error={error}
+          title={data ? "This list may be out of date" : undefined}
+          onRetry={() => void refetch()}
+        />
+      )}
+      {data?.items.length === 0 && <EmptyState>No tickets in this queue</EmptyState>}
+      {data && data.items.length > 0 && <Rows items={data.items} />}
+      <nav aria-label="Pages" className="flex gap-2">
+        {filter.cursor !== null && (
+          <Link href={listPage(first)} className={buttonVariants({ variant: "outline" })}>
+            First page
+          </Link>
+        )}
+        {data?.next_cursor && (
+          <Link
+            href={listPage({ ...filter, cursor: data.next_cursor })}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            Next page
+          </Link>
+        )}
+      </nav>
+    </div>
+  );
+}
+
+function Rows({ items }: { items: readonly TicketSummary[] }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          {["Ticket", "Status", "Flags", "Priority", "About", "Assigned to", "Due"].map((name) => (
+            <TableHead key={name} scope="col">
+              {name}
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {items.map((ticket) => (
+          <TableRow key={ticket.id}>
+            <TableCell>
+              <Link href={ticketPage(ticket.id)} className="underline underline-offset-4">
+                HL-#{ticket.ticket_no}
+              </Link>
+            </TableCell>
+            <TableCell className="whitespace-normal">
+              <TicketStatus ticket={ticket} />
+            </TableCell>
+            <TableCell className="whitespace-normal">
+              <FlagLabels flags={ticket.flags} />
+            </TableCell>
+            <TableCell>
+              {ticket.priority && <StatusLabel kind="priority" value={ticket.priority} />}
+            </TableCell>
+            <TableCell className="whitespace-normal">
+              {ticket.primary_intent && codeWords(ticket.primary_intent)}
+            </TableCell>
+            <TableCell>
+              <AssigneeText assignee={ticket.assignee} />
+            </TableCell>
+            <TableCell>
+              <DueText due={ticket.sla_due_at} overdue={ticket.overdue} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+/** Status, its reason as the API names it, and the mark for a held reply. */
+export function TicketStatus({ ticket }: { ticket: TicketSummary }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      <StatusLabel kind="ticket" value={ticket.status} />
+      {ticket.status_reason && (
+        <span>
+          <span className="sr-only">reason: </span>
+          <UntrustedText text={ticket.status_reason} />
+        </span>
+      )}
+      {ticket.has_held_reply && <StatusLabel kind="flag" value="reply_held" />}
+    </span>
+  );
+}
+
+export function AssigneeText({ assignee }: { assignee: TicketSummary["assignee"] }) {
+  if (assignee === null) return <span className="text-muted-foreground">Nobody</span>;
+  return assignee.name === null ? "Unknown user" : <UntrustedText text={assignee.name} />;
+}

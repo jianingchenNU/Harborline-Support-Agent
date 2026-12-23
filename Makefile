@@ -5,13 +5,15 @@ UV ?= uv
 PYTEST_MARKERS ?= not live and not (odoo and not deterministic)
 
 COMPOSE := docker compose --env-file .env -f infra/compose.dev.yml
+# The databases of the test suite: never the dev one (scripts/test_db.py, plan §13).
+TEST_DB := $(UV) run --frozen python -m scripts.test_db
 # Second Alembic env: logistics-mock (schema `logistics`, role `logistics`).
 LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alembic.ini
 # Third Alembic env: commerce-mcp (schema `mcp`; runs as the owner role `mcp` from
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare
+.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo demo-ui kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -33,8 +35,15 @@ hooks: ## Install the git pre-commit hook (ruff on staged Python files)
 typecheck: ## pyright (strict on packages/*)
 	$(UV) run --frozen pyright
 
-test: ## Deterministic tests (no live models, no Odoo)
-	$(UV) run --frozen pytest -m "$(PYTEST_MARKERS)"
+test: ## Deterministic tests (no live models, no Odoo) in parallel, each worker on its own database (TEST_WORKERS=N)
+	$(TEST_DB) pytest $(if $(TEST_WORKERS),--workers $(TEST_WORKERS)) -- -q -m "$(PYTEST_MARKERS)" $(PYTEST_ARGS)
+
+test-only: ## Some tests on their own database, one process: make test-only T="tests/unit/worker -k sla"
+	@test -n "$(T)" || { echo "make test-only needs T: make test-only T=tests/<path>" >&2; exit 2; }
+	$(TEST_DB) pytest --workers 1 -- -m "$(PYTEST_MARKERS)" $(T)
+
+test-db-clean: ## Drop the test databases of this worktree (before git worktree remove)
+	$(TEST_DB) clean
 
 migrate: ## Apply Alembic migrations (schemas app, logistics, mcp), then the LangGraph checkpoint tables (schema lg_checkpoints, as app_worker); run make up first (pg-bootstrap creates the roles, e.g. mcp_app, app_worker)
 	$(UV) run --frozen alembic upgrade head
@@ -42,13 +51,16 @@ migrate: ## Apply Alembic migrations (schemas app, logistics, mcp), then the Lan
 	$(MCP_ALEMBIC) upgrade head
 	$(UV) run --frozen python scripts/checkpoints_setup.py
 
-alembic-check: migrate ## Fail if models and migrations differ (all three Alembic envs)
-	$(UV) run --frozen alembic check
-	$(LOGISTICS_ALEMBIC) check
-	$(MCP_ALEMBIC) check
+alembic-check: ## Fail if models and migrations differ (all three Alembic envs, on the test template)
+	$(TEST_DB) alembic-check
 
-# migrate runs before test: the integration tests use the migrated schemas.
-check: lint typecheck migrate test alembic-check ## Lint + typecheck + tests + alembic check
+# The stages are lint, typecheck, alembic-check and test; the dev database is not touched (it is
+# migrated by make migrate alone). Log with commit, tree, exit codes and durations: .check-logs/.
+check: ## Lint + typecheck + alembic check + tests; the last line says PASS or FAIL
+	@$(UV) run --frozen python -m scripts.check
+
+link-env: ## In a second git worktree: use the main worktree's .env (make env and make up refuse there)
+	@./scripts/link_env.sh
 
 env: ## Create .env, or append keys new in .env.example (never changes existing lines)
 	./scripts/dev_env.sh
@@ -113,7 +125,7 @@ reset-odoo: ## Restore Odoo from data/snapshots (made by make seed) and re-issue
 
 test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against the real Odoo (resets first)
 	$(UV) run --frozen python data/snapshot_guard.py clear
-	$(UV) run --frozen pytest -m odoo -q
+	$(TEST_DB) pytest --workers 1 -- -m odoo -q
 
 eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md; then the SOP suites (need make up + make migrate): sop-dev with each gather model and sop-test → <date>-sop-dev-fast.md, <date>-sop-dev-reasoning.md, <date>-sop-test.md; then the M6.4 suites (reply and KB end-to-end need make up + make migrate): reply-dev, reply-test, guard-dev, guard-test, kb-e2e-dev, kb-e2e-test → <date>-<suite>-replay.md, rendered from each replay's results
 	$(UV) run --frozen python -m evals.run --report evals/reports/$$(date -u +%F).md --split-report evals/reports/$$(date -u +%F)-bitext-split.md
@@ -135,14 +147,17 @@ eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed
 # start the shared services and TEI (profile rag); run the one-shot pg-bootstrap on its own
 # (`up --wait` counts a one-shot's exit 0 as a failure; as in ci.yml); stop api, worker,
 # commerce-mcp and logistics-mock; build the template harborline_demo_template when it is
-# missing or stale (scripts/demo_db.py: migrations, checkpoint tables, KB ingest, the demo supervisor, the
+# missing or stale (scripts/demo_db.py: migrations, checkpoint tables, KB ingest, the demo accounts, the
 # logistics rows of the demo buyers); recreate harborline_demo from it; start the stack on it
 # (HARBORLINE_DB_NAME, Valkey DB 2 via HARBORLINE_VALKEY_DB; fake ERP, fixed clock 2026-12-08);
 # recreate commerce-mcp (a fresh fake ERP); issue the demo supervisor a one-day token that is
 # captured into the driver's environment and never shown; run the host-side driver on the demo
 # database. Only demo_db.py removes a database, and only the demo one or its template; no row
 # of any other database is touched. `make up` afterwards is the dev stack again.
+# `demo` does not need the console and does not start it (--scale console=0). `demo-ui` runs the same
+# lines with DEMO_UI set: the console starts, and the scripted run in the last line is left out.
 DEMO_SUPERVISOR ?= demo-supervisor@harborline.example
+DEMO_UI :=
 demo: env ## Demo set on its own database harborline_demo (recreated from a template each run): post the four demo emails to the containers (MODEL_MODE=replay, fake ERP, fixed clock 2026-12-08, TEI profile rag) and print each outcome
 	@echo "make demo: the demo runs on its own database harborline_demo, recreated from its template on every run (the dev database is not touched); make up afterwards is the dev stack again"
 	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1800 postgres valkey minio mailpit tei-embed tei-rerank
@@ -150,10 +165,17 @@ demo: env ## Demo set on its own database harborline_demo (recreated from a temp
 	$(COMPOSE) --profile erp --profile rag stop api worker commerce-mcp logistics-mock
 	$(UV) run --frozen python scripts/demo_db.py template
 	$(UV) run --frozen python scripts/demo_db.py reset
-	HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1800
+	HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1800 $(if $(DEMO_UI),,--scale console=0)
 	HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --no-deps --force-recreate --wait commerce-mcp
-	@set -o pipefail; demo_cred=$$($(UV) run --frozen python scripts/demo_db.py run -- python scripts/users.py issue-token --email $(DEMO_SUPERVISOR) --label demo --days 1 | tail -n 1) && \
+	@$(if $(DEMO_UI),exit 0; )set -o pipefail; demo_cred=$$($(UV) run --frozen python scripts/demo_db.py run -- python scripts/users.py issue-token --email $(DEMO_SUPERVISOR) --label demo --days 1 | tail -n 1) && \
 	HARBORLINE_DEMO_PAT="$$demo_cred" MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.driver
+
+# The port is asked from the running container, so a changed CONSOLE_PORT is followed. The driver
+# writes the access tokens to a file that only you can read and prints its path, never a token.
+demo-ui: DEMO_UI := 1
+demo-ui: demo ## The demo with a person: the same emails on the same database, but you approve and release in the console (docs/demo.md); Ctrl+C stops the waiting, the stack stays up
+	@address=$$($(COMPOSE) port console 3000) && \
+	MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.driver --console "http://localhost:$${address##*:}" --console-file .secrets/demo_console.txt
 
 kb-ingest: ## Chunk, embed (TEI, needs make up-rag) and store kb/*.md in app.kb_documents / kb_chunks; unchanged versions are skipped
 	$(UV) run --frozen python -m rag.ingest --kb-dir kb
@@ -177,6 +199,74 @@ kb-tune: ## Choose the retrieval parameters on the dev split from the cache → 
 REFERENCE_URL ?= http://127.0.0.1:18083
 kb-rerank-compare: ## Drift alarm: the gap of the CPU (ONNX) reranker to the official weights on 100 dev pairs (REFERENCE_URL=...): revisions, s per pair, largest score difference; non-zero exit above 0.005
 	$(UV) run --frozen python -m evals.kb.rerank_compare --reference-url $(REFERENCE_URL)
+
+# The console (apps/console) needs no Node on the machine: every command runs in the Node image
+# pinned in apps/console/Dockerfile, as the calling user. Only apps/console is mounted: no .env,
+# no .secrets, no docker socket, no compose network. Only the install and the audit get a network.
+# The npm cache is apps/console/.npm-cache (git-ignored). Not yet part of `make check` (M7).
+CONSOLE_NODE_IMAGE = $(shell sed -n 's/^ARG NODE_IMAGE=//p' apps/console/Dockerfile)
+CONSOLE_RUN = docker run --rm --init --user "$$(id -u):$$(id -g)" --cap-drop ALL \
+	--security-opt no-new-privileges -e HOME=/tmp -e NPM_CONFIG_CACHE=/app/.npm-cache \
+	-e NEXT_TELEMETRY_DISABLED=1 -v "$(CURDIR)/apps/console:/app" -w /app
+CONSOLE_OFFLINE = $(CONSOLE_RUN) --network none $(CONSOLE_NODE_IMAGE)
+
+console-install: ## Console: npm ci from the lockfile, in the pinned Node container (install scripts off)
+	$(CONSOLE_RUN) $(CONSOLE_NODE_IMAGE) npm ci
+
+console-check: console-install ## Console: install, lint + format check, types, component tests, build; all in containers
+	$(CONSOLE_OFFLINE) npm run lint
+	$(CONSOLE_OFFLINE) npm run format:check
+	$(CONSOLE_OFFLINE) npm run typecheck
+	$(CONSOLE_OFFLINE) npm run test
+	$(CONSOLE_OFFLINE) npm run build
+
+console-contract: ## Write contracts/openapi-console.json from the API's models (a test fails when they differ)
+	$(UV) run --frozen python -m scripts.console_contract
+
+CONSOLE_CONTRACT = specs/001-support-agent/contracts/openapi-console.json
+CONSOLE_TYPES = apps/console/src/api/generated
+
+console-lock: ## Console: write package-lock.json for the present package.json (installs nothing)
+	$(CONSOLE_RUN) $(CONSOLE_NODE_IMAGE) npm install --package-lock-only
+
+# Offline, with one more mount: the contract, read-only, where openapi-ts.config.ts looks for it
+# from /app.
+console-types: console-install ## Console: generate the API types from contracts/openapi-console.json
+	$(CONSOLE_RUN) --network none -v "$(CURDIR)/$(CONSOLE_CONTRACT):/$(CONSOLE_CONTRACT):ro" \
+		$(CONSOLE_NODE_IMAGE) npm run generate:types
+
+# Without committed types there is nothing to compare; once a screen imports them, the type check
+# of console-check fails when they are missing.
+console-types-check: ## Console: fail when the committed API types are not those of the contract
+	@tracked="$$(git ls-files -- $(CONSOLE_TYPES))" || exit 1; \
+	if [ -z "$$tracked" ]; then \
+		echo "console-types-check: no types are committed yet, nothing compared"; \
+	else \
+		$(MAKE) --no-print-directory console-types || exit 1; \
+		changed="$$(git status --porcelain -- $(CONSOLE_TYPES))" || exit 1; \
+		if [ -n "$$changed" ]; then \
+			echo "$$changed"; \
+			echo "the committed types differ: run make console-types and commit $(CONSOLE_TYPES)"; \
+			exit 1; \
+		fi; \
+	fi
+
+# The browser tests (apps/console/e2e, M7.B8): local only, never in CI, no model call. Their package
+# and lockfile are their own, so the console image and console-check stay as they are. The browser
+# runs in the Playwright image pinned in scripts/console_e2e.sh and writes the pictures of
+# docs/demo.md to docs/img. One run uses the demo up: every run needs a new demo-ui.
+console-e2e-install: ## Browser tests: npm ci from their lockfile and the type check, in the pinned Node container
+	$(CONSOLE_RUN) -w /app/e2e $(CONSOLE_NODE_IMAGE) npm ci
+	$(CONSOLE_RUN) -w /app/e2e --network none $(CONSOLE_NODE_IMAGE) npm run typecheck
+
+console-e2e: console-e2e-install ## Browser tests against a demo-ui that waits in another terminal (just started, nothing decided yet)
+	@COMPOSE='$(COMPOSE)' UV='$(UV)' ./scripts/console_e2e.sh run
+
+console-e2e-all: console-e2e-install ## Start demo-ui, run the browser tests, wait for the four results of the demo: one exit code
+	@COMPOSE='$(COMPOSE)' UV='$(UV)' ./scripts/console_e2e.sh all
+
+console-audit: ## Console: npm audit of the runtime packages; fails on a high or critical advisory
+	$(CONSOLE_RUN) $(CONSOLE_NODE_IMAGE) npm audit --omit=dev --audit-level=high
 
 # The ONLY target that calls a real model (on demand; never CI, never nightly). Not listed in
 # .PHONY on purpose: the live-guard test reads any line naming it as a dependency. Needs

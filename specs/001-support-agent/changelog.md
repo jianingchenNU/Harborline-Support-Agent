@@ -1,5 +1,319 @@
 # Spec changelog
 
+## v1.1.23 — 2026-12-23 (M6 accepted and merged; owner rulings for M7)
+
+M6 is accepted. PR #8 was merged as c75833b (parents aafaf03 and 65615af; the tree equals the tree
+of 65615af). The two commits after a48bee9 touch the CI workflow and three test files only: the
+first CI run of M6 failed 17 cases that relied on Mailpit, the generated seed or KB rows of the
+developer machine.
+
+### Owner rulings on M6 (2026-12-22)
+1. **The agent decisions of v1.1.22 are accepted as built**, including the demo reply held at L0, the
+   handoff rules and the lead's recommendation: **no live use before M8.0**.
+2. **Lock order between the SLA step and the approver's decision or takeover** (delta review of
+   v1.1.22): fixed test first, as the first Tier 1 task of the M7 backend track, before the console
+   uses those clicks. **Until then the SLA cron stays off.**
+3. **M8.0 "money statements are judged by the model" is the first task of M8.**
+
+### Owner rulings on how M7 is built (2026-12-22)
+1. **Tests faster and isolated first** (M9.7 brought forward), before any feature work: unit tests in
+   parallel across the cores; integration tests on databases of their own, one per worker, created
+   from a template, never on the dev database, so that two agents can run tests at the same time.
+   Totals before and after are equal, nothing is skipped, durations are reported.
+2. **One full run per commit:** `make check` writes its log with the commit hash; the lead does not
+   repeat it on the same commit and tree. The gate reviewer still runs its own.
+3. **At most three parallel tracks**, each in its own git worktree with its own test databases:
+   backend, ticket screens, approval screens. One agent owns a file at a time; the contract, the
+   Makefile, compose and CI change only on the backend track. Normal merges into `m7-console`.
+4. **Two tiers.** Tier 1 (a test commit, then an implementation commit): sign-in and sessions,
+   anything that sends mail or decides an approval, release and discard, the migration and grants,
+   anything that touches `packages/policy`, the guards or commerce-mcp. Tier 2 (one agent, tests and
+   code in one commit): screens, components, the demo script, docs, screenshots, CI and build files.
+   Tests still exist and pass, and the gate review covers everything.
+5. **A draft pull request from the first day**, so that CI runs on every push.
+
+### M7.0 tests faster and isolated: result and agent decisions pending owner review (2026-12-23)
+**Two worktrees at once: green twice in a row** (c940cf8 with 15,227 tests and fc40f68 with 15,256
+tests, `make check` 227 to 229 s each, all four runs PASS). Before, two double runs had each failed
+one cost test in one worktree: `common/reply_numbers.py` counted the newlines from the start of the
+text again for every number, so its cost grew quadratically.
+
+**Owner ruling 2026-12-23:** the speed of the frozen reader may change, as a Tier 1 change: "Frozen"
+means what the reader decides, not how fast it runs. Done in 163d396 (tests) and c940cf8: only the
+line numbers are computed differently; no rule, lexicon, finding or message text. Evidence:
+- Property tests: the line numbers equal the old computation, kept in the test as the reference, and
+  the findings with either computation are equal. The cost test is unchanged.
+- The reader of 2fc5948 and the new one were run on every distinct input recorded from the full test
+  suite and all replays (texts up to 20,000 characters): 15,583 inputs, 3,181 findings, every field
+  equal. Also equal on 84 inputs of the cost shapes up to 80,000 characters.
+- Every suite replayed before and after with the same result per case, and with the committed
+  outcome. `reply-test` and `guard-test` are recorded with older prompts and cannot be replayed (since
+  M6): for them only "same before and after" is shown.
+- `make demo` passed with its four outcomes before the commit.
+
+Measured on this machine (12 workers): tests 1,790 s before, 151 to 153 s after; `make check` 179 to
+184 s. CI test step 32 min 26 s before, about 14.6 min after (2 workers; with 4 workers two cost tests
+went over their limit in one of two runs). Compared by test id and outcome: 15,102 before, all
+present and passed after, plus 118 new tests of M7.0. Nothing skipped.
+
+Decisions:
+1. One pytest run for unit and database tests, because unit tests write to the database too.
+2. `make check` no longer migrates the dev database; `make migrate` does. A plain `pytest` has no
+   database: `make test-only T=...` runs some tests.
+3. A second worktree links the main `.env` (`make link-env`); `make env`, `make up` and `make demo`
+   refuse there.
+4. The guard against the dev database works inside the test process. Child processes inherit the
+   settings of the worker but are not guarded themselves.
+5. Every test database gets its own range of ticket numbers. Mailpit is shared by all databases, and
+   the first version of M7.0 started each at 100001: after `make demo`, whose first ticket has that
+   number, `test_the_sla_holding_reply_goes_through_the_adapter_into_mailpit` found two mails and
+   failed, and its cleanup deleted the mail of the demo.
+
+Older tests changed, with the reason (no limit and no expected value loosened):
+- `test_m6g3_poison_addresses_cost`, `test_m6g3_evidence_rule`, `test_m6g2_linear_cost`: the same
+  limits now apply to the CPU time of the check, not to wall time, which includes the load of the
+  machine. Time spent waiting would no longer be seen; these checks do not wait.
+- `test_m64_demo_db_pg`: the server-wide database list leaves out the databases of other test runs,
+  which come and go meanwhile. "Row counts unchanged" now looks at the worker's own database, since
+  no test reaches the dev database any more.
+- `test_m56_sla_cron_pg`, `test_extract_child`: fixed test ids instead of a uuid or build time.
+- `test_m65_fakes_never_share_state`: garbage collection looks at new objects only.
+- `test_readiness_odoo_key`: the address that must not answer is a dead local port.
+- `test_live_tag_handling`: python path for the inner pytest run.
+- `intake_env` (fixture): the owner role raises the ticket sequence; before, this worked only when
+  another test had run first.
+- Migration round trips: one database per worker instead of the shared `harborline_migrations_test`.
+- `test_feature_collection`: 14 feature files instead of 13; the owner added `14_console.feature`
+  (6add827).
+
+### M7.B1 lock order of the SLA step (2026-12-23)
+The SLA step locks the ticket, then the approval request, as the approver's decision and takeover do
+(m5b-plan §3.3); status, due times, flags and assignee are read under both locks. Tests first
+(1b15bc1): 29 tests, 20 red on the old code, 8 of them by a real deadlock. An approver's click that
+meets a step now waits and succeeds; a step that waited behind a final decision, a takeover or an
+escalation does nothing. No other place takes the two rows in the wrong order. **The SLA cron stays
+off by default.** No older test changed.
+
+### M7.B2 the console contract (2026-12-23); agent decisions pending owner review
+`contracts/openapi-console.json` with twelve operations, four of them served today. Every answer of the
+approval and takeover routes in the API tests is now checked against its model; no status code, body
+or check of a decision changed. `DecisionBody.comment` already had its limit of 1,000 characters
+(M6). plan.md: the session and polling replace JWT and the event stream (D1, D7); draft status `sent`
+is removed, the database never had it (K8).
+
+Decided here, because the plan left it open:
+1. The header of the console's requests is `X-Harborline-Console: 1`; its refusal is 403
+   `origin_not_allowed`.
+2. `already_decided` for a release after a discard and the reverse; `not_discardable` for a draft whose
+   mail may have gone out. A failed check of the present facts (flags, sender, rate limit) at a
+   release is `not_releasable` with its reason.
+3. No console operation answers 503: the login limiter that needed it is gone with the password.
+4. Ticket pages: 50 per page, highest number first; events: 100 per page, by id. Queue definitions in
+   `rest-api.md`.
+5. The event list leaves out `raw_sha256` and `against`; a case file is shown without its tool facts.
+6. FR-HITL-02 on the approval page: `ticket_flags` on both approval reads, `citations` on the draft of
+   the approval and the drafts of a ticket, the customer excerpt from the ticket read. Served from
+   M7.B5; the title and section of a KB source need a grant in M7.B3. A tool citation has only its id.
+7. Second release (lead decision, for owner review): repeating a release while the draft is `released`
+   gives the same 200 and writes nothing new. When the worker found changed facts and put the draft
+   back to `held`, a new release is a new decision with all checks and its own `reply_decisions` row.
+   The unique `outbound_messages` row per draft still allows at most one mail; once it exists, no new
+   release is possible.
+8. `make console-lock`, `make console-types`, and the CI step `make console-types-check`. The step
+   compares nothing until the generated types are in git; from then on a contract change needs the new
+   types in the same merge.
+9. The amount in the escalation case file is always null (a bug older than M7); it is task M8.8.
+
+### M7.B3 to M7.B7 and the screens (2026-12-23); agent decisions pending owner review
+**Migration 0013** (`user_sessions`, `reply_decisions`, two draft statuses, two column grants on the KB).
+1. An ended session never changes again, and `reply_decisions` is append-only, for every role, the owner
+   of the schema included. There is no password table; `approval_decisions.pat_id` stays NOT NULL.
+2. The downgrade deletes no draft and no record of a sent mail. It does drop the table of decisions, so a
+   discarded reply is an ordinary held one after a downgrade and a new upgrade, and must be discarded
+   again. The first task sheet of the lead would
+   have deleted such records; corrected before the migration was written.
+
+**Sign-in and sessions (M7.B4).**
+3. 8 hours at most and 30 minutes idle. The screens read every 5 seconds, so reading alone does not
+   count as activity: only a POST, or a request with `X-Harborline-Active: 1`, which the console sends
+   after mouse or keyboard input. Otherwise a forgotten tab would stay signed in for 8 hours.
+4. A login and every cookie request that is not GET or HEAD needs `X-Harborline-Console: 1` and the
+   configured `CONSOLE_ORIGIN`; a wrong value of that setting stops every service that reads the
+   settings. Cookie and access token together are a 401.
+5. The public login has no body size limit of its own (follow-up for the production proxy, M9).
+
+**Reads (M7.B5).**
+6. One pure rule, `agent.release_policy.release_check`, says whether a held reply may be released or
+   discarded; the page, the API and the worker use it. An unknown hold or ticket reason blocks. The
+   ticket reasons `approval_rejected` and `action_blocked` do not, because a drafted decline has them.
+7. A message that the worker has not finished blocks a release like a newer message of the buyer.
+8. The audit trail shows an allowlist of keys per event type. The approval detail no longer returns
+   `evidence_uris` (internal storage addresses), which it did before.
+
+**Release and discard (M7.B6).**
+9. A released reply that may not be sent any more goes back to `held` with a reason, two of them new:
+   `newer_message` and `ticket_changed`. Neither can be released.
+10. A decision is always later than the hold it decides and a new hold later than the newest decision,
+    whatever the clocks of the API and the worker say.
+11. The claim, send and outcome steps of `send_reply` moved to `agent.reply_send`, used by the graph
+    node and the release job. No node name and no graph version changes.
+
+Known limits: after a crash between the claim and the mail server the buyer may have got no mail; the
+ticket is flagged `reply_uncertain` when the job runs again and the reply is never sent again. A second
+release in the short moment before the job ends may not be queued although the answer says so; "Release
+again" on the page repeats it, without showing the address again.
+
+**Screens (M7.C1 to C4).**
+12. Changing an amount needs a reason on the screen; the API accepts an empty one. The form also locks
+    when the draft, the address or the ticket's flags change.
+13. After a session ended, signing in leads back to the page, kept in memory only.
+14. Versions that differ from the plan because the newest were only days old: TanStack Query 5.108.7,
+    MSW 3.0.11. Three helper packages of the type generator are overridden (development only).
+
+**Demo (M7.B7).**
+15. `make up` starts the console too; `make demo` runs without it and stops one that is running.
+16. The labelled example is HL-#100000 and exists in the demo database only. After its last key the API
+    makes a short-lived execution token that nothing uses.
+
+**Browser tests (M7.B8).**
+17. `make console-e2e-all` starts the demo, takes twelve steps in a real browser and waits for the four
+    results; green twice in a row, 1 min 28 s each. Local only, Chromium only, not in CI. The browser
+    container uses the host's network, because the cookie and the origin check need
+    `http://localhost`. Playwright 1.66.0, because 1.66.1 was only days old.
+18. A supervisor who tries to give the second key too gets 403, as `rest-api.md` says; a decision that
+    somebody else has overtaken gets 409.
+19. Every browser run writes the five pictures of `docs/img/` again, with new times.
+20. The demo shows two dates: 8 December 2026 for mails and approvals, the real time for drafts and the
+    audit trail. `docs/demo.md` says so; the clocks are unchanged.
+
+**Gate round 1 (5a12c3d): FAIL, one blocking finding**, reproduced by the reviewer; fixed test first.
+21. Blocking: a run that needs a person (a handoff, for example) on a ticket that was already in
+    `human_review` left the ticket's older reason in place, so its reply could be released and the ticket
+    was resolved. Now the run's reason is written as the event `ticket.review_requested`, and the
+    release rule blocks on it. A reply also cannot be released before the run that wrote it has ended.
+    The reason shown on the ticket is still the older one.
+22. A failure after the mail was sent, before the result was stored, left the reply in "Being sent"
+    without a flag. The job now runs again and flags `reply_uncertain`; the page offers "Check again".
+23. A job that arq had given up kept its result for an hour, and that blocked the same job. "Release
+    again" then queued nothing, although the answer said so. Results are no longer kept, which also
+    corrects the resume job of an approval (older than M7). The two timed jobs now keep theirs for an hour.
+24. Three more places where a ticket that needs a person was forgotten, found while fixing 21:
+    - A ticket in review for a model-side reason leaves it with the first understood message (owner
+      ruling of 2026-12-17, unchanged). When that same run needed a person, its held reply was then in
+      no queue, and a handoff that was sent by itself was even resolved. This is older than M7. Now the
+      ticket takes the exit as ruled and then goes back to `human_review` with the run's reason.
+    - Releasing the reply to a later message resolved a ticket on which an earlier message still needed
+      a person. The reply is still sent, but the ticket stays in review until a person takes it.
+    - The same for a reply that the agent sends by itself or after an approval: the ticket then goes to
+      `human_review` with the open reason of the other message, instead of `resolved` or
+      `awaiting_customer`. A model-side reason of a later message counts too (the safe side).
+25. The audit trail no longer shows which entry of the sanctions list matched, because every role can read it.
+    The console now shows it nowhere; it is stored in the event. Question for the owner: should compliance
+    see it?
+26. The guide said that the demo's access tokens are valid for one day. The demo's clock stands still, so
+    they work as long as the demo runs; the guide and the demo now say so.
+
+Known limits after round 1: a job that is cut off after five minutes, after the mail was claimed, leaves
+"Being sent" without a flag until somebody presses "Check again" (the mail server has 10 s to answer).
+If somebody takes a ticket in the moment in which the agent sends a clarifying question, the ticket
+keeps its new owner but its status is changed once more (older than M7).
+
+**Gate round 2 (f1beb1f): FAIL, one blocking finding**, reproduced by the reviewer; fixed test first.
+27. Blocking: item 24 knew only the reasons that came after the ticket was in review. The reason that
+    brought it there was stored without its message, so for `action_blocked` (an approved credit note
+    that was never made) and `approval_rejected` (a decline that was never sent) a released reply to a
+    later message still resolved the ticket. Now every run that ends with a person leaves its reason
+    with its message id, and one rule decides after every sent reply, whoever sends it:
+    - after a person's release, another message keeps the ticket in review for every reason except
+      `autonomy_review`, `decline_review` and `reply_rate_limited`;
+    - after a send by the agent, for every reason; for those three only while that reply is still held.
+    A matrix test runs every reason the code knows through every way it can arise and every sender.
+28. The rule keeps a ticket too long rather than too short. A decline that was sent does not end the need
+    of its own message for a later send by the agent, and a review entry from before this change has no
+    message id and counts as another message's. A person ends such a ticket by taking it.
+
+Known limits after round 2:
+- Two held replies on one ticket can block each other after an approval (task M8.9). The ticket stays in
+  review, nothing wrong is sent, but the buyer must be answered outside the system.
+- When a second reply of the same ticket ends without a known result, it gets no event of its own and no
+  "Check again", because the ticket has the flag already.
+- After "Check again" the page offers the button again only when it is loaded again.
+- Three rare ways around the rule: (a) while a later message waits for an approval after the review exit,
+  an earlier message's need is not in the review queue until the approval is decided; (b) a ticket made
+  by an automatic mail can be closed although an unverified reply to it was processed first; (c) a run
+  started before graph 1.3 can take the review exit without a reply.
+
+Tests of this phase changed in round 2: the case `approval_rejected` of
+`test_another_messages_releasable_reason_does_not_count` moved into the matrix with the opposite result;
+`test_a_clean_reply_on_message_two_is_released_and_sent_once` expects the event `ticket.review_requested`
+also when the reason is the one the ticket shows.
+
+**Gate round 3 (6997449): FAIL, two blocking findings**, reproduced by the reviewer; fixed test first.
+29. Blocking: a released reply that the mail server refused, or whose result is unknown, was forgotten when
+    the reply to a later message was released: the ticket was resolved. Such a reply now keeps the ticket
+    in review, whoever sent it, until a reply to the same message is sent or a person takes the ticket. An
+    uncertain reply now has its own event per draft.
+30. Blocking: a known buyer's mail that arrived while the contact lookup was down only set the flag
+    `lookup_unavailable`, and no queue showed it. The review queue now also lists the flags
+    `lookup_unavailable`, `processing_stuck`, `reply_uncertain` and `escalation_signal`. A test holds
+    every ticket flag against a table of where a person sees it; a new flag without an entry fails.
+31. A permanent test runs 60 seeded sequences of mails, outages, approvals and decisions through the real
+    graph, API and release job. After every step each buyer message has been answered or its ticket is in
+    a queue or has an owner; the exceptions are listed in the test, each with its own condition. A larger
+    run of 10,000 sequences on a trial version of the fix found no forgotten message and no second mail. So
+    did 2,000 on the final version. This test is a net, not a proof: gate round 4 removed 13 fixes and
+    guards one at a time, and it noticed 5. The dedicated tests noticed the other 8.
+32. The release dialog lists the buyer's messages that have no sent reply.
+
+Known limits after round 3, questions for the owner (task M8.9):
+- Of two held replies on one ticket only the newest can be released, and that ends the ticket. The first
+  message is then never answered. Should the ticket stay open instead? M7 has no action that closes one.
+- Discarding the reply to one message and then releasing the reply to a later one ends the ticket too; the
+  first message then has no answer. The release dialog lists it.
+- The release dialog does not list a known buyer's mail that arrived while the contact lookup was down. The
+  flag keeps that ticket in the review queue.
+- "Check again" is offered for the newest draft only. When the send of an older reply was cut off, the
+  page shows "Being sent" for it; the ticket stays in review.
+- The flags of the review queue are never removed. A ticket that is resolved with one of them stays in
+  the queue until a person takes it.
+- A newer message of the buyer blocks a release (decision D4), also when that message was answered
+  already. The ticket stays in review, but the held reply can never be sent. Should an answered message
+  still block?
+
+**Gate round 4 (913b8ce): PASS**, no blocking finding, two findings that should be fixed (S1, S2) and five
+notes. S2 and the notes are in item 31 and in the known limits above.
+33. S1, fixed after round 4, test first: a reply that a person released but that was not sent yet was
+    forgotten when the reply to a later message was released, and the ticket ended. Such a reply now keeps
+    the ticket in review until it is sent or discarded, or a person takes the ticket. Of 2,000 seeded
+    sequences 4 lost a message before the fix, none after it. The reviewer of round 4 checked this change
+    alone (913b8ce..fe53805) and advised to merge it; it is not part of the PASS on 913b8ce.
+
+**Question for the owner (behaviour of M6.3, unchanged):** a buyer who writes HUMAN on a ticket that is
+already in `human_review` puts it into the specialist queue, but the ticket keeps its older reason.
+
+Older tests changed, with the reason (no assertion about behaviour loosened):
+- Migration head 0013 instead of 0012: `test_m61_migration_pg`, `test_m65_migration_0011_pg`,
+  `test_m65_migration_roundtrips_pg`, `test_m6g3_evidence_snapshot_pg`, `test_m54a_roles_pg`; the last
+  one also has the new grants.
+- `test_m65_suite_never_changes_foreign_rows`: allowlist entry for the migration test, whose destructive
+  statements are refused or rolled back.
+- `test_feature_collection`: `14_console.feature` joins the completeness gate.
+- `m54b_env` (fake): the recording queue knows the release job.
+
+- `test_m6g3_evidence_rule`, `test_m6g2_linear_cost` and the hung-lock test in `test_mcp_store_pg`: no
+  garbage collection inside the timed call, as `test_m6g3_poison_addresses_cost` does already. Each of
+  two CI runs went over one of these limits once (2.53 s against 1.7 s, 0.257 s against 0.25 s). The
+  measured cost is linear up to 96,000 characters. The limits are unchanged; that the collection was
+  the cause is likely, not proven.
+
+Tests of this phase changed after they were written: the lists "in the contract but not built yet"
+(`test_console_contract`, `test_console_contract_pg`) shrank as the operations were built and are now
+empty, and the test that such operations answer 404 is gone with them; the pin on the missing KB
+grant names the granted columns; `test_without_a_present_release_nothing_is_sent[newer_version]`
+wants `held` with `ticket_changed` instead of `released` (decision 9 was taken after the test);
+`test_a_lease_lost_during_the_send_never_gives_a_second_mail` wants a retry instead of the result
+`lease_lost`, because that result was the fault of finding 22.
+
 ## v1.1.22 — 2026-12-22 (M6: drafting and guards, reply rulings of M6.5, evals; agent decisions pending owner review)
 
 ### Gate round 4 failed; the reader work is stopped (owner ruling 2026-12-22)

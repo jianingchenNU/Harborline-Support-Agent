@@ -42,6 +42,14 @@ APPROVER_ROLES = ("supervisor", "finance")
 PAT_PREFIX = "hlpat_"
 PAT_MAX_DAYS = 30
 PAT_AUDIT_ACTIONS = ("issued", "revoked", "expired_on_use")
+SESSION_END_REASONS = (
+    "signed_out",
+    "idle_timeout",
+    "expired",
+    "token_revoked",
+    "token_expired",
+    "user_inactive",
+)
 
 _GEN_UUID = text("gen_random_uuid()")
 
@@ -274,6 +282,11 @@ class OutboundMessage(Base):
     draft_id: Mapped[UUID | None] = mapped_column(ForeignKey("app.reply_drafts.id"))
 
 
+# M7.B6: what a person decided about a held draft; no graph run may overwrite these statuses
+DRAFT_RELEASED, DRAFT_DISCARDED = "released", "discarded"
+DECIDED_DRAFT_STATUSES = (DRAFT_RELEASED, DRAFT_DISCARDED)
+
+
 class ReplyDraft(Base):
     """M6.1 (migration 0008): one version of the reply drafted for a message. A version's text
     never changes (the runtime roles may update `status`; the worker also `findings`, M6.2b);
@@ -305,6 +318,49 @@ class ReplyDraft(Base):
     # (`common.reply_numbers.ReplyEvidence.to_json`), written with the row; NULL on an older
     # draft (the decision API then fails closed). Never shown to a model, never logged.
     evidence_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB(), nullable=True)
+
+
+class UserSession(Base):
+    """A sign-in to the console (M7.B3, migration 0013), stored as the lower-case hex SHA-256 of
+    the session id. It belongs to the access token it was opened with and never outlives it. An
+    ended session never changes again (trigger)."""
+
+    __tablename__ = "user_sessions"
+
+    id: Mapped[UUID] = _uuid_pk()
+    session_sha256: Mapped[str] = mapped_column(CHAR(64), unique=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey(User.id))
+    pat_id: Mapped[UUID] = mapped_column(ForeignKey(PersonalAccessToken.id))
+    created_at: Mapped[datetime] = _now()
+    last_seen_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_reason: Mapped[str | None] = mapped_column(Text())  # SESSION_END_REASONS
+
+
+class ReplyDecision(Base):
+    """API-written, append-only (M7.B3, migration 0013): who released or discarded a held reply.
+    A draft may be released again after the worker held it once more; the newest row counts."""
+
+    __tablename__ = "reply_decisions"
+    __table_args__ = (
+        Index(
+            "uq_reply_decisions_discard",
+            "draft_id",
+            unique=True,
+            postgresql_where=text("decision = 'discard'"),
+        ),
+    )
+
+    id: Mapped[UUID] = _uuid_pk()
+    draft_id: Mapped[UUID] = mapped_column(ForeignKey(ReplyDraft.id), index=True)
+    ticket_id: Mapped[UUID] = mapped_column(ForeignKey(Ticket.id))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey(User.id))
+    pat_id: Mapped[UUID] = mapped_column(ForeignKey(PersonalAccessToken.id))
+    decision: Mapped[str] = mapped_column(Text())  # release | discard
+    hold_reason: Mapped[str] = mapped_column(Text())  # the reason of the hold it decides
+    comment: Mapped[str] = mapped_column(Text(), server_default=text("''"))
+    at: Mapped[datetime] = _now()
 
 
 class TicketTakeover(Base):
@@ -341,9 +397,13 @@ class TicketWatcher(Base):
 
 __all__ = [
     "APPROVER_ROLES",
+    "DECIDED_DRAFT_STATUSES",
+    "DRAFT_DISCARDED",
+    "DRAFT_RELEASED",
     "PAT_AUDIT_ACTIONS",
     "PAT_MAX_DAYS",
     "PAT_PREFIX",
+    "SESSION_END_REASONS",
     "USER_ROLES",
     "ApprovalDecision",
     "ApprovalRequest",
@@ -355,8 +415,10 @@ __all__ = [
     "OutboundMessage",
     "PatAudit",
     "PersonalAccessToken",
+    "ReplyDecision",
     "ReplyDraft",
     "TicketTakeover",
     "TicketWatcher",
     "User",
+    "UserSession",
 ]

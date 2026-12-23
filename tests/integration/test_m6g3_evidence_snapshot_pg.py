@@ -8,7 +8,7 @@
 - the decision API judges the approver's text by it; NULL (an older draft) fails closed.
 
 Run on the dev Postgres (read-only SELECTs, rolled-back transactions, own ids) and on
-`harborline_migrations_test`. Needs `make up` and `make migrate`.
+the migration database of its worker. Needs `make up` and `make migrate`.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def test_the_migration_goes_down_and_up_on_the_throwaway_database(
         up = migration_db.alembic("upgrade", "head")
     assert up.returncode == 0, up.stdout + up.stderr
     cur = migration_db.alembic("current")
-    assert "0012 (head)" in cur.stdout + cur.stderr
+    assert "0013 (head)" in cur.stdout + cur.stderr
     assert migration_db.scalar(COLUMN) == 1
     assert migration_db.alembic("check").returncode == 0
 

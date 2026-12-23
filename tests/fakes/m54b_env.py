@@ -44,6 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from common.config import Settings
 from common.money import Money
 from fakes import m54a_pg as pg
+from fakes.console_contract import check_response
 from fakes.intake_env import build_app, make_settings
 from policy import evaluate
 from policy.actions import TIERS, payload_hash
@@ -116,6 +117,17 @@ class ResumeRecorder:
         self.resume_attempts: list[uuid.UUID] = []
         self.resumes: list[uuid.UUID] = []
         self.inbound: list[uuid.UUID] = []
+        self.release_fail_times = 0
+        self.release_attempts: list[uuid.UUID] = []
+        self.releases: list[uuid.UUID] = []
+
+    async def enqueue_release(self, draft_id: uuid.UUID) -> None:
+        """M7.B6: the job `release_reply` of a released draft."""
+        self.release_attempts.append(draft_id)
+        if self.release_fail_times > 0:
+            self.release_fail_times -= 1
+            raise ConnectionError("valkey unavailable")
+        self.releases.append(draft_id)
 
     async def enqueue_inbound(self, message_id: uuid.UUID) -> None:
         self.inbound.append(message_id)
@@ -437,8 +449,11 @@ class Env:
         ) as client:
             if content is not None:
                 headers["Content-Type"] = "application/json"
-                return await client.request(method, path, headers=headers, content=content)
-            return await client.request(method, path, headers=headers, json=body)
+                resp = await client.request(method, path, headers=headers, content=content)
+            else:
+                resp = await client.request(method, path, headers=headers, json=body)
+        check_response(method, path, resp)  # M7.B2: every answer fits the console contract
+        return resp
 
     async def decide(
         self,

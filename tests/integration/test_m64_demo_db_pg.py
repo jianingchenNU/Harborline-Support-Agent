@@ -8,7 +8,8 @@ stay the only names without an injected list. `DockerPsql()` is the real executo
 through `docker compose exec -T postgres psql`). The test
 - creates a template with a table and a row, resets the demo database from it, writes a row, resets
   again (the row is gone, the template's row is there),
-- checks that the dev database's row counts for the tables a demo run touches are unchanged and
+- checks that the row counts of the database the test runs on (M7.0: the worker's clone, no longer
+  the dev database), for the tables a demo run touches, are unchanged and
   that every database that existed before still exists,
 - drops only the two databases it created, through the guarded function.
 It deletes no row anywhere (a database it made itself is dropped whole).
@@ -16,6 +17,7 @@ It deletes no row anywhere (a database it made itself is dropped whole).
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
 
@@ -47,10 +49,18 @@ def dev_counts() -> dict[str, int]:
         return out
 
 
-def database_names(ex: Any) -> set[str]:
+# Databases other test runs create and drop at the same time (the list is cluster-wide): the clones
+# of other pytest workers and of other worktrees, and the throwaway names of this very test there.
+OF_OTHER_RUNS = re.compile(r"hl_t_[0-9a-f]{8}_\w+|harborline_demo_(?:template_)?it_[0-9a-f]{10}")
+
+
+def database_names(ex: Any, *own: str) -> set[str]:
+    """Every database of the server but those of other test runs; `own` and the database this
+    test runs on always count."""
     raw = ex.scalar("postgres", "select string_agg(datname, ',') from pg_database")
     assert raw
-    return set(raw.split(","))
+    mine = {*own, make_url(dev_dsn()).database}
+    return {n for n in raw.split(",") if n in mine or not OF_OTHER_RUNS.fullmatch(n)}
 
 
 @pytest.fixture
@@ -66,7 +76,7 @@ def test_reset_recreates_the_demo_database_from_the_template_and_touches_nothing
     m = demo_db()
     demo, template, allowed = names
     ex = m.DockerPsql()
-    before_names = database_names(ex)
+    before_names = database_names(ex, demo, template)
     before_counts = dev_counts()
     try:
         m.create_database(ex, template, allowed=allowed)
@@ -85,13 +95,13 @@ def test_reset_recreates_the_demo_database_from_the_template_and_touches_nothing
         assert ex.scalar(demo, "select note from public.m64_probe") == "from the template"
         assert ex.scalar(template, "select count(*) from public.m64_probe") == "1"
 
-        during = database_names(ex)
+        during = database_names(ex, demo, template)
         assert during - before_names == {demo, template}
         assert before_names <= during, "no database that existed before was dropped"
     finally:
         for name in (demo, template):
             m.drop_database(ex, name, allowed=allowed)
-    after = database_names(ex)
+    after = database_names(ex, demo, template)
     assert after == before_names, "the test left no database behind"
     assert dev_counts() == before_counts, "the dev database's tables were not touched"
 

@@ -8,6 +8,25 @@ from typing import Any
 
 import pytest
 
+from fakes import db_isolation
+
+# At import, before any other conftest or test module can read a setting: this process runs on its
+# own database, never on the dev one, or it stops here.
+db_isolation.configure()
+
+
+def pytest_report_header() -> str:
+    return db_isolation.describe()
+
+
+@pytest.fixture(autouse=True)
+def _no_refused_database() -> Any:  # pyright: ignore[reportUnusedFunction]
+    """A test that tried to reach a foreign database fails, also when it caught the refusal."""
+    before = len(db_isolation.refusals)
+    yield
+    refused = db_isolation.refusals[before:]
+    assert not refused, f"tried to connect to {refused} (tests/fakes/db_isolation.py)"
+
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(

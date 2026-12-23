@@ -117,7 +117,7 @@ class SlaWorld:
 
     @classmethod
     def open(cls) -> SlaWorld:
-        """The world runs on its OWN database, `harborline_migrations_test` (owner rule
+        """The world runs on its OWN database, the migration database of its worker (owner rule
         2026-12-21): the SLA cron and the sweeper act on every due row of the database they run
         on, and the dev database holds rows of other tests and of the demo that no test may
         change. The database is at head, and held under the migration advisory lock."""

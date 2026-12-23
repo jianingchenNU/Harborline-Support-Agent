@@ -29,8 +29,8 @@ def _registered_markers(config: pytest.Config) -> set[str]:
     return {line.split(":", 1)[0].strip() for line in config.getini("markers")}
 
 
-def test_exactly_the_thirteen_feature_files_are_parsed() -> None:
-    assert len(FEATURE_FILES) == 13  # 13_write_tool_approvals added by the owner (M2 gate)
+def test_exactly_the_fourteen_feature_files_are_parsed() -> None:
+    assert len(FEATURE_FILES) == 14  # 14_console added by the owner (M7 task 0)
     assert set(_parse_all()) == {p.name for p in FEATURE_FILES}
 
 
@@ -536,6 +536,25 @@ def test_every_scenario_of_01_to_09_is_bound_or_deferred() -> None:
     reasons = unbound_reasons(_expected_01_09(), _collected())
     # the two-backend 03 scenarios are bound on their Fake leg and checked in the M5a section
     assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
+
+
+# --- completeness (M7.B6): every scenario of 14 is bound, none deferred -----------------------------
+CONSOLE_FEATURE = "14_console.feature"
+
+
+def _expected_14() -> dict[tuple[str, str], int]:
+    return {
+        (CONSOLE_FEATURE, s.name): example_rows(s)
+        for s in _parse_all()[CONSOLE_FEATURE].scenarios.values()
+    }
+
+
+def test_every_scenario_of_the_console_feature_is_bound() -> None:
+    expected = _expected_14()
+    assert len(expected) == 9  # 5 sign-in (M7.B4), 3 held replies and the queue (M7.B6)
+    assert set(expected).isdisjoint(DEFERRED)
+    reasons = unbound_reasons(expected, _collected())
+    assert reasons == {}, f"not really bound: {reasons}"
 
 
 # --- self-tests of the checker: it cannot be fooled ----------------------------------------------

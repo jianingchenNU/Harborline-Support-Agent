@@ -72,11 +72,33 @@ in the GitHub Spec Kit structure so `/speckit.*` commands (or any coding agent) 
   τ²-bench retail pass^1 [P], OpenTelemetry traces in self-hosted Langfuse, Docker Compose
   deploy with GitHub Actions CI gates.
 
+## Demo
+
+`make demo` runs four recorded emails by script; `make demo-ui` lets you approve and release in the
+console. The guide is [docs/demo.md](docs/demo.md).
+
 ## Development
 
 Run `make hooks` once after cloning. It installs a git pre-commit hook that runs
 `ruff check` and `ruff format --check` on the staged Python files. If it fails, run
-`make fmt` and re-stage. `make check` is the full gate (lint, typecheck, tests, alembic check).
+`make fmt` and re-stage. `make check` is the full gate (lint, typecheck, alembic check, tests).
+
+### Tests and their databases
+- `make check` needs the services of `make up` (or `make up-lite`) and writes one log per run to
+  `.check-logs/` (git-ignored; `latest.log` is the last one): commit, tree, dirty or not, exit
+  code and duration per stage. The last line starts with `PASS` or `FAIL`; without it the run was
+  interrupted. Connection strings and the secrets of `.env` are removed from it.
+- `make test` runs the tests in parallel (`TEST_WORKERS=N`; default one per core, at most 12).
+  Every worker has its own databases, cloned from a template that `scripts/test_db.py` builds from
+  the migrations. The dev database `harborline` is never used: a run that cannot reach its own
+  databases stops.
+- `make test-only T="tests/integration/test_db.py -k name"` runs some tests in one process. A
+  plain `pytest` also works for tests that need no database; the others fail.
+- `make migrate` is the only target that migrates the dev database.
+- **A second git worktree:** `git worktree add ../other -b branch`, then in it `make sync` and
+  `make link-env` (its `.env` becomes a link to the main one). `make check` can run in both at the
+  same time. `make env`, `make up` and `make demo` refuse there: run them in the main worktree.
+  Before `git worktree remove`: `make test-db-clean`.
 
 The API refuses to start without `EMAIL_WEBHOOK_SECRET` (at least 32 bytes, no default);
 `make env` generates one into `.env`. To feed an email to a running API:

@@ -70,8 +70,8 @@ Key decisions:
 | Observability | OpenTelemetry SDK (GenAI semantic conventions) → **Langfuse** (self-hosted, OTel-native ingestion); Prometheus + Grafana; structlog JSON | Open-source, self-hostable traces + evals + prompt mgmt; standard OTel | LangSmith (SaaS, fine alternative), Phoenix |
 | Evals | pytest + custom harness, LLM-judge rubrics, Langfuse datasets/experiments, τ²-bench adapter | Reproducible, CI-gated | Only ad-hoc manual review |
 | BDD | `pytest-bdd` (Gherkin), tags `@deterministic @live @security @chat` | Same runner as unit tests | behave (separate runner) |
-| Frontend | Next.js (App Router) + TypeScript + shadcn/ui + TanStack Query; SSE for live updates | Industry default for internal consoles | Streamlit (not production UX) |
-| Auth | OIDC-ready; v1: email+password with Argon2 + JWT (short-lived) + refresh; RBAC roles | Simple, swappable for Auth0/Entra later | Building custom SSO |
+| Frontend | Next.js (App Router) + TypeScript + shadcn/ui + TanStack Query; polling every 5 s while the tab is visible (owner decision D7, 2026-12-22) | Industry default for internal consoles | Streamlit (not production UX) |
+| Auth | OIDC-ready; v1 (owner decision D1, 2026-12-22): sign-in with the personal access token, then an opaque server-side session in an HttpOnly cookie; no password; RBAC roles | No second secret, sign-out and revocation work at once, swappable for Auth0/Entra later | Email and password; JWT + refresh; building custom SSO |
 | Email | `EmailChannel` adapter. v1 (owner, 2026-12-16): no real mailbox — inbound is `.eml` fixtures posted to the generic signed webhook (`contracts/rest-api.md`), a provider adapter can be added behind the same port; outbound through one outbound-mail port to Mailpit | Realistic, testable with .eml fixtures | IMAP polling only |
 | Packaging/Deploy | Docker multi-stage images, Docker Compose (dev + single-VM prod) behind Caddy (auto-TLS); GHCR; GitHub Actions; optional Helm chart (P3) | "Actually deployable" on a USD 20–40/month VM | Kubernetes-first (overhead for a portfolio deploy) |
 | Config/secrets | pydantic-settings, `.env` (dev), SOPS-encrypted env files or cloud secret manager (prod) | 12-factor | Secrets in compose files |
@@ -310,7 +310,7 @@ Key decisions:
 ```
 .
 ├── apps/
-│   ├── api/                 # FastAPI: webhooks, tickets, approvals, kb admin, auth, SSE
+│   ├── api/                 # FastAPI: webhooks, tickets, approvals, auth (KB admin: after M7)
 │   ├── worker/              # arq worker: runs graphs, ingestion, embeddings, SLA cron
 │   └── console/             # Next.js agent console
 ├── services/
@@ -515,7 +515,10 @@ low-confidence or schema-failed message, automatic mail, a message not from the 
 - **Status.** `→ triaged` from `new` or `reopened`; and, at the first triage, from
   `human_review` when the review reason is `low_confidence`, `classification_schema_error` or
   `model_unavailable` (the reason is gone; owner ruling 2026-12-17; `set_status` refuses the
-  edge for any other reason). A never-triaged ticket in `human_review` for another reason, or
+  edge for any other reason). When the same run needs a person itself (it went through
+  `human_review`: a held draft, a handoff, also one whose reply was sent), `update_ticket` then
+  moves the ticket `triaged → human_review` with the run's own reason, in the same transaction
+  (M7 gate round 1); it is not resolved. A never-triaged ticket in `human_review` for another reason, or
   `escalated`, gets intent, priority and `sla_due_at` but keeps its status, without
   `ticket.triaged`; a human-owned ticket that already has an intent keeps its status as well.
 - **Resolved and reopened by this message** (status `reopened` when the run reaches
@@ -872,7 +875,7 @@ taken-over or not-actionable ticket), or, after a clarifying question, moves it 
 `awaiting_customer` / `needs_info`. A failing send: row `failed`, event `reply.failed` {draft_id,
 outbound_id, reason: exception class}, the draft held (`send_failed`) → `human_review`; never
 retried. A re-run finding the draft's row `sending` sends nothing: flag `reply_uncertain`, event
-`message.reply_uncertain` once, reason `reply_uncertain`.
+`message.reply_uncertain` once per draft, reason `reply_uncertain`.
 The send decision is taken again at the claim (M6 gate round 1, finding 4): inside the claim
 transaction and before the row is added, `send_reply` locks the ticket (`FOR UPDATE`), then the
 recipient (`pg_advisory_xact_lock(send_reply.address_lock_key(address))`: a signed 64-bit key from
@@ -890,6 +893,25 @@ cannot leave a claim outside the count; that one value is the count's `now` and 
 `claimed_at`. Lock order: ticket first,
 then address, everywhere. The rate SQL is unchanged. A node effect recorded earlier is returned
 first; a row claimed already keeps the resume behaviour above.
+**A reply that a person released (M7.B6).** The job `release_reply` (`worker.release`) sends it, not the
+graph; no node and no `GRAPH_VERSION` changes. It uses the claim, send, sent, failed and uncertain steps
+of `send_reply` (`agent.reply_send`, one implementation), the same lock order and the same time rule.
+`agent.release_policy.release_check` decides, as on the ticket page: the autonomy and the decline row are
+replaced by the person's decision, every other hold reason still holds. `hold_draft` and `draft_reply` write
+nothing over a `released` or `discarded` draft; only the job puts a released one back to `held`.
+M7 gate rounds 1 and 2: every run that ends with a person leaves its reason with its message id, in
+`ticket.status_changed` when it brings the ticket into `human_review`, else (the ticket is there already and
+keeps its first reason, or another request is pending) in `ticket.review_requested`, and `release_check` judges the reason of the run that wrote the
+draft before the ticket's own. A reply that failed, is uncertain or was cut off is an open need too, read from
+`reply.failed`, `message.reply_uncertain` and the mail row `sending` (M7 gate round 3); so is a reply that a person released and that was not sent
+(`reply.released` without a `reply.sent`, not discarded; M7 gate round 4). No release before that run has ended (`processed_at`). Every failure of the
+job but the mail server's refusal is a `Retry`; the worker keeps no job results (`keep_result = 0`, the two
+cron jobs 3600 s), because a kept result blocks the job id. While another message of
+the ticket has an open need (one rule with its table, `agent.held_reply.other_open_need`; rest-api.md, "Open
+needs"), no sent reply ends the ticket: after a released reply it stays in `human_review` with the reason it shows; after the graph's own send
+`update_ticket` moves it to `human_review` with the newest such reason, instead of `resolved` or
+`awaiting_customer`. API and
+events: rest-api.md, "Release and discard".
 **The SLA job's holding reply takes the same decision** (`worker.sla`; M6 gate round 4, finding 5;
 owner ruling 2026-12-22: "the SLA job sends nothing on a ticket that may not get automatic email. It
 uses the same send decision as every other sender"). `decide_send` runs on
@@ -897,7 +919,7 @@ uses the same send decision as every other sender"). `decide_send` runs on
 contact of the ticket's buyer; the recipient is that message's verified address) twice: at the
 reassignment (held = no outbound row; reminder and reassignment to people still happen, because
 `injection_suspected` is not a not-actionable flag), without a lock, and at the claim, where it
-counts. The claim uses `send_reply.decide_under_locks`, the one place that takes the locks: ticket
+counts. The claim uses `send_reply.decide_under_locks`, as the graph does: ticket
 row `FOR UPDATE`, recipient's advisory lock, time, count, decision, then the claim, in one
 transaction. So a holding reply and a reply racing for one recipient never make a fourth. Held at
 the claim: the row `failed`, event `message.holding_reply_failed` with the decision's reason (a
@@ -1908,6 +1930,13 @@ or address before connecting; its errors carry the exception class only.
   (`api.auth.PatAuthMiddleware`); roles are read from `app.users` on every request; tokens,
   headers and digests are never logged (a structlog processor also redacts `hlpat_` and JWT
   shapes, after exception formatting).
+  From M7 (M7.B4, owner approval 2026-12-22): the console posts the personal access token once to
+  `/v1/auth/login` and gets an opaque session (32 random bytes, stored as SHA-256 only) in the cookie
+  `__Host-hl_session` (HttpOnly, Secure, SameSite=Strict); 30 minutes idle, 8 hours at most, on the
+  real clock. The session records the id of the access token and ends when that is revoked or
+  expires. An approval key given in a session records the same id, counts as before and outlives the
+  session. Requests that change something also need the console's own header and origin. The
+  browser never stores the access token (`contracts/rest-api.md` "Console").
 - Approval signing key (M5.4d, m5b-plan §9): readable by the api only (single read-only file
   mount, the api runs as the host uid/gid in dev); the api refuses to start without a valid key;
   the worker refuses to start when `APPROVAL_SIGNING_KEY_FILE` is set; only
@@ -1991,7 +2020,8 @@ or address before connecting; its errors carry the exception class only.
   — no row value or bind parameter (e.g. a token) reaches the server log.
 - `reply_drafts` (M6.1, migration 0008): id, ticket_id → tickets, message_id → messages,
   version ≥ 1 (unique per message), kind (`reply` | `clarifying_question` | `decline`), status
-  (`ready` | `held` | `approved` | `superseded` | `sent`), language, subject, body_text,
+  (`ready` | `held` | `approved` | `superseded`; M7.B3 adds `released` and `discarded`; there is no
+  `sent`: the `outbound_messages` row of the draft says whether it went out), language, subject, body_text,
   paragraphs (JSON, the model's paragraphs with their citations), commitments (JSON), author
   (`agent` or `user:<uuid>`), edited_by → users (null for the agent), created_at. Written by
   the worker (`draft_reply`, `send_gate`) and by the API (an approver's edited text); grants
@@ -2280,3 +2310,10 @@ EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authenticat
 **Wall clock (M6.4, lead ruling 2026-12-21, after the first live demo recording).** The run clock above is compared with the database's own `now()` in two places, and there a fixed clock meets the real one. A wall clock is used there; it equals the run clock everywhere, except under `HARBORLINE_FIXED_NOW`, where it is the real UTC clock. (a) Approval tokens: `api.approvals.minting.mint_tokens(..., wall_clock=None)`; None (production) → the row's `expires_at` is the JWT `exp`; given → the row's `expires_at` is `wall_clock()` + (exp − iat), the JWT claims stay on the run clock (commerce-mcp validates them on its own fixed clock). `api.app.create_app` passes `common.time.utcnow` only when `settings.fixed_now` is set (through `approval_routes.build_router` and `service.decide`). The view `approval_tokens_ready`, `purge_tokens`, `agent.approvals.read_token` and their `now()` guards are unchanged. (b) The reply rate window: `GraphDeps.wall_clock` (None → the run clock; `GraphDeps.wall_now()`) is the `now` of `send_gate.recent_replies` and the `claimed_at` `send_reply` stamps; the count's SQL is unchanged. `worker.main.start(..., wall_clock=None)` sets the real clock when its settings fix the clock; the demo recorder, which passes the demo clock itself, passes the real clock too. The demo driver signs the webhook with the demo clock (`WebhookPoster(api_url, secret, *, clock)`, read per post; the api's ±300 s window is unchanged) and, before it posts, reads the automatic replies to the demo senders over the real last 24 h (read only) and exits 2 when a sender is already at `RATE_LIMIT` (`evals.demo.driver.rate_limit_problems`). `make demo` builds the images on its first `up`. (c) The SLA cron (M6 gate 4): `worker.main.start` puts the same wall clock into the job context (`ctx["wall_clock"]`); the holding reply's rate window, its `claimed_at` and the age of a `sending` row use it.
 
 **Demo database (M6.4, owner ruling 2026-12-21).** `make demo` runs on its own database, `harborline_demo`, never on the dev database `harborline`, so it does not depend on how often it ran before (the reply rate limit and its refusal check are unchanged; on a fresh demo database the check finds nothing). `scripts/demo_db.py` has three commands. `template` builds `harborline_demo_template` when it is missing or its database comment is not the current fingerprint: as the superuser (`docker compose exec -T postgres psql`) it creates the database (owner `app`, from `template0`), the `vector` extension, the schemas `app`, `logistics`, `mcp` and `lg_checkpoints` with the owners and revokes of `infra/postgres/bootstrap.sql`, and the per-database search paths and CONNECT grants; then, as the host roles with only the database name changed, the three Alembic upgrades, `scripts/checkpoints_setup.py`, the KB ingest of `kb/` (TEI), the demo supervisor (`scripts/users.py create`), and the logistics rows of every order of the four demo buyers from `data/build` (47 orders, 43 shipments: an order's status in `list_orders` comes from its logistics events, so the orders no demo case posts about are loaded too), loaded with `logistics_mock.load.load_dir` and advanced to the simulation clock 2026-12-09T00:00:00Z as `/v1/sim/advance` does. Nothing is read from the dev database. The fingerprint (sha256 of the three migration directories, `kb/`, the `rag` code, `evals/demo/cases.json`, `scripts/users.py`, `scripts/checkpoints_setup.py`, `scripts/demo_db.py` and the seed rows used: the demo buyers' orders, their lines and logistics rows) is written as the template's comment last, so a failed build is rebuilt next time. `reset` removes and recreates `harborline_demo` from the template and applies the search paths and CONNECT grants (a new database copies neither). `run -- CMD` runs a command with every database setting of the host pointed at `harborline_demo` (Valkey database 2), after checking with `select current_database()` over every connection string it hands to the command (DATABASE_URL, API_DATABASE_URL, MCP_DATABASE_URL, MCP_MIGRATE_DATABASE_URL, CHECKPOINT_DATABASE_URL, the checkpointer's plain `postgresql://` string through an async driver, and LOGISTICS_DATABASE_URL; M6 gate round 1, finding 6). Only the two names can be created or removed (`checked_name`, applied inside the one function that removes a database); no role gets the right to create databases; no connection string is printed and a failed step names only the step and the exception type. Compose reads `${HARBORLINE_DB_NAME:-harborline}` in the database URLs of api, worker (both), commerce-mcp and logistics-mock and `${HARBORLINE_VALKEY_DB:-1}` in the Valkey URL of api and worker; only `make demo` sets them, so `make up` is the dev stack again. The driver and the recorder refuse (exit 2) unless `current_database()` is `harborline_demo`; to re-record the demo, run `make test-live SUITE=demo` through `scripts/demo_db.py run --` on the demo stack. MinIO (attachments, bucket `harborline-messages`) and Mailpit are shared with the dev stack: a demo run adds objects and mails there and removes none; the driver reads only the mails sent after its own start. Known: the dev database's logistics rows of three delivered orders of the demo buyers (SO-2026-12591, -12676, -12685) carry ARRI/DISC actual times one day apart from `data/build` advanced today (an older advance seeded the dev database); their statuses and every tool result the demo reads are equal (checked 2026-12-21).
+
+**Test databases (M7.0, owner ruling 2026-12-22).** The test suite never runs on the dev database. `scripts/test_db.py` names a family of databases after the path of the git worktree: `hl_t_<8 hex>_tpl` (the template: extension, schemas, the three Alembic upgrades, the checkpoint tables; its database comment is the fingerprint of the files it is made from, written last, and another fingerprint rebuilds it), and per pytest worker `_w<i>` (what the tests use) and `_m<i>` (migration round trips, `tests/fakes/migration_db.py`), both cloned from the template at the start of a run and dropped at its end. Only names of the worktree's own family are created or dropped, checked before any SQL; one run per worktree at a time (file lock). `alembic check` runs on the template. Clones have `synchronous_commit=off`. `HARBORLINE_TEST_DB` (the family) and `HARBORLINE_TEST_MIGRATION_DB` are set by the scripts, never by hand and never in `.env`.
+- **No way back to the dev database.** `tests/fakes/db_isolation.py`, called when `tests/conftest.py` is imported, points the six database settings at the worker's clone and asks each role `select current_database(), current_user`; any other answer ends the run. Without a family (a plain `pytest`) the settings name an address nothing listens on. In both cases asyncpg and psycopg refuse every other database in the test process, and a test that swallowed the refusal fails too. In CI the dev database has no tables while the tests run, and a step checks that it still has none afterwards.
+- **Workers.** pytest-xdist with `--dist loadfile` (a file stays on one worker, so module fixtures run once) and `--max-worker-restart 0` (a dead worker fails the run). `TEST_WORKERS`, default one per core and at most 12. Measured on 24 threads and 21 GB for 15,220 tests: 8 workers 183 s and 8.1 GB, 12 workers 151 s and 9.8 GB, 16 workers 143 s and 11.2 GB, 20 workers 135 s and 12.4 GB (memory of the whole machine, 2.4 GB idle); at most 48 database sessions, so `max_connections` stays 100. 12 leaves room for a second worktree (both at once: 16.8 GB, 64 sessions). Before, in one process: 1,790 s. CI uses 2 workers: with 4, two CPU cost tests measured 2.05 and 2.13 s against their limit of 2 s.
+- **Rules for a new test.** Test ids are the same in every process (no uuid, time or unsorted set in a parameter without an `id`). A test brings its own rows; its worker's database starts empty. Fixed names outside the database (Valkey keys, object keys, mail references) hold a uuid, because the other workers use the same services. The cost of a computation is measured in CPU time (`time.thread_time`), a limit of the product in wall time.
+- **`make check`** (`scripts/check.py`) runs lint, typecheck, alembic-check and test, all of them also after a failure, and writes `.check-logs/<UTC time>-<commit>.log`: commit, tree, dirty yes or no, exit code and duration per stage, last line `PASS` or `FAIL`. Every line passes `redact` (connection strings with a password, the secret values of `.env`).
+- **A second worktree** links its `.env` to the main worktree's (`make link-env`); `scripts/dev_env.sh` refuses to run through the link or in a second worktree without one, and with it `make up*` and `make demo`: two sets of role passwords for one server would lock each other out at the next pg-bootstrap.

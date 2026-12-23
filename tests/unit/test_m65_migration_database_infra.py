@@ -4,7 +4,8 @@
 `harborline_migrations_test` owned by the owner role `app` (the role the migrations run as), with
 the extension and the schema the migrations need, and never drops anything. `app` gets no CREATEDB
 and no superuser. No test and no Makefile target reaches `alembic downgrade` except through the
-`migration_db` fixture.
+`migration_db` fixture. Since M7.0 the tests run on a clone per pytest worker (scripts/test_db.py)
+and no longer use this database; the bootstrap still creates it.
 """
 
 from __future__ import annotations
