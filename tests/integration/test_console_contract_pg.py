@@ -182,9 +182,6 @@ async def test_an_operation_that_is_only_in_the_contract_is_not_answered(env: En
             ("POST", "/v1/auth/login"),
             ("POST", "/v1/auth/logout"),
             ("GET", "/v1/auth/me"),
-            ("GET", "/v1/tickets"),
-            ("GET", f"/v1/tickets/{ticket}"),
-            ("GET", f"/v1/tickets/{ticket}/events"),
             ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/release"),
             ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/discard"),
         ):

@@ -1,1 +1,1 @@
-"""The console's API contract (M7.B2): response models, error codes, the contract document."""
+"""The console API: its contract (M7.B2) and the read operations on tickets (M7.B5)."""

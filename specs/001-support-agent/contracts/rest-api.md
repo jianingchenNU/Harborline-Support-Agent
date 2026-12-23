@@ -80,9 +80,8 @@ against that file only. This section says what the shapes mean.
 
 "All" is specialist, supervisor, finance, compliance and admin. Until its task is done, an operation
 is only in the contract: the running API answers 404 `{"detail": "Not Found"}` (without a valid
-token 401 below `/tickets`). The fields `overdue` and `ticket_flags` (both approval reads),
-`decisions[].user_name` and `draft_reply.citations` come with M7.B5. Not in M7: own-text reply, close ticket, draft feedback, a stream of updates (the
-screens poll every 5 seconds).
+token 401 below `/tickets`). Not in M7: own-text reply, close ticket, draft feedback, a stream of
+updates (the screens poll every 5 seconds).
 
 **Session (M7.B4).** The body of the login is the only place a personal access token goes; there is
 no password. A malformed, unknown, expired or revoked token and an inactive user give the same 401
@@ -104,7 +103,7 @@ is sent a second time by itself.
 |---|---|---|
 | `not_pending` | the request is not waiting for a decision any more | `status` |
 | `stale_revision` | somebody edited the request | `revision` |
-| `ticket_not_actionable` | the ticket is escalated, taken over or flagged | |
+| `ticket_not_actionable` | the ticket is escalated, taken over or has one of the flags of check 7 below | |
 | `already_decided` | the other decision (release or discard) was made for this draft | `status` |
 | `stale_draft` | a newer version of the draft exists | |
 | `not_held` | the ticket is not in `human_review`, has an assignee, or the draft is not held | |
@@ -128,10 +127,23 @@ possible.
 | `awaiting_approval`, `escalated` | the status of that name |
 
 **Held reply.** `held_reply` is the ticket's newest draft when it is held and undecided. "Held" comes
-from the draft's `draft.held` event, because an approver's text keeps the status `approved` when it is
-held. `reason` is the reason of that event. `release_blocked_by.reason` may be another one: a draft
-held for `autonomy_review` cannot be released when the ticket's own reason is a handoff
-(`conflicting_records`, `missing_data`, `needs_specialist`).
+from the draft's last `draft.held` event, because an approver's text keeps the status `approved` when
+it is held; `reason` is the reason of that event. A decision older than that event does not count: a
+released reply that the worker held again is shown again, with the new reason. `to_addr` is the
+verified address of the answered message's sender, a contact of the ticket's buyer; a release sends to
+no other address. Null means there is none, and then it is not releasable.
+
+`release_blocked_by` and `can_discard` come from one function (`agent.release_policy.release_check`),
+which the release, the discard and the worker's check of M7.B6 use too. The first block that applies:
+
+| Block | When |
+|---|---|
+| `not_held` | the ticket is not in `human_review`, or has an assignee (then no discard either) |
+| `not_releasable`, `send_failed` or `reply_uncertain` | a mail row exists for the draft: `send_failed` when that row failed, else `reply_uncertain` (no discard either) |
+| `not_releasable`, the hold reason | any reason but `autonomy_review`, `decline_review`, `reply_rate_limited`; an unknown one too |
+| `not_releasable`, the ticket's own reason | any `status_reason` but those three, `approval_rejected` and `action_blocked` (both come with a drafted decline): a handoff (`conflicting_records`, `missing_data`, `needs_specialist`), an outage, an unknown one |
+| `newer_message` | after the answered message the ticket's buyer wrote again, or a message arrived that the worker has not finished |
+| `not_releasable`, a present fact | in the order of the send policy: `escalated` (a flag), `human_requested`, `injection_suspected`, `unverified_sender`, `unverified_recipient`, `reply_rate_limited` |
 
 **What the approval page shows** (FR-HITL-02):
 
@@ -160,8 +172,28 @@ gives only the id, not the tool's name or its result.
 - who the other buyer behind a cross-account reference is: only the flag. A message has no buyer or
   contact id; `from_ticket_buyer` is false for a verified contact of another buyer.
 
-Event payloads are stored with two such keys. `/tickets/{id}/events` leaves them out: `raw_sha256` (of
-`message.received`) and `against` (of `ticket.lookalike_domain`: it can be another buyer's domain).
+The `evidence_uris` of a proposed claim are storage addresses, so the approval detail leaves them out
+of `payload`.
+
+**What the audit trail shows.** `/tickets/{id}/events` returns of a payload only the keys that the event
+tables of this file name for the type (the list is `api.console.events`; a test compares the two). A type
+that no table names is listed without details. These stored keys are named there and still left out:
+`raw_sha256` (`message.received`), `sha256` (`attachment.*`), `against` (`ticket.lookalike_domain`: it can
+be another buyer's domain), `jti` and `jtis` (ids of approval tokens; `action.executed`,
+`approval.approved`). Types that no other table describes:
+
+| Event | Payload shown |
+|---|---|
+| `ticket.created` | `ticket_no` |
+| `ticket.linked` | `previous_ticket_id`, `previous_ticket_no` |
+| `ticket.status_changed` | `from`, `to`, `reason` |
+| `message.received` | `message_id`, `rfc_message_id`, `threaded_by` |
+| `message.normalized` | `message_id`, `language`, `attachments`, `quarantined` (both are counts), `has_working_text` |
+| `message.classified` | `message_id`, `prompt`, `prompt_version`, `model`; the classification itself is in `messages` of the ticket |
+| `sender.identified` | `message_id`, `verified`, `reasons`; the rest is the stored authentication result |
+| `attachment.quarantined` | `message_id`, `filename`, `mime`, `size`, `reason` |
+| `attachment.vision_failed` | `message_id`, `filename`, `mime`, `size`, `error` |
+
 The case-file block (`case_files.items`) is for supervisor, compliance and admin; the other roles get
 `count` and null.
 
@@ -178,8 +210,8 @@ on every request. There is no unauthenticated approval path. Errors are
 
 | Method | Path | Roles | Response |
 |---|---|---|---|
-| GET | `/v1/approvals?status=&role=` | supervisor, finance, compliance | 200 `{"items": [{id, ticket_id, ticket_no, round, tier, revision, approvers_required, keys_given, keys_missing, assigned_to, due_at, status}]}`; `status` (effective, default `awaiting_approval`) ∈ `awaiting_approval, approved, rejected, taken_over, voided, expired, consumed`; `role` ∈ `supervisor, finance` keeps the requests whose key of that role is missing; at most 500, ordered by `due_at` |
-| GET | `/v1/approvals/{id}` | supervisor, finance, compliance | 200 the request: ids, round, tier, effective `status`, `closure_reason`, `revision`, approvers and keys, `assigned_to`, times, `actions` (the approved ones once edited), `proposed_actions`, `verdicts`, `decisions[]` (user id, decision, role key, edited action, policy version, comment, `replaces_decision_id`); M6.1: `draft_reply` (the latest draft of the message that is not superseded: id, version, kind, status, language, subject, body text, paragraphs, author; M6.2b: `findings` [{check, detail, source}]; null when none) and `photos[]` (the message's image attachments that are not quarantined: `attachment_id`, `filename`, `summary`); 404 `not_found` |
+| GET | `/v1/approvals?status=&role=` | supervisor, finance, compliance | 200 `{"items": [{id, ticket_id, ticket_no, round, tier, revision, approvers_required, keys_given, keys_missing, assigned_to, due_at, overdue, status, ticket_flags}]}`; `status` (effective, default `awaiting_approval`) ∈ `awaiting_approval, approved, rejected, taken_over, voided, expired, consumed`; `role` ∈ `supervisor, finance` keeps the requests whose key of that role is missing; at most 500, ordered by `due_at` |
+| GET | `/v1/approvals/{id}` | supervisor, finance, compliance | 200 the request: ids, round, tier, effective `status`, `closure_reason`, `revision`, approvers and keys, `assigned_to`, times, `overdue`, `ticket_flags`, `actions` (the approved ones once edited), `proposed_actions`, `verdicts`, `decisions[]` (user id and name, decision, role key, edited action, policy version, comment, `replaces_decision_id`); M6.1: `draft_reply` (the latest draft of the message that is not superseded: id, version, kind, status, language, subject, body text; M6.2b: `findings` [{check, detail, source}]; M7.B5: `citations`; null when none) and `photos[]` (the message's image attachments that are not quarantined: `attachment_id`, `filename`, `summary`); 404 `not_found` |
 | POST | `/v1/approvals/{id}/decision` | supervisor, finance | below |
 | POST | `/v1/tickets/{id}/takeover` | specialist, supervisor, finance, compliance, admin | 200 `{ticket_id, status, assignee_id, open_approvals}` (+ `resume_enqueued` when requests were ended); 403 `role_not_permitted`; 404 `not_found` |
 
@@ -195,7 +227,7 @@ is locked first, then the request row. Checks in this order (m5b-plan §3.3), fi
 5. effective status `awaiting_approval` → else 409 `not_pending` `{status}`;
 6. `revision` equals the request's → else 409 `stale_revision` `{revision}`;
 7. the agent may still act on the ticket (not `escalated`, no assignee, no flag `sanctions_hit`,
-   `bec_suspected`, `escalation_signal`) → else 409 `ticket_not_actionable` (every decision);
+   `bec_suspected`, `escalation_signal`, `human_requested`) → else 409 `ticket_not_actionable` (every decision);
 8. approve/edit: the user holds a role whose key is still missing → else 403
    `no_missing_key_for_role`; a second key of the same user on the revision → 403
    `distinct_approvers_required`;
@@ -245,7 +277,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 
 | Event (actor `user:<uuid>`: the API) | When | Payload |
 |---|---|---|
-| `approval.decided` | every accepted decision | `approval_id`, `user_id`, `decision`, `role_key`, `revision`, `keys_given`, `keys_missing` (+ `action_index`, `amount_from`, `amount_to` for an edit; `policy_version` on the row) |
+| `approval.decided` | every accepted decision | `approval_id`, `user_id`, `decision`, `role_key`, `revision`, `keys_given`, `keys_missing` (+ `action_index`, `amount_from`, `amount_to` for an edit; `reply_edited` with an approver's text; `policy_version` on the row) |
 | `approval.approvers_widened` | a key's recompute adds a role | `approval_id`, `user_id`, `added`, `approvers_required` |
 | `approval.key_invalidated` | an earlier key of the revision no longer counts | `approval_id`, `decision_id`, `user_id` (of that key), `role_key`, `cause` |
 | `approval.approved` | the last key; tokens minted | `approval_id`, `user_id`, `approver_ids`, `approver_roles`, `revision`, `jtis` |
@@ -256,7 +288,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | Event (actor `system`: worker code) | When | Payload |
 |---|---|---|
 | `approval.requested` | `request_approval` parks the run | `approval_id`, `message_id`, `round`, `action_types`, `entity_ids`, `idempotency_keys`, `approvers_required`, `tier`, `due_at` |
-| `approval.revalidated` | `revalidate` in check mode | `approval_id`, `round`, `outcome` (`unchanged` \| `voided`), versions, decision and rule ids |
+| `approval.revalidated` | `revalidate` in check mode | `approval_id`, `round`, `outcome` (`unchanged` \| `voided`), `reason`, `versions`, `version`, `decision`, `policy_id`, `policy_version`, `rule_ids` |
 | `approval.voided` | a closure `voided` by `revalidate` | `approval_id`, `reason` (`version_changed`, `verdict_changed`, `approvers_changed`, `policy_rejects`, `amount_above_eligible`, `ticket_not_actionable`, `erp_unavailable`) |
 | `approval.rounds_exceeded` | a fourth round would be needed | `message_id`, `round`, `mode` |
 | `agent.not_actionable` | `revalidate` in rebuild mode finds the ticket not actionable | `message_id`, `round`, `mode` |

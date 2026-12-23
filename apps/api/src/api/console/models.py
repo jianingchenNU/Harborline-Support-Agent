@@ -81,7 +81,6 @@ TicketStatusName = Literal[
 Priority = Literal["low", "normal", "high", "critical"]
 DraftKind = Literal["reply", "clarifying_question", "decline"]
 CitationKind = Literal["kb", "tool", "verdict", "derived", "not_found", "executed"]
-# `released` and `discarded` come with the migration of M7.B3
 DraftStatus = Literal["ready", "held", "superseded", "approved", "released", "discarded"]
 DeliveryStatus = Literal["pending", "sending", "sent", "failed"]
 TicketQueue = Literal["review", "specialist", "awaiting_approval", "escalated"]
@@ -520,6 +519,10 @@ class HeldReply(_Model):
     message_id: UUID
     reason: str = Field(description="From the draft's last `draft.held` event.")
     held_at: datetime
+    to_addr: str | None = Field(
+        description="The verified address a release would send to. Null when there is none: then"
+        " it is not releasable."
+    )
     release_blocked_by: ReleaseBlock | None = Field(
         description="Null: a specialist or a supervisor may release it. The release checks again."
     )
@@ -641,8 +644,8 @@ class TicketEventItem(_Model):
     actor: Actor
     at: datetime
     payload: dict[str, Any] = Field(
-        description="Ids, codes, amounts and versions (rest-api.md, event tables), without the"
-        " keys `raw_sha256` and `against`."
+        description="Ids, codes, amounts and versions: the keys rest-api.md allows for the type"
+        " (`What the audit trail shows`); empty for a type it does not name."
     )
     policy_version: str | None
     trace_id: str | None = Field(description="Always null before M8.2.")

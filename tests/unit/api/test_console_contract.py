@@ -25,7 +25,7 @@ from common.approvals.models import APPROVER_ROLES, USER_ROLES
 from common.tickets.models import Message, Ticket
 from common.tickets.priority import PRIORITIES
 from common.tickets.status import TicketStatus
-from fakes.console_contract import check_body, check_response
+from fakes.console_contract import NEVER, check_body, check_response
 from fakes.intake_env import build_app, make_settings
 from policy.actions import TIERS
 from policy.engine import DECISIONS
@@ -37,9 +37,6 @@ UNSERVED_OPERATIONS = {
     "auth_login",  # M7.B4
     "auth_logout",
     "auth_me",
-    "tickets_list",  # M7.B5
-    "tickets_detail",
-    "tickets_events",
     "drafts_release",  # M7.B6
     "drafts_discard",
 }
@@ -51,31 +48,6 @@ UNSERVED_ERROR_CODES = {
     "not_discardable",
     "newer_message",
     "already_decided",
-}
-# names of stored values that no response may have (rest-api.md "Never returned")
-NEVER = {
-    "access_token",
-    "token",
-    "token_sha256",
-    "pat_id",
-    "session_id",
-    "digest",
-    "password",
-    "raw_uri",
-    "raw_sha256",
-    "uri",
-    "sha256",
-    "headers",
-    "auth_results",
-    "authentication_results",
-    "extracted_text",
-    "policy_facts",
-    "sop_facts",
-    "evidence_snapshot",
-    "thread_id",
-    "checkpoint_ns",
-    "jti",
-    "against",
 }
 
 
