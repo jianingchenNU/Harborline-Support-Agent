@@ -91,11 +91,13 @@ _ORDER_FIELDS = (
     "incoterm",
     "payment_term_id",
     "amount_total",
+    "partner_shipping_id",  # M6.2a: ship-to country and consignee
     "order_line",
     "invoice_ids",
     "picking_ids",
     "x_hl_version",
 )
+_SHIP_TO_FIELDS = ("id", "name", "commercial_company_name", "country_code")  # M6.2a
 _LINE_FIELDS = ("id", "product_id", "name", "product_uom_qty", "price_unit", "price_subtotal")
 _MOVE_FIELDS = (
     "id",
@@ -164,7 +166,7 @@ _OPERATION_OF_HELPER: dict[str, str] = {
 _VERSION_CONFLICT = re.compile(r"hl_version_conflict\b.*?current_version=(\w+)")
 
 FIELDS_USED: dict[str, tuple[str, ...]] = {
-    "res.partner": _PARTNER_FIELDS,
+    "res.partner": (*_PARTNER_FIELDS, "commercial_company_name"),
     "sale.order": _ORDER_FIELDS,
     "sale.order.line": (*_LINE_FIELDS, "order_id", "technical_price_unit"),
     "account.move": (
@@ -503,9 +505,25 @@ class OdooAdapter:
         rows = await self._read("product.product", sorted(set(product_ids)), ("id", "default_code"))
         return {int(r["id"]): str(r.get("default_code") or r["id"]) for r in rows}
 
+    async def _ship_to(self, order: Record) -> tuple[str | None, str | None]:
+        """M6.2a: (ISO country code, consignee) of the order's ship-to partner
+        (`partner_shipping_id`): the partner's `country_code` and its company name
+        (`commercial_company_name`, else `name`); (None, None) without one."""
+        pid = _m2o(order.get("partner_shipping_id"))
+        if pid is None:
+            return None, None
+        rows = await self._read("res.partner", [pid], _SHIP_TO_FIELDS)
+        if not rows:
+            return None, None
+        row = rows[0]
+        return _str(row.get("country_code")), _str(
+            row.get("commercial_company_name") or row.get("name")
+        )
+
     async def _detail(self, buyer_id: str, ctx: _OrderContext) -> OrderDetail:
         o = ctx.record
         cur = ctx.currency
+        ship_to_country, consignee = await self._ship_to(o)
         return OrderDetail(
             so_no=str(o["name"]),
             po_no=_str(o.get("client_order_ref")),
@@ -524,6 +542,8 @@ class OdooAdapter:
             pod=ctx.pod,
             version=str(o.get("x_hl_version") or 1),
             milestones=ctx.milestones,
+            ship_to_country=ship_to_country,
+            consignee=consignee,
         )
 
     @staticmethod
@@ -574,6 +594,23 @@ class OdooAdapter:
         if len(exact) != 1 or len(rows) >= _CONTACT_MATCH_LIMIT:
             return None
         return await self._contact(exact[0])
+
+    async def list_verified_contact_emails(self) -> list[str]:
+        """The address of every verified contact person of a buyer (M6.2a, look-alike check)."""
+        rows = await self._search_read(
+            "res.partner",
+            [
+                ("is_company", "=", False),
+                ("parent_id", "!=", False),
+                ("commercial_partner_id.ref", "!=", False),
+                ("x_support_verified", "=", True),
+                ("email", "!=", False),
+            ],
+            ("id", "email"),
+            order="id",
+        )
+        emails = ((_str(r.get("email")) or "").strip().lower() for r in rows)
+        return sorted(e for e in emails if e)
 
     async def get_contact(self, buyer_id: str, contact_id: str) -> Contact:
         rows = await self._search_read(

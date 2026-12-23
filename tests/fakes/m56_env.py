@@ -55,7 +55,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from common.time import BusinessCalendar
 from fakes import m54a_pg as pg
-from fakes.durable_env import make_worker_engine
+from fakes.contacts import fresh_address
 from fakes.outbound import RecordingOutboundMail
 
 BUYER = "B-10421"
@@ -110,10 +110,27 @@ class SlaWorld:
     outbound: SlaOutbound = field(default_factory=SlaOutbound)
     now: datetime = REQUESTED_AT
     requests: list[Req] = field(default_factory=list[Req])
+    # M6.3: this world's own verified address: holding replies go here, never to a shared one
+    address: str = field(default_factory=fresh_address)
+    # the advisory-lock connection of the migration database this world runs on
+    lock: Any = field(default=None, repr=False)
 
     @classmethod
     def open(cls) -> SlaWorld:
-        return cls(pg.owner_engine(), make_worker_engine())
+        """The world runs on its OWN database, `harborline_migrations_test` (owner rule
+        2026-12-21): the SLA cron and the sweeper act on every due row of the database they run
+        on, and the dev database holds rows of other tests and of the demo that no test may
+        change. The database is at head, and held under the migration advisory lock."""
+        from common.db import create_engine
+        from fakes import migration_db as mdb
+
+        db, lock = mdb.acquire()
+        try:
+            mdb.at_head(db)
+        except BaseException:
+            lock.close()
+            raise
+        return cls(create_engine(db.url), create_engine(mdb.worker_url()), lock=lock)
 
     async def close(self) -> None:
         async with self.owner.begin() as c:
@@ -127,6 +144,8 @@ class SlaWorld:
                 )
         await self.owner.dispose()
         await self.worker.dispose()
+        if self.lock is not None:
+            self.lock.close()
 
     # --- time and the job ---------------------------------------------------------------------
     def at(self, moment: datetime) -> None:
@@ -188,7 +207,7 @@ class SlaWorld:
         verified: bool = True,
         buyer: str | None = BUYER,
         auto: bool = False,
-        address: str = SENDER,
+        address: str | None = None,
     ) -> tuple[uuid.UUID, str]:
         mid, rfc = uuid.uuid4(), f"<{uuid.uuid4().hex}@m56.example>"
         headers = {"Auto-Submitted": "auto-replied"} if auto else {}
@@ -209,7 +228,7 @@ class SlaWorld:
                     "at": REQUESTED_AT,
                     "v": verified,
                     "b": buyer if verified else None,
-                    "ar": json.dumps({"address": address, "verified": verified}),
+                    "ar": json.dumps({"address": address or self.address, "verified": verified}),
                     "h": json.dumps(headers),
                 },
             )

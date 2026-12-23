@@ -67,6 +67,31 @@ _WALK: dict[TicketStatus, TicketStatus] = {
 }
 
 
+CLOSED_OUTCOMES = ("rejected", "taken_over")
+
+
+def actions_await_request(state: TicketState, *, review_reason: str | None) -> bool:
+    """Whether the run's proposed actions still wait for their approval request (M6.1; shared by
+    `graph.route_after_guard_output` and `draft_reply`'s handoff, lead ruling 2026-12-21, so the
+    two cannot drift). False with a review reason (a gate block: never put to approval), with
+    nothing proposed, with a request already made, after a rejection or a takeover, and when an
+    action was executed in THIS round (the reply follows it). An action executed in an earlier
+    round (an auto-executed claim whose rebuilt round holds the money action, C-2 rule 7) leaves
+    this round's actions waiting."""
+    if review_reason:
+        return False
+    if not state.get("proposed_actions") or state.get("approval_id") is not None:
+        return False
+    if state.get("approval_outcome") in CLOSED_OUTCOMES:
+        return False
+    current = int(state.get("approval_round") or 0)
+    for entry in state.get("executed_actions") or []:
+        executed_round = entry.get("round")
+        if executed_round is None or executed_round == current:
+            return False
+    return True
+
+
 def approval_id_for(message_id: UUID | str, round: int) -> UUID:
     """The deterministic id of the request of (message, round) (m5b-plan §2.3)."""
     return uuid.uuid5(APPROVAL_NS, f"{message_id}:{int(round)}")
@@ -191,6 +216,7 @@ __all__ = [
     "EVENT_REQUESTED",
     "NAME",
     "SLA_BUSINESS_HOURS",
+    "actions_await_request",
     "approval_id_for",
     "request_approval",
     "required_approvers",

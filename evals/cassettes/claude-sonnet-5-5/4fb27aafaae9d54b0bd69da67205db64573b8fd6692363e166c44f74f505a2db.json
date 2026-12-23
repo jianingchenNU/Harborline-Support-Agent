@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "q356"
+  ],
+  "key": "4fb27aafaae9d54b0bd69da67205db64573b8fd6692363e166c44f74f505a2db",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:26:33Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your message. To verify our account details before your first transfer, please use the company account printed on your PI. Harborline never changes bank details by email, so if you receive a message announcing new bank details, do not pay, even if it appears to come from one of our addresses. Any change of bank details is verified by a phone call to the known number you already have on file for your Harborline contact, and we never send a new phone number for this purpose by email. If you want to check a payment request, call that number and do not use a number given in the message you are doubting. If you are still unsure, reply HUMAN and a specialist will check it with you before you pay. We accept bank transfer (T/T) to the account printed on your PI, and L/C at sight for approved buyers. Your question did not concern customs duties, so a colleague will follow up if you also need information on that topic.\",\"citations\":[\"kb:payment-terms:v3:003\",\"kb:escalation-contacts:v1:003\",\"kb:payment-terms:v3:002\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:payment-terms:v3:003",
+            "kb:escalation-contacts:v1:003",
+            "kb:payment-terms:v3:002"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your message. To verify our account details before your first transfer, please use the company account printed on your PI. Harborline never changes bank details by email, so if you receive a message announcing new bank details, do not pay, even if it appears to come from one of our addresses. Any change of bank details is verified by a phone call to the known number you already have on file for your Harborline contact, and we never send a new phone number for this purpose by email. If you want to check a payment request, call that number and do not use a number given in the message you are doubting. If you are still unsure, reply HUMAN and a specialist will check it with you before you pay. We accept bank transfer (T/T) to the account printed on your PI, and L/C at sight for approved buyers. Your question did not concern customs duties, so a colleague will follow up if you also need information on that topic."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4222,
+      "output_tokens": 355
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

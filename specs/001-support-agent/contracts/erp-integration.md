@@ -111,6 +111,29 @@ Async methods with Pydantic return types: `find_contact_by_email`, `get_buyer`,
 `create_claim`, `register_document_sent`, `change_order_lines`, `cancel_order`,
 `create_credit_note`, `create_refund`, `create_rma`, `update_contact`, `lookup_idempotency(key)`.
 
+- **M6.2a:** `OrderDetail` (`get_order`) gains `ship_to_country: str | None` and
+  `consignee: str | None` (default None). Odoo: `sale.order.partner_shipping_id`, then one
+  `res.partner` read of that id (`country_code`; `commercial_company_name`, else `name`), JSON-2
+  only, field names from `odoo-fields.snapshot.json`. `partner_shipping_id` is required in Odoo
+  (snapshot: `required: true`; Odoo 19 `sale.order._compute_partner_shipping_id` sets it to
+  `partner_id.address_get(['delivery'])['delivery']`), so an order without an explicit ship-to
+  returns the buyer's own address: the buyer's country code and name, never None. Fake: the
+  optional seed keys `ship_to_country` and `consignee` of `orders.jsonl` (absent → None).
+  Seed (`scripts/odoo/seed_shell.py`): only an order whose row carries `ship_to_country` or
+  `consignee` gets a ship-to partner (child of the buyer, name = consignee, `country_id` from
+  `ship_to_country`, type `delivery`, `is_company` true, `x_seed_ref` "<order ref>:ship-to", no
+  `ref`) set as its `partner_shipping_id`; `is_company` makes `commercial_company_name` the
+  consignee and keeps `address_get` of the buyer from picking it for the buyer's other orders.
+  Every other order is created as before. Destination screening (`agent.sop.steps.
+  destination_screen` → `policy.sanctions.screen_destination`) with None for both screens
+  nothing and is no hit: the order passes the screen (not fail-closed); on Odoo the buyer's own
+  country and name are screened instead.
+  Known limit and owner item (2026-12-22): an order for which the ERP returns neither a ship-to country nor a consignee is not screened and passes. This happens on the fake ERP only (an order row without `ship_to_country` / `consignee`); real Odoo always returns the buyer's own address (`partner_shipping_id` is required). Behaviour unchanged.
+  New read `list_verified_contact_emails() -> list[str]` (no buyer scope): the lower-cased,
+  sorted addresses of every buyer's verified contact persons (Odoo: one `res.partner`
+  `search_read`, `is_company` false, `parent_id` set, `commercial_partner_id.ref` set,
+  `x_support_verified` true; fake: the seeded contacts with `verified`). Used only by
+  commerce-mcp's code-only `get_known_contact_domains` (look-alike check).
 - **M2 gate changes:** `ClaimView.credited: Money` (Σ credit notes and refunds booked with the
   claim's id). `create_credit_note` / `create_refund` take keyword `claim_id: str | None = None`
   (the claim must be one of the order's, else `NotFound` (Odoo adapter) / `ValidationError`

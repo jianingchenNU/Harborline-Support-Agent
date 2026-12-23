@@ -13,10 +13,18 @@ from typing import Any
 import pytest
 
 from fakes.classify_env import classification_response
-from fakes.eml import FAILING_AUTH_RESULTS, build_eml
+from fakes.eml import FAILING_AUTH_RESULTS
 from fakes.intake_env import IntakeEnv
+from fakes.own_address import build_eml, use
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _own_address(intake: IntakeEnv) -> None:
+    """Owner rule 2026-12-21: a test that sends uses its OWN verified address."""
+    use(intake)
+
 
 MARKERS = {
     "auto_submitted": {"Auto-Submitted": "auto-replied"},
@@ -95,11 +103,11 @@ async def test_an_automatic_mail_processed_before_the_creating_message_does_not_
         classify=[classification_response("order_status", 0.92, urgency="high")],
     )
     row = await intake.ticket(tid)
-    assert row.status == "triaged"
+    assert row.status == "resolved"
     assert (row.primary_intent, row.priority) == ("order_status", "high")
     assert row.sla_due_at is not None
     assert len(await events(intake, tid, "ticket.triaged")) == 1
-    assert intake.outbound.sent == []
+    assert len(intake.outbound.sent) == 1  # M6.3: the one reply, for the creating message only
 
 
 @pytest.mark.parametrize("via", VIA)
@@ -237,7 +245,7 @@ async def test_a_late_verified_creating_message_does_not_overwrite_the_ticket(
     )
     mid = await intake.ticket(tid)
     assert (mid.status, mid.primary_intent, mid.priority) == (
-        "triaged",
+        "resolved",  # M6.3: the reply was sent
         "delivery_delay_complaint",
         "critical",
     )
@@ -248,7 +256,7 @@ async def test_a_late_verified_creating_message_does_not_overwrite_the_ticket(
     )
     row = await intake.ticket(tid)
     assert (row.status, row.primary_intent, row.priority) == (
-        "triaged",
+        "resolved",  # M6.3: the reply was sent
         "delivery_delay_complaint",
         "critical",
     )

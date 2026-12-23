@@ -68,8 +68,11 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC
+from enum import StrEnum
 from functools import lru_cache
 from typing import Any, cast
 from uuid import UUID
@@ -79,11 +82,19 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import keep_lease, record_effect, record_update, replayed_effect, run_context
+from agent.deps import (
+    RunContext,
+    keep_lease,
+    record_effect,
+    record_update,
+    replayed_effect,
+    run_context,
+)
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
+from agent.sop.auto_total import read_auto_approved_total
 from agent.sop.code_reads import CodeReadFailed, read_tool
-from agent.sop.context import buyer_email
+from agent.sop.context import buyer_email, buyer_thread_text
 from agent.sop.evidence import count_damage_photos
 from agent.sop.facts import (
     CHANGE_LINES,
@@ -103,12 +114,14 @@ from agent.sop.facts import (
     claim_type_of,
     claim_value,
     document_type_of,
+    document_types_of,
     documents_issued,
     existing_claim,
     fx_call_matches,
     is_overpayment,
     missing_policy_facts,
     order_cancelled,
+    order_currency_of,
     policy_facts,
     requested_resolution,
 )
@@ -116,10 +129,12 @@ from agent.sop.keys import idempotency_key
 from agent.sop.state import SopState, seq_of
 from agent.tools.mcp_caller import fits_schema, run_identity_from_state
 from common.logging import get_logger
+from common.money import Money
 from common.tickets.events import append_event
 from policy import PolicyVerdict, default_registry
 from policy.actions import TIERS, payload_hash
 from policy.facts import FACTS_BY_POLICY
+from policy.sanctions import screen_destination
 from policy.sops.registry import (
     BUYER_FACTS,
     NO_POLICY,
@@ -148,7 +163,26 @@ NEEDS_INFO = "needs_info"
 UNVERIFIED_SENDER = "unverified_sender"
 BUYER_MESSAGE_NEEDS_REPLY = "buyer_message_needs_reply"
 UNSUPPORTED_CHANGE = "unsupported_change"
+SANCTIONS_HIT = "sanctions_hit"  # M6.2a: the order's destination is on the (demo) list
 ORDER_FACT = "order"
+# M6.5b (owner ruling 4, 2026-12-21): the `list_orders` fact and the statuses of a closed order.
+ORDERS_FACT = "orders"
+DELIVERED = "DELIVERED"
+CLOSED_ORDER_STATUSES = frozenset({DELIVERED, "CANCELLED"})
+ORDER_AMBIGUOUS = "order_ambiguous"
+ORDER_WITHHELD = "order_withheld"
+LIST_ORDERS_TOOL = "list_orders"
+LIST_ORDERS_LIMIT = 20  # the tool's maximum (`commerce_mcp` OrderLimit)
+
+
+class OrderScope(StrEnum):
+    """What M6.5b's rule says about the order data of an SOP run (owner ruling 4)."""
+
+    STANDS = "stands"  # named by the buyer, or proved by code to be the one candidate order
+    AMBIGUOUS = "ambiguous"  # ask which order: `needs_info`, no order data to the drafter
+    WITHHELD = "withheld"  # every named reference was not found: no order data to the drafter
+
+
 INVOICE_TOOL = "get_invoice"
 NOISE_SOP = "SOP-NOI-01"  # intent `auto_reply_or_noise` (intent_map.yaml)
 CHANGE_KIND = "change_kind"  # a buyer fact (BUYER_FACTS)
@@ -156,6 +190,13 @@ UNSUPPORTED_CHANGE_KINDS: frozenset[str] = frozenset({"ship_to"})  # commerce-mc
 _TOOL_FACT_NAMES: frozenset[str] = frozenset(TOOL_FACTS.values())
 FX_TOOL = "get_fx_rate"
 DOCUMENT_TYPE = "document_type"  # a buyer fact (BUYER_FACTS)
+# M6.1 (features/05 "replies go to the verified address only"): the address a buyer asks a
+# document to be sent to (read by code from the message text, kept as a fact) and the review
+# reason when it is no verified contact of the buyer
+RECIPIENT_EMAIL = "recipient_email"
+RECIPIENT_CONTACT_ID = "recipient_contact_id"  # set by code after the contact lookup
+UNVERIFIED_RECIPIENT = "unverified_recipient"
+_ADDRESS = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 CANCEL_ORDER, REQUEST_ORDER_CHANGE, SEND_DOCUMENT = (
     "cancel_order",
     "request_order_change",
@@ -346,6 +387,19 @@ def buyer_facts_needed(spec: SopSpec, facts: Mapping[str, Any]) -> list[str]:
     return [f for f in spec.required_facts if f in BUYER_FACTS and f not in facts]
 
 
+async def recipient_of(ctx: RunContext, state: SopState) -> str | None:
+    """M6.1: the address the buyer asks a document to be sent to, read BY CODE from the text of
+    THIS message (the first address in it, lower case; never a model's statement) for an SOP
+    that sends documents and a message of the ticket's buyer; None when it names none."""
+    if SEND_DOCUMENT not in _spec(state).actions:
+        return None
+    email = await buyer_email(ctx, state)  # short read, closed at once
+    if email is None:
+        return None
+    found = _ADDRESS.search(email)
+    return None if found is None else found.group(0).lower()
+
+
 def keep_statements(answer: Mapping[str, object], wanted: list[str]) -> dict[str, Any]:
     """Only the wanted buyer facts: non-empty text cut to `MAX_STATEMENT_CHARS`, `change_lines`
     only as a valid list of {"sku", "new_qty"} and `claim_lines` only as a valid list of
@@ -502,8 +556,8 @@ def action_prerequisites(spec: SopSpec, state: SopState) -> list[str]:
     if SEND_DOCUMENT not in spec.actions:
         return []
     facts = state.get("facts") or {}
-    doc_type = document_type_of(facts.get(DOCUMENT_TYPE))
-    if doc_type is not None and doc_type not in documents_issued(facts.get("documents")):
+    issued = documents_issued(facts.get("documents"))
+    if any(code not in issued for code in document_types_of(facts.get(DOCUMENT_TYPE))):
         return [DOCUMENT_TYPE]
     return []
 
@@ -534,15 +588,29 @@ async def decide_update(
     *,
     invoices: object = None,
     invoices_failed: bool = False,
+    auto_total: Money | None = None,
+    recipient: RecipientCheck | None = None,
+    order_scope: OrderScope = OrderScope.STANDS,
 ) -> dict[str, Any]:
     """The update of `sop_decide` (see the module doc); `session` is its effect transaction.
-    `invoices`: the `get_invoice` result `sop_decide` read by code (D-OVERPAY), or None."""
+    `order_scope` (M6.5b, owner ruling 4, `order_scope`): AMBIGUOUS asks which order
+    (`needs_info`, ask_for ["order"], `order_ambiguous`); WITHHELD (every named reference was not
+    found) keeps the SOP's own route and marks `order_withheld`; in both no order data reaches
+    the drafter (`agent.drafting.context.tool_blocks`), the not-found statement does.
+    `invoices`: the `get_invoice` result `sop_decide` read by code (D-OVERPAY), or None.
+    `auto_total`: the buyer's auto-approved 30-day total read by code (M6.1c), or None (the
+    fail-closed total)."""
     spec = _spec(state)
     facts = dict(state.get("facts") or {})
     update: dict[str, Any] = {"path": _path(state, DECIDE), "verdict": None, "ask_for": []}
     if change_kind_of(facts) in UNSUPPORTED_CHANGE_KINDS:
         update["review_reason"] = UNSUPPORTED_CHANGE
         return update
+    if order_scope is OrderScope.AMBIGUOUS:
+        update.update(review_reason=NEEDS_INFO, ask_for=[ORDER_FACT], order_ambiguous=True)
+        return update
+    if order_scope is OrderScope.WITHHELD:  # the route stays the SOP's; the drafter sees no order
+        update[ORDER_WITHHELD] = True
     missing = missing_facts(spec, facts)
     if missing:
         update.update(review_reason=NEEDS_INFO, ask_for=missing)
@@ -565,12 +633,26 @@ async def decide_update(
         prerequisites = action_prerequisites(spec, state)
         if prerequisites:
             update.update(review_reason=NEEDS_INFO, ask_for=prerequisites)
+        elif recipient is not None:
+            if recipient.failed:
+                update["review_reason"] = ERP_UNAVAILABLE
+            elif recipient.contact_id is None:
+                # nothing is proposed; the address stays a fact for the drafter's explanation
+                update["review_reason"] = UNVERIFIED_RECIPIENT
+                update["facts"] = {**facts, RECIPIENT_EMAIL: recipient.address}
+            else:
+                update["facts"] = {
+                    **facts,
+                    RECIPIENT_EMAIL: recipient.address,
+                    RECIPIENT_CONTACT_ID: recipient.contact_id,
+                }
         return update
     tool_facts, buyer_facts = split_facts(state)
     identity = run_identity_from_state(state)
     claims: dict[str, Any] = {}
     if spec.policy_id == CLAIMS_POLICY:
         claims = await claims_inputs(state, config, session)
+        claims["auto_approved_total"] = auto_total
     typed = policy_facts(
         spec.sop_id, tool_facts, buyer_facts, sender_verified=identity.sender_verified, **claims
     )
@@ -626,20 +708,229 @@ async def read_invoices(state: SopState, config: RunnableConfig) -> tuple[object
     return content, False
 
 
+def auto_total_currency(state: SopState) -> str | None:
+    """The currency `sop_decide` reads the buyer's auto-approved total in (M6.1c): a claims
+    policy run with every required fact and a known order currency; None: no read."""
+    spec = _spec(state)
+    facts = state.get("facts") or {}
+    if spec.policy_id != CLAIMS_POLICY or missing_facts(spec, facts):
+        return None
+    return order_currency_of(facts)
+
+
+async def read_auto_total(state: SopState, config: RunnableConfig, currency: str) -> Money | None:
+    """The buyer's auto-approved 30-day total, one code-built read after a lease renewal and
+    with no transaction open (`agent.sop.auto_total`); None keeps the fail-closed total."""
+    ctx = run_context(config)
+    await keep_lease(ctx)  # LeaseLost propagates
+    return await read_auto_approved_total(ctx.deps, state, currency)
+
+
+def destination_screen(state: SopState) -> dict[str, Any] | None:
+    """M6.2a (owner decision 2 of 2026-12-20): the order this SOP run read (`get_order`), its
+    ship-to country (code or name) and its consignee screened against the demo sanctions list by
+    code; the screen as a plain record on a hit, else None (also when no order was read)."""
+    order = _order(state)
+    if not order:
+        return None
+    country: object = order.get("ship_to_country")
+    consignee: object = order.get("consignee")
+    screen = screen_destination(
+        country if isinstance(country, str) else None,
+        consignee if isinstance(consignee, str) else None,
+    )
+    if not screen.hit:
+        return None
+    return {"hit": True, "matched": list(screen.matched), "list_version": screen.list_version}
+
+
+@dataclass(frozen=True)
+class RecipientCheck:
+    """The contact lookup of a requested document recipient: `contact_id` of a VERIFIED contact
+    of the acting buyer with exactly that address, else None; `failed` when the lookup could
+    not be answered."""
+
+    address: str
+    contact_id: str | None
+    failed: bool = False
+
+
+async def check_recipient(state: SopState, config: RunnableConfig, address: str) -> RecipientCheck:
+    """One contact lookup (`deps.contacts`, the worker's own `find_contact_by_email`) after a
+    lease renewal and with no transaction open."""
+    ctx = run_context(config)
+    await keep_lease(ctx)  # LeaseLost propagates
+    buyer = run_identity_from_state(state).acting_buyer_id
+    try:
+        contact = await ctx.deps.contacts.find_by_email(address)
+    except Exception as err:  # Unavailable or a transport failure: fail closed
+        _log.warning("sop_recipient_lookup_failed", error=type(err).__name__)
+        return RecipientCheck(address, None, failed=True)
+    if (
+        contact is None
+        or buyer is None
+        or not contact.verified
+        or contact.buyer_id != buyer
+        or contact.email.strip().lower() != address
+    ):
+        return RecipientCheck(address, None)
+    return RecipientCheck(address, contact.contact_id)
+
+
+def listed_orders(facts: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The orders of the run's `list_orders` result (typed), or []."""
+    value: object = facts.get(ORDERS_FACT)
+    if isinstance(value, Mapping):
+        value = cast(Mapping[str, Any], value).get(ORDERS_FACT)
+    if not isinstance(value, list | tuple):
+        return []
+    return [
+        cast(Mapping[str, Any], o) for o in cast(Sequence[object], value) if isinstance(o, Mapping)
+    ]
+
+
+def open_orders(orders: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    return [o for o in orders if str(o.get("status")) not in CLOSED_ORDER_STATUSES]
+
+
+def candidate_orders(orders: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The orders an unnamed-order email may be about (lead ruling 2026-12-21): the open ones,
+    or, when none is open, the DELIVERED ones (agent decision, pending owner review: a claim or
+    a refund concerns a delivered order). A cancelled order is never a candidate."""
+    return open_orders(orders) or [o for o in orders if str(o.get("status")) == DELIVERED]
+
+
+def has_order_data(state: SopState) -> bool:
+    facts = state.get("facts") or {}
+    return ORDER_FACT in facts or ORDERS_FACT in facts
+
+
+def order_refs(order: Mapping[str, Any]) -> list[str]:
+    return [
+        str(v).strip()
+        for k in ("so_no", "po_no")
+        if isinstance(v := order.get(k), str) and v.strip()
+    ]
+
+
+def _named(text: str, ref: str) -> bool:
+    pattern = r"(?<![A-Za-z0-9])" + re.escape(ref) + r"(?![A-Za-z0-9])"
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def fetched_orders(state: SopState) -> list[Mapping[str, Any]]:
+    facts = state.get("facts") or {}
+    order = _order(state)
+    return [*([order] if order else []), *listed_orders(facts)]
+
+
+def not_found_refs(state: SopState) -> list[str]:
+    """The plain references of the run's `get_order` calls that answered NotFound."""
+    return [
+        str(c["reference"])
+        for c in state.get("calls") or []
+        if c.get("name") == "get_order"
+        and c.get("error_type") == "NotFound"
+        and isinstance(c.get("reference"), str)
+    ]
+
+
+async def read_candidate_orders(
+    state: SopState, config: RunnableConfig
+) -> list[Mapping[str, Any]] | None:
+    """M6.5b: the buyer's candidate orders (`candidate_orders`), from ONE unfiltered
+    `list_orders` read at the tool's maximum limit; None when the read fails or the list may
+    be truncated (as many rows as the limit), so completeness cannot be shown. Never offered to
+    a model."""
+    ctx = run_context(config)
+    await keep_lease(ctx)  # LeaseLost propagates
+    try:
+        content = await read_tool(ctx.deps, state, LIST_ORDERS_TOOL, {"limit": LIST_ORDERS_LIMIT})
+    except CodeReadFailed:
+        return None
+    orders = listed_orders({ORDERS_FACT: content})
+    if len(orders) >= LIST_ORDERS_LIMIT:
+        return None
+    return candidate_orders(orders)
+
+
+def is_the_one_candidate(state: SopState, candidates: Sequence[Mapping[str, Any]]) -> bool:
+    """Exactly one candidate order, and the order the run fetched (`get_order`), if any, is it."""
+    if len(candidates) != 1:
+        return False
+    fetched = _order(state)
+    if not fetched:
+        return True
+    return fetched.get("so_no") == candidates[0].get("so_no")
+
+
+async def order_scope(ctx: RunContext, state: SopState, config: RunnableConfig) -> OrderScope:
+    """M6.5b (owner ruling 4). Only for a run with order data and a message of the ticket's
+    buyer. The text is this message and the earlier ones of verified contacts of the buyer:
+    - it names an order the run fetched: the data stands;
+    - it names only references `get_order` did not find: the SOP's route stands, but no order
+      data reaches the drafter (the not-found statement does);
+    - it names no order: code reads the buyer's complete, unfiltered order list; it stands only
+      with exactly one candidate (`candidate_orders`) that is the fetched one (if any), else
+      (none, more than one, a fetched order that is not the candidate, a list that may be
+      truncated, a failed read) the run asks which order, with no order data."""
+    if not has_order_data(state):
+        return OrderScope.STANDS
+    text = await buyer_thread_text(ctx, state)  # short read, closed at once
+    if text is None:
+        return OrderScope.STANDS
+    if any(_named(text, ref) for o in fetched_orders(state) for ref in order_refs(o)):
+        return OrderScope.STANDS
+    if any(_named(text, ref) for ref in not_found_refs(state)):
+        return OrderScope.WITHHELD
+    candidates = await read_candidate_orders(state, config)
+    if candidates is not None and is_the_one_candidate(state, candidates):
+        return OrderScope.STANDS
+    return OrderScope.AMBIGUOUS
+
+
 async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
     seq = seq_of(state)
+    screened = destination_screen(state)
+    if screened is not None:
+        # before any policy, read or proposal: the run escalates (`run_sop → escalate`)
+        hit = {
+            "path": _path(state, DECIDE),
+            "verdict": None,
+            "ask_for": [],
+            "review_reason": SANCTIONS_HIT,
+            "destination_screen": screened,
+        }
+        return await record_update(ctx, DECIDE, hit, seq=seq)
     invoices: object = None
     invoices_failed = False
-    if reads_invoices(state):
+    auto_total: Money | None = None
+    total_currency = auto_total_currency(state)
+    sends_documents = SEND_DOCUMENT in _spec(state).actions
+    order_read = has_order_data(state)  # M6.5b: the rule may read the buyer's order list
+    if reads_invoices(state) or total_currency is not None or sends_documents or order_read:
         stored = await replayed_effect(ctx, DECIDE, seq=seq)
-        if stored is not None:  # recorded: the invoices are not read again
+        if stored is not None:  # recorded: nothing is read again
             return stored
+    address = await recipient_of(ctx, state) if sends_documents else None
+    if reads_invoices(state):
         invoices, invoices_failed = await read_invoices(state, config)
+    if total_currency is not None:
+        auto_total = await read_auto_total(state, config, total_currency)
+    recipient = None if address is None else await check_recipient(state, config, address)
+    scope = await order_scope(ctx, state, config) if order_read else OrderScope.STANDS
 
     async def write(session: AsyncSession) -> dict[str, Any]:
         update = await decide_update(
-            state, config, session, invoices=invoices, invoices_failed=invoices_failed
+            state,
+            config,
+            session,
+            invoices=invoices,
+            invoices_failed=invoices_failed,
+            auto_total=auto_total,
+            recipient=recipient,
+            order_scope=scope,
         )
         verdict = update.get("verdict")
         if verdict is not None:
@@ -735,10 +1026,13 @@ def _claim_payloads(state: SopState) -> dict[str, dict[str, Any]]:
     return {ISSUE_CREDIT_NOTE: money}
 
 
-def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
+def action_payload(
+    action_type: str, state: SopState, *, doc_type: str | None = None
+) -> dict[str, Any] | None:
     """The tool arguments of one action (without expected_version, idempotency_key and
     approval_token), or None when this SOP run cannot build them (then nothing is proposed:
-    create_rma and update_contact until their buyer facts exist)."""
+    create_rma and update_contact until their buyer facts exist). `doc_type` (M6.3): the one
+    document of a `send_document` when the buyer named several (`proposed_actions`)."""
     facts = state.get("facts") or {}
     so_no = _order(state).get("so_no")
     if not isinstance(so_no, str) or not so_no:
@@ -757,7 +1051,12 @@ def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
             if isinstance(sender, Mapping)
             else None
         )
-        doc_type = document_type_of(facts.get(DOCUMENT_TYPE))
+        # M6.1: a recipient the buyer named, once code verified it as the buyer's contact
+        recipient: object = facts.get(RECIPIENT_CONTACT_ID)
+        if isinstance(recipient, str) and recipient:
+            contact = recipient
+        if doc_type is None:
+            doc_type = document_type_of(facts.get(DOCUMENT_TYPE))
         if not isinstance(contact, str) or not contact or doc_type is None:
             return None
         if doc_type not in documents_issued(facts.get("documents")):
@@ -766,20 +1065,40 @@ def action_payload(action_type: str, state: SopState) -> dict[str, Any] | None:
     return None
 
 
+def proposed_actions(action_type: str, state: SopState, *, round: int = 0) -> list[dict[str, Any]]:
+    """The proposals of one action type: one, or none (`proposed_action`), except a
+    `send_document` for a buyer who named several documents (M6.3, features/05 L2 "BL_COPY" and
+    "PL"): one proposal per code (`document_types_of`), each with its own idempotency key."""
+    codes = (
+        document_types_of((state.get("facts") or {}).get(DOCUMENT_TYPE))
+        if action_type == SEND_DOCUMENT
+        else []
+    )
+    if len(codes) < 2:
+        action = proposed_action(action_type, state, round=round)
+        return [] if action is None else [action]
+    found = [proposed_action(action_type, state, round=round, doc_type=c) for c in codes]
+    return [a for a in found if a is not None]
+
+
 def proposed_action(
     action_type: str,
     state: SopState,
     *,
     round: int = 0,
+    doc_type: str | None = None,
 ) -> dict[str, Any] | None:
     """One `ProposedAction` (contracts/agent-state.md) as JSON, or None (see `action_payload`).
     `round` (M5.4c, m5b-plan §4.4): the approval round whose key the action gets; 0 = the M5a
-    key (`revalidate` rebuilds later rounds with this same builder)."""
-    payload = action_payload(action_type, state)
+    key (`revalidate` rebuilds later rounds with this same builder). `doc_type` (M6.3): one of
+    several documents named; its code is part of the key's entity (`<so_no>/<code>`), so each
+    document's send has a key of its own (a single document keeps the M5a key)."""
+    payload = action_payload(action_type, state, doc_type=doc_type)
     identity = run_identity_from_state(state)
     if payload is None or identity.acting_buyer_id is None:
         return None
     so_no = str(payload["so_no"])
+    key_entity = so_no if doc_type is None else f"{so_no}/{doc_type}"
     hashed = {**dict.fromkeys(HASH_OPTIONAL_ARGS.get(action_type, ())), **payload}
     version = _version(_order(state)) if action_type in ORDER_VERSIONED else None
     verdict = state.get("verdict")
@@ -807,7 +1126,7 @@ def proposed_action(
             message_id=state["message_id"],
             subtask_ordinal=ordinal,
             action_type=action_type,
-            entity_id=so_no,
+            entity_id=key_entity,
             round=round,
         ),
         "rationale": rationale,
@@ -858,25 +1177,25 @@ async def sop_propose(state: SopState, config: RunnableConfig) -> dict[str, Any]
     proposed: list[dict[str, Any]] = []
     events: list[tuple[str, str, dict[str, Any]]] = []  # (type, actor, payload), in order
     for action_type in spec.actions:
-        action = proposed_action(action_type, state)
-        if action is None:
-            continue
-        if proposal_fits(action, schemas):
-            proposed.append(action)
-            events.append((EVENT_ACTION_PROPOSED, ACTOR_PROPOSED, proposed_event(state, action)))
-        else:
-            _log.warning(
-                "sop_proposal_invalid",
-                ticket_id=state["ticket_id"],
-                sop_id=spec.sop_id,
-                action_type=action_type,
-            )
-            invalid = {
-                "message_id": state["message_id"],
-                "sop_id": spec.sop_id,
-                "action_type": action_type,
-            }
-            events.append((EVENT_PROPOSAL_INVALID, ACTOR_SYSTEM, invalid))
+        for action in proposed_actions(action_type, state):
+            if proposal_fits(action, schemas):
+                proposed.append(action)
+                events.append(
+                    (EVENT_ACTION_PROPOSED, ACTOR_PROPOSED, proposed_event(state, action))
+                )
+            else:
+                _log.warning(
+                    "sop_proposal_invalid",
+                    ticket_id=state["ticket_id"],
+                    sop_id=spec.sop_id,
+                    action_type=action_type,
+                )
+                invalid = {
+                    "message_id": state["message_id"],
+                    "sop_id": spec.sop_id,
+                    "action_type": action_type,
+                }
+                events.append((EVENT_PROPOSAL_INVALID, ACTOR_SYSTEM, invalid))
     update: dict[str, Any] = {"path": _path(state, PROPOSE), "proposed_actions": proposed}
     if any(type_ == EVENT_PROPOSAL_INVALID for type_, _, _ in events):
         update["review_reason"] = INVALID_PROPOSAL
@@ -908,8 +1227,10 @@ __all__ = [
     "INVALID_PROPOSAL",
     "NEEDS_INFO",
     "PROPOSE",
+    "RECIPIENT_EMAIL",
     "START",
     "UNSUPPORTED_CHANGE",
+    "UNVERIFIED_RECIPIENT",
     "UNVERIFIED_SENDER",
     "ChangeLine",
     "ClaimLine",
@@ -926,6 +1247,7 @@ __all__ = [
     "needs_account_data",
     "proposal_fits",
     "proposed_action",
+    "proposed_actions",
     "proposed_event",
     "sop_decide",
     "sop_extract",

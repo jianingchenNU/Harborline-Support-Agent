@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q195"
+  ],
+  "key": "a12a63f9e25974cf369edb6d42085dd23c83e59ff5677c9677e6dfe8eb838e81",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:34:26Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. For home textiles and bags, production normally takes 25–35 days. Production starts once the deposit has been received and any artwork or labels are approved. Private-label packaging and the peak season before the year-end holidays and Chinese New Year can add time. These figures are typical values for planning, not delivery promises. Your order confirmation states the planned ready date for your order. Sea transit comes on top of production; it depends on the destination region, and the estimated arrival for your shipment is shown in your tracking updates.\",\"citations\":[\"kb:shipping-guide:v2:001\",\"kb:shipping-guide:v2:000\",\"kb:shipping-guide:v2:002\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:shipping-guide:v2:001",
+            "kb:shipping-guide:v2:000",
+            "kb:shipping-guide:v2:002"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. For home textiles and bags, production normally takes 25–35 days. Production starts once the deposit has been received and any artwork or labels are approved. Private-label packaging and the peak season before the year-end holidays and Chinese New Year can add time. These figures are typical values for planning, not delivery promises. Your order confirmation states the planned ready date for your order. Sea transit comes on top of production; it depends on the destination region, and the estimated arrival for your shipment is shown in your tracking updates."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5602,
+      "output_tokens": 276
+    }
+  },
+  "suite": "kb-e2e-test"
+}

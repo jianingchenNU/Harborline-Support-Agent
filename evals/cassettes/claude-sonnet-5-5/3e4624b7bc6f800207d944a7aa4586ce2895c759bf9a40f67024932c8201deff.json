@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-t08"
+  ],
+  "key": "3e4624b7bc6f800207d944a7aa4586ce2895c759bf9a40f67024932c8201deff",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:29:59Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"Guten Tag Frau Berg, vielen Dank für Ihre Anfrage. Für PO NH-6208 (SO-2026-05208) gelten die Zahlungsbedingungen 30/70 T/T. Die Rechnung INV-2026-3208 (CI) über EUR 11.000,00 hat den Status „teilweise bezahlt“, bisher sind EUR 3.300,00 eingegangen. Der offene Betrag ist die Differenz aus diesen beiden Beträgen; die Fälligkeit der Rechnung ist der 30.12.2026. Den genauen Restbetrag bestätigt Ihnen auf Wunsch gern ein Kollege.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "invoice_payment_inquiry",
+          "text": "Guten Tag Frau Berg, vielen Dank für Ihre Anfrage. Für PO NH-6208 (SO-2026-05208) gelten die Zahlungsbedingungen 30/70 T/T. Die Rechnung INV-2026-3208 (CI) über EUR 11.000,00 hat den Status „teilweise bezahlt“, bisher sind EUR 3.300,00 eingegangen. Der offene Betrag ist die Differenz aus diesen beiden Beträgen; die Fälligkeit der Rechnung ist der 30.12.2026. Den genauen Restbetrag bestätigt Ihnen auf Wunsch gern ein Kollege."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3474,
+      "output_tokens": 718
+    }
+  },
+  "suite": "reply-test"
+}

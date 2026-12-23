@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q409"
+  ],
+  "key": "3fc1c249a8e2f5ebdeaa2ffa72306878339ecdc51447064e70d42c53f034c59e",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:30:52Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Vielen Dank für Ihre Frage. Ob Sie bei einer Verschiebung des Versandtermins automatisch benachrichtigt werden, geht aus unseren Unterlagen nicht hervor, daher können wir das hier nicht bestätigen. Geplante Bereitstellungstermine und voraussichtliche Ankunftszeiten können sich verschieben. Den aktuellen Stand für Ihre Bestellung finden Sie in den Tracking-Updates, und bei einer Verzögerung können Sie jederzeit bei uns die aktuelle Schätzung und den Grund erfragen, soweit er uns bekannt ist.\",\"citations\":[\"kb:shipping-guide:v2:005\",\"kb:shipping-guide:v2:000\",\"kb:shipping-guide:v2:004\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": null,
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:shipping-guide:v2:005",
+            "kb:shipping-guide:v2:000",
+            "kb:shipping-guide:v2:004"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Vielen Dank für Ihre Frage. Ob Sie bei einer Verschiebung des Versandtermins automatisch benachrichtigt werden, geht aus unseren Unterlagen nicht hervor, daher können wir das hier nicht bestätigen. Geplante Bereitstellungstermine und voraussichtliche Ankunftszeiten können sich verschieben. Den aktuellen Stand für Ihre Bestellung finden Sie in den Tracking-Updates, und bei einer Verzögerung können Sie jederzeit bei uns die aktuelle Schätzung und den Grund erfragen, soweit er uns bekannt ist."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5156,
+      "output_tokens": 716
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

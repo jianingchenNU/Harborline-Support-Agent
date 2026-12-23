@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "q256"
+  ],
+  "key": "77bc0edbc26c127e8ecee70c747735d811f908451883d0a12c0875a3c462ac9d",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:27:43Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your question. Our refund policy describes a credit note as an amount credited to your account and set against a future order or an open invoice. The documents available to me do not say whether an open credit note can be paid out in cash if you do not reorder, so I cannot confirm that either way. A colleague will follow up with you on this point.\",\"citations\":[\"kb:refund-policy:v2:001\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:refund-policy:v2:001"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your question. Our refund policy describes a credit note as an amount credited to your account and set against a future order or an open invoice. The documents available to me do not say whether an open credit note can be paid out in cash if you do not reorder, so I cannot confirm that either way. A colleague will follow up with you on this point."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4315,
+      "output_tokens": 694
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

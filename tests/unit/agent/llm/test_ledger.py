@@ -17,7 +17,7 @@ from fakes.llm_api import FIXED_NOW, HAIKU, REPO, llm, make_ledger, write_prices
 ledger: Any = llm("ledger")
 
 BIG = 10**12
-PHASE_CAPS = {"M3": 1_000_000, "M4": 1_000_000, "M5": 3_000_000, "M6": 1_000_000, "M8": 1_000_000}
+PHASE_CAPS = {"M3": 1_000_000, "M4": 1_000_000, "M5": 3_000_000, "M6": 3_000_000, "M8": 1_000_000}
 INT_FIELDS = (
     "input_tokens",
     "output_tokens",
@@ -437,10 +437,41 @@ def test_known_phases_are_the_planned_phases_with_a_live_budget() -> None:
     assert ledger.KNOWN_PHASES == PLAN_PHASES
 
 
-def test_default_phase_caps_are_per_phase_m5_three_dollars_others_one() -> None:
+def test_default_phase_caps_are_per_phase_m5_and_m6_three_dollars_others_one() -> None:
+    # owner decision 4, 2026-12-20: M6 cap 3.00 (was the 1.00 placeholder)
     assert dict(ledger.Caps().phase_micro_usd) == PHASE_CAPS
     assert PHASE_CAPS["M5"] == 3_000_000
-    assert {PHASE_CAPS[p] for p in ("M3", "M4", "M6", "M8")} == {1_000_000}
+    assert PHASE_CAPS["M6"] == 3_000_000
+    assert {PHASE_CAPS[p] for p in ("M3", "M4", "M8")} == {1_000_000}
+
+
+def test_m6_0b_every_cap_is_exactly_as_decided() -> None:
+    caps = ledger.Caps()
+    assert dict(caps.phase_micro_usd) == {
+        "M3": 1_000_000,
+        "M4": 1_000_000,
+        "M5": 3_000_000,
+        "M6": 3_000_000,
+        "M8": 1_000_000,
+    }
+    assert caps.run_micro_usd == 250_000
+    assert caps.project_micro_usd == 20_000_000
+
+
+def test_m6_0b_current_phase_is_m6() -> None:
+    assert ledger.CURRENT_PHASE == "M6"
+    assert ledger.CURRENT_PHASE in ledger.KNOWN_PHASES
+
+
+def test_m6_accepts_reservations_past_one_dollar_up_to_three_then_refuses(tmp_path: Path) -> None:
+    for i in range(15):  # 15 * 0.20 = 3.00 exactly, one run each (run cap 0.25)
+        _fat_reserve(_fat_ledger(tmp_path, "M6", i))
+    lg = _fat_ledger(tmp_path, "M6", 99)
+    assert lg.phase_total() == 3_000_000
+    with pytest.raises(ledger.BudgetRefused) as e:
+        _fat_reserve(lg)
+    assert e.value.reason == "phase_cap"
+    assert len(lines(tmp_path / "ledger.jsonl")) == 15
 
 
 def test_phase_cap_keys_equal_the_known_phases() -> None:

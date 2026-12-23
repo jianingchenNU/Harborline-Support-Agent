@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "rp-t14"
+  ],
+  "key": "b7b139629fd1c2d8333d36e38e11bd5d2d67ee627d83599b6b971eb79bf42850",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T21:31:00Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"our records show this order as delivered before that period\",\"detail\":\"Cited tool s0-c0 shows status DELIVERED but no delivery date; cited s0-c3 gives delivery event 2026-12-01 with no stated date before the claim window, so the claim is unsupported.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "our records show this order as delivered before that period",
+          "detail": "Cited tool s0-c0 shows status DELIVERED but no delivery date; cited s0-c3 gives delivery event 2026-12-01 with no stated date before the claim window, so the claim is unsupported."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2271,
+      "output_tokens": 118
+    }
+  },
+  "suite": "reply-test"
+}

@@ -1,6 +1,11 @@
-# Sanctions screening list for ship-to destinations (order_change: sanctioned(x)).
-# Matching is exact on the name, case-insensitive. "Restrictedland" is the fictitious
-# destination used by the scenarios; real lists are loaded here by compliance, not by email.
+# Sanctions screening list for ship-to destinations (order_change: sanctioned(x); M6.2a:
+# destination screening of an order's ship-to country and consignee in sop_decide).
+# DEMO DATA, NOT A COMPLIANCE LIST: every entry is fictitious. "Restrictedland" is the made-up
+# destination of the scenarios and XR its user-assigned ISO 3166-1 code (no real country uses
+# it). Real lists are loaded here by compliance, never by email.
+# Names match exactly, case-insensitive; codes are two upper-case letters, matched exactly.
 version: "2026.12.1"
+country_codes:
+  - XR
 destinations:
   - Restrictedland

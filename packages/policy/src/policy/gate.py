@@ -20,13 +20,24 @@ Precedence (first match wins):
   3. flag `sanctions_hit`                             -> escalate (compliance)
   4. sender not verified or flag `unverified_sender`  -> block
   5. verdict None and a `POLICYLESS_ACTIONS` action   -> approval; approvers = {supervisor} |
-     flag-added approvers, reason `no_policy_default_approval`, never auto at any autonomy
-     (owner ruling 2026-12-19, changelog v1.1.16: "the three policy-less actions use
-     commerce-mcp's default rule", `commerce_mcp.writes.DEFAULT_APPROVERS`)
+     flag-added approvers, reason `no_policy_default_approval` (owner ruling 2026-12-19,
+     changelog v1.1.16: "the three policy-less actions use commerce-mcp's default rule",
+     `commerce_mcp.writes.DEFAULT_APPROVERS`); except (owner ruling 2026-12-21, m6-plan "Owner
+     ruling on the open conflict (M6.3, send_document)": "send_document follows the spec")
+     `send_document` (R1) at L2 or L3 with the recipient a verified contact of the ticket's
+     buyer and the document issued (both taken by code from typed tool results:
+     `recipient_verified`, `document_issued`), no forcing flag and no budget breach -> auto,
+     reason `autonomy_band`. `create_rma` and `update_contact` always need a supervisor.
      verdict None (any other action) / reject / needs_info -> block
   6. verdict escalate                                 -> escalate (compliance)
-  7. auto band: (L2 or L3, R1) or (L3, R2/R3), verdict auto_approve, none of the forcing
-     flags, budget not exceeded                       -> auto, no approvers
+  7. auto band: (L2 or L3, R1) or (L3, R2/R3), verdict auto_approve (for `create_claim`
+     only: auto_approve or needs_approval), none of the forcing flags, budget not exceeded
+                                                      -> auto, no approvers
+     (owner ruling C-2, 2026-12-20: "Risk gate rule 7, for create_claim only: the verdict
+     condition becomes 'auto_approve or needs_approval'; tier band, forcing flags and budget
+     stay as they are… Below the band (L0, L1) create_claim still needs its own approval…
+     reject, needs_info and escalate verdicts are unchanged." Keyed on the action type, not on
+     its tier.)
   8. otherwise -> approval; approvers = verdict approvers | flag-added approvers, never empty
      (supervisor when nothing else is named).
 """
@@ -56,7 +67,14 @@ FLAG_APPROVERS: dict[str, frozenset[str]] = {
     "cross_account_reference": frozenset({"supervisor"}),
 }
 DEFAULT_APPROVER = "supervisor"
+# Rule 7 (owner ruling C-2, 2026-12-20): the only action a `needs_approval` verdict lets into the
+# auto band. Keyed on the action type, never on a tier.
+BAND_ON_NEEDS_APPROVAL: frozenset[str] = frozenset({"create_claim"})
 NO_POLICY_DEFAULT_APPROVAL = "no_policy_default_approval"
+# Rule 5 exception (owner ruling 2026-12-21; spec §5 shipping_docs_request R1 default L2, US-14,
+# features/05 "Issued documents are sent automatically at autonomy L2"): the one policy-less
+# action that runs without an approval in the R1 band, under code-checked conditions.
+AUTO_POLICYLESS: frozenset[str] = frozenset({"send_document"})
 _ESCALATE_TO: frozenset[str] = frozenset({"compliance"})
 
 
@@ -111,8 +129,13 @@ def gate(
     flags: frozenset[str],
     sender_verified: bool,
     budget_exceeded: bool,
+    recipient_verified: bool = False,
+    document_issued: bool = False,
 ) -> GateDecision:
-    """Decide what happens to one proposed action. Pure and total (see module docstring)."""
+    """Decide what happens to one proposed action. Pure and total (see module docstring).
+    `recipient_verified` / `document_issued` (rule 5 exception, `send_document` only): the
+    recipient is a verified contact of the ticket's buyer and the document is issued, both
+    established by code from typed tool results; they default to False (fail closed)."""
     if action.tier == "R0":
         return GateDecision(outcome="auto", approvers=frozenset(), reasons=("tier_r0",))
     if action.tier == "R4":
@@ -123,6 +146,18 @@ def gate(
         return GateDecision(outcome="block", approvers=frozenset(), reasons=("unverified_sender",))
     if verdict is None:
         if action.action_type in POLICYLESS_ACTIONS:
+            if (
+                action.action_type in AUTO_POLICYLESS
+                and action.tier == "R1"
+                and autonomy in ("L2", "L3")
+                and recipient_verified
+                and document_issued
+                and not flags & FORCING_FLAGS
+                and not budget_exceeded
+            ):
+                return GateDecision(
+                    outcome="auto", approvers=frozenset(), reasons=("autonomy_band",)
+                )
             return _default_approval(flags, budget_exceeded=budget_exceeded)
         return GateDecision(outcome="block", approvers=frozenset(), reasons=("no_verdict",))
     if verdict.decision in ("reject", "needs_info"):
@@ -137,7 +172,10 @@ def gate(
     in_band = (action.tier == "R1" and autonomy in ("L2", "L3")) or (
         action.tier in ("R2", "R3") and autonomy == "L3"
     )
-    if in_band and verdict.decision == "auto_approve" and not forcing and not budget_exceeded:
+    band_verdict = verdict.decision == "auto_approve" or (
+        action.action_type in BAND_ON_NEEDS_APPROVAL and verdict.decision == "needs_approval"
+    )
+    if in_band and band_verdict and not forcing and not budget_exceeded:
         return GateDecision(outcome="auto", approvers=frozenset(), reasons=("autonomy_band",))
 
     reasons: list[str] = []
@@ -178,6 +216,8 @@ def approvers_for(
 
 
 __all__ = [
+    "AUTO_POLICYLESS",
+    "BAND_ON_NEEDS_APPROVAL",
     "DEFAULT_APPROVER",
     "FLAG_APPROVERS",
     "FORCING_FLAGS",

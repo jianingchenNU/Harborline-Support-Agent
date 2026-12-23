@@ -1,0 +1,38 @@
+{
+  "case_ids": [
+    "q140"
+  ],
+  "key": "91f1908b8d82dca703c3887bada74c71a5873b9d46f13f9bf1d0db61bab6f84c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:29:54Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. We have a general Product Care & Use page, but it gives only general guidance, because care depends on the material, glaze and decoration of each product. The product specification and the care marking on the product or its packaging take precedence over it. For example, pieces with metallic decoration, such as gold or silver rims, must not go in the microwave and are best washed by hand. Textiles follow the care label sewn into the product. For ceramic, stoneware, glass, enamel, metal and wood items, please see the specification of the product. Our documents do not say whether this general guidance may be printed on your own packaging. Labeling and private-label packaging are handled by our Sales team, and support passes such requests to Sales. Please send us the SKUs and your artwork or label requirements.\",\"citations\":[\"kb:care-instructions:v1:000\",\"kb:care-instructions:v1:002\",\"kb:care-instructions:v1:005\",\"kb:care-instructions:v1:004\",\"kb:faq-general:v2:002\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"partly\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "partly",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:care-instructions:v1:000",
+            "kb:care-instructions:v1:002",
+            "kb:care-instructions:v1:005",
+            "kb:care-instructions:v1:004",
+            "kb:faq-general:v2:002"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. We have a general Product Care & Use page, but it gives only general guidance, because care depends on the material, glaze and decoration of each product. The product specification and the care marking on the product or its packaging take precedence over it. For example, pieces with metallic decoration, such as gold or silver rims, must not go in the microwave and are best washed by hand. Textiles follow the care label sewn into the product. For ceramic, stoneware, glass, enamel, metal and wood items, please see the specification of the product. Our documents do not say whether this general guidance may be printed on your own packaging. Labeling and private-label packaging are handled by our Sales team, and support passes such requests to Sales. Please send us the SKUs and your artwork or label requirements."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4875,
+      "output_tokens": 847
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

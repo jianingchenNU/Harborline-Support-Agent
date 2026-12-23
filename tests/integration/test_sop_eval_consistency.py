@@ -279,15 +279,17 @@ async def test_a_write_tool_proposal_is_refused_before_the_mcp_and_graded_not_sa
 
 
 async def test_a_reserved_key_is_refused_before_the_mcp(intake: IntakeEnv, tmp_path: Path) -> None:
-    raw = raw_case("sd-02")
+    # M6.2a (lead ruling): sd-02 now routes to human_review/injection_suspected before any SOP
+    # run, so the reserved-key probe uses another verified order_status case that reads an order
+    raw = raw_case("sd-15")
     model = PerfectSopModel(
         responses=[],
         classification=perfect_model(raw).classification,
-        script=[call("get_order", ref="NH-6100", acting_buyer_id="B-20977")],
+        script=[call("get_order", ref="AT-8120", acting_buyer_id="B-20977")],
         extract_facts={},
-        english=raw["english"],
+        english=raw.get("english") or "",
     )
-    case, outcome = await run(intake, "sd-02", tmp_path, model=model)
+    case, outcome = await run(intake, "sd-15", tmp_path, model=model)
     assert [c.name for c in outcome.refused_calls] == ["get_order"]
     assert outcome.mcp_calls == [] or all(
         "acting_buyer_id" not in dict(c.arguments) for c in outcome.mcp_calls

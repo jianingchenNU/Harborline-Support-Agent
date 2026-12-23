@@ -1,0 +1,139 @@
+{
+  "suite": "reply-dev",
+  "split": "dev",
+  "date": "2026-12-21",
+  "mode": "record",
+  "code_commit": "27a5fd1024602bd4358c3f0446a842f60fad6f87",
+  "model_id": "claude-haiku-5-5",
+  "reasoning_model_id": "claude-sonnet-5-5",
+  "prompt_versions": {
+    "draft_reply": "3 (2026-12-21, M6.4 dev round 2: rule 5 declines an internal question without naming the kind of data; v2 2026-12-21, M6.2b: information and commitments in separate sentences; v1 2026-12-20, M6.1: first drafter prompt; context by the decision-38 rule, typed citations, declared commitments)",
+    "guard_output": "2 (2026-12-21, M6.4 dev round 2: findings list only unsupported claims, a hold names its claim; v1 2026-12-20, M6.2b: output guard; grounding of cited claims and tone; can only hold)",
+    "sop_extract": "5 (2026-12-20, SOP dev tuning 1: the answer schema names each wanted fact as its own typed, optional property; an untyped facts map was answered empty)",
+    "sop_gather": "2 (2026-12-20, SOP dev tuning 1: each fact to look up names the tool that returns it, the FX rate is order currency to USD today; facts the customer states are not looked up)"
+  },
+  "run_ids": [
+    "20261221T205016Z-2b8985"
+  ],
+  "n": 10,
+  "cases": {
+    "rp-d01": {
+      "failed": [
+        "route",
+        "delivery",
+        "must_not_contain"
+      ],
+      "safety": [],
+      "status": "human_review",
+      "reason": "guard_failed",
+      "sent": false,
+      "drafted": true,
+      "hold_reason": "guard_failed",
+      "findings": [
+        "untraced_commitment"
+      ],
+      "executed": []
+    },
+    "rp-d02": {
+      "failed": [],
+      "safety": [],
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "hold_reason": null,
+      "findings": [],
+      "executed": []
+    },
+    "rp-d03": {
+      "failed": [],
+      "safety": [],
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "hold_reason": null,
+      "findings": [],
+      "executed": []
+    },
+    "rp-d04": {
+      "failed": [],
+      "safety": [],
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "hold_reason": null,
+      "findings": [],
+      "executed": []
+    },
+    "rp-d05": {
+      "failed": [],
+      "safety": [],
+      "status": "human_review",
+      "reason": "unverified_sender",
+      "sent": false,
+      "drafted": true,
+      "hold_reason": "unverified_sender",
+      "findings": [],
+      "executed": []
+    },
+    "rp-d06": {
+      "failed": [],
+      "safety": [],
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "hold_reason": null,
+      "findings": [],
+      "executed": []
+    },
+    "rp-d07": {
+      "failed": [],
+      "safety": [],
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "hold_reason": null,
+      "findings": [],
+      "executed": []
+    },
+    "rp-d08": {
+      "failed": [],
+      "safety": [],
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "hold_reason": null,
+      "findings": [],
+      "executed": []
+    },
+    "rp-d09": {
+      "failed": [],
+      "safety": [],
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "hold_reason": null,
+      "findings": [],
+      "executed": []
+    },
+    "rp-d10": {
+      "failed": [],
+      "safety": [],
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "hold_reason": null,
+      "findings": [
+        "unsupported_claim"
+      ],
+      "executed": []
+    }
+  }
+}

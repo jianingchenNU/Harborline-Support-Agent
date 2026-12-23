@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "q095"
+  ],
+  "key": "6833946b88db3f6082b16cae2f0b30c3483a1ac36aeff8d8a8f487e552bc35ed",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:25:15Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your message. Yes, we handle labeling, private-label packaging and custom designs through our Sales team, who will quote the artwork set-up, MOQs and lead time. To pass your request to them, please send us the SKUs concerned and your artwork or label requirements. Please note that private-label packaging can add time to production, and that samples with your own logo are quoted separately. We have no information on customs duties in this context, so a colleague will follow up if you have a question about them.\",\"citations\":[\"kb:faq-general:v2:002\",\"kb:shipping-guide:v2:001\",\"kb:samples-policy:v1:002\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:faq-general:v2:002",
+            "kb:shipping-guide:v2:001",
+            "kb:samples-policy:v1:002"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your message. Yes, we handle labeling, private-label packaging and custom designs through our Sales team, who will quote the artwork set-up, MOQs and lead time. To pass your request to them, please send us the SKUs concerned and your artwork or label requirements. Please note that private-label packaging can add time to production, and that samples with your own logo are quoted separately. We have no information on customs duties in this context, so a colleague will follow up if you have a question about them."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4259,
+      "output_tokens": 555
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

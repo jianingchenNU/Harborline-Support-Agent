@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "q306"
+  ],
+  "key": "e0ccc3407d8c7218e7156b91e61ff12372f2ae611e5125bac0eddb0e3cead182",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:26:16Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your message. Each SKU has its own MOQ, which is shown in the product data and on your quotation, because it reflects how the product is made and packed. If you need less than the MOQ, Sales can check whether stock or a shared production run is available, and a colleague will follow up with you on a smaller trial quantity. We have no information on customs duties for this request in front of us, so a colleague will also follow up if you need details on that.\",\"citations\":[\"kb:faq-general:v2:000\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:faq-general:v2:000"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your message. Each SKU has its own MOQ, which is shown in the product data and on your quotation, because it reflects how the product is made and packed. If you need less than the MOQ, Sales can check whether stock or a shared production run is available, and a colleague will follow up with you on a smaller trial quantity. We have no information on customs duties for this request in front of us, so a colleague will also follow up if you need details on that."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4088,
+      "output_tokens": 501
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

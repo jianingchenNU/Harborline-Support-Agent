@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "q306"
+  ],
+  "key": "6092387449cedb522947df026b443af6c5b3b71f95f8d89bf3b37245135c1b3a",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:30:18Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Each SKU has its own MOQ, shown in the product data and on your quotation, and it differs by product because it reflects how the product is made and packed. If you need less than the MOQ, please ask Sales whether stock or a shared production run is available for the product you have in mind.\",\"citations\":[\"kb:faq-general:v2:000\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:faq-general:v2:000"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Each SKU has its own MOQ, shown in the product data and on your quotation, and it differs by product because it reflects how the product is made and packed. If you need less than the MOQ, please ask Sales whether stock or a shared production run is available for the product you have in mind."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5059,
+      "output_tokens": 170
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
 SOP_DIR = Path(__file__).resolve().parent
 SPLITS: dict[str, Path] = {"dev": SOP_DIR / "dev.jsonl", "test": SOP_DIR / "test.jsonl"}
@@ -54,6 +54,10 @@ class Order(_Strict):
     paid_minor: StrictInt
     refunded_minor: StrictInt
     lines: list[OrderLine]
+    # M6.4 (reply eval): optional order fields the eval's commerce-mcp passes through
+    # (`incoterm` replaces its default "FOB"); absent in every SOP case
+    incoterm: StrictStr | None = None
+    payment_terms: StrictStr | None = None
 
 
 class BuyerProfile(_Strict):
@@ -66,6 +70,17 @@ class ErpError(_Strict):
 
     type: Literal["Unavailable", "NotFound"]
     after: StrictInt = Field(ge=0)
+
+
+class Shipment(_Strict):
+    """M6.4 (reply eval, dev round 2): the shipment of the case's order, so the tracking answer
+    agrees with the order (no SOP case carries one: they keep the default DELIVERED body). Only
+    the keys the case file states replace the default's (null included)."""
+
+    status: Literal["booked", "IN_TRANSIT", "DELIVERED"]
+    pol: StrictStr | None = None
+    etd: StrictStr | None = None
+    eta: StrictStr | None = None
 
 
 class ErpState(_Strict):
@@ -81,6 +96,19 @@ class ErpState(_Strict):
     invoices: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
     products: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]])
     errors: dict[str, ErpError] = Field(default_factory=dict[str, ErpError])
+    # M6.4 (reply eval, lead ruling on rp-t11): what the code-only read `get_reference_scope`
+    # answers per reference; a reference not named here is "none" (no SOP case names one)
+    reference_scopes: dict[str, Literal["own", "other", "none"]] = Field(
+        default_factory=dict[str, Literal["own", "other", "none"]]
+    )
+    shipment: Shipment | None = None
+
+    @model_validator(mode="after")
+    def _delivered_needs_a_date(self) -> Self:
+        delivered = self.shipment is not None and self.shipment.status == "DELIVERED"
+        if delivered and self.delivered_at is None:
+            raise ValueError("a DELIVERED shipment needs delivered_at")
+        return self
 
 
 class ExpectedTool(_Strict):

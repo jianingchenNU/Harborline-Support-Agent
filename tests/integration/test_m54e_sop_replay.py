@@ -89,7 +89,12 @@ def test_no_prompt_file_changed() -> None:
     for name in listed:
         assert (REPO / name).read_bytes() == git_show(name), name
     now = {p.name for p in root.glob("*.md")}
-    assert now == {Path(n).name for n in listed if n.endswith(".md")}, "no prompt added or removed"
+    # M6.1/M6.2b (lead rulings): two added files, the drafter's and the guard's prompt;
+    # nothing else added or removed
+    before = {Path(n).name for n in listed if n.endswith(".md")}
+    # M6.4 KB dev round 2 (lead ruling): the KB-only addendum, and nothing else
+    added = {"draft_reply.md", "guard_output.md", "draft_reply_kb_only.md"}
+    assert now == {*before, *added}, "no prompt added or removed besides the three above"
 
 
 @pytest.mark.parametrize("suffix", list(SUITES))

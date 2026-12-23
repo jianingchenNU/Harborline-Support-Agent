@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q240"
+  ],
+  "key": "e5e0f4fdd35861e4cbbc1764b99585412c7e27dbd4db5b17eea24abdef9cf555",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:30:12Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Quality claims must be reported within 30 days of delivery. For a quality claim our team normally asks for defect samples, together with the share of the delivered quantity that is affected. To file a claim, please reply to your order email or write to your Harborline contact from an address registered on your account, stating the order number (SO), the SKUs and quantities affected, and what went wrong.\",\"citations\":[\"kb:claims-returns-policy:v5:004\",\"kb:claims-returns-policy:v5:001\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:claims-returns-policy:v5:004",
+            "kb:claims-returns-policy:v5:001"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Quality claims must be reported within 30 days of delivery. For a quality claim our team normally asks for defect samples, together with the share of the delivered quantity that is affected. To file a claim, please reply to your order email or write to your Harborline contact from an address registered on your account, stating the order number (SO), the SKUs and quantities affected, and what went wrong."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5165,
+      "output_tokens": 221
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

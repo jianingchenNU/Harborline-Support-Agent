@@ -18,6 +18,7 @@ its privileges): the runtime role is `mcp_app`, the owner URL is for migrations 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from functools import lru_cache
 
 from starlette.applications import Starlette
 
@@ -27,6 +28,7 @@ from commerce_mcp.evidence import PgPhotoEvidenceReader, PhotoEvidenceReader
 from commerce_mcp.settings import McpSettings, get_mcp_settings
 from commerce_mcp.store import McpStore, PgMcpStore
 from commerce_mcp.tokens import KeySet
+from common.clock import resolve_clock
 from common.db import create_engine
 from common.logging import configure_logging
 from erp_gateway.fake import FakeErpAdapter
@@ -38,6 +40,10 @@ from policy import default_registry
 
 
 def build_app(settings: McpSettings) -> Starlette:
+    # M6.4: the service clock (a fixed demo clock only with the fake ERP; commerce-mcp has no
+    # model, so `model_mode=None`; refused otherwise even when the settings object skipped
+    # validation). Tokens, the store and the fake ERP all read this clock.
+    clock = resolve_clock(settings.fixed_now, model_mode=None, erp_adapter=settings.erp_adapter)
     if settings.mcp_service_token is None or not settings.mcp_service_token.get_secret_value():
         raise RuntimeError("MCP_SERVICE_TOKEN is required to serve commerce-mcp")
     if not settings.logistics_url:
@@ -58,13 +64,13 @@ def build_app(settings: McpSettings) -> Starlette:
     else:
         if not settings.erp_fake_seed_dir.is_dir():
             raise RuntimeError(f"ERP_FAKE_SEED_DIR {settings.erp_fake_seed_dir} does not exist")
-        erp = FakeErpAdapter.from_seed_dir(settings.erp_fake_seed_dir, logistics)
+        erp = FakeErpAdapter.from_seed_dir(settings.erp_fake_seed_dir, logistics, clock=clock)
 
     # M3.8: photo evidence is read from the agent database with the same runtime role
     # (`mcp_app`: SELECT on one view of schema app).
     startup: list[Callable[[], Awaitable[None]]] = []
     engine = create_engine(settings.mcp_database_url.get_secret_value())
-    pg_store = PgMcpStore(engine)
+    pg_store = PgMcpStore(engine, clock=clock)
     closers.extend([pg_store.aclose, engine.dispose])
     # R10: never serve as the owner of schema mcp (it could rewrite the audit)
     startup.append(pg_store.check_runtime_role)
@@ -90,6 +96,7 @@ def build_app(settings: McpSettings) -> Starlette:
             # build_server, never taken from a request
             auto_execute=settings.mcp_auto_execute_actions,
             evidence=evidence,
+            clock=clock,
         ),
         service_token=settings.mcp_service_token,
         allowed_hosts=settings.mcp_allowed_hosts,
@@ -98,6 +105,19 @@ def build_app(settings: McpSettings) -> Starlette:
     )
 
 
-app = build_app(get_mcp_settings())
+@lru_cache(maxsize=1)
+def _app() -> Starlette:
+    return build_app(get_mcp_settings())
 
-__all__ = ["app", "build_app"]
+
+def __getattr__(name: str) -> Starlette:
+    """`app` is built from the environment on first access (`uvicorn commerce_mcp.asgi:app`
+    reads it at start-up, so every guard of `build_app` still runs before serving). M6.4: lazy,
+    so importing `build_app` with explicit settings does not first build an app from the
+    environment (the demo-clock refusal tests build one from settings that skipped validation)."""
+    if name == "app":
+        return _app()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = ["app", "build_app"]  # noqa: F822  # pyright: ignore[reportUnsupportedDunderAll]

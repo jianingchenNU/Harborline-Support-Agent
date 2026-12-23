@@ -44,6 +44,7 @@ from fakes.intake_env import FIXED_NOW, IntakeEnv
 from fakes.m51c_env import deliver
 from fakes.m52_env import EVIL_AUTH, STRANGER, run_mail
 from fakes.m52b_env import arm_order
+from fakes.m61_env import KeywordReranker, ingest_kb, kb_deps
 from fakes.sop_env import FINISH, RecordingMcp, assert_parked, call
 
 pytestmark = pytest.mark.integration
@@ -213,7 +214,15 @@ async def test_an_unverified_sender_who_needs_account_data_ends_with_its_own_rea
     assert run.result.sender is not None and run.result.sender["verified"] is False
     assert run.result.review_reason == "unverified_sender"
     assert run.sop_results[0]["review_reason"] == "unverified_sender"
-    assert run.result.path[-3:] == ["run_sop", "human_review", "update_ticket"]
+    # M6.1 (1.3): the explanation is drafted and held before the human review
+    assert run.result.path[-6:] == [
+        "run_sop",
+        "draft_reply",
+        "guard_output",
+        "send_gate",
+        "human_review",
+        "update_ticket",
+    ]
     assert "unverified_sender" in run.result.flags  # the per-run flag stays
     t = run.ticket
     assert (t.status, t.status_reason) == ("human_review", "unverified_sender")
@@ -232,14 +241,23 @@ async def test_an_unverified_sender_who_needs_account_data_ends_with_its_own_rea
 async def test_an_unverified_sender_whose_sop_needs_no_account_data_is_not_touched(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
+    await ingest_kb(intake)
     run = await run_mail(
-        intake, mcp, mid="us-2", auth_results=FAILING_AUTH_RESULTS, intent="other", script=[]
+        intake,
+        mcp,
+        mid="us-2",
+        auth_results=FAILING_AUTH_RESULTS,
+        intent="other",
+        script=[],
+        deps_extra=kb_deps(KeywordReranker("")),  # M6.1: SOP-GEN-01 answers from the KB
     )
     assert run.sop_results[0]["sop_id"] == "SOP-GEN-01"
-    assert run.result.review_reason is None
-    assert run.ticket.flags == []
-    assert run.events_of("ticket.unverified_sender") == []
-    assert (run.ticket.status, run.ticket.status_reason) == ("triaged", None)
+    assert run.result.review_reason is None  # the SOP itself ends cleanly
+    # M6.3: its draft cannot go to an unverified sender: the send gate holds it (flag, event and
+    # human_review `unverified_sender`, as for every unverified sender), nothing is sent
+    assert run.ticket.flags == ["unverified_sender"]
+    assert len(run.events_of("ticket.unverified_sender")) == 1
+    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "unverified_sender")
 
 
 async def test_a_spoofed_threaded_reply_gets_the_reason_in_its_run_and_the_reply_flag_only(

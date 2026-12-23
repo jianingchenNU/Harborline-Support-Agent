@@ -1,0 +1,38 @@
+{
+  "case_ids": [
+    "demo-1"
+  ],
+  "key": "bb10498181517c18929cfb5b656bcaca11d3e0a2db3cf2714b22b50ff592e511",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T02:13:01Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Your order with PO JO-1012 (SO-2026-15039) has the status SHIPPED.\",\"detail\":\"Supported by s0-c0 status SHIPPED; no issue.\"},{\"check\":\"grounding\",\"claim\":\"The planned arrival at the port of discharge GBFXT is 2026-12-13, with the planned discharge on 2026-12-13 as well.\",\"detail\":\"Supported by s0-c1 eta 2026-12-13 and s0-c0 ARRI/DISC events; no issue.\"},{\"check\":\"grounding\",\"claim\":\"It departed from CNNGB on 2026-11-11 with carrier MAERSK under B/L HLBN00005039, in container MSKU1936767 (sea LCL).\",\"detail\":\"Only planned departure (PLN) is recorded for 2026-11-11; the DEPA ACT event also exists at 2026-11-11 so the departure is actual; carrier, B/L, container and mode are all stated in s0-c1. Supported.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Your order with PO JO-1012 (SO-2026-15039) has the status SHIPPED.",
+          "detail": "Supported by s0-c0 status SHIPPED; no issue."
+        },
+        {
+          "check": "grounding",
+          "claim": "The planned arrival at the port of discharge GBFXT is 2026-12-13, with the planned discharge on 2026-12-13 as well.",
+          "detail": "Supported by s0-c1 eta 2026-12-13 and s0-c0 ARRI/DISC events; no issue."
+        },
+        {
+          "check": "grounding",
+          "claim": "It departed from CNNGB on 2026-11-11 with carrier MAERSK under B/L HLBN00005039, in container MSKU1936767 (sea LCL).",
+          "detail": "Only planned departure (PLN) is recorded for 2026-11-11; the DEPA ACT event also exists at 2026-11-11 so the departure is actual; carrier, B/L, container and mode are all stated in s0-c1. Supported."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5697,
+      "output_tokens": 351
+    }
+  },
+  "suite": "demo"
+}

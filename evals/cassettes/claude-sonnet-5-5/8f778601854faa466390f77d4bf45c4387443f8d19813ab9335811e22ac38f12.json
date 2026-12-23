@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d09"
+  ],
+  "key": "8f778601854faa466390f77d4bf45c4387443f8d19813ab9335811e22ac38f12",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T19:47:12Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"delivery_delay_complaint\",\"text\":\"Thank you for your message, and we are sorry that NH-5109 has not reached you. Our records show order NH-5109 (SO-2026-04109) as shipped by sea under B/L HLBN26110457, with an ETD of 2026-10-01 and an ETA of 2026-12-01. No tracking events are recorded yet in our shipment record, so we cannot confirm the current position of the goods from it. A colleague will check the shipment status with the carrier and follow up with you directly on the delay and the next steps.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "delivery_delay_complaint",
+          "text": "Thank you for your message, and we are sorry that NH-5109 has not reached you. Our records show order NH-5109 (SO-2026-04109) as shipped by sea under B/L HLBN26110457, with an ETD of 2026-10-01 and an ETA of 2026-12-01. No tracking events are recorded yet in our shipment record, so we cannot confirm the current position of the goods from it. A colleague will check the shipment status with the carrier and follow up with you directly on the delay and the next steps."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3406,
+      "output_tokens": 789
+    }
+  },
+  "suite": "reply-dev"
+}

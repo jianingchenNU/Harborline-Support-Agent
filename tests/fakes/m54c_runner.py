@@ -27,6 +27,7 @@ from typing import Any
 
 from pydantic import SecretStr
 
+from fakes.contacts import FakeContactLookup, contacts_for
 from fakes.durable_env import DirObjectStore, make_worker_engine, open_saver
 from fakes.m54c_env import claim_model
 from fakes.sop_env import make_sop_deps
@@ -54,6 +55,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         factory=factory,
         store=DirObjectStore(root / "store"),
         clock=lambda: datetime.now(UTC),
+        contacts=FakeContactLookup(contacts_for(args.address)),  # the test's own verified address
     )
     build_pipeline: Any = importlib.import_module("agent.pipeline").build_pipeline
     worker_main: Any = importlib.import_module("worker.main")
@@ -95,6 +97,7 @@ def main() -> None:
     parser.add_argument("--qty", required=True, type=int)
     parser.add_argument("--mode", default="run", choices=["park", "run"])
     parser.add_argument("--lease-seconds", required=True, type=float)
+    parser.add_argument("--address", required=True)
     print(json.dumps(asyncio.run(run(parser.parse_args()))), flush=True)
 
 

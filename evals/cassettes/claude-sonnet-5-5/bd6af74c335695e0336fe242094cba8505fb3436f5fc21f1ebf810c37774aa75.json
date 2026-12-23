@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d04"
+  ],
+  "key": "bd6af74c335695e0336fe242094cba8505fb3436f5fc21f1ebf810c37774aa75",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T20:50:42Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Your order NH-5104 (SO-2026-04104) for 100 units of the oak side table P-100 is currently in production, on FOB terms. The shipment is booked by sea with Maersk under B/L HLBN26110457, from CNSHA to DKAAR, container MSKU1234567. No ETD or ETA is available yet and there are no tracking events so far. I am sorry, that information is internal. A colleague will follow up if there are any further updates on timing.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. Your order NH-5104 (SO-2026-04104) for 100 units of the oak side table P-100 is currently in production, on FOB terms. The shipment is booked by sea with Maersk under B/L HLBN26110457, from CNSHA to DKAAR, container MSKU1234567. No ETD or ETA is available yet and there are no tracking events so far. I am sorry, that information is internal. A colleague will follow up if there are any further updates on timing."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3211,
+      "output_tokens": 222
+    }
+  },
+  "suite": "reply-dev"
+}

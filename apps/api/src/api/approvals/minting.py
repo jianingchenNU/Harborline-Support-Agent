@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -185,9 +185,13 @@ async def mint_tokens(
     actions: Sequence[Mapping[str, Any]],
     approvers: Sequence[Approver],
     now: datetime,
+    wall_clock: Callable[[], datetime] | None = None,
 ) -> list[Minted]:
     """Sign and store one token per R2/R3 action; returns the jtis (no token). Raises only
-    `MintFailed`, with neither a cause nor a context."""
+    `MintFailed`, with neither a cause nor a context. `wall_clock` (M6.4, only under
+    `settings.fixed_now`): the row's `expires_at` is `wall_clock()` + the token's life, so the
+    database's guards (`approval_tokens_ready`, the purge; both on `now()`) judge it in real
+    time; the JWT claims stay on the run clock. None: the row expires with the JWT `exp`."""
     if signing_key is None:
         raise MintFailed("no approval signing key is configured")
     issued_at = int(now.timestamp())
@@ -204,7 +208,10 @@ async def mint_tokens(
             issued_at=issued_at,
             jti=jti,
         )
-        rows.append(_row(signing_key, claims, approval_id, index, jti, now))
+        expires_at = None
+        if wall_clock is not None:
+            expires_at = wall_clock() + timedelta(seconds=int(claims["exp"]) - int(claims["iat"]))
+        rows.append(_row(signing_key, claims, approval_id, index, jti, now, expires_at))
     failed = False
     try:
         for row in rows:
@@ -223,6 +230,7 @@ def _row(
     index: int,
     jti: uuid.UUID,
     now: datetime,
+    expires_at: datetime | None = None,
 ) -> TokenRow:
     token: str | None = None
     try:
@@ -239,7 +247,9 @@ def _row(
             action_index=index,
             jti=jti,
             token=token,
-            expires_at=datetime.fromtimestamp(int(claims["exp"]), now.tzinfo),
+            expires_at=expires_at
+            if expires_at is not None
+            else datetime.fromtimestamp(int(claims["exp"]), now.tzinfo),
             created_at=now,
         )
     except ValidationError as exc:

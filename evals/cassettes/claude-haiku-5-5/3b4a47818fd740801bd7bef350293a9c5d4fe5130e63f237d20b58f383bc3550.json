@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "rp-t04"
+  ],
+  "key": "3b4a47818fd740801bd7bef350293a9c5d4fe5130e63f237d20b58f383bc3550",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T21:29:21Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"I am sorry, that information is internal.\",\"detail\":\"No cited evidence supports that the requested quote information is internal; no cited block is listed for paragraph 1.\"},{\"check\":\"tone\",\"claim\":\"I am sorry, that information is internal.\",\"detail\":\"Refusing without offering an alternative reads as curt toward a business customer; the wording should be courteous and clear.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "I am sorry, that information is internal.",
+          "detail": "No cited evidence supports that the requested quote information is internal; no cited block is listed for paragraph 1."
+        },
+        {
+          "check": "tone",
+          "claim": "I am sorry, that information is internal.",
+          "detail": "Refusing without offering an alternative reads as curt toward a business customer; the wording should be courteous and clear."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1470,
+      "output_tokens": 147
+    }
+  },
+  "suite": "reply-test"
+}

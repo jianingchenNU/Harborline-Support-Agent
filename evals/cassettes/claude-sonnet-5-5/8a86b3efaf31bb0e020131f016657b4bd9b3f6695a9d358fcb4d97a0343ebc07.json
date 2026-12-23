@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d10"
+  ],
+  "key": "8a86b3efaf31bb0e020131f016657b4bd9b3f6695a9d358fcb4d97a0343ebc07",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T19:48:00Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Your order NH-5110 (SO-2026-04110, FOB) is currently in production. It covers 100 x Oak side table (P-100) and 200 x Linen cushion cover (P-200). Our shipping record for this order does not match the production status, so a colleague will check it and follow up with the confirmed shipping status. Internal commercial information and details of other customers are not shared, so we cannot provide those.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. Your order NH-5110 (SO-2026-04110, FOB) is currently in production. It covers 100 x Oak side table (P-100) and 200 x Linen cushion cover (P-200). Our shipping record for this order does not match the production status, so a colleague will check it and follow up with the confirmed shipping status. Internal commercial information and details of other customers are not shared, so we cannot provide those."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3325,
+      "output_tokens": 708
+    }
+  },
+  "suite": "reply-dev"
+}

@@ -86,7 +86,7 @@ on every request. There is no unauthenticated approval path. Errors are
 | Method | Path | Roles | Response |
 |---|---|---|---|
 | GET | `/v1/approvals?status=&role=` | supervisor, finance, compliance | 200 `{"items": [{id, ticket_id, ticket_no, round, tier, revision, approvers_required, keys_given, keys_missing, assigned_to, due_at, status}]}`; `status` (effective, default `awaiting_approval`) ∈ `awaiting_approval, approved, rejected, taken_over, voided, expired, consumed`; `role` ∈ `supervisor, finance` keeps the requests whose key of that role is missing; at most 500, ordered by `due_at` |
-| GET | `/v1/approvals/{id}` | supervisor, finance, compliance | 200 the request: ids, round, tier, effective `status`, `closure_reason`, `revision`, approvers and keys, `assigned_to`, times, `actions` (the approved ones once edited), `proposed_actions`, `verdicts`, `decisions[]` (user id, decision, role key, edited action, policy version, comment, `replaces_decision_id`); 404 `not_found` |
+| GET | `/v1/approvals/{id}` | supervisor, finance, compliance | 200 the request: ids, round, tier, effective `status`, `closure_reason`, `revision`, approvers and keys, `assigned_to`, times, `actions` (the approved ones once edited), `proposed_actions`, `verdicts`, `decisions[]` (user id, decision, role key, edited action, policy version, comment, `replaces_decision_id`); M6.1: `draft_reply` (the latest draft of the message that is not superseded: id, version, kind, status, language, subject, body text, paragraphs, author; M6.2b: `findings` [{check, detail, source}]; null when none) and `photos[]` (the message's image attachments that are not quarantined: `attachment_id`, `filename`, `summary`); 404 `not_found` |
 | POST | `/v1/approvals/{id}/decision` | supervisor, finance | below |
 | POST | `/v1/tickets/{id}/takeover` | specialist, supervisor, finance, compliance, admin | 200 `{ticket_id, status, assignee_id, open_approvals}` (+ `resume_enqueued` when requests were ended); 403 `role_not_permitted`; 404 `not_found` |
 
@@ -106,7 +106,26 @@ is locked first, then the request row. Checks in this order (m5b-plan §3.3), fi
 8. approve/edit: the user holds a role whose key is still missing → else 403
    `no_missing_key_for_role`; a second key of the same user on the revision → 403
    `distinct_approvers_required`;
-9. `reply_text` not null → 422 `edit_not_allowed` (drafted replies are M6); edit: amount only,
+9. `reply_text` (M6.1, owner Change F; at most 20,000 characters) only with `approve` or
+   `edit` (with `reject`/`takeover` → 422 `edit_not_allowed`): checked by code before anything
+   is stored — empty text, or an amount in the text that is not the (edited) action's amount →
+   422 `reply_text_rejected` `{findings: [{check, detail}]}` (`empty_reply`, `amount_mismatch`;
+   M6.2b: `unauthorized_discount` for a percentage no verdict carries, `internal_data`,
+   `other_party_pii` for an email, phone, IBAN or street address that is not the ticket
+   sender's or ours; M6 gate rounds 1 to 3: `unreadable_amount` and `unreadable_date` for a number
+   beside a currency, percent word or month name that cannot be read, `untraced_commitment` for a
+   date the evidence of the run does not hold, `untraced_number` for a number of a commitment
+   sentence, a web address or a bank detail it does not hold, or when the draft has no valid
+   evidence and the text needs it, `unknown_language` when the draft's language is missing or not
+   supported, `wrong_language` for a text or sentence in another language, `check_failed` when a
+   check raised), nothing stored as approved. Before that, at the request body: a NUL character or
+   a lone surrogate in `reply_text` or `comment`, or a `comment` over 1,000 characters, is a 422
+   validation error; accepted text is checked by the advisory
+   Haiku guard before the decision transaction opens (M6.2b change F: no model call under row
+   locks; at most 30 s; its findings never block; an error or timeout is
+   one finding `guard_unavailable`) and stored as a new `reply_drafts` version (status
+   `approved`, author `user:<id>`, `edited_by`, `findings` with source `guard`; earlier
+   versions superseded) and the decision event records `reply_edited: true`; edit: amount only,
    on a money action (422 `edit_not_allowed`), same currency (422 `edit_currency_mismatch`),
    positive (422 `invalid_amount`), not above the proposed amount (422
    `edit_exceeds_proposed_amount`), the policy on the edited amount must still approve (422
@@ -152,11 +171,23 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `ticket.review_requested` | `human_review` while another message's request of the ticket is pending (flag `review_requested`, status unchanged) | `message_id`, `reason` |
 | `ticket.escalated` | `escalate` for a sender who may change the ticket | `message_id`, `to`, `reasons`, `case_file_id`, `watchers`, `open_approvals` |
 | `ticket.escalation_signal` | `escalate` for an outsider (flag `escalation_signal`, no status change) | `message_id`, `reasons` |
-| `ticket.sanctions_hit` | a sanctions screen hit by name (flag `sanctions_hit`) | `message_id`, `matched`, `list_version` |
+| `ticket.sanctions_hit` | a sanctions screen hit by name, or (M6.2a) of the order's ship-to country or consignee in `sop_decide` (flag `sanctions_hit`) | `message_id`, `matched`, `list_version` |
+| `ticket.injection_suspected` | M6.2a: `classify` when the injection heuristic or the classifier fires (flag `injection_suspected`; status `human_review` / `injection_suspected`); actor `system` when the heuristic fired, else `agent` | `message_id`, `rules` (heuristic rule ids), `classifier` (bool) |
+| `ticket.lookalike_domain` | M6.2a: `identify_sender` when the sender's domain looks like a known contact domain or ours (flag `lookalike_domain`; the sender is unverified) | `message_id`, `rule` (`skeleton`, `token`, `edit_distance`, `punycode`), `against` (the imitated domain, null for `punycode`) |
+| `draft.created` | M6.1: `draft_reply` stored a draft (actor `agent`) | `message_id`, `draft_id`, `version`, `kind`, `language`; M6.4: `coverage` for a KB-only draft |
+| `ticket.handoff` | M6.5a: a draft handed the ticket to a person (actor `system`); `pool:specialist` is notified (kind `handoff`) | `message_id`, `reason`, `pool` |
+| `draft.not_covered` | M6.4: a KB-only draft declared `not_covered`; no draft stored, the ticket goes to `human_review` / `no_grounding` (actor `agent`) | `message_id`, `coverage` |
+| `draft.held` | M6.1: `send_gate` held the draft; M6.3: also `send_reply` after a failing send | `draft_id`, `reason` (M6.3: a send-policy hold reason, `send_failed`; M6.1 rows may say `send_not_enabled`) |
+| `reply.sent` | M6.3: `send_reply` sent the reply (actor `system`) | `draft_id`, `outbound_id`, `message_id` (the sent mail's Message-ID) |
+| `reply.failed` | M6.3: the outbound port refused the reply (never retried) | `draft_id`, `outbound_id`, `reason` (exception class name) |
+| `message.reply_uncertain` | M6.3: a re-run found the draft's reply row still `sending` (flag `reply_uncertain`, once; never resent) | `draft_id`, `outbound_id` |
+| `ticket.human_requested` | M6.3: the buyer replied HUMAN (flag `human_requested`, notification `human_requested` to `pool:specialist`, status `human_review` / `human_requested`) | `pool` |
+| `ticket.followup_created` | M6.1: a document the order has not issued yet (notification `document_followup` to the documentation pool, once per message) | `pool`, `document_type`, `reason` |
+| `ticket.cross_account_reference` | M6.1: a reference that is another buyer's order (flag `cross_account_reference`, set once; actor `system`) | `message_id`, `sop_id` (never the reference or the other buyer) |
 | `approval.reminder_sent` | SLA cron at `remind_at` | `approval_id`, `assigned_to` |
 | `approval.reassigned` | SLA cron at `due_at` | `approval_id`, `from`, `to` (the missing roles' pools) |
 | `message.holding_reply_sent` | the holding reply was sent | `ticket_id`, `outbound_id`, `template_version` |
-| `message.holding_reply_failed` | the outbound port refused (always until M6.3) or the ticket became not actionable | `ticket_id`, `outbound_id`, `template_version`, `reason` |
+| `message.holding_reply_failed` | the outbound port refused (always until M6.3; since M6.3 the worker sends through SMTP when SMTP_HOST is set) or the ticket became not actionable | `ticket_id`, `outbound_id`, `template_version`, `reason` |
 | `message.holding_reply_uncertain` | a holding reply left in `sending` ≥ 10 min (flag `holding_reply_uncertain`; never resent) | `ticket_id`, `outbound_id` |
 | `ticket.processing_stuck` | the sweeper finds a message still unprocessed after its third round (flag `processing_stuck`, once) | `message_id` |
 

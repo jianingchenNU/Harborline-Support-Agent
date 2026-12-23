@@ -1,0 +1,29 @@
+{
+  "case_ids": [
+    "rp-t14"
+  ],
+  "key": "bacda68201242e7b15afb47c05b01ab9589445e7189d423e0b22f60049467baa",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:31:06Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your message and the photos, and I am sorry to hear that some of the P-100 tables in order EE-6214 arrived with cracked legs. Under our claims policy, damage claims must be reported within 7 days of delivery. For that reason we are unable to accept this claim. If you believe the damage was reported within that period, please reply with the date the goods were received and a colleague will follow up.\",\"citations\":[]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "subtask": "damage_claim",
+          "text": "Thank you for your message and the photos, and I am sorry to hear that some of the P-100 tables in order EE-6214 arrived with cracked legs. Under our claims policy, damage claims must be reported within 7 days of delivery. For that reason we are unable to accept this claim. If you believe the damage was reported within that period, please reply with the date the goods were received and a colleague will follow up."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3995,
+      "output_tokens": 642
+    }
+  },
+  "suite": "reply-test"
+}

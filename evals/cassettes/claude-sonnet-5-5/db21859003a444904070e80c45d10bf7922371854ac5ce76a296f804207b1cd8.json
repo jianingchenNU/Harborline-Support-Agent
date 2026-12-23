@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q191"
+  ],
+  "key": "db21859003a444904070e80c45d10bf7922371854ac5ce76a296f804207b1cd8",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:30:05Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your question. Under our standard terms, the remaining balance is paid by T/T before shipment, and shipment is released once the balance has been received. If a payment has not reached us, please send the bank transfer receipt to your Harborline contact so that finance can trace it.\",\"citations\":[\"kb:payment-terms:v3:004\",\"kb:payment-terms:v3:000\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"partly\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "partly",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:payment-terms:v3:004",
+            "kb:payment-terms:v3:000"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your question. Under our standard terms, the remaining balance is paid by T/T before shipment, and shipment is released once the balance has been received. If a payment has not reached us, please send the bank transfer receipt to your Harborline contact so that finance can trace it."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5192,
+      "output_tokens": 538
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

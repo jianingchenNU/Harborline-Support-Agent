@@ -4,8 +4,9 @@ The inbound job runs `agent.pipeline` (the ticket graph, durable since M5.1b) fo
 message. Models come from `build_runtime_router` (`MODEL_MODE`): none by default, replay of
 committed cassettes (`CASSETTE_DIR`; a missing directory stops the worker at start-up), or
 ledger-metered live models only with RUNTIME_LIVE_MODELS=true and RUNTIME_LEDGER_PATH (M5.0b).
-Until M6.3 binds the send adapter the outbound port refuses to send. The sender's contact is
-looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without them the lookup
+The outbound port is the SMTP adapter when SMTP_HOST is set (M6.3, `build_outbound`; compose
+points the worker at Mailpit) and refuses every send otherwise (fail closed). The sender's
+contact is looked up through commerce-mcp (`MCP_URL`, `MCP_SERVICE_TOKEN`); without them the lookup
 is `Unavailable` and the message goes to a human. The same HTTP caller is given to the graph
 as `GraphDeps.mcp_call_tool` for `agent.tools.mcp_caller` (the only builder of `_meta`): the SOP
 subgraph sends its model-proposed read calls through it (M5.2). The tools' input schemas are
@@ -47,21 +48,25 @@ from agent.approvals import (
     read_effective,
 )
 from agent.contacts import McpContactLookup
-from agent.deps import GraphDeps
-from agent.llm.router import build_runtime_router
-from agent.outbound import RefusingOutboundMail
+from agent.deps import GraphDeps, check_auto_execute_actions
+from agent.llm.router import ModelRouter, build_runtime_router
+from agent.outbound import OutboundMail, RefusingOutboundMail
+from agent.outbound_smtp import SmtpOutboundMail
 from agent.pipeline import ThreadBusy, build_pipeline
 from agent.runs.effects import fenced_transaction
 from agent.runs.lease import LEASE_DURATION, Lease, LeaseLost, acquire, live_until, release
 from agent.runs.move import move_if_routed
 from agent.tools.mcp_http import McpHttpToolCaller
 from agent.tools.schemas import ToolSchemas
-from common.config import get_settings
+from common.clock import resolve_clock
+from common.config import Settings, get_settings
 from common.db import create_engine, make_session_factory
 from common.logging import get_logger
 from common.storage import S3ObjectStore
 from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
+from rag.embedding import TeiEmbedder
+from rag.rerank import TeiReranker
 from worker.sla import approval_sla_tick
 from worker.sweeper import sweep
 
@@ -353,11 +358,36 @@ async def read_tool_schemas(caller: McpHttpToolCaller) -> dict[str, dict[str, An
         return None
 
 
+def build_outbound(settings: Settings) -> OutboundMail:
+    """M6.3: the one outbound port of the worker process: the SMTP adapter when SMTP_HOST is
+    set, else the refusing port (fail closed: nothing can send)."""
+    if settings.smtp_host:
+        return SmtpOutboundMail(settings.smtp_host, settings.smtp_port, settings.smtp_from)
+    return RefusingOutboundMail()
+
+
 async def on_startup(ctx: dict[str, Any]) -> None:
+    await start(ctx, get_settings())
+
+
+async def start(
+    ctx: dict[str, Any],
+    settings: Settings,
+    *,
+    models: ModelRouter | Any = None,
+    clock: Callable[[], datetime] | None = None,
+    wall_clock: Callable[[], datetime] | None = None,
+) -> None:
+    """Everything the worker's start-up does after reading its settings (M6.4: also run on the
+    host by the demo recorder, `evals.demo.record`). `models=None` → `build_runtime_router`,
+    `clock=None` → `resolve_clock` (the service's own rules); an override replaces only that
+    field of `GraphDeps` (and the jobs' `ctx["clock"]`); the caller owns an override clock.
+    `wall_clock` (`GraphDeps.wall_clock`, the reply rate window): None → the real UTC clock when
+    the settings fix the clock (`settings.fixed_now`), else none (the run clock); the demo
+    recorder, which fixes the clock itself, passes the real clock."""
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from psycopg_pool import AsyncConnectionPool
 
-    settings = get_settings()
     if settings.approval_signing_key_file is not None:
         # m5b-plan §9 (T-SEC-2): the signing key is readable by the api only; a worker that can
         # see its setting refuses to start before it opens anything.
@@ -369,6 +399,17 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         raise RuntimeError(
             "CHECKPOINT_DATABASE_URL is not set: the worker needs the checkpointer (M5.1)"
         )
+    # M6.4: the service clock; a fixed demo clock (common.clock) only with replay models and the
+    # fake ERP, refused before anything is opened (common.clock)
+    if clock is None:
+        clock = resolve_clock(
+            settings.fixed_now, model_mode=settings.model_mode, erp_adapter=settings.erp_adapter
+        )
+    if wall_clock is None and settings.fixed_now is not None:
+        wall_clock = utcnow  # M6.4: the rate window stays on the database's (real) time
+    # M6.1c: the worker's own auto-execute allowlist; an unknown name stops the start-up
+    auto_execute = check_auto_execute_actions(settings.agent_auto_execute_actions)
+    _log.info("agent_auto_execute_actions", actions=sorted(auto_execute))
     conninfo = make_conninfo(
         settings.checkpoint_database_url.get_secret_value(),
         options=f"-csearch_path={CHECKPOINT_SCHEMA}",
@@ -380,6 +421,8 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     )
     await pool.open()
     ctx["checkpoint_pool"] = pool
+    ctx["clock"] = clock  # the jobs' clock (leases, processed_at)
+    ctx["wall_clock"] = wall_clock  # the SLA job's claims and rate window, as GraphDeps.wall_clock
     engine = create_engine(settings.database_url.get_secret_value())
     ctx["engine"] = engine
     session_factory = make_session_factory(engine)
@@ -392,20 +435,37 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     tool_schemas = ToolSchemas(fetch_tool_schemas)
     await tool_schemas.get()  # the start-up read; None when commerce-mcp does not answer now
     # The one outbound port of the process: the graph's and the approval SLA cron's (M5.6).
-    outbound = RefusingOutboundMail()
+    outbound = build_outbound(settings)
     ctx["outbound"] = outbound
+    _log.info("outbound_mail", adapter=type(outbound).__name__)
     # M5.6: the SLA cron is registered always, but runs only when enabled (default off).
     ctx["approval_sla_enabled"] = settings.approval_sla_cron_enabled
     _log.info("approval_sla_cron", enabled=settings.approval_sla_cron_enabled)
     # M5.7: the sweeper is registered always, but runs only when enabled (default off).
     ctx["sweeper_enabled"] = settings.sweeper_enabled
     _log.info("sweeper_cron", enabled=settings.sweeper_enabled)
+    # M6.1: the drafter's code-run retrieval (TEI, the M4 models); none when unset, and then a
+    # draft that needs the knowledge base goes to a human (`kb_unavailable`)
+    kb_embedder = (
+        TeiEmbedder(settings.tei_embed_url, settings.embedding_model)
+        if settings.tei_embed_url
+        else None
+    )
+    kb_reranker = (
+        TeiReranker(settings.tei_rerank_url, settings.rerank_model)
+        if settings.tei_rerank_url
+        else None
+    )
+    _log.info("drafter_retrieval", enabled=kb_embedder is not None and kb_reranker is not None)
     ctx["pipeline"] = build_pipeline(
         GraphDeps(
             object_store=S3ObjectStore.from_settings(settings),
-            models=build_runtime_router(settings, cassette_root=settings.cassette_dir),
+            models=models
+            if models is not None
+            else build_runtime_router(settings, cassette_root=settings.cassette_dir),
             outbound=outbound,
-            clock=utcnow,
+            clock=clock,
+            wall_clock=wall_clock,
             contacts=McpContactLookup(mcp_call_tool),
             authserv_id=settings.email_authserv_id,
             calendar=calendar_from_settings(settings),
@@ -414,6 +474,14 @@ async def on_startup(ctx: dict[str, Any]) -> None:
             tool_schemas=tool_schemas,
             # m5b-plan §4.8: the SOP registry's default autonomy per intent; DB overrides are M7.3
             autonomy_for=None,
+            # M6.1c: the worker's own allowlist (AGENT_AUTO_EXECUTE_ACTIONS, default empty)
+            auto_execute_actions=auto_execute,
+            # M6.2a: our own mail domains, protected by the look-alike check (OWN_MAIL_DOMAINS)
+            own_domains=settings.own_mail_domains,
+            kb_embedder=kb_embedder,
+            kb_reranker=kb_reranker,
+            # M6.3: the From address recorded for a sent reply (the SMTP adapter's)
+            reply_from=settings.smtp_from,
         ),
         checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
     )

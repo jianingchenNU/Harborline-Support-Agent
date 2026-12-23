@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q081"
+  ],
+  "key": "58bd05e65ea12aa04350f23cf053382ead1d3f882c64a8730f190f76b5db8c89",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:33:25Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Vielen Dank für Ihre Nachricht. Eine Gutschrift wird Ihrem Konto gutgeschrieben und mit einer künftigen Bestellung oder einer offenen Rechnung verrechnet. Sie wird in der Währung der Bestellung ausgestellt, auf die sie sich bezieht. Bei akzeptierten Reklamationen unter USD 500 ist die Gutschrift zur Verrechnung mit der nächsten Bestellung normalerweise unsere übliche Lösung. Gutschriften und Rückerstattungen zusammen übersteigen nie den Betrag, den Sie für die Bestellung bezahlt haben, und jede Gutschrift wird vor der Buchung anhand des Bestelldatensatzes geprüft.\",\"citations\":[\"kb:refund-policy:v2:001\",\"kb:refund-policy:v2:006\",\"kb:claims-returns-policy:v5:005\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:refund-policy:v2:001",
+            "kb:refund-policy:v2:006",
+            "kb:claims-returns-policy:v5:005"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Vielen Dank für Ihre Nachricht. Eine Gutschrift wird Ihrem Konto gutgeschrieben und mit einer künftigen Bestellung oder einer offenen Rechnung verrechnet. Sie wird in der Währung der Bestellung ausgestellt, auf die sie sich bezieht. Bei akzeptierten Reklamationen unter USD 500 ist die Gutschrift zur Verrechnung mit der nächsten Bestellung normalerweise unsere übliche Lösung. Gutschriften und Rückerstattungen zusammen übersteigen nie den Betrag, den Sie für die Bestellung bezahlt haben, und jede Gutschrift wird vor der Buchung anhand des Bestelldatensatzes geprüft."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5120,
+      "output_tokens": 702
+    }
+  },
+  "suite": "kb-e2e-test"
+}

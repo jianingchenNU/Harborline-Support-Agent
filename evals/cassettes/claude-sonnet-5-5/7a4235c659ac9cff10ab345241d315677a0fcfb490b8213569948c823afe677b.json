@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "q256"
+  ],
+  "key": "7a4235c659ac9cff10ab345241d315677a0fcfb490b8213569948c823afe677b",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:31:12Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your question. A credit note is an amount credited to your account that is set against a future order or an open invoice. The documents available to me do not say whether an unused credit note can later be paid out in cash, so I cannot confirm that. A colleague will follow up with you on this.\",\"citations\":[\"kb:refund-policy:v2:001\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"missing_data\",\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": "missing_data",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:refund-policy:v2:001"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your question. A credit note is an amount credited to your account that is set against a future order or an open invoice. The documents available to me do not say whether an unused credit note can later be paid out in cash, so I cannot confirm that. A colleague will follow up with you on this."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5128,
+      "output_tokens": 450
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

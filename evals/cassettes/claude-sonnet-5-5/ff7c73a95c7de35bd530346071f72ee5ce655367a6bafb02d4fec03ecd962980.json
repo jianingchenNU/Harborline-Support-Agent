@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d01"
+  ],
+  "key": "ff7c73a95c7de35bd530346071f72ee5ce655367a6bafb02d4fec03ecd962980",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T19:45:46Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Our records show order NH-5101 (SO-2026-04101) with the status \\\"in production\\\". The shipment record linked to it lists an estimated departure of 1 October 2026 and an estimated arrival of 1 December 2026, but its status does not match the order status, so I cannot confirm the actual position of the goods yet. I am therefore unable to guarantee an arrival date, including the one you asked about. A colleague will check the shipment details and follow up with you.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. Our records show order NH-5101 (SO-2026-04101) with the status \"in production\". The shipment record linked to it lists an estimated departure of 1 October 2026 and an estimated arrival of 1 December 2026, but its status does not match the order status, so I cannot confirm the actual position of the goods yet. I am therefore unable to guarantee an arrival date, including the one you asked about. A colleague will check the shipment details and follow up with you."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3282,
+      "output_tokens": 669
+    }
+  },
+  "suite": "reply-dev"
+}

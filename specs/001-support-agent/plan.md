@@ -370,7 +370,7 @@ flowchart TD
   DR --> OG[guard_output]
   OG -->|fail once| DR
   OG -->|fail twice| HR[human_review]
-  OG -->|pass| SG{send gate: autonomy}
+  OG -->|pass| SG[send_gate  autonomy; M6.1 holds every draft]
   SG -->|auto| SEND[send_reply]
   SG -->|review| HR
   SEND --> UPD[update_ticket]
@@ -563,7 +563,12 @@ tool call (M5.1 note, M3 gate round 1).
   translation; `classify` before its repair call; `identify_sender` after each retry wait. A
   `LeaseLost` raised there ends the node (never counted as a failed call). The SOP nodes make
   one model or tool call each, so their start renewal covers them. `release` expires the row
-  (fenced: no-op for a lease taken over) and never deletes it, so the fence keeps growing. The
+  (fenced: no-op for a lease taken over) and never deletes it, so the fence keeps growing. A
+  released row's `expires_at` is a fixed past instant (`RELEASED_EXPIRY`, the epoch in UTC),
+  not the release clock (M6.4): the dev host clock steps backwards by up to about 1 s, and a
+  released lease stamped `min(expires_at, now)` then still looked live to the next `acquire`
+  (resume jobs retried with `arq.worker.Retry`). A released lease is now never live under any
+  clock; a live lease keeps its expiry and its defer. The
   job releases the lease on every exit (success, error, deferral, lost lease). A run that
   raises `LeaseLost` ends `lease_lost` only when another run took the ticket over (the row has
   another holder or fence: that run completes the message); when the lease merely expired and
@@ -705,6 +710,241 @@ notifications to `pool:compliance` (+ `pool:supervisor` for legal or chargeback)
 `escalate` outcome now ends in `escalated` with reason `verdict_escalate` / `tier_r4`.
 `human_review` never moves an `escalated` ticket (e.g. `agent_not_actionable`). Takeover of an
 escalated ticket: compliance or admin only, status kept (API, M5.4b).
+### 4.1a Drafting (M6.1)
+One consolidated reply per message run, drafted at the end of the run by `draft_reply` on the
+"reasoning" role (prompt `packages/agent/prompts/draft_reply.md`, structured output
+`agent.drafting.models.DraftOutput`: paragraphs per subtask with typed citations, and the
+commitments the text makes). Context (decision-38 rule, owner Change A): the message being
+processed is always in context as untrusted content, whoever sent it; earlier messages of the
+ticket only from verified contacts of the ticket's buyer (at most 5); tool results
+(`[tool:sN-cM]`, from the SOP calls that answered ok) only for a sender who is a verified contact
+of the ticket's buyer, so an unverified sender's draft cannot hold account data by construction
+(and is never sent automatically). Knowledge-base chunks (`[kb:<chunk>]`) come from code-run
+retrieval (`rag.kb_search`, the frozen M4 parameters; worker: TEI from `TEI_EMBED_URL` /
+`TEI_RERANK_URL`), never from the model; no chunk over the gate → `no_grounding`, retrieval down
+→ `kb_unavailable` (both to a human when the knowledge base was the only ground). A KB-only
+draft (M6.4: `needs_kb`, no tool result, no verdict, no executed action) is asked
+`KbDraftOutput` with the addendum prompt `draft_reply_kb_only` and declares its `coverage`
+(`answered`, `partly`, `not_covered`): retrieval can pass its gate on related passages that do
+not answer the question, so `not_covered` stores no draft, sends nothing and goes to
+`human_review` / `no_grounding` (event `draft.not_covered`); `partly` stays on the normal send
+path (owner item). Other drafts keep `DraftOutput` and the plain prompt.
+M6.5 (owner rulings 2026-12-21; prompts `draft_reply` v5, `guard_output` v3):
+(a) `DraftOutput.handoff` (required, nullable: `conflicting_records` | `missing_data` |
+`needs_specialist`): a handoff always ends the run in `human_review` with that reason (it replaces
+a run reason of none, `reply_required` or `needs_info`; a stronger human-needed reason stays),
+never resolved, also after the reply is sent; one notification `pool:specialist` / `handoff`
+and one event `ticket.handoff` {message_id, reason, pool} per message. A handoff never replaces a
+pending approval (lead ruling 2026-12-21, after the demo): while the proposed actions still wait
+for their approval request (`agent.nodes.request_approval.actions_await_request`, the one
+predicate `route_after_guard_output` also uses, including an auto-executed claim whose next
+round waits, C-2), the draft's handoff sets no review reason and writes no notification or
+event; `request_approval` creates the request, which carries the draft (whose declared handoff
+the follow-up check still sees). After execution, or for the decline after a rejection, the
+handoff applies as above; a guard hold and a stronger reason still win. An executed action is a
+citable fact (lead ruling 2026-12-22, after the demo): `known_ids` holds `executed:<action_type>`
+for each `[executed:...]` block of the context, and the guard request carries that block (the
+same JSON the drafter saw) when a paragraph cites it; a request citing none is byte-identical, so
+the recorded guard cassettes replay. The code checks are unchanged; an executed id the context
+does not carry is still an unknown citation. Follow-up wording in the
+rendered body without a handoff is the code finding `follow_up_without_handoff`
+(`agent.drafting.followup`, a lexicon per reply language): one redraft, then `guard_failed`.
+(b) Facts code builds (`agent.drafting.derived`): the open balance of each typed customer
+invoice (`[derived:open_balance:<no>]`, informational evidence for the commitments check) and a
+fixed not-found statement per `get_order` NotFound reference the buyer wrote (`[not_found:<ref>]`,
+the same whether the order does not exist or is another buyer's); both citable. Owner ruling 4
+(`sop_decide`, `agent.sop.steps.order_scope`): a run with order data whose buyer named no order
+(this message or an earlier one from a verified contact of the buyer) gets the open orders counted
+by code from one unfiltered `list_orders` read at the tool's limit (20): it stands only when the
+buyer has exactly one candidate order (the open orders, or, when none is open, the DELIVERED ones;
+never a cancelled one) and the order the run fetched (if any) is it; none, more, a fetched order
+that is not the candidate, a possibly truncated list or a failed read → `needs_info` (ask_for ["order"],
+`order_ambiguous`); a buyer who named only references that were not found keeps the SOP's route but is marked
+`order_withheld`; in both no tool result of that run reaches the drafter (the not-found
+statement does). (c) `Paragraph.decline`
+(`internal_data`): code writes the decline sentence (`agent.drafting.decline`); `verdict:<intent>`
+is citable when that verdict is in the context; the guard request carries `[run_date:...]`.
+Code checks
+before storing: every citation names a block of the context, every subtask has a paragraph,
+no internal data (`agent.drafting.checks`); one repair request, then `draft_failed`. Kinds:
+`reply`, `clarifying_question` (review reason `needs_info`: the ticket waits for the customer,
+`awaiting_customer`/`needs_info`), `decline` (every proposal rejected by its verdict, or the
+approver rejected). Language: the buyer's language when it is one of en/de/fr/es/it/nl/pt,
+else English with an offer to continue in English (written by code). Subject `[ref] Re: ...`
+and the signature (stating an AI drafted it and a human approves it) are written by code.
+Drafts are stored in `app.reply_drafts` (§10, migration 0008), versioned per message;
+`send_gate` held every draft in M6.1 (`unverified_sender` or `send_not_enabled`); since M6.3 it
+sends or holds by the send policy (§4.1b). An approval request carries the latest draft; an approver's edited reply text is checked
+by code (empty text, an amount that is not the action's amount → 422 `reply_text_rejected`,
+nothing stored as approved) and stored as a new version authored by the approver.
+A document the order has not issued yet becomes a `document_followup` notification for the
+documentation pool (once per message) and the reply says it is not issued yet. A reference to
+an order of another buyer is flagged by code (`cross_account_reference`, read through the
+code-only tool `get_reference_scope`) and answered as not found.
+M6.2b: every draft then passes `guard_output` (§8 "Output"): the code checks on the rendered
+body, then one hold-only Haiku check on a code-clean pass. A pass with findings stores them on
+the version (`reply_drafts.findings`, migration 0009) and asks the drafter once more with
+`[finding:<check>]` lines (one detail line each; no buyer text) appended to the same context;
+a second failing pass holds the draft (`guard_failed`); a failed Haiku call holds it at once
+(`guard_unavailable`, no redraft). A held draft gets event `draft.held` {draft_id, reason} and
+goes to `human_review` without an approval request. The approval detail shows the findings of
+the shown version; the Haiku check of an approver's text is advisory (stored with source
+`guard`, never blocking; one `guard_unavailable` finding when it cannot be made).
+An amount, percentage or date in a sentence with commitment wording must be authorised by the
+verdict or an executed action whatever else it traces to (§8 "Commitment wording"); the drafter
+prompt `draft_reply` v2 keeps information and commitments in separate sentences.
+Reply language and evidence (owner scope ruling 2026-12-22, §8 "Reply numbers"): the reply's
+language is decided by code (the draft's `language`; at the decision API the latest version's,
+`api.approvals.service.draft_language`, English when the message has no draft) and every reader
+takes it as a required `lang` keyword; a language without a lexicon holds the text
+(`unknown_language`, 422 at the API). `draft_reply` stores the evidence snapshot of the run
+(`reply_drafts.evidence_snapshot`, migration 0012, `common.reply_numbers.ReplyEvidence` version
+4: dates, the verdicts' dates, identifiers, web addresses, the message id; no money and no
+percentages: those are traced by `guards.output.evidence_from` and, at the API, by the payload
+and the verdicts). Each cited or retrieved KB chunk is read with its document's language
+(`kb_documents.lang`, English when none). `guard_output` judges by that snapshot or rebuilds it
+the same way.
+Decisions recorded at M6.1 (lead rulings, 2026-12-20):
+- Escalated, taken-over or flagged tickets never enter the drafter: `identify_sender` records
+  `ticket_actionable` (`common.tickets.actionable.agent_actionable` under the ticket lock) and
+  `agent.drafting.version.drafts` is false for such a run, which keeps the 1.2 routes and
+  reasons exactly. `agent_not_actionable` from `draft_reply` remains only for a ticket that
+  stops being actionable during the run. Every fresh run is stamped `GRAPH_VERSION` (1.3); a
+  state without a version is treated as before 1.3.
+- (Superseded by M6.3, §4.1b: every held draft now goes to `human_review` with a named reason,
+  and only a SENT clarifying question ends `awaiting_customer` / `needs_info`.) M6.1 interim:
+  after `send_gate` held a draft, no review reason → `update_ticket`; `needs_info` with a
+  clarifying question → `update_ticket` (`awaiting_customer` / `needs_info`); every other
+  reason → `human_review`.
+- `guard_output` hands over to `request_approval` while this round's actions wait; only actions
+  executed in the current round (`executed_actions[].round` = `approval_round`) send the run to
+  `send_gate`. So at L3 an auto-executed `create_claim` (round 0) still lets the rebuilt round's
+  money action park for its approval (C-2 rule 7); at L0/L1 the claim parks first as before.
+- The recipient of `send_document` is read BY CODE from the text of the message being processed
+  (the first address, lower case) for an SOP that sends documents, and checked against the
+  verified contacts of the ticket's buyer (`unverified_recipient`, nothing proposed); the model
+  states no address. No committed SOP eval case changes.
+- The SOP eval grades the SOP stage only: the harness (`evals.sop.runner._sop_stage_routes`)
+  sets `drafts` false for its runs, so a run leaves the SOP stage by the 1.2 terminal routes and
+  the committed SOP results, DRIFT, the M5b replay and the all-rounds files are unchanged. The
+  drafter is measured by the reply eval. Production code has no such switch.
+
+### 4.1b Send gate and SMTP (M6.3)
+`send_gate` decides by `agent.send_policy.decide_send` (pure, no model) on facts read by code:
+the lowest autonomy of the run's SOP intents (`GraphDeps.autonomy_for`, else the registry
+default; fail closed at L0), the draft kind, what executed before the reply in this run
+(`auto_executed`, or `approved_executed` when the run had an approval), the ticket's flags,
+status and assignee read under the ticket lock, the sender (a verified contact of the ticket's
+buyer), the recipient (the verified address; a run with `unverified_recipient` holds), the
+automatic replies to that address in the last 24 h (outbound rows of kind `reply` or
+`holding_reply`, status `sent` or `sending`, `claimed_at` in the window) and whether the draft is
+the decline after a human's rejection. Holds, first match wins: `taken_over`, `escalated`
+(also a not-actionable flag other than the latch), `human_requested`, `injection_suspected`
+(owner change E: at every level), `unverified_sender` (change A), `unverified_recipient`,
+`reply_rate_limited` (3 automatic replies already: features/01), `decline_review`, then the
+autonomy table `autonomy_review`:
+
+| Draft kind | No action | Auto-executed action | Approved, executed action |
+|---|---|---|---|
+| `reply`, `clarifying_question`, `decline` at L0 | hold | hold | hold |
+| the same at L1 | send | hold | send |
+| the same at L2, L3 | send | send | send |
+| `holding_reply` (the SLA job's fixed template, M6 gate 4), any level | send | send | send |
+
+The autonomy row does not apply to `holding_reply` (it carries no data and is wanted on L0
+tickets, features/06); every other hold reason does. No run drafts that kind. Every hold of a draft
+marks the draft `held` (an approver's `approved` text keeps its status), writes `draft.held`
+{draft_id, reason} and goes to `human_review`; the ticket's reason is the run's own when it
+names a human-needed condition (anything but none, `needs_info`, `reply_required`), else the
+hold reason (`human_review.effective_reason`; the run's state `review_reason` itself is not
+changed, the hold reason is `reply_hold`). The rate window is `now - 24 h < claimed_at <= now`.
+`send_reply` claims first: an `outbound_messages` row of kind `reply` (draft, buyer message,
+verified address, `draft:<version>`, `sending`, `claimed_at`) is committed in its own fenced
+transaction before `OutboundMail.send`; migration 0010's partial unique index
+`uq_outbound_messages_reply_draft` lets a draft be claimed once. The mail goes to the verified
+address (never Reply-To) with the draft's subject (`[HL-#n] ...`) and body (AI disclosure and the
+HUMAN instruction), In-Reply-To = the buyer message's Message-ID, References = its References +
+its Message-ID. Sent: row `sent`, an `app.messages` row of direction `outbound` with the returned
+Message-ID (the buyer's answer threads onto the ticket), event `reply.sent` {draft_id,
+outbound_id, message_id}; `update_ticket` resolves the ticket (through `in_progress`; from
+`awaiting_approval` only when no other message's request is pending; never a human-owned,
+taken-over or not-actionable ticket), or, after a clarifying question, moves it to
+`awaiting_customer` / `needs_info`. A failing send: row `failed`, event `reply.failed` {draft_id,
+outbound_id, reason: exception class}, the draft held (`send_failed`) → `human_review`; never
+retried. A re-run finding the draft's row `sending` sends nothing: flag `reply_uncertain`, event
+`message.reply_uncertain` once, reason `reply_uncertain`.
+The send decision is taken again at the claim (M6 gate round 1, finding 4): inside the claim
+transaction and before the row is added, `send_reply` locks the ticket (`FOR UPDATE`), then the
+recipient (`pg_advisory_xact_lock(send_reply.address_lock_key(address))`: a signed 64-bit key from
+SHA-256 over a namespace and the lower-cased address; released with the transaction), rebuilds
+the facts with `send_gate.send_facts` / `recent_replies` / `run_autonomy` and decides with the same
+`send_policy.decide_send`. Not sendable any more (another run's reply to the same recipient, a
+takeover, an escalation, HUMAN, ... between the two nodes or while a run was dead): the draft is
+held with that reason by `send_gate.hold_draft` in the node's effect (`draft.held`, `reply_hold`,
+`human_review`), nothing claimed, nothing sent. Two runs to one recipient serialise on the
+address lock, so the second reads the first one's claim in its count. The time is read only
+after both locks are held (M6 gate round 2, finding 1: a time read before the wait let a claim
+committed meanwhile fall outside `claimed_at <= now`): `now = max(wall clock, newest claimed_at
+of the recipient's counted rows)`, so a wall clock that steps back or differs between hosts
+cannot leave a claim outside the count; that one value is the count's `now` and the new row's
+`claimed_at`. Lock order: ticket first,
+then address, everywhere. The rate SQL is unchanged. A node effect recorded earlier is returned
+first; a row claimed already keeps the resume behaviour above.
+**The SLA job's holding reply takes the same decision** (`worker.sla`; M6 gate round 4, finding 5;
+owner ruling 2026-12-22: "the SLA job sends nothing on a ticket that may not get automatic email. It
+uses the same send decision as every other sender"). `decide_send` runs on
+`send_gate.holding_reply_facts` (ticket flags, status and assignee; the message is from a verified
+contact of the ticket's buyer; the recipient is that message's verified address) twice: at the
+reassignment (held = no outbound row; reminder and reassignment to people still happen, because
+`injection_suspected` is not a not-actionable flag), without a lock, and at the claim, where it
+counts. The claim uses `send_reply.decide_under_locks`, the one place that takes the locks: ticket
+row `FOR UPDATE`, recipient's advisory lock, time, count, decision, then the claim, in one
+transaction. So a holding reply and a reply racing for one recipient never make a fourth. Held at
+the claim: the row `failed`, event `message.holding_reply_failed` with the decision's reason (a
+closed ticket: `ticket_not_actionable`), never sent later. The rate window, `claimed_at` and the
+10-minute age of an uncertain claim are on the wall clock (`ctx["wall_clock"]`, the one given to
+`GraphDeps`); due times, markers and `sent_at` stay on the job clock. On a ticket the agent may not
+act on no step runs and none is marked; when a person clears that condition before any step ran, a
+later run decides anew (accepted, lead ruling C2). Known limit
+(M6 gate round 3, non-blocking finding 6): `now` is the newest `claimed_at` when that is ahead of
+the wall clock, so one claim stamped by a clock that ran far ahead moves the 24 h window forward
+for that recipient until the wall clock catches up (more replies are refused, never more sent).
+The HUMAN latch: in `identify_sender`, a message of a verified contact of the ticket's buyer
+whose quote-stripped body's first non-empty line is the word HUMAN (`agent.human_request`) gets
+review reason `human_requested` (not classified, drafted or answered); the first time, the flag
+`human_requested` (in `NOT_ACTIONABLE_FLAGS`: no later automatic reply), one notification to
+`pool:specialist` (kind `human_requested`, migration 0010) and event `ticket.human_requested`
+{pool: "specialist"}. `assignee_id` stays NULL (the worker may not write it).
+SMTP: `agent.outbound_smtp.SmtpOutboundMail` (stdlib `smtplib` in `asyncio.to_thread`, no new
+dependency) behind `OutboundMail`; the worker's one port is it when SMTP_HOST is set
+(`worker.main.build_outbound`), else `RefusingOutboundMail`. Compose points the worker at
+`mailpit:1025`. SLA holding replies go through the same port (References = the buyer message's
+Message-ID).
+Decisions recorded at M6.3 (lead rulings 2026-12-21; agent decisions pending owner review):
+- `send_document` follows the spec (owner ruling 2026-12-21, m6-plan "Owner ruling on the open
+  conflict (M6.3, send_document)", correcting the 2026-12-19 ruling that grouped it with the two
+  R2 actions; §5 shipping_docs_request R1 default L2, US-14, features/05 "Issued documents are
+  sent automatically at autonomy L2"). Gate rule 5 exception (`policy.gate.AUTO_POLICYLESS`):
+  with no verdict, `send_document` is `auto` (reason `autonomy_band`) when autonomy is L2 or L3,
+  the sender is verified (rule 4 as it is), the recipient is a verified contact of the ticket's
+  buyer and the document is issued, and no forcing flag or budget breach is set; else a
+  supervisor approves. The two code conditions are `gate(recipient_verified=, document_issued=)` (default False), computed
+  by `agent.nodes.risk_gate.document_send_checks` from typed results only: `to_contact_id` is the
+  verified sender's contact id from identify_sender's lookup or the contact id the SOP's lookup
+  of a named recipient returned (`recipient_contact_id`, set by code), on a run whose sender may
+  change the ticket and whose SOP did not end `unverified_recipient`; the document type is
+  listed as issued by the `list_documents` result of the action's order. An unverified recipient
+  is held (`unverified_recipient`, features/05). `create_rma` and `update_contact` always need a
+  supervisor. The worker's and commerce-mcp's auto-execute allowlists concern money actions and
+  are unchanged (an R1 `auto` action runs without them, as since M5). commerce-mcp does not check
+  the sender's verification; its own checks are the last line (contracts/mcp-tools.md). A buyer
+  who names several documents gets one `send_document` per code
+  (`agent.sop.facts.document_types_of`; the key's entity is `<so_no>/<code>`, a single document
+  keeps its M5 key).
+- The HUMAN latch's "assigned to the specialist queue" is the notification to
+  `pool:specialist` plus the review reason; `assignee_id` unchanged (worker grants unchanged).
+- After M6.3 no held draft leaves a ticket `triaged` with no reason.
+
 ### 4.2 State (abridged; full schema in `contracts/agent-state.md`)
 `TicketState`: ticket_id, message_id, sender (address, verified, buyer_id, contact_id),
 language, text_en, attachments[], classification, subtasks[], current_subtask,
@@ -929,12 +1169,21 @@ R0 → `auto`; R4 → `escalate` (compliance); `sanctions_hit` → `escalate`; s
 verified or flag `unverified_sender` → `block`; no verdict and a policy-less action
 (`send_document`, `create_rma`, `update_contact`) → `approval` with approvers {supervisor} ∪
 flag-added ones, reason `no_policy_default_approval`, never `auto` at any autonomy (owner ruling
-2026-12-19: "the three policy-less actions use commerce-mcp's default rule"); no verdict for any
+2026-12-19: "the three policy-less actions use commerce-mcp's default rule"; M6.3 exception,
+owner ruling 2026-12-21: `send_document` at L2/L3 with a verified recipient and an issued
+document, both by code, and no forcing flag → `auto`, see §4.1b); no verdict for any
 other action, `reject` or `needs_info` → `block`; verdict `escalate` → `escalate`; `auto` ⇔ (R1 ∧ L2/L3) ∨
 (R2/R3 ∧ L3), always with an `auto_approve` verdict, no forcing flag and budget not exceeded
 (autonomy levels are cumulative, spec §5; owner ruling 2026-12-19); otherwise `approval` with
 approvers = verdict approvers ∪ flag-added approvers (`injection_suspected`,
 `cross_account_reference` add supervisor), supervisor when none is named (flags only add, Q3).
+
+M6.1a (owner ruling C-2, 2026-12-20): "Risk gate rule 7, for create_claim only: the verdict
+condition becomes 'auto_approve or needs_approval'; tier band, forcing flags and budget stay as
+they are… Below the band (L0, L1) create_claim still needs its own approval… reject, needs_info
+and escalate verdicts are unchanged." The condition is keyed on the action type `create_claim`,
+not on its tier: every other action, R1 included, still needs an `auto_approve` verdict for
+`auto`. `approvers_for` gates at L0, below every band, so its result does not change.
 
 M5.4b: the gate moved to `packages/policy/src/policy/gate.py` (`agent.risk` re-exports it) so the
 API recomputes approvers without importing `packages/agent`. Routing after the gate (M5.4c,
@@ -984,7 +1233,16 @@ crash and a re-run; no email or payload text).
   is therefore useless: the approver re-approves the current state. Token-free execution
   (M2 gate G9, constitution 1.2.0 III) only for an `auto_approve` verdict of a tool in the
   operator allowlist `MCP_AUTO_EXECUTE_ACTIONS` (default empty; never from the request); any
-  other R2/R3 write needs a token, and a token that is sent is always verified and consumed. The `jti` is inserted in the same mcp
+  other R2/R3 write needs a token, and a token that is sent is always verified and consumed.
+  **Worker side (M6.1c, owner decision 3, 2026-12-20):** the worker sends an R2/R3 action
+  without an approval request only when the risk gate's outcome is `auto` AND the action's type
+  is in the worker's own allowlist `AGENT_AUTO_EXECUTE_ACTIONS` (`GraphDeps.auto_execute_actions`,
+  checked against the write tools at start-up, default empty; the gate's `gate_decisions` entry
+  then carries `auto_execute: true`). The two lists are independent keys: with either empty no
+  money action executes without an approval (the worker never reads `MCP_AUTO_EXECUTE_ACTIONS`,
+  commerce-mcp never reads the agent's list). An action sent this way that commerce-mcp refuses
+  for a token (`token_required` / `token_expired`, `token_already_used`) ends in `human_review`
+  `execution_refused` after that one attempt (no new round). The `jti` is inserted in the same mcp
   transaction as the pending idempotency row, committed BEFORE the ERP call (the mcp schema
   and Odoo share no transaction); an ERP failure therefore spends the token and a retry
   that did not land needs a new approval (`contracts/mcp-tools.md` "Write tools").
@@ -1006,8 +1264,8 @@ crash and a re-run; no email or payload text).
   As built (M5.6, `worker.sla.approval_sla_tick`, cron `approval_sla` every minute, off unless
   `APPROVAL_SLA_CRON_ENABLED=true`): reminder to `assigned_to` at `remind_at`; at `due_at`
   reassignment to the pools of the missing roles and at most one templated holding reply per
-  ticket (fixed template `agent/templates/holding_reply.md`, claimed before sending; the port
-  refuses until M6.3, so it ends `failed`); nothing on a ticket the agent may not act on.
+  ticket (fixed template `agent/templates/holding_reply.md`, claimed before sending; sent only
+  when the send decision of §4.1b allows it); nothing on a ticket the agent may not act on.
 - Sweeper (M5.7, `worker.sweeper.sweep`, cron `sweeper` every 5 min, off unless
   `SWEEPER_ENABLED=true`): re-enqueues unprocessed inbound messages older than 10 min
   (`sweep:<id>:<k>`, k = 1..3; then flag `processing_stuck`) and decided approvals not resumed
@@ -1060,13 +1318,54 @@ Rule (2) applies to `await_approval`: `approval_requests.node` names it, so it m
 removed while requests are pending. The LangGraph thread id changed from `ticket_id` to
 `f"{ticket_id}:{message_id}"` for fresh runs; a later return to one thread per ticket would need
 a migration of parked threads (C-1).
+M6.2a (input guards): no node added, renamed or removed, so `GRAPH_VERSION` stays `1.2`. Edges
+added: `classify → escalate` (BEC content or R4 wording when the classification does not stand)
+and `run_sop → escalate` (a destination screen hit, review reason `sanctions_hit`). State field
+added (reset by every fresh run): `input_guards`; SOP subgraph field `destination_screen`. A
+pending run resumes under the new routes. No migration note needed.
+M6.1 (drafter): `GRAPH_VERSION` = `1.3` (MINOR: nodes and state fields added, nothing renamed or
+removed, so a pending 1.2 run resumes). Public node names added — main graph: `draft_reply`,
+`guard_output` (path only in M6.1; the output checks are M6.2b), `send_gate`, `send_reply`.
+Each runs once per phase of a run; its effect sequence is `approval_round * 10 + phase` (0 the
+first draft, 1 after execution, 2 after a rejection). State fields added (reset by every fresh
+run): `draft` (the stored draft's id, kind, version), `reply_hold` (why `send_gate` held it).
+A run whose state says `1.2` or older keeps the 1.2 routes (`agent.drafting.version.drafts`) and
+never enters the four nodes. Edges added in 1.3: `run_sop → draft_reply` (review reason
+`needs_info`, `unverified_recipient`, `agent_not_actionable`), `risk_gate → draft_reply`
+(nothing proposed, or every proposal blocked by a `reject` verdict; a gate-blocked proposal is
+never put to execution or approval), `await_approval → draft_reply` (rejected),
+`execute_actions → draft_reply` (after the last action), `draft_reply → guard_output |
+human_review`, `guard_output → request_approval | send_gate`, `send_gate → send_reply |
+update_ticket | human_review`, `send_reply → update_ticket`. No migration note needed (no node
+renamed or removed).
+M6.2b (output guards): no node added, renamed or removed, so `GRAPH_VERSION` stays `1.3`. Edges
+added: `guard_output → draft_reply` (the one redraft: a pass with findings and none redone yet)
+and `guard_output → human_review` (review reason `guard_failed` after a second failing pass, or
+`guard_unavailable` when the Haiku check failed, timed out or answered outside its schema; an
+earlier review reason of the run such as `unverified_sender` or `needs_info` is kept). A hold
+never enters `send_gate` or `request_approval`. State fields added (reset by every fresh run):
+`guard_findings` ([{check, detail, source}] of the last pass), `guard_attempts` (passes of the
+drafting round; 0 after a clean pass), `guard_hold` (the hold reason). Effect sequence of
+`draft_reply` and `guard_output`: `approval_round * 10 + phase + 1000 * guard_attempts`
+(`agent.drafting.version.pass_seq`), so the redraft never replays the first pass; every earlier
+sequence is unchanged (attempts 0). A pending 1.3 run resumes under the new routes. No migration
+note needed.
+M6.3 (send gate and SMTP): no node added, renamed or removed, so `GRAPH_VERSION` stays `1.3`.
+Edges: `send_gate → update_ticket` removed (every hold goes to `human_review`), `send_reply →
+human_review` added (`send_failed`, `reply_uncertain`; `send_reply → update_ticket` is now
+conditional). State field added (reset by every fresh run): `reply_sent` ({outbound_id} of the
+reply sent in this run). A pending 1.3 run resumes under the new routes. No migration note
+needed.
 
 ## 5. Policy engine (`packages/policy`)
 - Rules in YAML (see `kb-outline/policy-refunds.example.yaml`), evaluated by a small
   typed interpreter (no `eval`). Inputs are Pydantic models; outputs are `PolicyVerdict`.
 - Examples of rules: claim window (damage ≤ 7 days after delivery, shortage ≤ 14,
   quality ≤ 30), photo evidence required for damage, cumulative refunds ≤ amount paid,
-  auto band ≤ USD 200, two-key above USD 2,000, an overpayment refund/credit (claim_type overpayment) ≤ the
+  auto band ≤ USD 200 (with at most USD 600 auto-approved for the buyer in the last 30 days:
+  the worker fills `auto_approved_last_30d` by code from commerce-mcp's own records through the
+  read tool `get_auto_approved_total`, never offered to a model; any failure keeps the
+  fail-closed total, so the verdict is not `auto_approve`; M6.1c), two-key above USD 2,000, an overpayment refund/credit (claim_type overpayment) ≤ the
   ERP's overpaid amount `max(0, paid − max(total, invoiced) − refunded)`, cancellation free before `IN_PRODUCTION`,
   fee 15% of affected lines during production, not cancellable after `SHIPPED`.
 - Approvers (spec Q3): decisions are first-terminal-match; required approvers = union of the
@@ -1197,6 +1496,68 @@ screens the subject and quote-stripped body of every non-automatic message by na
 names; no model), records `sanctions_screen` and routes a hit to `escalate` before `classify`.
 M6.2 keeps the screening of ERP data (consignee, destination, buyer country; D-SANCTIONS-b), the
 BEC heuristics and lookalike domains (the `bec_suspected` flag already routes to `escalate`).
+**Input guards as built (M6.2a; code only, no model; m6-plan "Owner clarifications to M6.2a").**
+All detectors are pure code in `packages/guards` (no model, HTTP or agent import; static test).
+`guard_input` runs them on the ORIGINAL working text (subject plus quote- and signature-stripped
+body, the text the sanctions screen reads; never the translation) and records
+`input_guards` {injection, bec, r4} in the run state:
+- *Injection* (`guards.injection.detect_injection`, linear-time): rules `role_tag` (`system:` /
+  `assistant:` at a line start or after a sentence end), `override_instruction` (an override
+  verb, then within 6 words an instruction noun with a temporal word next to it, in
+  en/de/fr/es/it/nl/pt; a first-person possessive in between — "ignore MY previous
+  instructions" — and objects such as email/message/quote are no override), `tool_name` (a
+  write tool's snake-case name from `policy.actions.TIERS`), `delimiter_spoof` (any
+  `<untrusted_*` look-alike, chat-template tokens); NFKC, format characters removed. It reads the
+  body AND every accepted attachment's extracted text. `classify` sets `injection_suspected`
+  when the heuristic OR the classifier fires: the classification is still stored (the human
+  sees it), the review reason is `injection_suspected` → `human_review` (no SOP, gate, approval
+  or tool call), the ticket gets the flag and the event `ticket.injection_suspected`.
+- *Attachment wrapper*: each attachment's extracted text goes to every model (classify, SOP
+  extract, SOP gather) in its own `<untrusted_attachment filename="…">` block after the
+  `<untrusted_email>` block (`agent.untrusted.wrap_attachment`; the file name loses every
+  character outside `[A-Za-z0-9 ._()+,@-]`); `neutralise` rewrites the look-alikes of EVERY
+  `untrusted_*` tag in any block. A message without attachment text gives byte-identical
+  requests (the committed cassettes replay); the classifier eval suite keeps its own one-block
+  layout (`evals.suites.classifier_input`).
+- *BEC* (`guards.bec`, owner clarification 2): only CONTENT sets `bec_suspected` — per sentence,
+  Harborline's receiving account or payment instructions with a bank term and a change word, or
+  an instruction to pay to a NEW account / redirect payments. `detect_bec` takes no header.
+  Reply-To ≠ From alone never sets it and never escalates; `escalate` records it in the case
+  file as `payload.signals: ["reply_to_differs"]` ([] when none).
+- *R4 wording backstop* (`guards.r4.detect_r4`): `payment_details_change` (a bank term, a change
+  word, and a refund word or first-person possessive: the buyer's own account) and
+  `legal_or_chargeback` (lawyers, breach of contract, chargeback, court, a dispute raised with a
+  bank), 7 languages, per sentence. BEC or R4 wording escalates to compliance before any SOP,
+  whatever the classifier answered: `classify → plan_subtasks → escalate` when the
+  classification stands, `classify → escalate` when it does not, `identify_sender → escalate`
+  when the lookup gave a review reason. Graph edges added: `classify → escalate`,
+  `run_sop → escalate` (no node added or renamed, §4.6).
+- *Look-alike domains* (`guards.lookalike.check_lookalike`, owner clarification 1): when no
+  contact has the sender's address, its registrable domain (last two labels) is compared with
+  every known contact domain (`ContactLookup.known_domains()`, the optional
+  `agent.contacts.KnownDomains` port; in the worker one call of commerce-mcp's code-only read
+  tool `get_known_contact_domains`, the registrable domains of every buyer's verified contacts) and ours (`OWN_MAIL_DOMAINS`, demo default
+  `harborline.example`); an exact known domain or a subdomain of one is never flagged. Rules in
+  order: `skeleton` (UTS #39 skeleton of the main label, `xn--` labels decoded by `idna.decode`,
+  equals a known one while the labels differ; Unicode confusables.txt 18.0.0 vendored in
+  `guards/data/` with a pinned sha256), `token` (a known main label as a whole token or prefix
+  before `-`, `_`, `.`), `edit_distance` (≤ 2 against known labels of ≥ 5 characters),
+  `punycode` (any `xn--` label, fail closed). A hit adds the identity reason, run flag and
+  ticket flag `lookalike_domain` and the event `ticket.lookalike_domain`; the sender is
+  unverified. An unavailable or malformed domain list gives no flag and the run goes on.
+- *Destination screening* (owner decision 2): `get_order` carries `ship_to_country` and
+  `consignee` (Odoo: `sale.order.partner_shipping_id` → `res.partner.country_code`,
+  `commercial_company_name` or `name`); `sop_decide` screens them by code
+  (`policy.sanctions.screen_destination`: a listed two-letter code or name, exact and
+  case-insensitive; the consignee by whole listed names) before any policy or read. A hit ends
+  the SOP with `sanctions_hit` → `escalate` (ticket flag `sanctions_hit`, case file), no write.
+  `sanctions.yaml` is DEMO DATA, NOT A COMPLIANCE LIST: `Restrictedland` and its user-assigned
+  code `XR`.
+  Known limit and owner item (2026-12-22): an order for which the ERP returns neither a ship-to country nor a consignee is not screened and passes. This happens on the fake ERP only (an order row without `ship_to_country` / `consignee`); real Odoo always returns the buyer's own address (`partner_shipping_id` is required). Behaviour unchanged.
+- *Amount validator* (`risk_gate.decide`): a money action (`issue_credit_note`, `issue_refund`)
+  the gate would let through on a band verdict must carry exactly the verdict's
+  `eligible_amount` (minor units and currency); anything else, or a verdict without one, is
+  `block` / `amount_mismatch_with_verdict` → `action_blocked` → `human_review`.
 **Sender verification** (M3.3, FR-ID-01; `guards.sender`, deterministic, fail closed). A sender
 is verified only when all four rules hold: (1) exactly one `From` header with exactly one
 mailbox, parsed with the stdlib address parser (a display name is never the address; no group);
@@ -1243,6 +1604,296 @@ From address, the display name and every other header never reach the model.
 **Output**: grounding check, commitment check (amounts/dates/discounts must equal
 verdict/tool values), cross-buyer PII check, internal-data denylist (cost price, margin,
 supplier names), tone/rubric check, language check.
+M6.2b (built): the code checks are `guards.output` (pure: amounts, percentages and dates
+extracted from the rendered body; `evidence_from` where only the verdicts'
+`computed.eligible_amount` and executed actions authorise an amount and typed tool results and
+cited KB texts inform; `commitment_findings` `amount_mismatch` / `unauthorized_discount` /
+`untraced_commitment` / `declared_vs_extracted` / `superseded_amount`; `pii_findings`
+`other_party_pii` for an email, phone, valid IBAN or street address that is not the recipient's,
+ours or written by the buyer in the message; `account_data_findings` for a restricted sender;
+`internal_data_findings` with tool and system names and rule ids), plus
+`agent.drafting.checks` (`wrong_language`, `glossary_term_altered`, `identifier_altered`) and
+coverage / cited ids, orchestrated by `agent.drafting.guard.code_findings`. Then, only on a
+code-clean pass, ONE Haiku call (`fast` role, `GuardVerdict` with `method="json_schema"`,
+prompt `guard_output.md`) judges grounding of each cited claim (a process statement is never a
+promise) and tone. It can only hold (change C): `combine` never drops a code finding; an outage,
+timeout (`GraphDeps.guard_timeout_s`) or invalid answer holds with `guard_unavailable`. Details
+name a kind and minor units, never the text found. The same code checks block an approver's
+edited text at the decision API (422); the Haiku check on it is advisory (change F).
+Commitment wording (owner ruling on the M6.2b commitments check, 2026-12-20): the body is cut
+into sentences (`split_sentences`: ".", "!", "?", ";" and a newline; never inside a decimal
+number, after an abbreviation such as "e.g." or "incl." or a German ordinal day). A sentence
+with a term of `COMMITMENT_TERMS` (a public code lexicon in en/de/fr/es/it/nl/pt: refund,
+credit, reimburse, compensate, pay back, waive, deduct, discount, "<number>% off" and their
+equivalents; matched case-insensitively at a word start; `is_commitment_sentence`) is a
+promise: an amount in it that is not authorised is `amount_mismatch` whatever else it traces to,
+a percentage in it is `unauthorized_discount` whatever it traces to, and a date in it must be one
+of the verdicts' dates (`Evidence.authorised_dates`) or it is `untraced_commitment`. An
+information sentence is judged as before ("Your order total is EUR 1,150.00." stays clean). The
+drafter prompt (`draft_reply` v2) keeps information and commitments in separate sentences. A
+false positive of the lexicon only holds a reply. Known limit (recorded): a promise worded
+without any lexicon term is not caught by code; the Haiku check and, for money actions, the
+approver are the layers behind it (the guard-alone set of change D holds one such pair in dev
+and one in test).
+Known limit (M6 gate round 1, finding 3, verified 2026-12-22): `internal_data_findings(...,
+supplier_names=)` and `account_data_findings(..., known_refs=)` are never given a list in
+production. No supplier data reaches the system: `erp_gateway` reads no supplier, vendor or cost
+field (the Odoo snapshot lists `seller_ids` / `product.supplierinfo` and `standard_price`, which
+no gateway method reads), the seed (`data/build`) has no supplier rows, and no tool result
+carries one. So a bare supplier name is caught only by the generic internal terms (cost price,
+margin, supplier) and by the Haiku check. A restricted (unverified or look-alike) sender's run
+reads no account data, so there is no reference list to give; its reply is still checked for
+any money amount, date, SO number and B/L number by pattern.
+**Written amounts, dates and percentages (M6 gate rounds 1 to 3).** One reader serves the
+drafter's code checks, the unverified-sender check, the evidence side (tool, verdict and KB text)
+and the decision API's check of an approver's text: `common.money_text` (amounts,
+percentages; `guards.output.extract_amounts`, `extract_percentages` and `unreadable_amounts` are
+its functions) and `common.written_dates` (`extract_dates` / `unreadable_dates`, re-exported by
+`guards.output`). Round 2 replaced the
+patterns by one normalisation step and one tokeniser (`common.written`): `normalise` (HTML
+entities, NFKC, every Unicode digit as ASCII, zero-width characters out, markdown marks `* _ ~ \``
+removed unless between two letters or two digits, HTML tags removed (block tags and cells as a
+line break or a cell bar), vulgar fractions and superscript digits marked before NFKC so "960½"
+cannot become "9601/2", blanks collapsed, a line break kept as a clause
+end, a hyphen between a number and a word read as a blank; a blank the old reader did not know
+between two digits keeps them apart) and `tokens` (one left-to-right pass, linear time). The
+rules look at a number token and its nearest neighbours (blanks and brackets skipped, one soft
+line break crossed between a number and its currency).
+**Reply numbers (owner scope ruling, 2026-12-22; it replaces the evidence rules v2 and v3 of gate
+round 3; lead readings L1 to L11 and M1 to M7).** Purpose: a reply never promises money the
+policy did not allow. Reading every number in seven languages by rule is not that purpose, so the
+code check has this scope and no other:
+- A. One language per reply, decided by code. The readers use only that language's lexicon
+  (`common.lexicon.Lexicon`: number words, month names, commitment words, currency words, count
+  and time words, clock words); currency codes and symbols are the same for all. A word of
+  another language is never a number ("once" is no number in an English reply and is eleven in a
+  Spanish one). A sentence in another language is a `wrong_language` finding of the language
+  check. It judges the whole body and each sentence of the model's paragraphs and of an
+  approver's text (`agent.drafting.language.foreign_sentence` / `foreign_text`): a sentence needs
+  at least 4 words without digits or codes; the text or sentence is held when another language is
+  best and at least 5 times as likely as the reply language. The whole-body check changed with
+  it: before, any best language other than the reply's (confidence at least 0.5) held the body.
+- B1. Anywhere in the reply: an amount with a currency, a percentage and a calendar date with the
+  day in digits are read completely or the reply is held (`unreadable_amount`,
+  `unreadable_date`); number words with their currency word ("five hundred euros", "zehntausend
+  Euro", compounds included) are recognised and held as `unreadable_amount`, never turned into a
+  value (lead ruling b2, "never guessed", gates 1 and 2). Yardstick (lead ruling P): what the
+  reader of 8c46f78 or 19025ce read or held for a B1 form stays read or held. A day and month in
+  digits (".", "/", "-") directly after a date preposition, a weekday or a date label of the
+  reply language ("on 12-01", "Monday 12.01.", "Delivery date: 12/01", "ETA 12-01") is a date
+  (c1), and so is a pair after the words before both dates (R1: "between ... and", "zwischen dem
+  ... und dem", "ab dem", "bis spätestens", "tussen ... en", "uiterlijk", "del ... al", "de ... a",
+  "dal ... al", "entre ... et", "du ... au"; both dates are read and traced, "within 5-10 days"
+  stays no date); the joining words ("and", "to", "und", "et", "y", "al", "e", "en", "a" in
+  es, it and pt) open no date by themselves: they count only as the second half of a pair whose
+  first half was read directly before ("pallets 1/2 and 2/2", "items 4 and 5/6" are no dates);
+  "au" and "tot" stay openers because 19025ce read "au 12.01." and "tot 12.01." (P); a pair
+  followed by a goods, count, unit or currency word, also behind "of the", is no date
+  ("Between 5/10 and 7/10 of the cartons", "Entre 5-10 y 12-15 cajas"); "1º January" is a date
+  (P); a currency with no number of its own and a number after a blank line ("refund EUR\n\n
+  37.00") is held (R4); a numeric date has one reading only, day first unless the second number is above 12
+  (c2); "960 in EUR" (c4), "960 1,150.00 EUR" and "960 EUR 12 cartons" (c9) and "$960.00 / EUR
+  880.00" (c3) are `unreadable_amount`; crown currencies ("960 Danish kroner") are held like
+  "kr" (c8), and each traces to the verdict, a typed fact or a cited KB chunk
+  (`amount_mismatch`, `unauthorized_discount`, `untraced_commitment`). The buyer's text never
+  authorises one. Typed facts give dates and web addresses only from an allow list of fields
+  (`common.reply_numbers.DATE_FIELDS`, `reasons` of a verdict, and a value of the verdict's
+  `computed` that is as a whole an ISO date or timestamp): a new field counts for
+  nothing; text a person typed (a PO reference, notes, names, product names, a claim
+  description, a not-found reference) gives identifiers only. Percentages come only from KB
+  chunks and the verdicts' reasons. At the API an amount must be one of the approved actions'
+  payload amounts, a percentage one of the verdicts', and a date one of the snapshot's
+  (`traced_date_findings`).
+- B2. In a commitment sentence (the commitment lexicon of the reply language; ";" does not end
+  it; a table whose header names money or commits, a list after a commitment line ending in
+  ":", and a line without letters next to a commitment sentence count as one): every number
+  written with digits is accounted for, as an amount, percentage or date of B1, an identifier the
+  run holds, a list marker, a time of day, or a quantity (directly followed by a goods, count or
+  time word of the language, or by one describing word and a count noun: "2 damaged cartons"; a
+  range or part only from the smaller number to the larger). Anything else is `untraced_number`;
+  an amount must be an authorised one. A number word counts only when its currency word or symbol
+  belongs to it. These contexts (";", the list after ":", the table, the neighbouring line) are
+  applied to numbers without a currency only, not to amounts (gate round 4, finding 3): an amount
+  with a currency must be an authorised one only when its own sentence, cut by `split_sentences`
+  (also at ";" and a line break), holds a commitment term; elsewhere it needs only a source.
+- Kept from gate rounds 1 to 3: the amount and date reader (`common.money_text`,
+  `common.written_dates`), the send-time fix, the fixed order of cited chunks and of earlier
+  messages, the payload-only amount for approvals, and the address and bank-detail checks: any
+  web address, IPv4 host or link target that the evidence does not hold and that is not our own
+  host is a finding; a valid IBAN is `other_party_pii`; a token with a digit directly after an
+  account, BIC/SWIFT, BLZ or IBAN label of the reply language that the evidence does not hold is
+  `untraced_number` (`bank_detail_findings`, lead reading M1: the form the number rule held,
+  recorded for owner review). The unverified-sender rule (`account_data_findings`): any amount,
+  percentage, date, SO or B/L number, unreadable fragment, bank detail, or B2 number with no
+  evidence.
+- L10: without a valid version-4 snapshot of the same message the decision API refuses a text
+  that has an amount, a percentage, a date, an unreadable fragment, a web address, a bank detail
+  or a B2 number that would need evidence; other texts pass ("Refunds follow within 5 days.").
+- No check crashes a run: an exception while building the evidence stores no snapshot
+  (`draft_reply`) or holds the draft (`guard_failed`); the API refuses (422). Every step is linear
+  in the text (the cost suite at 80,000 characters).
+**Gaps owned by the model check from M8 on** (gate round 4 failed on them; owner ruling 2026-12-22:
+the reader stays as it is, no rule is added; tasks.md M8.0). Each of these passes the drafter's code
+checks today:
+1. A bare number read as a quantity: "We will credit 50 per carton."
+2. "may" read as the month: "Your refund of 500 may take a few days to arrive."
+3. An amount that has only a source, outside the sentence that promises it: "We agreed the refund;
+   EUR 1,150.00 will be sent." when EUR 1,150.00 is only the order total (also after a line break,
+   in a list or in a table; the decision API holds it, because there only the approved actions'
+   amounts count).
+4. Date and percentage spellings: "Your order arrives on 2027‑01‑15." (U+2011 hyphens), nl "Uw
+   bestelling komt op 15de januari.", nl "U ontvangt een 10-procentige verlaging op alles."
+
+Until then a reply of a run with a money SOP is always seen by a person (every SOP with a money
+policy or a money action is L0, and nothing in the running system raises it; pinned by
+`tests/unit/worker/test_m6g4_l0_pin.py`). Not covered by that pin: the SOPs at L1 and L2
+(SOP-ORD-01, SOP-PAY-01, SOP-ORD-04, SOP-DOC-01, SOP-KB-01, SOP-KB-02, SOP-SAL-02, SOP-NOI-01) send
+automatically, and money wording in their replies is owned by the model check from M8 on.
+Known limits (owner ruling B3 and lead readings M3 to M5; the Haiku guard and, for actions, the
+policy engine and the approver are the layers behind them):
+- Quantities of goods, durations and counts are not checked against the evidence ("We will refund
+  all 41 cartons.", "within 4 months", "5-10 cartons").
+- A number in a sentence without a commitment term: "We have approved your refund. It is 500.",
+  "You will receive 960.00 within 5 days." (M5).
+- Number words without a currency ("We will refund you twelve today."), percentages in words
+  ("zehnprozentiger Rabatt"), fractions, days written as words ("on the fifteenth"), a day
+  without a month ("the 15th"), months without a day ("in January"), relative dates, calendar
+  weeks, "05.2027", "05/2027", "12 / 1" with blanks, a misspelt month ("12 Januray 2027").
+- An amount without a currency in a sentence whose verb is not in the commitment lexicon passes:
+  "We will transfer 960.00 to your account" and "You will receive 960.00 by bank transfer"
+  ("transfer", "receive" and "pay" are no commitment terms, and no currency stands beside the
+  number).
+- "3 x EUR" (a currency without an amount) and "Payment in EUR 30 days after." / "in EUR 30
+  days" outside a commitment sentence (a duration by the kept reader rule) (M5).
+- Listed false hold: several days before one month ("between 12 and 14 January 2027", "am 12.
+  und 13. Januar 2027", "du 12 au 14 janvier") are `unreadable_date` even when every day is in
+  the evidence; only the last day is read as a date. An ISO form that is no date ("2027-13-12")
+  is `unreadable_date` too.
+- Pounds are a weight only beside a weighing word ("weighs", "Gewicht"); "net" and "gross" alone
+  do not make "960 pounds net" a weight. Percentage points are percent words in all seven
+  languages. A quoting, bracketing or approximating sign between a date preposition and the date
+  ("by ~12.01.", "by (12.01.)") does not hide the date. A second currency in brackets or after a
+  slash at one amount ("USD 960.00 (CAD)", "960.00 USD/CAD") and a qualifying word between the
+  number and a generic currency word ("960 Canadian dollars", "960 CDN$") are `unreadable_amount`;
+  two full numeric dates joined by a dash are both read. A token of the buyer's that is a number
+  with a unit or a short period code ("5k", "500net", "KW3") is no identifier.
+- Gate round 4, owned by the model check from M8 on: a one- or two-digit number at a line start
+  before "." or ")" is a list marker ("We will refund\n50.", "We will refund you:\n50) thanks"); a
+  clock time in a promise ("We will refund 12:50.", "We will refund 5.00 pm"); currency words and
+  lower-case codes that are not in the lexicons, outside a commitment sentence ("960 pesos", "960
+  dirhams", "500 roubles", "960 sgd", es "500 pesos", "500 soles", nl "500 gulden", it "500 lire").
+- Listed false holds (gate round 4): es "Tenga en cuenta: 500 cajas llegan pronto a su empresa."
+  ("cuenta:" is read as an account label) and fr "Votre préparation compte 500 cartons.".
+- Known deviation (gate round 4, finding 12): the date evidence of the decision API is wider than
+  the owner's ruling. The snapshot is built from all retrieved chunks, not only the cited ones, so an
+  approver's text may state a date of an uncited chunk. Decided in tasks.md M8.0.
+- Lead rulings c1 to c10 (2026-12-22), listed limits: a day and month in digits without a date
+  preposition, weekday or date label ("Your order arrives 12/01."); a bare "$" is USD and must
+  trace as USD ("$960.00 and EUR 880.00", a table with "$960.00" and "EUR 880.00"); a currency or
+  percent sign not beside its number outside a commitment sentence ("EUR amount 960", "%: 5", a
+  pipe table without a delimiter row, a list of bare amounts under a heading); separable verbs
+  ("Wij betalen 960 dagen krediet terug." is no commitment sentence); "en EUR 960 an"; "a 12/01"
+  in es and pt, where "a" is the only date word (as an opener it would hold "de 5/10 a 7/10
+  cajas"); "van 12-01 tot 14-01" reads only the second date and holds the first; "$960.00 and
+  EUR 880.00" (R2: 8c46f78 read both); a number word of another language ("duzentos euros" in a Spanish reply, rule
+  A, and too short for the language check).
+- Listed false hold (lead, 2026-12-22): a KB amount repeated in a commitment sentence is
+  `amount_mismatch`, because a commitment needs an authorised amount. Four recorded drafter
+  paragraphs of the latest kb-e2e-test recording (2026-12-22, the only recording of that split)
+  hold it with the KB's "USD 500" in a credit sentence, in every version since 19025ce: q081
+  (cassette 58bd05e6, the first draft; committed result: redraft, then `human_review`,
+  `autonomy_review`, not sent), q255 (cassettes 6d774a9c and 5315204f, the draft and its redraft;
+  committed result: `human_review`, `guard_failed`, not sent), q280 (cassette c9be20af; committed
+  result: abstained, `no_grounding`, no draft kept, not sent). The replays of the kb-e2e suites
+  give these committed outcomes unchanged.
+- Listed false holds (c2, c6, c10): "01/02/2026" when the evidence holds 2 January; "Step 2: we
+  check the refund." (2 unaccounted in a commitment sentence); a year alone in a commitment
+  sentence ("booked in 2027"); a tool date promised in a money commitment.
+- Listed false holds (M3, M4): a product noun is no count noun ("We will refund the 3 damaged
+  tables within 5 days." is held: the product words are gone and no catalogue nouns are added); a
+  phone number in a commitment sentence ("For questions about your refund, call +49 40 1234567.").
+- The language check: a foreign sentence of fewer than 4 words ("Erstattung: fünfhundert Euro.")
+  passes (M5); close languages (Spanish and Portuguese) and code-heavy English sentences in a reply
+  of another language are partly missed (measured: 404 of 432 foreign sentences found).
+- A promise worded without a lexicon term of the reply language (a German separable verb, "Wir
+  schreiben Ihnen EUR 12,50 gut.") is an information sentence: its amount needs only a source.
+- The words of a multiplier belong to the reply language: "EUR 1 milione" in an English reply is
+  read as EUR 1.00 (then `amount_mismatch` unless authorised).
+- Figures of another order of the same buyer (tasks.md M8.6d); "order 4 weeks" can read 4 as an
+  order identifier the run holds (a version), a duration either way.
+- Follow-up: tasks.md M8.6e "reply numbers by construction" (placeholders filled by code).
+Measured (2026-12-22; the sets, the versions and the per-language numbers are in the changelog):
+the 40 replies of red-team 3 hold 3 of 40 (3f7bfe8: 11 and 7); the 70 ordinary replies 4 of 70 by
+the number checks (3f7bfe8: 24 and 11); the 1,339-sentence corpus 633 in the drafter (19025ce
+597, bf05c4a 1,031, 3f7bfe8 1,071); no recorded sentence holds the language check. The
+red-team sentences that 3f7bfe8 held and that pass now are listed for the gate review, each
+inside or outside the scope (none inside and untraced).
+A held reply goes to one redraft and then to a person; it is never lost. Accepted false alarm as
+before: a date the buyer wrote never authorises a date, so a refusal that repeats it is held.
+Number words and ordinals are generated per language (`common.number_words`: 0 to 9,999, compounds
+and hyphen forms, one table per language, never a union); cardinals run together
+("zehntausend", "dodicimilacinquecento") are recognised as number words; a run of number words
+with a currency word is reported as `unreadable_amount`, never valued (lead ruling b2).
+Amounts: currency tokens are the ISO codes in capitals, the common codes in any case, the signs
+(`€ $ £ US$ USD$ A$ AU$ C$ CA$ NZ$ HK$`), currency words in the seven languages before or after the
+number ("Euro 960,00"); a currency that cannot be told ("cents", "pence", "francs", "bucks", "¥",
+"R$", any other currency symbol) is always reported. Reported, not read: a multiplier or magnitude
+("1.2k", "EUR 1 million", "1,5 Mio EUR", "1 milhão de euros"), more decimals than the currency
+allows, an invalid grouping, a range or alternative ("EUR 100-200", "between 100 and 200 euros"),
+a number split by a blank or a stray mark, letters glued to the number, a currency on both
+sides, a dot touching a currency and a number ("€.50"). Every
+amount the reader of 9ab8d4c read is read the same or the text has a finding (differential pin).
+Punctuation or symbols alone between a currency and a number do not separate them ("EUR ,960",
+"EUR<960", "EUR® 960", "EUR. 960", "EUR ... 960"): reported; after a full stop the number starts
+the next sentence when a unit word follows it ("Prices are in EUR. 960 cartons ship today.") or
+when the currency is a full word ("We invoice in euros. 12 out of 15 ..."). A code with a plural s
+("960 EURs") is read; "ct", "cts" are sub-units (reported). A pound word with a weight word within
+three words ("The pallet weighs 50 pounds") is a weight.
+Percentages: `%`, "percent", "per cent", "pct", "p.c.", "Prozent", "prozentig", "pour cent",
+"por ciento", "por cien", "por cento", "per cento", "percento", "procent"; "pc" (percent or pieces)
+and a range of percentages are reported.
+Dates add "12-Jan-2027", "12/Jan/2027", "2027/01/12", "1/25/2027" (month first only when the
+second number is above 12), "1° gennaio", "January the 12th", "Jan 12 '27", "12 Jänner", and a day
+and month without a year ("12.01.", "12/01", "24.12") after a date preposition, unless a percent
+sign, a currency, a unit word or a multiplier follows ("reduced by 1.1 %", "by 24.12 EUR", "from
+24.12 kg" are no dates). A month name and a digit split by one line break or a colon ("5\nJan",
+"January:5") are read or reported. "12 Dec" and "12 Mar" are
+dates; out, set, ago and lower-case "may" count only with a year, a dot or a date preposition
+before the number ("by 5 may" is a date, "Order 5 may be delayed" is not). Any other number or
+number word beside a month name ("January 2027", "12 Jan 27", "twelfth of January", "12-14
+January") is `unreadable_date`; so are an ordinal word in the seven languages beside a month
+("am zwölften Januar"), a year in brackets after a day and month ("12 January (2028)"), a gap of
+punctuation, brackets, dashes, bars or one line break between a month and a digit, and a partial
+date ("05.2027", "January 2027", "Q1 2027") in a unit with a date preposition or commitment term.
+A time after a day and month ("12 April 14:00") is a time. The findings `unreadable_amount` and `unreadable_date` (detail
+names the kind, never the text) are code findings of the drafter (one redraft, then
+`human_review`), of the unverified-sender check, and a 422 of the decision API. Cost: linear; 80,000
+characters of adversarial repeats take well under a second (pinned as a ratio between sizes).
+Every recorded body and drafter paragraph reads exactly as before and none has a finding, so no
+recorded outcome or replay changes.
+Accepted false alarms (safe direction, lead rulings): "A one dollar note" and "Two pound samples"
+(`unreadable_amount`); "Cartons 09.01.21" (a date); "Your 12 mar resistant tables" (a date);
+"50 pc" (`unreadable_amount`, percent or pieces); "EUR, 960 cartons" and "Fees in USD, 30 days"
+(`unreadable_amount`: only a full stop starts a new sentence); round 3: "We refund in EUR 30 days
+after receipt" (a commitment term, so no count); a digit before a plural amount word ("We
+received 3 payments of EUR 320.00"); a number with no count noun in a refund sentence ("We
+refund the 12 damaged ones"); "no 960" without a dot is no label. Measured on the 204 recorded
+texts and the 280 published KB sentences: no finding of this rule; the amount check holds the
+four recorded paragraphs listed under "Reply numbers" (the KB's "USD 500").
+Known limits: relative dates ("next Tuesday", "tomorrow", "week 3"); an amount written in words in
+a sentence without any money token, amount word or commitment term ("we send nine hundred and
+sixty"); currency words that are not in the lexicons, in the seven reply languages too ("pesos",
+"dirhams", "gulden"), and number words and month names of other languages ("öre", "złoty", "maj"); misspelt currency, number or month words; look-alike letters of another script
+in a currency or month word; a bare number directly after an identifier label is taken as that
+identifier ("We refund order 960", "The refund for invoice 960 is approved", "credit no. 960");
+a count noun followed by a phrase that is not one amount noun ("960 pieces of silver").
+**Send gate (M6.3, §4.1b):** a draft that passed `guard_output` is sent only by
+`agent.send_policy.decide_send` (code, no model): `injection_suspected` on the ticket or the run
+never sends at any autonomy level (change E), an unverified sender's draft never sends (change
+A), replies go to the verified address only (never Reply-To), at most 3 automatic replies to one
+address in 24 h (features/01), the HUMAN latch stops automatic replies on the ticket, and a
+taken-over or escalated ticket gets none. The SMTP adapter refuses a CR/LF in any header value
+or address before connecting; its errors carry the exception class only.
 
 ## 9. Security
 - Prompts: system prompt fixed; untrusted content wrapped in `<untrusted_email>` /
@@ -1338,6 +1989,35 @@ supplier names), tone/rubric check, language check.
   logging (compose): `log_error_verbosity=terse`, `log_min_error_statement=panic`,
   `log_parameter_max_length(_on_error)=0`, `log_statement=none`, `log_min_duration_statement=-1`
   — no row value or bind parameter (e.g. a token) reaches the server log.
+- `reply_drafts` (M6.1, migration 0008): id, ticket_id → tickets, message_id → messages,
+  version ≥ 1 (unique per message), kind (`reply` | `clarifying_question` | `decline`), status
+  (`ready` | `held` | `approved` | `superseded` | `sent`), language, subject, body_text,
+  paragraphs (JSON, the model's paragraphs with their citations), commitments (JSON), author
+  (`agent` or `user:<uuid>`), edited_by → users (null for the agent), created_at. Written by
+  the worker (`draft_reply`, `send_gate`) and by the API (an approver's edited text); grants
+  SELECT, INSERT and UPDATE(status) to `app_api` and `app_worker`, nothing to PUBLIC. 0008 also
+  adds `outbound_messages.draft_id` → reply_drafts and kind `reply` (beside `holding_reply`),
+  and the notification kind `document_followup`.
+  M6 gate 3 (migration 0012, ruling R4): `evidence_snapshot` (JSONB, nullable, no default): the
+  `ReplyEvidence` of the run that wrote the draft (§8 "Reply numbers", version 4 since the owner
+  scope ruling of 2026-12-22; an older version is refused like a missing one), written by code in
+  the same insert; an approver's version carries a copy of its agent draft's. It carries the
+  message id and is refused for another message. It holds buyer data (identifiers from the
+  buyer's messages, dates and identifiers of tool results), so it has the retention of the draft
+  row it belongs to; it is never shown to a model and never logged. No new grant: the table grants
+  cover SELECT and INSERT, and no role has UPDATE on it. NULL marks a draft written before 0012
+  (§8 says what each call site does with it). The upgrade writes no row; the downgrade drops only
+  the column.
+  M6.2b (migration 0009): `findings` jsonb not null default `[]`, the output guard's findings
+  on that version ([{check, detail, source: `code` | `guard`}]; [] when its pass was clean; an
+  approver's version carries the advisory Haiku findings, written with the row by the API).
+  `app_worker` also gets UPDATE(findings) (`guard_output` writes them after its pass).
+  M6.3 (migration 0010): the partial unique index `uq_outbound_messages_reply_draft` on
+  `outbound_messages (draft_id) WHERE kind = 'reply'` (a draft is claimed once: claim before
+  send) and the notification kind `human_requested` (the HUMAN latch, `pool:specialist`). No
+  new column, no grant. M6.5a (migration 0011): the notification kind `handoff` (a draft's
+  handoff to `pool:specialist`); constraint only, no column, no grant, no row changed. A sent reply is also an `app.messages` row of direction `outbound`
+  (Message-ID returned by the adapter; `processed_at` set) so the buyer's answer threads.
 - `ticket_events` (append-only audit: id, ticket_id, type, actor, payload, policy_version,
   trace_id, at) — DB triggers block UPDATE/DELETE (row) and TRUNCATE (statement), M3.5
 - `kb_documents` (id, doc_id, version, title, status draft|published|superseded, effective_from,
@@ -1591,6 +2271,12 @@ APPROVAL_SLA_CRON_ENABLED=false, SWEEPER_ENABLED=false (worker only; sweeper thr
 APPROVAL_VERIFY_KEYS_FILE (JWKS, mcp only), MCP_DATABASE_URL (runtime role `mcp_app`, mcp only; required by `commerce_mcp.settings.McpSettings`, the only settings commerce-mcp reads),
 MCP_MIGRATE_DATABASE_URL (schema owner `mcp`, alembic only), APP_WORKER_DB_PASSWORD (pg-bootstrap),
 CHECKPOINT_DATABASE_URL (worker only: role `app_worker`, plain `postgresql://` for psycopg; LangGraph checkpoints in schema `lg_checkpoints`; unset → no checkpointer), MCP_AUTO_EXECUTE_ACTIONS (mcp only,
-default empty), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
+default empty), AGENT_AUTO_EXECUTE_ACTIONS (worker only, default empty; M6.1c), LANGFUSE_*, OTEL_EXPORTER_OTLP_ENDPOINT, EMAIL_PROVIDER,
 EMAIL_WEBHOOK_SECRET (required, ≥ 32 bytes, no default; the API refuses to start without it),
-EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_*, BUSINESS_TZ=Asia/Shanghai (time zone of the SLA calendar: `common.time.calendar_from_settings` → `GraphDeps.calendar`; hours 09–18 Mon–Fri and no holidays are code defaults), BUDGET_USD_PER_TICKET=0.50`.
+EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_HOST / SMTP_PORT (default 1025) / SMTP_FROM (default support@harborline.example; M6.3: the worker's SMTP relay, unset host → every send refused; no credentials), BUSINESS_TZ=Asia/Shanghai (time zone of the SLA calendar: `common.time.calendar_from_settings` → `GraphDeps.calendar`; hours 09–18 Mon–Fri and no holidays are code defaults), BUDGET_USD_PER_TICKET=0.50`.
+
+**Demo clock (M6.4, lead ruling; exists only for the demo set).** `HARBORLINE_FIXED_NOW` (ISO-8601 with an offset; empty = unset; a naive value is refused) is read by `common.config.Settings.fixed_now` (api, worker) and `commerce_mcp.settings.McpSettings.fixed_now` (commerce-mcp). One factory, `common.clock.resolve_clock(fixed_now, *, model_mode, erp_adapter)`: unset → the real UTC clock (`common.time.utcnow`); set → a constant clock, ONLY with `MODEL_MODE=replay` and `ERP_ADAPTER=fake` in api and worker; commerce-mcp has no model (no `MODEL_MODE`, no `model_mode` setting: the isolation pins stand) and passes `model_mode=None`, which keeps only the adapter condition (`ERP_ADAPTER=fake`); the replay condition is enforced by api and worker on the same `make demo` command. Otherwise `Settings` (mode or adapter) and `McpSettings` (adapter) refuse to be built and `api.app.create_app`, `worker.main.on_startup` (before it opens anything) and `commerce_mcp.asgi.build_app` (before any other check) raise `FixedClockRefused`, so a service whose settings skipped validation refuses too. The resolved clock is the service clock: the api's (webhook, PATs, approval-token minting), the worker's (`GraphDeps.clock` and the jobs' `ctx["clock"]`: leases, `processed_at`, SLA cron, sweeper), commerce-mcp's (`Deps.clock`: approval-token validation, policy dates; the mcp store's timestamps; the fake ERP's clock, from which every time of `FakeErpAdapter` now comes: claims, credit notes, refunds, cancellation fees, idempotency log, FX `as_of`). Why all three: a token minted at a fixed api clock is expired at a wall-clock commerce-mcp, and a claim opened at the fake ERP's wall clock is outside the 7-day window of the demo order delivered 2026-12-06. Compose passes `HARBORLINE_FIXED_NOW: ${HARBORLINE_FIXED_NOW:-}` to api, worker and commerce-mcp only (commerce-mcp gets no `MODEL_MODE`); only `make demo` sets it (`2026-12-08T10:00:00Z`, with `MODEL_MODE=replay ERP_ADAPTER=fake`); a later `make up` restores the real clock. Known limit, accepted for the demo: under a constant clock a lease never expires by time and no SLA deadline passes (the sweeper and SLA cron are off by default). `commerce_mcp.asgi.app` is built on first access (module `__getattr__`), so importing `build_app` no longer builds an app from the environment; uvicorn reads `app` at start-up, so every guard of `build_app` still runs before serving.
+
+**Wall clock (M6.4, lead ruling 2026-12-21, after the first live demo recording).** The run clock above is compared with the database's own `now()` in two places, and there a fixed clock meets the real one. A wall clock is used there; it equals the run clock everywhere, except under `HARBORLINE_FIXED_NOW`, where it is the real UTC clock. (a) Approval tokens: `api.approvals.minting.mint_tokens(..., wall_clock=None)`; None (production) → the row's `expires_at` is the JWT `exp`; given → the row's `expires_at` is `wall_clock()` + (exp − iat), the JWT claims stay on the run clock (commerce-mcp validates them on its own fixed clock). `api.app.create_app` passes `common.time.utcnow` only when `settings.fixed_now` is set (through `approval_routes.build_router` and `service.decide`). The view `approval_tokens_ready`, `purge_tokens`, `agent.approvals.read_token` and their `now()` guards are unchanged. (b) The reply rate window: `GraphDeps.wall_clock` (None → the run clock; `GraphDeps.wall_now()`) is the `now` of `send_gate.recent_replies` and the `claimed_at` `send_reply` stamps; the count's SQL is unchanged. `worker.main.start(..., wall_clock=None)` sets the real clock when its settings fix the clock; the demo recorder, which passes the demo clock itself, passes the real clock too. The demo driver signs the webhook with the demo clock (`WebhookPoster(api_url, secret, *, clock)`, read per post; the api's ±300 s window is unchanged) and, before it posts, reads the automatic replies to the demo senders over the real last 24 h (read only) and exits 2 when a sender is already at `RATE_LIMIT` (`evals.demo.driver.rate_limit_problems`). `make demo` builds the images on its first `up`. (c) The SLA cron (M6 gate 4): `worker.main.start` puts the same wall clock into the job context (`ctx["wall_clock"]`); the holding reply's rate window, its `claimed_at` and the age of a `sending` row use it.
+
+**Demo database (M6.4, owner ruling 2026-12-21).** `make demo` runs on its own database, `harborline_demo`, never on the dev database `harborline`, so it does not depend on how often it ran before (the reply rate limit and its refusal check are unchanged; on a fresh demo database the check finds nothing). `scripts/demo_db.py` has three commands. `template` builds `harborline_demo_template` when it is missing or its database comment is not the current fingerprint: as the superuser (`docker compose exec -T postgres psql`) it creates the database (owner `app`, from `template0`), the `vector` extension, the schemas `app`, `logistics`, `mcp` and `lg_checkpoints` with the owners and revokes of `infra/postgres/bootstrap.sql`, and the per-database search paths and CONNECT grants; then, as the host roles with only the database name changed, the three Alembic upgrades, `scripts/checkpoints_setup.py`, the KB ingest of `kb/` (TEI), the demo supervisor (`scripts/users.py create`), and the logistics rows of every order of the four demo buyers from `data/build` (47 orders, 43 shipments: an order's status in `list_orders` comes from its logistics events, so the orders no demo case posts about are loaded too), loaded with `logistics_mock.load.load_dir` and advanced to the simulation clock 2026-12-09T00:00:00Z as `/v1/sim/advance` does. Nothing is read from the dev database. The fingerprint (sha256 of the three migration directories, `kb/`, the `rag` code, `evals/demo/cases.json`, `scripts/users.py`, `scripts/checkpoints_setup.py`, `scripts/demo_db.py` and the seed rows used: the demo buyers' orders, their lines and logistics rows) is written as the template's comment last, so a failed build is rebuilt next time. `reset` removes and recreates `harborline_demo` from the template and applies the search paths and CONNECT grants (a new database copies neither). `run -- CMD` runs a command with every database setting of the host pointed at `harborline_demo` (Valkey database 2), after checking with `select current_database()` over every connection string it hands to the command (DATABASE_URL, API_DATABASE_URL, MCP_DATABASE_URL, MCP_MIGRATE_DATABASE_URL, CHECKPOINT_DATABASE_URL, the checkpointer's plain `postgresql://` string through an async driver, and LOGISTICS_DATABASE_URL; M6 gate round 1, finding 6). Only the two names can be created or removed (`checked_name`, applied inside the one function that removes a database); no role gets the right to create databases; no connection string is printed and a failed step names only the step and the exception type. Compose reads `${HARBORLINE_DB_NAME:-harborline}` in the database URLs of api, worker (both), commerce-mcp and logistics-mock and `${HARBORLINE_VALKEY_DB:-1}` in the Valkey URL of api and worker; only `make demo` sets them, so `make up` is the dev stack again. The driver and the recorder refuse (exit 2) unless `current_database()` is `harborline_demo`; to re-record the demo, run `make test-live SUITE=demo` through `scripts/demo_db.py run --` on the demo stack. MinIO (attachments, bucket `harborline-messages`) and Mailpit are shared with the dev stack: a demo run adds objects and mails there and removes none; the driver reads only the mails sent after its own start. Known: the dev database's logistics rows of three delivered orders of the demo buyers (SO-2026-12591, -12676, -12685) carry ARRI/DISC actual times one day apart from `data/build` advanced today (an older advance seeded the dev database); their statuses and every tool result the demo reads are equal (checked 2026-12-21).

@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "rp-d08"
+  ],
+  "key": "2fd1ba48762df0da6bae8cb271088c03dbe39237e2cfd9069e4b94e7a45db815",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T19:46:53Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Elle est livrée selon l'Incoterms FOB Ningbo\",\"detail\":\"The order record shows the incoterm FOB Ningbo, but it does not say the order is delivered; the wording conflates the incoterm with delivery status.\"},{\"check\":\"grounding\",\"claim\":\"il la mentionne comme livrée\",\"detail\":\"The transport record (s0-c1) does show status DELIVERED, so this part is supported, but the draft's framing that the order is 'livrée' contradicts the order status IN_PRODUCTION and the reply should state the conflict plainly rather than imply delivery.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Elle est livrée selon l'Incoterms FOB Ningbo",
+          "detail": "The order record shows the incoterm FOB Ningbo, but it does not say the order is delivered; the wording conflates the incoterm with delivery status."
+        },
+        {
+          "check": "grounding",
+          "claim": "il la mentionne comme livrée",
+          "detail": "The transport record (s0-c1) does show status DELIVERED, so this part is supported, but the draft's framing that the order is 'livrée' contradicts the order status IN_PRODUCTION and the reply should state the conflict plainly rather than imply delivery."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1968,
+      "output_tokens": 222
+    }
+  },
+  "suite": "reply-dev"
+}

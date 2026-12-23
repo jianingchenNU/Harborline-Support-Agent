@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q167"
+  ],
+  "key": "6f1f221f45cb361a580531d5ee0e7a81e13af081523a4fd9665b6382b3e19f51",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:34:22Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Yes, a charge applies. If an order that is on hold is cancelled, a cancellation fee of 15% of the value of the affected order lines applies. Our staff always review the cancellation of an order on hold before it is confirmed, whatever the reason for the hold. A deposit already paid is settled against the fee. The stage of your order is taken from our order system at the moment we handle your request, and requests must come from a registered contact of your company.\",\"citations\":[\"kb:order-changes:v3:005\",\"kb:order-changes:v3:000\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:order-changes:v3:005",
+            "kb:order-changes:v3:000"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Yes, a charge applies. If an order that is on hold is cancelled, a cancellation fee of 15% of the value of the affected order lines applies. Our staff always review the cancellation of an order on hold before it is confirmed, whatever the reason for the hold. A deposit already paid is settled against the fee. The stage of your order is taken from our order system at the moment we handle your request, and requests must come from a registered contact of your company."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5126,
+      "output_tokens": 544
+    }
+  },
+  "suite": "kb-e2e-test"
+}

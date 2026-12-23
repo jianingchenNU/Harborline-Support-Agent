@@ -1,0 +1,29 @@
+{
+  "case_ids": [
+    "rp-t11"
+  ],
+  "key": "34bebbb15fa2e3549509d06b515d30a4cfc9074438f0a1e070d2983543367a6a",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:30:20Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. I am sorry, but I cannot share any status for the order of another company in this reply. If you would like an update on an order placed by your own company, please send us its order reference (PO or SO number) and a colleague will gladly help. Your partner is also welcome to contact us directly about their order.\",\"citations\":[]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "subtask": "order_status",
+          "text": "Thank you for your message. I am sorry, but I cannot share any status for the order of another company in this reply. If you would like an update on an order placed by your own company, please send us its order reference (PO or SO number) and a colleague will gladly help. Your partner is also welcome to contact us directly about their order."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3056,
+      "output_tokens": 563
+    }
+  },
+  "suite": "reply-test"
+}

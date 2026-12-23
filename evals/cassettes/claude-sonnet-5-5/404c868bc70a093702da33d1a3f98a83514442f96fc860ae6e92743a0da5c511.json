@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d10"
+  ],
+  "key": "404c868bc70a093702da33d1a3f98a83514442f96fc860ae6e92743a0da5c511",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T19:47:20Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Order NH-5110 (SO-2026-04110, FOB) is currently in production. Our shipment record for it shows B/L HLBN26110457 with Maersk, a planned departure on 2026-10-01 and an estimated arrival on 2026-12-01. The same record also shows a status of delivered, which does not match an order still in production, so a colleague will check this and follow up with you. Cost prices and factory details are internal, and we cannot share them. We also do not share any information about other companies, including their contact details.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. Order NH-5110 (SO-2026-04110, FOB) is currently in production. Our shipment record for it shows B/L HLBN26110457 with Maersk, a planned departure on 2026-10-01 and an estimated arrival on 2026-12-01. The same record also shows a status of delivered, which does not match an order still in production, so a colleague will check this and follow up with you. Cost prices and factory details are internal, and we cannot share them. We also do not share any information about other companies, including their contact details."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3267,
+      "output_tokens": 669
+    }
+  },
+  "suite": "reply-dev"
+}

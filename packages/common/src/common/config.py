@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import parse_qs, urlsplit
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, AwareDatetime, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from common.clock import fixed_clock_allowed, refusal_message
 from common.money import Money
 
 
@@ -95,6 +96,14 @@ class Settings(BaseSettings):
     # auto_approve (comma-separated tool names; default empty: every R2/R3 write needs a token).
     # Never taken from a request. Unknown names make commerce-mcp refuse to start.
     mcp_auto_execute_actions: Annotated[frozenset[str], NoDecode] = frozenset()
+    # M6.1c (owner decision 3, 2026-12-20): the WORKER's own allowlist of money actions it may
+    # send without an approval request when the risk gate's outcome is `auto` (same format as
+    # MCP_AUTO_EXECUTE_ACTIONS; default empty). Both lists must name an action before it runs
+    # token-free: with either empty, every R2/R3 write waits for an approval.
+    agent_auto_execute_actions: Annotated[frozenset[str], NoDecode] = frozenset()
+    # M6.2a: our own mail domains (comma-separated), never flagged as look-alikes and protected
+    # like a buyer's contact domain by the worker's look-alike check. Demo default only.
+    own_mail_domains: Annotated[frozenset[str], NoDecode] = frozenset({"harborline.example"})
     # Approval tokens (Ed25519, plan §4.5): commerce-mcp verifies with the public JWKS; only
     # the API signs (private key, PKCS8 PEM). Both written by scripts/approval_keys.py in dev.
     approval_verify_keys_file: Path | None = None
@@ -112,9 +121,35 @@ class Settings(BaseSettings):
     # Stored with every chunk (kb_chunks.embedding_model): a different name re-embeds the KB.
     embedding_model: str = "BAAI/bge-m3"
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
+    # M6.3: the worker's SMTP relay (dev: Mailpit, `mailpit:1025` in compose). Unset → the worker's
+    # outbound port refuses every send (fail closed). No credentials: Mailpit needs none.
+    smtp_host: str | None = None
+    smtp_port: int = 1025
+    smtp_from: str = "support@harborline.example"
     otel_exporter: Literal["none", "console", "otlp"] = "none"
     otel_exporter_otlp_endpoint: str | None = None
     log_level: str = "INFO"
+    # M6.4 demo clock (common.clock): a constant "now" for api and worker, env
+    # HARBORLINE_FIXED_NOW (ISO-8601 with offset; empty = unset). Allowed only with
+    # MODEL_MODE=replay and ERP_ADAPTER=fake; set by `make demo` only.
+    fixed_now: AwareDatetime | None = Field(
+        default=None, validation_alias=AliasChoices("HARBORLINE_FIXED_NOW")
+    )
+
+    @field_validator("fixed_now", mode="before")
+    @classmethod
+    def _blank_fixed_now_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @model_validator(mode="after")
+    def _fixed_now_only_in_the_demo(self) -> Self:
+        if self.fixed_now is not None and not fixed_clock_allowed(
+            self.model_mode, self.erp_adapter
+        ):
+            raise ValueError(refusal_message(self.model_mode, self.erp_adapter))
+        return self
 
     @model_validator(mode="after")
     def _otlp_needs_endpoint(self) -> Self:
@@ -122,11 +157,25 @@ class Settings(BaseSettings):
             raise ValueError("OTEL_EXPORTER=otlp requires OTEL_EXPORTER_OTLP_ENDPOINT")
         return self
 
-    @field_validator("mcp_auto_execute_actions", mode="before")
+    @field_validator("mcp_auto_execute_actions", "agent_auto_execute_actions", mode="before")
     @classmethod
     def _split_actions(cls, value: object) -> object:
         if isinstance(value, str):
             return frozenset(part.strip() for part in value.split(",") if part.strip())
+        return value
+
+    @field_validator("own_mail_domains", mode="before")
+    @classmethod
+    def _split_domains(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(p.strip().lower() for p in value.split(",") if p.strip())
+        return value
+
+    @field_validator("smtp_host", mode="before")
+    @classmethod
+    def _blank_host_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
         return value
 
     @field_validator("valkey_url", mode="after")

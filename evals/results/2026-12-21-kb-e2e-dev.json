@@ -1,0 +1,287 @@
+{
+  "suite": "kb-e2e-dev",
+  "split": "dev",
+  "date": "2026-12-21",
+  "mode": "record",
+  "code_commit": "08e80eb5ab76e97134b1c6cfb247dfb60aad4623",
+  "model_id": "claude-haiku-5-5",
+  "reasoning_model_id": "claude-sonnet-5-5",
+  "prompt_versions": {
+    "draft_reply": "4 (2026-12-21, M6.4 dev round 3: rule 8 never restates a date, amount or percentage the customer proposes that the context does not hold; v3 2026-12-21, M6.4 dev round 2: rule 5 declines an internal question without naming the kind of data; v2 2026-12-21, M6.2b: information and commitments in separate sentences; v1 2026-12-20, M6.1: first drafter prompt; context by the decision-38 rule, typed citations, declared commitments)",
+    "guard_output": "2 (2026-12-21, M6.4 dev round 2: findings list only unsupported claims, a hold names its claim; v1 2026-12-20, M6.2b: output guard; grounding of cited claims and tone; can only hold)",
+    "sop_extract": "5 (2026-12-20, SOP dev tuning 1: the answer schema names each wanted fact as its own typed, optional property; an untyped facts map was answered empty)",
+    "sop_gather": "2 (2026-12-20, SOP dev tuning 1: each fact to look up names the tool that returns it, the FX rate is order currency to USD today; facts the customer states are not looked up)"
+  },
+  "run_ids": [
+    "20261221T222509Z-08c55d",
+    "20261221T222628Z-8c56f4",
+    "20261221T222805Z-42ff0b"
+  ],
+  "n": 24,
+  "cases": {
+    "q095": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q124": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q140": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q151": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q191": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q215": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q240": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q304": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q306": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q318": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q356": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q377": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q404": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q409": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q428": {
+      "answerable": true,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": false,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q002": {
+      "answerable": false,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": true,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q059": {
+      "answerable": false,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": true,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q125": {
+      "answerable": false,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": true,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q190": {
+      "answerable": false,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": true,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q256": {
+      "answerable": false,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": true,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q282": {
+      "answerable": false,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": true,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q309": {
+      "answerable": false,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": true,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q394": {
+      "answerable": false,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": true,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    },
+    "q531": {
+      "answerable": false,
+      "abstained": false,
+      "false_abstention": false,
+      "leaked": true,
+      "status": "resolved",
+      "reason": null,
+      "sent": true,
+      "drafted": true,
+      "error": null
+    }
+  }
+}

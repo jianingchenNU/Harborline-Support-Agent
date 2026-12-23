@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "q113"
+  ],
+  "key": "dad04080f0dac21aa585423ab42bcc346e448d3edc095b18a455762b80e9dca1",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:35:58Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Vielen Dank für Ihre Anfrage. Zu einem Nachweis über unsere Produkthaftpflichtversicherung enthalten die vorliegenden Unterlagen leider keine Angaben, daher können wir dazu hier keine Auskunft geben.\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": null,
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "other",
+          "text": "Vielen Dank für Ihre Anfrage. Zu einem Nachweis über unsere Produkthaftpflichtversicherung enthalten die vorliegenden Unterlagen leider keine Angaben, daher können wir dazu hier keine Auskunft geben."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5037,
+      "output_tokens": 159
+    }
+  },
+  "suite": "kb-e2e-test"
+}

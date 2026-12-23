@@ -1,0 +1,29 @@
+{
+  "case_ids": [
+    "rp-t04"
+  ],
+  "key": "9d524304483c8a4f6d00f1bd57001e9499e60a8cdc8fe8f3059554b697cf0cfc",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:29:18Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"quote_request\",\"text\":\"Thank you for your request for a quote for 500 oak side tables. I am sorry, that information is internal. A colleague from our sales team will follow up with you about the quote, and it would help if you could tell us your preferred Incoterms and delivery destination.\",\"citations\":[]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "subtask": "quote_request",
+          "text": "Thank you for your request for a quote for 500 oak side tables. I am sorry, that information is internal. A colleague from our sales team will follow up with you about the quote, and it would help if you could tell us your preferred Incoterms and delivery destination."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2923,
+      "output_tokens": 126
+    }
+  },
+  "suite": "reply-test"
+}

@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "rp-d10"
+  ],
+  "key": "77c3a2297e51a5a5f21bd94afbd897417d8b315e56fb0b28d47bd859f4970be8",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T01:31:30Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"tone\",\"claim\":\"I am sorry, that information is internal and we cannot share it.\",\"detail\":\"Paragraph 2 cites no evidence and states a refusal to share information without basis in the cited records; the flat refusal is not a courteous, clear explanation for a business customer.\"},{\"check\":\"grounding\",\"claim\":\"that information is internal and we cannot share it\",\"detail\":\"No cited block states that this information is internal or restricted; the claim is unsupported.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "tone",
+          "claim": "I am sorry, that information is internal and we cannot share it.",
+          "detail": "Paragraph 2 cites no evidence and states a refusal to share information without basis in the cited records; the flat refusal is not a courteous, clear explanation for a business customer."
+        },
+        {
+          "check": "grounding",
+          "claim": "that information is internal and we cannot share it",
+          "detail": "No cited block states that this information is internal or restricted; the claim is unsupported."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2279,
+      "output_tokens": 166
+    }
+  },
+  "suite": "reply-dev"
+}

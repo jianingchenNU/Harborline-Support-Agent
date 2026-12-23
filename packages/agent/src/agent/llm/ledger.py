@@ -53,7 +53,7 @@ KNOWN_PHASES: frozenset[str] = frozenset({"M3", "M4", "M5", "M6", "M8"})
 
 # The phase of every live call now: eval recording runs (`evals.run` re-exports it) and the
 # runtime live mode (M5.0b). The single source of truth; changing it is a reviewed code change.
-CURRENT_PHASE = "M5"  # since task M5.0 (phase cap USD 3.00); "M4" before
+CURRENT_PHASE = "M6"  # since task M6.0b (phase cap USD 3.00); "M5" from M5.0, "M4" before
 
 RefusalReason = Literal["unknown_model", "input_too_large", "run_cap", "phase_cap", "project_cap"]
 
@@ -70,14 +70,15 @@ _USAGE_INTS = (
 )
 
 
-# Phase caps in micro-USD (changelog v1.1.5; M5 USD 3.00 from task M5.0, changelog v1.1.15).
+# Phase caps in micro-USD (changelog v1.1.5; M5 USD 3.00 from task M5.0, changelog v1.1.15;
+# M6 USD 3.00 from task M6.0b, owner decision 4, 2026-12-20).
 # The keys are exactly KNOWN_PHASES. Raising one is a reviewed code change.
 DEFAULT_PHASE_CAPS: Mapping[str, int] = MappingProxyType(
     {
         "M3": 1_000_000,  # USD 1.00
         "M4": 1_000_000,  # USD 1.00 (owner decision 2026-12-17)
         "M5": 3_000_000,  # USD 3.00 (owner decision at M5 start, task M5.0)
-        "M6": 1_000_000,  # USD 1.00 until M6 raises it by its own reviewed change
+        "M6": 3_000_000,  # USD 3.00 (owner decision 4, 2026-12-20, task M6.0b)
         "M8": 1_000_000,  # USD 1.00
     }
 )

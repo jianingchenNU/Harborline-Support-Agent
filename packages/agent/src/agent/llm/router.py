@@ -18,8 +18,8 @@ from langchain_core.language_models import BaseChatModel
 from common.errors import Unavailable
 
 if TYPE_CHECKING:
-    from agent.llm.cassette import CassetteChatModel
-    from agent.llm.ledger import Caps
+    from agent.llm.cassette import CassetteChatModel, CassetteStore
+    from agent.llm.ledger import Caps, Ledger
     from agent.llm.prices import PriceTable
     from common.config import Settings
 
@@ -116,6 +116,10 @@ class VariantModelRouter:
             return self._model_ids[role]
         except KeyError:
             raise Unavailable(f"no model id for role {role!r}") from None
+
+    def built(self) -> list[BaseChatModel]:
+        """Every model built so far (M6.4: the demo recorder reads their cassette misses)."""
+        return list(self._models.values())
 
 
 class UnavailableModelRouter:
@@ -217,28 +221,58 @@ def build_runtime_router(
         return UnavailableModelRouter()
     if settings.model_mode == "live":
         return _build_live_router(settings, inner_factory=inner_factory, caps=caps, prices=prices)
-    from agent.llm.cassette import CassetteChatModel, CassetteStore
+    from agent.llm.cassette import CassetteStore
 
     if not cassette_root.is_dir():
         raise RuntimeError(
             f"MODEL_MODE=replay needs the cassette directory {cassette_root} (CASSETTE_DIR); "
             "it does not exist"
         )
-    store = CassetteStore(cassette_root)
-    model_ids: dict[ModelRole, str] = {
+    model_ids: dict[str, str] = {
         "fast": settings.model_fast,
         "reasoning": settings.model_reasoning,
     }
+    return cassette_router(CassetteStore(cassette_root), mode="replay", model_ids=model_ids)
+
+
+def cassette_router(
+    store: CassetteStore,
+    *,
+    mode: Literal["replay", "record"],
+    model_ids: Mapping[str, str],
+    inners: Mapping[str, BaseChatModel] | None = None,
+    ledger: Ledger | None = None,
+    thinking_off_inner: Callable[[ModelRole], BaseChatModel] | None = None,
+) -> ModelRouter:
+    """The cassette router of a running service (`build_runtime_router`, MODEL_MODE=replay) and of
+    the demo recorder (M6.4, `evals.demo.record`), one construction for both so a request recorded
+    on the host is the request the container replays. `record` needs `inners[role]` (the role's
+    client) and `ledger` (meters every call); `thinking_off_inner(role)` builds the client of the
+    thinking-off variant where that is another request (`thinking_off_variant`)."""
+    from agent.llm.cassette import CassetteChatModel
+
+    ids: dict[ModelRole, str] = {role: model_ids[role] for role in ROLES}
     plain: dict[ModelRole, CassetteChatModel] = {
-        role: CassetteChatModel(model_ids[role], store, mode="replay") for role in ROLES
+        role: CassetteChatModel(
+            ids[role],
+            store,
+            mode=mode,
+            inner=inners[role] if mode == "record" and inners is not None else None,
+            ledger=ledger if mode == "record" else None,
+        )
+        for role in ROLES
     }
 
     def build(role: ModelRole, thinking_off: bool) -> BaseChatModel:
+        # VariantModelRouter builds each variant once and keeps it
         if not thinking_off:
             return plain[role]
-        return thinking_off_variant(plain[role], role)
+        if thinking_off_inner is None:
+            return thinking_off_variant(plain[role], role)
+        make = thinking_off_inner
+        return thinking_off_variant(plain[role], role, inner=lambda: make(role))
 
-    return VariantModelRouter(build, model_ids)
+    return VariantModelRouter(build, ids)
 
 
 def thinking_off_variant(
@@ -282,5 +316,6 @@ __all__ = [
     "UnavailableModelRouter",
     "VariantModelRouter",
     "build_runtime_router",
+    "cassette_router",
     "thinking_off_variant",
 ]

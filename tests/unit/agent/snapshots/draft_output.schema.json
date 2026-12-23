@@ -1,0 +1,111 @@
+{
+ "$defs": {
+  "Commitment": {
+   "additionalProperties": false,
+   "description": "What the reply commits us to (a credit note, a refund, a date ...), as the model\ndeclares it; compared with what code extracts from the rendered body in M6.2b.",
+   "properties": {
+    "amount_minor": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Amount Minor"
+    },
+    "currency": {
+     "anyOf": [
+      {
+       "pattern": "^[A-Z]{3}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Currency"
+    },
+    "kind": {
+     "maxLength": 64,
+     "minLength": 1,
+     "title": "Kind",
+     "type": "string"
+    }
+   },
+   "required": [
+    "kind",
+    "amount_minor",
+    "currency"
+   ],
+   "title": "Commitment",
+   "type": "object"
+  },
+  "Paragraph": {
+   "additionalProperties": false,
+   "description": "One paragraph of the reply, for one subtask (its intent), with the context ids it\nrests on (`tool:<id>`, `kb:<chunk_id>`).",
+   "properties": {
+    "citations": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 32,
+     "title": "Citations",
+     "type": "array"
+    },
+    "subtask": {
+     "maxLength": 64,
+     "minLength": 1,
+     "title": "Subtask",
+     "type": "string"
+    },
+    "text": {
+     "maxLength": 4000,
+     "minLength": 1,
+     "title": "Text",
+     "type": "string"
+    }
+   },
+   "required": [
+    "subtask",
+    "text",
+    "citations"
+   ],
+   "title": "Paragraph",
+   "type": "object"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "commitments": {
+   "items": {
+    "$ref": "#/$defs/Commitment"
+   },
+   "maxItems": 12,
+   "title": "Commitments",
+   "type": "array"
+  },
+  "language": {
+   "pattern": "^[a-z]{2}$",
+   "title": "Language",
+   "type": "string"
+  },
+  "paragraphs": {
+   "items": {
+    "$ref": "#/$defs/Paragraph"
+   },
+   "maxItems": 12,
+   "minItems": 1,
+   "title": "Paragraphs",
+   "type": "array"
+  }
+ },
+ "required": [
+  "language",
+  "paragraphs",
+  "commitments"
+ ],
+ "title": "DraftOutput",
+ "type": "object"
+}

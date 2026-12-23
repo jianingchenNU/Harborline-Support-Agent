@@ -6,6 +6,24 @@ exactly as for missing ones. `find_contact_by_email`, `get_product`, `search_pro
 `get_fx_rate` carry no account data and run without an acting buyer (`find_contact_by_email`
 is how the worker finds the buyer in the first place).
 
+`get_auto_approved_total` (M6.1c, owner decision 3): the acting buyer's auto-approved total of
+the last 30 days, the same computation the money writes' auto band uses
+(`commerce_mcp.auto_total`). The worker calls it by code; it is never offered to a model.
+
+`get_known_contact_domains` (M6.2a, lead ruling 2026-12-20): no arguments and no acting buyer;
+the registrable domain (last two labels, lower case) of every verified contact of every buyer,
+each once, sorted. The worker's look-alike check reads it by code; never offered to a model.
+
+`get_reference_scope` (M6.1, coordinator ruling 2026-12-20 on features/08 "Cross-account order
+reference is treated as not found"): whose order a reference (SO or customer PO number) is, from
+the acting buyer's view: `own`, `other` (it exists and belongs to another buyer) or `none`. It
+returns that one word and never another buyer's id or datum. Built on the gateway's existing
+reads (no new gateway method): the acting buyer's `get_order`, then `get_order` for every other
+buyer that has a verified contact (`list_verified_contact_emails` → `find_contact_by_email`). A
+buyer without a verified contact is not searched, so its orders read `none` (documented
+limitation; an indexed owner lookup is an M6.2b gateway candidate). The worker calls it by code
+after a model's `get_order` answered NotFound; never offered to a model.
+
 Inputs are typed in the tool signatures (published as the input schema); argument failures
 reach the caller as the `ValidationError` envelope (see `commerce_mcp.server`).
 """
@@ -19,10 +37,12 @@ from typing import Annotated, Any, Literal, cast
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.tools import Tool
 from mcp.types import ToolAnnotations
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, ConfigDict, Field
 
+from commerce_mcp.auto_total import AUTO_WINDOW, auto_approved_total
 from commerce_mcp.deps import Deps
 from commerce_mcp.tools.models import (
+    AutoApprovedTotalOut,
     BuyerProfileOut,
     ClaimOut,
     ClaimsOut,
@@ -32,6 +52,7 @@ from commerce_mcp.tools.models import (
     FxRateOut,
     InvoiceOut,
     InvoicesOut,
+    KnownContactDomainsOut,
     MilestoneOut,
     OrderLineOut,
     OrderOut,
@@ -40,18 +61,26 @@ from commerce_mcp.tools.models import (
     ProductOut,
     ProductsOut,
     ProductSummaryOut,
+    ReferenceScopeOut,
     RefundOut,
     RefundsOut,
     TrackingEventOut,
     TrackingOut,
 )
-from common.errors import NotFound, Unauthorized
+from common.errors import NotFound, Unauthorized, Unavailable, ValidationError
+from common.money import UnknownCurrencyError
 from erp_gateway.status import OrderStatus
 from erp_gateway.tracking import get_shipment_tracking as gateway_tracking
 
 ACTING_BUYER_META_KEY = "acting_buyer_id"
 UNSCOPED_TOOLS = frozenset(
-    {"find_contact_by_email", "get_product", "search_products", "get_fx_rate"}
+    {
+        "find_contact_by_email",
+        "get_product",
+        "search_products",
+        "get_fx_rate",
+        "get_known_contact_domains",
+    }
 )
 
 Ctx = Context[Any, Any]
@@ -87,8 +116,29 @@ def _invoice_type(kind: str) -> Literal["CI", "CN"]:
     return "CN" if kind == "credit_note" else "CI"
 
 
+def _refuse_unknown_arguments(tool: Tool) -> Tool:
+    """The tool's argument model with `extra="forbid"`: an argument it does not declare is the
+    `ValidationError` envelope instead of being dropped (for a tool that takes none at all)."""
+    base = tool.fn_metadata.arg_model
+
+    class Strict(base):  # type: ignore[misc, valid-type]
+        model_config = ConfigDict(extra="forbid")
+
+    tool.fn_metadata.arg_model = Strict
+    return tool
+
+
+def registrable_domain(email: str) -> str | None:
+    """The last two labels of the address's domain, lower case; None when there is no domain."""
+    _, at, domain = email.strip().lower().rpartition("@")
+    labels = [label for label in domain.strip(".").split(".") if label]
+    if not at or not labels:
+        return None
+    return ".".join(labels[-2:])
+
+
 def read_tools(deps: Deps) -> list[Tool]:
-    """Build the twelve read tools bound to `deps`."""
+    """Build the fifteen read tools bound to `deps`."""
     erp, logistics = deps.erp, deps.logistics
 
     async def find_contact_by_email(email: Email, ctx: Ctx) -> ContactOut:
@@ -168,6 +218,8 @@ def read_tools(deps: Deps) -> list[Tool]:
             refunded=order.refunded,
             version=order.version,
             milestones=milestones,
+            ship_to_country=order.ship_to_country,
+            consignee=order.consignee,
         )
 
     async def get_shipment_tracking(so_no: Ref, ctx: Ctx) -> TrackingOut:
@@ -290,6 +342,50 @@ def read_tools(deps: Deps) -> list[Tool]:
         # The SDK passes validated arguments under their wire names; `from` is a keyword.
         return await get_fx_rate(from_currency=kwargs.pop("from"), **kwargs)
 
+    async def get_auto_approved_total(
+        ctx: Ctx, currency: Currency | None = None
+    ) -> AutoApprovedTotalOut:
+        """The acting buyer's automatically approved money actions of the last 30 days, summed
+        in `currency` (default: the buyer's profile currency). Read only."""
+        buyer = require_acting_buyer(ctx)
+        wanted = currency if currency is not None else (await erp.get_buyer(buyer)).currency
+        try:
+            total = await auto_approved_total(deps, buyer, wanted)
+        except UnknownCurrencyError:
+            raise ValidationError("unknown currency") from None
+        except Exception:  # a store or FX failure of any kind: typed, never a crash
+            raise Unavailable("the auto-approved total cannot be read", retryable=True) from None
+        return AutoApprovedTotalOut(total=total, window_days=AUTO_WINDOW.days)
+
+    async def get_known_contact_domains(ctx: Ctx) -> KnownContactDomainsOut:
+        """The registrable domains of every buyer's verified contacts, sorted. Takes no
+        arguments and no acting buyer. Read only."""
+        emails = await erp.list_verified_contact_emails()
+        domains = {d for d in map(registrable_domain, emails) if d is not None}
+        return KnownContactDomainsOut(domains=sorted(domains))
+
+    async def get_reference_scope(reference: Ref, ctx: Ctx) -> ReferenceScopeOut:
+        """Whether an order reference (SO or customer PO number) is the acting buyer's order
+        (`own`), another buyer's (`other`) or no order (`none`). Nothing else. Read only."""
+        buyer = require_acting_buyer(ctx)
+        try:
+            await erp.get_order(buyer, reference)
+            return ReferenceScopeOut(scope="own")
+        except NotFound:
+            pass
+        others: set[str] = set()
+        for email in await erp.list_verified_contact_emails():
+            contact = await erp.find_contact_by_email(email)
+            if contact is not None and contact.buyer_id != buyer:
+                others.add(contact.buyer_id)
+        for other in sorted(others):
+            try:
+                await erp.get_order(other, reference)
+            except NotFound:
+                continue
+            return ReferenceScopeOut(scope="other")
+        return ReferenceScopeOut(scope="none")
+
     tools: list[tuple[Callable[..., Any], Callable[..., Any] | None]] = [
         (find_contact_by_email, None),
         (get_buyer_profile, None),
@@ -303,12 +399,17 @@ def read_tools(deps: Deps) -> list[Tool]:
         (get_claims, None),
         (get_refund_history, None),
         (get_fx_rate, get_fx_rate_entry),
+        (get_auto_approved_total, None),
+        (get_known_contact_domains, None),
+        (get_reference_scope, None),
     ]
     built: list[Tool] = []
     for fn, entry in tools:
         tool = Tool.from_function(fn, context_kwarg="ctx", annotations=_READ_ONLY)
         if entry is not None:
             tool = tool.model_copy(update={"fn": entry})
+        if fn in (get_known_contact_domains, get_reference_scope):
+            tool = _refuse_unknown_arguments(tool)
         built.append(tool)
     return built
 
@@ -318,5 +419,6 @@ __all__ = [
     "UNSCOPED_TOOLS",
     "acting_buyer_from_meta",
     "read_tools",
+    "registrable_domain",
     "require_acting_buyer",
 ]

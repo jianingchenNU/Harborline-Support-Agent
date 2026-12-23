@@ -27,6 +27,15 @@ in `gate_decisions` for the router. The effect seq is the approval round (round 
 A proposed action (contracts/agent-state.md `ProposedAction`, as JSON) is gated with the
 verdict of the SOP that proposed it (`sop_ordinal`, index into `sop_results`); one that cannot
 be read is blocked (fail closed).
+
+Amount validator (M6.2a, features/08 "Amounts in tool calls must come from the policy
+verdict"): a money action (`issue_credit_note`, `issue_refund`) that the gate would let through
+(`auto` or `approval`) on a band verdict (`auto_approve`, `needs_approval`) must carry exactly the
+verdict's `computed.eligible_amount` (minor units and currency; the action's
+`payload.amount`, else its `amount`). A different, missing or zero-for-nonzero amount, or a
+verdict without an eligible amount, is blocked with reason `amount_mismatch_with_verdict`
+(fail closed). The earlier rules (unverified sender, sanctions, R4, reject, needs_info,
+escalate) decide first: they never reach this check.
 """
 
 from __future__ import annotations
@@ -41,9 +50,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.approvals import entity_of, pending_entities
 from agent.deps import record_effect, run_context
 from agent.risk import Autonomy, GateAction, GateDecision, gate
+from agent.sop.facts import documents_issued
 from agent.state import TicketState
 from agent.tools.mcp_caller import run_identity_from_state
 from common.logging import get_logger
+from common.money import Money
 from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
 from common.tickets.models import Ticket
@@ -59,6 +70,10 @@ ACTION_BLOCKED = "action_blocked"
 AGENT_NOT_ACTIONABLE = "agent_not_actionable"  # m5b-plan §4.2 rule 3
 APPROVAL_PENDING = "approval_pending"  # rule 4: no second approval for the same entity
 SANCTIONS_HIT = "sanctions_hit"
+AMOUNT_MISMATCH = "amount_mismatch_with_verdict"
+MONEY_ACTIONS: frozenset[str] = frozenset({"issue_credit_note", "issue_refund"})
+BAND_VERDICTS: frozenset[str] = frozenset({"auto_approve", "needs_approval"})
+AMOUNT_BLOCK = GateDecision(outcome="block", approvers=frozenset(), reasons=(AMOUNT_MISMATCH,))
 APPROVAL_GRAPH = (1, 2)  # the first graph version with the approval nodes (M5.4c)
 UNREADABLE = GateDecision(outcome="block", approvers=frozenset(), reasons=("unreadable_action",))
 
@@ -107,6 +122,86 @@ def autonomy_of(sop: Mapping[str, Any], autonomy_for: AutonomyFor | None) -> Aut
     return cast(Autonomy, level)
 
 
+def action_amount(action: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The money amount of a proposed action: `payload.amount`, else `amount`; None without."""
+    payload: object = action.get("payload")
+    raw: object = None
+    if isinstance(payload, Mapping):
+        raw = cast(Mapping[str, Any], payload).get("amount")
+    if raw is None:
+        raw = action.get("amount")
+    return cast(Mapping[str, Any], raw) if isinstance(raw, Mapping) else None
+
+
+def amount_matches(action: Mapping[str, Any], verdict: PolicyVerdict) -> bool:
+    """The action's amount equals the verdict's eligible amount (minor units and currency)."""
+    eligible = verdict.computed.get("eligible_amount")
+    proposed = action_amount(action)
+    if not isinstance(eligible, Money) or proposed is None:
+        return False
+    minor, currency = proposed.get("amount_minor"), proposed.get("currency")
+    return (
+        isinstance(minor, int)
+        and not isinstance(minor, bool)
+        and minor == eligible.amount_minor
+        and currency == eligible.currency
+    )
+
+
+SEND_DOCUMENT = "send_document"
+# `agent.sop.steps.RECIPIENT_CONTACT_ID`: set by code after the contact lookup found a VERIFIED
+# contact of the acting buyer with the requested address (never a model-stated value)
+RECIPIENT_CONTACT_ID = "recipient_contact_id"
+UNVERIFIED_RECIPIENT = "unverified_recipient"
+
+
+def _str(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _map(value: object) -> Mapping[str, Any]:
+    return cast(Mapping[str, Any], value) if isinstance(value, Mapping) else {}
+
+
+def document_send_checks(
+    action: Mapping[str, Any], sop: Mapping[str, Any], state: TicketState
+) -> tuple[bool, bool]:
+    """(recipient_verified, document_issued) of a `send_document`, by code from typed results
+    only (owner ruling 2026-12-21): the recipient `to_contact_id` is the verified sender's own
+    contact id (identify_sender's contact lookup) or the contact id the SOP's lookup of a named
+    recipient returned, the sender being a verified contact of the ticket's buyer; the document
+    type is one the `list_documents` result of the action's order lists as issued. Anything
+    else is (False, False) or partly False: the gate then asks a supervisor."""
+    payload = _map(action.get("payload"))
+    facts = _map(sop.get("facts"))
+    identity = run_identity_from_state(state)
+    sender = _map(state.get("sender"))
+    to_contact = _str(payload.get("to_contact_id"))
+    known = {
+        c
+        for c in (_str(sender.get("contact_id")), _str(facts.get(RECIPIENT_CONTACT_ID)))
+        if c is not None
+    }
+    recipient_verified = (
+        identity.sender_verified
+        and identity.acting_buyer_id is not None
+        and state.get("may_change_ticket") is not False
+        and sop.get("review_reason") != UNVERIFIED_RECIPIENT
+        and to_contact is not None
+        and to_contact in known
+    )
+    order = _map(facts.get("order"))
+    so_no = _str(payload.get("so_no")) or _str(action.get("so_no"))
+    doc_type = _str(payload.get("doc_type"))
+    document_issued = (
+        doc_type is not None
+        and so_no is not None
+        and so_no == _str(order.get("so_no"))
+        and doc_type in documents_issued(facts.get("documents"))
+    )
+    return recipient_verified, document_issued
+
+
 def decide(
     action: Mapping[str, Any], state: TicketState, *, autonomy_for: AutonomyFor | None = None
 ) -> GateDecision:
@@ -116,10 +211,7 @@ def decide(
         raw_verdict = sop.get("verdict")
         verdict = None if raw_verdict is None else PolicyVerdict.model_validate(raw_verdict)
         so_no = action.get("so_no")
-        raw_amount: object = action.get("amount")
-        amount: Mapping[str, Any] = (
-            cast(Mapping[str, Any], raw_amount) if isinstance(raw_amount, Mapping) else {}
-        )
+        amount: Mapping[str, Any] = action_amount(action) or {}
         gate_action = GateAction(
             action_type=str(action["action_type"]),
             tier=action["tier"],
@@ -132,14 +224,28 @@ def decide(
         _log.warning("risk_gate_unreadable_action", error=type(err).__name__)
         return UNREADABLE
     identity = run_identity_from_state(state)
-    return gate(
+    recipient_verified = document_issued = False
+    if gate_action.action_type == SEND_DOCUMENT:
+        recipient_verified, document_issued = document_send_checks(action, sop, state)
+    decision = gate(
         gate_action,
         verdict=verdict,
         autonomy=autonomy_of(sop, autonomy_for),
         flags=run_flags(state),
         sender_verified=identity.sender_verified,
         budget_exceeded=False,
+        recipient_verified=recipient_verified,
+        document_issued=document_issued,
     )
+    if (
+        decision.outcome in ("auto", "approval")
+        and gate_action.action_type in MONEY_ACTIONS
+        and verdict is not None
+        and verdict.decision in BAND_VERDICTS
+        and not amount_matches(action, verdict)
+    ):
+        return AMOUNT_BLOCK
+    return decision
 
 
 def decided_event(
@@ -189,12 +295,26 @@ def gate_reason(state: Mapping[str, Any], decisions: Sequence[GateDecision]) -> 
     return sop_reason if isinstance(sop_reason, str) and sop_reason else None
 
 
-def decision_json(decision: GateDecision) -> dict[str, Any]:
-    return {
+def decision_json(
+    decision: GateDecision,
+    action: Mapping[str, Any] | None = None,
+    auto_execute_actions: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    """The router's record of one decision. `auto_execute` (M6.1c, owner decision 3) is set
+    only when the outcome is `auto` AND the action's type is in the worker's own allowlist
+    (`GraphDeps.auto_execute_actions`); an entry without it counts as false."""
+    out: dict[str, Any] = {
         "outcome": decision.outcome,
         "approvers": sorted(decision.approvers),
         "reasons": list(decision.reasons),
     }
+    if (
+        action is not None
+        and decision.outcome == "auto"
+        and str(action.get("action_type")) in auto_execute_actions
+    ):
+        out["auto_execute"] = True
+    return out
 
 
 async def _actionable_reason(
@@ -215,6 +335,7 @@ async def _actionable_reason(
 async def risk_gate(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     actions = list(state.get("proposed_actions") or [])
     autonomy_for = run_context(config).deps.autonomy_for
+    auto_execute = run_context(config).deps.auto_execute_actions
     decisions = [decide(a, state, autonomy_for=autonomy_for) for a in actions]
     legacy = is_legacy(state)
     reason = review_reason(decisions) if legacy else gate_reason(state, decisions)
@@ -232,7 +353,9 @@ async def risk_gate(state: TicketState, config: RunnableConfig) -> dict[str, Any
             )
         update: dict[str, Any] = {"path": [NAME]}
         if not legacy:
-            update["gate_decisions"] = [decision_json(d) for d in decisions]
+            update["gate_decisions"] = [
+                decision_json(d, a, auto_execute) for a, d in zip(actions, decisions, strict=True)
+            ]
             if found is None and actions:
                 found = await _actionable_reason(session, state, actions)
         if found is not None:
@@ -255,17 +378,22 @@ __all__ = [
     "ACTION_BLOCKED",
     "ACTION_PROPOSED",
     "AGENT_NOT_ACTIONABLE",
+    "AMOUNT_MISMATCH",
     "APPROVAL_PENDING",
     "ESCALATION_REQUIRED",
     "EVENT_DECIDED",
     "NAME",
+    "action_amount",
+    "amount_matches",
     "autonomy_of",
     "decide",
     "decided_event",
     "decision_json",
+    "document_send_checks",
     "gate_reason",
     "is_legacy",
     "review_reason",
     "risk_gate",
+    "run_flags",
     "version_tuple",
 ]

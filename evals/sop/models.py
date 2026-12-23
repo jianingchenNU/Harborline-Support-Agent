@@ -9,7 +9,12 @@ reaches a model"). Every other call goes to a real model of the case:
   tuning 2) it goes to that role's thinking-off model (`thinking_off[role]()`, built on first
   use and kept; the role's own model when none is given), and `CaseRouter.model_id(role)` names
   the model id that answers it (so `sop_gather`'s tool choice follows `gather_role` too);
-- any other structured call (`sop_extract`, role "fast") to the model of the role asked for.
+- any other structured call (`sop_extract`, role "fast") to the model of the role asked for;
+- M6.1: the drafter's structured call (`DraftOutput`) is answered here too, by a stub (one
+  paragraph per subtask of the context, no citation, in the context's language): the SOP eval
+  grades the SOP steps, never the reply, so the drafter needs no cassette and is no request.
+  M6.4: with `stub_drafter=False` (the reply and KB end-to-end evals) the drafter's call goes to
+  the "reasoning" model like any other structured call, and is recorded as a request.
 
 Each request that reaches a model is recorded as text (message contents and tool-call
 arguments), and so is each gather proposal (the first tool call of the answer, the one
@@ -68,6 +73,28 @@ def request_text(messages: Sequence[BaseMessage]) -> str:
     return "\n".join(parts)
 
 
+def stub_draft(value: LanguageModelInput) -> Any:
+    """The drafter's answer in an SOP eval run: one plain paragraph per `[subtask:...]` line of
+    the context (no citation), in the `[language:..]` of the context."""
+    import re
+
+    from agent.drafting.models import DraftOutput, Paragraph
+
+    text = request_text(to_messages(value))
+    subtasks = list(dict.fromkeys(re.findall(r"^\[subtask:([a-z_]+)\]", text, re.MULTILINE)))
+    language = re.search(r"^\[language:([a-z]{2})\]", text, re.MULTILINE)
+    paragraphs = [
+        Paragraph(subtask=intent, text="Thank you for your message.", citations=[], decline=None)
+        for intent in subtasks or ["general"]
+    ]
+    return DraftOutput(
+        language=language.group(1) if language else "en",
+        paragraphs=paragraphs,
+        commitments=[],
+        handoff=None,
+    )
+
+
 class CaseModels:
     """The models of one case run. `router()` is the run's `GraphDeps.models`."""
 
@@ -79,8 +106,12 @@ class CaseModels:
         english: str,
         gather_role: ModelRole | None = None,
         thinking_off: Mapping[str, Callable[[], BaseChatModel]] | None = None,
+        stub_drafter: bool = True,
     ) -> None:
         self.models = dict(models)
+        # M6.4: the reply and KB end-to-end evals send the drafter's call to the "reasoning"
+        # model (`stub_drafter=False`); the SOP eval keeps the stub
+        self.stub_drafter = stub_drafter
         self._thinking_off_factories = dict(thinking_off or {})
         self._thinking_off_models: dict[str, BaseChatModel] = {}
         self.classification = classification
@@ -172,6 +203,13 @@ def _given(value: Callable[[], Any]) -> Runnable[LanguageModelInput, Any]:
     return RunnableLambda(run, afunc=arun)
 
 
+def _async(func: Callable[[LanguageModelInput], Any]) -> Callable[[LanguageModelInput], Any]:
+    async def arun(value: LanguageModelInput) -> Any:
+        return func(value)
+
+    return arun
+
+
 class RoleView(BaseChatModel):
     """What the graph gets for one role: dispatches by kind of call (module docstring)."""
 
@@ -212,10 +250,14 @@ class RoleView(BaseChatModel):
             return _given(lambda: owner.classification)
         if schema is Translation and not include_raw:
             return _given(lambda: Translation(text_en=owner.english))
+        from agent.drafting.models import DraftOutput
+
+        if schema is DraftOutput and not include_raw and owner.stub_drafter:
+            return RunnableLambda(stub_draft, afunc=_async(stub_draft))
         inner = owner.model(self.role, thinking_off=self.thinking_off).with_structured_output(
             schema, include_raw=include_raw, **kwargs
         )
         return owner.recorded(inner, gather=False)
 
 
-__all__ = ["CaseModels", "CaseRouter", "RoleView", "request_text", "to_messages"]
+__all__ = ["CaseModels", "CaseRouter", "RoleView", "request_text", "stub_draft", "to_messages"]

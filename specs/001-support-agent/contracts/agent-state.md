@@ -143,6 +143,100 @@ of THIS message's working text, set by `identify_sender`'s recorded effect for e
 that is not automatic mail; `matched` = the listed names as written in
 `policy/policies/sanctions.yaml`, in file order) and `escalation` (`{reasons, status_reason,
 case_file_id, ticket_changed}`, set by `escalate`); both None in a fresh run.
+M6.2a (graph 1.2, field added, edges `classify → escalate` and `run_sop → escalate`):
+`input_guards` (`{injection: [rule ids], bec: bool, r4: [reason codes]}`, set by `guard_input`
+from the working text and the attachment texts for every message that is not automatic mail;
+None in a fresh run). Per-run flags added: `injection_suspected` (classify: heuristic OR
+classifier; review reason `injection_suspected` → `human_review`), `bec_suspected` (guard_input:
+BEC content only, never Reply-To; → `escalate`), `lookalike_domain` (identify_sender; the
+identity gets the reason `lookalike_domain` and is unverified), `sanctions_hit` (run_sop on a
+destination screen hit; `sanctions_screen` then holds that screen). Review reasons added:
+`injection_suspected`, `sanctions_hit` (an SOP run, → `escalate`). Escalation reasons from the
+input guards: `payment_details_change`, `legal_or_chargeback` (R4 wording backstop),
+`bec_suspected`. Gate reason added: `amount_mismatch_with_verdict` (outcome `block`). The case
+file's `payload.signals` lists non-trigger signals: `reply_to_differs` (owner clarification 2),
+[] when none. `SopState.destination_screen` (`{hit, matched, list_version}`, set by
+`sop_decide` on a hit only).
+M6.1 (graph 1.3, fields added; plan §4.1a, §4.6): `draft` (`{draft_id, kind, version}` of the
+reply draft `draft_reply` stored, `kind` = `reply` | `clarifying_question` | `decline`) and
+`reply_hold` (why `send_gate` held the draft: `unverified_sender` | `send_not_enabled`; every
+draft is held in M6.1), and `ticket_actionable` (bool, set by `identify_sender`: the ticket
+was agent-actionable when the run started; false keeps the drafter out of the run); all None in
+a fresh run. Review reasons added: `unverified_recipient`
+(a document asked to be sent to an address that is no verified contact of the buyer; nothing is
+proposed), `no_grounding`, `kb_unavailable`, `draft_failed` (`draft_reply`, nothing stored),
+`needs_info` with a clarifying question ends `awaiting_customer` / `needs_info`, not
+`human_review`. Each SOP call record in `sop_results[i].calls` carries `tool` and `result` (the
+tool's content when it answered ok, else null; read by `draft_reply` for `[tool:sN-cM]`
+blocks). A `get_order` NotFound for a reference that is another buyer's order (code-only read
+`get_reference_scope`) sets the ticket flag `cross_account_reference` once with event
+`ticket.cross_account_reference`; the run answers it as not found.
+M6.2b (graph 1.3, fields added; plan §4.1a, §4.6, §8): `guard_findings` ([{check, detail,
+source}] of the last `guard_output` pass, source `code` | `guard`; [] after a clean pass; the
+feedback of the one redraft, details only), `guard_attempts` (int: passes of the drafting round,
+0 after a clean pass, 1 after a first failing pass, 2 when the redraft failed too) and
+`guard_hold` (`guard_failed` | `guard_unavailable` | None); [] / 0 / None in a fresh run.
+`draft` also carries `status` and `kb_ids` (the chunk ids of the drafter's context). Review
+reasons added: `guard_failed` (a second failing pass) and `guard_unavailable` (the Haiku check
+failed, timed out or answered outside its schema); an earlier review reason of the run is kept
+instead. Event added: `draft.held` {draft_id, reason} also with these two reasons.
+M6.3 (graph 1.3, field added; plan §4.1b, §4.6): `reply_hold` now holds a reason of
+`agent.send_policy.HOLD_PRECEDENCE` (`taken_over`, `escalated`, `human_requested`,
+`injection_suspected`, `unverified_sender`, `unverified_recipient`, `reply_rate_limited`,
+`decline_review`, `autonomy_review`) from `send_gate`, or `send_failed` / `reply_uncertain` from
+`send_reply`; None when the draft was sent. `reply_sent` (`{outbound_id}` of the reply
+`send_reply` sent in this run; None otherwise; reset by every fresh run). Every hold goes to
+`human_review`: the ticket's reason is the run's own when it names a human-needed condition
+(anything but none, `needs_info`, `reply_required`), else the hold reason; the state's
+`review_reason` is not changed by a hold. A SENT clarifying
+question ends `awaiting_customer` / `needs_info`; a sent reply or decline resolves the ticket
+where the status machine allows. Review reasons added: the hold reasons above, `send_failed`,
+`reply_uncertain` (+ ticket flag `reply_uncertain`), `human_requested` (the HUMAN latch in
+`identify_sender`: ticket flag `human_requested`, in `NOT_ACTIONABLE_FLAGS`). `send_not_enabled`
+is no longer written.
+
+```python
+class Paragraph(BaseModel):          # agent.drafting.models, extra keys forbidden
+    subtask: str                     # an intent of the run's subtasks
+    text: str
+    citations: list[str] = []        # ids of [tool:...] / [kb:...] blocks of the context
+
+class Commitment(BaseModel):
+    kind: str
+    amount_minor: StrictInt | None = None
+    currency: str | None = None      # ISO-4217
+
+class DraftOutput(BaseModel):        # the drafter's structured output (json_schema)
+    language: str                    # ISO 639-1, the reply language
+    paragraphs: list[Paragraph]      # 1..12
+    commitments: list[Commitment] = []
+
+# M6.5 (owner rulings 2026-12-21): Paragraph.decline: Literal["internal_data"] | None (required;
+# code writes the sentence, agent.drafting.decline); DraftOutput.handoff:
+# Literal["conflicting_records", "missing_data", "needs_specialist"] | None (required).
+
+class KbDraftOutput(DraftOutput):    # M6.4: a KB-only draft (extra="forbid")
+    coverage: Literal["answered", "partly", "not_covered"]   # required
+```
+A draft is KB-only (M6.4, KB end-to-end dev round 2) when `needs_kb` holds and the run has no
+tool result, no verdict and no executed action: the drafter is asked `KbDraftOutput`, and its
+system message is the `draft_reply` prompt followed by the addendum `draft_reply_kb_only`. Every
+other draft is asked `DraftOutput` (schema unchanged) with the plain system message.
+`not_covered`: no `reply_drafts` row, no output guard, no outbound; `review_reason`
+`no_grounding` (→ `human_review` / `no_grounding`) and event `draft.not_covered`
+{message_id, coverage} (actor `agent`). `answered` and `partly` take the normal path, and
+`draft.created` then carries `coverage` too.
+
+M6.5 (owner rulings 2026-12-21). Review reasons `conflicting_records`, `missing_data`,
+`needs_specialist` (a draft's handoff; the ticket ends `human_review` with it); event
+`ticket.handoff` {message_id, reason, pool: "specialist"} (actor `system`) and notification
+`pool:specialist` / kind `handoff` (migration 0011), once per message; code finding
+`follow_up_without_handoff`. Citable ids besides `tool:` and `kb:`: `verdict:<intent>`,
+`derived:open_balance:<invoice>`, `not_found:<reference>` (code-built JSON lines in the context;
+the draft record in `TicketState.draft` carries `handoff`, `pre_handoff_reason` and `facts`
+[{tag, content}] for `guard_output`). An SOP call record of `get_order` carries `reference` (a
+plain id); an SOP result may carry `order_ambiguous` or `order_withheld` (true: no tool block of
+that run reaches the drafter).
 Idempotency keys of round r >= 1 are `sha256(json([ns, ticket, message, ordinal, action_type,
 entity_id, r]))`; round 0 keeps the M5a formula (`agent.sop.keys.idempotency_key`). One
 LangGraph thread per message run: `thread_id = f"{ticket_id}:{message_id}"`.
@@ -152,8 +246,8 @@ in this run: set by `identify_sender`, never read from an earlier message of the
 the ticket. `TicketState.flags` are per-run flags (e.g. `unverified_sender`); ticket flags
 (`cross_account_reference`, `unverified_reply`, `attachment_quarantined`, `tool_not_allowed`,
 `lookup_unavailable`, `unverified_sender`, M5b: `review_requested`, `write_unconfirmed`,
-`sanctions_hit`, `escalation_signal`, `holding_reply_uncertain`, `processing_stuck`) live in
-`tickets.flags`. `sanctions_hit`, `bec_suspected` and `escalation_signal` make a ticket not
+`sanctions_hit`, `escalation_signal`, `holding_reply_uncertain`, `processing_stuck`; M6.2a:
+`injection_suspected`, `bec_suspected`, `lookalike_domain`) live in `tickets.flags`. `sanctions_hit`, `bec_suspected` and `escalation_signal` make a ticket not
 agent-actionable (`common.tickets.actionable.NOT_ACTIONABLE_FLAGS`). `TicketState.may_change_ticket` (bool, set by `identify_sender`; owner ruling
 2026-12-17) is false when the message threads onto an existing ticket and its sender is not a
 verified contact of the ticket's buyer: no node of that run changes the ticket's status,

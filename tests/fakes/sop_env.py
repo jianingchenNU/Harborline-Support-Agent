@@ -53,7 +53,7 @@ from pydantic import ConfigDict, Field, PrivateAttr
 
 from fakes.agent_api import lookup
 from fakes.classify_env import classification_response, is_classification_call
-from fakes.contacts import FakeContactLookup
+from fakes.contacts import FakeContactLookup, contacts_for
 from fakes.eml import FAILING_AUTH_RESULTS, build_eml
 from fakes.erp_backends import make_fake
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
@@ -235,6 +235,11 @@ class SopScriptModel(FakeChatModel):
         run_manager: AsyncCallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        from fakes import m61_env  # M6.1: answers the drafter's request; None for any other
+
+        drafted = m61_env.draft_result(self, messages)
+        if drafted is not None:
+            return drafted
         if is_classification_call(messages):
             self.responses = [self.classification]
             self.cursor = 0
@@ -314,6 +319,15 @@ def sleep_kwargs(deps_cls: Any, sleep: Any) -> dict[str, Any]:
     return {}
 
 
+def default_contacts(env: Any) -> Any:
+    """M6.3: an environment that has its own verified address (`DurableEnv.address`) gets a lookup
+    that knows it; the others keep Anna."""
+    address = getattr(env, "address", None)
+    if isinstance(address, str):
+        return FakeContactLookup(contacts_for(address))
+    return FakeContactLookup()
+
+
 def make_sop_deps(
     env: IntakeEnv,
     *,
@@ -328,6 +342,9 @@ def make_sop_deps(
     tool_schemas: Any = None,
     router: Any = None,
     autonomy_for: Any = None,
+    auto_execute_actions: Any = None,
+    deps_extra: dict[str, Any] | None = None,
+    outbound: Any = None,
 ) -> Any:
     deps_cls: Any = lookup("GraphDeps", "graph", "pipeline")
     fields = getattr(deps_cls, "__dataclass_fields__", {})
@@ -345,14 +362,20 @@ def make_sop_deps(
         if "autonomy_for" not in fields:
             pytest.fail("agent.deps.GraphDeps has no `autonomy_for` field yet (M5.4f)")
         extra["autonomy_for"] = autonomy_for
+    if auto_execute_actions is not None:
+        # M6.1c: the worker's own allowlist of token-free money actions (AGENT_AUTO_EXECUTE_ACTIONS)
+        if "auto_execute_actions" not in fields:
+            pytest.fail("agent.deps.GraphDeps has no `auto_execute_actions` field yet (M6.1c)")
+        extra["auto_execute_actions"] = frozenset(auto_execute_actions)
+    extra.update(deps_extra or {})  # M6.1: e.g. the KB embedder and reranker
     return deps_cls(
         object_store=store if store is not None else env.store,
         # the role is a registry setting; `router` (a prebuilt one) lets a test choose the model
         # ids and watch the `get` calls
         models=router if router is not None else router_cls({"fast": model, "reasoning": model}),
-        outbound=RecordingOutboundMail(),
+        outbound=outbound if outbound is not None else RecordingOutboundMail(),  # M6.3
         clock=clock if clock is not None else (lambda: env.now),
-        contacts=contacts if contacts is not None else FakeContactLookup(),
+        contacts=contacts if contacts is not None else default_contacts(env),
         authserv_id=AUTHSERV_ID,
         calendar=calendar,
         session_factory=factory if factory is not None else env.factory,
@@ -374,6 +397,7 @@ async def run_sop_pipeline(
     tool_schemas: Any = None,
     use_static_schemas: bool = True,
     router: Any = None,
+    deps_extra: dict[str, Any] | None = None,
 ) -> Any:
     """The worker job with the real pipeline over `env`; returns the `RunResult`.
 
@@ -391,6 +415,7 @@ async def run_sop_pipeline(
         sleep=sleep,
         tool_schemas=tool_schemas,
         router=router,
+        deps_extra=deps_extra,
     )
     pipeline = build_pipeline(deps, checkpointer=InMemorySaver())
     results: list[Any] = []
@@ -415,9 +440,10 @@ async def run_sop_pipeline(
 def assert_parked(run: Any) -> None:
     """M5.4c (m5b-plan 4.2): a gated action no longer ends in `human_review` / `action_proposed`
     (M5a); the run asks for an approval and PARKS at the interrupt: no review reason, the ticket
-    `awaiting_approval`, the path ends `risk_gate`, `request_approval`; nothing executed."""
+    `awaiting_approval`, the path ends `risk_gate`, `request_approval`; nothing executed.
+    M6.1 (graph 1.3): the draft is made and guarded between the gate and the request."""
     assert run.result.review_reason is None
-    assert run.result.path[-2:] == ["risk_gate", "request_approval"]
+    assert run.result.path[-4:] == ["risk_gate", "draft_reply", "guard_output", "request_approval"]
     assert run.ticket.status == "awaiting_approval"
     assert run.mcp.write_calls == []
 
@@ -434,6 +460,7 @@ async def process_ticket(
     body: str = f"Hello,\n\nWhere is our order with PO {PO}?\n",
     mcp_call_tool: Any = None,
     sleep: Any = None,
+    deps_extra: dict[str, Any] | None = None,
 ) -> SopRun:
     """Deliver a mail (Anna Berg of B-10421; unauthenticated with `verified=False`) that the
     fake classifier labels `intent`, run the worker job over it and return what happened.
@@ -455,7 +482,13 @@ async def process_ticket(
     assert response.status_code == 200, response.text
     ids: dict[str, Any] = response.json()
     result = await run_sop_pipeline(
-        intake, ids["message_id"], model=model, mcp=mcp, mcp_call_tool=mcp_call_tool, sleep=sleep
+        intake,
+        ids["message_id"],
+        model=model,
+        mcp=mcp,
+        mcp_call_tool=mcp_call_tool,
+        sleep=sleep,
+        deps_extra=deps_extra,
     )
     return SopRun(
         ids=ids,
@@ -517,6 +550,11 @@ class AutoGatherModel(FakeChatModel):
         run_manager: AsyncCallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
+        from fakes import m61_env  # M6.1: answers the drafter's request; None for any other
+
+        drafted = m61_env.draft_result(self, messages)
+        if drafted is not None:
+            return drafted
         self.gather_calls.append(list(messages))
         if len(messages) <= 2:  # system + email only: the first turn of a new SOP run
             self.done.clear()

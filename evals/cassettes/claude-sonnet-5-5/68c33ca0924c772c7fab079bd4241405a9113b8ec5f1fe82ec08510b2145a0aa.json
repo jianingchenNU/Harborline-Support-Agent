@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "68c33ca0924c772c7fab079bd4241405a9113b8ec5f1fe82ec08510b2145a0aa",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T03:01:51Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photo and for letting us know about the damaged pieces of article 85152 on PO FI-1007. Your damage claim is registered under reference CLM-2026-00001 and currently has the status \\\"submitted\\\". Claims of this kind need internal approval before any outcome can be confirmed, so I cannot confirm a refund or credit amount at this stage. A colleague will follow up with you once the review is complete.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c2\",\"verdict:damage_claim\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c2",
+            "verdict:damage_claim"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photo and for letting us know about the damaged pieces of article 85152 on PO FI-1007. Your damage claim is registered under reference CLM-2026-00001 and currently has the status \"submitted\". Claims of this kind need internal approval before any outcome can be confirmed, so I cannot confirm a refund or credit amount at this stage. A colleague will follow up with you once the review is complete."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 6748,
+      "output_tokens": 945
+    }
+  },
+  "suite": "demo"
+}

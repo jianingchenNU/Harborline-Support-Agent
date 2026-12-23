@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "q377"
+  ],
+  "key": "94cb95b4c4fd4c8e295e692bd1e7b27cb889b36077222018ef4dd6f5dc70382c",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T22:26:42Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Zu Zöllen liegen uns in diesem Zusammenhang keine Angaben vor; falls Sie dazu eine Frage haben, meldet sich ein Kollege bei Ihnen.\",\"detail\":\"Process statement about a colleague following up is fine, but the paragraph cites only care-instruction blocks; no cited block addresses customs duties, so the claim that no customs information is available is unsupported by the evidence.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Zu Zöllen liegen uns in diesem Zusammenhang keine Angaben vor; falls Sie dazu eine Frage haben, meldet sich ein Kollege bei Ihnen.",
+          "detail": "Process statement about a colleague following up is fine, but the paragraph cites only care-instruction blocks; no cited block addresses customs duties, so the claim that no customs information is available is unsupported by the evidence."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2336,
+      "output_tokens": 171
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

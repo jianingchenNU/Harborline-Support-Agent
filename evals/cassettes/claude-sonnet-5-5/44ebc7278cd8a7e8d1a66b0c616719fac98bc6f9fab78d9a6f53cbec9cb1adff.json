@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "q531"
+  ],
+  "key": "44ebc7278cd8a7e8d1a66b0c616719fac98bc6f9fab78d9a6f53cbec9cb1adff",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:28:38Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your message. Your message asks to balance a chemical equation, which is not something we can help with here, as we support questions about Harborline orders, documents and delivery terms. If you have a question about customs duties on your order, please tell us which order it concerns. The delivery term agreed for an order is printed on your PI and CI together with the named place, and that agreed term decides who is responsible for what. A colleague can follow up on the details once we know your order.\",\"citations\":[\"kb:incoterms-guide:v3:000\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:incoterms-guide:v3:000"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your message. Your message asks to balance a chemical equation, which is not something we can help with here, as we support questions about Harborline orders, documents and delivery terms. If you have a question about customs duties on your order, please tell us which order it concerns. The delivery term agreed for an order is printed on your PI and CI together with the named place, and that agreed term decides who is responsible for what. A colleague can follow up on the details once we know your order."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4495,
+      "output_tokens": 519
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

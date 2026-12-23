@@ -11,6 +11,7 @@ fixture orders:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from datetime import date
 from decimal import Decimal
@@ -35,6 +36,8 @@ B4 = "B-40001"  # owner of the destructive-test orders
 SO_CANCEL = "SO-2026-02002"
 SO_LINES = "SO-2026-02003"
 B3 = "B-30001"
+B5 = "B-50001"  # M6.2a: owner of the one order with an explicit ship-to (no other test uses it)
+SO_SHIP = "SO-2026-05001"
 SEEDED = ("USD", "EUR", "GBP", "AUD", "JPY", "BHD")
 
 
@@ -191,6 +194,42 @@ async def test_unverified_contact_is_reported_unverified(gateway: ErpGateway) ->
     assert contact.verified is False
 
 
+async def test_list_verified_contact_emails_is_the_verified_contact_persons_only(
+    gateway: ErpGateway,
+) -> None:
+    """M6.2a: every buyer's verified contact persons, lower case, once each, sorted; the
+    unverified contact and company records are not listed (seed: tests/fixtures/erp/contacts)."""
+    emails = await gateway.list_verified_contact_emails()
+    assert isinstance(emails, list)
+    assert all(isinstance(e, str) for e in emails)
+    # the Odoo database holds the full seed, so the four verified fixture contacts are a subset
+    verified_fixture = {
+        "anna.larsen@nordhavn.example",
+        "dana@overdue.example",
+        "oliver@kensington.example",
+        "priya@dockside.example",
+    }
+    assert verified_fixture <= set(emails)
+    assert "someone@elsewhere.example" not in emails  # unverified contact person
+    assert len(emails) == len(set(emails))  # no duplicates
+    assert emails == sorted(emails)
+    assert all(e == e.strip().lower() and "@" in e for e in emails)
+    # a sample (first, middle, last, and the fixtures) resolves to a verified contact person
+    sample = {emails[0], emails[len(emails) // 2], emails[-1], *verified_fixture}
+    for email in sorted(sample):
+        contact = await gateway.find_contact_by_email(email)
+        assert contact is not None
+        assert contact.verified is True
+
+
+async def test_list_verified_contact_emails_reads_do_not_change_the_data(
+    gateway: ErpGateway,
+) -> None:
+    first = await gateway.list_verified_contact_emails()
+    assert await gateway.list_verified_contact_emails() == first
+    assert (await gateway.get_order(B, SO)).version == (await gateway.get_order(B, SO)).version
+
+
 async def test_get_order_by_so_and_by_po_is_the_same_order(gateway: ErpGateway) -> None:
     by_so = await gateway.get_order(B, SO)
     by_po = await gateway.get_order(B, PO)
@@ -215,6 +254,31 @@ async def test_get_order_detail(gateway: ErpGateway) -> None:
     assert sum(ln.subtotal.amount_minor for ln in order.lines) == order.total.amount_minor
     assert order.created_at.tzinfo is not None
     assert (order.bl_no, order.pol, order.pod) == ("HLBN26110457", "CNSHA", "DKAAR")
+
+
+# --- M6.2a: the ship-to data destination screening reads -----------------------------------------
+# `OrderDetail.ship_to_country` (ISO code) and `consignee`; no country name on the interface.
+async def test_an_explicit_ship_to_is_the_same_on_every_backend(gateway: ErpGateway) -> None:
+    order = await gateway.get_order(B5, SO_SHIP)
+    assert order.ship_to_country == "DE"
+    assert order.consignee == "Hartwell Logistics GmbH"
+
+
+async def test_the_ship_to_country_is_a_two_letter_upper_case_code(gateway: ErpGateway) -> None:
+    order = await gateway.get_order(B5, SO_SHIP)
+    assert order.ship_to_country is not None
+    assert re.fullmatch(r"[A-Z]{2}", order.ship_to_country)
+
+
+async def test_the_fake_answers_none_for_an_order_without_a_ship_to(
+    fake_gateway: ErpGateway,
+) -> None:
+    """FAKE ONLY: an order whose seed row has no `ship_to_country` / `consignee` gives None, never
+    a guess. Real Odoo is not pinned here: `partner_shipping_id` defaults to the buyer's own
+    partner, so it returns the buyer's address for such an order."""
+    order = await fake_gateway.get_order(B, SO)
+    assert order.ship_to_country is None
+    assert order.consignee is None
 
 
 async def test_list_orders_is_scoped_and_newest_first(gateway: ErpGateway) -> None:

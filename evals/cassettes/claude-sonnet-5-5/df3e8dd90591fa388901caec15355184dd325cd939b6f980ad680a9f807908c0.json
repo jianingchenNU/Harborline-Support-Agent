@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "demo-1"
+  ],
+  "key": "df3e8dd90591fa388901caec15355184dd325cd939b6f980ad680a9f807908c0",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T02:19:59Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Yes, your order with PO JO-1012 (SO-2026-15039) has shipped; its status is SHIPPED. It departed Ningbo (CNNGB) on 2026-11-11, and the planned arrival at GBFXT is 2026-12-13.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Thank you for your message. Yes, your order with PO JO-1012 (SO-2026-15039) has shipped; its status is SHIPPED. It departed Ningbo (CNNGB) on 2026-11-11, and the planned arrival at GBFXT is 2026-12-13."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 6289,
+      "output_tokens": 160
+    }
+  },
+  "suite": "demo"
+}

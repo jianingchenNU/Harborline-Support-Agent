@@ -38,7 +38,7 @@ async def env(tmp_path: Path) -> AsyncIterator[DurableEnv]:
         await e.close()
 
 
-def spawn(root: Path, message_id: str, mode: str) -> Any:
+def spawn(root: Path, message_id: str, mode: str, address: str) -> Any:
     child_env = dict(os.environ)
     child_env["PYTHONPATH"] = os.pathsep.join(
         [str(REPO / "tests"), str(REPO), child_env.get("PYTHONPATH", "")]
@@ -55,6 +55,8 @@ def spawn(root: Path, message_id: str, mode: str) -> Any:
         mode,
         "--lease-seconds",
         str(LEASE_SECONDS),
+        "--address",
+        address,
         cwd=str(REPO),
         env=child_env,
         stdout=asyncio.subprocess.PIPE,
@@ -72,7 +74,7 @@ async def test_a_killed_worker_is_resumed_without_repeating_the_contact_lookup(
     ids = await env.deliver_mail()
     message_id, ticket_id = ids["message_id"], ids["ticket_id"]
 
-    crashed = await spawn(tmp_path, message_id, "crash")
+    crashed = await spawn(tmp_path, message_id, "crash", env.address)
     try:
         marker = tmp_path / "classify_started"
         for _ in range(600):  # up to 60 s for imports, connection and identify_sender
@@ -93,7 +95,7 @@ async def test_a_killed_worker_is_resumed_without_repeating_the_contact_lookup(
     assert (await env.message(message_id)).processed_at is None
 
     await asyncio.sleep(LEASE_SECONDS + 0.7)  # the dead worker's lease runs out
-    resumed = await spawn(tmp_path, message_id, "resume")
+    resumed = await spawn(tmp_path, message_id, "resume", env.address)
     out, err = await asyncio.wait_for(resumed.communicate(), 120)
     assert resumed.returncode == 0, err[-2000:]
     assert json.loads(out.decode().strip().splitlines()[-1]) == {"result": "processed"}
@@ -101,7 +103,10 @@ async def test_a_killed_worker_is_resumed_without_repeating_the_contact_lookup(
     assert len(lines(tmp_path / "lookups.log")) == 1  # NOT repeated by the resuming process
     assert len(lines(tmp_path / "classify_calls.log")) == 2  # killed call + the resumed one
     assert (await env.message(message_id)).processed_at is not None
-    assert (await env.ticket(ticket_id)).status == "triaged"
+    ticket = await env.ticket(ticket_id)
+    # M6.3: the resumed process sends the reply to this test's own address (its recording outbound
+    # port; no SMTP is involved) and resolves the ticket; no rate limit can see another test's rows
+    assert (ticket.status, ticket.status_reason) == ("resolved", None)
     events = await env.events(ticket_id)
     assert Counter(e.type for e in events)["message.classified"] == 1
     keys = Counter((e.type, dump(e.payload)) for e in events)  # identify_sender's events too

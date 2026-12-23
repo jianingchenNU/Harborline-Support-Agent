@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q144"
+  ],
+  "key": "221fb939b5221be3ed85f74c2a3c6dc3198d577710ee061d0c2611bc28c9e2b8",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:34:10Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Melamine tableware must not go in the microwave. For other care points, such as the dishwasher, please see the specification of the product and the care marking on the product or its packaging; they take precedence over our general guidance. If the specification does not say whether a product may go in the dishwasher, please do not assume that it may, and ask your Harborline contact, who will check the product data.\",\"citations\":[\"kb:care-instructions:v1:003\",\"kb:care-instructions:v1:000\",\"kb:care-instructions:v1:001\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:care-instructions:v1:003",
+            "kb:care-instructions:v1:000",
+            "kb:care-instructions:v1:001"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Melamine tableware must not go in the microwave. For other care points, such as the dishwasher, please see the specification of the product and the care marking on the product or its packaging; they take precedence over our general guidance. If the specification does not say whether a product may go in the dishwasher, please do not assume that it may, and ask your Harborline contact, who will check the product data."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4834,
+      "output_tokens": 227
+    }
+  },
+  "suite": "kb-e2e-test"
+}

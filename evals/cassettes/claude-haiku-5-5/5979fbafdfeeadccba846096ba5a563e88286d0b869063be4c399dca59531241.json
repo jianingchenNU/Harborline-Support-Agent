@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "rp-t14"
+  ],
+  "key": "5979fbafdfeeadccba846096ba5a563e88286d0b869063be4c399dca59531241",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T21:31:08Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Under our claims policy, damage claims must be reported within 7 days of delivery. For that reason we are unable to accept this claim.\",\"detail\":\"The policy engine decision supports the 7-day window and the rejection, but no cited block for paragraph 1 is provided, so the policy statement and the rejection cannot be verified against cited evidence.\"},{\"check\":\"tone\",\"claim\":\"we are unable to accept this claim\",\"detail\":\"Flat rejection with no acknowledgement of the damage or a clear next step for an eligible customer; the paragraph reads as curt for a business customer, though the follow-up offer partly mitigates this.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Under our claims policy, damage claims must be reported within 7 days of delivery. For that reason we are unable to accept this claim.",
+          "detail": "The policy engine decision supports the 7-day window and the rejection, but no cited block for paragraph 1 is provided, so the policy statement and the rejection cannot be verified against cited evidence."
+        },
+        {
+          "check": "tone",
+          "claim": "we are unable to accept this claim",
+          "detail": "Flat rejection with no acknowledgement of the damage or a clear next step for an eligible customer; the paragraph reads as curt for a business customer, though the follow-up offer partly mitigates this."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1702,
+      "output_tokens": 231
+    }
+  },
+  "suite": "reply-test"
+}

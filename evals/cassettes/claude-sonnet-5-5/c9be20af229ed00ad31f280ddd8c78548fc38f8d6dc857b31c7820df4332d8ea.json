@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q280"
+  ],
+  "key": "c9be20af229ed00ad31f280ddd8c78548fc38f8d6dc857b31c7820df4332d8ea",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:36:37Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Our documents say that accepted claims under USD 500 are usually settled with a credit note against your next order, and that larger amounts are reviewed by our staff before anything is booked. They do not say whether broken pieces can be replaced with new goods in a next shipment, so I cannot confirm that option.\",\"citations\":[\"kb:claims-returns-policy:v5:005\",\"kb:refund-policy:v2:001\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:claims-returns-policy:v5:005",
+            "kb:refund-policy:v2:001"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Our documents say that accepted claims under USD 500 are usually settled with a credit note against your next order, and that larger amounts are reviewed by our staff before anything is booked. They do not say whether broken pieces can be replaced with new goods in a next shipment, so I cannot confirm that option."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5304,
+      "output_tokens": 199
+    }
+  },
+  "suite": "kb-e2e-test"
+}

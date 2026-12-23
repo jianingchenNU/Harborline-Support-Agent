@@ -206,11 +206,17 @@ async def test_body_is_validated_after_authentication(env: Env) -> None:
     assert (await env.row(req.id))["status"] == "awaiting_approval"
 
 
-async def test_reply_text_stays_in_the_schema_but_a_value_is_refused(env: Env) -> None:
-    """Plan §3.3: `reply_text` is in the schema (rest-api.md); a non-null value is M6."""
+async def test_reply_text_is_refused_on_a_decision_that_gives_no_key_and_null_is_fine(
+    env: Env,
+) -> None:
+    """Plan §3.3: `reply_text` is in the schema (rest-api.md). M6.1 (change F) lets approve and
+    edit carry one (tests/integration/test_m61_reply_text_pg.py); a reject or a takeover with a
+    text stays 422 `edit_not_allowed`, and null is always fine (this test was "a value is M6")."""
     sam = await env.user(["supervisor"])
     req = await env.request()
-    error_of(await env.decide(sam, req.id, reply_text="Dear buyer"), 422, "edit_not_allowed")
+    error_of(
+        await env.decide(sam, req.id, "reject", reply_text="Dear buyer"), 422, "edit_not_allowed"
+    )
     assert (await env.row(req.id))["status"] == "awaiting_approval"
     assert (await env.decide(sam, req.id, reply_text=None)).status_code == 200
 

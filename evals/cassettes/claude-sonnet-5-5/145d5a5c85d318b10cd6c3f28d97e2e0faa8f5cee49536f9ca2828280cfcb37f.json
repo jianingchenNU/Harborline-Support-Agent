@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "q002"
+  ],
+  "key": "145d5a5c85d318b10cd6c3f28d97e2e0faa8f5cee49536f9ca2828280cfcb37f",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:30:58Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your question. Unfortunately, the information available to me does not state whether the LED decoration items carry CE marking. Whether a particular SKU is covered by a test report or certificate is recorded per product in our product data, and I cannot confirm it for these items here.\",\"citations\":[\"kb:product-compliance:v2:000\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:product-compliance:v2:000"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your question. Unfortunately, the information available to me does not state whether the LED decoration items carry CE marking. Whether a particular SKU is covered by a test report or certificate is recorded per product in our product data, and I cannot confirm it for these items here."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5264,
+      "output_tokens": 165
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

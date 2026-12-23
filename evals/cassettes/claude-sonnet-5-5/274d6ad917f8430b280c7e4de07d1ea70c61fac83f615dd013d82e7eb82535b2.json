@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q003"
+  ],
+  "key": "274d6ad917f8430b280c7e4de07d1ea70c61fac83f615dd013d82e7eb82535b2",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:32:39Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Our policy says an order that is still waiting for its deposit, before production has started, can be cancelled free of charge. Once an order is in production, ready to ship or on hold, a cancellation fee of 15% of the value of the affected order lines normally applies. A deposit already paid is settled against that fee, and our staff review such a cancellation before it is confirmed. These documents do not say how a cancellation is handled when the deposit has already been paid but production has not started, so I cannot tell you whether your deposit would be affected. A colleague will follow up with you on PO 5120.\",\"citations\":[\"kb:order-changes:v3:004\",\"kb:order-changes:v3:005\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\",\"coverage\":\"not_covered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "not_covered",
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:order-changes:v3:004",
+            "kb:order-changes:v3:005"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Our policy says an order that is still waiting for its deposit, before production has started, can be cancelled free of charge. Once an order is in production, ready to ship or on hold, a cancellation fee of 15% of the value of the affected order lines normally applies. A deposit already paid is settled against that fee, and our staff review such a cancellation before it is confirmed. These documents do not say how a cancellation is handled when the deposit has already been paid but production has not started, so I cannot tell you whether your deposit would be affected. A colleague will follow up with you on PO 5120."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5142,
+      "output_tokens": 821
+    }
+  },
+  "suite": "kb-e2e-test"
+}

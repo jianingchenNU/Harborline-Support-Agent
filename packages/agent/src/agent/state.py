@@ -21,6 +21,14 @@ class TicketState(TypedDict, total=False):
     graph_version: str
     language: str | None
     auto_reply: bool  # FR-INT-04 headers (set by guard_input)
+    # M6.2a: the code-only input guards of THIS message, set by guard_input for every message
+    # that is not automatic mail: {injection: rule ids of `guards.injection` over the working
+    # text and the attachment texts, bec: `guards.bec.detect_bec` of the working text, r4: reason
+    # codes of `guards.r4.detect_r4` of the working text}. None before guard_input ran.
+    input_guards: dict[str, Any] | None
+    # M6.1: the ticket was agent-actionable when the run started (identify_sender); False
+    # keeps the drafter out of the run (an escalated or taken-over ticket: 1.2 routes)
+    ticket_actionable: bool | None
     # `guards.sender.SenderIdentity` (as a plain dict) of the message processed in THIS run; set
     # by identify_sender, never read from an earlier message or from the ticket (owner item A).
     sender: dict[str, Any] | None
@@ -59,11 +67,33 @@ class TicketState(TypedDict, total=False):
     executed_actions: list[dict[str, Any]]
     # M5.5 (m5b-plan §6.2): the sanctions screen of THIS message's working text by name
     # ({hit, matched, list_version}), set by identify_sender's recorded effect for every
-    # message that is not automatic mail; None before it ran.
+    # message that is not automatic mail; None before it ran. M6.2a: replaced by the
+    # destination screen of the order (`policy.sanctions.screen_destination`, same shape) when
+    # an SOP's `sop_decide` finds the order's ship-to country or consignee on the list.
     sanctions_screen: dict[str, Any] | None
     # M5.5 (m5b-plan §6.3): what `escalate` recorded ({reasons, status_reason, case_file_id,
     # ticket_changed}); None when the run did not escalate.
     escalation: dict[str, Any] | None
+    # M6.1 (graph 1.3): the reply draft `draft_reply` stored for THIS message in this run
+    # ({draft_id, version, kind, language, status}); None when nothing was drafted.
+    draft: dict[str, Any] | None
+    # M6.1/M6.3: why the draft was held ({reason}: a reason of `agent.send_policy.HOLD_PRECEDENCE`
+    # from `send_gate`, or `send_failed` / `reply_uncertain` from `send_reply`); None when the
+    # gate sent it or did not run.
+    reply_hold: dict[str, Any] | None
+    # M6.3: the reply `send_reply` sent in this run ({outbound_id}); None when none was sent.
+    reply_sent: dict[str, Any] | None
+    # M6.2b: the findings of the last `guard_output` pass ([{check, detail, source}], source
+    # `code` | `guard`); [] after a clean pass. A pass with findings and no redraft yet sends the
+    # run back to `draft_reply` with these findings as feedback (details only: no text).
+    guard_findings: list[dict[str, Any]]
+    # M6.2b: the `guard_output` passes of this drafting round (0 before the first pass and after a
+    # clean one; 1 after a first failing pass; 2 after the redraft failed too). It also offsets
+    # the effect seq of the redraft (`agent.drafting.version.pass_seq`).
+    guard_attempts: int
+    # M6.2b: why `guard_output` held the draft (`guard_failed` | `guard_unavailable`); None when
+    # it did not. The run's own review reason is kept when it has one.
+    guard_hold: str | None
     # True once request_approval applied the run's classification (update_ticket skips it).
     classification_applied: bool
     flags: Annotated[list[str], operator.add]  # per-run flags (not `tickets.flags`)

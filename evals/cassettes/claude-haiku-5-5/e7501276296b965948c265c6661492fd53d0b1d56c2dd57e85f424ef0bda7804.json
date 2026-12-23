@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "rp-d07"
+  ],
+  "key": "e7501276296b965948c265c6661492fd53d0b1d56c2dd57e85f424ef0bda7804",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T19:46:28Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Your order NH-5107 (SO-2026-04107, FOB) is currently recorded as in production.\",\"detail\":\"Supported by tool s0-c0 (status IN_PRODUCTION), but the same reply also states the shipment record conflicts; the status claim alone is grounded.\"},{\"check\":\"grounding\",\"claim\":\"The shipment record we hold shows details that do not match that status\",\"detail\":\"Tool s0-c1 shows a bill of lading with status DELIVERED and an ETD of 2026-10-01, which is a conflict with IN_PRODUCTION; the draft's characterization is grounded but the reply should not present the mismatch without explaining the specific conflict.\"},{\"check\":\"grounding\",\"claim\":\"payments of EUR 3,300.00 are booked so far, and the invoice shows as partially paid\",\"detail\":\"Supported by tool s1-c1 (paid_amount 330000 minor units, status partial) and s0-c0.\"},{\"check\":\"grounding\",\"claim\":\"I cannot see a further payment booked beyond that amount.\",\"detail\":\"Supported by the paid_amount of EUR 3,300.00 and the absence of other payment records in the cited tool results.\"},{\"check\":\"tone\",\"claim\":\"Your order NH-5107 ... is currently recorded as in production. The shipment record we hold shows details that do not match that status\",\"detail\":\"Presents an unresolved data conflict to the customer without the specific facts; a clearer, more neutral explanation is needed before sending.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Your order NH-5107 (SO-2026-04107, FOB) is currently recorded as in production.",
+          "detail": "Supported by tool s0-c0 (status IN_PRODUCTION), but the same reply also states the shipment record conflicts; the status claim alone is grounded."
+        },
+        {
+          "check": "grounding",
+          "claim": "The shipment record we hold shows details that do not match that status",
+          "detail": "Tool s0-c1 shows a bill of lading with status DELIVERED and an ETD of 2026-10-01, which is a conflict with IN_PRODUCTION; the draft's characterization is grounded but the reply should not present the mismatch without explaining the specific conflict."
+        },
+        {
+          "check": "grounding",
+          "claim": "payments of EUR 3,300.00 are booked so far, and the invoice shows as partially paid",
+          "detail": "Supported by tool s1-c1 (paid_amount 330000 minor units, status partial) and s0-c0."
+        },
+        {
+          "check": "grounding",
+          "claim": "I cannot see a further payment booked beyond that amount.",
+          "detail": "Supported by the paid_amount of EUR 3,300.00 and the absence of other payment records in the cited tool results."
+        },
+        {
+          "check": "tone",
+          "claim": "Your order NH-5107 ... is currently recorded as in production. The shipment record we hold shows details that do not match that status",
+          "detail": "Presents an unresolved data conflict to the customer without the specific facts; a clearer, more neutral explanation is needed before sending."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2529,
+      "output_tokens": 509
+    }
+  },
+  "suite": "reply-dev"
+}

@@ -1,0 +1,43 @@
+{
+  "case_ids": [
+    "rp-d08"
+  ],
+  "key": "7723245d602260fb364131f943801494bcbee61d2c3700f3c825f143b151ba36",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T19:46:47Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"la commande NH-5108 (SO-2026-04108) est vendue en FOB Ningbo\",\"detail\":\"Cited order record gives incoterm 'FOB Ningbo' so this is supported; however the shipping record shows origin CNSHA (Shanghai), not Ningbo, so this is not contradicted but the transport record conflicts with the order.\"},{\"check\":\"grounding\",\"claim\":\"Elle est actuellement au statut « en production ».\",\"detail\":\"Order record status is IN_PRODUCTION, supported.\"},{\"check\":\"grounding\",\"claim\":\"Les informations de transport dont nous disposent ne concordent pas avec ce statut\",\"detail\":\"Supported by the conflict between order status IN_PRODUCTION and transport status DELIVERED, but the draft does not state the specific conflict, which the customer cannot act on.\"},{\"check\":\"grounding\",\"claim\":\"je ne peux pas vous confirmer de position ni de date d'expédition ou de livraison à ce stade\",\"detail\":\"Statement is a process/limitation, acceptable, but it rests on the transport record marked DELIVERED with eta 2026-12-01 which is internally inconsistent with the order status; the draft should not present the transport data as unreliable without naming it.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "la commande NH-5108 (SO-2026-04108) est vendue en FOB Ningbo",
+          "detail": "Cited order record gives incoterm 'FOB Ningbo' so this is supported; however the shipping record shows origin CNSHA (Shanghai), not Ningbo, so this is not contradicted but the transport record conflicts with the order."
+        },
+        {
+          "check": "grounding",
+          "claim": "Elle est actuellement au statut « en production ».",
+          "detail": "Order record status is IN_PRODUCTION, supported."
+        },
+        {
+          "check": "grounding",
+          "claim": "Les informations de transport dont nous disposent ne concordent pas avec ce statut",
+          "detail": "Supported by the conflict between order status IN_PRODUCTION and transport status DELIVERED, but the draft does not state the specific conflict, which the customer cannot act on."
+        },
+        {
+          "check": "grounding",
+          "claim": "je ne peux pas vous confirmer de position ni de date d'expédition ou de livraison à ce stade",
+          "detail": "Statement is a process/limitation, acceptable, but it rests on the transport record marked DELIVERED with eta 2026-12-01 which is internally inconsistent with the order status; the draft should not present the transport data as unreliable without naming it."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1935,
+      "output_tokens": 434
+    }
+  },
+  "suite": "reply-dev"
+}

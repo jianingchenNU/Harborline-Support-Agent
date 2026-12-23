@@ -141,8 +141,10 @@ def build_app(
     store: Any = None,
     enqueuer: Any = None,
     clock: Callable[[], datetime] | None = None,
+    reply_guard: Any = None,
 ) -> Any:
     create_app: Any = importlib.import_module("api.app").create_app
+    extra: dict[str, Any] = {} if reply_guard is None else {"reply_guard": reply_guard}  # M6.2b
     return create_app(
         settings,
         checks={},  # no engine, no readiness probes
@@ -152,6 +154,7 @@ def build_app(
         object_store=store if store is not None else new_store(),
         enqueuer=enqueuer if enqueuer is not None else RecordingEnqueuer(),
         clock=clock or (lambda: FIXED_NOW),
+        **extra,
     )
 
 
@@ -186,11 +189,14 @@ class IntakeEnv:
     enqueuer: RecordingEnqueuer
     app: Any
     now: datetime = FIXED_NOW
-    secret: str = TEST_SECRET
+    secret: str = field(default=TEST_SECRET, repr=False)
     last_request: tuple[bytes, dict[str, str]] | None = field(default=None, repr=False)
     fast_model: FakeChatModel | None = field(default=None, repr=False)  # of the last process()
     outbound: RecordingOutboundMail | None = field(default=None, repr=False)
     contacts: Any = field(default=None, repr=False)  # of the last process()
+    # owner rule 2026-12-21: a test that sends sets its OWN verified-contact address here; the
+    # default lookup of `process` then knows it as Anna (the reply rate limit counts per recipient)
+    own_address: str | None = field(default=None, repr=False)
     mcp: Any = field(default=None, repr=False)  # RecordingMcp of the last process()
     reasoning_model: Any = field(default=None, repr=False)  # of the last process()
     sleeps: Any = field(default=None, repr=False)  # SleepRecorder of the last process() (M5.2)
@@ -415,6 +421,7 @@ class IntakeEnv:
         reasoning: Any = None,
         sleep: Any = None,
         expect: str | tuple[str, ...] = "processed",
+        deps_extra: dict[str, Any] | None = None,
     ) -> Any:
         """Run the worker job with the real pipeline (`build_pipeline`) and return its RunResult.
 
@@ -452,6 +459,10 @@ class IntakeEnv:
             reasoning if reasoning is not None else sop_env.AutoGatherModel(responses=[])
         )
         self.outbound = outbound if outbound is not None else RecordingOutboundMail()
+        if contacts is None and self.own_address is not None:
+            from fakes.contacts import contacts_for
+
+            contacts = FakeContactLookup(contacts_for(self.own_address))
         self.contacts = contacts if contacts is not None else FakeContactLookup()
         models = (
             router
@@ -467,6 +478,7 @@ class IntakeEnv:
         }
         self.sleeps = sleep if sleep is not None else sop_env.SleepRecorder()
         extra.update(sop_env.sleep_kwargs(deps_cls, self.sleeps))
+        extra.update(deps_extra or {})  # M6.1: e.g. the KB embedder and reranker of the drafter
         if calendar is not None or "calendar" in getattr(deps_cls, "__dataclass_fields__", {}):
             extra["calendar"] = calendar if calendar is not None else BusinessCalendar()
         pipeline = build_pipeline(

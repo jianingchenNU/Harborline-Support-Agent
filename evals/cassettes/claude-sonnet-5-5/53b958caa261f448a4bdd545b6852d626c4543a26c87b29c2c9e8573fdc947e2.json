@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q258"
+  ],
+  "key": "53b958caa261f448a4bdd545b6852d626c4543a26c87b29c2c9e8573fdc947e2",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:35:25Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your question. For planning, add two phases: production, then sea transit. Production starts once the deposit has been received and any artwork or labels are approved. It normally takes 35–45 days for ceramic tableware and mugs, 30–40 days for glassware and candle holders, 25–35 days for home textiles and bags, and 40–50 days for metal, wood and seasonal decoration. Private-label packaging and the peak season before the year-end holidays and Chinese New Year can add time. Sea transit is from our standard port of loading, Ningbo, to your destination port. It normally takes 30–45 days to North Europe and the United Kingdom, 26–34 days to the Mediterranean, 15–20 days to the US West Coast, 28–36 days to the US East Coast and 16–22 days to Australia. Transit times exclude customs clearance and inland delivery, so add time for those. These figures are typical values for planning, not delivery promises. The planned ready date for your own order is in your order confirmation, and the current arrival estimate is in your tracking updates.\",\"citations\":[\"kb:shipping-guide:v2:000\",\"kb:shipping-guide:v2:001\",\"kb:shipping-guide:v2:002\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:shipping-guide:v2:000",
+            "kb:shipping-guide:v2:001",
+            "kb:shipping-guide:v2:002"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your question. For planning, add two phases: production, then sea transit. Production starts once the deposit has been received and any artwork or labels are approved. It normally takes 35–45 days for ceramic tableware and mugs, 30–40 days for glassware and candle holders, 25–35 days for home textiles and bags, and 40–50 days for metal, wood and seasonal decoration. Private-label packaging and the peak season before the year-end holidays and Chinese New Year can add time. Sea transit is from our standard port of loading, Ningbo, to your destination port. It normally takes 30–45 days to North Europe and the United Kingdom, 26–34 days to the Mediterranean, 15–20 days to the US West Coast, 28–36 days to the US East Coast and 16–22 days to Australia. Transit times exclude customs clearance and inland delivery, so add time for those. These figures are typical values for planning, not delivery promises. The planned ready date for your own order is in your order confirmation, and the current arrival estimate is in your tracking updates."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5525,
+      "output_tokens": 829
+    }
+  },
+  "suite": "kb-e2e-test"
+}

@@ -346,3 +346,18 @@ def _exactly_one_credit_note(erp: Any, run: Callable[[Any], Any], ctx: dict[str,
     before_ids = {i.invoice_id for i in ctx["credits_before"]}
     new = [i for i in after if i.invoice_id not in before_ids]
     assert [i.number for i in new] == [ctx["result"]["number"]]
+
+
+# --- M6.3: steps shared by the send-gate scenarios (tests/bdd/test_send_gate*.py) ---
+# Features 05, 06 and 09 arrange an intent's autonomy and a verified contact the same way. The
+# other modules that need them keep their own copies (a module's own definition wins).
+@given(parsers.parse('intent "{intent}" has autonomy "{level}"'))
+def _m63_autonomy(ctx: dict[str, Any], intent: str, level: str) -> None:
+    ctx["autonomy_for"] = lambda i, _lv=level, _in=intent: _lv if i == _in else "L1"
+    ctx["autonomy_level"] = level
+
+
+@given(parsers.parse('the ERP is seeded with buyer "{buyer}" and verified contact "{email}"'))
+def _m63_buyer_and_contact(ctx: dict[str, Any], buyer: str, email: str) -> None:
+    assert (buyer, email) == ("B-10421", "anna.berg@nordhavn.example")
+    ctx.update(buyer=buyer, contact=email)

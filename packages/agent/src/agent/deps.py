@@ -11,7 +11,7 @@ and no open transaction is held while a model or a tool is called (M5.1 note, M3
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -38,6 +38,8 @@ if TYPE_CHECKING:
     from agent.tools.mcp_caller import CallTool
     from agent.tools.schemas import ToolSchemas
     from policy.gate import Autonomy
+    from rag.embedding import Embedder
+    from rag.rerank import Reranker
 
 MESSAGE_RECEIVED = "message.received"
 # Events that may stand between `ticket.created` and the creating message's `message.received`.
@@ -79,6 +81,50 @@ class GraphDeps:
     # The worker leaves it None (M7.3 binds it to the settings table); a level outside L0..L3 or
     # a callable that raises fails closed in `risk_gate` (never `auto`).
     autonomy_for: Callable[[str], Autonomy] | None = None
+    # M6.1c (owner decision 3): the worker's own allowlist of actions it may send without an
+    # approval request when the risk gate's outcome is `auto` (AGENT_AUTO_EXECUTE_ACTIONS,
+    # checked by `check_auto_execute_actions` at start-up). Default empty: every R2/R3 action goes
+    # to a request. commerce-mcp's MCP_AUTO_EXECUTE_ACTIONS is the second, independent key.
+    auto_execute_actions: frozenset[str] = frozenset()
+    # M6.2a: our own mail domains (OWN_MAIL_DOMAINS, demo default `harborline.example`): never a
+    # look-alike themselves, and protected like a buyer's contact domain (`guards.lookalike`).
+    own_domains: frozenset[str] = frozenset()
+    # M6.1: the embedder and reranker of the code-run knowledge-base retrieval of `draft_reply`
+    # (`agent.tools.kb_search` with the frozen `rag.retrieval.RetrievalParams()`). None: no
+    # retrieval possible; a run that needs it goes to a human with `kb_unavailable`.
+    kb_embedder: Embedder | None = None
+    kb_reranker: Reranker | None = None
+    # M6.2b: the bound of the output guard's one Haiku call (`guard_output`); a call that takes
+    # longer holds the draft with `guard_unavailable` (change C).
+    guard_timeout_s: float = 30.0
+    # M6.3: the From address of a sent reply as `send_reply` records it in `app.messages` (the
+    # worker passes SMTP_FROM, the address the SMTP adapter sends from).
+    reply_from: str = "support@harborline.example"
+    # M6.4 demo clock (lead ruling 2026-12-21): the real UTC clock where a value is compared with
+    # the database's own time across runs (the reply rate window: `send_gate.recent_replies` and
+    # `send_reply`'s `claimed_at`). None: the run clock (always, except under the fixed demo clock,
+    # where the worker sets it to the real clock).
+    wall_clock: Callable[[], datetime] | None = None
+
+    def wall_now(self) -> datetime:
+        """The wall clock if one is set, else the run clock."""
+        return (self.wall_clock or self.clock)()
+
+
+AUTO_EXECUTE_SETTING = "AGENT_AUTO_EXECUTE_ACTIONS"
+
+
+def check_auto_execute_actions(names: Iterable[str]) -> frozenset[str]:
+    """Start-up check of AGENT_AUTO_EXECUTE_ACTIONS: only write tools of the contract
+    (`policy.sops.registry.WRITE_TOOLS`); anything else is a `ValueError` naming the setting and
+    the unknown names (the worker refuses to start)."""
+    from policy.sops.registry import WRITE_TOOLS
+
+    found = frozenset(names)
+    unknown = sorted(n for n in found if n not in WRITE_TOOLS)
+    if unknown:
+        raise ValueError(f"{AUTO_EXECUTE_SETTING} names unknown write tools {unknown!r}")
+    return found
 
 
 @dataclass(frozen=True)
@@ -208,8 +254,10 @@ async def message_created_ticket(session: AsyncSession, ticket: Ticket, message:
 
 
 __all__ = [
+    "AUTO_EXECUTE_SETTING",
     "GraphDeps",
     "RunContext",
+    "check_auto_execute_actions",
     "keep_lease",
     "load_message",
     "load_ticket",

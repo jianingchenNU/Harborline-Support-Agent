@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 import pytest
 
 from fakes.intake_env import IntakeEnv
+from fakes.migration_db import migration_db  # noqa: F401  (fixture: migration round trips)
 
 
 @pytest.fixture

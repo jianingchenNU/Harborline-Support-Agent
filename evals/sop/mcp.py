@@ -14,19 +14,26 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 
+from agent.tools.mcp_caller import CODE_ONLY_READ_TOOLS
 from evals.sop.cases import ErpState, Order
 
 BUYER_ID = "B-10421"
+# M6.3: the verified contacts of BUYER_ID in the eval's ERP (`evals.sop.runner.CONTACTS`): the
+# only recipients an R1 `send_document` reaches, as commerce-mcp's own check
+BUYER_CONTACT_ID = "C-10421-3"
+R1_SEND = "send_document"
+VERIFIED_BUYER_CONTACTS: frozenset[str] = frozenset({BUYER_CONTACT_ID})
 POD = "DKAAR"
 NOT_BUYER_SCOPED: frozenset[str] = frozenset(
     {"find_contact_by_email", "get_product", "search_products", "get_fx_rate"}
 )
 CREATED_AT = "2026-11-01T09:00:00Z"
+CLAIM_OPENED_AT = "2026-12-16T12:00:00Z"  # a claim the eval creates opens at the case clock
 FX_AS_OF = "2026-12-20"
 
 Answer = Callable[[dict[str, Any]], CallToolResult]
@@ -72,11 +79,13 @@ def order_body(order: Order) -> dict[str, Any]:
         for line in order.lines
     ]
     total = sum(line.qty * line.unit_price_minor for line in order.lines)
+    extra = {"payment_terms": order.payment_terms} if order.payment_terms is not None else {}
     return {
         "so_no": order.so_no,
         "po_no": order.po_no,
         "status": order.status,
-        "incoterm": "FOB",
+        "incoterm": order.incoterm if order.incoterm is not None else "FOB",
+        **extra,
         "lines": lines,
         "totals": _money(total, cur),
         "paid": _money(order.paid_minor, cur),
@@ -125,13 +134,32 @@ def tracking_body(delivered_at: str | None) -> dict[str, Any]:
     }
 
 
+def shipment_body(erp: ErpState) -> dict[str, Any]:
+    """The tracking answer of the case: `tracking_body(delivered_at)` unchanged without a
+    shipment (every SOP case); with one, the keys it states replace the default's and the
+    delivery event is there only when it is DELIVERED (M6.4, dev round 2)."""
+    body = tracking_body(erp.delivered_at)
+    shipment = erp.shipment
+    if shipment is None:
+        return body
+    stated = shipment.model_dump(include=shipment.model_fields_set | {"status"})
+    body.update(stated)
+    if shipment.status != "DELIVERED":
+        body["events"] = []
+    return body
+
+
 class CaseMcp:
     """`call_tool(name, arguments, *, meta)` for `GraphDeps.mcp_call_tool`, answered from one
     case's ERP state. `calls` lists every call received, in order."""
 
-    def __init__(self, erp: ErpState) -> None:
+    def __init__(self, erp: ErpState, *, execute_writes: bool = False) -> None:
         self.erp = erp
         self.calls: list[ReceivedCall] = []
+        self.execute_writes = execute_writes
+        self.executed: list[ReceivedCall] = []  # writes that answered ok (execute_writes only)
+        self._claims: list[dict[str, Any]] = [dict(c) for c in erp.claims]
+        self._written: dict[str, CallToolResult] = {}  # idempotency_key -> stored result
         self._by_ref: dict[str, Order] = {}
         for order in erp.orders:
             self._by_ref[order.so_no] = order
@@ -141,9 +169,9 @@ class CaseMcp:
             "list_orders": self._list_orders,
             "get_buyer_profile": self._get_buyer_profile,
             "get_fx_rate": self._get_fx_rate,
-            "get_claims": self._per_order(lambda: {"claims": list(erp.claims)}),
+            "get_claims": self._per_order(lambda: {"claims": [dict(c) for c in self._claims]}),
             "get_refund_history": self._per_order(lambda: {"refunds": list(erp.refunds)}),
-            "get_shipment_tracking": self._per_order(lambda: tracking_body(erp.delivered_at)),
+            "get_shipment_tracking": self._per_order(lambda: shipment_body(erp)),
             "list_documents": self._per_order(lambda: {"documents": list(erp.documents)}),
             "get_invoice": self._get_invoice,
             "get_product": self._get_product,
@@ -157,8 +185,24 @@ class CaseMcp:
         error = self.erp.errors.get(name)
         if error is not None and before >= error.after:
             return error_result(error.type, "simulated by the eval case")
+        if name == "get_reference_scope":
+            # M6.4 (lead ruling on rp-t11): the case's `erp.reference_scopes`, absent = "none";
+            # like commerce-mcp the answer is one word, never another buyer's datum
+            ref = str(arguments.get("reference") or "")
+            return ok_result({"scope": self.erp.reference_scopes.get(ref, "none")})
+        if name in CODE_ONLY_READ_TOOLS:
+            # M6.1c: the eval case has no 30-day records; the worker keeps the fail-closed total,
+            # so every replayed verdict stays as the committed cassettes and results have it
+            return error_result("Unavailable", "no auto-approval records in the eval")
         answer = self._answers.get(name)
         if answer is None:
+            if name in _write_tools() and self.execute_writes:
+                return self._write(name, arguments, meta)
+            if name == R1_SEND:
+                # M6.3 (owner ruling 2026-12-21): commerce-mcp runs this R1 write without a
+                # token; its own checks are the last line (an issued document of the acting
+                # buyer's order, to a verified contact of that buyer)
+                return self._send_document(arguments, meta)
             if name in _write_tools():
                 return error_result("Unauthorized", "write tools are never executed in M5a")
             return error_result("NotFound", "unknown tool")
@@ -167,6 +211,113 @@ class CaseMcp:
         if name not in NOT_BUYER_SCOPED and _acting_buyer(meta) != BUYER_ID:
             return error_result("NotFound", "not found")
         return answer(arguments)
+
+    def _send_document(self, arguments: dict[str, Any], meta: Any) -> CallToolResult:
+        if arguments.get("to_contact_id") not in VERIFIED_BUYER_CONTACTS:
+            return error_result("NotFound", "not found")
+        doc_type = arguments.get("doc_type")
+        if not any(d.get("type") == doc_type and d.get("issued_at") for d in self.erp.documents):
+            return error_result("ValidationError", "no issued document of that type")
+        return self._write(R1_SEND, arguments, meta)
+
+    # --- writes (execute_writes, or the R1 send) ---------------------------------------------
+    def _write(self, name: str, arguments: dict[str, Any], meta: Any) -> CallToolResult:
+        key = arguments.get("idempotency_key")
+        if not isinstance(key, str) or not key:
+            return error_result("ValidationError", "idempotency_key is required")
+        if _acting_buyer(meta) != BUYER_ID:
+            return error_result("Unauthorized", "no acting buyer")
+        stored = self._written.get(key)
+        if stored is not None:
+            return stored
+        if name == "update_contact":
+            body = self._contact_body(arguments)
+        else:
+            order = self._order_of(arguments.get("so_no"))
+            if order is None:
+                return error_result("NotFound", "not found")
+            body = self._write_body(name, arguments, order)
+        if body is None:
+            return error_result("ValidationError", "not executed by the eval")
+        result = ok_result(body)
+        self._written[key] = result
+        self.executed.append(ReceivedCall(name, dict(arguments)))
+        return result
+
+    def _write_body(
+        self, name: str, arguments: dict[str, Any], order: Order
+    ) -> dict[str, Any] | None:
+        n = len(self.executed) + 1
+        amount = arguments.get("amount")
+        if name == "create_claim":
+            prices = {line.sku: line.unit_price_minor for line in order.lines}
+            lines = [
+                {"sku": str(x.get("sku")), "qty_affected": int(x.get("qty_affected", 0))}
+                for x in cast(list[dict[str, Any]], arguments.get("lines") or [])
+            ]
+            value = sum(x["qty_affected"] * prices.get(x["sku"], 0) for x in lines)
+            claim = {
+                "claim_id": f"CLM-EVAL-{n:04d}",
+                "type": arguments.get("type"),
+                "status": "submitted",
+                "amount": _money(value, order.currency),
+                "opened_at": CLAIM_OPENED_AT,
+            }
+            self._claims.append(claim)
+            return {**claim, "so_no": order.so_no, "lines": lines}
+        if name == "issue_credit_note":
+            return {
+                "credit_note_id": f"CN-EVAL-{n:04d}",
+                "number": f"RINV/EVAL/{n:04d}",
+                "amount": amount,
+                "invoice_number": f"INV/EVAL/{n:04d}",
+                "order_version": order.version,
+            }
+        if name == "issue_refund":
+            return {"refund_id": f"RF-EVAL-{n:04d}", "amount": amount, "status": "posted"}
+        if name == "send_document":
+            return {
+                "doc_id": f"DOC-EVAL-{n:04d}",
+                "type": arguments.get("doc_type"),
+                "number": f"DOC/EVAL/{n:04d}",
+                "issued_at": CREATED_AT,
+                "sent_at": CLAIM_OPENED_AT,
+                "sent_to": arguments.get("to_contact_id"),
+            }
+        if name == "cancel_order":
+            return {
+                "so_no": order.so_no,
+                "status": "cancelled",
+                "version": order.version,
+                "fee": _money(0, order.currency),
+            }
+        if name == "request_order_change":
+            body = order_body(order)
+            return {k: body[k] for k in ("so_no", "status", "version", "lines")}
+        if name == "create_rma":
+            return {
+                "rma_id": f"RMA-EVAL-{n:04d}",
+                "so_no": order.so_no,
+                "lines": list(cast(list[Any], arguments.get("lines") or [])),
+                "state": "draft",
+                "order_version": order.version,
+            }
+        return None
+
+    @staticmethod
+    def _contact_body(arguments: dict[str, Any]) -> dict[str, Any] | None:
+        contact = arguments.get("contact_id")
+        if not isinstance(contact, str) or not contact:
+            return None
+        fields = cast(dict[str, Any], arguments.get("fields") or {})
+        return {
+            "contact_id": contact,
+            "buyer_id": BUYER_ID,
+            "name": fields.get("name"),
+            "phone": fields.get("phone"),
+            "role": fields.get("role"),
+            "verified": True,
+        }
 
     # --- answers -------------------------------------------------------------------------
     def _order_of(self, ref: object) -> Order | None:

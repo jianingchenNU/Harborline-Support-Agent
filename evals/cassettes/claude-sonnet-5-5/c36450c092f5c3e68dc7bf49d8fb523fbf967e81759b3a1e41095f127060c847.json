@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q138"
+  ],
+  "key": "c36450c092f5c3e68dc7bf49d8fb523fbf967e81759b3a1e41095f127060c847",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:34:03Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Yes, CIF includes insurance. Under CIF, Harborline pays the sea freight and the cargo insurance to the named port of destination. Please note that risk passes to the buyer once the goods are on board the vessel at the port of loading, even though Harborline pays freight and insurance to destination. Import clearance, duties and VAT are paid by the buyer.\",\"citations\":[\"kb:incoterms-guide:v3:003\",\"kb:incoterms-guide:v3:006\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:incoterms-guide:v3:003",
+            "kb:incoterms-guide:v3:006"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Yes, CIF includes insurance. Under CIF, Harborline pays the sea freight and the cargo insurance to the named port of destination. Please note that risk passes to the buyer once the goods are on board the vessel at the port of loading, even though Harborline pays freight and insurance to destination. Import clearance, duties and VAT are paid by the buyer."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5628,
+      "output_tokens": 213
+    }
+  },
+  "suite": "kb-e2e-test"
+}

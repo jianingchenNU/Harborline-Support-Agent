@@ -61,3 +61,15 @@ CREATE SCHEMA IF NOT EXISTS lg_checkpoints AUTHORIZATION app_worker;
 REVOKE ALL ON SCHEMA lg_checkpoints FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM app_worker;
 REVOKE CREATE ON SCHEMA public FROM app_api;
+
+-- Migration round trips (owner ruling 2026-12-21): a downgrade deletes real rows, so alembic
+-- downgrade runs only on this database (tests/fakes/migration_db.py), never on `harborline`.
+-- Created once, owned by `app` (the role the migrations run as); never dropped here. `app` gets
+-- no CREATEDB: the superuser of this script creates it. `app`'s search_path is role-wide (init).
+SELECT 'CREATE DATABASE harborline_migrations_test OWNER app ENCODING ''UTF8'' TEMPLATE template0'
+  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'harborline_migrations_test') \gexec
+\connect harborline_migrations_test
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION app;
+CREATE SCHEMA IF NOT EXISTS lg_checkpoints AUTHORIZATION app_worker;
+REVOKE ALL ON SCHEMA lg_checkpoints FROM PUBLIC;

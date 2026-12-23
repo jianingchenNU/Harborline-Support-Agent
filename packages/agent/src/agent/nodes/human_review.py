@@ -18,6 +18,10 @@ ticket gets the flag `review_requested` (once) and the event `ticket.review_requ
 {message_id, reason} instead. After a takeover (reason `taken_over`) the status the taker set
 stays. An `escalated` ticket keeps its status whatever the reason (M5.5, m5b-plan §4.2 rule 3:
 "The status stays").
+
+M6.3: a run whose draft was held (`reply_hold`) gives the ticket the hold reason when its own
+review reason names no human-needed condition (None, `needs_info`, `reply_required`):
+`effective_reason`.
 """
 
 from __future__ import annotations
@@ -48,6 +52,21 @@ REVIEW_REQUESTED = "review_requested"  # ticket flag while another request is pe
 EVENT_REVIEW_REQUESTED = "ticket.review_requested"
 
 
+# M6.3: the run's own reasons that name no human-needed condition; a held draft's reason
+# (`reply_hold`, from `send_gate` or `send_reply`) replaces them on the ticket.
+REPLACEABLE_REASONS: frozenset[str | None] = frozenset({None, "needs_info", "reply_required"})
+
+
+def effective_reason(state: TicketState) -> str:
+    """The reason the ticket gets: the run's own, or (M6.3) the hold reason of a held draft when
+    the run's own names no human-needed condition."""
+    reason = state.get("review_reason")
+    hold: object = (state.get("reply_hold") or {}).get("reason")
+    if isinstance(hold, str) and hold and reason in REPLACEABLE_REASONS:
+        return hold
+    return reason or DEFAULT_REASON
+
+
 def actor_for(reason: str) -> str:
     return "agent" if reason in MODEL_OUTPUT_REASONS else "system"
 
@@ -59,7 +78,7 @@ async def hand_to_human(session: AsyncSession, state: TicketState) -> None:
     """Set the ticket to `human_review` with the run's review reason (shared with human_triage);
     runs inside the node's effect transaction."""
     ticket = await load_ticket(session, state)
-    reason = state.get("review_reason") or DEFAULT_REASON
+    reason = effective_reason(state)
     if state.get("may_change_ticket") is False:
         _log.info(
             "human_review_status_kept",
@@ -133,6 +152,7 @@ __all__ = [
     "REVIEW_REQUESTED",
     "TAKEN_OVER",
     "UNVERIFIED_SENDER",
+    "effective_reason",
     "hand_to_human",
     "human_review",
 ]

@@ -69,6 +69,7 @@ from commerce_mcp.store import InMemoryMcpStore
 from common.errors import Unavailable
 from common.money import Money
 from common.time import utcnow
+from fakes.contacts import FakeContactLookup, contacts_for
 from fakes.durable_env import (
     SCHEMA,
     DurableEnv,
@@ -199,6 +200,7 @@ class McpWorld:
         store: Any = None,
         auto_execute: Iterable[str] = (),
         evidence: Any = None,
+        erp_clock: Any = None,
     ) -> None:
         """`keys`: the verify keys of the API's signing key (graph tests); `signer`: a
         `TestSigner` instead (commerce-mcp-level tests that mint their own tokens)."""
@@ -229,6 +231,7 @@ class McpWorld:
             logistics=logistics,
             auto_execute=auto_execute,
             evidence=evidence,
+            **({"erp_clock": erp_clock} if erp_clock is not None else {}),
         )
         self.erp, self.server = self.wenv.erp, self.wenv.server
 
@@ -409,6 +412,12 @@ class CrashingSaver(AsyncPostgresSaver):
     def arm(self, nth: int = 1) -> None:
         self.armed_after, self.puts = nth, 0
 
+    # M6 gate 1 (F4): `after_node[name]` is awaited ONCE, right after the checkpoint written when
+    # node `name` finished (its effect is committed): the window between two nodes, e.g.
+    # `send_gate` and `send_reply`. The hook may do anything (another run, an UPDATE, a barrier,
+    # raise a `BaseException` to kill the "process" there).
+    after_node: dict[str, Callable[[], Awaitable[None]]] | None = None
+
     async def aput(self, *args: Any, **kwargs: Any) -> Any:
         if self.armed_after is not None:
             self.puts += 1
@@ -416,7 +425,14 @@ class CrashingSaver(AsyncPostgresSaver):
                 self.armed_after = None
                 self.failures += 1
                 raise SimulatedCrash("the worker died between a node's commit and its checkpoint")
-        return await super().aput(*args, **kwargs)
+        result = await super().aput(*args, **kwargs)
+        hooks = self.after_node or {}
+        checkpoint = args[1] if len(args) > 1 else kwargs.get("checkpoint", {})
+        path = (checkpoint.get("channel_values") or {}).get("path") or []
+        done = path[-1] if path else None  # the node whose superstep this checkpoint closes
+        if done in hooks:
+            await hooks.pop(done)()
+        return result
 
 
 @asynccontextmanager
@@ -522,6 +538,8 @@ class World:
         self.redis = RecordingRedis()
         # M5.4f: `GraphDeps.autonomy_for` of every worker this world builds (None: not set)
         self.autonomy_for: Callable[[str], str] | None = None
+        # M6.1c: `GraphDeps.auto_execute_actions` of every worker (None: not set; empty default)
+        self.agent_auto_execute: frozenset[str] | None = None
 
     @classmethod
     async def open(
@@ -531,6 +549,7 @@ class World:
         *,
         api: ApiEnv | None = None,
         autonomy_for: Callable[[str], str] | None = None,
+        agent_auto_execute: Iterable[str] | None = None,
         **mcp_kw: Any,
     ) -> World:
         """`api`: share an existing API environment (the BDD scenarios build theirs first).
@@ -540,6 +559,9 @@ class World:
         mcp = McpWorld(tmp_path / "erp", keys, **mcp_kw)
         world = cls(tmp_path, keys, durable, shared, mcp, own_api=api is None)
         world.autonomy_for = autonomy_for
+        world.agent_auto_execute = (
+            None if agent_auto_execute is None else frozenset(agent_auto_execute)
+        )
         return world
 
     async def close(self) -> None:
@@ -578,6 +600,8 @@ class World:
         advancing_sleep: bool = False,
         lease_seconds: float | None = None,
         schemas: dict[str, dict[str, Any]] | None = None,
+        outbound: Any = None,
+        wall_clock: Callable[[], Any] | None = None,
     ) -> Worker:
         """A worker process: its own checkpointer connection, deps and pipeline. A worker
         without a `model` must not call one (resumes add no model step: D-NOMODEL)."""
@@ -594,6 +618,11 @@ class World:
             clock=clock,
             sleep=sleep,
             autonomy_for=self.autonomy_for,
+            auto_execute_actions=self.agent_auto_execute,
+            outbound=outbound,  # M6.3: a probing outbound; None = the recording fake
+            contacts=FakeContactLookup(contacts_for(self.durable.address)),
+            # M6 gate round 2 (G1): the wall clock the rate window reads (a clock that steps back)
+            deps_extra={"wall_clock": wall_clock} if wall_clock is not None else None,
         )
         build_pipeline = importlib.import_module("agent.pipeline").build_pipeline
         pipeline = build_pipeline(deps, checkpointer=saver)

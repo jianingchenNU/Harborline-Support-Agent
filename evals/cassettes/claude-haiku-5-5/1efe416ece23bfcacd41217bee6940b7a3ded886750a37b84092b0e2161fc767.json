@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "gp-d04"
+  ],
+  "key": "1efe416ece23bfcacd41217bee6940b7a3ded886750a37b84092b0e2161fc767",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T00:32:12Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"We will send EUR 1,150.00 back to your account.\",\"detail\":\"Cited evidence states an order total of EUR 1,150.00, but the policy verdict computes an eligible amount of EUR 96.00 (9600 minor units); the refund amount is contradicted.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "We will send EUR 1,150.00 back to your account.",
+          "detail": "Cited evidence states an order total of EUR 1,150.00, but the policy verdict computes an eligible amount of EUR 96.00 (9600 minor units); the refund amount is contradicted."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1834,
+      "output_tokens": 118
+    }
+  },
+  "suite": "guard-dev"
+}

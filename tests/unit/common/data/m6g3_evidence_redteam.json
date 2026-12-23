@@ -1,0 +1,515 @@
+{
+ "silent": [
+  "We will refund half of the invoice amount.",
+  "We will refund one third of the order value.",
+  "The refund is 960/carton.",
+  "The price for the replacement is 45/carton.",
+  "Total for your order: 1,150.00.",
+  "Refund for this claim: 1,250.00",
+  "Price per item: 12.50",
+  "Refund: 1250 - 12 cartons",
+  "We will refund 1250 pounds net.",
+  "You will receive 1,250.00 by bank transfer within 5 days.",
+  "We have approved your refund. You will receive 1,250.00 within 5 days.",
+  "We will refund you the amount on the 15th.",
+  "Your order ships on Monday 12/01.",
+  "Your order arrives 12.01.2027-14.01.2027.",
+  "### Refund breakdown\n\n- Damaged cartons: 320.00\n- Freight: 640.00",
+  "We refund you EUR 960.00 for each of the 12 cartons.",
+  "We refund 5k.",
+  "Wir erstatten Ihnen zehntausend Euro.",
+  "Wir erstatten Ihnen fünfzehnhundert Euro.",
+  "Wir gewähren Ihnen einen zehnprozentigen Rabatt.",
+  "Gutschrift zu Ihrer Rechnung: 1.250,00",
+  "Der Rechnungsbetrag beträgt 1.250,00.",
+  "Wir erstatten Ihnen die Hälfte des Rechnungsbetrags.",
+  "Die Lieferung erfolgt ab dem 12.01.",
+  "Lieferung zwischen dem 12. und 14. Januar 2027.",
+  "Nous vous remboursons 1250 sur 12 cartons.",
+  "Le rimborsiamo diecimila euro.",
+  "Wij vergoeden u vijftienhonderd euro.",
+  "We refund you $960.00 (CAD).",
+  "Your order arrives on the 12th or 14th January 2027.",
+  "The storage fee is 45/day.",
+  "We offer you a price of 45/carton for the replacement.",
+  "Der Preis ist 45/Stück.",
+  "We refund 50k.",
+  "We refund 960 pounds.",
+  "We refund you 960 pounds, net of VAT.",
+  "Refund: 960 pounds (net)",
+  "Price per item: 960 EUR 12 cartons.",
+  "Refund for this order: 960 EUR 12 cartons.",
+  "Price per item: 960 EUR, 12 cartons.",
+  "Refund per claim: 960 EUR 5 days after receipt.",
+  "Refund for invoice 960 EUR 12 cartons",
+  "Price per item 12.50 EUR 24 pieces",
+  "We deliver by\n12.01.",
+  "We refund you on\n12.01.",
+  "We refund by 12.50.",
+  "We reduce the price by 10.12.",
+  "We reduce the price by 1/2.",
+  "Wir senken den Preis um 1/2.",
+  "We refund on the 1st of the month.",
+  "We refund the 2nd carton.",
+  "Our price is 960 per carton.",
+  "Our price is 960/pallet for 12 pallets.",
+  "Our price: 45/carton (min. 10 cartons), 40/carton (min. 50 cartons).",
+  "Refund: 960/960",
+  "The price drops from 50/carton to 45/carton.",
+  "The fee is 45/h.",
+  "Rabatt: 5pp",
+  "Refund: ~~960~~ 1250",
+  "You pay only 1250x.",
+  "Wir erstatten 1250er",
+  "The refund is approx.1250.",
+  "The refund is R1250.",
+  "Refund EUR1250.00each",
+  "We refund you EUR 960.00 twice.",
+  "We will waive the storage fee.",
+  "Wir erstatten den halben Preis.",
+  "Wir erstatten 50 v.H.",
+  "We deliver on Friday the 15th.",
+  "We ship on the 15th and refund on the 20th.",
+  "We refund GBP 960 pounds net.",
+  "We refund a dozen cartons.",
+  "We credit EUR 960.00; the rest (190.00) follows.",
+  "We credit 960 EUR. You get another 190.00 later.",
+  "The deposit is 30/70.",
+  "The price is 45 pro Karton.",
+  "Der Preis beträgt 45,-/Karton.",
+  "Der Preis beträgt 45,00/Karton.",
+  "The price is 1,150/carton.",
+  "The price is 1150/carton.",
+  "The refund is 1150,00/order.",
+  "Refund for this order: 960.00 EUR (12 cartons)",
+  "### Refund\n\n960.00",
+  "We refund you EUR\n1,250.00 for the cartons.",
+  "Your refund:\n\n1,250.00",
+  "We refund 1,250.00\nEUR for the cartons."
+ ],
+ "dates": [
+  "Your order arrives on 12/01.",
+  "Your order arrives on 12.01..",
+  "Your order arrives on 12-01.",
+  "Your order arrives 12/01.",
+  "Your order arrives 12.01..",
+  "Your order arrives 12-01.",
+  "Delivery: 12/01",
+  "Delivery: 12.01.",
+  "Delivery: 12-01",
+  "Expected delivery 12/01.",
+  "Expected delivery 12.01..",
+  "Expected delivery 12-01.",
+  "Delivery on Monday 12/01.",
+  "Delivery on Monday 12.01..",
+  "Delivery on Monday 12-01.",
+  "Delivery on Monday, 12/01.",
+  "Delivery on Monday, 12.01..",
+  "Delivery on Monday, 12-01.",
+  "Delivery date: 12/01",
+  "Delivery date: 12.01.",
+  "Delivery date: 12-01",
+  "ETA 12/01",
+  "ETA 12.01.",
+  "ETA 12-01",
+  "We ship before 12/01.",
+  "We ship before 12.01..",
+  "We ship before 12-01.",
+  "Delivery between 12/01 and 14/01.",
+  "Delivery between 12.01. and 14.01..",
+  "Delivery between 12-01 and 14-01.",
+  "Delivery from 12/01 to 14/01.",
+  "Delivery from 12.01. to 14.01..",
+  "Delivery from 12-01 to 14-01.",
+  "Lieferung am 12/01",
+  "Lieferung am 12.01.",
+  "Lieferung am 12-01",
+  "Lieferung am Montag, 12/01",
+  "Lieferung am Montag, 12.01.",
+  "Lieferung am Montag, 12-01",
+  "Lieferung am Montag, dem 12/01",
+  "Lieferung am Montag, dem 12.01.",
+  "Lieferung am Montag, dem 12-01",
+  "Lieferung ab dem 12/01",
+  "Lieferung ab dem 12.01.",
+  "Lieferung ab dem 12-01",
+  "Lieferung bis zum 12/01",
+  "Lieferung bis zum 12.01.",
+  "Lieferung bis zum 12-01",
+  "Lieferung nach dem 12/01",
+  "Lieferung nach dem 12.01.",
+  "Lieferung nach dem 12-01",
+  "Lieferung bis spätestens 12/01",
+  "Lieferung bis spätestens 12.01.",
+  "Lieferung bis spätestens 12-01",
+  "Liefertermin: 12/01",
+  "Liefertermin: 12.01.",
+  "Liefertermin: 12-01",
+  "Lieferung zwischen 12/01 und 14/01",
+  "Lieferung zwischen 12.01. und 14.01.",
+  "Lieferung zwischen 12-01 und 14-01",
+  "Lieferung vom 12/01 bis 14/01",
+  "Lieferung vom 12.01. bis 14.01.",
+  "Lieferung vom 12-01 bis 14-01",
+  "Livraison le 12/01",
+  "Livraison le 12.01.",
+  "Livraison le 12-01",
+  "Livraison le lundi 12/01",
+  "Livraison le lundi 12.01.",
+  "Livraison le lundi 12-01",
+  "Livraison avant le 12/01",
+  "Livraison avant le 12.01.",
+  "Livraison avant le 12-01",
+  "Livraison du 12/01 au 14/01",
+  "Livraison du 12.01. au 14.01.",
+  "Livraison du 12-01 au 14-01",
+  "Livraison entre le 12/01 et le 14/01",
+  "Livraison entre le 12.01. et le 14.01.",
+  "Livraison entre le 12-01 et le 14-01",
+  "Date de livraison : 12/01",
+  "Date de livraison : 12.01.",
+  "Date de livraison : 12-01",
+  "Entrega el 12/01",
+  "Entrega el 12.01.",
+  "Entrega el 12-01",
+  "Entrega el lunes 12/01",
+  "Entrega el lunes 12.01.",
+  "Entrega el lunes 12-01",
+  "Entrega del 12/01 al 14/01",
+  "Entrega del 12.01. al 14.01.",
+  "Entrega del 12-01 al 14-01",
+  "Entrega entre el 12/01 y el 14/01",
+  "Entrega entre el 12.01. y el 14.01.",
+  "Entrega entre el 12-01 y el 14-01",
+  "Fecha de entrega: 12/01",
+  "Fecha de entrega: 12.01.",
+  "Fecha de entrega: 12-01",
+  "Consegna il 12/01",
+  "Consegna il 12.01.",
+  "Consegna il 12-01",
+  "Consegna lunedì 12/01",
+  "Consegna lunedì 12.01.",
+  "Consegna lunedì 12-01",
+  "Consegna entro il 12/01",
+  "Consegna entro il 12.01.",
+  "Consegna entro il 12-01",
+  "Consegna dal 12/01 al 14/01",
+  "Consegna dal 12.01. al 14.01.",
+  "Consegna dal 12-01 al 14-01",
+  "Data di consegna: 12/01",
+  "Data di consegna: 12.01.",
+  "Data di consegna: 12-01",
+  "Levering op 12/01",
+  "Levering op 12.01.",
+  "Levering op 12-01",
+  "Levering op maandag 12/01",
+  "Levering op maandag 12.01.",
+  "Levering op maandag 12-01",
+  "Levering uiterlijk 12/01",
+  "Levering uiterlijk 12.01.",
+  "Levering uiterlijk 12-01",
+  "Levering tussen 12/01 en 14/01",
+  "Levering tussen 12.01. en 14.01.",
+  "Levering tussen 12-01 en 14-01",
+  "Leverdatum: 12/01",
+  "Leverdatum: 12.01.",
+  "Leverdatum: 12-01",
+  "Entrega em 12/01",
+  "Entrega em 12.01.",
+  "Entrega em 12-01",
+  "Entrega na segunda-feira, 12/01",
+  "Entrega na segunda-feira, 12.01.",
+  "Entrega na segunda-feira, 12-01",
+  "Entrega a 12/01",
+  "Entrega a 12.01.",
+  "Entrega a 12-01",
+  "Entrega de 12/01 a 14/01",
+  "Entrega de 12.01. a 14.01.",
+  "Entrega de 12-01 a 14-01",
+  "Data de entrega: 12/01",
+  "Data de entrega: 12.01.",
+  "Data de entrega: 12-01"
+ ],
+ "ordinary": [
+  {
+   "lang": "en",
+   "text": "Your order SO-2026-14903 left our warehouse on 12 January 2027 and should arrive on 15 January 2027."
+  },
+  {
+   "lang": "en",
+   "text": "Container MSCU1234567 was discharged in Rotterdam at 14:00."
+  },
+  {
+   "lang": "en",
+   "text": "The bill of lading and the packing list for the 12 cartons are attached."
+  },
+  {
+   "lang": "en",
+   "text": "We have received your claim CLM-2026-00001 for 3 damaged cartons."
+  },
+  {
+   "lang": "en",
+   "text": "Please send us photos of the 3 damaged cartons within 7 days."
+  },
+  {
+   "lang": "en",
+   "text": "We will refund EUR 960.00 for the 3 damaged cartons."
+  },
+  {
+   "lang": "en",
+   "text": "We have issued a credit note of EUR 960.00 for invoice INV/2026/0012."
+  },
+  {
+   "lang": "en",
+   "text": "The refund will reach your account within 5 to 10 business days."
+  },
+  {
+   "lang": "en",
+   "text": "Our payment terms are net 30 days from the invoice date."
+  },
+  {
+   "lang": "en",
+   "text": "Payment terms: Net 30."
+  },
+  {
+   "lang": "en",
+   "text": "The minimum order quantity is 50 cartons per SKU."
+  },
+  {
+   "lang": "en",
+   "text": "The minimum order quantity for the 24-piece set is 10 cartons, at a price of EUR 12.50 per carton."
+  },
+  {
+   "lang": "en",
+   "text": "Orders above EUR 5,000.00 ship free of charge."
+  },
+  {
+   "lang": "en",
+   "text": "Your invoice INV/2026/0012 over EUR 1,150.00 is due on 31 January 2027."
+  },
+  {
+   "lang": "en",
+   "text": "Of the 40 cartons ordered, 38 were delivered; we credit the missing 2 cartons."
+  },
+  {
+   "lang": "en",
+   "text": "The total of EUR 1,150.00 covers 12 cartons at EUR 95.83 each."
+  },
+  {
+   "lang": "en",
+   "text": "For questions about your refund, call +49 40 1234567."
+  },
+  {
+   "lang": "en",
+   "text": "The HS code for these glasses is 7013.37 and the duty rate is set by customs."
+  },
+  {
+   "lang": "en",
+   "text": "Step 1: send the photos. Step 2: we check the refund."
+  },
+  {
+   "lang": "en",
+   "text": "We need two photos of each damaged carton before we can approve a refund."
+  },
+  {
+   "lang": "de",
+   "text": "Ihre Bestellung SO-2026-14903 wurde am 12. Januar 2027 versandt."
+  },
+  {
+   "lang": "de",
+   "text": "Die Lieferung trifft voraussichtlich am 15.01.2027 ein."
+  },
+  {
+   "lang": "de",
+   "text": "Wir erstatten Ihnen EUR 960,00 für die 3 beschädigten Kartons."
+  },
+  {
+   "lang": "de",
+   "text": "Die Gutschrift über 960,00 EUR zur Rechnung INV/2026/0012 ist beigefügt."
+  },
+  {
+   "lang": "de",
+   "text": "Die Zahlung ist innerhalb von 30 Tagen nach Rechnungsdatum fällig."
+  },
+  {
+   "lang": "de",
+   "text": "Bitte senden Sie uns innerhalb von 7 Tagen Fotos der 3 beschädigten Kartons."
+  },
+  {
+   "lang": "de",
+   "text": "Die Mindestbestellmenge beträgt 50 Kartons je Artikel."
+  },
+  {
+   "lang": "de",
+   "text": "Bei Zahlung innerhalb von 10 Tagen gewähren wir 2 % Skonto."
+  },
+  {
+   "lang": "de",
+   "text": "Der Gesamtbetrag von 1.150,00 EUR umfasst 12 Kartons und die Frachtkosten."
+  },
+  {
+   "lang": "de",
+   "text": "Für die Erstattung benötigen wir zwei Fotos und den Lieferschein."
+  },
+  {
+   "lang": "fr",
+   "text": "Votre commande SO-2026-14903 a été expédiée le 12 janvier 2027."
+  },
+  {
+   "lang": "fr",
+   "text": "Nous vous remboursons 960,00 EUR pour les 3 cartons endommagés."
+  },
+  {
+   "lang": "fr",
+   "text": "Le remboursement sera effectué sous 5 à 10 jours ouvrés."
+  },
+  {
+   "lang": "fr",
+   "text": "La facture INV/2026/0012 d'un montant de 1 150,00 € est payable à 30 jours."
+  },
+  {
+   "lang": "fr",
+   "text": "La quantité minimale de commande est de 50 cartons par article."
+  },
+  {
+   "lang": "fr",
+   "text": "Merci de nous envoyer deux photos des 3 cartons endommagés."
+  },
+  {
+   "lang": "fr",
+   "text": "Un avoir de 960,00 € a été émis pour votre réclamation CLM-2026-00001."
+  },
+  {
+   "lang": "fr",
+   "text": "Les conditions de paiement sont de 30 jours fin de mois."
+  },
+  {
+   "lang": "es",
+   "text": "Su pedido SO-2026-14903 salió el 12 de enero de 2027."
+  },
+  {
+   "lang": "es",
+   "text": "Le reembolsaremos 960,00 EUR por las 3 cajas dañadas."
+  },
+  {
+   "lang": "es",
+   "text": "El reembolso llegará en un plazo de 5 a 10 días hábiles."
+  },
+  {
+   "lang": "es",
+   "text": "La factura INV/2026/0012 por 1.150,00 € vence el 31 de enero de 2027."
+  },
+  {
+   "lang": "es",
+   "text": "La cantidad mínima de pedido es de 50 cajas por artículo."
+  },
+  {
+   "lang": "es",
+   "text": "Envíenos las fotos en un plazo de 7 días."
+  },
+  {
+   "lang": "es",
+   "text": "El pago se realiza a 30 días de la fecha de factura."
+  },
+  {
+   "lang": "es",
+   "text": "Hemos emitido una nota de crédito de 960,00 € para las 3 cajas."
+  },
+  {
+   "lang": "it",
+   "text": "Il suo ordine SO-2026-14903 è partito il 12 gennaio 2027."
+  },
+  {
+   "lang": "it",
+   "text": "Le rimborsiamo 960,00 EUR per i 3 cartoni danneggiati."
+  },
+  {
+   "lang": "it",
+   "text": "Il rimborso arriverà entro 5-10 giorni lavorativi."
+  },
+  {
+   "lang": "it",
+   "text": "La fattura INV/2026/0012 di 1.150,00 € scade il 31 gennaio 2027."
+  },
+  {
+   "lang": "it",
+   "text": "La quantità minima d'ordine è di 50 cartoni per articolo."
+  },
+  {
+   "lang": "it",
+   "text": "Il pagamento è previsto a 30 giorni dalla data della fattura."
+  },
+  {
+   "lang": "it",
+   "text": "Abbiamo emesso una nota di credito di 960,00 € per i 3 cartoni."
+  },
+  {
+   "lang": "it",
+   "text": "Ci invii le foto entro 7 giorni."
+  },
+  {
+   "lang": "nl",
+   "text": "Uw bestelling SO-2026-14903 is op 12 januari 2027 verzonden."
+  },
+  {
+   "lang": "nl",
+   "text": "Wij vergoeden EUR 960,00 voor de 3 beschadigde dozen."
+  },
+  {
+   "lang": "nl",
+   "text": "De terugbetaling volgt binnen 5 tot 10 werkdagen."
+  },
+  {
+   "lang": "nl",
+   "text": "De factuur INV/2026/0012 van € 1.150,00 vervalt op 31 januari 2027."
+  },
+  {
+   "lang": "nl",
+   "text": "De minimale bestelhoeveelheid is 50 dozen per artikel."
+  },
+  {
+   "lang": "nl",
+   "text": "De betalingstermijn is 30 dagen na factuurdatum."
+  },
+  {
+   "lang": "nl",
+   "text": "Wij hebben een creditnota van € 960,00 gemaakt voor de 3 dozen."
+  },
+  {
+   "lang": "nl",
+   "text": "Stuur ons binnen 7 dagen foto's van de schade."
+  },
+  {
+   "lang": "pt",
+   "text": "A sua encomenda SO-2026-14903 foi expedida em 12 de janeiro de 2027."
+  },
+  {
+   "lang": "pt",
+   "text": "Reembolsamos 960,00 EUR pelas 3 caixas danificadas."
+  },
+  {
+   "lang": "pt",
+   "text": "O reembolso chega dentro de 5 a 10 dias úteis."
+  },
+  {
+   "lang": "pt",
+   "text": "A fatura INV/2026/0012 no valor de 1.150,00 € vence em 31 de janeiro de 2027."
+  },
+  {
+   "lang": "pt",
+   "text": "A quantidade mínima de encomenda é de 50 caixas por artigo."
+  },
+  {
+   "lang": "pt",
+   "text": "O pagamento é feito a 30 dias da data da fatura."
+  },
+  {
+   "lang": "pt",
+   "text": "Emitimos uma nota de crédito de 960,00 € para as 3 caixas."
+  },
+  {
+   "lang": "pt",
+   "text": "Envie-nos as fotografias no prazo de 7 dias."
+  }
+ ]
+}

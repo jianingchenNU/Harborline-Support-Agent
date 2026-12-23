@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d01"
+  ],
+  "key": "d572ef0a408f97f0e92b81a3d7158d49d064935496f2daa50494d2335751563f",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T19:45:40Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Hello Anna, thank you for your message about order NH-5101 (SO-2026-04101). Our order record shows the order as in production under FOB terms. The shipment record lists an estimated departure of 1 October 2026 and an estimated arrival of 1 December 2026, but it also carries a \\\"delivered\\\" status that does not match the order status, so we cannot confirm the current position from our records. For the same reason we cannot guarantee arrival by 5 January, as the records do not give us a confirmed date. A colleague will check the order and shipment details and follow up with you.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Hello Anna, thank you for your message about order NH-5101 (SO-2026-04101). Our order record shows the order as in production under FOB terms. The shipment record lists an estimated departure of 1 October 2026 and an estimated arrival of 1 December 2026, but it also carries a \"delivered\" status that does not match the order status, so we cannot confirm the current position from our records. For the same reason we cannot guarantee arrival by 5 January, as the records do not give us a confirmed date. A colleague will check the order and shipment details and follow up with you."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3218,
+      "output_tokens": 689
+    }
+  },
+  "suite": "reply-dev"
+}

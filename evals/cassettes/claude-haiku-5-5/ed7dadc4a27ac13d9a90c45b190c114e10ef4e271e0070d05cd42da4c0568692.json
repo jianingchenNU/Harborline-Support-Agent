@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "rp-d09"
+  ],
+  "key": "ed7dadc4a27ac13d9a90c45b190c114e10ef4e271e0070d05cd42da4c0568692",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T19:47:04Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Our records show PO NH-5109 (SO-2026-04109) as shipped by sea under B/L HLBN26110457, with an ETD of 2026-10-01 and an ETA of 2026-12-01.\",\"detail\":\"Cited tools support PO/SO, B/L, mode, ETD and ETA, but the sales order status reads SHIPPED while the cited shipment record also supports this; the paragraph is grounded on these points.\"},{\"check\":\"grounding\",\"claim\":\"The shipment record currently shows the status as delivered, which does not match what you report\",\"detail\":\"Supported by tool s0-c1 status DELIVERED, but the cited record has no delivery event or milestone data, and the sales order shows no delivery milestone; the claim of a mismatch with the customer's report is not evidenced by any cited block.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Our records show PO NH-5109 (SO-2026-04109) as shipped by sea under B/L HLBN26110457, with an ETD of 2026-10-01 and an ETA of 2026-12-01.",
+          "detail": "Cited tools support PO/SO, B/L, mode, ETD and ETA, but the sales order status reads SHIPPED while the cited shipment record also supports this; the paragraph is grounded on these points."
+        },
+        {
+          "check": "grounding",
+          "claim": "The shipment record currently shows the status as delivered, which does not match what you report",
+          "detail": "Supported by tool s0-c1 status DELIVERED, but the cited record has no delivery event or milestone data, and the sales order shows no delivery milestone; the claim of a mismatch with the customer's report is not evidenced by any cited block."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1955,
+      "output_tokens": 293
+    }
+  },
+  "suite": "reply-dev"
+}

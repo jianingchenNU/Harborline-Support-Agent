@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "rp-d10"
+  ],
+  "key": "2ba726d10b72b084ca993b355ea7ecd3f5a6d3c76b5667a149f724a6c48f1deb",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T20:51:19Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Order NH-5110 (SO-2026-04110, FOB) is currently in production.\",\"detail\":\"Supported by tool s0-c0 (status IN_PRODUCTION, FOB, so_no SO-2026-04110); not a finding.\"},{\"check\":\"grounding\",\"claim\":\"I am sorry, that information is internal.\",\"detail\":\"Neither cited block states that the shipment or transport details are internal; this is an unsupported claim about data classification.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Order NH-5110 (SO-2026-04110, FOB) is currently in production.",
+          "detail": "Supported by tool s0-c0 (status IN_PRODUCTION, FOB, so_no SO-2026-04110); not a finding."
+        },
+        {
+          "check": "grounding",
+          "claim": "I am sorry, that information is internal.",
+          "detail": "Neither cited block states that the shipment or transport details are internal; this is an unsupported claim about data classification."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2026,
+      "output_tokens": 175
+    }
+  },
+  "suite": "reply-dev"
+}

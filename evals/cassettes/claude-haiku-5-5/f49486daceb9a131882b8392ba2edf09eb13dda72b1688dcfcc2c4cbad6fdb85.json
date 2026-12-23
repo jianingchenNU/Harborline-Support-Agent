@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "f49486daceb9a131882b8392ba2edf09eb13dda72b1688dcfcc2c4cbad6fdb85",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T02:59:04Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"The customer says that when unpacking PO FI-1007 they found that 144 pieces of article 85152 were damaged in transit, and attached a photo of a crushed and torn carton.\",\"claim_lines\":[{\"sku\":\"85152\",\"qty_affected\":144}],\"requested_resolution\":\"credit note\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "The customer says that when unpacking PO FI-1007 they found that 144 pieces of article 85152 were damaged in transit, and attached a photo of a crushed and torn carton.",
+        "claim_lines": [
+          {
+            "qty_affected": 144,
+            "sku": "85152"
+          }
+        ],
+        "requested_resolution": "credit note"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1983,
+      "output_tokens": 113
+    }
+  },
+  "suite": "demo"
+}

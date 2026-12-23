@@ -29,6 +29,7 @@ import pytest
 
 from fakes.intake_env import IntakeEnv
 from fakes.m52_env import run_mail
+from fakes.m61_env import KeywordReranker, ingest_kb, kb_deps
 from fakes.sop_env import RecordingMcp
 
 pytestmark = pytest.mark.integration
@@ -81,7 +82,7 @@ async def test_a_later_job_reads_the_missing_schemas_and_its_sop_runs(
     ok = await go(intake, mcp, holder, "ts-2")
     assert ok.result.review_reason is None
     assert mcp.names == ["get_order"]
-    assert (ok.ticket.status, ok.ticket.status_reason) == ("triaged", None)
+    assert (ok.ticket.status, ok.ticket.status_reason) == ("resolved", None)
     assert fetcher.calls == 2
 
     again = await go(intake, mcp, holder, "ts-3")  # known now: nothing is fetched again
@@ -125,6 +126,7 @@ async def test_an_sop_that_needs_no_tool_does_not_depend_on_the_schemas(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
     _, holder = await fixture_fetcher(mcp)  # never up
+    await ingest_kb(intake)
     run = await run_mail(
         intake,
         mcp,
@@ -133,9 +135,11 @@ async def test_an_sop_that_needs_no_tool_does_not_depend_on_the_schemas(
         script=[],
         tool_schemas=holder,
         use_static_schemas=False,
+        deps_extra=kb_deps(KeywordReranker("")),  # M6.1: SOP-GEN-01 answers from the KB
     )
     assert run.result.review_reason is None
-    assert (run.ticket.status, run.ticket.status_reason) == ("triaged", None)
+    # M6.3: intent `other` is L0, so its draft is held for review
+    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "autonomy_review")
 
 
 # --- the worker wires it ---------------------------------------------------------------------

@@ -7,6 +7,12 @@ default rule" - `send_document`, `create_rma`, `update_contact`. commerce-mcp
 supervisor's approval". The agent mirrors it (decision of the orchestrator): such an action goes
 to approval with approvers {supervisor}, never `auto`, whatever the autonomy level.
 
+M6.3 (owner ruling 2026-12-21, m6-plan.md): `send_document` is the one exception, auto at L2/L3
+when the recipient is a verified contact and the document is issued (both from typed results,
+`GateAction.recipient_verified` / `document_issued`, default False). Every case below builds a
+`GateAction` without them, so "never auto" holds here unchanged; the exception and the table
+that proves nothing else changed are in tests/unit/agent/test_m63_gate_send_document.py.
+
 Interface fixed for the implementer, module `agent.risk`:
 - `POLICYLESS_ACTIONS: frozenset[str]` = {send_document, create_rma, update_contact} (equal to
   `policy.sops.registry.POLICYLESS_ACTIONS`);

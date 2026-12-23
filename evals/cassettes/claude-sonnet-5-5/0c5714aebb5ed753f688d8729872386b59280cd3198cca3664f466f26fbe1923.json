@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "demo-1"
+  ],
+  "key": "0c5714aebb5ed753f688d8729872386b59280cd3198cca3664f466f26fbe1923",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T02:12:59Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Your order with PO JO-1012 (SO-2026-15039) has the status SHIPPED. It departed from CNNGB on 2026-11-11 with carrier MAERSK under B/L HLBN00005039, in container MSKU1936767 (sea LCL). The planned arrival at the port of discharge GBFXT is 2026-12-13, with the planned discharge on 2026-12-13 as well. These are planned dates from the tracking data, not a guarantee.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Thank you for your message. Your order with PO JO-1012 (SO-2026-15039) has the status SHIPPED. It departed from CNNGB on 2026-11-11 with carrier MAERSK under B/L HLBN00005039, in container MSKU1936767 (sea LCL). The planned arrival at the port of discharge GBFXT is 2026-12-13, with the planned discharge on 2026-12-13 as well. These are planned dates from the tracking data, not a guarantee."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 7618,
+      "output_tokens": 237
+    }
+  },
+  "suite": "demo"
+}

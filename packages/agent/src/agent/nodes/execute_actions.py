@@ -36,7 +36,9 @@ round * 100 + action_index. For action i:
    after the retries → `voided` `execution_unconfirmed`, ticket flag `write_unconfirmed`,
    `human_review` `execution_unconfirmed`; anything else (an unknown or missing code included) →
    `voided` `execution_refused`, `human_review` `execution_refused` (fail closed, never a new
-   round).
+   round). M6.1c: an action sent without a request (the gate's `auto` outcome, covered by the
+   worker's AGENT_AUTO_EXECUTE_ACTIONS) whose answer is a token refusal goes to `human_review`
+   `execution_refused` with no new round: one attempt, no loop.
 """
 
 from __future__ import annotations
@@ -75,6 +77,8 @@ TRANSIENT_CODES = frozenset({"busy", "in_progress"})
 WRITE_UNCONFIRMED = "write_unconfirmed"  # ticket flag
 OK, CONFLICT, EXPIRED_OUTCOME, TOKEN_SPENT = "ok", "conflict", "expired", "token_spent"
 REFUSED, UNCONFIRMED, REFUSED_LOCALLY = "refused", "unconfirmed", "refused_locally"
+# The outcomes of a token refusal (`token_expired` / `token_required`, `token_already_used`).
+TOKEN_OUTCOMES = frozenset({EXPIRED_OUTCOME, TOKEN_SPENT})
 # outcome → (closure status, closure reason, review reason or None, rebuild)
 _NEXT: dict[str, tuple[str, str, str | None, bool]] = {
     CONFLICT: (VOIDED, "execution_conflict", None, True),
@@ -312,6 +316,24 @@ async def execute_actions(state: TicketState, config: RunnableConfig) -> dict[st
     }
     if reason is not None:
         payload["reason"] = reason
+    # M6.1: the amount of a money action, for the drafter's `[executed:...]` block (state only;
+    # the event keeps its M5b payload)
+    action_payload: object = action.get("payload")
+    amount: object = (
+        cast(Mapping[str, Any], action_payload).get("amount")
+        if isinstance(action_payload, Mapping)
+        else None
+    )
+    if isinstance(amount, Mapping):
+        entry["amount"] = dict(cast(Mapping[str, Any], amount))
+    # M6.3: the document code of a `send_document`, for the drafter's `[executed:...]` block
+    doc_type: object = (
+        cast(Mapping[str, Any], action_payload).get("doc_type")
+        if isinstance(action_payload, Mapping)
+        else None
+    )
+    if isinstance(doc_type, str):
+        entry["doc_type"] = doc_type
 
     async def write(session: AsyncSession) -> dict[str, Any]:
         update: dict[str, Any] = {
@@ -336,6 +358,11 @@ async def execute_actions(state: TicketState, config: RunnableConfig) -> dict[st
         else:
             status, why, review, rebuild = _NEXT[sent.outcome]
             closure = (status, why)
+            if approval_id is None and sent.outcome in TOKEN_OUTCOMES:
+                # M6.1c: an action sent without a request (the gate's `auto`) that commerce-mcp
+                # answers with a token refusal needs an approval the run does not have: one
+                # attempt, then a human; never a new round (no loop)
+                review, rebuild = "execution_refused", False
             if review is not None:
                 update["review_reason"] = review
             if rebuild:

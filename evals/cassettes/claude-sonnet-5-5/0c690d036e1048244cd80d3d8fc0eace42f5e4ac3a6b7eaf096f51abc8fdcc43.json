@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q215"
+  ],
+  "key": "0c690d036e1048244cd80d3d8fc0eace42f5e4ac3a6b7eaf096f51abc8fdcc43",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:30:08Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. The container number is made of four letters, the last of which is U, followed by seven digits (for example, in the form ABCU1234567). Please note that one B/L can cover several containers, and a shared (LCL) shipment has a B/L but no container of its own. The B/L number is printed on the B/L and on our shipping advice. You can look up your shipment on the carrier's website using either the container number or the B/L number, and our tracking updates show the same events. Tracking events come from the carrier and can lag behind the physical movement of the goods.\",\"citations\":[\"kb:shipping-guide:v2:003\",\"kb:shipping-guide:v2:004\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:shipping-guide:v2:003",
+            "kb:shipping-guide:v2:004"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. The container number is made of four letters, the last of which is U, followed by seven digits (for example, in the form ABCU1234567). Please note that one B/L can cover several containers, and a shared (LCL) shipment has a B/L but no container of its own. The B/L number is printed on the B/L and on our shipping advice. You can look up your shipment on the carrier's website using either the container number or the B/L number, and our tracking updates show the same events. Tracking events come from the carrier and can lag behind the physical movement of the goods."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5256,
+      "output_tokens": 269
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

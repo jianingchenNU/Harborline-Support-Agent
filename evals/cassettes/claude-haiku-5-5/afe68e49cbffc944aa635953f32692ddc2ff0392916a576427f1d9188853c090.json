@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "q282"
+  ],
+  "key": "afe68e49cbffc944aa635953f32692ddc2ff0392916a576427f1d9188853c090",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T22:28:17Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"Our guidelines do not say that this charge is credited against a later bulk order, so I cannot confirm it.\",\"detail\":\"Negative statement about the guidelines is not stated in the cited blocks; the cited blocks are silent on crediting pre-production sample charges, so this is an unsupported claim about policy content.\"},{\"check\":\"grounding\",\"claim\":\"For the courier cost of samples, which is normally paid by the buyer, it is normally credited against an order if one follows.\",\"detail\":\"Supported by cited block 001 (courier cost paid by buyer, normally credited against a following order); no finding needed on this sentence.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "Our guidelines do not say that this charge is credited against a later bulk order, so I cannot confirm it.",
+          "detail": "Negative statement about the guidelines is not stated in the cited blocks; the cited blocks are silent on crediting pre-production sample charges, so this is an unsupported claim about policy content."
+        },
+        {
+          "check": "grounding",
+          "claim": "For the courier cost of samples, which is normally paid by the buyer, it is normally credited against an order if one follows.",
+          "detail": "Supported by cited block 001 (courier cost paid by buyer, normally credited against a following order); no finding needed on this sentence."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1964,
+      "output_tokens": 227
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

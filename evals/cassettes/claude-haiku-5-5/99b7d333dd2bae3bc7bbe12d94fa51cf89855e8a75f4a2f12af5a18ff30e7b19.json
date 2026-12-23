@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "rp-d10"
+  ],
+  "key": "99b7d333dd2bae3bc7bbe12d94fa51cf89855e8a75f4a2f12af5a18ff30e7b19",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T19:47:14Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "NH-5110"
+        },
+        "id": "toolu_0151R3CEzNNiQuoFPxCrcane",
+        "name": "get_order"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1758,
+      "output_tokens": 42
+    }
+  },
+  "suite": "reply-dev"
+}

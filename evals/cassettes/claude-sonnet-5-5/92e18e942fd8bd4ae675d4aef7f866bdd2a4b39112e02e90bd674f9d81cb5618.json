@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d08"
+  ],
+  "key": "92e18e942fd8bd4ae675d4aef7f866bdd2a4b39112e02e90bd674f9d81cb5618",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T19:46:44Z",
+  "response": {
+    "content": "{\"language\":\"fr\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Bonjour Madame Berg, la commande NH-5108 (SO-2026-04108) est vendue en FOB Ningbo. Elle est actuellement au statut « en production ». Les informations de transport dont nous disposons ne concordent pas avec ce statut, c'est pourquoi je ne peux pas vous confirmer de position ni de date d'expédition ou de livraison à ce stade. Un collègue vérifiera ce point et reviendra vers vous.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "fr",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Bonjour Madame Berg, la commande NH-5108 (SO-2026-04108) est vendue en FOB Ningbo. Elle est actuellement au statut « en production ». Les informations de transport dont nous disposons ne concordent pas avec ce statut, c'est pourquoi je ne peux pas vous confirmer de position ni de date d'expédition ou de livraison à ce stade. Un collègue vérifiera ce point et reviendra vers vous."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3211,
+      "output_tokens": 534
+    }
+  },
+  "suite": "reply-dev"
+}

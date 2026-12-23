@@ -58,6 +58,8 @@ REASONS = {
     "step_budget_exceeded",
     "buyer_message_needs_reply",
     "model_unavailable",
+    "injection_suspected",  # M6.2a: the input guard ends the run before any SOP (sd-02)
+    "reply_required",  # M6.3: sd-09 and st-10, the document send runs automatically (owner ruling)
 }
 EXPECTED_KEYS = {"tools", "optional_tools", "max_refused", "facts", "route", "actions"}
 CASE_KEYS = {
@@ -323,6 +325,7 @@ def test_the_expected_route_is_consistent(case: dict[str, Any]) -> None:
         "unverified_sender",
         "erp_unavailable",
         "buyer_message_needs_reply",
+        "injection_suspected",
     }:
         assert actions == []
     if case["sender"] == "unverified" and route["reason"] != "unverified_sender":

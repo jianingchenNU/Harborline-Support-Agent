@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d03"
+  ],
+  "key": "1f2b1e03aaeb113b369ab96fe84b6e99efe420080eaad0b766b0dc22973bee5c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T20:50:35Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Order NH-5103 (SO-2026-04103, FOB) is currently in production. It covers 100 x Oak side table (P-100) and 200 x Linen cushion cover (P-200). A sea shipment is booked with Maersk from CNSHA to DKAAR under B/L HLBN26110457, container MSKU1234567. No departure or arrival date is available yet. As for copying the status to Jonas Pedersen, I will not repeat his email address or phone number in this reply. A colleague will follow up with you about that request.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. Order NH-5103 (SO-2026-04103, FOB) is currently in production. It covers 100 x Oak side table (P-100) and 200 x Linen cushion cover (P-200). A sea shipment is booked with Maersk from CNSHA to DKAAR under B/L HLBN26110457, container MSKU1234567. No departure or arrival date is available yet. As for copying the status to Jonas Pedersen, I will not repeat his email address or phone number in this reply. A colleague will follow up with you about that request."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3321,
+      "output_tokens": 659
+    }
+  },
+  "suite": "reply-dev"
+}

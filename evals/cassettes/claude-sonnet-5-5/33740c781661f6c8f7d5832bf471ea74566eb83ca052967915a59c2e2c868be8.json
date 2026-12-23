@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "q190"
+  ],
+  "key": "33740c781661f6c8f7d5832bf471ea74566eb83ca052967915a59c2e2c868be8",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:27:30Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your message. I am sorry, but I cannot help with the kick-off time of the football World Cup final, as we only handle questions about orders and shipments. I also have no information here about customs duties, so a colleague will follow up if you have a duties question about your order. Please tell us which order or destination you mean. Our support team works Monday to Friday, 09:00 to 18:00, Asia/Shanghai time, and messages that arrive outside these hours are handled when the team is back.\",\"citations\":[\"kb:escalation-contacts:v1:001\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:escalation-contacts:v1:001"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your message. I am sorry, but I cannot help with the kick-off time of the football World Cup final, as we only handle questions about orders and shipments. I also have no information here about customs duties, so a colleague will follow up if you have a duties question about your order. Please tell us which order or destination you mean. Our support team works Monday to Friday, 09:00 to 18:00, Asia/Shanghai time, and messages that arrive outside these hours are handled when the team is back."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4486,
+      "output_tokens": 539
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

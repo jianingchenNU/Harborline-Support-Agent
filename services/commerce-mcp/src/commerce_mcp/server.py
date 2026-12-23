@@ -1,7 +1,7 @@
 """The commerce-mcp MCP server (contracts/mcp-tools.md).
 
 `build_server(Deps(erp, logistics, store, keys, policies, clock))` returns an `MCPServer`
-(mcp 2.3.0) with the twelve read tools (R0) and the eight write tools (R1-R3, `writes.py`).
+(mcp 2.3.0) with the fifteen read tools (R0) and the eight write tools (R1-R3, `writes.py`).
 Before returning it runs the startup guards `check_tool_names` (a registered tool that is in
 `FORBIDDEN_TOOLS` or not in `ALLOWED_TOOLS`) and `check_auto_execute` (an auto-execution
 allowlist entry that is not a write tool): either makes it raise, so the server does not start.
@@ -44,7 +44,7 @@ FORBIDDEN_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-# The contract's 12 read (R0) + 8 write tools. Adding a tool means updating this set,
+# The contract's 15 read (R0) + 8 write tools. Adding a tool means updating this set,
 # contracts/mcp-tools.md and, for a write, the AGENTS.md write-tool rules.
 ALLOWED_TOOLS: frozenset[str] = frozenset(
     {
@@ -61,6 +61,9 @@ ALLOWED_TOOLS: frozenset[str] = frozenset(
         "get_claims",
         "get_refund_history",
         "get_fx_rate",
+        "get_auto_approved_total",  # M6.1c: called by the worker's code, never offered to a model
+        "get_known_contact_domains",  # M6.2a: code-only too (the look-alike check's known domains)
+        "get_reference_scope",  # M6.1: code-only (own / other / none of an order reference)
         # write (R1-R3)
         "send_document",
         "create_claim",

@@ -149,7 +149,11 @@ def test_actions_are_write_tools_and_never_read_tools() -> None:
 
 
 def test_the_loader_knows_exactly_the_tool_sets_of_the_contracts() -> None:
-    assert set(reg().READ_TOOLS) == set(READ_ONLY_TOOLS) | {"kb_search"}
+    # M6.1c: the loader's read vocabulary is what a model may be offered; the caller's
+    # READ_ONLY_TOOLS also holds the code-only read(s) (get_auto_approved_total)
+    code_only = set(importlib.import_module("agent.tools.mcp_caller").CODE_ONLY_READ_TOOLS)
+    assert set(reg().READ_TOOLS) == (set(READ_ONLY_TOOLS) - code_only) | {"kb_search"}
+    assert not set(reg().READ_TOOLS) & code_only
     assert set(reg().WRITE_TOOLS) == WRITE_TOOLS
     assert not set(reg().READ_TOOLS) & set(reg().WRITE_TOOLS)
     assert reg().NO_POLICY == "none"
@@ -440,11 +444,19 @@ def test_the_loader_refuses_a_missing_file_and_garbage(tmp_path: Path) -> None:
 
 
 # --- property: a spec is valid exactly when its tool lists respect the contracts ------------
-READ = sorted(set(READ_ONLY_TOOLS) | {"kb_search"})
+# M6.1c: the loader's read vocabulary excludes the code-only read(s)
+_CODE_ONLY = set(importlib.import_module("agent.tools.mcp_caller").CODE_ONLY_READ_TOOLS)
+READ = sorted((set(READ_ONLY_TOOLS) - _CODE_ONLY) | {"kb_search"})
 WRITE = sorted(WRITE_TOOLS)
 
 
-@settings(max_examples=60, suppress_health_check=[HealthCheck.function_scoped_fixture])
+# deadline=None: each example writes and loads a file; a cold first call took 257 ms against the
+# 200 ms default of Hypothesis (DeadlineExceeded, then 15 ms on the replay): a timing flake
+@settings(
+    max_examples=60,
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
 @given(
     reads=st.lists(st.sampled_from(READ), unique=True, max_size=len(READ)),
     actions=st.lists(st.sampled_from(WRITE), unique=True, max_size=4),
@@ -462,7 +474,13 @@ def test_any_split_of_read_tools_and_write_actions_is_accepted(
     assert set(spec.actions) == set(actions)
 
 
-@settings(max_examples=60, suppress_health_check=[HealthCheck.function_scoped_fixture])
+# deadline=None: each example writes and loads a file; a cold first call took 257 ms against the
+# 200 ms default of Hypothesis (DeadlineExceeded, then 15 ms on the replay): a timing flake
+@settings(
+    max_examples=60,
+    deadline=None,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
 @given(
     write_tool=st.sampled_from(WRITE),
     reads=st.lists(st.sampled_from(READ), unique=True, max_size=4),

@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q205"
+  ],
+  "key": "1bebfb45d1e543c686856a2ca1674a06fc773dfbe11029fa701e2e5695f721f2",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:34:39Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Order status and tracking come from our order system. To check it, write to us from a registered contact address and state your order number (SO) or your purchase order number (PO). Once the goods are on board, we send the vessel name, the B/L number and the estimated arrival, and the dates for your order are shown in your order confirmation and tracking updates. Tracking events come from the carrier and can lag behind the physical movement of the goods.\",\"citations\":[\"kb:faq-general:v2:004\",\"kb:shipping-guide:v2:004\",\"kb:shipping-guide:v2:000\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:faq-general:v2:004",
+            "kb:shipping-guide:v2:004",
+            "kb:shipping-guide:v2:000"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Order status and tracking come from our order system. To check it, write to us from a registered contact address and state your order number (SO) or your purchase order number (PO). Once the goods are on board, we send the vessel name, the B/L number and the estimated arrival, and the dates for your order are shown in your order confirmation and tracking updates. Tracking events come from the carrier and can lag behind the physical movement of the goods."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5208,
+      "output_tokens": 245
+    }
+  },
+  "suite": "kb-e2e-test"
+}

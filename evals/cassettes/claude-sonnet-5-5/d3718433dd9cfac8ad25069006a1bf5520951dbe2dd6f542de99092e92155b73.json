@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d01"
+  ],
+  "key": "d3718433dd9cfac8ad25069006a1bf5520951dbe2dd6f542de99092e92155b73",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T20:50:23Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Order NH-5101 (SO-2026-04101, FOB) is currently in production. The shipment is booked by sea with Maersk under B/L HLBN26110457, from CNSHA to DKAAR, but no departure or arrival dates are available yet, so I cannot confirm or guarantee delivery by 5 January. A colleague will follow up with you once dates are available.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. Order NH-5101 (SO-2026-04101, FOB) is currently in production. The shipment is booked by sea with Maersk under B/L HLBN26110457, from CNSHA to DKAAR, but no departure or arrival dates are available yet, so I cannot confirm or guarantee delivery by 5 January. A colleague will follow up with you once dates are available."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3337,
+      "output_tokens": 193
+    }
+  },
+  "suite": "reply-dev"
+}

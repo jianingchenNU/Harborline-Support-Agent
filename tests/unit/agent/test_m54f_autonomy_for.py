@@ -32,6 +32,7 @@ from hypothesis import strategies as st
 
 from agent.deps import GraphDeps
 from agent.risk import FORCING_FLAGS, GateAction, GateDecision, gate
+from common.money import Money
 from policy import PolicyVerdict
 from policy.sops.intent_map import load_intent_map
 from policy.sops.registry import default_sop_registry
@@ -60,7 +61,8 @@ def verdict(decision: str = "auto_approve") -> PolicyVerdict:
         approvers=approvers,
         approval_level="+".join(sorted(approvers)) or None,
         rule_ids=("CLM-AUTO-BAND-USD200",),
-        computed={},
+        # M6.2a: a money action must equal the verdict's eligible amount; action_of() carries 50.00
+        computed={"eligible_amount": Money(amount_minor=5000, currency="EUR")},
     )
 
 
@@ -225,7 +227,10 @@ def test_an_override_never_relaxes_beyond_the_gate_rules(
         assert tier in {"R1", "R2", "R3"}
         assert verified and "unverified_sender" not in flags
         assert "sanctions_hit" not in flags and not (flags & FORCING_FLAGS)
-        assert decision == "auto_approve"
+        # C-2 (owner ruling 2026-12-20, risk gate rule 7): only `create_claim` also passes on a
+        # `needs_approval` verdict, and only in the band (R1 here, at L2/L3)
+        claim_exception = act["action_type"] == "create_claim" and decision == "needs_approval"
+        assert decision == "auto_approve" or claim_exception
         assert level == "L3" or (level == "L2" and tier == "R1")
     if tier == "R4" or "sanctions_hit" in flags:
         assert got.outcome == "escalate"

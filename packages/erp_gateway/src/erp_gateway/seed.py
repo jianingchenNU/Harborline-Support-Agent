@@ -100,6 +100,9 @@ class Order(SeedRecord):
     payment_terms: PaymentTerms
     status: OrderStatus
     amount_total_minor: Minor
+    # M6.2a: the ship-to country (ISO code) and consignee name; absent in the M1 seed (None)
+    ship_to_country: str | None = None
+    consignee: str | None = None
 
 
 class OrderLine(SeedRecord):

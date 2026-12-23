@@ -13,7 +13,7 @@ Every approvals request first purges expired token rows and those of closed requ
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import datetime
 from typing import Any, Literal, Protocol
 from uuid import UUID
@@ -63,6 +63,17 @@ _DECISIONS = text(
     " ORDER BY at, id"
 )
 
+# M6.1: the latest non-superseded draft of the request's message, and its stored photos
+_DRAFT = text(
+    "SELECT id, version, kind, language, subject, body_text, status, findings"
+    " FROM app.reply_drafts"
+    " WHERE message_id = :m AND status <> 'superseded' ORDER BY version DESC LIMIT 1"
+)
+_PHOTOS = text(
+    "SELECT id, filename, vision_summary FROM app.attachments WHERE message_id = :m"
+    " AND lower(mime) LIKE 'image/%' AND NOT quarantined ORDER BY filename, id"
+)
+
 
 class ResumeEnqueuer(Protocol):
     async def enqueue_resume(self, approval_id: UUID) -> None: ...
@@ -90,8 +101,14 @@ def build_router(
     enqueuer: ResumeEnqueuer,
     signing_key: Callable[[], minting.SigningKey | None],
     clock: Callable[[], datetime],
+    reply_guard: service.ReplyGuard | None = None,
+    own_domains: Iterable[str] = service.DEFAULT_OWN_DOMAINS,
+    wall_clock: Callable[[], datetime] | None = None,
 ) -> APIRouter:
+    """`wall_clock` (M6.4): the real clock for the token rows' expiry, given only when the api
+    runs on a fixed clock (`mint_tokens`)."""
     router = APIRouter(prefix="/v1")
+    domains = frozenset(own_domains)
 
     def require(user: AuthenticatedUser, roles: frozenset[str]) -> None:
         if not user.roles & roles:
@@ -190,6 +207,8 @@ def build_router(
                 now=clock(),
             )
             decisions = (await session.execute(_DECISIONS, {"id": approval_id})).mappings().all()
+            draft = (await session.execute(_DRAFT, {"m": r["message_id"]})).mappings().first()
+            photos = (await session.execute(_PHOTOS, {"m": r["message_id"]})).mappings().all()
         actions = r["approved_actions"] if r["approved_actions"] is not None else r["actions"]
         return JSONResponse(
             {
@@ -229,6 +248,27 @@ def build_router(
                     }
                     for d in decisions
                 ],
+                "draft_reply": None
+                if draft is None
+                else {
+                    "draft_id": str(draft["id"]),
+                    "version": draft["version"],
+                    "kind": draft["kind"],
+                    "language": draft["language"],
+                    "subject": draft["subject"],
+                    "body_text": draft["body_text"],
+                    "status": draft["status"],
+                    # M6.2b: the output guard's findings on this version [{check, detail, source}]
+                    "findings": list(draft["findings"] or []),
+                },
+                "photos": [
+                    {
+                        "attachment_id": str(p["id"]),
+                        "filename": p["filename"],
+                        "summary": p["vision_summary"],
+                    }
+                    for p in photos
+                ],
             }
         )
 
@@ -241,9 +281,31 @@ def build_router(
         await purge_tokens(session_factory)
         key = signing_key()
         now = clock()
+        # change F (M6.2b): the advisory Haiku check of an approver's text runs BEFORE the
+        # decision transaction (no model call while rows are locked), only when the code
+        # checks pass on the current rows; `decide` repeats every check under its locks
+        advisory: list[dict[str, str]] = []
+        if reply_guard is not None and body.reply_text is not None:
+            async with session_factory() as session:
+                target = await service.reply_text_precheck(
+                    session, user, approval_id, body, own_domains=domains
+                )
+                await session.rollback()
+            if target is not None:
+                advisory = await service.advisory_findings(
+                    reply_guard, body.reply_text, ticket_id=target[0], message_id=target[1]
+                )
         return await run(
             lambda session: service.decide(
-                session, user, approval_id, body, now=now, signing_key=key
+                session,
+                user,
+                approval_id,
+                body,
+                now=now,
+                signing_key=key,
+                advisory=advisory,
+                own_domains=domains,
+                wall_clock=wall_clock,
             )
         )
 

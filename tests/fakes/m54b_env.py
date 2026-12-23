@@ -30,7 +30,7 @@ import importlib.util
 import json
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -288,7 +288,7 @@ class Spec:
 @dataclass
 class User:
     id: uuid.UUID
-    token: str
+    token: str = field(repr=False)  # a bearer token: never in an assertion message
     pat_id: uuid.UUID
     roles: list[str]
 
@@ -314,6 +314,7 @@ class Env:
         enqueuer: Any = None,
         settings: Settings | None = None,
         clock: Callable[[], datetime] | None = None,
+        reply_guard: Any = None,
     ) -> None:
         self.keys = keys
         self.api: AsyncEngine = pg.api_engine()
@@ -325,6 +326,7 @@ class Env:
             session_factory=async_sessionmaker(self.api, expire_on_commit=False),
             enqueuer=self.enqueuer,
             clock=clock or (lambda: datetime.now(UTC)),
+            reply_guard=reply_guard,
         )
         self.users: list[User] = []
         self.requests: list[Req] = []

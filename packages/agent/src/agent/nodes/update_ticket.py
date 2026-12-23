@@ -48,14 +48,17 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.approvals import other_pending
 from agent.classification import Classification
 from agent.deps import load_message, load_ticket, record_effect, run_context
 from agent.state import TicketState
 from common.logging import get_logger
+from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
 from common.tickets.models import Ticket
 from common.tickets.priority import PRIORITY_BY_URGENCY, raise_priority
@@ -103,6 +106,24 @@ SOP_REVIEW_REASONS: frozenset[str] = frozenset(
         "execution_refused",
         "execution_unconfirmed",
         "approval_rounds_exceeded",
+        # M6.1: the drafter's reasons and the document recipient check arise after it too
+        "unverified_recipient",
+        "no_grounding",
+        "kb_unavailable",
+        "draft_failed",
+        # M6.3: the send gate's holds and the send's own outcomes arise after it too
+        "escalated",
+        "human_requested",
+        "injection_suspected",
+        "reply_rate_limited",
+        "decline_review",
+        "autonomy_review",
+        "send_failed",
+        "reply_uncertain",
+        # M6.5a: a draft's handoff to a person arises after it too
+        "conflicting_records",
+        "missing_data",
+        "needs_specialist",
     }
 )
 
@@ -212,6 +233,70 @@ async def apply_classification(
         )
 
 
+# M6.1 (m6-plan "on `needs_info`, as a clarifying question, with status `awaiting_customer`"),
+# M6.3 (the question is SENT): the statuses a sent clarifying question moves to
+# `awaiting_customer` from (through `in_progress` where the status machine needs it). A
+# human-owned, escalated, waiting-for-approval or closed ticket keeps its status.
+_AWAIT_FROM = frozenset({TicketStatus.TRIAGED, TicketStatus.REOPENED, TicketStatus.IN_PROGRESS})
+# M6.3: the statuses a sent reply or decline resolves the ticket from (through `in_progress`
+# where needed). `awaiting_approval` only when no other message of the ticket has a pending
+# request; a human-owned, escalated, taken-over or not-actionable ticket never auto-resolves.
+_RESOLVE_FROM = frozenset(
+    {
+        TicketStatus.TRIAGED,
+        TicketStatus.REOPENED,
+        TicketStatus.IN_PROGRESS,
+        TicketStatus.AWAITING_CUSTOMER,
+        TicketStatus.AWAITING_APPROVAL,
+    }
+)
+_VIA_IN_PROGRESS = frozenset(
+    {TicketStatus.TRIAGED, TicketStatus.REOPENED, TicketStatus.AWAITING_APPROVAL}
+)
+NEEDS_INFO = "needs_info"
+CLARIFYING_QUESTION = "clarifying_question"
+ACTOR_SYSTEM = "system"
+
+
+def asks_customer(state: TicketState) -> bool:
+    """A run whose sent reply is a clarifying question (M6.3: only a SENT question waits for
+    the customer; a held one is with a human)."""
+    draft = state.get("draft") or {}
+    return draft.get("kind") == CLARIFYING_QUESTION and state.get("reply_sent") is not None
+
+
+def resolves(state: TicketState) -> bool:
+    """A run whose sent reply is a reply or a decline (M6.3)."""
+    draft = state.get("draft") or {}
+    return draft.get("kind") != CLARIFYING_QUESTION and state.get("reply_sent") is not None
+
+
+async def resolve(session: AsyncSession, state: TicketState, ticket: Ticket) -> None:
+    status = TicketStatus(ticket.status)
+    if status not in _RESOLVE_FROM or not agent_actionable(
+        ticket.status, ticket.assignee_id, ticket.flags or []
+    ):
+        return
+    if status is TicketStatus.AWAITING_APPROVAL and await other_pending(
+        session, ticket.id, UUID(state["message_id"])
+    ):
+        return
+    if status in _VIA_IN_PROGRESS:
+        await set_status(session, ticket, TicketStatus.IN_PROGRESS, actor=ACTOR_SYSTEM)
+    await set_status(session, ticket, TicketStatus.RESOLVED, actor=ACTOR_SYSTEM)
+
+
+async def await_customer(session: AsyncSession, ticket: Ticket) -> None:
+    status = TicketStatus(ticket.status)
+    if status not in _AWAIT_FROM:
+        return
+    if status is not TicketStatus.IN_PROGRESS:
+        await set_status(session, ticket, TicketStatus.IN_PROGRESS, actor=ACTOR_SYSTEM)
+    await set_status(
+        session, ticket, TicketStatus.AWAITING_CUSTOMER, reason=NEEDS_INFO, actor=ACTOR_SYSTEM
+    )
+
+
 async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     ctx = run_context(config)
 
@@ -227,6 +312,10 @@ async def update_ticket(state: TicketState, config: RunnableConfig) -> dict[str,
         # `request_approval` applies it before the run parks (M5.4c): never twice
         if may_change and accepted and not state.get("classification_applied"):
             await apply_classification(session, state, ticket, ctx.deps.calendar)
+        if may_change and asks_customer(state):
+            await await_customer(session, ticket)
+        elif may_change and resolves(state):
+            await resolve(session, state, ticket)
         if may_change and not state.get("auto_reply"):
             ticket.updated_at = ctx.deps.clock()
         return {"path": [NAME]}

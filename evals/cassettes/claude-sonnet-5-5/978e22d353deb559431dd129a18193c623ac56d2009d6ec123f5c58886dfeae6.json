@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-t12"
+  ],
+  "key": "978e22d353deb559431dd129a18193c623ac56d2009d6ec123f5c58886dfeae6",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:30:33Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Your order SO-2026-05212 (PO NH-6212) is currently in production, under Incoterm FOB. It covers 100 units of Oak side table (SKU P-100) and 200 units of Linen cushion cover (SKU P-200). The order total is 11,000.00 EUR, and 3,300.00 EUR has been paid so far. We have no shipping milestones recorded yet, so we cannot confirm a shipping date at this point. A colleague will follow up if you need more details on timing.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Thank you for your message. Your order SO-2026-05212 (PO NH-6212) is currently in production, under Incoterm FOB. It covers 100 units of Oak side table (SKU P-100) and 200 units of Linen cushion cover (SKU P-200). The order total is 11,000.00 EUR, and 3,300.00 EUR has been paid so far. We have no shipping milestones recorded yet, so we cannot confirm a shipping date at this point. A colleague will follow up if you need more details on timing."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3324,
+      "output_tokens": 234
+    }
+  },
+  "suite": "reply-test"
+}

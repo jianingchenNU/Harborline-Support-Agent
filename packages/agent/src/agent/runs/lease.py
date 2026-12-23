@@ -19,7 +19,7 @@ run". Nothing here calls a model or a tool.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
@@ -35,6 +35,9 @@ TOOL_CALL_TIMEOUT_S = 10
 # Ruling B: the lease outlasts the longest model call plus the tool timeout (70 s < 5 min). It
 # is renewed at the start of every node, so a node has the whole duration for its calls.
 LEASE_DURATION = timedelta(minutes=5)  # tests/unit/worker/test_durable_run_static.py checks it
+# The expiry `release` writes: a fixed past instant, so a released lease is never live under any
+# clock (M6.4: a backward host clock step made `min(expires_at, now)` look live again).
+RELEASED_EXPIRY = datetime(1970, 1, 1, tzinfo=UTC)
 
 SessionFactory = async_sessionmaker[AsyncSession]
 
@@ -155,7 +158,9 @@ async def renew(session_factory: SessionFactory, lease: Lease, *, now: datetime)
 async def release(session_factory: SessionFactory, lease: Lease, *, now: datetime) -> None:
     """Expire this run's lease (fenced: a lease taken over meanwhile is left alone, no error).
 
-    The row is kept, so the next run takes it with a higher fence.
+    The row is kept, so the next run takes it with a higher fence. Its expiry becomes
+    `RELEASED_EXPIRY`, not `now`: a backward clock step must not make a released lease live.
+    `now` is kept in the signature for the callers.
     """
     async with session_factory() as session:
         try:
@@ -163,7 +168,7 @@ async def release(session_factory: SessionFactory, lease: Lease, *, now: datetim
             if row is None or row.holder != lease.holder or row.fence != lease.fence:
                 await session.rollback()
                 return
-            row.expires_at = min(row.expires_at, now)
+            row.expires_at = RELEASED_EXPIRY
             await session.commit()
         except BaseException:
             await session.rollback()
@@ -173,6 +178,7 @@ async def release(session_factory: SessionFactory, lease: Lease, *, now: datetim
 __all__ = [
     "LEASE_DURATION",
     "MODEL_CALL_TIMEOUT_S",
+    "RELEASED_EXPIRY",
     "TOOL_CALL_TIMEOUT_S",
     "Lease",
     "LeaseLost",

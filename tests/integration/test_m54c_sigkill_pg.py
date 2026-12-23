@@ -83,7 +83,7 @@ async def mcp_url(world: World) -> AsyncIterator[tuple[str, str]]:
         await task
 
 
-def spawn(root: Path, job: str, ident: str, url: str, token: str, mode: str) -> Any:
+def spawn(root: Path, job: str, ident: str, url: str, token: str, mode: str, address: str) -> Any:
     child_env = dict(os.environ)
     child_env["PYTHONPATH"] = os.pathsep.join(
         [str(REPO / "tests"), str(REPO), child_env.get("PYTHONPATH", "")]
@@ -93,6 +93,7 @@ def spawn(root: Path, job: str, ident: str, url: str, token: str, mode: str) -> 
         sys.executable, "-m", "fakes.m54c_runner",
         "--root", str(root), "--job", job, "--id", ident, "--mcp-url", url,
         "--qty", str(QTY), "--mode", mode, "--lease-seconds", str(LEASE_SECONDS),
+        "--address", address,
         cwd=str(REPO), env=child_env,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
     )  # fmt: skip
@@ -112,9 +113,9 @@ async def test_a_killed_worker_resumes_the_pending_approval_and_the_write_happen
     message_id, ticket_id = ids["message_id"], ids["ticket_id"]
     root = tmp_path  # the durable environment keeps the raw mail under root/store
 
-    assert await finish(await spawn(root, "inbound", message_id, url, token, "run")) == {
-        "result": "parked"
-    }
+    assert await finish(
+        await spawn(root, "inbound", message_id, url, token, "run", world.durable.address)
+    ) == {"result": "parked"}
     approval_id = await world.the_request(message_id)
     assert (root / "parked").exists()
     assert (await world.durable.message(message_id)).processed_at is None
@@ -124,7 +125,9 @@ async def test_a_killed_worker_resumes_the_pending_approval_and_the_write_happen
     await world.approve(approval_id, "sam")
     assert world.resumes.resumes == [approval_id]
 
-    killed = await spawn(root, "resume", str(approval_id), url, token, "park")
+    killed = await spawn(
+        root, "resume", str(approval_id), url, token, "park", world.durable.address
+    )
     try:
         for _ in range(600):
             if (root / "at_write").exists() or killed.returncode is not None:
@@ -144,9 +147,9 @@ async def test_a_killed_worker_resumes_the_pending_approval_and_the_write_happen
     assert (await world.durable.message(message_id)).processed_at is None
 
     await asyncio.sleep(LEASE_SECONDS + 0.7)  # the dead worker's lease runs out
-    assert await finish(await spawn(root, "resume", str(approval_id), url, token, "run")) == {
-        "result": "processed"
-    }
+    assert await finish(
+        await spawn(root, "resume", str(approval_id), url, token, "run", world.durable.address)
+    ) == {"result": "processed"}
     assert [c["amount"]["amount_minor"] for c in await world.mcp.credit_notes()] == [115_000]
     assert len(await world.events(ticket_id, "action.executed")) == 1
     assert len(await world.events(ticket_id, "approval.requested")) == 1

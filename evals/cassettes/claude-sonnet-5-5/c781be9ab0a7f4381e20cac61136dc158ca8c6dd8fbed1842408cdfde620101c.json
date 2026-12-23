@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q095"
+  ],
+  "key": "c781be9ab0a7f4381e20cac61136dc158ca8c6dd8fbed1842408cdfde620101c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:29:37Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Yes, we offer private-label packaging and custom labeling. These requests are handled by our Sales team, who quote the artwork set-up, MOQs and lead time. Samples with your own logo or packaging are pre-production samples and are quoted separately, because they need printing set-up. To pass your request to Sales, please send us the SKUs and your artwork or label requirements.\",\"citations\":[\"kb:faq-general:v2:002\",\"kb:samples-policy:v1:002\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:faq-general:v2:002",
+            "kb:samples-policy:v1:002"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Yes, we offer private-label packaging and custom labeling. These requests are handled by our Sales team, who quote the artwork set-up, MOQs and lead time. Samples with your own logo or packaging are pre-production samples and are quoted separately, because they need printing set-up. To pass your request to Sales, please send us the SKUs and your artwork or label requirements."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5230,
+      "output_tokens": 218
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

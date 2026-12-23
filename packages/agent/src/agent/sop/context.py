@@ -1,11 +1,13 @@
 """What the SOP subgraph's models see (constitution IV; changelog v1.1.15 "Identity and
 context").
 
-The email: the message processed in THIS run only (subject, English working text, extracted
-text of accepted attachments, image descriptions: the classifier's input, `build_input`) inside
-one `<untrusted_email>` block; no header, no earlier message of the thread, so a message not
-from the ticket's buyer never reaches the context of another message's run. It is read in a
-short transaction that is closed before any model call.
+The email: the message processed in THIS run only (subject, English working text, image
+descriptions: the classifier's input, `build_input`) inside one `<untrusted_email>` block, and
+(M6.2a) the extracted text of each accepted attachment in an `<untrusted_attachment>` block of
+its own after it, exactly as the classifier gets them (`agent.classify.human_content`); no
+header, no earlier message of the thread, so a message not from the ticket's buyer never
+reaches the context of another message's run. It is read in a short transaction that is
+closed before any model call.
 
 M5 owner note (ruling 2026-12-17, changelog v1.1.15): "Messages not from the ticket's buyer are
 kept out of model context": "the SOP context builder takes only messages whose sender is a
@@ -27,8 +29,11 @@ import json
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
+
+from agent.classify import human_content
 from agent.deps import RunContext
-from agent.nodes.classify import message_input
+from agent.nodes.classify import MessageInput, message_input
 from agent.sop.state import SopState
 from agent.untrusted import UNTRUSTED_EMAIL_TAG, neutralise, wrap_untrusted
 from common.errors import NotFound
@@ -53,8 +58,9 @@ def from_ticket_buyer(message: Message, ticket: Ticket) -> bool:
 
 
 async def buyer_email(ctx: RunContext, state: SopState) -> str | None:
-    """THIS message as one `<untrusted_email>` block, or None when it is not from a verified
-    contact of the ticket's buyer (then no model of the SOP may read it)."""
+    """THIS message as one `<untrusted_email>` block (and one `<untrusted_attachment>` block per
+    attachment text), or None when it is not from a verified contact of the ticket's buyer (then
+    no model of the SOP may read it)."""
     async with ctx.session() as session:  # closed before the caller's model call
         message = await session.get(Message, UUID(state["message_id"]))
         if message is None:
@@ -62,13 +68,53 @@ async def buyer_email(ctx: RunContext, state: SopState) -> str | None:
         ticket = await session.get(Ticket, UUID(state["ticket_id"]))
         if ticket is None:
             raise NotFound("ticket of the run does not exist")
-        text = (
-            (await message_input(session, message))[0]
-            if from_ticket_buyer(message, ticket)
-            else None
+        found: MessageInput | None = (
+            await message_input(session, message) if from_ticket_buyer(message, ticket) else None
         )
         await session.rollback()
-    return None if text is None else wrap_untrusted(text)
+    return None if found is None else human_content(found[0], found.attachments)
+
+
+async def buyer_thread_text(ctx: RunContext, state: SopState) -> str | None:
+    """M6.5b (owner ruling 4): the text in which the buyer may have named an order: THIS
+    message (subject and body) and the earlier inbound messages of the ticket from verified
+    contacts of the ticket's buyer. None when this message is not from a verified contact of the
+    ticket's buyer (then nothing is read for the rule). Never shown to a model."""
+    async with ctx.session() as session:  # one short read
+        message = await session.get(Message, UUID(state["message_id"]))
+        if message is None:
+            raise NotFound("message of the run does not exist")
+        ticket = await session.get(Ticket, UUID(state["ticket_id"]))
+        if ticket is None:
+            raise NotFound("ticket of the run does not exist")
+        if not from_ticket_buyer(message, ticket) or ticket.buyer_id is None:
+            await session.rollback()
+            return None
+        earlier = (
+            (
+                await session.execute(
+                    select(Message)
+                    .where(
+                        Message.ticket_id == ticket.id,
+                        Message.id != message.id,
+                        Message.direction == "inbound",
+                        Message.sender_verified.is_(True),
+                        Message.buyer_id == ticket.buyer_id,
+                        Message.received_at <= message.received_at,
+                    )
+                    # M6 gate 3: in the order received (id breaks a tie), never the plan's
+                    .order_by(Message.received_at, Message.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        parts = [
+            f"{m.subject or ''}\n{m.body_text or ''}\n{m.body_en or ''}"
+            for m in [message, *earlier]
+        ]
+        await session.rollback()
+    return "\n".join(parts)
 
 
 async def email_block(ctx: RunContext, state: SopState) -> str:

@@ -129,6 +129,8 @@ class _Order:
     pol: str | None = None
     pod: str | None = None
     version: int = 1
+    ship_to_country: str | None = None  # M6.2a (seed `ship_to_country`, optional)
+    consignee: str | None = None  # M6.2a (seed `consignee`, optional)
 
 
 @dataclass(frozen=True)
@@ -146,8 +148,12 @@ def _read(path: Path, name: str) -> list[dict[str, Any]]:
 
 
 class FakeErpAdapter:
-    def __init__(self, logistics: LogisticsGateway) -> None:
+    def __init__(
+        self, logistics: LogisticsGateway, *, clock: Callable[[], datetime] | None = None
+    ) -> None:
         self._logistics = logistics
+        # M6.1: the time a created claim is opened at (default: the real UTC now)
+        self._clock: Callable[[], datetime] = clock or (lambda: datetime.now(UTC))
         self._fx: dict[str, Decimal] = {"USD": Decimal(1)}
         self._products: dict[str, seed.Product] = {}
         self._buyers: dict[str, seed.Buyer] = {}
@@ -162,8 +168,14 @@ class FakeErpAdapter:
 
     # --- loading -----------------------------------------------------------------------------
     @classmethod
-    def from_seed_dir(cls, path: Path, logistics: LogisticsGateway) -> FakeErpAdapter:
-        erp = cls(logistics)
+    def from_seed_dir(
+        cls,
+        path: Path,
+        logistics: LogisticsGateway,
+        *,
+        clock: Callable[[], datetime] | None = None,
+    ) -> FakeErpAdapter:
+        erp = cls(logistics, clock=clock)
         for r in _read(path, "fx_rates"):
             fx = seed.FxRate.model_validate(r)
             erp._fx[fx.currency] = Decimal(fx.units_per_usd)
@@ -204,6 +216,8 @@ class FakeErpAdapter:
                     picking_state=picking,  # pyright: ignore[reportArgumentType]
                     credit_hold=bool(buyer and "credit_hold" in buyer.flags),
                 ),
+                ship_to_country=o.ship_to_country,
+                consignee=o.consignee,
             )
             orders_by_ref[o.ref] = order
             erp._orders[o.so_no] = order
@@ -336,6 +350,8 @@ class FakeErpAdapter:
             pod=order.pod,
             version=str(order.version),
             milestones=events,
+            ship_to_country=order.ship_to_country,
+            consignee=order.consignee,
         )
 
     def _check_version(self, order: _Order, expected_version: str) -> None:
@@ -396,6 +412,14 @@ class FakeErpAdapter:
         # plain string equality: `%`, `_` and backslash are ordinary characters
         hits = [c for c in self._contacts.values() if c.email.strip().lower() == needle]
         return hits[0] if len(hits) == 1 else None  # two contacts, one address: fail closed
+
+    async def list_verified_contact_emails(self) -> list[str]:
+        self._enter("list_verified_contact_emails")
+        return sorted(
+            c.email.strip().lower()
+            for c in self._contacts.values()
+            if c.verified and c.buyer_id and c.email.strip()
+        )
 
     async def get_contact(self, buyer_id: str, contact_id: str) -> Contact:
         self._enter("get_contact")
@@ -567,7 +591,7 @@ class FakeErpAdapter:
             from_currency=from_currency,
             to_currency=to_currency,
             rate=rate,
-            as_of=on or datetime.now(UTC).date(),
+            as_of=on or self._clock().date(),
         )
 
     # --- idempotency ledger ----------------------------------------------------------------
@@ -611,7 +635,7 @@ class FakeErpAdapter:
                     res_ids=res_ids,
                     payload_hash=phash,
                     result={**value.model_dump(mode="json"), **(extra or {})},
-                    created_at=datetime.now(UTC),
+                    created_at=self._clock(),
                 )
                 self._ledger[key] = _LedgerEntry(record, value)
         if self._fail_after is not None:
@@ -655,13 +679,14 @@ class FakeErpAdapter:
                 )
                 if claimed + qty > self._line_for(order, sku).qty:
                     raise ValidationError(CLAIM_QTY_MESSAGE)
+            opened_at = self._clock()
             claim = ClaimView(
-                claim_id=self._next_id(f"CLM-{datetime.now(UTC).year}"),
+                claim_id=self._next_id(f"CLM-{opened_at.year}"),
                 so_no=order.so_no,
                 claim_type=claim_type,
                 status="submitted",
                 amount=self._money(total, order.currency),
-                opened_at=datetime.now(UTC),
+                opened_at=opened_at,
                 lines=list(lines),
                 credited=self._money(0, order.currency),
             )
@@ -786,7 +811,7 @@ class FakeErpAdapter:
                         "invoice",
                         fee.amount_minor,
                         0,
-                        datetime.now(UTC).date(),
+                        self._clock().date(),
                         purpose="cancellation_fee",
                     )
                 )
@@ -826,7 +851,7 @@ class FakeErpAdapter:
             if source is None:
                 raise ValidationError(f"order {so_no} has no invoice to credit")
             number = self._next_id("RINV")
-            now = datetime.now(UTC)
+            now = self._clock()
             order.invoices.append(
                 _Invoice(number, number, "credit_note", amount.amount_minor, 0, now.date())
             )
@@ -873,7 +898,7 @@ class FakeErpAdapter:
                 self._next_id("RFD"),
                 "refund",
                 amount.amount_minor,
-                datetime.now(UTC),
+                self._clock(),
                 reason,
                 claim_id,
             )

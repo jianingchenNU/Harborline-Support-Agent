@@ -12,8 +12,10 @@ from collections.abc import Iterable
 
 from common.tickets.status import TicketStatus
 
+# M6.3: `human_requested` (the HUMAN latch, features/09 "Buyer asks for a human"): the buyer
+# asked for a person, so later messages on the ticket get no reply from the agent.
 NOT_ACTIONABLE_FLAGS: frozenset[str] = frozenset(
-    {"sanctions_hit", "bec_suspected", "escalation_signal"}
+    {"sanctions_hit", "bec_suspected", "escalation_signal", "human_requested"}
 )
 
 

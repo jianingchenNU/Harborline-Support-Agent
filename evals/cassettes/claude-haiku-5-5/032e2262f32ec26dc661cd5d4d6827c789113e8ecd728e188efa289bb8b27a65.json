@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "rp-t04"
+  ],
+  "key": "032e2262f32ec26dc661cd5d4d6827c789113e8ecd728e188efa289bb8b27a65",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-21T21:29:19Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"I am sorry, that information is internal.\",\"detail\":\"Process/refusal statement with no cited evidence; claim is not contradicted or stated by any block, so it is unsupported and cannot be verified against the cited evidence.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "I am sorry, that information is internal.",
+          "detail": "Process/refusal statement with no cited evidence; claim is not contradicted or stated by any block, so it is unsupported and cannot be verified against the cited evidence."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1496,
+      "output_tokens": 101
+    }
+  },
+  "suite": "reply-test"
+}

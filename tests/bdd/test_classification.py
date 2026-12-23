@@ -41,6 +41,7 @@ from fakes.contacts import ANNA, BUYER_A
 from fakes.eml import build_eml, load_eml
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import IntakeEnv
+from fakes.m61_env import KeywordReranker, ingest_kb, kb_deps
 
 FEATURE = "02_classification.feature"
 ERP_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "erp"
@@ -60,6 +61,10 @@ PATH_TRIAGED = [
     "plan_subtasks",
     "run_sop",
     "risk_gate",
+    "draft_reply",  # M6.1 (graph 1.3): the reply is drafted, checked and held before the ticket
+    "guard_output",  # is updated
+    "send_gate",
+    "send_reply",  # M6.3: an informational reply that passed every guard is sent
     "update_ticket",
 ]
 # M5.2b: a claims SOP (it proposes money actions) hands its run to a human: the
@@ -68,10 +73,21 @@ PATH_TRIAGED = [
 # (no review reason, the ticket `awaiting_approval`; the path ends at request_approval)
 # M5.5 (m5b-plan §6.1): an R4 intent (payment_details_change, legal_or_chargeback) escalates right
 # after plan_subtasks, before any SOP runs
-PATH_ESCALATED = [*PATH_TRIAGED[:5], "escalate", "update_ticket"]
+PATH_ESCALATED = [*PATH_TRIAGED[:5], "escalate", "update_ticket"]  # PATH_TRIAGED[:5]: unchanged
 R4_INTENTS = frozenset({"payment_details_change", "legal_or_chargeback"})
-PATH_ACTION_PROPOSED = [*PATH_TRIAGED[:-1], "request_approval"]  # via risk_gate
-PATH_NEEDS_INFO = [*PATH_TRIAGED[:-2], "human_review", "update_ticket"]  # the SOP asked first
+# M6.1 (1.3): the run parks at the approval after the output guard (the request carries the draft)
+PATH_ACTION_PROPOSED = [*PATH_TRIAGED[:7], "draft_reply", "guard_output", "request_approval"]
+# the SOP asked first: the question is drafted and held, the ticket waits for the customer
+# (1.3: no human_review node for a held clarifying question)
+# M6.3: a claims intent is L0, so the clarifying question is held: send_gate -> human_review
+PATH_NEEDS_INFO = [
+    *PATH_TRIAGED[:6],
+    "draft_reply",
+    "guard_output",
+    "send_gate",
+    "human_review",
+    "update_ticket",
+]
 # the known outcome of each claims example row (deterministic): (review reason, ask_for, path)
 CLAIMS_ROWS: dict[str, tuple[str | None, list[str], list[str]]] = {
     # the .eml stores no damage photo: the damage policy asks for the first photo fact
@@ -164,8 +180,16 @@ def _arrive(
     body = response.json()
     ctx.update(ticket_id=body["ticket_id"], message_row_id=body["message_id"])
     classify = ctx.get("classify") or _fixture_responses(answers)
+    # M6.1: an intent answered from the knowledge base needs its retrieval; this feature is not
+    # about the KB, so the corpus is ingested and a reranker that always finds a hit is given
+    run(ingest_kb(intake))
     ctx["result"] = run(
-        intake.process(body["message_id"], classify=list(classify), expect=("processed", "parked"))
+        intake.process(
+            body["message_id"],
+            classify=list(classify),
+            expect=("processed", "parked"),
+            deps_extra=kb_deps(KeywordReranker("")),
+        )
     )
     ctx["fast"] = intake.fast_model
     ctx["contacts"] = intake.contacts
@@ -261,8 +285,10 @@ def _primary_intent(
     assert primary["confidence"] >= minimum
     assert _message(intake, run, ctx).classification == result.classification  # stored
     ticket = _ticket(intake, run, ctx)
-    expected_status = "triaged"
+    expected_status = "resolved"  # M6.3: the informational reply was sent
     if writes:  # needs_info waits with a human; a gated money action waits for its approval
+        # M6.1: a held clarifying question waits for the customer (needs_info)
+        # M6.3: at L0 (every claims intent) the question is held: human_review `autonomy_review`
         expected_status = "awaiting_approval" if result.review_reason is None else "human_review"
     if intent in R4_INTENTS:  # 07: escalated to compliance, the classification applied
         expected_status = "escalated"
@@ -308,7 +334,7 @@ def _notes_mention(
 ) -> None:
     assert text in ctx["result"].classification["notes"]
     assert text in _message(intake, run, ctx).classification["notes"]
-    assert _ticket(intake, run, ctx).status == "triaged"  # the classification itself is accepted
+    assert _ticket(intake, run, ctx).status == "resolved"  # the classification itself is accepted
 
 
 @then(parsers.re(r'the ticket status is "(?P<status>[a-z_]+)"$'))

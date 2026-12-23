@@ -65,7 +65,7 @@ from fakes.m52b_claims_env import (
     process_claim,
 )
 from fakes.m52b_env import VERSION
-from fakes.sop_env import SO, RecordingMcp, assert_parked
+from fakes.sop_env import SO, RecordingMcp, assert_parked, error_result
 
 pytestmark = pytest.mark.integration
 
@@ -90,6 +90,14 @@ def key_of(run: Any, action_type: str) -> str:
     )
 
 
+def fail_total(mcp: RecordingMcp) -> None:
+    """M6.1c: the code read of the buyer's 30-day auto-approved total fails (Unavailable), so
+    the fact stays fail-closed ("until then it stays fail-closed"; any failure keeps it)."""
+    mcp.override["get_auto_approved_total"] = lambda _i, _a: error_result(
+        "Unavailable", "the mcp records do not answer"
+    )
+
+
 def eur(minor: int) -> dict[str, Any]:
     return {"amount_minor": minor, "currency": "EUR"}
 
@@ -102,6 +110,7 @@ def types(run: Any) -> list[str]:
 async def test_a_small_claim_with_no_claim_proposes_only_create_claim_first(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
+    fail_total(mcp)
     arm_claim(mcp)
     run = await process_claim(intake, mcp, facts=buyer_facts(3))  # 3 x EUR 50 = USD 165
     sop = run.sop_results[0]
@@ -177,8 +186,9 @@ async def test_below_usd_500_the_credit_note_stays_even_when_the_buyer_asks_for_
 async def test_a_claim_no_worker_can_auto_approve_goes_to_approval_not_auto(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
-    # EUR 50 = USD 55 would sit in the USD 200 auto band; the 30-day total is not readable by
-    # the worker (no tool exposes it) so the fact fails closed and the verdict is an approval
+    # EUR 50 = USD 55 would sit in the USD 200 auto band; with the 30-day total unreadable (M6.1c:
+    # the code read fails) the fact fails closed and the verdict is an approval
+    fail_total(mcp)
     arm_claim(mcp, claims=[claim_row()])
     run = await process_claim(intake, mcp, facts=buyer_facts(1))
     verdict = run.sop_results[0]["verdict"]
@@ -187,6 +197,34 @@ async def test_a_claim_no_worker_can_auto_approve_goes_to_approval_not_auto(
     gate = gate_decision(run, run.proposed_actions[0])
     assert gate.outcome == "approval" and gate.approvers == {"supervisor"}
     assert_nothing_executed(run)
+
+
+async def test_with_the_real_total_a_small_claim_is_in_the_auto_band_and_the_verdict_auto_approve(
+    intake: IntakeEnv, mcp: RecordingMcp
+) -> None:
+    """M6.1c sibling: nothing auto-approved so far (total 0, read from commerce-mcp's records)."""
+    arm_claim(mcp, claims=[claim_row()])
+    run = await process_claim(intake, mcp, facts=buyer_facts(1))
+    assert mcp.count("get_auto_approved_total") == 1
+    verdict = run.sop_results[0]["verdict"]
+    assert verdict["decision"] == "auto_approve" and verdict["resolution"] == "credit_note"
+    assert "CLM-AUTO-BAND-USD200" in verdict["rule_ids"]
+    assert_nothing_executed(run)
+
+
+async def test_a_total_already_over_the_cap_keeps_the_claim_out_of_the_auto_band(
+    intake: IntakeEnv, mcp: RecordingMcp
+) -> None:
+    from fakes.sop_env import ok_result
+
+    arm_claim(mcp, claims=[claim_row()])
+    mcp.override["get_auto_approved_total"] = lambda _i, _a: ok_result(
+        {"total": eur(1_000_000), "window_days": 30}
+    )
+    run = await process_claim(intake, mcp, facts=buyer_facts(1))
+    verdict = run.sop_results[0]["verdict"]
+    assert verdict["decision"] == "needs_approval"
+    assert "CLM-AUTO-BAND-USD200" not in verdict["rule_ids"]
 
 
 # --- USD 500 and above: what the buyer asked for ----------------------------------------------
@@ -297,7 +335,11 @@ async def test_a_damage_claim_without_a_photo_asks_for_photos_and_proposes_nothi
     )
     assert run.proposed_actions == []
     assert run.result.review_reason == "needs_info"
-    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "needs_info")
+    # M6.3: a claim intent is L0, so the clarifying question is held for review
+    assert (run.ticket.status, run.ticket.status_reason) == (
+        "human_review",
+        "autonomy_review",
+    )  # M6.1
     assert_nothing_executed(run)
 
 
@@ -319,6 +361,7 @@ async def test_photos_the_buyer_claims_in_text_do_not_count(
 async def test_one_stored_damage_photo_meets_the_policy(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:
+    fail_total(mcp)
     arm_claim(mcp, claims=[claim_row()])
     run = await process_claim(intake, mcp, photos=1, facts=buyer_facts(3))
     assert run.sop_results[0]["verdict"]["decision"] == "needs_approval"
@@ -345,6 +388,7 @@ async def test_a_stored_file_that_is_not_a_damage_photo_does_not_count(
 
 
 async def test_a_quality_claim_needs_no_photo(intake: IntakeEnv, mcp: RecordingMcp) -> None:
+    fail_total(mcp)
     arm_claim(mcp, claims=[claim_row(type_="quality")])
     run = await process_claim(
         intake,
@@ -386,6 +430,7 @@ async def test_the_report_date_of_an_existing_claim_is_its_opened_date(
 ) -> None:
     # delivered 2026-12-01 and the run is on 2026-12-16 (15 days: out of the 7-day window), but
     # the claim itself was opened on 2026-12-03: it was reported in time
+    fail_total(mcp)
     arm_claim(
         mcp,
         claims=[claim_row(opened_at="2026-12-03T09:00:00Z")],

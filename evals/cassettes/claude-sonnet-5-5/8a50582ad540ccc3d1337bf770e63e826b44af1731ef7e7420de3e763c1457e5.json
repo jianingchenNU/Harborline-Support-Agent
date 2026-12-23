@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "q256"
+  ],
+  "key": "8a50582ad540ccc3d1337bf770e63e826b44af1731ef7e7420de3e763c1457e5",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T22:27:36Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Thank you for your message. A credit note is an amount credited to your account and set against a future order or an open invoice, so it can also be applied to an open invoice if you do not reorder. Our guidelines do not provide for paying a credit note out in cash, so I cannot confirm that. Refunds are a separate matter: when one is paid out, it is normally sent to the original payment method. Whether a refund or credit is due in your case is decided on your order record. A colleague will follow up with you on your question, including anything related to customs duties.\",\"citations\":[\"kb:refund-policy:v2:001\",\"kb:refund-policy:v2:002\",\"kb:refund-policy:v2:000\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:refund-policy:v2:001",
+            "kb:refund-policy:v2:002",
+            "kb:refund-policy:v2:000"
+          ],
+          "subtask": "customs_duties_inquiry",
+          "text": "Thank you for your message. A credit note is an amount credited to your account and set against a future order or an open invoice, so it can also be applied to an open invoice if you do not reorder. Our guidelines do not provide for paying a credit note out in cash, so I cannot confirm that. Refunds are a separate matter: when one is paid out, it is normally sent to the original payment method. Whether a refund or credit is due in your case is decided on your order record. A colleague will follow up with you on your question, including anything related to customs duties."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4157,
+      "output_tokens": 644
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

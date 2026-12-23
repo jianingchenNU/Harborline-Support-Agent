@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "rp-d02"
+  ],
+  "key": "f312beb0b606dd4cdb4460db8775c71e3ad45595c8ec2befbabc7c286d959e4c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T01:29:53Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"Thank you for your message. Invoice INV-2026-2101 for EUR 12,500.00 is marked as superseded, so it is not the current invoice for order NH-5102. The current open invoice is INV-2026-2102 for EUR 11,000.00, due on 2026-12-30. Payments of EUR 3,300.00 have been received against it, which leaves an open balance of EUR 7,700.00.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\",\"derived:open_balance:INV-2026-2102\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1",
+            "derived:open_balance:INV-2026-2102"
+          ],
+          "decline": null,
+          "subtask": "invoice_payment_inquiry",
+          "text": "Thank you for your message. Invoice INV-2026-2101 for EUR 12,500.00 is marked as superseded, so it is not the current invoice for order NH-5102. The current open invoice is INV-2026-2102 for EUR 11,000.00, due on 2026-12-30. Payments of EUR 3,300.00 have been received against it, which leaves an open balance of EUR 7,700.00."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4197,
+      "output_tokens": 766
+    }
+  },
+  "suite": "reply-dev"
+}

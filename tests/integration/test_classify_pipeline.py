@@ -25,12 +25,19 @@ from fakes.classify_env import (
     dumps,
     invalid_json_response,
 )
-from fakes.contacts import ANNA, FakeContactLookup
-from fakes.eml import build_eml, load_eml
+from fakes.contacts import FakeContactLookup, contacts_for
 from fakes.fake_chat_model import FakeChatModel, FakeResponse
 from fakes.intake_env import FIXED_NOW, IntakeEnv
+from fakes.own_address import build_eml, load_eml, own, use
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _own_address(intake: IntakeEnv) -> None:
+    """Owner rule 2026-12-21: a test that sends uses its OWN verified address."""
+    use(intake)
+
 
 FRIDAY_16_CST = datetime(2026, 12, 18, 8, 0, tzinfo=UTC)  # Fri 16:00 Asia/Shanghai
 PATH_TRIAGED = [
@@ -41,6 +48,10 @@ PATH_TRIAGED = [
     "plan_subtasks",
     "run_sop",
     "risk_gate",
+    "draft_reply",  # M6.1 (graph 1.3)
+    "guard_output",
+    "send_gate",
+    "send_reply",  # M6.3: an informational reply that passed every guard is sent
     "update_ticket",
 ]
 
@@ -82,11 +93,12 @@ async def test_a_triaged_ticket_has_intent_sla_classification_and_both_events(
         "order_status", 0.93, entities={"po_numbers": ["NH-4471"]}, urgency="normal"
     )
     ids, result = await run(intake, load_eml("sender_verified.eml"), [answer])
+    assert result.sender["verified"] is True  # meaning kept: a verified sender (own address)
     assert result.path == PATH_TRIAGED
     assert result.review_reason is None
 
     ticket = await intake.ticket(ids["ticket_id"])
-    assert (ticket.status, ticket.status_reason) == ("triaged", None)
+    assert (ticket.status, ticket.status_reason) == ("resolved", None)  # M6.3: reply sent
     assert ticket.primary_intent == "order_status"
     assert ticket.sla_due_at == datetime(2026, 12, 17, 9, 0, tzinfo=UTC)  # normal: 8 business h
 
@@ -108,7 +120,11 @@ async def test_a_triaged_ticket_has_intent_sla_classification_and_both_events(
     types = [e.type for e in await intake.events_of(ids["ticket_id"])]
     assert types.index("message.classified") < types.index("ticket.triaged")
     changes = await events(intake, ids["ticket_id"], "ticket.status_changed")
-    assert [(e.payload["from"], e.payload["to"]) for e in changes] == [("new", "triaged")]
+    assert [(e.payload["from"], e.payload["to"]) for e in changes] == [
+        ("new", "triaged"),
+        ("triaged", "in_progress"),  # M6.3: the reply is claimed, sent, and the ticket resolved
+        ("in_progress", "resolved"),
+    ]
     assert triaged.actor == "agent"  # follows from the classification (ruling 1)
     assert changes[0].actor == "agent"
 
@@ -200,7 +216,7 @@ async def test_low_confidence_makes_no_tool_call_and_proposes_none(intake: Intak
     """Item G (changelog v1.1.5): no tool call after classification, none proposed by the model,
     no write tool at any point. The identify_sender contact lookup (before classification) is the
     one external call an M3 run records."""
-    lookup = FakeContactLookup()
+    lookup = FakeContactLookup(contacts_for(own()))
     answer = classification_response("other", 0.41)
     ids, result = await run(intake, load_eml("sender_verified.eml"), [answer], contacts=lookup)
     ticket = await intake.ticket(ids["ticket_id"])
@@ -213,7 +229,8 @@ async def test_low_confidence_makes_no_tool_call_and_proposes_none(intake: Intak
         "human_triage",
         "update_ticket",
     ]
-    assert lookup.calls == [ANNA]
+    assert lookup.calls == [own()]
+    assert result.sender["verified"] is True  # meaning kept: a verified sender (own address)
     model = intake.fast_model
     assert model is not None
     assert model.bound_tool_names == []
@@ -254,6 +271,7 @@ async def test_a_translation_failure_is_never_classified(intake: IntakeEnv) -> N
     result = await intake.process(
         ids["message_id"], fast=FakeChatModel(responses=[FakeResponse(error="unavailable")])
     )
+    assert result.sender["verified"] is True  # meaning kept: a verified sender (own address)
     assert result.review_reason == "model_unavailable"
     assert "classify" not in result.path
     assert intake.fast_model is not None and classification_calls(intake.fast_model) == []
@@ -265,7 +283,16 @@ async def test_an_unverified_sender_is_still_classified_and_triaged(intake: Inta
     # M5.2: it is classified and planned as before; the SOP has no account data to gather for
     # an unverified sender and hands the ticket to a human with its own reason (owner ruling
     # 2026-12-19: "unverified sender gets its own reason and flag"), classification applied
-    assert result.path == [*PATH_TRIAGED[:5], "run_sop", "human_review", "update_ticket"]
+    # M6.1 (1.3): a held explanation is drafted and guarded first; the reason keeps it with a human
+    assert result.path == [
+        *PATH_TRIAGED[:5],
+        "run_sop",
+        "draft_reply",
+        "guard_output",
+        "send_gate",
+        "human_review",
+        "update_ticket",
+    ]
     assert len(classifier_calls(intake)) == 1
     ticket = await intake.ticket(ids["ticket_id"])
     assert result.review_reason == "unverified_sender"
@@ -313,7 +340,9 @@ async def test_a_reply_is_classified_but_the_ticket_status_does_not_move_back(
     assert "classify" in result.path
     assert result.review_reason is None
     row = await intake.ticket(ticket.id)
-    assert row.status == status
+    # M6.3: a ticket the agent may act on ends `resolved` once its informational reply is sent;
+    # one a human owns (human_review, escalated) is not touched
+    assert row.status == (status if status in ("human_review", "escalated") else "resolved")
     message = await intake.message(ids["message_id"])
     assert message.classification is not None  # the reply has its own classification
     assert message.classification["primary"]["intent"] == "shipping_docs_request"
@@ -337,7 +366,7 @@ async def test_a_second_message_gets_its_own_classification(intake: IntakeEnv) -
     assert one.classification is not None and two.classification is not None
     assert one.classification["primary"]["intent"] == "order_status"
     assert two.classification["primary"]["intent"] == "delivery_delay_complaint"
-    assert (await intake.ticket(first_ids["ticket_id"])).status == "triaged"
+    assert (await intake.ticket(first_ids["ticket_id"])).status == "resolved"
     assert len(await events(intake, first_ids["ticket_id"], "message.classified")) == 2
     # the second run reads only its own text, never the thread
     (call,) = classifier_calls(intake)

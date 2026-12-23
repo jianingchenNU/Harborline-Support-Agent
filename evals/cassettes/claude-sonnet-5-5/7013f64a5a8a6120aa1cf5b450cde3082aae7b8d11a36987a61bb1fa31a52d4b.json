@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "q160"
+  ],
+  "key": "7013f64a5a8a6120aa1cf5b450cde3082aae7b8d11a36987a61bb1fa31a52d4b",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:34:13Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. Bank fees for a refund are normally borne by the party at fault. If the refund is due to a Harborline error, we normally bear the transfer fees. If it results from a duplicate or mistaken payment by the buyer, the fees are normally deducted from the refunded amount.\",\"citations\":[\"kb:refund-policy:v2:004\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:refund-policy:v2:004"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. Bank fees for a refund are normally borne by the party at fault. If the refund is due to a Harborline error, we normally bear the transfer fees. If it results from a duplicate or mistaken payment by the buyer, the fees are normally deducted from the refunded amount."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5155,
+      "output_tokens": 173
+    }
+  },
+  "suite": "kb-e2e-test"
+}

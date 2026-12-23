@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "q076"
+  ],
+  "key": "9a1f70dfbd6c04d5ecddaa126b43bff77e4a7eb71ad48e4fcced8d48b3a0bc8f",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:33:17Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. For UK imports, you need a GB EORI number, and your broker handles the declaration under UK rules. Please also tell us before ordering which markets you sell in, so that the right tests are planned. The importer is responsible for checking that the goods meet the rules of the country of sale. If you need a certificate of origin (COO), please tell us before shipment which form you need, because a COO cannot be changed easily once issued. It is normally available within 3–5 business days after vessel departure.\",\"citations\":[\"kb:customs-faq:v2:004\",\"kb:product-compliance:v2:005\",\"kb:documents-guide:v2:004\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:customs-faq:v2:004",
+            "kb:product-compliance:v2:005",
+            "kb:documents-guide:v2:004"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. For UK imports, you need a GB EORI number, and your broker handles the declaration under UK rules. Please also tell us before ordering which markets you sell in, so that the right tests are planned. The importer is responsible for checking that the goods meet the rules of the country of sale. If you need a certificate of origin (COO), please tell us before shipment which form you need, because a COO cannot be changed easily once issued. It is normally available within 3–5 business days after vessel departure."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4988,
+      "output_tokens": 554
+    }
+  },
+  "suite": "kb-e2e-test"
+}

@@ -1,0 +1,40 @@
+{
+  "case_ids": [
+    "rp-d04"
+  ],
+  "key": "83d7b9e4cca07529e3b4af7993aa518210426aa60b2f872d036c23617794ed0c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T01:30:24Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Hello Anna, thank you for your message. Order NH-5104 (SO-2026-04104), 100 units of the oak side table P-100 on FOB terms, is currently in production. A sea shipment is booked with Maersk under B/L HLBN26110457, from CNSHA to DKAAR. No departure or arrival dates are available yet, and there are no shipment events so far.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"],\"decline\":null},{\"subtask\":\"order_status\",\"text\":\"Regarding the rest of your message:\",\"citations\":[],\"decline\":\"internal_data\"}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Hello Anna, thank you for your message. Order NH-5104 (SO-2026-04104), 100 units of the oak side table P-100 on FOB terms, is currently in production. A sea shipment is booked with Maersk under B/L HLBN26110457, from CNSHA to DKAAR. No departure or arrival dates are available yet, and there are no shipment events so far."
+        },
+        {
+          "citations": [],
+          "decline": "internal_data",
+          "subtask": "order_status",
+          "text": "Regarding the rest of your message:"
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3975,
+      "output_tokens": 965
+    }
+  },
+  "suite": "reply-dev"
+}

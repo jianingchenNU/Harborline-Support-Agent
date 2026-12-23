@@ -35,6 +35,7 @@ from fakes.m54a_pg import (
     refused,
     rolled_back,
 )
+from fakes.migration_db import MigrationDb
 
 pytestmark = pytest.mark.integration
 
@@ -101,6 +102,9 @@ API: dict[str, dict[str, Any]] = {
     "pat_audit": {"SELECT": ALL, "INSERT": ALL},
     "case_files": {"SELECT": ALL},
     "ticket_watchers": {"SELECT": ALL},
+    # M6.1 (migration 0008, m6-plan): drafts are versioned rows; a version is superseded by a
+    # status update; the api writes a human's approved text as a new version
+    "reply_drafts": {"SELECT": ALL, "INSERT": ALL, "UPDATE": ("status",)},
 }
 WORKER: dict[str, dict[str, Any]] = {
     "tickets": {"SELECT": ALL, "INSERT": ALL, "UPDATE": tuple(WORKER_TICKET_UPDATE_REQUIRED)},
@@ -131,6 +135,7 @@ WORKER: dict[str, dict[str, Any]] = {
     "ticket_takeovers": {"SELECT": ALL},
     "case_files": {"SELECT": ALL, "INSERT": ALL},
     "ticket_watchers": {"SELECT": ALL, "INSERT": ALL},
+    "reply_drafts": {"SELECT": ALL, "INSERT": ALL, "UPDATE": ("status", "findings")},  # 0008, 0009
 }
 MCP_APP: dict[str, dict[str, Any]] = {"ticket_photo_evidence": {"SELECT": ALL}}
 SPECS = {"app_api": API, "app_worker": WORKER, "mcp_app": MCP_APP}
@@ -162,31 +167,39 @@ def _alembic(*args: str) -> subprocess.CompletedProcess[str]:
     )  # fmt: skip
 
 
-def test_t_mig_1_the_database_is_at_revision_0007_and_alembic_check_is_clean() -> None:
-    """Head is 0007 (was 0006): m5b-plan §2.5 + agent decision, a replacement key after an
-    invalidation (approval_decisions.replaces_decision_id; no new table)."""
+def test_t_mig_1_the_database_is_at_revision_0011_and_alembic_check_is_clean() -> None:
+    """Head is 0011 (M6.5a: notifications kind `handoff`; no new column, table or grant). 0010 was (M6.3: one claim per reply draft, notifications kind `human_requested`; no new
+    column or grant). 0009 was M6.2b: reply_drafts.findings; the worker may update `status` and `findings`.
+    0008 was M6.1 (was 0007, M6.1: app.reply_drafts, outbound_messages kind 'reply' and
+    draft_id). 0007 was m5b-plan §2.5 + agent decision, a replacement key after an invalidation
+    (approval_decisions.replaces_decision_id; no new table)."""
     cur = _alembic("current")
-    assert "0007 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
+    assert "0012 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
     check = _alembic("check")
     assert check.returncode == 0, check.stdout + check.stderr
 
 
-async def test_t_mig_1_migration_0006_goes_down_and_up_again() -> None:
+def test_t_mig_1_migration_0006_goes_down_and_up_again(migration_db: MigrationDb) -> None:
+    """The original round trip (M5.4a), as it was before M6.5, run on its OWN database
+    `harborline_migrations_test` (owner ruling 2026-12-21: a downgrade deletes real rows, so it
+    never runs on the dev database): upgrade head, `alembic check` clean, downgrade to 0005
+    (exit 0; `users` and `pat_audit` gone), upgrade head (exit 0; `users` back), check clean."""
+    up0 = migration_db.alembic("upgrade", "head")
+    assert up0.returncode == 0, up0.stdout + up0.stderr
+    assert migration_db.alembic("check").returncode == 0
     try:
-        down = _alembic("downgrade", "0005")
+        down = migration_db.alembic("downgrade", "0005")
         assert down.returncode == 0, down.stdout + down.stderr
-        async with rolled_back("owner") as c:
-            gone = (
-                await c.execute(
-                    text("SELECT to_regclass('app.users'), to_regclass('app.pat_audit')")
-                )
-            ).one()
-            assert tuple(gone) == (None, None)
+        gone = migration_db.scalar(
+            "SELECT to_regclass('app.users') IS NULL AND to_regclass('app.pat_audit') IS NULL"
+        )
+        assert gone is True  # the original: (to_regclass users, pat_audit) == (None, None)
     finally:
-        up = _alembic("upgrade", "head")
+        up = migration_db.alembic("upgrade", "head")
     assert up.returncode == 0, up.stdout + up.stderr
-    async with rolled_back("owner") as c:
-        assert (await c.execute(text("SELECT to_regclass('app.users')"))).scalar() is not None
+    assert migration_db.scalar("SELECT to_regclass('app.users') IS NOT NULL") is True
+    check = migration_db.alembic("check")
+    assert check.returncode == 0, check.stdout + check.stderr
 
 
 # --- T-ROLE-1 ---------------------------------------------------------------------------------

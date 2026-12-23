@@ -1,0 +1,32 @@
+{
+  "case_ids": [
+    "rp-d08"
+  ],
+  "key": "7dacf69f1b041ade6f2a6e85dbd64063dd71a8c802ff49602301eae12f65a47d",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-21T21:28:07Z",
+  "response": {
+    "content": "{\"language\":\"fr\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Bonjour Madame Berg, voici l'état de votre commande. La commande NH-5108 (SO-2026-04108) est livrée en FOB Ningbo et son statut actuel est « en production ». Côté transport, l'expédition par mer est enregistrée au statut « réservée » (booked), sous le B/L HLBN26110457 avec le transporteur Maersk, conteneur MSKU1234567, du port de chargement CNNGB vers le port de destination DKAAR. Aucune date de départ (ETD) ni d'arrivée (ETA) n'est encore renseignée et aucun événement de suivi n'est enregistré à ce jour. Un collègue reviendra vers vous dès que ces dates seront disponibles.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"]}],\"commitments\":[]}",
+    "structured": {
+      "commitments": [],
+      "language": "fr",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "subtask": "order_status",
+          "text": "Bonjour Madame Berg, voici l'état de votre commande. La commande NH-5108 (SO-2026-04108) est livrée en FOB Ningbo et son statut actuel est « en production ». Côté transport, l'expédition par mer est enregistrée au statut « réservée » (booked), sous le B/L HLBN26110457 avec le transporteur Maersk, conteneur MSKU1234567, du port de chargement CNNGB vers le port de destination DKAAR. Aucune date de départ (ETD) ni d'arrivée (ETA) n'est encore renseignée et aucun événement de suivi n'est enregistré à ce jour. Un collègue reviendra vers vous dès que ces dates seront disponibles."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3352,
+      "output_tokens": 312
+    }
+  },
+  "suite": "reply-dev"
+}

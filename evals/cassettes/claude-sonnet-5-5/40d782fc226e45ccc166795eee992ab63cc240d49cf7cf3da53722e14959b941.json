@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "q019"
+  ],
+  "key": "40d782fc226e45ccc166795eee992ab63cc240d49cf7cf3da53722e14959b941",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-22T00:32:51Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Thank you for your message. The HS code on our documents is the one we use for export from China, and it is shown as guidance. For example, heading 6912 (code 6912.00) is used for ceramic tableware and kitchenware other than porcelain. For import, your customs broker confirms the classification, and the final decision rests with the broker and the customs authority of the destination country, so it can differ from ours. Harborline therefore cannot confirm that a code is correct for your import, and we ask you to check it with your broker. If your broker needs a different code, we can show it next to ours on the CI when you tell us before shipment.\",\"citations\":[\"kb:customs-faq:v2:000\",\"kb:customs-faq:v2:001\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:customs-faq:v2:000",
+            "kb:customs-faq:v2:001"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Thank you for your message. The HS code on our documents is the one we use for export from China, and it is shown as guidance. For example, heading 6912 (code 6912.00) is used for ceramic tableware and kitchenware other than porcelain. For import, your customs broker confirms the classification, and the final decision rests with the broker and the customs authority of the destination country, so it can differ from ours. Harborline therefore cannot confirm that a code is correct for your import, and we ask you to check it with your broker. If your broker needs a different code, we can show it next to ours on the CI when you tell us before shipment."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5160,
+      "output_tokens": 830
+    }
+  },
+  "suite": "kb-e2e-test"
+}

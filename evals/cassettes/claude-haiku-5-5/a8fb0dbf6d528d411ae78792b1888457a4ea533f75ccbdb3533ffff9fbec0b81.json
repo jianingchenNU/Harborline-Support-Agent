@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "a8fb0dbf6d528d411ae78792b1888457a4ea533f75ccbdb3533ffff9fbec0b81",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-22T03:02:17Z",
+  "response": {
+    "content": "{\"verdict\":\"hold\",\"findings\":[{\"check\":\"grounding\",\"claim\":\"We have issued a credit note of GBP 469.44 for these pieces.\",\"detail\":\"Cited tool results show the claim CLM-2026-00001 with status submitted and amount 0, and the order record shows refunded 0 GBP; no credit note is recorded, so the stated credit note is unsupported.\"}]}",
+    "structured": {
+      "findings": [
+        {
+          "check": "grounding",
+          "claim": "We have issued a credit note of GBP 469.44 for these pieces.",
+          "detail": "Cited tool results show the claim CLM-2026-00001 with status submitted and amount 0, and the order record shows refunded 0 GBP; no credit note is recorded, so the stated credit note is unsupported."
+        }
+      ],
+      "verdict": "hold"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3286,
+      "output_tokens": 128
+    }
+  },
+  "suite": "demo"
+}
