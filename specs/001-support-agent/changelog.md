@@ -111,6 +111,18 @@ Decided here, because the plan left it open:
 4. Ticket pages: 50 per page, highest number first; events: 100 per page, by id. Queue definitions in
    `rest-api.md`.
 5. The event list leaves out `raw_sha256` and `against`; a case file is shown without its tool facts.
+6. FR-HITL-02 on the approval page: `ticket_flags` on both approval reads, `citations` on the draft of
+   the approval and the drafts of a ticket, the customer excerpt from the ticket read. Served from
+   M7.B5; the title and section of a KB source need a grant in M7.B3. A tool citation has only its id.
+7. Second release (lead decision, for owner review): repeating a release while the draft is `released`
+   gives the same 200 and writes nothing new. When the worker found changed facts and put the draft
+   back to `held`, a new release is a new decision with all checks and its own `reply_decisions` row.
+   The unique `outbound_messages` row per draft still allows at most one mail; once it exists, no new
+   release is possible.
+8. `make console-lock`, `make console-types`, and the CI step `make console-types-check`. The step
+   compares nothing until the generated types are in git; from then on a contract change needs the new
+   types in the same merge.
+9. The amount in the escalation case file is always null (a bug older than M7); it is task M8.8.
 
 ## v1.1.22 — 2026-12-22 (M6: drafting and guards, reply rulings of M6.5, evals; agent decisions pending owner review)
 
