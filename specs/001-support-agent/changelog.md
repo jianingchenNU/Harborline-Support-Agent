@@ -260,6 +260,12 @@ Older tests changed, with the reason (no assertion about behaviour loosened):
 - `test_feature_collection`: `14_console.feature` joins the completeness gate.
 - `m54b_env` (fake): the recording queue knows the release job.
 
+- `test_m6g3_evidence_rule`, `test_m6g2_linear_cost` and the hung-lock test in `test_mcp_store_pg`: no
+  garbage collection inside the timed call, as `test_m6g3_poison_addresses_cost` does already. Each of
+  two CI runs went over one of these limits once (2.53 s against 1.7 s, 0.257 s against 0.25 s). The
+  measured cost is linear up to 96,000 characters. The limits are unchanged; that the collection was
+  the cause is likely, not proven.
+
 Tests of this phase changed after they were written: the lists "in the contract but not built yet"
 (`test_console_contract`, `test_console_contract_pg`) shrank as the operations were built and are now
 empty, and the test that such operations answer 404 is gone with them; the pin on the missing KB

@@ -617,6 +617,7 @@ async def test_a_hung_lock_connection_never_hangs_the_write_and_never_half_write
 
     from fakes.lock_fakes import HangConn, HangEngine
     from fakes.mcp_write_env import SO, WriteEnv, eur
+    from fakes.steady_gc import no_collection
 
     mod = _mod()
     assert hasattr(mod, "LOCK_GIVE_UP_MARGIN") and hasattr(mod, "LOCK_RELEASE_TIMEOUT")
@@ -634,10 +635,11 @@ async def test_a_hung_lock_connection_never_hangs_the_write_and_never_half_write
     )
     store._lock_engine = fake  # pyright: ignore[reportPrivateUsage]
     start_slots = store._lock_slots._value  # pyright: ignore[reportPrivateUsage]
-    started = time.monotonic()
-    async with asyncio.timeout(10):
-        result = await env.call("issue_credit_note", args)
-    elapsed = time.monotonic() - started
+    with no_collection():
+        started = time.monotonic()
+        async with asyncio.timeout(10):
+            result = await env.call("issue_credit_note", args)
+        elapsed = time.monotonic() - started
     assert store._lock_slots._value == start_slots  # pyright: ignore[reportPrivateUsage]
     assert all(c.terminated >= 1 and c.invalidate_calls == 0 for c in fake.conns)
     if goes_through:
