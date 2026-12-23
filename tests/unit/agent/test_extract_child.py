@@ -133,7 +133,14 @@ def test_xlsx_empty_rows_are_skipped_and_a_formula_gives_its_cached_value() -> N
 @pytest.mark.parametrize("fn", ["extract_docx_text", "extract_xlsx_text"])
 @pytest.mark.parametrize(
     "data",
-    [b"", b"not a zip", PDF, DOCX_BYTES[:100], plain_zip({"x.txt": b"hi"})],
+    [
+        b"",
+        b"not a zip",
+        PDF,
+        # the bytes hold the time the file was built: not a stable id (pytest workers compare ids)
+        pytest.param(DOCX_BYTES[:100], id="docx-cut"),
+        plain_zip({"x.txt": b"hi"}),
+    ],
 )
 def test_a_broken_file_gives_empty_text_and_never_raises(fn: str, data: bytes) -> None:
     assert getattr(child, fn)(data) == ""

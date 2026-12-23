@@ -99,7 +99,7 @@ async def _boom() -> None:
 
 _SETTINGS = Settings(
     _env_file=None,  # pyright: ignore[reportCallIssue]
-    database_url="postgresql+asyncpg://u:p@h/db",
+    database_url="postgresql+asyncpg://u:p@127.0.0.1:1/db",
     valkey_url="redis://h:6379/1",
     email_webhook_secret="unit-test-webhook-secret-0123456789",  # the API refuses to start without
 )
@@ -152,7 +152,7 @@ async def test_degraded_logged() -> None:
 def _settings(tmp_path: Path, adapter: str) -> Settings:
     return Settings(
         _env_file=None,  # pyright: ignore[reportCallIssue]
-        database_url="postgresql+asyncpg://u:p@h/db",
+        database_url="postgresql+asyncpg://u:p@127.0.0.1:1/db",
         valkey_url="redis://h:6379/1",
         email_webhook_secret="unit-test-webhook-secret-0123456789",
         erp_adapter=adapter,  # pyright: ignore[reportArgumentType]

@@ -63,6 +63,22 @@ SessionFactory = async_sessionmaker[AsyncSession]
 Pipeline = Callable[[UUID, Any], Awaitable[None]]
 
 
+async def _raise_ticket_no(owner_url: str) -> None:
+    """The next ticket number is above TICKET_NO_FLOOR (setval is not transactional)."""
+    engine = create_engine(owner_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "SELECT setval('app.ticket_no_seq', :floor) "
+                    "WHERE (SELECT last_value FROM app.ticket_no_seq) < :floor"
+                ),
+                {"floor": TICKET_NO_FLOOR},
+            )
+    finally:
+        await engine.dispose()
+
+
 def sign_independent(secret: str, timestamp: str, body: bytes) -> str:
     """The documented wire format: v1=hex(HMAC-SHA256(secret, timestamp + "." + body))."""
     mac = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256)
@@ -219,17 +235,12 @@ class IntakeEnv:
             url = deployed.checked_url(secret, "api", "DATABASE_URL")  # R6: the api's role
         else:
             url = deployed.checked_url(settings.database_url, "owner", "DATABASE_URL")
+        # Only the owner may set the sequence (on a fresh database it is still below the floor).
+        await _raise_ticket_no(deployed.checked_url(settings.database_url, "owner", "DATABASE_URL"))
         engine = create_engine(url)
         conn = await engine.connect()
         trans = await conn.begin()
         try:
-            await conn.execute(
-                text(
-                    "SELECT setval('app.ticket_no_seq', :floor) "
-                    "WHERE (SELECT last_value FROM app.ticket_no_seq) < :floor"
-                ),
-                {"floor": TICKET_NO_FLOOR},
-            )
             factory = async_sessionmaker(
                 bind=conn, expire_on_commit=False, join_transaction_mode="create_savepoint"
             )

@@ -9,6 +9,9 @@ key object alive, so an id is never reused while its state exists.
 from __future__ import annotations
 
 import gc
+from collections.abc import Iterator
+
+import pytest
 
 from fakes import fake_chat_model as fcm
 from fakes import m61_env, m62b_env
@@ -16,6 +19,19 @@ from fakes.fake_chat_model import FakeChatModel
 from fakes.per_object import PerObject
 
 
+@pytest.fixture
+def collect_only_new_objects() -> Iterator[None]:
+    """`gc.collect()` in the test scans what the test makes, not the whole heap of a full run
+    (120 collections of 3 s each); objects that existed before are out of its scope anyway."""
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
+
+
+@pytest.mark.usefixtures("collect_only_new_objects")
 def test_a_fresh_fake_never_inherits_a_script_or_requests_even_after_gc() -> None:
     ids: set[int] = set()
     for _ in range(120):
