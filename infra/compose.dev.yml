@@ -247,6 +247,8 @@ services:
       # M6.4 demo clock (common.clock): passed through only; `make demo` alone sets it, and the
       # service refuses it unless MODEL_MODE=replay and ERP_ADAPTER=fake.
       HARBORLINE_FIXED_NOW: ${HARBORLINE_FIXED_NOW:-}
+      # M7.B4: the origin a browser sends when it uses the console below (same CONSOLE_PORT).
+      CONSOLE_ORIGIN: http://localhost:${CONSOLE_PORT:-3000}
     volumes:
       # The Ed25519 signing key (0600, host uid, the only copy): this one file, read-only; never
       # the whole .secrets directory. A missing file is an error, not a root-owned directory.
@@ -261,6 +263,24 @@ services:
       minio: {condition: service_healthy}  # raw MIME of inbound email (M3.1)
       pg-bootstrap: {condition: service_completed_successfully}  # creates role app_api
     ports: ["127.0.0.1:${API_PORT:-18000}:8000"]
+
+  # The approver console (M7). Open http://localhost:<CONSOLE_PORT>, never http://127.0.0.1: that is
+  # another host for the session cookie and for the api's origin check. It holds no secret and no
+  # setting: the api's address is fixed in the build, and the console forwards requests there.
+  console:
+    build:
+      context: ..
+      dockerfile: apps/console/Dockerfile
+      args: {CONSOLE_API_ORIGIN: "http://api:8000"}
+    image: harborline/console:dev
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp, /srv/console/.next/cache]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      api: {condition: service_healthy}
+    ports: ["127.0.0.1:${CONSOLE_PORT:-3000}:3000"]
 
   worker:
     build: {context: .., dockerfile: apps/worker/Dockerfile}

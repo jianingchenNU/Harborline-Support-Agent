@@ -72,6 +72,11 @@ in the GitHub Spec Kit structure so `/speckit.*` commands (or any coding agent) 
   τ²-bench retail pass^1 [P], OpenTelemetry traces in self-hosted Langfuse, Docker Compose
   deploy with GitHub Actions CI gates.
 
+## Demo
+
+`make demo` runs four recorded emails by script; `make demo-ui` lets you approve and release in the
+console. The guide is [docs/demo.md](docs/demo.md).
+
 ## Development
 
 Run `make hooks` once after cloning. It installs a git pre-commit hook that runs

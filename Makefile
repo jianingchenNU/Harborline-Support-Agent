@@ -13,7 +13,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
+.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo demo-ui kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -147,14 +147,17 @@ eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed
 # start the shared services and TEI (profile rag); run the one-shot pg-bootstrap on its own
 # (`up --wait` counts a one-shot's exit 0 as a failure; as in ci.yml); stop api, worker,
 # commerce-mcp and logistics-mock; build the template harborline_demo_template when it is
-# missing or stale (scripts/demo_db.py: migrations, checkpoint tables, KB ingest, the demo supervisor, the
+# missing or stale (scripts/demo_db.py: migrations, checkpoint tables, KB ingest, the demo accounts, the
 # logistics rows of the demo buyers); recreate harborline_demo from it; start the stack on it
 # (HARBORLINE_DB_NAME, Valkey DB 2 via HARBORLINE_VALKEY_DB; fake ERP, fixed clock 2026-12-08);
 # recreate commerce-mcp (a fresh fake ERP); issue the demo supervisor a one-day token that is
 # captured into the driver's environment and never shown; run the host-side driver on the demo
 # database. Only demo_db.py removes a database, and only the demo one or its template; no row
 # of any other database is touched. `make up` afterwards is the dev stack again.
+# `demo` does not need the console and does not start it (--scale console=0). `demo-ui` runs the same
+# lines with DEMO_UI set: the console starts, and the scripted run in the last line is left out.
 DEMO_SUPERVISOR ?= demo-supervisor@harborline.example
+DEMO_UI :=
 demo: env ## Demo set on its own database harborline_demo (recreated from a template each run): post the four demo emails to the containers (MODEL_MODE=replay, fake ERP, fixed clock 2026-12-08, TEI profile rag) and print each outcome
 	@echo "make demo: the demo runs on its own database harborline_demo, recreated from its template on every run (the dev database is not touched); make up afterwards is the dev stack again"
 	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1800 postgres valkey minio mailpit tei-embed tei-rerank
@@ -162,10 +165,17 @@ demo: env ## Demo set on its own database harborline_demo (recreated from a temp
 	$(COMPOSE) --profile erp --profile rag stop api worker commerce-mcp logistics-mock
 	$(UV) run --frozen python scripts/demo_db.py template
 	$(UV) run --frozen python scripts/demo_db.py reset
-	HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1800
+	HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1800 $(if $(DEMO_UI),,--scale console=0)
 	HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --no-deps --force-recreate --wait commerce-mcp
-	@set -o pipefail; demo_cred=$$($(UV) run --frozen python scripts/demo_db.py run -- python scripts/users.py issue-token --email $(DEMO_SUPERVISOR) --label demo --days 1 | tail -n 1) && \
+	@$(if $(DEMO_UI),exit 0; )set -o pipefail; demo_cred=$$($(UV) run --frozen python scripts/demo_db.py run -- python scripts/users.py issue-token --email $(DEMO_SUPERVISOR) --label demo --days 1 | tail -n 1) && \
 	HARBORLINE_DEMO_PAT="$$demo_cred" MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.driver
+
+# The port is asked from the running container, so a changed CONSOLE_PORT is followed. The driver
+# writes the access tokens to a file that only you can read and prints its path, never a token.
+demo-ui: DEMO_UI := 1
+demo-ui: demo ## The demo with a person: the same emails on the same database, but you approve and release in the console (docs/demo.md); Ctrl+C stops the waiting, the stack stays up
+	@address=$$($(COMPOSE) port console 3000) && \
+	MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.driver --console "http://localhost:$${address##*:}" --console-file .secrets/demo_console.txt
 
 kb-ingest: ## Chunk, embed (TEI, needs make up-rag) and store kb/*.md in app.kb_documents / kb_chunks; unchanged versions are skipped
 	$(UV) run --frozen python -m rag.ingest --kb-dir kb

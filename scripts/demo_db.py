@@ -6,7 +6,7 @@
 
 The demo never touches the dev database `harborline`: the template is built once from the
 repository (the three Alembic environments, the LangGraph checkpoint tables, the KB ingest, the
-demo supervisor, and the logistics rows of every order of the four demo buyers from data/build
+demo accounts, and the logistics rows of every order of the four demo buyers from data/build
 with the simulation clock at 2026-12-09T00:00:00Z) and each `make demo` recreates
 `harborline_demo` from it. Nothing is read from the dev database.
 
@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -58,6 +59,14 @@ CONNECT_ROLES = ("app_api", "app_worker", "logistics", "mcp", "mcp_app")
 DEMO_BUYERS = ("B-12931", "B-17873", "B-16923", "B-16353")
 SIM_CLOCK = "2026-12-09T00:00:00Z"
 DEMO_SUPERVISOR = "demo-supervisor@harborline.example"
+# (email, name, roles): `make demo` approves by script with the first; people sign in to the
+# console with the others (`make demo-ui`). The template holds no access token of any of them.
+DEMO_ACCOUNTS = (
+    (DEMO_SUPERVISOR, "Demo supervisor", "supervisor,finance"),
+    ("demo-sam@harborline.example", "Sam", "supervisor"),
+    ("demo-fei@harborline.example", "Fei", "finance"),
+    ("demo-lee@harborline.example", "Lee", "specialist"),
+)
 DEMO_VALKEY_DB = "2"
 
 # env name of each setting the children read a database from
@@ -462,6 +471,15 @@ async def _load_logistics(store_url: str, directory: Path) -> None:
         await engine.dispose()
 
 
+def create_accounts(env: Mapping[str, str]) -> None:
+    for email, name, roles in DEMO_ACCOUNTS:
+        create = [
+            sys.executable, "scripts/users.py", "create", "--email", email,
+            "--name", name, "--roles", roles,
+        ]  # fmt: skip
+        run_step(f"demo account {email}", create, env)
+
+
 def build_template(ex: Executor, seed_dir: Path, *, template: str = TEMPLATE_DATABASE) -> None:
     target = checked_name(template)
     for sql in TEMPLATE_SETUP:
@@ -478,11 +496,7 @@ def build_template(ex: Executor, seed_dir: Path, *, template: str = TEMPLATE_DAT
     run_step("alembic upgrade (mcp)", [*alembic, "-c", mcp_ini, "upgrade", "head"], env)
     run_step("checkpoint tables", [py, "scripts/checkpoints_setup.py"], env)
     run_step("kb ingest", [py, "-m", "rag.ingest", "--kb-dir", "kb"], env)
-    supervisor = [
-        py, "scripts/users.py", "create", "--email", DEMO_SUPERVISOR,
-        "--name", "Demo supervisor", "--roles", "supervisor,finance",
-    ]  # fmt: skip
-    run_step("demo supervisor", supervisor, env)
+    create_accounts(env)
     rows = logistics_rows(seed_dir, DEMO_BUYERS)
     with tempfile.TemporaryDirectory(prefix="demo-logistics-") as tmp:
         directory = Path(tmp)
@@ -519,7 +533,13 @@ def _run(command: Sequence[str]) -> int:
         return 2
     env = child_environment(os.environ, host_urls(), DEMO_DATABASE)
     verify_databases(env, DEMO_DATABASE)
-    return subprocess.run(argv, env=env, check=False).returncode  # noqa: S603
+    # Ctrl+C reaches the command too, and the command answers it: this process only waits for it
+    # (a handler, unlike SIG_IGN, is not inherited by the command).
+    before = signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        return subprocess.run(argv, env=env, check=False).returncode  # noqa: S603
+    finally:
+        signal.signal(signal.SIGINT, before)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
