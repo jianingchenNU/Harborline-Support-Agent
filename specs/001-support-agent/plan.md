@@ -903,7 +903,8 @@ M7 gate rounds 1 and 2: every run that ends with a person leaves its reason with
 `ticket.status_changed` when it brings the ticket into `human_review`, else (the ticket is there already and
 keeps its first reason, or another request is pending) in `ticket.review_requested`, and `release_check` judges the reason of the run that wrote the
 draft before the ticket's own. A reply that failed, is uncertain or was cut off is an open need too, read from
-`reply.failed`, `message.reply_uncertain` and the mail row `sending` (M7 gate round 3). No release before that run has ended (`processed_at`). Every failure of the
+`reply.failed`, `message.reply_uncertain` and the mail row `sending` (M7 gate round 3); so is a reply that a person released and that was not sent
+(`reply.released` without a `reply.sent`, not discarded; M7 gate round 4). No release before that run has ended (`processed_at`). Every failure of the
 job but the mail server's refusal is a `Retry`; the worker keeps no job results (`keep_result = 0`, the two
 cron jobs 3600 s), because a kept result blocks the job id. While another message of
 the ticket has an open need (one rule with its table, `agent.held_reply.other_open_need`; rest-api.md, "Open
