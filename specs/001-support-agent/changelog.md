@@ -55,6 +55,31 @@ Gaps 1 to 4 are **not fixed**. They are **owned by the model check from M8 on** 
 | 13 two internal-data lists: the `08` step checks another one than production uses | M8.0: one list |
 
 - **Older tests changed for gap 5 and the pin:** none.
+- **Delta review of gap 5 and the pin (d7dc6c6): PASS, no blocking finding.** Its non-blocking
+  findings:
+
+| Finding | What happens |
+|---|---|
+| An SLA step locks the request, then references the ticket; the API locks the ticket, then the request. A deadlock was reproduced under forced overlap (65 of 250 rounds at 2fc5948, 59 of 250 at d7dc6c6), so it is older than this change. Worst case: an approver's decision or takeover is rolled back as a whole and has to be repeated (probably a 500); the SLA step runs again at the next tick. No extra mail, no action without approval | known limit; the SLA cron stays off by default; fixed test first on the M7 backend track (tasks.md, note under M7.2) |
+| The pin's source scan does not see `dataclasses.replace`, `setattr`, an annotated assignment or a positional argument | known limit; the runtime check through `worker.main` covers today's only composition |
+| A decision given between the holding reply's decision and its claim does not stop it: "still under review" can arrive late | known limit: out of date, promises nothing; a takeover does hold it |
+| A send that raised is `failed` and not counted by the rate limit, for both senders, also when the mail server had accepted the mail | known limit |
+
+### Results as recorded and replayed on the final code (d7dc6c6)
+Replay of the committed cassettes on 2026-12-22, no model call, ledger file unchanged.
+
+| Suite | As recorded or last committed | Replayed on d7dc6c6 |
+|---|---|---|
+| Reply dev, round 4 | 7/10 | 7/10, 0 differences |
+| Reply test | **9/14, gate not met** | not replayable: recorded on drafter v4 and guard v2, both changed since |
+| Guard alone dev, guard v3 | 7/8 | 7/8, 0 differences |
+| Guard alone test | 8/8 | not replayable: recorded on guard v2 |
+| KB end-to-end dev, round 2 | 22/24 | 22/24, 0 differences |
+| KB end-to-end test | 84/86 (abstention 56/56) | 84/86, 0 differences |
+| SOP dev, both gather models (M5b replay) | 14/19 | 14/19 |
+| SOP test (M5b replay) | 15/20, gate not met | 15/20, the same five cases |
+| Classifier | 36/36 | 36/36 |
+| Bitext dev and test | 161/170 and 155/170 | 161/170 and 155/170 |
 
 ### Owner rulings on the reply eval (2026-12-21), as built in M6.5
 1. **Handoff.** `DraftOutput.handoff` is null, `conflicting_records`, `missing_data` or

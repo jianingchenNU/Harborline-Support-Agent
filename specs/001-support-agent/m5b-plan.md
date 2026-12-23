@@ -511,7 +511,8 @@ str | None = None, comment: str = ""}`. `reply_text` stays in the schema as rest
 (S14), so sending it is not a schema 422; a non-null value → 422 `edit_not_allowed` (reply text
 is M6). Any other unknown field → 422 `validation_error` (after auth). One transaction; lock order everywhere (API decision, API takeover, worker `escalate`,
 worker `request_approval`): the ticket row `FOR UPDATE` first, then the request row `FOR UPDATE`
-(no deadlock between the API and the worker). Checks in this order, first failure wins:
+(no deadlock between the API and these worker nodes; **not true for the SLA cron**, whose step locks
+the request first: changelog v1.1.22, delta review; fixed in M7). Checks in this order, first failure wins:
 
 | # | Check | Response |
 |---|---|---|
