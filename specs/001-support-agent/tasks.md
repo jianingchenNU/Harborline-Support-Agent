@@ -153,8 +153,8 @@ The owner approved the plan on 2026-12-22 (sign-in with the access token, a serv
 - [x] M7.B4 Sign-in with the access token, sessions, sign-out, origin defence
 - [x] M7.B5 Read operations (tickets, ticket, events), the queues, `overdue`, `ticket_flags`, `decisions[].user_name` and `draft_reply.citations` on the approvals (FR-HITL-02); the "never returned" test over every console answer
 - [x] M7.B6 Release and discard of a held reply: API decision, worker check and send, at most once
-- [ ] M7.B7 `make demo-ui` and `docs/demo.md`
-- [ ] M7.B8 (M7.4) Playwright e2e on the demo stack, run locally: approve a refund end-to-end; five screenshots in `docs/img/`
+- [x] M7.B7 `make demo-ui` and `docs/demo.md`
+- [x] M7.B8 (M7.4) Playwright e2e on the demo stack, run locally: approve a refund end-to-end; five screenshots in `docs/img/` (`make console-e2e-all`)
 
 **Screens** (built against the contract only)
 - [x] M7.C1 (M7.1) Console base: shell, sign-in, forwarding, API client, generated types, shared parts

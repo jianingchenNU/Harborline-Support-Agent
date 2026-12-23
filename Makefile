@@ -251,6 +251,20 @@ console-types-check: ## Console: fail when the committed API types are not those
 		fi; \
 	fi
 
+# The browser tests (apps/console/e2e, M7.B8): local only, never in CI, no model call. Their package
+# and lockfile are their own, so the console image and console-check stay as they are. The browser
+# runs in the Playwright image pinned in scripts/console_e2e.sh and writes the pictures of
+# docs/demo.md to docs/img. One run uses the demo up: every run needs a new demo-ui.
+console-e2e-install: ## Browser tests: npm ci from their lockfile and the type check, in the pinned Node container
+	$(CONSOLE_RUN) -w /app/e2e $(CONSOLE_NODE_IMAGE) npm ci
+	$(CONSOLE_RUN) -w /app/e2e --network none $(CONSOLE_NODE_IMAGE) npm run typecheck
+
+console-e2e: console-e2e-install ## Browser tests against a demo-ui that waits in another terminal (just started, nothing decided yet)
+	@COMPOSE='$(COMPOSE)' UV='$(UV)' ./scripts/console_e2e.sh run
+
+console-e2e-all: console-e2e-install ## Start demo-ui, run the browser tests, wait for the four results of the demo: one exit code
+	@COMPOSE='$(COMPOSE)' UV='$(UV)' ./scripts/console_e2e.sh all
+
 console-audit: ## Console: npm audit of the runtime packages; fails on a high or critical advisory
 	$(CONSOLE_RUN) $(CONSOLE_NODE_IMAGE) npm audit --omit=dev --audit-level=high
 

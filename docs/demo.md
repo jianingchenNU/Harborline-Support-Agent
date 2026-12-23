@@ -20,6 +20,9 @@ reply about money is sent only when a person releases it.
 Both use their own database, made new on every run. The first run takes longer, because it builds
 the images and loads the knowledge base. Run only one of the two at a time.
 
+`make console-e2e-all` runs `make demo-ui` and lets a test browser take the steps below. It also
+makes the pictures of this page again.
+
 ## A walk through the console
 
 Start `make demo-ui` and leave the terminal open: it says what it is waiting for. It prints the

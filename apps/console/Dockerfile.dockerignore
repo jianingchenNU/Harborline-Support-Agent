@@ -8,3 +8,4 @@
 **/*.tsbuildinfo
 **/next-env.d.ts
 apps/console/tests
+apps/console/e2e
