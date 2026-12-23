@@ -1,0 +1,652 @@
+"""Request and response models of the console API (M7.B2; contracts/openapi-console.json).
+
+Every model forbids extra keys, so a response that carries a field the contract does not name
+fails its test. A key with a default may be absent; every other key is always sent, also when its
+value is null. FastAPI documents these models but does not check a returned `JSONResponse`
+against them: `tests/fakes/console_contract.py` does that for every console response of the
+API tests.
+
+A `Literal` is used only where the database has a CHECK constraint or the code a closed set;
+`status_reason`, `flags` and event types are open sets (a screen shows an unknown value as it is).
+
+Text of an email, a draft or a photo description is untrusted: plain text, never markup.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    SecretStr,
+    StrictBool,
+    StrictInt,
+    field_validator,
+)
+
+from agent.classification import Classification
+from agent.normalize.enrich import VisionSummary
+from common.money import Money
+
+Role = Literal["specialist", "supervisor", "finance", "compliance", "admin"]
+KeyRole = Literal["supervisor", "finance"]
+Tier = Literal["R1", "R2", "R3"]
+RequestStatus = Literal[
+    "awaiting_approval", "approved", "rejected", "taken_over", "voided", "expired", "consumed"
+]
+ClosureReason = Literal[
+    "version_changed",
+    "verdict_changed",
+    "approvers_changed",
+    "policy_rejects",
+    "amount_above_eligible",
+    "ticket_not_actionable",
+    "erp_unavailable",
+    "token_expired",
+    "token_spent",
+    "execution_conflict",
+    "all_actions_executed",
+    "execution_refused",
+    "execution_unconfirmed",
+]
+PolicyDecision = Literal["auto_approve", "needs_approval", "reject", "needs_info", "escalate"]
+DecisionKind = Literal["approve", "edit", "reject", "takeover"]
+ActionType = Literal[
+    "send_document",
+    "create_claim",
+    "request_order_change",
+    "cancel_order",
+    "create_rma",
+    "update_contact",
+    "issue_credit_note",
+    "issue_refund",
+]
+TicketStatusName = Literal[
+    "new",
+    "triaged",
+    "in_progress",
+    "awaiting_approval",
+    "awaiting_customer",
+    "resolved",
+    "closed",
+    "escalated",
+    "human_review",
+    "reopened",
+]
+Priority = Literal["low", "normal", "high", "critical"]
+DraftKind = Literal["reply", "clarifying_question", "decline"]
+# `released` and `discarded` come with the migration of M7.B3
+DraftStatus = Literal["ready", "held", "superseded", "approved", "released", "discarded"]
+DeliveryStatus = Literal["pending", "sending", "sent", "failed"]
+TicketQueue = Literal["review", "specialist", "awaiting_approval", "escalated"]
+ActorType = Literal["user", "agent", "system"]
+
+ErrorCode = Literal[
+    "unauthenticated",
+    "validation_error",
+    "origin_not_allowed",
+    "role_not_permitted",
+    "requester_cannot_approve",
+    "no_missing_key_for_role",
+    "distinct_approvers_required",
+    "not_found",
+    "not_pending",
+    "stale_revision",
+    "ticket_not_actionable",
+    "stale_draft",
+    "not_held",
+    "not_releasable",
+    "not_discardable",
+    "newer_message",
+    "already_decided",
+    "edit_not_allowed",
+    "edit_currency_mismatch",
+    "invalid_amount",
+    "edit_exceeds_proposed_amount",
+    "edit_rejected_by_policy",
+    "reply_text_rejected",
+    "mint_failed",
+    "mint_refused",
+]
+
+MAX_COMMENT_CHARS = 1000
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# --- shared -----------------------------------------------------------------------------------
+class Finding(_Model):
+    """One finding of a check of a reply text: the name of the check and what it found."""
+
+    check: str
+    detail: str
+    source: Literal["code", "guard"] | None = Field(
+        default=None, description="Who found it; absent in the findings of an error."
+    )
+
+
+class ErrorBody(_Model):
+    """The body of every error. `error` is the code; the other keys belong to single codes and
+    are absent otherwise. No error repeats what the client sent."""
+
+    error: ErrorCode
+    status: str | None = Field(
+        default=None,
+        description="`not_pending`: the request's effective status."
+        " `already_decided`: `released` or `discarded`.",
+    )
+    revision: StrictInt | None = Field(
+        default=None, description="`stale_revision`: the current revision."
+    )
+    reason: str | None = Field(
+        default=None,
+        description="`not_releasable`, `not_discardable`: the hold reason that forbids it.",
+    )
+    findings: list[Finding] | None = Field(
+        default=None, description="`reply_text_rejected`: the checks that refused the text."
+    )
+    decision: PolicyDecision | None = Field(
+        default=None, description="`edit_rejected_by_policy`: the verdict on the edited amount."
+    )
+    rule_ids: list[str] | None = Field(
+        default=None, description="`edit_rejected_by_policy`: the rules of that verdict."
+    )
+
+
+class PhotoSummary(VisionSummary):
+    """What the vision model saw in a photo (model output, untrusted text)."""
+
+
+# --- sign-in ----------------------------------------------------------------------------------
+class LoginBody(_Model):
+    access_token: SecretStr = Field(
+        description="The personal access token. A malformed, unknown, expired or revoked token and"
+        " an inactive user all give the same 401."
+    )
+
+
+class SessionUser(_Model):
+    """The signed-in person. Never a token or a session id."""
+
+    user_id: UUID
+    name: str
+    roles: list[Role]
+
+
+# --- approvals --------------------------------------------------------------------------------
+class ApprovalQueueItem(_Model):
+    id: UUID
+    ticket_id: UUID
+    ticket_no: StrictInt
+    round: StrictInt = Field(description="0, 1 or 2.")
+    tier: Tier
+    revision: StrictInt
+    approvers_required: list[KeyRole]
+    keys_given: list[KeyRole] = Field(description="Roles whose key counts now.")
+    keys_missing: list[KeyRole]
+    assigned_to: str = Field(description="`pool:<role>`.")
+    due_at: datetime
+    overdue: StrictBool = Field(
+        description="Set by the server: due and still waiting for a decision."
+    )
+    status: RequestStatus
+
+
+class ApprovalQueue(_Model):
+    items: list[ApprovalQueueItem] = Field(description="At most 500, the earliest `due_at` first.")
+
+
+class ActionPayload(BaseModel):
+    """The arguments of the tool call; the keys depend on `action_type`."""
+
+    model_config = ConfigDict(extra="allow")
+
+    amount: Money | None = Field(
+        default=None, description="Only on `issue_credit_note` and `issue_refund`."
+    )
+
+
+class VersionSource(_Model):
+    tool: str
+    args: dict[str, Any]
+
+
+class ApprovalAction(_Model):
+    """A proposed action (contracts/agent-state.md `ProposedAction`)."""
+
+    action_type: ActionType
+    tier: Tier
+    so_no: str | None = Field(description="The sales order; null for a contact change.")
+    sop_ordinal: StrictInt
+    payload: ActionPayload
+    expected_version: str | None
+    approval_version: str | None
+    payload_hash: str
+    idempotency_key: str
+    rationale: str
+    version_source: VersionSource | None = None
+    follow_up: Literal["money"] | None = Field(
+        default=None, description="`money`: a money action follows once this claim exists."
+    )
+
+
+class Verdict(_Model):
+    """The policy engine's verdict on the action at the same index."""
+
+    policy_id: str
+    policy_version: str
+    decision: PolicyDecision
+    approvers: list[str]
+    approval_level: str | None
+    rule_ids: list[str]
+    computed: dict[str, Money | StrictBool | StrictInt | str] = Field(
+        description="The facts the rules computed (amounts, days, rates); a decimal or a date is"
+        " a string."
+    )
+    reasons: list[str]
+    resolution: str | None
+    ask_for: list[str]
+
+
+class DecidedAmount(_Model):
+    amount_minor: StrictInt
+    currency: str
+
+
+class DecidedEdit(_Model):
+    action_index: StrictInt
+    amount: DecidedAmount
+
+
+class ApprovalDecisionRow(_Model):
+    id: UUID
+    revision: StrictInt = Field(
+        description="A key counts for this revision only; an edit starts a new one."
+    )
+    user_id: UUID
+    user_name: str
+    decision: DecisionKind
+    role_key: KeyRole | None = Field(description="The key given; null for reject and takeover.")
+    edited_action: DecidedEdit | None
+    policy_version: str | None
+    comment: str
+    at: datetime
+    replaces_decision_id: UUID | None
+
+
+class DraftReply(_Model):
+    """The latest draft of the request's message that is not superseded."""
+
+    draft_id: UUID
+    version: StrictInt
+    kind: DraftKind
+    language: str
+    subject: str
+    body_text: str
+    status: DraftStatus
+    findings: list[Finding]
+
+
+class ApprovalPhoto(_Model):
+    attachment_id: UUID
+    filename: str
+    summary: PhotoSummary | None
+
+
+class ApprovalDetail(_Model):
+    id: UUID
+    ticket_id: UUID
+    ticket_no: StrictInt
+    message_id: UUID = Field(description="The buyer message the request belongs to.")
+    round: StrictInt
+    tier: Tier
+    status: RequestStatus
+    closure_reason: ClosureReason | None
+    revision: StrictInt = Field(description="Send it back with the decision.")
+    approvers_required: list[KeyRole]
+    keys_given: list[KeyRole]
+    keys_missing: list[KeyRole]
+    assigned_to: str
+    requested_at: datetime
+    due_at: datetime
+    overdue: StrictBool
+    decided_at: datetime | None
+    actions: list[ApprovalAction] = Field(description="As approved once edited, else proposed.")
+    proposed_actions: list[ApprovalAction] = Field(
+        description="As the agent proposed them: the upper limit of an edited amount."
+    )
+    verdicts: list[Verdict | None] = Field(
+        description="By action index; null for an action without a policy. The verdict on the"
+        " proposed amount: an edit does not change it."
+    )
+    decisions: list[ApprovalDecisionRow] = Field(description="Of every revision, oldest first.")
+    draft_reply: DraftReply | None
+    photos: list[ApprovalPhoto]
+
+
+class DecisionPending(_Model):
+    """A key was given; another role's key is missing."""
+
+    approval_id: UUID
+    status: Literal["awaiting_approval"]
+    revision: StrictInt
+    keys_missing: list[KeyRole]
+
+
+class DecisionApproved(_Model):
+    approval_id: UUID
+    status: Literal["approved"]
+    revision: StrictInt
+    keys_missing: list[KeyRole] = Field(description="Always empty.")
+    resume_enqueued: StrictBool = Field(
+        description="False: the decision stands, the worker picks it up later."
+    )
+
+
+class DecisionEnded(_Model):
+    approval_id: UUID
+    status: Literal["rejected", "taken_over"]
+    resume_enqueued: StrictBool
+
+
+class DecisionResult(
+    RootModel[
+        Annotated[DecisionPending | DecisionApproved | DecisionEnded, Field(discriminator="status")]
+    ]
+):
+    """By `status`."""
+
+
+# --- tickets ----------------------------------------------------------------------------------
+class Assignee(_Model):
+    user_id: str
+    name: str | None = Field(description="Null when no user has this id.")
+
+
+class TicketSummary(_Model):
+    id: UUID
+    ticket_no: StrictInt = Field(description="Shown as `HL-#<ticket_no>`.")
+    status: TicketStatusName
+    status_reason: str | None
+    flags: list[str]
+    priority: Priority | None
+    primary_intent: str | None
+    assignee: Assignee | None
+    sla_due_at: datetime | None
+    overdue: StrictBool = Field(
+        description="Set by the server: `sla_due_at` has passed and the ticket is neither"
+        " `resolved` nor `closed`."
+    )
+    has_held_reply: StrictBool = Field(description="`held_reply` of the ticket is not null.")
+    created_at: datetime
+    updated_at: datetime
+
+
+class TicketList(_Model):
+    items: list[TicketSummary] = Field(description="Highest `ticket_no` first, 50 per page.")
+    next_cursor: str | None = Field(description="Null on the last page.")
+
+
+class MessageAttachment(_Model):
+    """A name and a summary; there is no download."""
+
+    id: UUID
+    filename: str
+    mime: str
+    size: StrictInt
+    quarantined: StrictBool
+    quarantine_reason: str | None
+    summary: PhotoSummary | None = Field(description="Only for a photo the vision model read.")
+
+
+class TicketMessage(_Model):
+    id: UUID
+    direction: Literal["inbound", "outbound"]
+    channel: str
+    from_addr: str
+    to_addrs: list[str]
+    subject: str | None
+    body_text: str | None
+    body_en: str | None = Field(description="The English working text of the newest part.")
+    language: str | None
+    received_at: datetime = Field(description="For an outbound message: when it was sent.")
+    processed_at: datetime | None = Field(description="Null while the worker is not done.")
+    sender_verified: StrictBool | None = Field(description="Null for an outbound message.")
+    from_ticket_buyer: StrictBool | None = Field(
+        description="The verified sender is a contact of this ticket's buyer; label any other"
+        " inbound message. Null for an outbound message."
+    )
+    verification_reasons: list[str] = Field(
+        description="Why an inbound sender is not verified; empty until the worker checked it."
+    )
+    classification: Classification | None
+    attachments: list[MessageAttachment]
+
+
+class Actor(_Model):
+    type: ActorType
+    user_id: UUID | None = Field(description="Only for `user`.")
+    name: str | None = Field(description="Only for `user`.")
+
+
+class DraftDelivery(_Model):
+    status: DeliveryStatus
+    sent_at: datetime | None
+
+
+class TicketDraft(_Model):
+    """One version of a reply; its text never changes."""
+
+    id: UUID
+    message_id: UUID
+    version: StrictInt = Field(description="Counts per message, not per ticket.")
+    kind: DraftKind
+    status: DraftStatus = Field(
+        description="No `sent`: `delivery` says whether it went out. An approver's text stays"
+        " `approved` when it is held."
+    )
+    language: str
+    subject: str
+    body_text: str
+    author: Actor
+    created_at: datetime
+    findings: list[Finding]
+    delivery: DraftDelivery | None = Field(description="Null until a send was started.")
+
+
+class ReleaseBlock(_Model):
+    """The error a release would get now."""
+
+    code: Literal["not_held", "not_releasable", "newer_message"]
+    reason: str | None = Field(description="`not_releasable`: the reason that forbids it.")
+
+
+class HeldReply(_Model):
+    """The ticket's newest draft when it is held and nobody has decided it."""
+
+    draft_id: UUID
+    message_id: UUID
+    reason: str = Field(description="From the draft's last `draft.held` event.")
+    held_at: datetime
+    release_blocked_by: ReleaseBlock | None = Field(
+        description="Null: a specialist or a supervisor may release it. The release checks again."
+    )
+    can_discard: StrictBool
+
+
+class TicketApproval(_Model):
+    """A summary, also for people who may not open the approval itself."""
+
+    id: UUID
+    message_id: UUID
+    round: StrictInt
+    tier: Tier
+    status: RequestStatus
+    closure_reason: ClosureReason | None
+    revision: StrictInt
+    action_types: list[ActionType]
+    approvers_required: list[KeyRole]
+    keys_given: list[KeyRole]
+    keys_missing: list[KeyRole]
+    requested_at: datetime
+    due_at: datetime
+    overdue: StrictBool
+    decided_at: datetime | None
+
+
+class ExecutedAction(_Model):
+    """One `action.executed` event: also a write that failed (`outcome` other than `ok`)."""
+
+    event_id: StrictInt
+    at: datetime
+    approval_id: UUID | None = Field(description="Null for an action that needed no approval.")
+    round: StrictInt
+    action_index: StrictInt
+    action_type: ActionType
+    entity_id: str | None
+    outcome: str
+    error_type: str | None
+    code: str | None
+    result_ids: dict[str, StrictInt | str]
+
+
+class CaseIntent(_Model):
+    intent: str | None
+    confidence: float | None
+
+
+class CaseIntents(_Model):
+    primary: CaseIntent
+    secondary: list[CaseIntent]
+
+
+class CaseSender(_Model):
+    from_header: str | None
+    reply_to: str | None
+    verified: StrictBool
+    verification_reasons: list[str]
+
+
+class CaseEntities(_Model):
+    so_numbers: list[str]
+    po_numbers: list[str]
+    invoice_numbers: list[str]
+    bl_numbers: list[str]
+    container_numbers: list[str]
+
+
+class CaseAction(_Model):
+    action_type: str | None
+    tier: str | None
+    entity_id: str | None
+
+
+class CaseVerdict(_Model):
+    policy_id: str | None
+    policy_version: str | None
+    decision: str | None
+    rule_ids: list[str]
+
+
+class CaseFile(_Model):
+    """The escalation case file of one message. Not every key of the stored file is here."""
+
+    id: UUID
+    message_id: UUID
+    created_at: datetime
+    reasons: list[str]
+    flags: list[str]
+    signals: list[str]
+    intents: CaseIntents | None
+    sender: CaseSender
+    entities: CaseEntities
+    proposed_actions: list[CaseAction]
+    verdicts: list[CaseVerdict]
+
+
+class CaseFiles(_Model):
+    count: StrictInt = Field(description="How many exist, for every role.")
+    items: list[CaseFile] | None = Field(
+        description="Only for supervisor, compliance and admin; null for the other roles."
+    )
+
+
+class TicketDetail(TicketSummary):
+    language: str | None
+    buyer_id: str | None = Field(description="Null until a verified contact wrote.")
+    escalated_to: Literal["compliance"] | None
+    messages: list[TicketMessage] = Field(description="Oldest first.")
+    drafts: list[TicketDraft] = Field(description="Every version, oldest first.")
+    held_reply: HeldReply | None
+    approvals: list[TicketApproval] = Field(description="Oldest first.")
+    executed_actions: list[ExecutedAction] = Field(description="In event order.")
+    case_files: CaseFiles
+
+
+class TicketEventItem(_Model):
+    id: StrictInt
+    type: str
+    actor: Actor
+    at: datetime
+    payload: dict[str, Any] = Field(
+        description="Ids, codes, amounts and versions (rest-api.md, event tables), without the"
+        " keys `raw_sha256` and `against`."
+    )
+    policy_version: str | None
+    trace_id: str | None = Field(description="Always null before M8.2.")
+
+
+class TicketEventList(_Model):
+    items: list[TicketEventItem] = Field(
+        description="Ascending `id`, 100 per page. Sort by `id`, not by time."
+    )
+    next_cursor: str | None = Field(description="Null on the last page.")
+
+
+class TakeoverResult(_Model):
+    ticket_id: UUID
+    status: TicketStatusName
+    assignee_id: str
+    open_approvals: list[UUID] = Field(description="The pending requests this takeover ended.")
+    resume_enqueued: StrictBool | None = Field(
+        default=None, description="Absent when no request was ended."
+    )
+
+
+class ReplyDecisionBody(_Model):
+    """`{}` is a valid body. No reply text can be sent: a release never changes the text."""
+
+    comment: str = Field(default="", max_length=MAX_COMMENT_CHARS)
+
+    @field_validator("comment")
+    @classmethod
+    def _storable(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("the text contains a NUL character")
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("the text contains a lone surrogate") from None
+        return value
+
+
+class ReleaseResult(_Model):
+    """The same answer when the release is repeated."""
+
+    draft_id: UUID
+    status: Literal["released"]
+    send_enqueued: StrictBool = Field(
+        description="False: the decision stands, but the send is not queued; release again."
+    )
+
+
+class DiscardResult(_Model):
+    draft_id: UUID
+    status: Literal["discarded"]

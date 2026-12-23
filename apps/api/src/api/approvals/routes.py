@@ -8,6 +8,9 @@
 | POST | /v1/approvals/{id}/decision | supervisor, finance (§3.3) |
 | POST | /v1/tickets/{id}/takeover | specialist, supervisor, finance, compliance, admin (§6.4) |
 
+The decorators' `docs(...)` only document (M7.B2, contracts/openapi-console.json): a returned
+`JSONResponse` is not checked by FastAPI; the API tests check it against the models.
+
 Every approvals request first purges expired token rows and those of closed requests (§2.6).
 """
 
@@ -15,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import datetime
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -27,15 +30,13 @@ from api.approvals import minting, service
 from api.approvals.errors import ApiError
 from api.approvals.keys import key_state
 from api.auth import AuthenticatedUser, authenticated_user
+from api.console.models import KeyRole, RequestStatus
+from api.console.operations import docs
 from common.logging import get_logger
 
 _log = get_logger(__name__)
 
 READ_ROLES = frozenset({"supervisor", "finance", "compliance"})
-RequestStatus = Literal[
-    "awaiting_approval", "approved", "rejected", "taken_over", "voided", "expired", "consumed"
-]
-KeyRole = Literal["supervisor", "finance"]
 QUEUE_LIMIT = 500
 
 _PURGE = text(
@@ -145,7 +146,7 @@ def build_router(
             body["resume_enqueued"] = await resume(outcome.resume)
         return JSONResponse(body)
 
-    @router.get("/approvals")
+    @router.get("/approvals", **docs("approvals_list"))
     async def queue(  # pyright: ignore[reportUnusedFunction]
         user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
         status: RequestStatus = "awaiting_approval",
@@ -185,7 +186,7 @@ def build_router(
                 )
         return JSONResponse({"items": items})
 
-    @router.get("/approvals/{approval_id}")
+    @router.get("/approvals/{approval_id}", **docs("approvals_detail"))
     async def detail(  # pyright: ignore[reportUnusedFunction]
         approval_id: UUID,
         user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
@@ -272,7 +273,7 @@ def build_router(
             }
         )
 
-    @router.post("/approvals/{approval_id}/decision")
+    @router.post("/approvals/{approval_id}/decision", **docs("approvals_decide"))
     async def decision(  # pyright: ignore[reportUnusedFunction]
         approval_id: UUID,
         body: service.DecisionBody,
@@ -309,7 +310,7 @@ def build_router(
             )
         )
 
-    @router.post("/tickets/{ticket_id}/takeover")
+    @router.post("/tickets/{ticket_id}/takeover", **docs("tickets_takeover"))
     async def takeover(  # pyright: ignore[reportUnusedFunction]
         ticket_id: UUID,
         user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008

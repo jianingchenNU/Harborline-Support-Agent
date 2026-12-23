@@ -70,8 +70,8 @@ Key decisions:
 | Observability | OpenTelemetry SDK (GenAI semantic conventions) → **Langfuse** (self-hosted, OTel-native ingestion); Prometheus + Grafana; structlog JSON | Open-source, self-hostable traces + evals + prompt mgmt; standard OTel | LangSmith (SaaS, fine alternative), Phoenix |
 | Evals | pytest + custom harness, LLM-judge rubrics, Langfuse datasets/experiments, τ²-bench adapter | Reproducible, CI-gated | Only ad-hoc manual review |
 | BDD | `pytest-bdd` (Gherkin), tags `@deterministic @live @security @chat` | Same runner as unit tests | behave (separate runner) |
-| Frontend | Next.js (App Router) + TypeScript + shadcn/ui + TanStack Query; SSE for live updates | Industry default for internal consoles | Streamlit (not production UX) |
-| Auth | OIDC-ready; v1: email+password with Argon2 + JWT (short-lived) + refresh; RBAC roles | Simple, swappable for Auth0/Entra later | Building custom SSO |
+| Frontend | Next.js (App Router) + TypeScript + shadcn/ui + TanStack Query; polling every 5 s while the tab is visible (owner decision D7, 2026-12-22) | Industry default for internal consoles | Streamlit (not production UX) |
+| Auth | OIDC-ready; v1 (owner decision D1, 2026-12-22): sign-in with the personal access token, then an opaque server-side session in an HttpOnly cookie; no password; RBAC roles | No second secret, sign-out and revocation work at once, swappable for Auth0/Entra later | Email and password; JWT + refresh; building custom SSO |
 | Email | `EmailChannel` adapter. v1 (owner, 2026-12-16): no real mailbox — inbound is `.eml` fixtures posted to the generic signed webhook (`contracts/rest-api.md`), a provider adapter can be added behind the same port; outbound through one outbound-mail port to Mailpit | Realistic, testable with .eml fixtures | IMAP polling only |
 | Packaging/Deploy | Docker multi-stage images, Docker Compose (dev + single-VM prod) behind Caddy (auto-TLS); GHCR; GitHub Actions; optional Helm chart (P3) | "Actually deployable" on a USD 20–40/month VM | Kubernetes-first (overhead for a portfolio deploy) |
 | Config/secrets | pydantic-settings, `.env` (dev), SOPS-encrypted env files or cloud secret manager (prod) | 12-factor | Secrets in compose files |
@@ -310,7 +310,7 @@ Key decisions:
 ```
 .
 ├── apps/
-│   ├── api/                 # FastAPI: webhooks, tickets, approvals, kb admin, auth, SSE
+│   ├── api/                 # FastAPI: webhooks, tickets, approvals, auth (KB admin: after M7)
 │   ├── worker/              # arq worker: runs graphs, ingestion, embeddings, SLA cron
 │   └── console/             # Next.js agent console
 ├── services/
@@ -1908,6 +1908,13 @@ or address before connecting; its errors carry the exception class only.
   (`api.auth.PatAuthMiddleware`); roles are read from `app.users` on every request; tokens,
   headers and digests are never logged (a structlog processor also redacts `hlpat_` and JWT
   shapes, after exception formatting).
+  From M7 (M7.B4, owner approval 2026-12-22): the console posts the personal access token once to
+  `/v1/auth/login` and gets an opaque session (32 random bytes, stored as SHA-256 only) in the cookie
+  `__Host-hl_session` (HttpOnly, Secure, SameSite=Strict); 30 minutes idle, 8 hours at most, on the
+  real clock. The session records the id of the access token and ends when that is revoked or
+  expires. An approval key given in a session records the same id, counts as before and outlives the
+  session. Requests that change something also need the console's own header and origin. The
+  browser never stores the access token (`contracts/rest-api.md` "Console").
 - Approval signing key (M5.4d, m5b-plan §9): readable by the api only (single read-only file
   mount, the api runs as the host uid/gid in dev); the api refuses to start without a valid key;
   the worker refuses to start when `APPROVAL_SIGNING_KEY_FILE` is set; only
@@ -1991,7 +1998,8 @@ or address before connecting; its errors carry the exception class only.
   — no row value or bind parameter (e.g. a token) reaches the server log.
 - `reply_drafts` (M6.1, migration 0008): id, ticket_id → tickets, message_id → messages,
   version ≥ 1 (unique per message), kind (`reply` | `clarifying_question` | `decline`), status
-  (`ready` | `held` | `approved` | `superseded` | `sent`), language, subject, body_text,
+  (`ready` | `held` | `approved` | `superseded`; M7.B3 adds `released` and `discarded`; there is no
+  `sent`: the `outbound_messages` row of the draft says whether it went out), language, subject, body_text,
   paragraphs (JSON, the model's paragraphs with their citations), commitments (JSON), author
   (`agent` or `user:<uuid>`), edited_by → users (null for the agent), created_at. Written by
   the worker (`draft_reply`, `send_gate`) and by the API (an approver's edited text); grants
