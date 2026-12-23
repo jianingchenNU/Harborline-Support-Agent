@@ -108,11 +108,17 @@ export function HeldReplySection({ ticket, now }: { ticket: TicketDetail; now: n
   );
 }
 
-/** The newest draft, if it was released and no send has been started. */
-function unsentRelease({ drafts, held_reply }: TicketDetail): TicketDraft | null {
+/**
+ * The newest draft, if it was released and its sending has not started, or started without a result
+ * so far. Releasing again repeats the job; for a started one it finds out, and never sends twice.
+ */
+function unsentRelease({ drafts, flags, held_reply }: TicketDetail): TicketDraft | null {
   const newest = drafts.at(-1);
-  const unsent = newest?.status === "released" && newest.delivery === null;
-  return held_reply === null && unsent ? newest : null;
+  if (held_reply !== null || newest?.status !== "released") return null;
+  const open =
+    newest.delivery === null ||
+    (newest.delivery.status === "sending" && !flags.includes("reply_uncertain"));
+  return open ? newest : null;
 }
 
 function decisionPath(ticket: TicketDetail, draftId: string, action: Action) {
@@ -239,12 +245,17 @@ function ReleaseAgain({ ticket, draft }: { ticket: TicketDetail; draft: TicketDr
   });
   const { state } = decision;
   const queued = state.status === "done" && state.result.send_enqueued;
+  const started = draft.delivery !== null;
   return (
     <div className="grid justify-items-start gap-2 text-sm">
       <p role="status">
         {queued
-          ? "The sending is queued."
-          : "This reply is released, but sending has not started. If that does not change soon, release it again. It is still sent only once."}
+          ? started
+            ? "The check is queued."
+            : "The sending is queued."
+          : started
+            ? "Sending has started, but there is no result yet. If that does not change soon, check again. The reply is not sent twice."
+            : "This reply is released, but sending has not started. If that does not change soon, release it again. It is still sent only once."}
       </p>
       <ConflictNotice decision={decision} />
       {state.status === "done" && !queued && (
@@ -259,7 +270,7 @@ function ReleaseAgain({ ticket, draft }: { ticket: TicketDetail; draft: TicketDr
           disabled={decision.locked}
           onClick={() => void decision.decide({})}
         >
-          Release again
+          {started ? "Check again" : "Release again"}
         </Button>
       )}
     </div>

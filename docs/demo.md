@@ -94,7 +94,8 @@ The third and fourth email are posted after you have released the reply to the s
 - Only *Approve* continues with recorded answers (see step 3).
 - The terminal waits up to 30 minutes for each decision. Ctrl+C stops the waiting; the console stays
   up, but the emails that were not posted yet are not posted. Start again with `make demo-ui`.
-- The access tokens are valid for one day and only for the demo database.
+- The access tokens work only for the demo database, as long as that demo runs: its clock stands still,
+  so they do not expire by themselves. The next demo makes a new database and new tokens.
 
 ## Back to development
 
