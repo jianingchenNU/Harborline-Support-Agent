@@ -14,6 +14,7 @@ The round trip and the lock test run on the migration database (`fakes.migration
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 import uuid
 from collections.abc import AsyncIterator
@@ -345,6 +346,73 @@ async def test_no_role_but_the_api_has_any_right_on_sessions() -> None:
         rights = {r[0]: r[1] for r in (await c.execute(text(sql))).all()}
     assert set(RUNTIME_ROLES) <= set(rights)
     assert [role for role, any_right in rights.items() if any_right] == ["app_api"]
+
+
+REVIVE = "ended_at = NULL, end_reason = NULL"
+ON_AN_ENDED_SESSION = {
+    "revive": REVIVE,
+    "another-reason": "end_reason = 'expired'",
+    "another-time": "ended_at = ended_at + interval '1 second'",
+    "touch": "last_seen_at = last_seen_at + interval '1 second'",
+    "same-values": "last_seen_at = last_seen_at",
+}
+# new values that every constraint and foreign key accepts: only a guard refuses them
+NEVER_CHANGES = {
+    "session_sha256": "session_sha256 = repeat('b', 64)",
+    "user_id": "user_id = :other_user",
+    "pat_id": "pat_id = :other_pat",
+    "created_at": "created_at = created_at - interval '1 second'",
+    "expires_at": "expires_at = expires_at + interval '1 hour'",
+}
+
+
+async def session_row(c: AsyncConnection, sid: uuid.UUID) -> Any:
+    sql = "SELECT to_jsonb(s)::text FROM app.user_sessions s WHERE id = :id"
+    return (await c.execute(text(sql), {"id": sid})).scalar_one()
+
+
+@pytest.mark.parametrize("role", ["api", "owner"])
+@pytest.mark.parametrize("change", list(ON_AN_ENDED_SESSION))
+async def test_an_ended_session_stays_ended(who: dict[str, Any], role: str, change: str) -> None:
+    async with rolled_back(role) as c:
+        sid = (await c.execute(text(INSERT_SESSION), session_args(who))).scalar_one()
+        await allowed(
+            c,
+            "UPDATE app.user_sessions SET last_seen_at = now(), ended_at = now(),"
+            " end_reason = 'signed_out' WHERE id = :id",
+            id=sid,
+        )
+        before = await session_row(c, sid)
+        message = await refused(
+            c,
+            f"UPDATE app.user_sessions SET {ON_AN_ENDED_SESSION[change]} WHERE id = :id",
+            id=sid,
+        )
+        assert "ended" in message.lower(), message
+        assert await session_row(c, sid) == before
+
+
+@pytest.mark.parametrize("column", list(NEVER_CHANGES))
+async def test_what_a_session_was_opened_with_never_changes(
+    who: dict[str, Any], column: str
+) -> None:
+    """For the owner; `app_api` has no UPDATE of these columns at all."""
+    async with rolled_back("owner") as c:
+        other_user = await pg.add_user(c)
+        other_pat, _ = await pg.add_pat(c, other_user)
+        sid = (await c.execute(text(INSERT_SESSION), session_args(who))).scalar_one()
+        await allowed(c, "UPDATE app.user_sessions SET last_seen_at = now() WHERE id = :id", id=sid)
+        before = await session_row(c, sid)
+        assignment = NEVER_CHANGES[column]
+        values = {"other_user": other_user, "other_pat": other_pat}
+        message = await refused(
+            c,
+            f"UPDATE app.user_sessions SET {assignment} WHERE id = :id",
+            id=sid,
+            **{k: v for k, v in values.items() if f":{k}" in assignment},
+        )
+        assert "permission denied" not in message.lower(), message
+        assert await session_row(c, sid) == before
 
 
 # --- reply_decisions ---------------------------------------------------------------------------
@@ -708,18 +776,35 @@ async def seed_older_rows(db: MigrationDb) -> dict[str, Any]:
     }
 
 
-async def seed_new_rows(db: MigrationDb, who: dict[str, Any]) -> list[uuid.UUID]:
-    """Rows only 0013 can hold; the drafts of the new statuses (one of them sent)."""
+async def seed_new_rows(db: MigrationDb, who: dict[str, Any]) -> dict[str, str]:
+    """Rows only 0013 can hold. Returns the status each draft of a new status has after the
+    downgrade: a released one whose mail has a row is `ready` (what an automatically sent reply
+    has), every other one `held`."""
+    after: dict[str, str] = {}
     async with on_migration_db(db) as c:
         t, m = who["ticket_id"], who["message_id"]
-        released = await add_draft(c, t, m, 5, "released")
-        discarded = await add_draft(c, t, m, 6, "discarded")
-        for decision, draft in (
-            ("release", released),
-            ("release", released),
-            ("discard", discarded),
+        for version, (status, outbound, expected) in enumerate(
+            (
+                ("released", "sent", "ready"),
+                ("released", "sending", "ready"),
+                ("released", None, "held"),
+                ("discarded", None, "held"),
+            ),
+            start=5,
         ):
+            draft = await add_draft(c, t, m, version, status)
+            after[str(draft)] = expected
+            decision = "discard" if status == "discarded" else "release"
             await c.execute(text(INSERT_DECISION), decision_args(who, draft, decision=decision))
+            if outbound is not None:
+                await c.execute(
+                    text(
+                        "INSERT INTO app.outbound_messages (ticket_id, message_id, kind,"
+                        " template_version, to_addr, status, draft_id)"
+                        " VALUES (:t, :m, 'reply', 'v', 'x@m7b3.example', :s, :d)"
+                    ),
+                    {"t": t, "m": m, "s": outbound, "d": draft},
+                )
         await c.execute(text(INSERT_SESSION), session_args(who))
         await c.execute(
             text(
@@ -728,15 +813,18 @@ async def seed_new_rows(db: MigrationDb, who: dict[str, Any]) -> list[uuid.UUID]
             ),
             session_args(who),
         )
-        await c.execute(
-            text(
-                "INSERT INTO app.outbound_messages (ticket_id, message_id, kind,"
-                " template_version, to_addr, status, draft_id)"
-                " VALUES (:t, :m, 'reply', 'v', 'x@m7b3.example', 'sent', :d)"
-            ),
-            {"t": t, "m": m, "d": released},
-        )
-    return [released, discarded]
+    return after
+
+
+def with_statuses(rows: list[tuple[str, str]], statuses: dict[str, str]) -> list[tuple[str, str]]:
+    """Draft rows with these statuses; the `xmin` of a row named in `statuses` is not compared."""
+    out: list[tuple[str, str]] = []
+    for content, xmin in rows:
+        row = json.loads(content)
+        if row["id"] in statuses:
+            row["status"], xmin = statuses[row["id"]], ""
+        out.append((json.dumps(row, sort_keys=True), xmin))
+    return sorted(out)
 
 
 def kb_grants(db: MigrationDb) -> set[tuple[str, str]]:
@@ -755,7 +843,7 @@ def test_the_revision_chains_onto_0012_and_is_the_head() -> None:
     assert str(mig.revisions()[REVISION].down_revision) == BEFORE
 
 
-async def test_up_down_up_keeps_every_older_row(migration_db: MigrationDb) -> None:
+async def test_up_down_up_keeps_every_row(migration_db: MigrationDb) -> None:
     assert REVISION in mig.revisions(), "there is no migration 0013"
     run(migration_db, "upgrade", "head")
     run(migration_db, "downgrade", BEFORE)
@@ -772,12 +860,22 @@ async def test_up_down_up_keeps_every_older_row(migration_db: MigrationDb) -> No
         assert f"{REVISION} (head)" in run(migration_db, "current")
         run(migration_db, "check")
 
-        new_drafts = await seed_new_rows(migration_db, who)
+        after = await seed_new_rows(migration_db, who)
+        newer = snapshot(migration_db, tables)
 
         run(migration_db, "downgrade", BEFORE)
         assert app_tables(migration_db) == tables
-        # what 0012 cannot hold is discarded (with the outbound row that names it); nothing else
-        assert snapshot(migration_db, tables) == older
+        # no row is lost (a sent mail keeps its record); only the new statuses are replaced
+        down = snapshot(migration_db, tables)
+        drafts, newer_drafts = down.pop("reply_drafts"), newer.pop("reply_drafts")
+        assert down == newer
+        assert with_statuses(drafts, after) == with_statuses(newer_drafts, after)
+        with migration_db.connect() as c:
+            found = c.execute(
+                "SELECT id::text, status FROM app.reply_drafts WHERE id = ANY (%s::uuid[])",
+                (list(after),),
+            ).fetchall()
+        assert dict(found) == after
         assert kb_grants(migration_db) == set()
         async with on_migration_db(migration_db, commit=False) as c:
             for draft_status in NEW_STATUSES:
@@ -787,20 +885,19 @@ async def test_up_down_up_keeps_every_older_row(migration_db: MigrationDb) -> No
                     id=uuid.uuid4(),
                     t=who["ticket_id"],
                     m=who["message_id"],
-                    v=7,
+                    v=9,
                     status=draft_status,
                 )
                 assert "ck_reply_drafts_status" in message
+        downgraded = snapshot(migration_db, tables)
     finally:
         run(migration_db, "upgrade", "head")
 
-    assert snapshot(migration_db, tables) == older
+    assert snapshot(migration_db, tables) == downgraded, "the second upgrade changed a row"
     assert snapshot(migration_db, list(NEW_TABLES)) == {t: [] for t in NEW_TABLES}
-    with migration_db.connect() as c:
-        left = c.execute(
-            "SELECT count(*) FROM app.reply_drafts WHERE id = ANY (%s)", (new_drafts,)
-        ).fetchone()
-    assert left == (0,)
+    async with on_migration_db(migration_db, commit=False) as c:
+        for version, draft_status in enumerate(NEW_STATUSES, start=9):
+            await add_draft(c, who["ticket_id"], who["message_id"], version, draft_status)
     assert kb_grants(migration_db) == {
         ("kb_documents", "doc_id"),
         ("kb_documents", "version"),

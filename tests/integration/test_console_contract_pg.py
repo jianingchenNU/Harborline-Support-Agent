@@ -124,8 +124,8 @@ KB_SOURCE = {("kb_documents", c) for c in ("doc_id", "version", "title")} | {
 }
 
 
-async def test_the_api_may_not_read_the_source_of_a_kb_citation_yet(env: Env) -> None:
-    """M7.B3 changes the last line to `== KB_SOURCE`."""
+async def test_the_api_reads_of_the_knowledge_base_only_the_source_of_a_citation(env: Env) -> None:
+    """Migration 0013: these columns of `kb_documents` and `kb_chunks` and no other."""
     async with env.owner.connect() as c:
         rows = await c.execute(
             text(
