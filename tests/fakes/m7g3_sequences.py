@@ -108,7 +108,7 @@ class Run:
         self.outbounds: list[Any] = []
         self.claimed = False
         self.holders = 0
-        self.level = "L0"
+        self.levels = {"claim": "L0", "order": "L0"}
         self.people: dict[str, User] = {}
         self.seen: dict[str, bool] = {}  # which exceptions were used, whether the end released
 
@@ -127,9 +127,12 @@ class Run:
         self.outbounds.append(worker.deps.outbound)
         return worker
 
-    def set_level(self, level: str) -> None:
-        self.level = level
-        self.world.autonomy_for = lambda _intent: level
+    def set_level(self, kind: str, level: str) -> None:
+        self.levels[kind] = level
+        levels = dict(self.levels)
+        self.world.autonomy_for = lambda intent: levels[
+            "claim" if intent == "shortage_wrong_item" else "order"
+        ]
 
     # --- reading ---------------------------------------------------------------------------------
     async def pending(self) -> list[uuid.UUID]:
@@ -196,7 +199,9 @@ class Run:
 
     async def _mail(self, name: str) -> None:
         world = self.world
-        self.set_level("L1" if name.endswith("_l1") else "L0")
+        self.set_level(
+            "claim" if name in CLAIM_MAILS else "order", "L1" if name.endswith("_l1") else "L0"
+        )
         model: Any
         if name in CLAIM_MAILS:
             self.claimed = True
