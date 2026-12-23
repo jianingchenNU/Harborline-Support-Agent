@@ -23,6 +23,17 @@ umask 077
 ENV_FILE=${ENV_FILE:-.env}  # override only for testing the script
 SECRETS_DIR=${SECRETS_DIR:-.secrets}  # override only for testing the script
 
+# A second git worktree uses the main worktree's settings (make link-env): two sets of passwords
+# for one Postgres server would lock each other out at the next pg-bootstrap.
+if [[ -L $ENV_FILE ]]; then
+  echo "dev_env.sh: $ENV_FILE is a link; run make env, make up and make demo in the main worktree" >&2
+  exit 1
+fi
+if [[ $ENV_FILE == .env && -f .git && ! -e .env ]]; then
+  echo "dev_env.sh: this is a second worktree; run make link-env instead" >&2
+  exit 1
+fi
+
 # Bash's UID is readonly, hence HOST_UID / HOST_GID. Checked before anything is written.
 host_uid=$(id -u)
 host_gid=$(id -g)
