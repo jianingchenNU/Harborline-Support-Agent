@@ -229,6 +229,8 @@ test("the example needs two people; an out-of-date form is refused and locked", 
 
   await page.reload(); // as anybody sees it who opens the page now
   await expect(mine).toContainText("Missing: finance.");
+  // Loaded by a request of its own: without this wait it can push the page down under the picture.
+  await expect(section(page, "What the buyer wrote")).toContainText("SO-EXAMPLE-1");
   await picture(page, "03-two-keys", section(page, "Decisions so far"));
 
   await fei.page.goto("/");

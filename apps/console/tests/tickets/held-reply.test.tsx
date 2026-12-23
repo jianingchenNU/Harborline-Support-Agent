@@ -8,7 +8,7 @@ import { TicketFrame } from "@/components/tickets/ticket-frame";
 import { TicketView } from "@/components/tickets/ticket-view";
 import { releaseOffer } from "@/lib/hold-reasons";
 
-import { detail, DRAFT, draft, lee, NEXT_DRAFT, sam } from "./fixtures";
+import { detail, DRAFT, draft, lee, message, NEXT_DRAFT, sam } from "./fixtures";
 import { refuse, ticketApi } from "./page";
 
 vi.mock("next/navigation", async () => (await import("./route")).navigation());
@@ -246,6 +246,39 @@ test("a ticket that already says the reply may have gone out offers no check", a
   show(detail({ ...sending, flags: ["reply_uncertain"] }, null), page);
   await screen.findByRole("region", { name: "Drafts" });
   expect(button("Check again")).not.toBeInTheDocument();
+});
+
+test("the release names the buyer's other messages that have no sent reply", async () => {
+  const sent = { status: "sent", sent_at: null } as const;
+  await open(
+    detail({
+      messages: [
+        message({ id: "m-open", subject: "Where is <b>PO 7</b>?" }),
+        message({ id: "m-answered", subject: "Answered" }),
+        message({ id: "m-stranger", subject: "Stranger", from_ticket_buyer: false }),
+        message({ id: "m-ours", subject: "Ours", direction: "outbound" }),
+        message(),
+      ],
+      drafts: [
+        draft({ id: "d-open", message_id: "m-open" }),
+        draft({ id: "d-sent", message_id: "m-answered", status: "ready", delivery: sent }),
+        draft(),
+      ],
+    }),
+  );
+  await press("Release…");
+  const list = screen.getByRole("list", { name: "Messages without a sent reply" });
+  expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+  expect(list).toHaveTextContent("Where is <b>PO 7</b>?");
+  await press("Cancel");
+  await press("Discard…");
+  expect(screen.queryByRole("list", { name: "Messages without a sent reply" })).toBeNull();
+});
+
+test("a release with nothing else open shows no such list", async () => {
+  await open(detail());
+  await press("Release…");
+  expect(screen.queryByRole("list", { name: "Messages without a sent reply" })).toBeNull();
 });
 
 test("a person who only looks is not disturbed when someone else decides", async () => {
