@@ -9,6 +9,7 @@ functions, `routes_to_new_ticket` and `open_linked_ticket`; nothing else writes 
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,11 +81,14 @@ async def set_status(
     *,
     reason: str | None = None,
     actor: str,
+    message_id: UUID | None = None,
 ) -> TicketEvent:
     """Move `ticket` to `new` and record one `ticket.status_changed` event (no commit).
 
     Raises `Conflict` / `ValidationError` before anything is changed. `human_review → triaged`
     needs a current `status_reason` in `status.REVIEW_EXIT_REASONS` (else `Conflict`).
+    `message_id`: the message whose run needs a person, for a move to `human_review`; the event
+    names it (`agent.held_reply.other_open_need` reads it).
     """
     current = TicketStatus(ticket.status)
     validate_transition(current, new, reason)
@@ -101,12 +105,15 @@ async def set_status(
     ticket.status = new.value
     ticket.status_reason = reason
     ticket.updated_at = utcnow()
+    payload = {"from": current.value, "to": new.value, "reason": reason}
+    if message_id is not None:
+        payload["message_id"] = str(message_id)
     return await append_event(
         session,
         ticket_id=ticket.id,
         type=STATUS_CHANGED,
         actor=actor,
-        payload={"from": current.value, "to": new.value, "reason": reason},
+        payload=payload,
     )
 
 

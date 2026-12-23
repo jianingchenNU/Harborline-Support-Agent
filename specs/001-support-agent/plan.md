@@ -899,13 +899,14 @@ of `send_reply` (`agent.reply_send`, one implementation), the same lock order an
 `agent.release_policy.release_check` decides, as on the ticket page: the autonomy and the decline row are
 replaced by the person's decision, every other hold reason still holds. `hold_draft` and `draft_reply` write
 nothing over a `released` or `discarded` draft; only the job puts a released one back to `held`.
-M7 gate round 1: a ticket in `human_review` keeps its first reason, so `human_review` writes a later run's
-other reason as `ticket.review_requested`, and `release_check` judges the reason of the run that wrote the
+M7 gate rounds 1 and 2: every run that ends with a person leaves its reason with its message id, in
+`ticket.status_changed` when it brings the ticket into `human_review`, else (the ticket is there already and
+keeps its first reason, or another request is pending) in `ticket.review_requested`, and `release_check` judges the reason of the run that wrote the
 draft before the ticket's own. No release before that run has ended (`processed_at`). Every failure of the
 job but the mail server's refusal is a `Retry`; the worker keeps no job results (`keep_result = 0`, the two
 cron jobs 3600 s), because a kept result blocks the job id. While another message of
-the ticket still needs a person (`agent.held_reply.other_needs_person`), no sent reply ends the ticket: after
-a released reply it stays in `human_review` with the reason it shows; after the graph's own send
+the ticket has an open need (one rule with its table, `agent.held_reply.other_open_need`; rest-api.md, "Open
+needs"), no sent reply ends the ticket: after a released reply it stays in `human_review` with the reason it shows; after the graph's own send
 `update_ticket` moves it to `human_review` with the newest such reason, instead of `resolved` or
 `awaiting_customer`. API and
 events: rest-api.md, "Release and discard".

@@ -1,7 +1,8 @@
-# ruff: noqa: S608 - the interpolated text is a module constant, never input
+# ruff: noqa: S608 - the interpolated text is written in this repository, never input
 """What `agent.release_policy` needs to judge a held or released reply, read from the rows
 (M7.B5, M7.B6): the same facts for the ticket page, the release and discard decisions of the API
-and the worker's check before the send."""
+and the worker's check before the send. And `other_open_need`, the one rule that keeps a ticket
+in review after a reply was sent (M7 gate round 2)."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent.nodes.human_review import DEFAULT_REASON, EVENT_REVIEW_REQUESTED
 from agent.nodes.send_gate import holding_reply_facts, verified_address
 from agent.nodes.send_reply import count_replies
-from agent.release_policy import RELEASABLE_TICKET_REASONS, HeldState
+from agent.release_policy import RELEASABLE, HeldState
 from agent.sop.context import from_ticket_buyer
 from common.approvals.models import ReplyDraft
 from common.tickets.models import Message, Ticket, TicketEvent
@@ -39,6 +40,59 @@ _NEWER = text(
     " AND n.direction = 'inbound' AND (n.received_at, n.seq) > (a.received_at, a.seq)"
     " AND (n.processed_at IS NULL OR (n.sender_verified AND n.buyer_id = :buyer)))"
 )
+
+
+def held_draft(of: str) -> str:
+    """SQL: the newest of the drafts `of` (a condition on `app.reply_drafts`) when it is held and
+    nobody has decided it since: `draft_id`, `message_id`, `reason`, `at` of the hold.
+
+    An approver's text keeps the status `approved` when it is held, so the `draft.held` event says
+    that it is; a decision older than the last hold does not count (the worker held the reply
+    again)."""
+    return f"""
+   SELECT d.id AS draft_id, d.message_id, h.reason, h.at
+   FROM (SELECT id, ticket_id, message_id, status FROM app.reply_drafts WHERE {of}
+         ORDER BY created_at DESC, version DESC, id DESC LIMIT 1) d
+   JOIN LATERAL (SELECT e.at, coalesce(e.payload ->> 'reason', '') AS reason
+         FROM app.ticket_events e WHERE e.ticket_id = d.ticket_id AND e.type = 'draft.held'
+         AND e.payload ->> 'draft_id' = d.id::text ORDER BY e.id DESC LIMIT 1) h ON true
+   WHERE d.status IN ('held', 'approved') AND NOT EXISTS (
+         SELECT 1 FROM app.reply_decisions r WHERE r.draft_id = d.id AND r.at > h.at)"""
+
+
+# `other_open_need`, which says what it means
+_OPEN_NEED = text(
+    f"""
+ WITH record AS (
+   SELECT e.id, e.payload ->> 'message_id' AS message_id,
+          coalesce(nullif(e.payload ->> 'reason', ''), :unspecified) AS reason
+   FROM app.ticket_events e
+   WHERE e.ticket_id = :t AND (
+     (e.type = '{EVENT_REVIEW_REQUESTED}' AND e.id > coalesce(
+        (SELECT max(x.id) FROM app.ticket_events x WHERE x.ticket_id = :t
+         AND x.type = '{STATUS_CHANGED}' AND x.payload ->> 'to' IN ('resolved', 'closed')), 0))
+     OR (:in_review AND e.id =
+        (SELECT max(x.id) FROM app.ticket_events x WHERE x.ticket_id = :t
+         AND x.type = '{STATUS_CHANGED}' AND x.payload ->> 'to' = 'human_review')))
+ ), newest AS (
+   SELECT DISTINCT ON (coalesce(message_id, id::text)) id, message_id, reason
+   FROM record ORDER BY coalesce(message_id, id::text), id DESC
+ )
+ SELECT n.message_id, n.reason FROM newest n
+ WHERE n.message_id IS DISTINCT FROM :m AND (
+   n.reason <> ALL(CAST(:releasable AS text[]))
+   OR (NOT :person_released AND EXISTS (
+     {held_draft("ticket_id = :t AND message_id::text = n.message_id")})))
+ ORDER BY n.id DESC LIMIT 1"""
+)
+
+
+@dataclass(frozen=True, slots=True)
+class OpenNeed:
+    """A message that still needs a person, and why."""
+
+    message_id: UUID | None  # None: a record of an older version, which did not name it
+    reason: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,38 +137,42 @@ async def reply_facts(
     return ReplyFacts(to_addr, state, counted_at)
 
 
-async def other_needs_person(
-    session: AsyncSession, ticket_id: UUID, message_id: UUID
-) -> str | None:
-    """Why another message of the ticket still needs a person, None when none does: the reason of
-    the newest `ticket.review_requested` event of another message that has a reason which may not
-    be released and was written after the ticket was last `resolved` or `closed`. A sent reply,
-    the graph's own (`update_ticket`) or a released one (`worker.release`), ends no such ticket."""
-    reason = func.coalesce(func.nullif(TicketEvent.payload["reason"].astext, ""), DEFAULT_REASON)
-    last_end = (
-        select(func.coalesce(func.max(TicketEvent.id), 0))
-        .where(
-            TicketEvent.ticket_id == ticket_id,
-            TicketEvent.type == STATUS_CHANGED,
-            TicketEvent.payload["to"].astext.in_(
-                (TicketStatus.RESOLVED.value, TicketStatus.CLOSED.value)
-            ),
-        )
-        .scalar_subquery()
+async def other_open_need(
+    session: AsyncSession, ticket: Ticket, message_id: UUID, *, person_released: bool
+) -> OpenNeed | None:
+    """The one rule of who still needs a person (M7 gate round 2), asked after the reply to
+    `message_id` was sent and before the ticket is ended: the newest open need of ANOTHER message
+    that keeps the ticket in `human_review`, or None.
+
+    The open needs of a ticket are the newest record of each message, from two kinds of record:
+
+    | Record | Written when a run needs a person and | Counts |
+    |---|---|---|
+    | `ticket.status_changed` to `human_review` | it brought the ticket into review | the last one, while the ticket is still in `human_review` |
+    | `ticket.review_requested` | the ticket was in review already, or another request was pending | after the last change to `resolved` or `closed` |
+
+    A record without a message id (an older row) belongs to no message, so to another one.
+
+    | Reason of the need | A person released the reply | The graph sent it |
+    |---|---|---|
+    | in `RELEASABLE`: only a held reply waits | does not keep: the person saw the ticket | keeps while the newest draft of that message is held and undecided |
+    | any other, or none | keeps | keeps |
+    """  # noqa: E501 - tables
+    found = await session.execute(
+        _OPEN_NEED,
+        {
+            "t": ticket.id,
+            "m": str(message_id),
+            "in_review": ticket.status == TicketStatus.HUMAN_REVIEW.value,
+            "person_released": person_released,
+            "releasable": sorted(RELEASABLE),
+            "unspecified": DEFAULT_REASON,
+        },
     )
-    stmt = (
-        select(reason)
-        .where(
-            TicketEvent.ticket_id == ticket_id,
-            TicketEvent.type == EVENT_REVIEW_REQUESTED,
-            TicketEvent.payload["message_id"].astext != str(message_id),
-            reason.not_in(RELEASABLE_TICKET_REASONS),
-            TicketEvent.id > last_end,
-        )
-        .order_by(TicketEvent.id.desc())
-        .limit(1)
-    )
-    return (await session.execute(stmt)).scalar_one_or_none()
+    row = found.one_or_none()
+    if row is None:
+        return None
+    return OpenNeed(None if row.message_id is None else UUID(row.message_id), row.reason)
 
 
 async def _run_reason(session: AsyncSession, ticket_id: UUID, message_id: UUID) -> str | None:
@@ -146,9 +204,11 @@ async def newest_draft_id(session: AsyncSession, ticket_id: UUID) -> UUID | None
 
 __all__ = [
     "MESSAGE_SEQ",
+    "OpenNeed",
     "ReplyFacts",
+    "held_draft",
     "newest_draft_id",
-    "other_needs_person",
+    "other_open_need",
     "reply_facts",
     "reply_recipient",
 ]

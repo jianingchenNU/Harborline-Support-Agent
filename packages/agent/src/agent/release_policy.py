@@ -28,7 +28,9 @@ ReleaseBlockCode = Literal["not_held", "not_releasable", "newer_message"]
 
 RELEASABLE: frozenset[str] = frozenset({"autonomy_review", "decline_review", "reply_rate_limited"})
 # A ticket keeps the run's own reason when that needs a human (`human_review.effective_reason`).
-# These two come with a drafted decline; any other one (a handoff, an outage, ...) is no reply.
+# With these two a reply to the same ticket may be released: `approval_rejected` comes with a
+# drafted decline, `action_blocked` may come without one. Any other one (a handoff, an outage, ...)
+# is no reply. Both still need a person for their own message (`held_reply.other_open_need`).
 RELEASABLE_TICKET_REASONS: frozenset[str] = RELEASABLE | {"approval_rejected", "action_blocked"}
 SEND_FAILED = "send_failed"
 REPLY_UNCERTAIN = "reply_uncertain"

@@ -127,10 +127,7 @@ ticket's run lease and sends only when the newest decision is the release, the d
 has no mail row, and the same blocks allow it now. It commits the mail row (`sending`) before it sends.
 Sent: `reply.sent`, the ticket `resolved`, or `awaiting_customer` after a clarifying question; a ticket
 that left `human_review` during the send stays as it is, and so does a ticket on which another message
-still needs a person: a `ticket.review_requested` event of that message, newer than the ticket's last change
-to `resolved` or `closed`, with a reason that "Held reply" below does not allow. A person ends such a ticket
-by taking it. The agent's own sent reply follows the same rule: a ticket that it would make `resolved` or
-`awaiting_customer` goes to `human_review` with the newest such reason. Refused by the mail server: `reply.failed`, held as
+still needs a person ("Open needs" below). Refused by the mail server: `reply.failed`, held as
 `send_failed`, never tried again. A row left in `sending`: flag `reply_uncertain`, never sent again.
 Any other failure of the job (the database, a lost lease) makes it run again after a short wait, at most 20
 times: before the mail row it then sends, after it it finds the row `sending`. The queue keeps no result of
@@ -140,6 +137,22 @@ wrote again, or a message is not finished) or `ticket_changed` (anything else: t
 `human_review` or got another reason, the run that wrote the draft needs a person, or there is a newer
 draft). These last two cannot be released; a discard is
 possible as for any hold.
+
+**Open needs.** A run that ends with a person records its reason and its `message_id`: in
+`ticket.status_changed` when it brings the ticket into `human_review`, else in `ticket.review_requested`. The
+open needs of a ticket are the newest record of each message, counting the last move into `human_review`
+while the ticket is still there, and every `ticket.review_requested` after the last change to `resolved` or
+`closed`. A record without `message_id` (an older row) counts as another message's. No sent reply ends a
+ticket while another message has an open need:
+
+| Reason of the need | After a released reply | After a reply the agent sent itself |
+|---|---|---|
+| `autonomy_review`, `decline_review`, `reply_rate_limited` | does not count: the person saw the ticket | counts while that message's newest draft is still held and undecided |
+| any other, also `action_blocked` and `approval_rejected` | counts | counts |
+
+The mail is sent in all cases. A ticket in `human_review` stays there with the reason it shows; one that the
+agent's own reply would make `resolved` or `awaiting_customer` goes to `human_review` with the newest such
+reason and the `message_id` of its message. A person ends such a ticket by taking it.
 
 **Queues** (`queue=`; a ticket may be in more than one):
 
@@ -164,8 +177,8 @@ which the release, the discard and the worker's check of M7.B6 use too. The firs
 | `not_held` | the ticket is not in `human_review`, or has an assignee (then no discard either) |
 | `not_releasable`, `send_failed` or `reply_uncertain` | a mail row exists for the draft: `send_failed` when that row failed, else `reply_uncertain` (no discard either) |
 | `not_releasable`, the hold reason | any reason but `autonomy_review`, `decline_review`, `reply_rate_limited`; an unknown one too |
-| `not_releasable`, the run's reason | the run that wrote the draft needs a person for another reason than the ticket shows (the `reason` of the newest `ticket.review_requested` event of the answered message); the same reasons are allowed as in the next row |
-| `not_releasable`, the ticket's own reason | any `status_reason` but those three, `approval_rejected` and `action_blocked` (both come with a drafted decline): a handoff (`conflicting_records`, `missing_data`, `needs_specialist`), an outage, an unknown one |
+| `not_releasable`, the run's reason | the run that wrote the draft found the ticket in review already, or waiting for another request (the `reason` of the newest `ticket.review_requested` event of the answered message); the same reasons are allowed as in the next row |
+| `not_releasable`, the ticket's own reason | any `status_reason` but those three, `approval_rejected` (comes with a drafted decline) and `action_blocked` (may come without one): a handoff (`conflicting_records`, `missing_data`, `needs_specialist`), an outage, an unknown one |
 | `newer_message` | after the answered message the ticket's buyer wrote again, or a message arrived that the worker has not finished; also while the run of the answered message itself has not ended |
 | `not_releasable`, a present fact | in the order of the send policy: `escalated` (a flag), `human_requested`, `injection_suspected`, `unverified_sender`, `unverified_recipient`, `reply_rate_limited` |
 
@@ -210,7 +223,7 @@ be another buyer's domain), `jti` and `jtis` (ids of approval tokens; `action.ex
 |---|---|
 | `ticket.created` | `ticket_no` |
 | `ticket.linked` | `previous_ticket_id`, `previous_ticket_no` |
-| `ticket.status_changed` | `from`, `to`, `reason` |
+| `ticket.status_changed` | `from`, `to`, `reason`; `message_id` only when a run brings the ticket into `human_review` |
 | `message.received` | `message_id`, `rfc_message_id`, `threaded_by` |
 | `message.normalized` | `message_id`, `language`, `attachments`, `quarantined` (both are counts), `has_working_text` |
 | `message.classified` | `message_id`, `prompt`, `prompt_version`, `model`; the classification itself is in `messages` of the ticket |
@@ -318,7 +331,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `approval.rounds_exceeded` | a fourth round would be needed | `message_id`, `round`, `mode` |
 | `agent.not_actionable` | `revalidate` in rebuild mode finds the ticket not actionable | `message_id`, `round`, `mode` |
 | `action.executed` | every write outcome of `execute_actions` (also failures; closures `consumed`, `voided`, `expired` are visible in `approval_status`) | `approval_id`, `round`, `action_index`, `action_type`, `entity_id`, `idempotency_key`, `jti`, `outcome` (`ok`, `conflict`, `expired`, `token_spent`, `refused`, `unconfirmed`, `refused_locally`), `error_type`, `code`, `result_ids` |
-| `ticket.review_requested` | `human_review` while another message's request of the ticket is pending (flag `review_requested`, status unchanged); also when the ticket is in `human_review` already for another reason (no flag; status and shown reason unchanged) | `message_id`, `reason` |
+| `ticket.review_requested` | `human_review` while another message's request of the ticket is pending (flag `review_requested`, status unchanged); also when the ticket is in `human_review` already, for the same or another reason (no flag; status and shown reason unchanged) | `message_id`, `reason` |
 | `ticket.escalated` | `escalate` for a sender who may change the ticket | `message_id`, `to`, `reasons`, `case_file_id`, `watchers`, `open_approvals` |
 | `ticket.escalation_signal` | `escalate` for an outsider (flag `escalation_signal`, no status change) | `message_id`, `reasons` |
 | `ticket.sanctions_hit` | a sanctions screen hit by name, or (M6.2a) of the order's ship-to country or consignee in `sop_decide` (flag `sanctions_hit`) | `message_id`, `list_version` |
@@ -397,7 +410,8 @@ Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
   that run's reason, in the same transaction.
 - `resolved → reopened` is taken by the worker, only for a message from a verified contact of
   the ticket's buyer (see "Who may change a ticket").
-- Every status change writes one `ticket.status_changed` event (`{from, to, reason}`) to
+- Every status change writes one `ticket.status_changed` event (`{from, to, reason}`, for a run's move to
+  `human_review` also `message_id`) to
   `ticket_events`.
 
 Who may change a ticket (owner rulings 2026-12-17, second and third set; plan §4.1). Only a

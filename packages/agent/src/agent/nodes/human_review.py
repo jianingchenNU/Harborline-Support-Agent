@@ -19,10 +19,14 @@ ticket gets the flag `review_requested` (once) and the event `ticket.review_requ
 stays. An `escalated` ticket keeps its status whatever the reason (M5.5, m5b-plan §4.2 rule 3:
 "The status stays").
 
-M7 gate round 1: a ticket that is in `human_review` already keeps its status and its reason; when
-the run's reason is another one, the event `ticket.review_requested` {message_id, reason} records
-it (no flag: the ticket is in the queue already). `agent.held_reply` reads it, so a reply whose
-run needs a person is not released under the ticket's older reason.
+The review record (M7 gate rounds 1 and 2): every run that ends here leaves its reason with its
+message id, except in the branches above that keep out (`may_change_ticket` false, taken over,
+escalated). The move into review names the message in `ticket.status_changed`; a ticket that is in
+`human_review` already keeps its status and its reason and gets the event
+`ticket.review_requested` {message_id, reason}, also for the same reason (no flag: the ticket is
+in the queue already). `agent.held_reply` reads the records: a reply whose run needs a person is
+not released under the ticket's older reason, and no sent reply ends a ticket on which another
+message still needs a person.
 
 M6.3: a run whose draft was held (`reply_hold`) gives the ticket the hold reason when its own
 review reason names no human-needed condition (None, `needs_info`, `reply_required`):
@@ -136,10 +140,15 @@ async def hand_to_human(session: AsyncSession, state: TicketState) -> None:
         return
     if can_transition(TicketStatus(ticket.status), TicketStatus.HUMAN_REVIEW):
         await set_status(
-            session, ticket, TicketStatus.HUMAN_REVIEW, reason=reason, actor=actor_for(reason)
+            session,
+            ticket,
+            TicketStatus.HUMAN_REVIEW,
+            reason=reason,
+            actor=actor_for(reason),
+            message_id=UUID(state["message_id"]),
         )
     else:  # already with a human (or closed): the status and its reason stay
-        if ticket.status == TicketStatus.HUMAN_REVIEW.value and ticket.status_reason != reason:
+        if ticket.status == TicketStatus.HUMAN_REVIEW.value:
             await append_event(
                 session,
                 ticket_id=ticket.id,
