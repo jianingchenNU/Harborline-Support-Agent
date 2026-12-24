@@ -319,6 +319,39 @@ class ReplyDraft(Base):
     # (`common.reply_numbers.ReplyEvidence.to_json`), written with the row; NULL on an older
     # draft (the decision API then fails closed). Never shown to a model, never logged.
     evidence_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB(), nullable=True)
+    # M8.0 (migration 0014): the facts the draft was written from, [{"id", "content"}], for the
+    # model check (`agent.drafting.facts`); NULL on an older draft and on a person's text
+    facts: Mapped[list[Any] | None] = mapped_column(JSONB(), nullable=True)
+
+
+class DraftSuggestion(Base):
+    """M8.0b (migration 0014): a draft a person asked for on a ticket they have taken. The API
+    inserts it `queued`; the worker's job makes it `ready` or `failed` (then `reason`). It is
+    never sent: the person's own reply is a `ReplyDraft`."""
+
+    __tablename__ = "draft_suggestions"
+    __table_args__ = (
+        Index(
+            "uq_draft_suggestions_queued",
+            "ticket_id",
+            unique=True,
+            postgresql_where=text("status = 'queued'"),
+        ),
+    )
+
+    id: Mapped[UUID] = _uuid_pk()
+    ticket_id: Mapped[UUID] = mapped_column(ForeignKey(Ticket.id), index=True)
+    message_id: Mapped[UUID] = mapped_column(ForeignKey(Message.id))
+    requested_by: Mapped[UUID] = mapped_column(ForeignKey(User.id))
+    instruction: Mapped[str] = mapped_column(Text(), server_default="")
+    status: Mapped[str] = mapped_column(Text(), server_default="queued")
+    reason: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    language: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    body_text: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    findings: Mapped[list[Any]] = mapped_column(JSONB(), server_default=text("'[]'::jsonb"))
+    facts: Mapped[list[Any] | None] = mapped_column(JSONB(), nullable=True)
+    created_at: Mapped[datetime] = _now()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class UserSession(Base):
@@ -413,6 +446,7 @@ __all__ = [
     "ApprovalSlaAction",
     "ApprovalToken",
     "CaseFile",
+    "DraftSuggestion",
     "Notification",
     "OutboundMessage",
     "PatAudit",
