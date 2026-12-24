@@ -11,6 +11,11 @@
    `awaiting_customer` after a clarifying question, unless another message of the ticket still
    needs a person) or failed (the draft held, `send_failed`).
 
+A person's own reply (M7b.3, hold reason `own_reply`) was never held, so only this is checked: the
+person still has the ticket, it is not closed, and the address is the verified one. It has no rate
+limit, but its row counts for the agent's. Sent: the ticket is `awaiting_customer`; an escalated
+or resolved one keeps its status, and the owner stays.
+
 A row that exists already is never sent again: one left in `sending` (a run that died, lost its
 lease or could not record the outcome) flags the ticket `reply_uncertain`, once. Only the mail
 server's refusal is handled here; every other failure goes through, and the job makes arq run it
@@ -31,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from agent.approvals import other_pending
 from agent.held_reply import newest_draft_id, other_open_need, reply_facts, reply_recipient
 from agent.nodes.send_gate import EVENT_HELD, hold_draft
-from agent.nodes.send_reply import lock_recipient
+from agent.nodes.send_reply import count_replies, lock_recipient
 from agent.nodes.update_ticket import CLARIFYING_QUESTION, NEEDS_INFO
 from agent.outbound import OutboundEmail, OutboundMail
 from agent.release_policy import TICKET_CHANGED, held_again_reason
@@ -48,7 +53,7 @@ from agent.reply_send import (
 )
 from agent.runs.effects import fenced_transaction
 from agent.runs.lease import Lease
-from common.approvals.models import DRAFT_RELEASED, ReplyDecision, ReplyDraft
+from common.approvals.models import DRAFT_RELEASED, OWN_REPLY, ReplyDecision, ReplyDraft
 from common.logging import get_logger
 from common.tickets.actionable import agent_actionable
 from common.tickets.models import Message, Ticket, TicketEvent
@@ -64,6 +69,7 @@ _log = get_logger(__name__)
 class Claimed:
     outbound_id: UUID
     email: OutboundEmail
+    own: bool  # a person's own reply
 
 
 async def send_released(
@@ -108,7 +114,11 @@ async def send_released(
             from_addr=reply_from,
             now=clock(),
         )
-        await _move_ticket(session, ticket, await session.get_one(ReplyDraft, draft_id), clock())
+        if claimed.own:
+            await _await_customer(session, ticket, clock())
+        else:
+            draft = await session.get_one(ReplyDraft, draft_id)
+            await _move_ticket(session, ticket, draft, clock())
     return "sent"
 
 
@@ -144,25 +154,15 @@ async def _claim_or_hold(
     to_addr = reply_recipient(ticket, message)
     if to_addr is not None:
         await lock_recipient(session, to_addr)
-    hold = await _last_hold(session, ticket_id, draft_id)
-    # A text that was changed at its release was never held itself: the decision has the reason.
-    if hold is None and draft.edited_by is not None:
-        hold_reason = decision.hold_reason
+    own = decision.hold_reason == OWN_REPLY
+    if own:
+        open_ = ticket.status != TicketStatus.CLOSED.value
+        reason = None if open_ and ticket.assignee_id == str(decision.user_id) else TICKET_CHANGED
+        counted_at = None
+        if to_addr is not None:
+            _, counted_at = await count_replies(session, to_addr, wall_now)
     else:
-        stands = hold is not None and hold.at < decision.at
-        hold_reason = str(hold.payload.get("reason") or "") if hold and stands else None
-    if hold_reason is None or await newest_draft_id(session, ticket_id) != draft_id:
-        reason, counted_at = TICKET_CHANGED, None
-    else:
-        facts = await reply_facts(
-            session,
-            ticket,
-            message,
-            hold_reason=hold_reason,
-            mail_status=None,
-            wall_now=wall_now,
-        )
-        reason, counted_at = held_again_reason(facts.state), facts.counted_at
+        reason, counted_at = await _judge(session, ticket, message, draft, decision, wall_now)
     if reason is not None or to_addr is None or counted_at is None:
         await hold_draft(session, ticket_id, dict(_released(draft_id)), reason or TICKET_CHANGED)
         return "held"
@@ -176,7 +176,31 @@ async def _claim_or_hold(
         to_addr=to_addr,
         now=counted_at,
     )
-    return Claimed(claim.id, await reply_email(session, message, claim))
+    return Claimed(claim.id, await reply_email(session, message, claim), own)
+
+
+async def _judge(
+    session: AsyncSession,
+    ticket: Ticket,
+    message: Message,
+    draft: ReplyDraft,
+    decision: ReplyDecision,
+    wall_now: Clock,
+) -> tuple[str | None, datetime | None]:
+    """(why a released reply of the agent may not go now, or None; the time of the rate count)."""
+    hold = await _last_hold(session, ticket.id, draft.id)
+    # A text that was changed at its release was never held itself: the decision has the reason.
+    if hold is None and draft.edited_by is not None:
+        hold_reason = decision.hold_reason
+    else:
+        stands = hold is not None and hold.at < decision.at
+        hold_reason = str(hold.payload.get("reason") or "") if hold and stands else None
+    if hold_reason is None or await newest_draft_id(session, ticket.id) != draft.id:
+        return TICKET_CHANGED, None
+    facts = await reply_facts(
+        session, ticket, message, hold_reason=hold_reason, mail_status=None, wall_now=wall_now
+    )
+    return held_again_reason(facts.state), facts.counted_at
 
 
 async def _last_hold(session: AsyncSession, ticket_id: UUID, draft_id: UUID) -> TicketEvent | None:
@@ -212,6 +236,15 @@ async def _move_ticket(
         new, reason = TicketStatus.RESOLVED, None
     await set_status(session, ticket, new, reason=reason, actor=ACTOR)
     ticket.updated_at = now  # the reopen window counts on the service clock
+
+
+async def _await_customer(session: AsyncSession, ticket: Ticket, now: datetime) -> None:
+    """After a person's own reply. A ticket that is escalated, resolved or closed stays."""
+    if ticket.status in (TicketStatus.TRIAGED.value, TicketStatus.REOPENED.value):
+        await set_status(session, ticket, TicketStatus.IN_PROGRESS, actor=ACTOR)
+    if ticket.status in (TicketStatus.IN_PROGRESS.value, TicketStatus.HUMAN_REVIEW.value):
+        await set_status(session, ticket, TicketStatus.AWAITING_CUSTOMER, actor=ACTOR)
+        ticket.updated_at = now
 
 
 __all__ = ["send_released"]

@@ -9,6 +9,7 @@ import { DueText } from "@/components/due-text";
 import { Facts } from "@/components/section";
 import { ErrorState, LoadingState } from "@/components/states";
 import { FlagLabels, StatusLabel } from "@/components/status-label";
+import { OwnReply } from "@/components/tickets/own-reply";
 import { TakeTicket } from "@/components/tickets/take-ticket";
 import { AssigneeText, TicketStatus } from "@/components/tickets/ticket-list";
 import { useTicket, useTicketId } from "@/components/tickets/use-ticket";
@@ -81,6 +82,7 @@ function Head({ ticket }: { ticket: TicketDetail }) {
         ]}
       />
       <TakeTicket ticket={ticket} />
+      <OwnReply ticket={ticket} />
     </div>
   );
 }

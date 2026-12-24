@@ -6,6 +6,7 @@ import { api, type ApiError } from "@/api/client";
 import { hasRole, useUser } from "@/api/session";
 import type {
   DiscardResult,
+  OwnReplyBody,
   ReleaseResult,
   ReleaseBody,
   TicketDetail,
@@ -38,7 +39,9 @@ export function HeldReplySection({ ticket, now }: { ticket: TicketDetail; now: n
   const held = ticket.held_reply;
   const draft = ticket.drafts.find(({ id }) => id === held?.draft_id);
   const waiting = unsentRelease(ticket);
-  if (held === null && open === null && !(waiting && mayDecide)) return null;
+  const mine = waiting !== null && waiting.author.user_id === user.user_id;
+  const mayRepeat = mayDecide || mine;
+  if (held === null && open === null && !(waiting && mayRepeat)) return null;
 
   const offer = held && releaseOffer(held);
   return (
@@ -103,8 +106,8 @@ export function HeldReplySection({ ticket, now }: { ticket: TicketDetail; now: n
           )}
         </div>
       )}
-      {open === null && waiting && mayDecide && (
-        <ReleaseAgain key={waiting.id} ticket={ticket} draft={waiting} />
+      {open === null && waiting && mayRepeat && (
+        <ReleaseAgain key={waiting.id} ticket={ticket} draft={waiting} mine={mine} />
       )}
     </Section>
   );
@@ -319,11 +322,28 @@ function doneText(result: ReleaseResult | DiscardResult): string {
 }
 
 /** A release that counts while nothing is on its way; repeating it can never send twice. */
-function ReleaseAgain({ ticket, draft }: { ticket: TicketDetail; draft: TicketDraft }) {
+function ReleaseAgain({
+  ticket,
+  draft,
+  mine,
+}: {
+  ticket: TicketDetail;
+  draft: TicketDraft;
+  /** Written by this person: repeated as an own reply, which needs no other role. */
+  mine: boolean;
+}) {
   const decision = useDecision({
     version: draft.id,
     send: (body: ReleaseBody, draftId) =>
-      api<ReleaseResult>("POST", decisionPath(ticket, String(draftId), "release"), { body }),
+      mine
+        ? api<ReleaseResult>("POST", `${ticketPath(ticket.id)}/replies`, {
+            body: {
+              reply_id: draft.id,
+              message_id: draft.message_id,
+              reply_text: splitSignature(draft.body_text).text,
+            } satisfies OwnReplyBody,
+          })
+        : api<ReleaseResult>("POST", decisionPath(ticket, String(draftId), "release"), { body }),
     reload: ["/v1/tickets"],
   });
   const { state } = decision;

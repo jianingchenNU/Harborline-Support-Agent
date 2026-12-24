@@ -172,7 +172,7 @@ The owner approved the plan on 2026-12-22 (sign-in with the access token, a serv
 Approved 2026-12-23 in a smaller form: `m7b-plan.md` (changelog v1.1.25). No model call, no recording, USD 0.
 - [x] M7b.1 Photos on the approval page and the ticket page
 - [x] M7b.2 Edit before sending: at a release and at the last approval; the check of a person's text
-- [ ] M7b.3 Own reply after a takeover
+- [x] M7b.3 Own reply after a takeover
 - [ ] M7b.4 Close ticket, with a reason
 - [x] M7b.5 The list "Mine"
 - [x] M7b.6 Texts: approval, takeover of a resolved ticket, `human_requested` first

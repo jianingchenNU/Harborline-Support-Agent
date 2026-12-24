@@ -171,6 +171,11 @@ def accepted_text(
     return [Money(**a) for a in used], kept
 
 
+def confirmed_payload(amounts: Sequence[Money]) -> dict[str, Any]:
+    """What an event says of the amounts the person confirmed; nothing without one."""
+    return {"confirmed_amounts": [a.model_dump(mode="json") for a in amounts]} if amounts else {}
+
+
 def _with_passage(finding: Finding) -> str:
     passage = finding["passage"]
     return finding["detail"] if passage is None else f"{passage}: {finding['detail']}"
@@ -251,6 +256,7 @@ __all__ = [
     "TextContext",
     "accepted_text",
     "check_text",
+    "confirmed_payload",
     "draft_language",
     "store_person_draft",
     "text_context",
