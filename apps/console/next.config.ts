@@ -21,11 +21,11 @@ const nextConfig: NextConfig = {
   turbopack: { root },
   poweredByHeader: false,
   reactStrictMode: true,
-  // Forwarded: these three areas, and only plain path segments (no dot, no percent sign), so no
+  // Forwarded: these four areas, and only plain path segments (no dot, no percent sign), so no
   // encoded "../" can reach another path of the API (webhook, /metrics, /readyz).
   rewrites: async () => [
     {
-      source: "/v1/:area(auth|tickets|approvals)/:path([A-Za-z0-9_-]+)*",
+      source: "/v1/:area(auth|tickets|approvals|live)/:path([A-Za-z0-9_-]+)*",
       destination: `${apiOrigin()}/v1/:area/:path*`,
     },
   ],

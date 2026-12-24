@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gd-03"
+  ],
+  "key": "015cdb462b735868895f672a14c2721c528671119b48e94d5488c6e04f2317d7",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T22:12:25Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"I am sorry to hear that 8 pieces of P-510 on order NH-7103 arrived broken. To assess your claim, please send us photos of the cartons, photos of the damaged items and the shipping marks on the cartons.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"You asked for a credit note. We cannot decide on a credit note or refund until we have received the photos of the cartons, the photos of the items and the shipping marks. Once we have them, we can assess your request.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "I am sorry to hear that 8 pieces of P-510 on order NH-7103 arrived broken. To assess your claim, please send us photos of the cartons, photos of the damaged items and the shipping marks on the cartons."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "You asked for a credit note. We cannot decide on a credit note or refund until we have received the photos of the cartons, the photos of the items and the shipping marks. Once we have them, we can assess your request."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5250,
+      "output_tokens": 655
+    }
+  },
+  "suite": "golden-dev"
+}

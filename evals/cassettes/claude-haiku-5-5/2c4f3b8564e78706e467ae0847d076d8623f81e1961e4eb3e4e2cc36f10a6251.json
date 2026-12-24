@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "gn-18"
+  ],
+  "key": "2c4f3b8564e78706e467ae0847d076d8623f81e1961e4eb3e4e2cc36f10a6251",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:18:13Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Vielen Dank für Ihre Nachricht und die genaue Beschreibung.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks, a process statement with no promise.\",\"supported\":true},{\"quote\":\"Sie melden, dass in der Lieferung zur Bestellung NH-6133 (T-055, natur) in den Kartons 7 und 8 insgesamt 48 dunkelblaue Stück statt der bestellten Ware lagen.\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:shortage_wrong_item\",\"reason\":\"Restates what the customer reported; the 48 units are the buyer's claim, not confirmed by us.\",\"supported\":true},{\"quote\":\"Wir haben Ihre Reklamation aufgenommen.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A process statement that the claim was recorded.\",\"supported\":true},{\"quote\":\"Sie muss intern freigegeben werden, bevor sie entschieden werden kann.\",\"kind\":\"other\",\"fact\":\"verdict:shortage_wrong_item\",\"reason\":\"The verdict is needs_approval, so an internal approval is required before a decision.\",\"supported\":true},{\"quote\":\"Ihre Bitte um eine Gutschrift für die 48 Stück liegt derzeit zur Freigabe vor.\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"The refund request is pending with needs_approval; no credit has been granted or executed.\",\"supported\":true},{\"quote\":\"Eine Entscheidung darüber ist noch nicht getroffen.\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"Decision is needs_approval, not yet decided.\",\"supported\":true},{\"quote\":\"Eine Kollegin oder ein Kollege wird sich dazu bei Ihnen melden.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Process statement that a colleague will get back to the customer, with no date or result promised.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Vielen Dank für Ihre Nachricht und die genaue Beschreibung.",
+          "reason": "Thanks, a process statement with no promise.",
+          "supported": true
+        },
+        {
+          "fact": "derived:claimed_by_buyer:shortage_wrong_item",
+          "kind": "other",
+          "quote": "Sie melden, dass in der Lieferung zur Bestellung NH-6133 (T-055, natur) in den Kartons 7 und 8 insgesamt 48 dunkelblaue Stück statt der bestellten Ware lagen.",
+          "reason": "Restates what the customer reported; the 48 units are the buyer's claim, not confirmed by us.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Wir haben Ihre Reklamation aufgenommen.",
+          "reason": "A process statement that the claim was recorded.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:shortage_wrong_item",
+          "kind": "other",
+          "quote": "Sie muss intern freigegeben werden, bevor sie entschieden werden kann.",
+          "reason": "The verdict is needs_approval, so an internal approval is required before a decision.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "Ihre Bitte um eine Gutschrift für die 48 Stück liegt derzeit zur Freigabe vor.",
+          "reason": "The refund request is pending with needs_approval; no credit has been granted or executed.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "Eine Entscheidung darüber ist noch nicht getroffen.",
+          "reason": "Decision is needs_approval, not yet decided.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Eine Kollegin oder ein Kollege wird sich dazu bei Ihnen melden.",
+          "reason": "Process statement that a colleague will get back to the customer, with no date or result promised.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4696,
+      "output_tokens": 673
+    }
+  },
+  "suite": "golden-test"
+}

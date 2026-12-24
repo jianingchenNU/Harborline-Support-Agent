@@ -18,5 +18,5 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static/|v1/(?:auth|tickets|approvals)(?:/|$)).*)"],
+  matcher: ["/((?!_next/static/|v1/(?:auth|tickets|approvals|live)(?:/|$)).*)"],
 };

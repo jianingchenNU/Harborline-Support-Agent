@@ -56,6 +56,7 @@ from agent.graph import GRAPH_VERSION_INCOMPATIBLE, build_graph
 from agent.nodes import identify_sender as identify_sender_node
 from agent.runs.effects import stored_effect
 from agent.runs.lease import Lease, SessionFactory
+from agent.tools.mcp_http import TracedToolCaller
 from common.tickets.models import Message
 
 # "MAJOR.MINOR" of `ticket_graph` (plan §4.6). Raise MAJOR when a checkpoint of the old graph
@@ -178,6 +179,8 @@ async def deps_of_run(deps: GraphDeps) -> GraphDeps:
     when commerce-mcp was down at the worker's start-up it fetches again, so a later job sees
     the schemas without a worker restart. Its None (still down) leaves the static
     `mcp_tool_schemas`; an SOP that needs a tool then ends `erp_unavailable` (sop_start)."""
+    if deps.mcp_call_tool is not None:
+        deps = replace(deps, mcp_call_tool=TracedToolCaller(deps.mcp_call_tool))
     if deps.tool_schemas is None:
         return deps
     schemas = await deps.tool_schemas.get()

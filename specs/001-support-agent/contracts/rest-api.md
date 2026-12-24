@@ -201,12 +201,32 @@ reply. The body is `{instruction}`, up to 500 characters, or `{}`. The job `writ
 draft for the newest message of the verified contact. It reads with a fixed list of read tools, changes no
 ticket and no reply, and sends nothing. The answer of both operations is `{id, message_id, status, reason,
 language, body_text, findings}`; `findings` are advice of the code checks and the model check. `failed` has a
-`reason`: `model_unavailable`, `not_recorded` (replay only: nobody recorded this request), `draft_failed`,
+`reason`: `model_unavailable`, `budget_exceeded` (live mode: no money left for the call), `not_recorded`
+(replay only: nobody recorded this request), `draft_failed`,
 `not_queued`, or `timed_out` when the request is still queued after 2 minutes. One request at a time, at most
 10 per ticket. The event `draft.requested` names the person and the request, never a text. An own reply that
 began with a draft carries its id as `suggestion_id`: it must be a ready draft of the same ticket and message
 that the same person asked for (else 409 `draft_not_usable`). Its signature then also says, in the reply's
 language, "Written with the help of AI and checked by a person."
+
+**Check the sender again (M8.9).** `POST /v1/tickets/{ticket_id}/messages/{message_id}/sender-check`, only by the
+person who has the ticket, for a mail whose run has ended without a verified sender. The worker repeats the
+whole sender check on the stored mail (`check_sender_again`), and the API waits up to 15 s: `{checked,
+can_reply, reasons}`. Verified now: the message, and a ticket without a buyer, get the buyer; own reply and
+"Draft with AI" then work. The agent does not start and the status stays. A sender who is still unknown, whose
+mail failed our mail server's check, or who is a contact of another buyer (`cross_buyer`) changes nothing.
+
+**Live demo (M8.1).** Only in `make demo-live`. `GET /v1/live` answers in every mode: `{on, spent, limit, used_up,
+resets_at}`; `spent` is null when the cost file cannot be read, and then no call is made. `used_up` is true when the
+largest single call no longer fits. Without live mode the other two are 404: `GET /v1/live/buyers` (the four
+demo buyers, their orders at the start and their tickets that are not closed) and `POST /v1/live/mails` with
+`{buyer_id, ticket_id?, subject, text, photo?}`. The API builds a mail from the buyer's registered address and
+stores and queues it as the webhook does; `ticket_id` makes it an answer on that ticket (404 when the buyer
+has no mail there); `photo` is one JPEG or PNG as base64, up to 5 MB. Every signed-in role may use them.
+
+**The model check of a person's text in live mode (M8.1).** `reply-check` asks the worker (`check_reply_text`)
+and waits up to 25 s; without an answer `model_check` is `not_checked`. The text waits in Valkey for at most a
+minute and is not in the job's arguments. Sending a reply and deciding an approval never wait for it.
 
 **Close (M7b.4).** Only the ticket's assignee, with the same errors as an own reply. The body is `{reason, text}`:
 `answered`, `solved_elsewhere`, `duplicate`, `spam`, `no_answer_needed`, or `other`, which needs a text. The
@@ -312,6 +332,9 @@ gives only the id, not the tool's name or its result.
 
 The `evidence_uris` of a proposed claim are storage addresses, so the approval detail leaves them out
 of `payload`.
+
+**Traces (M8.2).** An event has `trace_id` when tracing was on, and `trace_url`, the page of that trace,
+when `LANGFUSE_TRACE_URL` is set. Both are null otherwise.
 
 **What the audit trail shows.** `/tickets/{id}/events` returns of a payload only the keys that the event
 tables of this file name for the type (the list is `api.console.events`; a test compares the two). A type
@@ -433,6 +456,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `draft.created` | M6.1: `draft_reply` stored a draft (actor `agent`) | `message_id`, `draft_id`, `version`, `kind`, `language`; M6.4: `coverage` for a KB-only draft |
 | `ticket.handoff` | M6.5a: a draft handed the ticket to a person (actor `system`); `pool:specialist` is notified (kind `handoff`) | `message_id`, `reason`, `pool` |
 | `draft.requested` | M8.0b: the person who has the ticket asked for a draft (actor `user:<uuid>`) | `request_id`, `message_id` |
+| `sender.checked_again` | M8.9: the person who has the ticket had a sender checked again (actor `user:<uuid>`) | `message_id`, `verified`, `reasons` |
 | `draft.not_covered` | M6.4: a KB-only draft declared `not_covered`; no draft stored, the ticket goes to `human_review` / `no_grounding` (actor `agent`) | `message_id`, `coverage` |
 | `draft.held` | M6.1: `send_gate` held the draft; M6.3: also `send_reply` after a failing send; M7.B6: also `release_reply`, when a released reply may not be sent or its send failed | `draft_id`, `reason` (M6.3: a send-policy hold reason, `send_failed`; M7.B6: `newer_message`, `ticket_changed`; M6.1 rows may say `send_not_enabled`) |
 | `ticket.closed` | M7b.4: the person who has the ticket closed it (actor `user:<uuid>`) | `reason`, `text` (the note of the person) |
@@ -481,8 +505,9 @@ router in M5/M8) · `GET /metrics` (Prometheus).
 ```
 new → triaged → in_progress → (awaiting_approval ↔ in_progress) → awaiting_customer → resolved → closed
 any → escalated (human owns) ; any → human_review (always with a reason, e.g. low_confidence,
-classification_schema_error, guard_failed, model_unavailable) ; resolved → reopened on new buyer message (≤ 14 days)
-human_review → triaged (only with review reason low_confidence, classification_schema_error or model_unavailable,
+classification_schema_error, guard_failed, model_unavailable, budget_exceeded) ; resolved → reopened on new buyer message (≤ 14 days)
+human_review → triaged (only with review reason low_confidence, classification_schema_error, model_unavailable
+or budget_exceeded,
 and only by a message from a verified contact of the ticket's buyer)
 ```
 Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
@@ -499,8 +524,8 @@ Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
 - Humans leave `human_review` / `escalated` to `in_progress`, `awaiting_customer`, `resolved`,
   `closed`, or to the other of the two.
 - `human_review → triaged` (owner ruling 2026-12-17) has two conditions. (1) The ticket's
-  current `status_reason` is `low_confidence`, `classification_schema_error` or
-  `model_unavailable`; with any other reason the transition is refused (`Conflict`, nothing
+  current `status_reason` is `low_confidence`, `classification_schema_error`,
+  `model_unavailable` or `budget_exceeded`; with any other reason the transition is refused (`Conflict`, nothing
   changes; enforced by `common.tickets.service.set_status`). (2) It is taken only by the worker
   for the first accepted classification of a message whose sender is verified as a contact of
   the ticket's buyer. `escalated → triaged` does not exist. `status_reason` is cleared. When the
@@ -562,10 +587,12 @@ SOP events (M5.2, plan §4.3; no email text, no tool arguments or results):
 | `sop.verdict` (actor `system`: the policy engine is deterministic code) | once per SOP run whose `sop_decide` got a verdict from the policy engine (constitution V: "Every action and decision is appended to ticket_events ... with ... policy version"); written in the node's effect transaction, so a re-run after a crash writes it once | `message_id`, `sop_id`, `policy_id`, `policy_version`, `decision`, `rule_ids`, `approvers` (sorted), `ask_for` |
 | `sop.action_proposed` (actor `agent`: the action is built by code from facts a model stated) | each action `sop_propose` proposes, after its call arguments (payload, `expected_version` for order tools, `idempotency_key`) were validated against the tool's input schema | `message_id`, `sop_id`, `action_type`, `entity_id` (the SO number), `payload_hash`, `idempotency_key`, `expected_version`. Never the payload itself |
 | `sop.proposal_invalid` (actor `system`) | each action whose call arguments do not fit the tool's input schema (or whose tool has no known schema): the action is NOT proposed, the SOP run ends with reason `invalid_proposal` (gate fix 1) | `message_id`, `sop_id`, `action_type` |
+| `sop.proposal_repeated` (actor `system`) | each action left out because another part of the same message already proposed it (M8.3): the same claim, or a second payout of one claim | `message_id`, `action_type`, `entity_id`, `idempotency_key` |
 | `risk_gate.decided` (actor `system`: the gate is code) | each proposed action the risk gate decides on (node `risk_gate`, a recorded effect: once across a crash and a re-run) | `message_id`, `action_type`, `entity_id`, `idempotency_key`, `outcome` (`auto` \| `approval` \| `escalate` \| `block`), `approvers` (sorted), `reasons`, `review_reason` (the reason this action alone gives) |
 
 A ticket whose SOP run stops goes to `human_review` (`ticket.status_changed`, actor `system`)
 with reason `step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`,
+`budget_exceeded` (live mode: no money left; the classification is applied when there is one),
 `unverified_sender` (an unverified sender whose SOP needs account data; before any model turn,
 and before every other SOP reason), `buyer_message_needs_reply` (SOP-NOI-01 for a message from
 a verified contact of the ticket's buyer: such a message is never closed silently, silent
@@ -591,7 +618,7 @@ messages not from the ticket's buyer and outages change neither value.
   existing `primary_intent` is never overwritten.
 - Status at an accepted classification: `new` or `reopened` → `triaged`.
 - A never-triaged ticket in `human_review` with reason `low_confidence`,
-  `classification_schema_error` or `model_unavailable`: the reason is gone, so intent, priority
+  `classification_schema_error`, `model_unavailable` or `budget_exceeded`: the reason is gone, so intent, priority
   and `sla_due_at` are set, the status becomes `triaged` and `ticket.triaged` is emitted —
   only when the message is from a verified contact of the ticket's buyer; otherwise the status
   stays. If this run needs a person itself, `human_review` with its own reason follows.

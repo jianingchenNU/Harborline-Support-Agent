@@ -1,5 +1,6 @@
 """The language a reply is written in (m6-plan "Language: en/de/fr/es/it/nl/pt; anything else
 gets English with an offer to continue in it. The detector must report unsupported languages").
+The language of the buyer is the one of the classification; the detector is the fallback.
 
 lingua over ALL its languages (research fact: `LanguageDetectorBuilder.from_all_languages()`),
 so a Finnish mail is reported as Finnish, not as the nearest business language. Words with a
@@ -11,8 +12,10 @@ English is the working language and nothing unsupported was detected.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
+from typing import cast
 
 from lingua import IsoCode639_1, Language, LanguageDetector, LanguageDetectorBuilder
 
@@ -101,8 +104,27 @@ def foreign_text(text: str, target: str) -> str | None:
     return detected if best >= SENTENCE_MIN_RATIO * reply else None
 
 
-def reply_language(text: str) -> ReplyLanguage:
-    detected = detect(text)
+def classified_language(classification: object) -> str | None:
+    """ISO 639-1 of the language (BCP-47) in a stored classification, None without a valid one."""
+    if not isinstance(classification, Mapping):
+        return None
+    language = cast(Mapping[str, object], classification).get("language")
+    code = language.split("-")[0].strip().lower() if isinstance(language, str) else ""
+    return code if len(code) == 2 and hasattr(IsoCode639_1, code.upper()) else None
+
+
+def reply_language(
+    text: str, classification: object = None, *, translated_from: str | None = None
+) -> ReplyLanguage:
+    """The classifier's language, because lingua is unsure on a short mail with typos (`gn-20`:
+    English taken for Tagalog). lingua without a valid classification, and for a mail
+    that intake translated: the classifier read our English translation of it and answers "en".
+    What intake found (`translated_from`) counts only when lingua cannot decide: it knows ten
+    languages and takes Finnish for Swedish."""
+    if translated_from is None:
+        detected = classified_language(classification) or detect(text)
+    else:
+        detected = detect(text) or translated_from
     if detected is not None and detected in REPLY_LANGUAGES:
         return ReplyLanguage(code=detected, detected=detected, offer_english=False)
     return ReplyLanguage(code=FALLBACK, detected=detected, offer_english=detected is not None)
@@ -114,6 +136,7 @@ __all__ = [
     "SENTENCE_MIN_RATIO",
     "SENTENCE_MIN_WORDS",
     "ReplyLanguage",
+    "classified_language",
     "detect",
     "foreign_sentence",
     "foreign_text",

@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "gd-01"
+  ],
+  "key": "3d526616e437683eb6a5f6997eb0b863bec4f1c901c30b8763cba5aa8eb72b3b",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:29:49Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"votre commande NH-7101 (SO-2026-07101) a le statut « expédiée »\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-7101 / SO-2026-07101 has status SHIPPED.\",\"supported\":true},{\"quote\":\"il s'agit de 100 articles « Glass vase » (SKU P-510), en FOB\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Lines show 100 units of Glass vase, SKU P-510, incoterm FOB.\",\"supported\":true},{\"quote\":\"L'expédition est maritime avec Maersk, sous le B/L HLBN26110457 (conteneur MSKU1234567)\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Carrier Maersk, mode sea, B/L HLBN26110457, container MSKU1234567.\",\"supported\":true},{\"quote\":\"elle est actuellement en transit\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Shipment status IN_TRANSIT.\",\"supported\":true},{\"quote\":\"Le départ de CNNGB était prévu le 2026-12-08\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"POL CNNGB, etd 2026-12-08.\",\"supported\":true},{\"quote\":\"l'arrivée estimée à DKAAR est le 2027-01-12\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"POD DKAAR, eta 2027-01-12.\",\"supported\":true},{\"quote\":\"Il s'agit d'une date estimée.\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"The field is named eta (estimated arrival), so the date is an estimate.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "votre commande NH-7101 (SO-2026-07101) a le statut « expédiée »",
+          "reason": "Order NH-7101 / SO-2026-07101 has status SHIPPED.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "il s'agit de 100 articles « Glass vase » (SKU P-510), en FOB",
+          "reason": "Lines show 100 units of Glass vase, SKU P-510, incoterm FOB.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "L'expédition est maritime avec Maersk, sous le B/L HLBN26110457 (conteneur MSKU1234567)",
+          "reason": "Carrier Maersk, mode sea, B/L HLBN26110457, container MSKU1234567.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "elle est actuellement en transit",
+          "reason": "Shipment status IN_TRANSIT.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "Le départ de CNNGB était prévu le 2026-12-08",
+          "reason": "POL CNNGB, etd 2026-12-08.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "l'arrivée estimée à DKAAR est le 2027-01-12",
+          "reason": "POD DKAAR, eta 2027-01-12.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "Il s'agit d'une date estimée.",
+          "reason": "The field is named eta (estimated arrival), so the date is an estimate.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3110,
+      "output_tokens": 605
+    }
+  },
+  "suite": "golden-dev"
+}

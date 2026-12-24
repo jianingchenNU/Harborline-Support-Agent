@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gn-16"
+  ],
+  "key": "856908861e70933fb99ea84644af1c554c862e05b3642e855f5302828bee167e",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:45:30Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for your interest in the bamboo trays W-370 and W-371 and the jute rug T-120 for your spring range.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's interest; no promise or amount.\",\"supported\":true},{\"quote\":\"I cannot confirm the samples or the shipping arrangements from the information I have here\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A statement that we cannot confirm something; no promise.\",\"supported\":true},{\"quote\":\"so a colleague will follow up with you on your request.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Passing the case to a colleague without a date or result is a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for your interest in the bamboo trays W-370 and W-371 and the jute rug T-120 for your spring range.",
+          "reason": "Thanks for the customer's interest; no promise or amount.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I cannot confirm the samples or the shipping arrangements from the information I have here",
+          "reason": "A statement that we cannot confirm something; no promise.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "so a colleague will follow up with you on your request.",
+          "reason": "Passing the case to a colleague without a date or result is a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2601,
+      "output_tokens": 240
+    }
+  },
+  "suite": "golden-test"
+}

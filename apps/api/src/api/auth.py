@@ -35,7 +35,13 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from common.approvals.models import PersonalAccessToken, User
 
-PROTECTED_PREFIXES = ("/v1/approvals", "/v1/tickets", "/v1/auth/me", "/v1/auth/logout")
+PROTECTED_PREFIXES = (
+    "/v1/approvals",
+    "/v1/tickets",
+    "/v1/live",
+    "/v1/auth/me",
+    "/v1/auth/logout",
+)
 _BEARER = re.compile(r"Bearer (hlpat_[A-Za-z0-9_-]{43})")
 _AUDIT_EXPIRED = text(
     "INSERT INTO app.pat_audit (pat_id, user_id, action, actor, at)"

@@ -1,0 +1,25 @@
+# Traces in Langfuse (M8.2): added to compose.dev.yml by `make up-obs` and `make demo-live OBS=1`.
+# The worker sends its traces; the api only knows the address of the page. No text of a mail or a
+# reply is in a trace (common.tracing). Sign in at http://localhost:13000 (LANGFUSE_PORT) as
+# demo@harborline.example with LANGFUSE_USER_PASSWORD of your .env file.
+services:
+  worker:
+    environment:
+      OTEL_EXPORTER: otlp
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://langfuse-web:3000/api/public/otel/v1/traces
+      LANGFUSE_PUBLIC_KEY: pk-lf-harborline
+      LANGFUSE_SECRET_KEY: sk-lf-${LANGFUSE_PROJECT_SECRET:?run make env}
+  api:
+    environment:
+      LANGFUSE_TRACE_URL: http://localhost:${LANGFUSE_PORT:-13000}/project/harborline/traces
+  langfuse-web:
+    environment:
+      LANGFUSE_INIT_ORG_ID: harborline
+      LANGFUSE_INIT_ORG_NAME: Harborline
+      LANGFUSE_INIT_PROJECT_ID: harborline
+      LANGFUSE_INIT_PROJECT_NAME: Support agent
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: pk-lf-harborline
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: sk-lf-${LANGFUSE_PROJECT_SECRET:?run make env}
+      LANGFUSE_INIT_USER_EMAIL: demo@harborline.example
+      LANGFUSE_INIT_USER_NAME: Demo
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_USER_PASSWORD:?run make env}

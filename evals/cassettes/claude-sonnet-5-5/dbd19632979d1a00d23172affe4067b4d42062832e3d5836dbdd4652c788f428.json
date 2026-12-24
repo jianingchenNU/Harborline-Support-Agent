@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gn-11"
+  ],
+  "key": "dbd19632979d1a00d23172affe4067b4d42062832e3d5836dbdd4652c788f428",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:44:21Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your message and the photos, Anna. Our records show NH-6099 was delivered on 4 December. Under our policy, damage claims must be reported within 7 days of delivery. Your report came after that period, so we are unable to accept the damage claim for the G-260 candle holders.\",\"citations\":[\"verdict:damage_claim\",\"kb:claims-returns-policy:v5:002\",\"tool:s0-c3\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"For the same reason, we cannot issue a credit or refund for the 65 candle holders you reported.\",\"citations\":[\"verdict:refund_request\",\"kb:claims-returns-policy:v5:002\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "kb:claims-returns-policy:v5:002",
+            "tool:s0-c3"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for your message and the photos, Anna. Our records show NH-6099 was delivered on 4 December. Under our policy, damage claims must be reported within 7 days of delivery. Your report came after that period, so we are unable to accept the damage claim for the G-260 candle holders."
+        },
+        {
+          "citations": [
+            "verdict:refund_request",
+            "kb:claims-returns-policy:v5:002"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "For the same reason, we cannot issue a credit or refund for the 65 candle holders you reported."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 6501,
+      "output_tokens": 752
+    }
+  },
+  "suite": "golden-test"
+}

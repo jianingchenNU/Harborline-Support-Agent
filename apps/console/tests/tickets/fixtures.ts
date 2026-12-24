@@ -150,6 +150,7 @@ export function event(id: number, over: Partial<TicketEventItem> = {}): TicketEv
     payload: {},
     policy_version: null,
     trace_id: null,
+    trace_url: null,
     ...over,
   };
 }

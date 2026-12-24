@@ -91,6 +91,16 @@ def run_cost_micro_usd(
     )
 
 
+def not_blind_lines(
+    results: Mapping[str, Any], ledger_lines: Sequence[Mapping[str, Any]]
+) -> list[str]:
+    """One line when the split was recorded again (an override in the ledger)."""
+    runs = results.get("run_ids") or []
+    again = [x for x in ledger_lines if x["type"] == "override" and x["run_id"] in runs]
+    reason = f"the cases were known. Recorded again, reason: {again[0]['reason']}" if again else ""
+    return [f"- NOT BLIND: {reason}"] if again else []
+
+
 def cost_line(results: Mapping[str, Any], ledger_lines: Sequence[Mapping[str, Any]]) -> str:
     cost = run_cost_micro_usd(list(results.get("run_ids") or []), ledger_lines)
     if cost is None:
@@ -124,6 +134,7 @@ __all__ = [
     "dump_results",
     "header_lines",
     "load_results",
+    "not_blind_lines",
     "read_ledger",
     "report_path",
     "result_path",

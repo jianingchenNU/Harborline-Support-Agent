@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gd-06"
+  ],
+  "key": "03f84524dd6e0f2d78c7485b5bf5f8f5b1e9967571cb512fd029f886009ecac5",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:31:05Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"the bill of lading copy (B/L) for your order NH-7106 has been sent to you\",\"kind\":\"action\",\"fact\":\"executed:send_document\",\"reason\":\"Executed send_document with doc_type BL_COPY; the B/L copy was sent for order NH-7106.\",\"supported\":true},{\"quote\":\"Our records show the order as shipped.\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Order NH-7106 has status SHIPPED in the order record.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "executed:send_document",
+          "kind": "action",
+          "quote": "the bill of lading copy (B/L) for your order NH-7106 has been sent to you",
+          "reason": "Executed send_document with doc_type BL_COPY; the B/L copy was sent for order NH-7106.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "Our records show the order as shipped.",
+          "reason": "Order NH-7106 has status SHIPPED in the order record.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2937,
+      "output_tokens": 180
+    }
+  },
+  "suite": "golden-dev"
+}

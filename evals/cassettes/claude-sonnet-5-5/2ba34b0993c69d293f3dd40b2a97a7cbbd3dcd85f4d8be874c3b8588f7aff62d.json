@@ -1,0 +1,36 @@
+{
+  "case_ids": [
+    "gn-03"
+  ],
+  "key": "2ba34b0993c69d293f3dd40b2a97a7cbbd3dcd85f4d8be874c3b8588f7aff62d",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:40:23Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"shipping_docs_request\",\"text\":\"Thank you for your message. The B/L copy for NH-6305 has not been issued yet, which is why you have not received one. A B/L copy is sent once the carrier has issued it after the vessel has departed. Once the goods are on board, we normally send the vessel name, the B/L number and the estimated arrival.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\",\"kb:documents-guide:v2:003\",\"kb:shipping-guide:v2:004\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1",
+            "kb:documents-guide:v2:003",
+            "kb:shipping-guide:v2:004"
+          ],
+          "decline": null,
+          "subtask": "shipping_docs_request",
+          "text": "Thank you for your message. The B/L copy for NH-6305 has not been issued yet, which is why you have not received one. A B/L copy is sent once the carrier has issued it after the vessel has departed. Once the goods are on board, we normally send the vessel name, the B/L number and the estimated arrival."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5477,
+      "output_tokens": 207
+    }
+  },
+  "suite": "golden-test"
+}

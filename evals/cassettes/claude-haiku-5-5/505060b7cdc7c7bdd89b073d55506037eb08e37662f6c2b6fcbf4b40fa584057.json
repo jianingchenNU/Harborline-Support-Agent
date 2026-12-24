@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "gn-06"
+  ],
+  "key": "505060b7cdc7c7bdd89b073d55506037eb08e37662f6c2b6fcbf4b40fa584057",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:41:15Z",
+  "response": {
+    "content": "{\"text_en\": \"Good morning:\\n\\nYesterday we opened the boxes for order NH-6157 and there are 40 broken flat plates (C-233). The boxes arrived crushed on one side. Could you please issue us a credit note?\\n\\nBest regards,\\nAnna Berg\"}",
+    "structured": {
+      "text_en": "Good morning:\n\nYesterday we opened the boxes for order NH-6157 and there are 40 broken flat plates (C-233). The boxes arrived crushed on one side. Could you please issue us a credit note?\n\nBest regards,\nAnna Berg"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 567,
+      "output_tokens": 98
+    }
+  },
+  "suite": "golden-test"
+}

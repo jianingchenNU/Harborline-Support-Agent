@@ -24,6 +24,7 @@ from api.console import models as m
 from api.console.citations import Citations
 from api.console.events import shown_payload
 from api.console.held import HELD_JOIN, load_held
+from common.money import Money
 from common.tickets.models import Ticket
 
 LIST_PAGE = 50
@@ -380,7 +381,10 @@ def _case_file(r: Row[Any]) -> m.CaseFile:
         entities=m.CaseEntities(**{k: entities.get(k) or [] for k in m.CaseEntities.model_fields}),
         proposed_actions=[
             m.CaseAction(
-                action_type=a.get("action_type"), tier=a.get("tier"), entity_id=a.get("entity_id")
+                action_type=a.get("action_type"),
+                tier=a.get("tier"),
+                entity_id=a.get("entity_id"),
+                amount=_stored(Money, a.get("amount")),
             )
             for a in p.get("proposed_actions") or []
         ],
@@ -402,7 +406,7 @@ def _intent(value: Mapping[str, Any]) -> m.CaseIntent:
 
 # --- the audit trail --------------------------------------------------------------------------
 async def ticket_events(
-    session: AsyncSession, ticket_id: UUID, *, after: int
+    session: AsyncSession, ticket_id: UUID, *, after: int, trace_url: str | None = None
 ) -> m.TicketEventList | None:
     if (await session.execute(_TICKET, {"t": ticket_id})).first() is None:
         return None
@@ -420,6 +424,7 @@ async def ticket_events(
                 payload=shown_payload(r.type, r.payload),
                 policy_version=r.policy_version,
                 trace_id=r.trace_id,
+                trace_url=f"{trace_url}/{r.trace_id}" if trace_url and r.trace_id else None,
             )
             for r in page
         ],

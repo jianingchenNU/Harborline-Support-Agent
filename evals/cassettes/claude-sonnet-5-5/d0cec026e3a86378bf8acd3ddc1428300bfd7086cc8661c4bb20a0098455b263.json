@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gn-14"
+  ],
+  "key": "d0cec026e3a86378bf8acd3ddc1428300bfd7086cc8661c4bb20a0098455b263",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:45:18Z",
+  "response": {
+    "content": "{\"language\":\"pt\",\"paragraphs\":[{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"Obrigado pela sua mensagem. As nossas condições de pagamento habituais são um sinal de 30% por T/T na confirmação do pedido e os restantes 70% por T/T antes do embarque. A produção é programada quando o sinal é recebido. Os pedidos de menor valor são normalmente pagos na totalidade por T/T antes do embarque. A PI (proforma invoice) indica as condições de pagamento de cada pedido, com os valores e a moeda.\",\"citations\":[\"kb:payment-terms:v3:000\",\"kb:documents-guide:v2:001\"],\"decline\":null},{\"subtask\":\"other\",\"text\":\"Quanto à carta de crédito: aceitamos L/C à vista, mas apenas para compradores aprovados. Deve solicitá-la ao seu contacto na Harborline antes de fazer o pedido, porque uma L/C que não tenha sido acordada previamente não pode ser aceite depois. Se a sua questão se refere a um pedido concreto, indique-nos por favor a referência desse pedido.\",\"citations\":[\"kb:payment-terms:v3:001\",\"kb:payment-terms:v3:002\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "pt",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:payment-terms:v3:000",
+            "kb:documents-guide:v2:001"
+          ],
+          "decline": null,
+          "subtask": "invoice_payment_inquiry",
+          "text": "Obrigado pela sua mensagem. As nossas condições de pagamento habituais são um sinal de 30% por T/T na confirmação do pedido e os restantes 70% por T/T antes do embarque. A produção é programada quando o sinal é recebido. Os pedidos de menor valor são normalmente pagos na totalidade por T/T antes do embarque. A PI (proforma invoice) indica as condições de pagamento de cada pedido, com os valores e a moeda."
+        },
+        {
+          "citations": [
+            "kb:payment-terms:v3:001",
+            "kb:payment-terms:v3:002"
+          ],
+          "decline": null,
+          "subtask": "other",
+          "text": "Quanto à carta de crédito: aceitamos L/C à vista, mas apenas para compradores aprovados. Deve solicitá-la ao seu contacto na Harborline antes de fazer o pedido, porque uma L/C que não tenha sido acordada previamente não pode ser aceite depois. Se a sua questão se refere a um pedido concreto, indique-nos por favor a referência desse pedido."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5255,
+      "output_tokens": 926
+    }
+  },
+  "suite": "golden-test"
+}

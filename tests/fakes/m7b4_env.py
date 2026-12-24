@@ -107,6 +107,13 @@ class ConsoleEnv(Env):
         if settings_values:
             self.settings = self.settings.model_copy(update=settings_values)
         self.check_model: Any = None  # the model check of a person's text (M8.0)
+        self._clocks = (clock, session_clock)
+        self.start_app()
+
+    def start_app(self, **settings_values: Any) -> None:
+        """The API as a new process, with these settings changed."""
+        clock, session_clock = self._clocks
+        self.settings = self.settings.model_copy(update=settings_values)
         guard_model: Any = importlib.import_module("agent.drafting.guard_model")
         create_app: Any = importlib.import_module("api.app").create_app
         extra: dict[str, Any] = (

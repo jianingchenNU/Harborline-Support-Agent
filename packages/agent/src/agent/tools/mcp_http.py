@@ -18,6 +18,8 @@ from mcp.types import CallToolResult, RequestParamsMeta
 from pydantic import SecretStr
 
 from agent.runs.lease import TOOL_CALL_TIMEOUT_S
+from agent.tools.mcp_caller import CallTool
+from common import tracing
 from common.errors import Unavailable
 
 DEFAULT_TIMEOUT_SECONDS = float(TOOL_CALL_TIMEOUT_S)  # the run lease outlasts it (M5.1b)
@@ -32,6 +34,23 @@ def tool_schema(tool: Any) -> dict[str, Any]:
     if isinstance(description, str) and description.strip():
         schema["description"] = " ".join(description.split())
     return schema
+
+
+class TracedToolCaller:
+    """Every tool call, read or write, as a span: its name and outcome, never an argument, a
+    `_meta`, a result or a token (M8.2)."""
+
+    def __init__(self, call_tool: CallTool) -> None:
+        self._call_tool = call_tool
+
+    async def __call__(
+        self, name: str, arguments: dict[str, Any], *, meta: RequestParamsMeta | None = None
+    ) -> Any:
+        with tracing.tool_call(name) as span:
+            result = await self._call_tool(name, arguments, meta=meta)
+            failed = getattr(result, "is_error", None) is True
+            span.set_attribute(tracing.OUTCOME, "error" if failed else "ok")
+            return result
 
 
 class McpHttpToolCaller:
@@ -84,4 +103,4 @@ class McpHttpToolCaller:
         return {tool.name: tool_schema(tool) for tool in tools}
 
 
-__all__ = ["DEFAULT_TIMEOUT_SECONDS", "McpHttpToolCaller", "tool_schema"]
+__all__ = ["DEFAULT_TIMEOUT_SECONDS", "McpHttpToolCaller", "TracedToolCaller", "tool_schema"]

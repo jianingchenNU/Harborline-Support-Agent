@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gn-11"
+  ],
+  "key": "c808739b971d20f00ee940be373ef69d4d07c3f8a1c7ac0e8dce45d818478276",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T22:17:37Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your message and the photos for order NH-6099. Our policy requires damage claims to be reported within 7 days of delivery. On that basis we are unable to accept this damage claim.\",\"citations\":[\"verdict:damage_claim\",\"kb:claims-returns-policy:v5:002\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"As the damage claim cannot be accepted under that 7-day rule, we are unable to issue a credit or refund for the 65 candle holders (G-260).\",\"citations\":[\"verdict:refund_request\",\"kb:claims-returns-policy:v5:002\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "kb:claims-returns-policy:v5:002",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for your message and the photos for order NH-6099. Our policy requires damage claims to be reported within 7 days of delivery. On that basis we are unable to accept this damage claim."
+        },
+        {
+          "citations": [
+            "verdict:refund_request",
+            "kb:claims-returns-policy:v5:002"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "As the damage claim cannot be accepted under that 7-day rule, we are unable to issue a credit or refund for the 65 candle holders (G-260)."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 6614,
+      "output_tokens": 836
+    }
+  },
+  "suite": "golden-test"
+}

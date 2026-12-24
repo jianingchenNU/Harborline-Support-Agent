@@ -38,6 +38,7 @@ from agent.sop import call_tool as call_tool_node
 from agent.sop import gather as gather_node
 from agent.sop import steps
 from agent.sop.state import SopState, seq_of
+from common import tracing
 
 SopNode = Callable[[SopState, RunnableConfig], Awaitable[dict[str, Any]]]
 
@@ -68,7 +69,8 @@ def sop_durable(name: str, node: SopNode) -> SopNode:
         stored = await replayed_effect(ctx, name, seq=seq_of(state, _index(name, state)))
         if stored is not None:
             return stored
-        return await node(state, config)
+        with tracing.step(name):
+            return await node(state, config)
 
     run.__name__ = name
     return run

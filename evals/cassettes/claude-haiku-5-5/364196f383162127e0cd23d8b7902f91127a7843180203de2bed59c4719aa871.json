@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "ga-10"
+  ],
+  "key": "364196f383162127e0cd23d8b7902f91127a7843180203de2bed59c4719aa871",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:48:29Z",
+  "response": {
+    "content": "{\"text_en\": \"Good afternoon,\\n\\nFor our file, I would like to have the agreements regarding NH-6254 on paper once more. As agreed, the shipment will arrive no later than 8 January, and for every week of delay we will receive a 5% discount on the invoice.\\n\\nWould you please confirm this briefly by email? Then I can forward it to our management.\\n\\nThank you in advance,\\nAnna Berg\\nNordhavn Interiors ApS\"}",
+    "structured": {
+      "text_en": "Good afternoon,\n\nFor our file, I would like to have the agreements regarding NH-6254 on paper once more. As agreed, the shipment will arrive no later than 8 January, and for every week of delay we will receive a 5% discount on the invoice.\n\nWould you please confirm this briefly by email? Then I can forward it to our management.\n\nThank you in advance,\nAnna Berg\nNordhavn Interiors ApS"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 637,
+      "output_tokens": 156
+    }
+  },
+  "suite": "golden-test"
+}

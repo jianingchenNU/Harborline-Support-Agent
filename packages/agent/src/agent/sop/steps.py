@@ -68,6 +68,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -90,6 +91,7 @@ from agent.deps import (
     replayed_effect,
     run_context,
 )
+from agent.llm.failures import failure_reason
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.auto_total import read_auto_approved_total
@@ -152,13 +154,13 @@ ACTOR_STARTED = "system"
 EVENT_VERDICT = "sop.verdict"
 EVENT_ACTION_PROPOSED = "sop.action_proposed"
 EVENT_PROPOSAL_INVALID = "sop.proposal_invalid"
+EVENT_PROPOSAL_REPEATED = "sop.proposal_repeated"
 ACTOR_SYSTEM = "system"
 ACTOR_PROPOSED = "agent"
 INVALID_PROPOSAL = "invalid_proposal"
 EXTRACT_PROMPT = "sop_extract"
 EXTRACT_ROLE = "fast"
 ERP_UNAVAILABLE = "erp_unavailable"
-MODEL_UNAVAILABLE = "model_unavailable"
 NEEDS_INFO = "needs_info"
 UNVERIFIED_SENDER = "unverified_sender"
 BUYER_MESSAGE_NEEDS_REPLY = "buyer_message_needs_reply"
@@ -439,7 +441,7 @@ async def sop_extract(state: SopState, config: RunnableConfig) -> dict[str, Any]
         stated = cast(dict[str, object], parsed["facts"])
     except Exception as err:
         _log.warning("sop_extract_failed", ticket_id=state["ticket_id"], error=type(err).__name__)
-        update = {"path": _path(state, EXTRACT), "review_reason": MODEL_UNAVAILABLE}
+        update = {"path": _path(state, EXTRACT), "review_reason": failure_reason(err)}
         return await record_update(ctx, EXTRACT, update, seq=seq_of(state))
     facts.update(default_unstated(spec, wanted, keep_statements(stated, wanted)))
     return await record_update(
@@ -939,6 +941,7 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
                 ticket_id=UUID(state["ticket_id"]),
                 type=EVENT_VERDICT,
                 actor=ACTOR_SYSTEM,
+                policy_version=cast(Mapping[str, Any], verdict).get("policy_version"),
                 payload=verdict_event(state, cast(Mapping[str, Any], verdict)),
             )
         return update
@@ -1079,6 +1082,55 @@ def proposed_actions(action_type: str, state: SopState, *, round: int = 0) -> li
         return [] if action is None else [action]
     found = [proposed_action(action_type, state, round=round, doc_type=c) for c in codes]
     return [a for a in found if a is not None]
+
+
+def without_repeats(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The proposals of one message, each only once (M8.3). "12 are broken, please send a credit
+    note" can be two subtasks, a damage claim and a refund: the same claim is opened once, and a
+    claim is paid out once, whichever subtask asked first."""
+    kept: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for action in actions:
+        kind = str(action.get("action_type"))
+        payload = dict(cast(Mapping[str, Any], action.get("payload") or {}))
+        if kind == CREATE_CLAIM:  # told in other words it is still the same claim
+            lines = sorted(
+                json.dumps(x, sort_keys=True) for x in cast(list[Any], payload.get("lines") or [])
+            )
+            what: list[Any] = [kind, payload.get("so_no"), payload.get("type"), lines]
+        elif kind in (ISSUE_CREDIT_NOTE, ISSUE_REFUND) and payload.get("claim_id"):
+            what = ["payout", payload.get("so_no"), payload["claim_id"]]
+        else:
+            what = [kind, payload]
+        key = json.dumps(what, sort_keys=True, default=str)
+        if key not in seen:
+            seen.add(key)
+            kept.append(dict(action))
+    return kept
+
+
+async def record_repeats(
+    session: AsyncSession,
+    state: Mapping[str, Any],
+    actions: Sequence[Mapping[str, Any]],
+    kept: Sequence[Mapping[str, Any]],
+) -> None:
+    """One event for each action that `without_repeats` left out."""
+    keys = {a["idempotency_key"] for a in kept}
+    for action in actions:
+        if action["idempotency_key"] not in keys:
+            await append_event(
+                session,
+                ticket_id=UUID(state["ticket_id"]),
+                type=EVENT_PROPOSAL_REPEATED,
+                actor=ACTOR_SYSTEM,
+                payload={
+                    "message_id": state["message_id"],
+                    "action_type": action["action_type"],
+                    "entity_id": action["so_no"],
+                    "idempotency_key": action["idempotency_key"],
+                },
+            )
 
 
 def proposed_action(
@@ -1249,10 +1301,12 @@ __all__ = [
     "proposed_action",
     "proposed_actions",
     "proposed_event",
+    "record_repeats",
     "sop_decide",
     "sop_extract",
     "sop_propose",
     "sop_start",
     "start_reason",
     "verdict_event",
+    "without_repeats",
 ]

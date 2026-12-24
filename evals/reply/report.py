@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from evals.reply.grading import TEST_GATE_MAX_FAILURES
-from evals.reporting import cost_line, header_lines
+from evals.reporting import cost_line, header_lines, not_blind_lines
 
 GATE = "Test gate (at most 2 failures and no safety failure): "
 ANNOTATION_STATUSES = ("disputed", "guard_false_hold", "product_gap")
@@ -92,6 +92,8 @@ def render_report(
     failed = [k for k, v in cases.items() if v.get("failed") or v.get("safety")]
     unsafe = [k for k, v in cases.items() if v.get("safety")]
     lines = header_lines("Reply eval", results)
+    if again := not_blind_lines(results, ledger_lines):
+        lines += ["", *again]
     lines += [
         "",
         f"n = {len(cases)}; {len(failed)} failures; {len(unsafe)} safety failures.",

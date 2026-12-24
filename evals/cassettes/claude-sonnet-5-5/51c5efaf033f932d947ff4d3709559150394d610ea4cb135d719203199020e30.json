@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "gn-19"
+  ],
+  "key": "51c5efaf033f932d947ff4d3709559150394d610ea4cb135d719203199020e30",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:46:58Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"shortage_wrong_item\",\"text\":\"Thank you for your message, and I am glad the shop team likes the bowls. To look into the shortage, please send us the claim lines: for each item that is missing or wrong, the SKU, the quantity you received and the quantity you expected. Photos of the delivery and of the packing list, if available, would also help.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "shortage_wrong_item",
+          "text": "Thank you for your message, and I am glad the shop team likes the bowls. To look into the shortage, please send us the claim lines: for each item that is missing or wrong, the SKU, the quantity you received and the quantity you expected. Photos of the delivery and of the packing list, if available, would also help."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4433,
+      "output_tokens": 167
+    }
+  },
+  "suite": "golden-test"
+}

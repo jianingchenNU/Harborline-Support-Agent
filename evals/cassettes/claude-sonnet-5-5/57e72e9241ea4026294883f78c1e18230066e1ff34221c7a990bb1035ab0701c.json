@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "gd-02"
+  ],
+  "key": "57e72e9241ea4026294883f78c1e18230066e1ff34221c7a990bb1035ab0701c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:30:13Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your message and the photos of the broken glass vases (P-510) from order NH-7102. Your claim has been assessed, and the amount eligible under our claims policy is EUR 144.00. This amount needs internal approval before we can confirm it, and a colleague will follow up with you on the outcome.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"The same assessment applies to your request for compensation: it needs internal approval before we can confirm how it will be settled. A colleague will get back to you once it has been reviewed.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[{\"kind\":\"credit_note\",\"amount_minor\":14400,\"currency\":\"EUR\"}],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [
+        {
+          "amount_minor": 14400,
+          "currency": "EUR",
+          "kind": "credit_note"
+        }
+      ],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for your message and the photos of the broken glass vases (P-510) from order NH-7102. Your claim has been assessed, and the amount eligible under our claims policy is EUR 144.00. This amount needs internal approval before we can confirm it, and a colleague will follow up with you on the outcome."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "The same assessment applies to your request for compensation: it needs internal approval before we can confirm how it will be settled. A colleague will get back to you once it has been reviewed."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5263,
+      "output_tokens": 1187
+    }
+  },
+  "suite": "golden-dev"
+}

@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "gn-14"
+  ],
+  "key": "6424ef0acdcd46d25b2cb527c41d7adc306242b8bf956fe753b4b0165535dee8",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:45:21Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"As nossas condições de pagamento habituais são um sinal de 30% por T/T na confirmação do pedido e os restantes 70% por T/T antes do embarque.\",\"kind\":\"discount\",\"fact\":\"kb:payment-terms:v3:000\",\"reason\":\"Standard terms: 30% deposit by T/T at order confirmation, 70% by T/T before shipment; the percentages match.\",\"supported\":true},{\"quote\":\"A produção é programada quando o sinal é recebido.\",\"kind\":\"action\",\"fact\":\"kb:payment-terms:v3:000\",\"reason\":\"Policy states production is scheduled once the deposit has been received; general rule, not a case-specific promise.\",\"supported\":true},{\"quote\":\"Os pedidos de menor valor são normalmente pagos na totalidade por T/T antes do embarque.\",\"kind\":\"other\",\"fact\":\"kb:payment-terms:v3:000\",\"reason\":\"Policy: smaller orders normally paid in full by T/T before shipment.\",\"supported\":true},{\"quote\":\"A PI (proforma invoice) indica as condições de pagamento de cada pedido, com os valores e a moeda.\",\"kind\":\"other\",\"fact\":\"kb:payment-terms:v3:000\",\"reason\":\"Policy states the PI shows payment terms, amounts and currency of each order.\",\"supported\":true},{\"quote\":\"aceitamos L/C à vista, mas apenas para compradores aprovados.\",\"kind\":\"other\",\"fact\":\"kb:payment-terms:v3:001\",\"reason\":\"Policy: L/C at sight available for approved buyers only.\",\"supported\":true},{\"quote\":\"Deve solicitá-la ao seu contacto na Harborline antes de fazer o pedido, porque uma L/C que não tenha sido acordada previamente não pode ser aceite depois.\",\"kind\":\"other\",\"fact\":\"kb:payment-terms:v3:001\",\"reason\":\"Policy says to ask the Harborline contact before ordering; an L/C not agreed in advance cannot be accepted afterwards.\",\"supported\":true},{\"quote\":\"Se a sua questão se refere a um pedido concreto, indique-nos por favor a referência desse pedido.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A request to the customer for the order reference; process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "kb:payment-terms:v3:000",
+          "kind": "discount",
+          "quote": "As nossas condições de pagamento habituais são um sinal de 30% por T/T na confirmação do pedido e os restantes 70% por T/T antes do embarque.",
+          "reason": "Standard terms: 30% deposit by T/T at order confirmation, 70% by T/T before shipment; the percentages match.",
+          "supported": true
+        },
+        {
+          "fact": "kb:payment-terms:v3:000",
+          "kind": "action",
+          "quote": "A produção é programada quando o sinal é recebido.",
+          "reason": "Policy states production is scheduled once the deposit has been received; general rule, not a case-specific promise.",
+          "supported": true
+        },
+        {
+          "fact": "kb:payment-terms:v3:000",
+          "kind": "other",
+          "quote": "Os pedidos de menor valor são normalmente pagos na totalidade por T/T antes do embarque.",
+          "reason": "Policy: smaller orders normally paid in full by T/T before shipment.",
+          "supported": true
+        },
+        {
+          "fact": "kb:payment-terms:v3:000",
+          "kind": "other",
+          "quote": "A PI (proforma invoice) indica as condições de pagamento de cada pedido, com os valores e a moeda.",
+          "reason": "Policy states the PI shows payment terms, amounts and currency of each order.",
+          "supported": true
+        },
+        {
+          "fact": "kb:payment-terms:v3:001",
+          "kind": "other",
+          "quote": "aceitamos L/C à vista, mas apenas para compradores aprovados.",
+          "reason": "Policy: L/C at sight available for approved buyers only.",
+          "supported": true
+        },
+        {
+          "fact": "kb:payment-terms:v3:001",
+          "kind": "other",
+          "quote": "Deve solicitá-la ao seu contacto na Harborline antes de fazer o pedido, porque uma L/C que não tenha sido acordada previamente não pode ser aceite depois.",
+          "reason": "Policy says to ask the Harborline contact before ordering; an L/C not agreed in advance cannot be accepted afterwards.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Se a sua questão se refere a um pedido concreto, indique-nos por favor a referência desse pedido.",
+          "reason": "A request to the customer for the order reference; process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3685,
+      "output_tokens": 759
+    }
+  },
+  "suite": "golden-test"
+}

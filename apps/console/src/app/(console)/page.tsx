@@ -2,17 +2,16 @@
 
 import Link from "next/link";
 
-import { hasRole, useUser } from "@/api/session";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { AREAS } from "@/lib/navigation";
+import { useAreas } from "@/hooks/use-areas";
 
 export default function StartPage() {
-  const user = useUser();
+  const areas = useAreas();
   return (
     <>
       <h1 className="mb-6 text-2xl font-semibold">Console</h1>
       <ul className="grid gap-4 sm:grid-cols-2">
-        {AREAS.filter(({ roles }) => hasRole(user, roles)).map(({ href, name, about }) => (
+        {areas.map(({ href, name, about }) => (
           <li key={href}>
             <Card>
               <CardHeader>

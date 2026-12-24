@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gn-05"
+  ],
+  "key": "48cd2a69cf34be1e133494a3f76241ab2e779234ed147df4e72052613f893b9c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:41:02Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos, and I am sorry about the damaged lamps. We have your report of 22 broken ceramic table lamps (L-410) from order SO-2026-06142 (PO NH-6142). Based on the order lines, the eligible amount for these 22 units is calculated at EUR 415.80. This claim needs internal approval before anything is confirmed, so this amount is not yet a decision.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"return_request\",\"text\":\"Please keep the lamps in their original boxes, as you have done so far. I cannot confirm yet whether the goods need to be returned or how that would work, and a colleague will follow up with you on this.\",\"citations\":[\"verdict:damage_claim\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos, and I am sorry about the damaged lamps. We have your report of 22 broken ceramic table lamps (L-410) from order SO-2026-06142 (PO NH-6142). Based on the order lines, the eligible amount for these 22 units is calculated at EUR 415.80. This claim needs internal approval before anything is confirmed, so this amount is not yet a decision."
+        },
+        {
+          "citations": [
+            "verdict:damage_claim"
+          ],
+          "decline": null,
+          "subtask": "return_request",
+          "text": "Please keep the lamps in their original boxes, as you have done so far. I cannot confirm yet whether the goods need to be returned or how that would work, and a colleague will follow up with you on this."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4875,
+      "output_tokens": 960
+    }
+  },
+  "suite": "golden-test"
+}

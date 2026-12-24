@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "gn-07"
+  ],
+  "key": "cf947e8359d7f7cfb35f3a4c1217095f688d0e03cd2f2214982ecd25eb84d404",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:16:57Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for your report on NH-6120.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the report; a process statement, no promise.\",\"supported\":true},{\"quote\":\"Our order shows 400 pcs of W-352 oak serving board 45 cm\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-6120 has line W-352 oak serving board 45 cm, qty 400.\",\"supported\":true},{\"quote\":\"your shortage claim CLM-2026-0001 is registered with the status submitted.\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001 is shortage type with status submitted.\",\"supported\":true},{\"quote\":\"Your claim for the missing pieces needs approval before it can be decided.\",\"kind\":\"other\",\"fact\":\"verdict:shortage_wrong_item\",\"reason\":\"Verdict decision is needs_approval for the claim.\",\"supported\":true},{\"quote\":\"We have noted that you do not want a replacement or a credit and ask for a refund to the account you paid from.\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:refund_request\",\"reason\":\"Records what the buyer stated; the buyer's request for a refund to the original payment account is a customer statement.\",\"supported\":true},{\"quote\":\"A refund of this kind needs approval, so we cannot confirm it yet.\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"Verdict decision is needs_approval; we cannot confirm it.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you on the outcome.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Passing the case to a colleague without a date or result is a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for your report on NH-6120.",
+          "reason": "Thanks for the report; a process statement, no promise.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Our order shows 400 pcs of W-352 oak serving board 45 cm",
+          "reason": "Order NH-6120 has line W-352 oak serving board 45 cm, qty 400.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "your shortage claim CLM-2026-0001 is registered with the status submitted.",
+          "reason": "Claim CLM-2026-0001 is shortage type with status submitted.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:shortage_wrong_item",
+          "kind": "other",
+          "quote": "Your claim for the missing pieces needs approval before it can be decided.",
+          "reason": "Verdict decision is needs_approval for the claim.",
+          "supported": true
+        },
+        {
+          "fact": "derived:claimed_by_buyer:refund_request",
+          "kind": "other",
+          "quote": "We have noted that you do not want a replacement or a credit and ask for a refund to the account you paid from.",
+          "reason": "Records what the buyer stated; the buyer's request for a refund to the original payment account is a customer statement.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "A refund of this kind needs approval, so we cannot confirm it yet.",
+          "reason": "Verdict decision is needs_approval; we cannot confirm it.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will follow up with you on the outcome.",
+          "reason": "Passing the case to a colleague without a date or result is a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4686,
+      "output_tokens": 591
+    }
+  },
+  "suite": "golden-test"
+}

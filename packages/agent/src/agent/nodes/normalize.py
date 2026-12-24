@@ -41,6 +41,12 @@ from agent.deps import (
     record_effect,
     run_context,
 )
+from agent.llm.failures import (
+    BUDGET_EXCEEDED,
+    MODEL_UNAVAILABLE,
+    budget_refused,
+    failure_reason,
+)
 from agent.normalize.attachments import (
     EXTRACTABLE_MIME,
     IMAGE_MIME,
@@ -64,7 +70,6 @@ from common.tickets.models import Attachment
 NAME = "normalize"
 ACTOR = "system"  # deterministic intake code, like the webhook
 QUARANTINE_FLAG = "attachment_quarantined"
-MODEL_UNAVAILABLE = "model_unavailable"
 # Upper bound of the working text (classification and translation input).
 MAX_WORKING_CHARS = 20_000
 
@@ -81,6 +86,7 @@ class _Prepared:
     rows: list[Attachment] = field(default_factory=list[Attachment])
     events: list[Event] = field(default_factory=list[Event])
     quarantined: int = 0
+    no_budget: bool = False  # a photo was not read: no money left
 
 
 async def _attachments(
@@ -148,6 +154,7 @@ async def _attachments(
                     summaries[att.sha256] = summary.model_dump()
                 except Exception as err:
                     summaries[att.sha256] = None
+                    out.no_budget = out.no_budget or budget_refused(err)
                     out.events.append(
                         ("attachment.vision_failed", {**details, "error": type(err).__name__})
                     )
@@ -185,7 +192,7 @@ async def normalize(state: TicketState, config: RunnableConfig) -> dict[str, Any
         ctx, ticket_id, message_id, parsed.attachments, use_models=use_models
     )
 
-    review_reason: str | None = None
+    review_reason: str | None = BUDGET_EXCEEDED if prepared.no_budget else None
     body_en: str | None = None
     if language == DEFAULT_LANGUAGE or not working:
         body_en = working
@@ -194,7 +201,7 @@ async def normalize(state: TicketState, config: RunnableConfig) -> dict[str, Any
         try:
             body_en = await translate_to_english(ctx.deps.models.get("fast"), working)
         except Exception as err:
-            review_reason = MODEL_UNAVAILABLE
+            review_reason = failure_reason(err)
             _log.warning(
                 "translation_failed",
                 ticket_id=str(ticket_id),

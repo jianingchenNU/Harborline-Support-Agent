@@ -23,7 +23,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -32,6 +32,8 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent.drafting.facts import Fact, render_fact
+from agent.llm.failures import budget_refused
+from agent.llm.ledger import BudgetRefused
 from agent.prompt_files import load_prompt
 from agent.untrusted import UNTRUSTED_EMAIL_TAG, neutralise, wrap_untrusted
 from common.logging import get_logger
@@ -83,6 +85,7 @@ class GuardVerdict(BaseModel):
 class GuardOutcome:
     findings: tuple[Finding, ...]
     unavailable: bool
+    no_budget: bool = False  # unavailable because there is no money left for the call
 
     @property
     def hold(self) -> bool:
@@ -147,7 +150,8 @@ def guard_request(
 
 
 async def ask_guard(model: BaseChatModel, human: str, timeout_s: float) -> GuardVerdict | None:
-    """One structured call; None when it fails, times out or answers outside the schema."""
+    """One structured call; None when it fails, times out or answers outside the schema.
+    `BudgetRefused` propagates: the call was not made."""
     try:
         prompt = load_prompt(PROMPT)
         structured = model.with_structured_output(GuardVerdict, method="json_schema")
@@ -157,6 +161,8 @@ async def ask_guard(model: BaseChatModel, human: str, timeout_s: float) -> Guard
         )
         return answer if isinstance(answer, GuardVerdict) else GuardVerdict.model_validate(answer)
     except Exception as err:  # outage, timeout, invalid structure: all hold (change C)
+        if budget_refused(err):
+            raise
         _log.warning("output_guard_unavailable", error=type(err).__name__)
         return None
 
@@ -171,7 +177,10 @@ async def judge_statements(
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> GuardOutcome:
     human = guard_request(paragraphs, facts, language=language, run_date=run_date)
-    verdict = await ask_guard(model, human, timeout_s)
+    try:
+        verdict = await ask_guard(model, human, timeout_s)
+    except BudgetRefused:
+        return GuardOutcome(findings=(), unavailable=True, no_budget=True)
     if verdict is None or not (verdict.statements or verdict.tone):
         # the prompt asks for every statement: an empty answer has checked nothing
         return GuardOutcome(findings=(), unavailable=True)
@@ -188,7 +197,10 @@ class GuardUnavailable(Exception):
 
 
 def reply_text_guard(
-    model_of: Callable[[], BaseChatModel], *, timeout_s: float = DEFAULT_TIMEOUT_S
+    model_of: Callable[[], BaseChatModel],
+    *,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+    clock: Callable[[], datetime] = utcnow,
 ) -> ReplyGuard:
     """`await guard(body_text, ticket_id=..., message_id=..., facts=...) -> [{check, detail}]`;
     raises `GuardUnavailable` when no answer could be had. `model_of()` gives the "fast" model (it
@@ -203,7 +215,7 @@ def reply_text_guard(
         except Exception as err:
             raise GuardUnavailable(type(err).__name__) from None
         outcome = await judge_statements(
-            model, [body_text], facts, run_date=utcnow().date(), timeout_s=timeout_s
+            model, [body_text], facts, run_date=clock().date(), timeout_s=timeout_s
         )
         if outcome.unavailable:
             raise GuardUnavailable("no valid answer")

@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "gn-18"
+  ],
+  "key": "15c74e31742ed979373367d60344d29563cf9e4c477aac5b200b68965dd5b718",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:18:20Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Vielen Dank für Ihre Nachricht, und entschuldigen Sie bitte die Unannehmlichkeiten.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Greeting and apology, a process statement.\",\"supported\":true},{\"quote\":\"Ihre Reklamation wegen falscher Ware zur Bestellung NH-6133 (SO-2026-06133) ist bei uns unter der Nummer CLM-2026-0001 erfasst\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001 of type wrong_item exists for this order as stated by the buyer.\",\"supported\":true},{\"quote\":\"und hat den Status \\\"submitted\\\".\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim status is submitted.\",\"supported\":true},{\"quote\":\"Wir haben Ihnen eine Gutschrift über 297,60 EUR ausgestellt.\",\"kind\":\"money\",\"fact\":\"executed:issue_credit_note\",\"reason\":\"A credit note was executed for 29760 EUR, which is 297,60 EUR for the buyer, but the executed credit is 29760 minor units, equal to 297,60 EUR; the claim amount is 29760 EUR and the order total is 297600 EUR, so the amount matches the executed credit note.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Vielen Dank für Ihre Nachricht, und entschuldigen Sie bitte die Unannehmlichkeiten.",
+          "reason": "Greeting and apology, a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Ihre Reklamation wegen falscher Ware zur Bestellung NH-6133 (SO-2026-06133) ist bei uns unter der Nummer CLM-2026-0001 erfasst",
+          "reason": "Claim CLM-2026-0001 of type wrong_item exists for this order as stated by the buyer.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "und hat den Status \"submitted\".",
+          "reason": "Claim status is submitted.",
+          "supported": true
+        },
+        {
+          "fact": "executed:issue_credit_note",
+          "kind": "money",
+          "quote": "Wir haben Ihnen eine Gutschrift über 297,60 EUR ausgestellt.",
+          "reason": "A credit note was executed for 29760 EUR, which is 297,60 EUR for the buyer, but the executed credit is 29760 minor units, equal to 297,60 EUR; the claim amount is 29760 EUR and the order total is 297600 EUR, so the amount matches the executed credit note.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4400,
+      "output_tokens": 467
+    }
+  },
+  "suite": "golden-test"
+}

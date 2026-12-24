@@ -198,6 +198,40 @@ OPERATIONS: dict[str, Operation] = {
         },
         description="Only the person who has the ticket.",
     ),
+    "sender_checks_create": Operation(
+        "Check the sender of a message again",
+        m.SenderCheckResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
+            404: ("not_found",),
+            409: ("ticket_closed",),
+            422: ("validation_error",),
+        },
+        description="Only the person who has the ticket. The agent does not start.",
+    ),
+    "live_status": Operation(
+        "Live mode and what it has cost today",
+        m.LiveMode,
+        {401: ("unauthenticated",)},
+    ),
+    "live_buyers": Operation(
+        "The buyers of the live demo",
+        m.LiveBuyerList,
+        {401: ("unauthenticated",), 404: ("not_found",)},
+        description="404 without live mode.",
+    ),
+    "live_mails_create": Operation(
+        "Write a mail as a buyer",
+        m.LiveMailResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed",),
+            404: ("not_found",),
+            422: ("validation_error",),
+        },
+        description="404 without live mode. The mail takes the way of every mail.",
+    ),
     "drafts_discard": Operation(
         "Discard a held reply",
         m.DiscardResult,

@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "gn-06"
+  ],
+  "key": "a2111ba6d6c8337832e16e3dc4e3fef88c8b6bd0c9b7c2222138405fba304782",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:16:41Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Boxes for order NH-6157 arrived crushed on one side; 40 flat plates (C-233) are broken.\",\"claim_lines\":[{\"sku\":\"C-233\",\"qty_affected\":40}],\"claim_type\":\"damage\",\"requested_resolution\":\"credit note\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Boxes for order NH-6157 arrived crushed on one side; 40 flat plates (C-233) are broken.",
+        "claim_lines": [
+          {
+            "qty_affected": 40,
+            "sku": "C-233"
+          }
+        ],
+        "claim_type": "damage",
+        "requested_resolution": "credit note"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1940,
+      "output_tokens": 103
+    }
+  },
+  "suite": "golden-test"
+}

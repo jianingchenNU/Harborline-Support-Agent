@@ -64,6 +64,10 @@ class RecordingEnqueuer:
         """No person asks for a draft in the eval (M8.0b)."""
         self.enqueued.append(request_id)
 
+    async def check_sender(self, message_id: UUID, user_id: UUID) -> list[str] | None:
+        """Nor for a new check of a sender (M8.9)."""
+        return None
+
 
 class EvalIntake:
     """`await EvalIntake.open()`, then `close()` (rolls everything back)."""

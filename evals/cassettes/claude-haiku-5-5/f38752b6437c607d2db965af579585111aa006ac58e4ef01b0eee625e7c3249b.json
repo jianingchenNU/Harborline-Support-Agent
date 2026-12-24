@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "gn-20"
+  ],
+  "key": "f38752b6437c607d2db965af579585111aa006ac58e4ef01b0eee625e7c3249b",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:01Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "sku": "W-388"
+        },
+        "id": "toolu_01AuFjq77cjgQbuvhe7nj1kj",
+        "name": "get_product"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1401,
+      "output_tokens": 40
+    }
+  },
+  "suite": "golden-test"
+}

@@ -23,13 +23,14 @@ import email
 import email.policy
 import hashlib
 import hmac
+import json
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
 from typing import Any, Literal, Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from arq.connections import ArqRedis, RedisSettings, create_pool
 from fastapi import APIRouter, Request
@@ -52,6 +53,8 @@ INBOUND_JOB = "process_inbound_message"
 RESUME_JOB = "resume_approval"  # the worker job that resumes a parked graph (M5.4c)
 RELEASE_JOB = "release_reply"  # the worker job that sends a released reply (M7.B6)
 SUGGESTION_JOB = "write_draft_suggestion"  # the worker job of a requested draft (M8.0b)
+SENDER_JOB = "check_sender_again"  # the worker job of "Check the sender again" (M8.9)
+SENDER_WAIT_S = 15.0  # a lookup with its retries waits up to 7 s
 GENERATED_ID_DOMAIN = "generated.harborline.example"
 ACTOR = "system"
 
@@ -166,6 +169,11 @@ class JobEnqueuer(Protocol):
         """Queue the writing of a requested draft; raises when the queue is unreachable."""
         ...
 
+    async def check_sender(self, message_id: UUID, user_id: UUID) -> list[str] | None:
+        """Let the worker check a sender again (M8.9): why it is not verified ([]: it is), or
+        None without an answer in time; raises when the queue is unreachable."""
+        ...
+
 
 class _JobPool(Protocol):
     def enqueue_job(self, function: str, *args: Any, **kwargs: Any) -> Awaitable[object]: ...
@@ -189,6 +197,10 @@ class ArqEnqueuer:
             self._pool = self._owned
         return self._pool
 
+    async def store(self) -> _JobPool:
+        """The Valkey client behind the queue (`agent.drafting.text_check`)."""
+        return await self._get_pool()
+
     async def enqueue_inbound(self, message_id: UUID) -> None:
         pool = await self._get_pool()
         # None = a job with this id is already queued or running: that is success.
@@ -209,6 +221,15 @@ class ArqEnqueuer:
         await pool.enqueue_job(
             SUGGESTION_JOB, str(request_id), _job_id=suggestion_job_id(request_id)
         )
+
+    async def check_sender(self, message_id: UUID, user_id: UUID) -> list[str] | None:
+        pool: Any = await self._get_pool()
+        key = f"sender-check:{uuid4()}"
+        await pool.enqueue_job(
+            SENDER_JOB, key, str(message_id), str(user_id), _expires=SENDER_WAIT_S
+        )
+        found = await pool.blpop([key], timeout=SENDER_WAIT_S)
+        return None if found is None else json.loads(found[1])
 
     async def aclose(self) -> None:
         owned, self._owned = self._owned, None
@@ -421,6 +442,16 @@ async def _store(
         return result
 
 
+async def store_mail(
+    raw: bytes, *, session_factory: SessionFactory, object_store: ObjectStore, now: datetime
+) -> Ingested:
+    """Store one mail and its rows; `InvalidMessage` when it is none. The caller queues it."""
+    digest = hashlib.sha256(raw).hexdigest()
+    parsed = parse_email(raw, digest)
+    raw_uri = await object_store.put(raw_mime_key(digest), raw, content_type="message/rfc822")
+    return await _store(session_factory, parsed, raw_uri=raw_uri, raw_sha256=digest, now=now)
+
+
 # --- HTTP -----------------------------------------------------------------------------------
 def _error(status_code: int, code: str) -> JSONResponse:
     return JSONResponse({"error": code}, status_code=status_code)
@@ -466,17 +497,14 @@ def build_router(
             return _error(401, "invalid_signature")
 
         raw = adapter.raw_mime(body)
-        digest = hashlib.sha256(raw).hexdigest()
         try:
-            parsed = parse_email(raw, digest)
+            result = await store_mail(
+                raw, session_factory=session_factory, object_store=object_store, now=clock()
+            )
         except InvalidMessage:
+            digest = hashlib.sha256(raw).hexdigest()
             _log.warning("inbound.invalid_message", provider=provider, raw_sha256=digest)
             return _error(400, "invalid_message")
-
-        raw_uri = await object_store.put(raw_mime_key(digest), raw, content_type="message/rfc822")
-        result = await _store(
-            session_factory, parsed, raw_uri=raw_uri, raw_sha256=digest, now=clock()
-        )
         if not result.processed:
             try:
                 await enqueuer.enqueue_inbound(result.message_id)
@@ -517,5 +545,6 @@ __all__ = [
     "resume_job_id",
     "routes_to_new_ticket",
     "sign",
+    "store_mail",
     "suggestion_job_id",
 ]

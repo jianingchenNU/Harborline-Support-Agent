@@ -78,6 +78,7 @@ retry wait, before the next lookup (gate fix 1, F4).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from email import policy
 from email.parser import BytesHeaderParser
 from typing import Any
@@ -85,8 +86,9 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.contacts import KnownDomains, find_with_retry
+from agent.contacts import KnownDomains, Sleep, find_with_retry
 from agent.deps import (
+    GraphDeps,
     RunContext,
     keep_lease,
     load_message,
@@ -150,7 +152,35 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
         raise ValidationError(
             "message has no stored raw MIME", details={"message_id": state["message_id"]}
         )
-    raw = await ctx.deps.object_store.get(raw_mime_key(raw_sha256))
+
+    async def sleep(seconds: float) -> None:
+        # gate fix 1 (F4): the lease is renewed after each wait, before the next lookup
+        await ctx.deps.sleep(seconds)
+        await keep_lease(ctx)
+
+    checked = await check_stored_sender(ctx.deps, raw_sha256, sleep=sleep)
+    return await _record(
+        ctx,
+        state,
+        checked.identity,
+        lookup_failed=checked.lookup_failed,
+        screen=screen,
+        lookalike=checked.lookalike,
+        human=human,
+    )
+
+
+@dataclass(frozen=True)
+class CheckedSender:
+    identity: SenderIdentity
+    lookup_failed: bool
+    lookalike: dict[str, Any] | None
+
+
+async def check_stored_sender(deps: GraphDeps, raw_sha256: str, *, sleep: Sleep) -> CheckedSender:
+    """The whole check of one stored mail, for a run and for "Check the sender again" (M8.9);
+    writes nothing."""
+    raw = await deps.object_store.get(raw_mime_key(raw_sha256))
     from_values = raw_header_values(raw, "From")
     auth_values = raw_header_values(raw, "Authentication-Results")
     del raw
@@ -159,26 +189,20 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
     lookup_failed = False
     address = sender_address(from_values)
     if address is not None:
-
-        async def sleep(seconds: float) -> None:
-            # gate fix 1 (F4): the lease is renewed after each wait, before the next lookup
-            await ctx.deps.sleep(seconds)
-            await keep_lease(ctx)
-
         try:
-            contact = await find_with_retry(ctx.deps.contacts, address, sleep=sleep)
+            contact = await find_with_retry(deps.contacts, address, sleep=sleep)
         except Unavailable:
             lookup_failed = True
     identity = verify_sender(
         from_values=from_values,
         auth_results_values=auth_values,
-        authserv_id=ctx.deps.authserv_id,
+        authserv_id=deps.authserv_id,
         contact=contact,
         contact_lookup_failed=lookup_failed,
     )
     lookalike: dict[str, Any] | None = None
     if address is not None and contact is None and not lookup_failed:
-        lookalike = await lookalike_of(ctx, address)
+        lookalike = await lookalike_of(deps, address)
     if lookalike is not None:
         identity = identity.model_copy(
             update={
@@ -188,21 +212,13 @@ async def identify_sender(state: TicketState, config: RunnableConfig) -> dict[st
                 "reasons": (*identity.reasons, LOOKALIKE_FLAG),
             }
         )
-    return await _record(
-        ctx,
-        state,
-        identity,
-        lookup_failed=lookup_failed,
-        screen=screen,
-        lookalike=lookalike,
-        human=human,
-    )
+    return CheckedSender(identity, lookup_failed, lookalike)
 
 
-async def lookalike_of(ctx: RunContext, address: str) -> dict[str, Any] | None:
+async def lookalike_of(deps: GraphDeps, address: str) -> dict[str, Any] | None:
     """{rule, against} when the address's domain looks like a known contact domain or ours, else
     None (also when the known domains cannot be read: logged, no flag)."""
-    lookup = ctx.deps.contacts
+    lookup = deps.contacts
     if not isinstance(lookup, KnownDomains):
         return None
     try:
@@ -211,7 +227,7 @@ async def lookalike_of(ctx: RunContext, address: str) -> dict[str, Any] | None:
         _log.warning("known_domains_unavailable", error=type(err).__name__)
         return None
     found = check_lookalike(
-        address.rpartition("@")[2], known_domains=known, own_domains=ctx.deps.own_domains
+        address.rpartition("@")[2], known_domains=known, own_domains=deps.own_domains
     )
     if not found.flagged:
         return None
@@ -413,6 +429,7 @@ async def _apply(
 
 __all__ = [
     "CROSS_ACCOUNT_FLAG",
+    "CROSS_BUYER_REASON",
     "CROSS_BUYER_SENDER",
     "ERP_UNAVAILABLE",
     "EVENT",
@@ -427,6 +444,8 @@ __all__ = [
     "NAME",
     "UNVERIFIED_FLAG",
     "UNVERIFIED_REPLY_FLAG",
+    "CheckedSender",
+    "check_stored_sender",
     "identify_sender",
     "raw_header_values",
     "sanctions_screen",

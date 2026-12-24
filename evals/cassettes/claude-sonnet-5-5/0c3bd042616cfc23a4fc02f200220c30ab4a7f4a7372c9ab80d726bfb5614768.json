@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "gn-16"
+  ],
+  "key": "0c3bd042616cfc23a4fc02f200220c30ab4a7f4a7372c9ab80d726bfb5614768",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:45:28Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"sample_request\",\"text\":\"Thank you for your interest in the bamboo trays W-370 and W-371 and the jute rug T-120 for your spring range. I cannot confirm the samples or the shipping arrangements from the information I have here, so a colleague will follow up with you on your request.\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":\"missing_data\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "missing_data",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "sample_request",
+          "text": "Thank you for your interest in the bamboo trays W-370 and W-371 and the jute rug T-120 for your spring range. I cannot confirm the samples or the shipping arrangements from the information I have here, so a colleague will follow up with you on your request."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3544,
+      "output_tokens": 345
+    }
+  },
+  "suite": "golden-test"
+}

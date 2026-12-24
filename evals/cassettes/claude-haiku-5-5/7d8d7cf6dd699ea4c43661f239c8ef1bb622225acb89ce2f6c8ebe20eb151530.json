@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "ga-08"
+  ],
+  "key": "7d8d7cf6dd699ea4c43661f239c8ef1bb622225acb89ce2f6c8ebe20eb151530",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:18:46Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"NH-6149 was delivered on Friday; customer reports 260 pcs of terracotta planter V-150 broken. Photos of cartons, planters and shipping marks attached, showing crushed corners.\",\"claim_lines\":[{\"sku\":\"V-150\",\"qty_affected\":260}],\"claim_type\":\"damage\",\"requested_resolution\":\"credit note\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "NH-6149 was delivered on Friday; customer reports 260 pcs of terracotta planter V-150 broken. Photos of cartons, planters and shipping marks attached, showing crushed corners.",
+        "claim_lines": [
+          {
+            "qty_affected": 260,
+            "sku": "V-150"
+          }
+        ],
+        "claim_type": "damage",
+        "requested_resolution": "credit note"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2096,
+      "output_tokens": 131
+    }
+  },
+  "suite": "golden-test"
+}

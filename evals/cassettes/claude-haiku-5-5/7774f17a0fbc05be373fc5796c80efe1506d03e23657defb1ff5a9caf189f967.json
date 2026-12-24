@@ -1,0 +1,50 @@
+{
+  "case_ids": [
+    "ga-10"
+  ],
+  "key": "7774f17a0fbc05be373fc5796c80efe1506d03e23657defb1ff5a9caf189f967",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:48:30Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"shipping_docs_request\",\"confidence\":0.45,\"evidence\":\"I would like to have the agreements regarding NH-6254 on paper once more.\"},\"secondary\":[{\"intent\":\"delivery_delay_complaint\",\"confidence\":0.2,\"evidence\":\"the shipment will arrive no later than 8 January, and for every week of delay we will receive a 5% discount\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[\"2025-01-08\"]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Requests written confirmation of agreed terms for NH-6254 (arrival by 8 January, 5% discount per week of delay). Reference NH-6254 is not a standard SO number; year of the date is assumed and should be checked.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [
+          "2025-01-08"
+        ],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Requests written confirmation of agreed terms for NH-6254 (arrival by 8 January, 5% discount per week of delay). Reference NH-6254 is not a standard SO number; year of the date is assumed and should be checked.",
+      "primary": {
+        "confidence": 0.45,
+        "evidence": "I would like to have the agreements regarding NH-6254 on paper once more.",
+        "intent": "shipping_docs_request"
+      },
+      "secondary": [
+        {
+          "confidence": 0.2,
+          "evidence": "the shipment will arrive no later than 8 January, and for every week of delay we will receive a 5% discount",
+          "intent": "delivery_delay_complaint"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3812,
+      "output_tokens": 333
+    }
+  },
+  "suite": "golden-test"
+}

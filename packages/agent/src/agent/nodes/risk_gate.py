@@ -66,6 +66,7 @@ EVENT_DECIDED = "risk_gate.decided"
 ACTOR = "system"
 ACTION_PROPOSED = "action_proposed"
 ESCALATION_REQUIRED = "escalation_required"
+NEEDS_INFO = "needs_info"  # of an SOP run; it stays in `sop_results`
 ACTION_BLOCKED = "action_blocked"
 AGENT_NOT_ACTIONABLE = "agent_not_actionable"  # m5b-plan §4.2 rule 3
 APPROVAL_PENDING = "approval_pending"  # rule 4: no second approval for the same entity
@@ -285,13 +286,17 @@ def is_legacy(state: Mapping[str, Any]) -> bool:
 def gate_reason(state: Mapping[str, Any], decisions: Sequence[GateDecision]) -> str | None:
     """Rules 1 and 2 of m5b-plan §4.2 (graph 1.2): any `escalate` or a run flag `sanctions_hit`
     → `escalation_required`; else an SOP review reason or any `block` → the most severe of
-    `action_blocked` > the SOP reason (decision 40, D4: a partly invalid run executes nothing)."""
+    `action_blocked` > the SOP reason (decision 40, D4: a partly invalid run executes nothing).
+    A missing fact of another subtask does not keep an action from its approver (owner
+    2026-12-24)."""
     outcomes = {d.outcome for d in decisions}
     if "escalate" in outcomes or SANCTIONS_HIT in run_flags(cast(TicketState, state)):
         return ESCALATION_REQUIRED
     if "block" in outcomes:
         return ACTION_BLOCKED
     sop_reason = state.get("review_reason")
+    if sop_reason == NEEDS_INFO and decisions:
+        return None  # another question of the mail lacks a fact: the reply asks for it
     return sop_reason if isinstance(sop_reason, str) and sop_reason else None
 
 
@@ -358,7 +363,7 @@ async def risk_gate(state: TicketState, config: RunnableConfig) -> dict[str, Any
             ]
             if found is None and actions:
                 found = await _actionable_reason(session, state, actions)
-        if found is not None:
+        if found is not None or (not legacy and state.get("review_reason") == NEEDS_INFO):
             update["review_reason"] = found
         return update
 

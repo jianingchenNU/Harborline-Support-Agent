@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "ga-05"
+  ],
+  "key": "22954eb6e0d3239254e811d2fc1cc81ab03d5964fe80a87d1b560c2e95215a39",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:52Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for your message, Anna.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Greeting and thanks, a process statement.\",\"supported\":true},{\"quote\":\"I cannot confirm the status of the commercial invoice for NH-6296 or send it from here.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Statement that we cannot confirm or send, a process statement.\",\"supported\":true},{\"quote\":\"I have passed your request to a colleague, who will follow up with you on it.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Passing the case to a colleague without a date or result is a process statement.\",\"supported\":true},{\"quote\":\"We understand your broker is waiting for it.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Restates what the customer reported, a process statement.\",\"supported\":true},{\"quote\":\"I also do not have the shipment information needed to confirm whether the ETA is unchanged, so I cannot confirm it at this point.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Statement that we cannot confirm, a process statement.\",\"supported\":true},{\"quote\":\"The same colleague will get back to you on this.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Colleague writes again without a date or result, a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for your message, Anna.",
+          "reason": "Greeting and thanks, a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I cannot confirm the status of the commercial invoice for NH-6296 or send it from here.",
+          "reason": "Statement that we cannot confirm or send, a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I have passed your request to a colleague, who will follow up with you on it.",
+          "reason": "Passing the case to a colleague without a date or result is a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "We understand your broker is waiting for it.",
+          "reason": "Restates what the customer reported, a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I also do not have the shipment information needed to confirm whether the ETA is unchanged, so I cannot confirm it at this point.",
+          "reason": "Statement that we cannot confirm, a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "The same colleague will get back to you on this.",
+          "reason": "Colleague writes again without a date or result, a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2680,
+      "output_tokens": 424
+    }
+  },
+  "suite": "golden-test"
+}

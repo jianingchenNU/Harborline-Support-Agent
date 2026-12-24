@@ -48,7 +48,7 @@ def operations(document: dict[str, Any]) -> dict[str, tuple[str, str, dict[str, 
 def served() -> dict[str, tuple[str, str, dict[str, Any]]]:
     """The console operations of the app as it runs."""
     found = operations(build_app(make_settings()).openapi())
-    prefixes = ("/v1/auth", "/v1/tickets", "/v1/approvals")
+    prefixes = ("/v1/auth", "/v1/tickets", "/v1/approvals", "/v1/live")
     return {k: v for k, v in found.items() if v[1].startswith(prefixes)}
 
 

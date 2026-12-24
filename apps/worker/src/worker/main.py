@@ -23,9 +23,12 @@ without it. Ticket and message rows go through the SQLAlchemy engine of `DATABAS
 
 from __future__ import annotations
 
+import asyncio
 import os
 import socket
-from collections.abc import Awaitable, Callable
+from base64 import b64encode
+from collections.abc import Awaitable, Callable, Generator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any, ClassVar
 from uuid import UUID
@@ -49,6 +52,10 @@ from agent.approvals import (
 )
 from agent.contacts import McpContactLookup
 from agent.deps import GraphDeps, check_auto_execute_actions
+from agent.drafting.guard_model import ROLE as GUARD_ROLE
+from agent.drafting.guard_model import reply_text_guard
+from agent.drafting.text_check import answer_check
+from agent.llm.metered import calls_for_ticket
 from agent.llm.router import ModelRouter, build_runtime_router
 from agent.outbound import OutboundMail, RefusingOutboundMail
 from agent.outbound_smtp import SmtpOutboundMail
@@ -56,18 +63,21 @@ from agent.pipeline import ThreadBusy, build_pipeline
 from agent.runs.effects import fenced_transaction
 from agent.runs.lease import LEASE_DURATION, Lease, LeaseLost, acquire, live_until, release
 from agent.runs.move import move_if_routed
-from agent.tools.mcp_http import McpHttpToolCaller
+from agent.tools.mcp_http import McpHttpToolCaller, TracedToolCaller
 from agent.tools.schemas import ToolSchemas
-from common.approvals.models import ReplyDraft
-from common.clock import resolve_clock
+from common import tracing
+from common.approvals.models import DraftSuggestion, ReplyDraft
+from common.clock import DEMO_DATABASE, resolve_clock
 from common.config import Settings, get_settings
 from common.db import create_engine, make_session_factory
 from common.logging import get_logger
 from common.storage import S3ObjectStore
+from common.telemetry import setup_telemetry
 from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
 from rag.embedding import TeiEmbedder
 from rag.rerank import TeiReranker
+from worker import sender
 from worker.release import send_released
 from worker.sla import approval_sla_tick
 from worker.suggest import write_suggestion
@@ -262,7 +272,8 @@ async def resume_approval(ctx: dict[str, Any], approval_id: str) -> str:
         factory, ref.ticket_id, ref.message_id, holder=holder, now=clock(), duration=duration
     )
     try:
-        result = await pipeline.resume(aid, lease)
+        with _work_on(lease.ticket_id, lease.message_id, "ticket.resume"):
+            result = await pipeline.resume(aid, lease)
         outcome = str(getattr(result, "outcome", "processed"))
         if outcome == "processed":
             await _set_processed(factory, lease, ref.message_id, clock=clock)
@@ -337,7 +348,45 @@ async def write_draft_suggestion(ctx: dict[str, Any], request_id: str) -> str:
         rid = UUID(request_id)
     except ValueError:
         return "unknown"
-    return await write_suggestion(ctx["deps"], rid)
+    deps: GraphDeps = ctx["deps"]
+    async with deps.session_factory() as session:
+        found = await session.execute(
+            select(DraftSuggestion.ticket_id, DraftSuggestion.message_id).where(
+                DraftSuggestion.id == rid
+            )
+        )
+        ids = found.one_or_none()
+        await session.rollback()
+    if ids is None:
+        return "unknown"
+    with _work_on(ids.ticket_id, ids.message_id, "ticket.draft"):
+        return await write_suggestion(deps, rid)
+
+
+@contextmanager
+def _work_on(ticket_id: UUID, message_id: UUID, name: str) -> Generator[None]:
+    """The model calls inside count for the ticket (M8.1) and belong to the message's trace."""
+    with calls_for_ticket(str(ticket_id)), tracing.message_trace(ticket_id, message_id, name):
+        yield
+
+
+async def check_reply_text(ctx: dict[str, Any], check_id: str) -> str:
+    """The model's advice on a person's text, for the API that waits for it (M8.1;
+    `agent.drafting.text_check`). Queued in live mode only."""
+    deps: GraphDeps = ctx["deps"]
+    guard = reply_text_guard(
+        lambda: deps.models.get(GUARD_ROLE), timeout_s=deps.guard_timeout_s, clock=deps.clock
+    )
+    return await answer_check(ctx["redis"], check_id, guard)
+
+
+async def check_sender_again(
+    ctx: dict[str, Any], answer_key: str, message_id: str, user_id: str
+) -> str:
+    """A person asked for a new check of a sender (M8.9; `worker.sender`)."""
+    reasons = await sender.check_again(ctx["deps"], UUID(message_id), UUID(user_id))
+    await sender.answer(ctx["redis"], answer_key, reasons)
+    return "not_checked" if reasons is None else "unverified" if reasons else "verified"
 
 
 async def _set_processed(
@@ -411,7 +460,8 @@ async def _run(
     """Run the pipeline under `lease`, set `processed_at` fenced when the run ended (not when it
     parked at an approval: "parked"), release the lease."""
     try:
-        result = await pipeline(mid, lease)
+        with _work_on(lease.ticket_id, lease.message_id, "ticket.run"):
+            result = await pipeline(mid, lease)
         outcome = str(getattr(result, "outcome", "processed"))
         if outcome != "parked":  # N9: a parked run leaves `processed_at` NULL
             outcome = "processed"
@@ -478,13 +528,23 @@ async def start(
         raise RuntimeError(
             "CHECKPOINT_DATABASE_URL is not set: the worker needs the checkpointer (M5.1)"
         )
+    if models is None and settings.model_mode == "live" and not settings.live_demo:
+        # M8.1 (owner 2026-12-24): live calls from a service only in `make demo-live`
+        raise RuntimeError(
+            "MODEL_MODE=live is allowed only with ERP_ADAPTER=fake and the database "
+            f"{DEMO_DATABASE}; the worker refuses to start"
+        )
     # M6.4: the service clock; a fixed demo clock (common.clock) only with replay models and the
     # fake ERP, refused before anything is opened (common.clock)
     if clock is None:
         clock = resolve_clock(
-            settings.fixed_now, model_mode=settings.model_mode, erp_adapter=settings.erp_adapter
+            settings.fixed_now,
+            model_mode=settings.model_mode,
+            erp_adapter=settings.erp_adapter,
+            offset_seconds=settings.clock_offset_seconds,
+            database=settings.database,
         )
-    if wall_clock is None and settings.fixed_now is not None:
+    if wall_clock is None and settings.demo_clock:
         wall_clock = utcnow  # M6.4: the rate window stays on the database's (real) time
     # M6.1c: the worker's own auto-execute allowlist; an unknown name stops the start-up
     auto_execute = check_auto_execute_actions(settings.agent_auto_execute_actions)
@@ -506,6 +566,7 @@ async def start(
     ctx["engine"] = engine
     session_factory = make_session_factory(engine)
     ctx["session_factory"] = session_factory
+    start_tracing(ctx, settings)
     mcp_call_tool = McpHttpToolCaller(settings.mcp_url, settings.mcp_service_token)
 
     async def fetch_tool_schemas() -> dict[str, dict[str, Any]] | None:
@@ -545,7 +606,7 @@ async def start(
         outbound=outbound,
         clock=clock,
         wall_clock=wall_clock,
-        contacts=McpContactLookup(mcp_call_tool),
+        contacts=McpContactLookup(TracedToolCaller(mcp_call_tool)),
         authserv_id=settings.email_authserv_id,
         calendar=calendar_from_settings(settings),
         session_factory=session_factory,
@@ -569,7 +630,30 @@ async def start(
     )
 
 
+def start_tracing(ctx: dict[str, Any], settings: Settings) -> None:
+    """M8.2: off unless OTEL_EXPORTER is set (infra/compose.obs.yml sends to Langfuse)."""
+    if settings.otel_exporter == "none":
+        return
+    headers = {"x-langfuse-ingestion-version": "4"}
+    if settings.langfuse_public_key and settings.langfuse_secret_key:
+        pair = f"{settings.langfuse_public_key}:{settings.langfuse_secret_key.get_secret_value()}"
+        headers["Authorization"] = f"Basic {b64encode(pair.encode()).decode()}"
+    provider = setup_telemetry(
+        "worker",
+        settings.otel_exporter,
+        endpoint=settings.otel_exporter_otlp_endpoint,
+        headers=headers,
+        redactor=tracing.allowed_only,
+        id_generator=tracing.MessageTraceIds(),
+    )
+    tracing.use(provider)
+    ctx["telemetry"] = provider
+
+
 async def on_shutdown(ctx: dict[str, Any]) -> None:
+    telemetry = ctx.get("telemetry")
+    if telemetry is not None:
+        await asyncio.to_thread(telemetry.shutdown)
     engine = ctx.get("engine")
     if engine is not None:
         await engine.dispose()
@@ -604,6 +688,8 @@ class WorkerSettings:
         resume_approval,
         release_reply,
         write_draft_suggestion,
+        check_reply_text,
+        check_sender_again,
     ]
     on_startup = on_startup
     on_shutdown = on_shutdown

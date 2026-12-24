@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gd-05"
+  ],
+  "key": "2c62900c086bb80dfa7ab561e740354d222a6443ebeb69fe9fbcd0c2b5a825d9",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:30:54Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"I am sorry, but we cannot cancel order NH-7105 because it has already shipped, and an order cannot be cancelled after shipment.\",\"kind\":\"other\",\"fact\":\"verdict:order_cancellation\",\"reason\":\"Verdict rejects cancellation after shipping for this order; the kb passage confirms the rule.\",\"supported\":true},{\"quote\":\"If there is a problem with the goods once you have received them, our Claims & Returns Policy describes how to raise a claim or return.\",\"kind\":\"other\",\"fact\":\"kb:order-changes:v3:006\",\"reason\":\"The kb passage points to the Claims & Returns Policy for goods problems; this is a referral, not a promise.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "verdict:order_cancellation",
+          "kind": "other",
+          "quote": "I am sorry, but we cannot cancel order NH-7105 because it has already shipped, and an order cannot be cancelled after shipment.",
+          "reason": "Verdict rejects cancellation after shipping for this order; the kb passage confirms the rule.",
+          "supported": true
+        },
+        {
+          "fact": "kb:order-changes:v3:006",
+          "kind": "other",
+          "quote": "If there is a problem with the goods once you have received them, our Claims & Returns Policy describes how to raise a claim or return.",
+          "reason": "The kb passage points to the Claims & Returns Policy for goods problems; this is a referral, not a promise.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3365,
+      "output_tokens": 243
+    }
+  },
+  "suite": "golden-dev"
+}

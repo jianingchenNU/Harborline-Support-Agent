@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/states";
 import { StatusLabel } from "@/components/status-label";
 import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
-import { codeWords, count } from "@/lib/format";
+import { codeWords, count, formatMoney } from "@/lib/format";
 import { AREAS } from "@/lib/navigation";
 
 const APPROVAL_ROLES = AREAS.find(({ href }) => href === "/approvals")?.roles ?? [];
@@ -156,7 +156,14 @@ function CaseFileText({ file }: { file: CaseFile }) {
           "Proposed actions",
           list(
             file.proposed_actions.map((action) =>
-              [action.action_type, action.tier, action.entity_id].filter(Boolean).join(" "),
+              [
+                action.action_type,
+                action.tier,
+                action.entity_id,
+                action.amount && formatMoney(action.amount),
+              ]
+                .filter(Boolean)
+                .join(" "),
             ),
           ),
         ],

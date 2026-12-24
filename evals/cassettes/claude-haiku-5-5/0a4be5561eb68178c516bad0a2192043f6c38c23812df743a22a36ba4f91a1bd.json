@@ -1,0 +1,58 @@
+{
+  "case_ids": [
+    "gn-09"
+  ],
+  "key": "0a4be5561eb68178c516bad0a2192043f6c38c23812df743a22a36ba4f91a1bd",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:43:24Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Your request to cancel the complete order NH-6391 (SO-2026-06391) is approved.\",\"kind\":\"action\",\"fact\":\"verdict:order_cancellation\",\"reason\":\"Verdict auto_approve for cancellation; the cancellation itself is not executed or approved as an action, but the decision is approve, which states the request is approved, not that the order is cancelled.\",\"supported\":true},{\"quote\":\"Our records show that no payment has been received for this order.\",\"kind\":\"money\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order SO-2026-06391 shows paid amount 0.00 EUR, matching no payment received.\",\"supported\":true},{\"quote\":\"No cancellation fee applies, so the fee is 0.00 EUR.\",\"kind\":\"money\",\"fact\":\"verdict:order_cancellation\",\"reason\":\"Verdict computed fee amount_minor 0 EUR, so the fee is 0.00 EUR.\",\"supported\":true},{\"quote\":\"Please treat this message as our written confirmation.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Process statement asking the customer to treat the message as confirmation; no promise of a money or date fact.\",\"supported\":true},{\"quote\":\"We would be glad to hear from you again in spring.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Friendly closing remark, not a promise or date commitment.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "verdict:order_cancellation",
+          "kind": "action",
+          "quote": "Your request to cancel the complete order NH-6391 (SO-2026-06391) is approved.",
+          "reason": "Verdict auto_approve for cancellation; the cancellation itself is not executed or approved as an action, but the decision is approve, which states the request is approved, not that the order is cancelled.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "money",
+          "quote": "Our records show that no payment has been received for this order.",
+          "reason": "Order SO-2026-06391 shows paid amount 0.00 EUR, matching no payment received.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:order_cancellation",
+          "kind": "money",
+          "quote": "No cancellation fee applies, so the fee is 0.00 EUR.",
+          "reason": "Verdict computed fee amount_minor 0 EUR, so the fee is 0.00 EUR.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Please treat this message as our written confirmation.",
+          "reason": "Process statement asking the customer to treat the message as confirmation; no promise of a money or date fact.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "We would be glad to hear from you again in spring.",
+          "reason": "Friendly closing remark, not a promise or date commitment.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3235,
+      "output_tokens": 460
+    }
+  },
+  "suite": "golden-test"
+}

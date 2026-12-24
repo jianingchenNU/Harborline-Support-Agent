@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "gn-09"
+  ],
+  "key": "03a227e4a86eb6395db3c1ce49e48d780d50667638d164375c16cb37b97d9d19",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:43:28Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_cancellation\",\"text\":\"Thank you for letting us know, Anna. We have your request to cancel the complete order NH-6391. Our records show this order (SO-2026-06391) as pending deposit, with no payment received so far. I cannot confirm the cancellation in writing yet, so a colleague will follow up with you on it.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"missing_data\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "missing_data",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "order_cancellation",
+          "text": "Thank you for letting us know, Anna. We have your request to cancel the complete order NH-6391. Our records show this order (SO-2026-06391) as pending deposit, with no payment received so far. I cannot confirm the cancellation in writing yet, so a colleague will follow up with you on it."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3978,
+      "output_tokens": 570
+    }
+  },
+  "suite": "golden-test"
+}

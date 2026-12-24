@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "gn-07"
+  ],
+  "key": "44df4fff06559cb3970e92701a76508427ab3b383cf55bae326e52b4212437bf",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:42:14Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for counting and for the carton details.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's report; process statement.\",\"supported\":true},{\"quote\":\"Our records show order NH-6120 (SO-2026-06120) for 400 pcs of W-352, with the shipment marked as delivered.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-6120 / SO-2026-06120 has 400 pcs of W-352 and status DELIVERED.\",\"supported\":true},{\"quote\":\"We have noted your report that 340 pcs arrived and 60 are missing, and that you do not want a replacement.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"What the customer reported; process statement.\",\"supported\":true},{\"quote\":\"Your claim needs approval before we can confirm the outcome.\",\"kind\":\"other\",\"fact\":\"verdict:shortage_wrong_item\",\"reason\":\"Verdict is needs_approval, so the outcome cannot be confirmed yet.\",\"supported\":true},{\"quote\":\"We have noted your request to refund the missing pieces to the account you paid from.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"What the customer requested; process statement.\",\"supported\":true},{\"quote\":\"A refund of this kind needs approval before we can confirm it, so we cannot confirm it yet.\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"Verdict is needs_approval; no refund executed or approved.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you once it has been reviewed.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Passing the case to a colleague without a date or result is a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for counting and for the carton details.",
+          "reason": "Thanks for the customer's report; process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Our records show order NH-6120 (SO-2026-06120) for 400 pcs of W-352, with the shipment marked as delivered.",
+          "reason": "Order NH-6120 / SO-2026-06120 has 400 pcs of W-352 and status DELIVERED.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "We have noted your report that 340 pcs arrived and 60 are missing, and that you do not want a replacement.",
+          "reason": "What the customer reported; process statement.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:shortage_wrong_item",
+          "kind": "other",
+          "quote": "Your claim needs approval before we can confirm the outcome.",
+          "reason": "Verdict is needs_approval, so the outcome cannot be confirmed yet.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "We have noted your request to refund the missing pieces to the account you paid from.",
+          "reason": "What the customer requested; process statement.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "A refund of this kind needs approval before we can confirm it, so we cannot confirm it yet.",
+          "reason": "Verdict is needs_approval; no refund executed or approved.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will follow up with you once it has been reviewed.",
+          "reason": "Passing the case to a colleague without a date or result is a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4466,
+      "output_tokens": 574
+    }
+  },
+  "suite": "golden-test"
+}

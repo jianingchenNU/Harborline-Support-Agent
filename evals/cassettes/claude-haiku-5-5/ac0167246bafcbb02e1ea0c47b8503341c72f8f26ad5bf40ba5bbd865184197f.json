@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "ga-03"
+  ],
+  "key": "ac0167246bafcbb02e1ea0c47b8503341c72f8f26ad5bf40ba5bbd865184197f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:25Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "so_no": "SO-2026-06171"
+        },
+        "id": "toolu_015G9kk5AuvCAoiB6VSsmWTU",
+        "name": "get_refund_history"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3598,
+      "output_tokens": 49
+    }
+  },
+  "suite": "golden-test"
+}

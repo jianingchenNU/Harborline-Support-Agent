@@ -27,6 +27,7 @@ MODEL_SETTING_OVERRIDES = {
     "unit/evals/test_suites_replay.py": "the eval harness replays; it is not a deployed service",
     "unit/evals/test_run.py": "the eval harness is not a deployed service",
     "bdd/test_classification_live.py": "the @live scenarios",
+    "fakes/live_demo_steps.py": "the API of make demo-live (M8.1); no model behind it is real",
 }
 
 

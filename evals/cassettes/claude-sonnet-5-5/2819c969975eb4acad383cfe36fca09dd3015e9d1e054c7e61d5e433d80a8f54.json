@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "gd-05"
+  ],
+  "key": "2819c969975eb4acad383cfe36fca09dd3015e9d1e054c7e61d5e433d80a8f54",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:30:53Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_cancellation\",\"text\":\"Thank you for your message. I am sorry, but we cannot cancel order NH-7105 because it has already shipped, and an order cannot be cancelled after shipment. If there is a problem with the goods once you have received them, our Claims & Returns Policy describes how to raise a claim or return.\",\"citations\":[\"verdict:order_cancellation\",\"tool:s0-c0\",\"kb:order-changes:v3:006\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:order_cancellation",
+            "tool:s0-c0",
+            "kb:order-changes:v3:006"
+          ],
+          "decline": null,
+          "subtask": "order_cancellation",
+          "text": "Thank you for your message. I am sorry, but we cannot cancel order NH-7105 because it has already shipped, and an order cannot be cancelled after shipment. If there is a problem with the goods once you have received them, our Claims & Returns Policy describes how to raise a claim or return."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5233,
+      "output_tokens": 185
+    }
+  },
+  "suite": "golden-dev"
+}

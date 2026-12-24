@@ -408,6 +408,10 @@ export type CaseAction = {
      * Entity Id
      */
     entity_id: string | null;
+    /**
+     * Null: moves no money, or stored before M8.8.
+     */
+    amount: Money | null;
 };
 
 /**
@@ -885,7 +889,7 @@ export type DraftRequest = {
      *
      * Why there is no draft; `not_recorded`: the demo has no answer for it.
      */
-    reason: 'model_unavailable' | 'not_recorded' | 'draft_failed' | 'timed_out' | 'not_queued' | null;
+    reason: 'model_unavailable' | 'budget_exceeded' | 'not_recorded' | 'draft_failed' | 'timed_out' | 'not_queued' | null;
     /**
      * Language
      */
@@ -1196,6 +1200,157 @@ export type KbSource = {
 };
 
 /**
+ * LiveBuyer
+ */
+export type LiveBuyer = {
+    /**
+     * Buyer Id
+     */
+    buyer_id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Contact
+     */
+    contact: string;
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Orders
+     */
+    orders: Array<LiveOrder>;
+    /**
+     * Tickets
+     *
+     * Not closed, newest first; a mail can go on one.
+     */
+    tickets: Array<LiveTicket>;
+};
+
+/**
+ * LiveBuyerList
+ */
+export type LiveBuyerList = {
+    /**
+     * Items
+     */
+    items: Array<LiveBuyer>;
+};
+
+/**
+ * LiveMailBody
+ *
+ * A mail written as a buyer. The text is untrusted, as in every mail.
+ */
+export type LiveMailBody = {
+    /**
+     * Buyer Id
+     */
+    buyer_id: string;
+    /**
+     * Ticket Id
+     *
+     * The conversation it belongs to.
+     */
+    ticket_id?: string | null;
+    /**
+     * Subject
+     */
+    subject: string;
+    /**
+     * Text
+     */
+    text: string;
+    /**
+     * Photo
+     *
+     * One JPEG or PNG of at most 5 MB, as base64.
+     */
+    photo?: string | null;
+};
+
+/**
+ * LiveMailResult
+ */
+export type LiveMailResult = {
+    /**
+     * Ticket Id
+     */
+    ticket_id: string;
+    /**
+     * Ticket No
+     */
+    ticket_no: number;
+};
+
+/**
+ * LiveMode
+ *
+ * `make demo-live`: real models answer, for a limited amount of money per UTC day.
+ */
+export type LiveMode = {
+    /**
+     * On
+     */
+    on: boolean;
+    /**
+     * Of the live calls of today. Null when live mode is off, or when the cost file cannot be read; then no call is made.
+     */
+    spent: Money | null;
+    limit: Money | null;
+    /**
+     * Used Up
+     *
+     * What is left may not pay for one more call.
+     */
+    used_up: boolean;
+    /**
+     * Resets At
+     *
+     * When the next day of the limit begins.
+     */
+    resets_at: string | null;
+};
+
+/**
+ * LiveOrder
+ */
+export type LiveOrder = {
+    /**
+     * Po No
+     */
+    po_no: string;
+    /**
+     * State
+     *
+     * At the start of the demo, in plain words.
+     */
+    state: string;
+};
+
+/**
+ * LiveTicket
+ */
+export type LiveTicket = {
+    /**
+     * Ticket Id
+     */
+    ticket_id: string;
+    /**
+     * Ticket No
+     */
+    ticket_no: number;
+    /**
+     * Subject
+     */
+    subject: string | null;
+};
+
+/**
  * LoginBody
  */
 export type LoginBody = {
@@ -1450,6 +1605,30 @@ export type ReplyTarget = {
      * To Addr
      */
     to_addr: string | null;
+};
+
+/**
+ * SenderCheckResult
+ */
+export type SenderCheckResult = {
+    /**
+     * Checked
+     *
+     * False: no answer in time, or nothing to check.
+     */
+    checked: boolean;
+    /**
+     * Can Reply
+     *
+     * A reply has a verified address to go to.
+     */
+    can_reply: boolean;
+    /**
+     * Reasons
+     *
+     * Why the sender is not verified for this ticket.
+     */
+    reasons: Array<string>;
 };
 
 /**
@@ -1806,9 +1985,15 @@ export type TicketEventItem = {
     /**
      * Trace Id
      *
-     * Always null before M8.2.
+     * Null when tracing was off, and for the API's events.
      */
     trace_id: string | null;
+    /**
+     * Trace Url
+     *
+     * The trace in Langfuse; null when it is off.
+     */
+    trace_url: string | null;
 };
 
 /**
@@ -2300,6 +2485,103 @@ export type AuthMeResponses = {
 
 export type AuthMeResponse = AuthMeResponses[keyof AuthMeResponses];
 
+export type LiveStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/live';
+};
+
+export type LiveStatusErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+};
+
+export type LiveStatusError = LiveStatusErrors[keyof LiveStatusErrors];
+
+export type LiveStatusResponses = {
+    /**
+     * Successful Response
+     */
+    200: LiveMode;
+};
+
+export type LiveStatusResponse = LiveStatusResponses[keyof LiveStatusResponses];
+
+export type LiveBuyersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/live/buyers';
+};
+
+export type LiveBuyersErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+};
+
+export type LiveBuyersError = LiveBuyersErrors[keyof LiveBuyersErrors];
+
+export type LiveBuyersResponses = {
+    /**
+     * Successful Response
+     */
+    200: LiveBuyerList;
+};
+
+export type LiveBuyersResponse = LiveBuyersResponses[keyof LiveBuyersResponses];
+
+export type LiveMailsCreateData = {
+    body: LiveMailBody;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/live/mails';
+};
+
+export type LiveMailsCreateErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `origin_not_allowed`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type LiveMailsCreateError = LiveMailsCreateErrors[keyof LiveMailsCreateErrors];
+
+export type LiveMailsCreateResponses = {
+    /**
+     * Successful Response
+     */
+    200: LiveMailResult;
+};
+
+export type LiveMailsCreateResponse = LiveMailsCreateResponses[keyof LiveMailsCreateResponses];
+
 export type TicketsListData = {
     body?: never;
     path?: never;
@@ -2744,6 +3026,62 @@ export type TicketsEventsResponses = {
 };
 
 export type TicketsEventsResponse = TicketsEventsResponses[keyof TicketsEventsResponses];
+
+export type SenderChecksCreateData = {
+    body?: never;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+        /**
+         * Message Id
+         */
+        message_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/messages/{message_id}/sender-check';
+};
+
+export type SenderChecksCreateErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * The state changed: load it again and decide again: `ticket_closed`
+     */
+    409: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type SenderChecksCreateError = SenderChecksCreateErrors[keyof SenderChecksCreateErrors];
+
+export type SenderChecksCreateResponses = {
+    /**
+     * Successful Response
+     */
+    200: SenderCheckResult;
+};
+
+export type SenderChecksCreateResponse = SenderChecksCreateResponses[keyof SenderChecksCreateResponses];
 
 export type RepliesCreateData = {
     body: OwnReplyBody;

@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "gn-01"
+  ],
+  "key": "9a309f62ad00d95f54603bf42059c4e5b96ad9e78e38eeb4dbe598c6ab2a66d6",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:39:49Z",
+  "response": {
+    "content": "{\"text_en\": \"Good day,\\n\\nwe had planned goods receipt for our order NH-6188 (stoneware cups) for the first week of January. On the shipping line's website I cannot find anything useful.\\n\\nWhen will the goods arrive at the port according to the current status? I need to inform the warehouse by Friday.\\n\\nKind regards\\nAnna Berg\\nPurchasing, Nordhavn Interiors ApS\"}",
+    "structured": {
+      "text_en": "Good day,\n\nwe had planned goods receipt for our order NH-6188 (stoneware cups) for the first week of January. On the shipping line's website I cannot find anything useful.\n\nWhen will the goods arrive at the port according to the current status? I need to inform the warehouse by Friday.\n\nKind regards\nAnna Berg\nPurchasing, Nordhavn Interiors ApS"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 655,
+      "output_tokens": 145
+    }
+  },
+  "suite": "golden-test"
+}

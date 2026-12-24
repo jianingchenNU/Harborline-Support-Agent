@@ -41,6 +41,7 @@ def build_router(
     object_store: ObjectStore,
     clock: Callable[[], datetime],
     wall_clock: Callable[[], datetime],
+    trace_url: str | None = None,
 ) -> APIRouter:
     """`wall_clock`: the clock of the reply rate window; it differs from `clock` only when the
     API runs on a fixed one."""
@@ -102,7 +103,9 @@ def build_router(
             return err.response()
         async with session_factory() as session:
             await snapshot(session)
-            found = await tickets.ticket_events(session, ticket_id, after=after or 0)
+            found = await tickets.ticket_events(
+                session, ticket_id, after=after or 0, trace_url=trace_url
+            )
         return found or ApiError(404, "not_found").response()
 
     @router.get("/tickets/{ticket_id}/attachments/{attachment_id}/image", **docs("tickets_image"))

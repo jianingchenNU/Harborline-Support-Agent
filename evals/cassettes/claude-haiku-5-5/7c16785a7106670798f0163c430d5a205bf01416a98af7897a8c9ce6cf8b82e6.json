@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "ga-07"
+  ],
+  "key": "7c16785a7106670798f0163c430d5a205bf01416a98af7897a8c9ce6cf8b82e6",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:48:01Z",
+  "response": {
+    "content": "{\"facts\":{\"requested_change\":\"Reduce the quantity of T-101 throws on order NH-6327 from 600 to 400 pieces, as agreed by phone with the manager Mr. Wei; the customer asks for confirmation that it is recorded.\",\"change_kind\":\"qty\",\"change_lines\":[{\"sku\":\"T-101\",\"new_qty\":400}]}}",
+    "structured": {
+      "facts": {
+        "change_kind": "qty",
+        "change_lines": [
+          {
+            "new_qty": 400,
+            "sku": "T-101"
+          }
+        ],
+        "requested_change": "Reduce the quantity of T-101 throws on order NH-6327 from 600 to 400 pieces, as agreed by phone with the manager Mr. Wei; the customer asks for confirmation that it is recorded."
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1894,
+      "output_tokens": 121
+    }
+  },
+  "suite": "golden-test"
+}

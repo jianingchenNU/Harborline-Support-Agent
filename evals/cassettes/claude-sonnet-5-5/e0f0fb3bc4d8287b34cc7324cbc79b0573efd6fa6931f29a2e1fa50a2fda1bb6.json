@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "ga-03"
+  ],
+  "key": "e0f0fb3bc4d8287b34cc7324cbc79b0573efd6fa6931f29a2e1fa50a2fda1bb6",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:47:39Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"refund_request\",\"text\":\"Vielen Dank für Ihre Nachricht. Zur Bestellung NH-6171 ist bei uns bisher keine Reklamation erfasst, und es wurde noch keine Gutschrift gebucht. Wir können die Gutschrift daher noch nicht buchen, weil uns die Angaben zum Schaden fehlen. Bitte teilen Sie uns dazu Folgendes mit: die Art der Reklamation, eine Beschreibung des Schadens und die betroffenen Positionen mit den jeweiligen Mengen.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c2\",\"tool:s0-c5\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c2",
+            "tool:s0-c5"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Vielen Dank für Ihre Nachricht. Zur Bestellung NH-6171 ist bei uns bisher keine Reklamation erfasst, und es wurde noch keine Gutschrift gebucht. Wir können die Gutschrift daher noch nicht buchen, weil uns die Angaben zum Schaden fehlen. Bitte teilen Sie uns dazu Folgendes mit: die Art der Reklamation, eine Beschreibung des Schadens und die betroffenen Positionen mit den jeweiligen Mengen."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4336,
+      "output_tokens": 950
+    }
+  },
+  "suite": "golden-test"
+}

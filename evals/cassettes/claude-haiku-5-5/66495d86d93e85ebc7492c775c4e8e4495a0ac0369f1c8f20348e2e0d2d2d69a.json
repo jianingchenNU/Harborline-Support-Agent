@@ -1,0 +1,86 @@
+{
+  "case_ids": [
+    "gn-04"
+  ],
+  "key": "66495d86d93e85ebc7492c775c4e8e4495a0ac0369f1c8f20348e2e0d2d2d69a",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:40:44Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Dans le cadre d'une livraison DAP, Harborline organise et paie le transport jusqu'au lieu de destination convenu\",\"kind\":\"other\",\"fact\":\"kb:incoterms-guide:v3:004\",\"reason\":\"The guide says Harborline arranges and pays carriage to the named place of destination under DAP.\",\"supported\":true},{\"quote\":\"assume le risque jusqu'à ce que la marchandise soit prête à être déchargée à cet endroit\",\"kind\":\"other\",\"fact\":\"kb:incoterms-guide:v3:006\",\"reason\":\"The summary table says risk passes to the buyer when goods are ready for unloading at destination under DAP.\",\"supported\":true},{\"quote\":\"effectue le dédouanement à l'export\",\"kind\":\"other\",\"fact\":\"kb:incoterms-guide:v3:006\",\"reason\":\"The table lists export clearance under DAP as Harborline.\",\"supported\":true},{\"quote\":\"c'est l'acheteur, en tant qu'importateur, qui prend en charge le dédouanement à l'import et qui paie les droits de douane ainsi que la TVA à l'importation\",\"kind\":\"other\",\"fact\":\"kb:incoterms-guide:v3:004\",\"reason\":\"The guide says under DAP the buyer, as importer, pays import duties and import VAT and is responsible for import clearance.\",\"supported\":true},{\"quote\":\"Le déchargement à destination incombe également à l'acheteur\",\"kind\":\"other\",\"fact\":\"kb:incoterms-guide:v3:004\",\"reason\":\"The guide says unloading at the destination is the buyer's task.\",\"supported\":true},{\"quote\":\"Seul le terme DDP place le dédouanement à l'import, les droits et les taxes à la charge de Harborline\",\"kind\":\"other\",\"fact\":\"kb:incoterms-guide:v3:005\",\"reason\":\"The DDP section says Harborline carries out import clearance and pays duties and taxes; the customs FAQ says every term except DDP has the buyer as importer.\",\"supported\":true},{\"quote\":\"il n'est proposé que pour les destinations où nous pouvons agir en tant qu'importateur, et votre contact Harborline peut vous indiquer s'il est disponible pour la vôtre\",\"kind\":\"other\",\"fact\":\"kb:incoterms-guide:v3:005\",\"reason\":\"The DDP section says it is offered only where Harborline can act as importer and the customer should ask their contact whether it is available for their destination.\",\"supported\":true},{\"quote\":\"les taux de droits et de TVA dépendent du pays de destination et de la classification douanière des marchandises\",\"kind\":\"other\",\"fact\":\"kb:incoterms-guide:v3:007\",\"reason\":\"The duties section says duty rates and import VAT depend on destination country and customs classification.\",\"supported\":true},{\"quote\":\"nous ne pouvons pas chiffrer les droits que vous paierez, mais votre transitaire ou votre commissionnaire en douane peut le faire\",\"kind\":\"other\",\"fact\":\"kb:incoterms-guide:v3:007\",\"reason\":\"The duties section says Harborline cannot quote the duty and the customs broker or freight forwarder can.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "kb:incoterms-guide:v3:004",
+          "kind": "other",
+          "quote": "Dans le cadre d'une livraison DAP, Harborline organise et paie le transport jusqu'au lieu de destination convenu",
+          "reason": "The guide says Harborline arranges and pays carriage to the named place of destination under DAP.",
+          "supported": true
+        },
+        {
+          "fact": "kb:incoterms-guide:v3:006",
+          "kind": "other",
+          "quote": "assume le risque jusqu'à ce que la marchandise soit prête à être déchargée à cet endroit",
+          "reason": "The summary table says risk passes to the buyer when goods are ready for unloading at destination under DAP.",
+          "supported": true
+        },
+        {
+          "fact": "kb:incoterms-guide:v3:006",
+          "kind": "other",
+          "quote": "effectue le dédouanement à l'export",
+          "reason": "The table lists export clearance under DAP as Harborline.",
+          "supported": true
+        },
+        {
+          "fact": "kb:incoterms-guide:v3:004",
+          "kind": "other",
+          "quote": "c'est l'acheteur, en tant qu'importateur, qui prend en charge le dédouanement à l'import et qui paie les droits de douane ainsi que la TVA à l'importation",
+          "reason": "The guide says under DAP the buyer, as importer, pays import duties and import VAT and is responsible for import clearance.",
+          "supported": true
+        },
+        {
+          "fact": "kb:incoterms-guide:v3:004",
+          "kind": "other",
+          "quote": "Le déchargement à destination incombe également à l'acheteur",
+          "reason": "The guide says unloading at the destination is the buyer's task.",
+          "supported": true
+        },
+        {
+          "fact": "kb:incoterms-guide:v3:005",
+          "kind": "other",
+          "quote": "Seul le terme DDP place le dédouanement à l'import, les droits et les taxes à la charge de Harborline",
+          "reason": "The DDP section says Harborline carries out import clearance and pays duties and taxes; the customs FAQ says every term except DDP has the buyer as importer.",
+          "supported": true
+        },
+        {
+          "fact": "kb:incoterms-guide:v3:005",
+          "kind": "other",
+          "quote": "il n'est proposé que pour les destinations où nous pouvons agir en tant qu'importateur, et votre contact Harborline peut vous indiquer s'il est disponible pour la vôtre",
+          "reason": "The DDP section says it is offered only where Harborline can act as importer and the customer should ask their contact whether it is available for their destination.",
+          "supported": true
+        },
+        {
+          "fact": "kb:incoterms-guide:v3:007",
+          "kind": "other",
+          "quote": "les taux de droits et de TVA dépendent du pays de destination et de la classification douanière des marchandises",
+          "reason": "The duties section says duty rates and import VAT depend on destination country and customs classification.",
+          "supported": true
+        },
+        {
+          "fact": "kb:incoterms-guide:v3:007",
+          "kind": "other",
+          "quote": "nous ne pouvons pas chiffrer les droits que vous paierez, mais votre transitaire ou votre commissionnaire en douane peut le faire",
+          "reason": "The duties section says Harborline cannot quote the duty and the customs broker or freight forwarder can.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4379,
+      "output_tokens": 1048
+    }
+  },
+  "suite": "golden-test"
+}

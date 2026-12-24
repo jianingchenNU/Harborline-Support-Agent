@@ -28,6 +28,7 @@ SOP_REASONS = [
     "buyer_message_needs_reply",
     "unsupported_change",
     "unverified_sender",
+    "budget_exceeded",  # M8.1: no money left after the classification
 ]
 NOT_APPLIED = [
     "model_unavailable",

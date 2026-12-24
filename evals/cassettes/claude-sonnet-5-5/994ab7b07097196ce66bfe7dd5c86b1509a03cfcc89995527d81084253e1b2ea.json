@@ -1,0 +1,43 @@
+{
+  "case_ids": [
+    "gn-07"
+  ],
+  "key": "994ab7b07097196ce66bfe7dd5c86b1509a03cfcc89995527d81084253e1b2ea",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:42:34Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"shortage_wrong_item\",\"text\":\"Thank you for your report on NH-6120. Our order shows 400 pcs of W-352 oak serving board 45 cm, and your shortage claim CLM-2026-0001 is registered with the status submitted. Your claim for the missing pieces needs approval before it can be decided.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c2\",\"verdict:shortage_wrong_item\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"We have noted that you do not want a replacement or a credit and ask for a refund to the account you paid from. A refund of this kind needs approval, so we cannot confirm it yet. A colleague will follow up with you on the outcome.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c2",
+            "verdict:shortage_wrong_item"
+          ],
+          "decline": null,
+          "subtask": "shortage_wrong_item",
+          "text": "Thank you for your report on NH-6120. Our order shows 400 pcs of W-352 oak serving board 45 cm, and your shortage claim CLM-2026-0001 is registered with the status submitted. Your claim for the missing pieces needs approval before it can be decided."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "We have noted that you do not want a replacement or a credit and ask for a refund to the account you paid from. A refund of this kind needs approval, so we cannot confirm it yet. A colleague will follow up with you on the outcome."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5499,
+      "output_tokens": 1005
+    }
+  },
+  "suite": "golden-test"
+}

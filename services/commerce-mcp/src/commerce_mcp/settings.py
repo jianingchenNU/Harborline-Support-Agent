@@ -28,7 +28,13 @@ from typing import Annotated, Literal, Self
 from pydantic import AliasChoices, AwareDatetime, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from common.clock import fixed_clock_allowed, refusal_message
+from common.clock import (
+    database_name,
+    fixed_clock_allowed,
+    refusal_message,
+    running_clock_allowed,
+    running_refusal_message,
+)
 
 
 class McpSettings(BaseSettings):
@@ -76,9 +82,14 @@ class McpSettings(BaseSettings):
         default=None, validation_alias=AliasChoices("HARBORLINE_FIXED_NOW")
     )
 
-    @field_validator("fixed_now", mode="before")
+    # M8.1: the running clock of the live demo (common.clock), set by `make demo-live` only.
+    clock_offset_seconds: int | None = Field(
+        default=None, validation_alias=AliasChoices("HARBORLINE_CLOCK_OFFSET_SECONDS")
+    )
+
+    @field_validator("fixed_now", "clock_offset_seconds", mode="before")
     @classmethod
-    def _blank_fixed_now_is_unset(cls, value: object) -> object:
+    def _blank_clock_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value
@@ -87,7 +98,16 @@ class McpSettings(BaseSettings):
     def _fixed_now_only_in_the_demo(self) -> Self:
         if self.fixed_now is not None and not fixed_clock_allowed(None, self.erp_adapter):
             raise ValueError(refusal_message(None, self.erp_adapter))
+        if self.clock_offset_seconds is not None and (
+            self.fixed_now is not None
+            or not running_clock_allowed(None, self.erp_adapter, self.database)
+        ):
+            raise ValueError(running_refusal_message())
         return self
+
+    @property
+    def database(self) -> str:
+        return database_name(self.mcp_database_url.get_secret_value())
 
     @field_validator("mcp_auto_execute_actions", mode="before")
     @classmethod

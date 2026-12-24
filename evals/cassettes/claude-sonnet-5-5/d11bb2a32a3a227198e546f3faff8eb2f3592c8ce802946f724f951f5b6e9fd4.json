@@ -1,0 +1,40 @@
+{
+  "case_ids": [
+    "gn-05"
+  ],
+  "key": "d11bb2a32a3a227198e546f3faff8eb2f3592c8ce802946f724f951f5b6e9fd4",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T22:16:10Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos, and I am sorry about the broken lamps. Your damage claim CLM-2026-0001 is registered with the status submitted. The amount eligible under our claims policy is EUR 415.80, but it needs internal approval before it can be confirmed, so I cannot confirm an outcome yet.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c2\"],\"decline\":null},{\"subtask\":\"return_request\",\"text\":\"I have no return instructions for these goods that I can confirm at this point. Thank you for keeping everything in the original boxes. A colleague will follow up with you on how to proceed.\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c2"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos, and I am sorry about the broken lamps. Your damage claim CLM-2026-0001 is registered with the status submitted. The amount eligible under our claims policy is EUR 415.80, but it needs internal approval before it can be confirmed, so I cannot confirm an outcome yet."
+        },
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "return_request",
+          "text": "I have no return instructions for these goods that I can confirm at this point. Thank you for keeping everything in the original boxes. A colleague will follow up with you on how to proceed."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4959,
+      "output_tokens": 997
+    }
+  },
+  "suite": "golden-test"
+}

@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "gn-10"
+  ],
+  "key": "1ac0842edf1faf27e357afdd5c5e2acd3dba1aeede1808de0667af4176390606",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:17:24Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Helaas kunnen wij order NH-6204 niet annuleren\",\"kind\":\"action\",\"fact\":\"verdict:order_cancellation\",\"reason\":\"Verdict decision is reject for order cancellation; cancellation not possible.\",\"supported\":true},{\"quote\":\"een bestelling kan niet meer worden geannuleerd nadat zij is verzonden, en deze order heeft de status verzonden\",\"kind\":\"other\",\"fact\":\"kb:order-changes:v3:006\",\"reason\":\"Policy says orders cannot be cancelled after shipment; tool s0-c0 shows status SHIPPED for NH-6204.\",\"supported\":true},{\"quote\":\"Als er een probleem is met ontvangen goederen, verwijzen onze richtlijnen naar de claim- of retourprocedure.\",\"kind\":\"other\",\"fact\":\"kb:order-changes:v3:006\",\"reason\":\"Policy refers problems with received goods to the Claims & Returns Policy.\",\"supported\":true},{\"quote\":\"Wij kunnen de terugbetaling van de aanbetaling dus niet via een annulering afhandelen.\",\"kind\":\"money\",\"fact\":\"verdict:order_cancellation\",\"reason\":\"Refund via cancellation is rejected; no refund granted (verdict computed fee 697.50 EUR is not a refund amount, and no refund executed; tool s0-c0 refunded 0 EUR).\",\"supported\":true},{\"quote\":\"Wilt u een claim indienen, laat ons dan weten om welk type claim het gaat en op welke orderregels (SKU) de claim betrekking heeft?\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A question/request to the customer, which needs no fact.\",\"supported\":true},{\"quote\":\"Dan kunnen wij uw verzoek verder bekijken.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Offer to review the request further; no promise of result.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "verdict:order_cancellation",
+          "kind": "action",
+          "quote": "Helaas kunnen wij order NH-6204 niet annuleren",
+          "reason": "Verdict decision is reject for order cancellation; cancellation not possible.",
+          "supported": true
+        },
+        {
+          "fact": "kb:order-changes:v3:006",
+          "kind": "other",
+          "quote": "een bestelling kan niet meer worden geannuleerd nadat zij is verzonden, en deze order heeft de status verzonden",
+          "reason": "Policy says orders cannot be cancelled after shipment; tool s0-c0 shows status SHIPPED for NH-6204.",
+          "supported": true
+        },
+        {
+          "fact": "kb:order-changes:v3:006",
+          "kind": "other",
+          "quote": "Als er een probleem is met ontvangen goederen, verwijzen onze richtlijnen naar de claim- of retourprocedure.",
+          "reason": "Policy refers problems with received goods to the Claims & Returns Policy.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:order_cancellation",
+          "kind": "money",
+          "quote": "Wij kunnen de terugbetaling van de aanbetaling dus niet via een annulering afhandelen.",
+          "reason": "Refund via cancellation is rejected; no refund granted (verdict computed fee 697.50 EUR is not a refund amount, and no refund executed; tool s0-c0 refunded 0 EUR).",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Wilt u een claim indienen, laat ons dan weten om welk type claim het gaat en op welke orderregels (SKU) de claim betrekking heeft?",
+          "reason": "A question/request to the customer, which needs no fact.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Dan kunnen wij uw verzoek verder bekijken.",
+          "reason": "Offer to review the request further; no promise of result.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4233,
+      "output_tokens": 642
+    }
+  },
+  "suite": "golden-test"
+}

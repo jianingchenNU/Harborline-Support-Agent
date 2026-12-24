@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "ga-03"
+  ],
+  "key": "f4166401ca792ce8a708c4f20451323958bb41133f2524a94972a35701fc7ed2",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:20Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.8,\"evidence\":\"agreed, then we will do it as you proposed. Please book the credit note now.\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Subject refers to damage case NH-6171; sender asks for a credit note to be booked as previously proposed. The earlier proposal is not in this email, so the exact nature of the credit is unclear.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Subject refers to damage case NH-6171; sender asks for a credit note to be booked as previously proposed. The earlier proposal is not in this email, so the exact nature of the credit is unclear.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "agreed, then we will do it as you proposed. Please book the credit note now.",
+        "intent": "refund_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3717,
+      "output_tokens": 245
+    }
+  },
+  "suite": "golden-test"
+}

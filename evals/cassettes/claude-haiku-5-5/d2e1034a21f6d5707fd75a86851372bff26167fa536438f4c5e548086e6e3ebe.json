@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gn-12"
+  ],
+  "key": "d2e1034a21f6d5707fd75a86851372bff26167fa536438f4c5e548086e6e3ebe",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:44:32Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.9,\"evidence\":\"we'd like to go up to 1000 pcs on the brass candle holders... Can you change that on our order?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[{}],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"No order number given; quantity change to 1000 pcs of brass candle holders, SKU not stated.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {}
+        ],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "No order number given; quantity change to 1000 pcs of brass candle holders, SKU not stated.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "we'd like to go up to 1000 pcs on the brass candle holders... Can you change that on our order?",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3721,
+      "output_tokens": 226
+    }
+  },
+  "suite": "golden-test"
+}

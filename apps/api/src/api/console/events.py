@@ -57,10 +57,12 @@ _SHOWN = {
     "reply.sent": "draft_id outbound_id message_id",
     "risk_gate.decided": "message_id action_type entity_id idempotency_key outcome approvers"
     " reasons review_reason",
+    "sender.checked_again": "message_id verified reasons",
     "sender.identified": "message_id verified reasons",
     "sop.action_proposed": "message_id sop_id action_type entity_id payload_hash idempotency_key"
     " expected_version",
     "sop.proposal_invalid": "message_id sop_id action_type",
+    "sop.proposal_repeated": "message_id action_type entity_id idempotency_key",
     "sop.started": "message_id sop_id sop_version subtask",
     "sop.tool_not_allowed": "message_id sop_id tool",
     "sop.verdict": "message_id sop_id policy_id policy_version decision rule_ids approvers ask_for",

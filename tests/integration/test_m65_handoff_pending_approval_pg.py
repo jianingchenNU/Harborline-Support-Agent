@@ -15,7 +15,8 @@ run has its own model, scripted for the post-execution or decline draft.
 (3) the final draft has a handoff: `human_review` / <reason>, ONE notification, ONE event.
 (4) rejected, the decline draft has a handoff: the decline is held and the handoff is applied.
 (5) an auto-executed `create_claim` whose next money action waits behaves like (1).
-(6) a guard hold still wins: no approval request, `human_review`, no write.
+(6) a draft the guard holds goes to the approver with its findings and is never sent; a claim with
+    a question that ends with `needs_info` still reaches the approver (owner 2026-12-24).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 
+from fakes.classify_env import classification_response
 from fakes.m52b_claims_env import add_photos, buyer_facts, claim_script, damage_photos
 from fakes.m54b_env import Env, SigningKeys
 from fakes.m54b_fixtures import signing_keys
@@ -295,20 +297,55 @@ async def test_an_auto_executed_claim_whose_money_action_waits_behaves_like_the_
         await world.close()
 
 
-# --- (6) a guard hold still wins ----------------------------------------------------------------------------------
-async def test_a_guard_hold_still_wins_over_the_pending_approval(world: World) -> None:
+# --- (6) a held draft and an open question keep no action from its approver (owner 2026-12-24) ---------
+async def test_a_held_draft_goes_to_the_approver_with_its_findings_and_is_never_sent(
+    world: World,
+) -> None:
     wrong = draft_payload(
         [paragraph("damage_claim", "We have issued a credit note of EUR 99.00.")],
         commitments=[commitment("credit_note", 9900, "EUR")],
         handoff=REASON,
     )  # an amount no record holds: the commitments check refuses it, also on the one redraft
     ids, _w, got = await start(world, wrong)
-    assert got in ("processed", "parked"), got
-    assert await world.requests_of(ids["message_id"]) == [], "no approval request for a held draft"
-    ticket = await world.durable.ticket(str(ids["ticket_id"]))
-    assert ticket.status == "human_review" and ticket.status_reason in (
-        "guard_failed",
-        "guard_unavailable",
+    approval_id = await assert_parked_untouched(world, ids, got)
+    sam = await world.person("sam")
+    detail = (await world.api.call(sam, "GET", f"/v1/approvals/{approval_id}")).json()
+    assert detail["draft_reply"]["status"] == "held"
+    assert "amount_mismatch" in {f["check"] for f in detail["draft_reply"]["findings"]}
+    # what the model check gets of the claim: the typed lines, as the buyer's statement
+    (claimed,) = [
+        f["content"]
+        for f in (await drafts_of(world, ids["ticket_id"]))[-1]["facts"]
+        if f["id"] == "derived:claimed_by_buyer:damage_claim"
+    ]
+    assert claimed["stated_by"] == "buyer" and claimed["claimed_lines"][0]["qty_affected"] == 23
+
+    result, _r = await approve_and_resume(world, approval_id, executed_draft(None))
+    assert result == "processed", result
+    assert (await world.durable.ticket(str(ids["ticket_id"]))).status == "resolved"
+    drafts = await drafts_of(world, ids["ticket_id"])
+    assert "EUR 99.00" not in drafts[-1]["body_text"]
+    assert [d["status"] for d in drafts[:-1]] == ["superseded"] * (len(drafts) - 1)
+    assert await outbound(world, ids["ticket_id"]) == 1
+
+
+async def test_a_claim_with_a_question_that_lacks_a_fact_reaches_the_approver(world: World) -> None:
+    ids, model = await world.claim_mail(
+        "1150.00", intent="damage_claim", photos=2, claim_type="damage"
     )
-    assert await outbound(world, ids["ticket_id"]) == 0
-    assert [c.name for c in world.mcp.write_calls if c.name == "issue_credit_note"] == []
+    model.classification = classification_response(
+        "damage_claim", 0.93, secondary=(("shipping_docs_request", 0.8),)
+    )
+    worker = await world.worker("W1", model=model)
+    script_drafts(worker.model, pending_draft(None))
+    approval_id = await assert_parked_untouched(world, ids, await worker.inbound(ids["message_id"]))
+    state = await world.state_of(str(ids["ticket_id"]), str(ids["message_id"]))
+    assert [r["review_reason"] for r in state["sop_results"]] == [None, "needs_info"]
+
+    result, _r = await approve_and_resume(world, approval_id, executed_draft(None))
+    assert result == "processed", result
+    assert [c.name for c in world.mcp.write_calls][-1] == "issue_credit_note"
+    ticket = await world.durable.ticket(str(ids["ticket_id"]))
+    # the reply still asks for the missing fact, so the ticket waits for the buyer
+    assert (ticket.status, ticket.status_reason) == ("awaiting_customer", "needs_info")
+    assert await outbound(world, ids["ticket_id"]) == 1

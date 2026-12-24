@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gn-05"
+  ],
+  "key": "3b4beced5af5d646863d6bda67b77b1e9879065e9fcafb8b1f5e1974521b164f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:40:51Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Anna says one pallet was dropped in transit and 22 ceramic table lamps (L-410) arrived broken, with bases cracked through; photos of cartons, lamps and shipping marks are attached and the goods are kept in original boxes.\",\"claim_lines\":[{\"sku\":\"L-410\",\"qty_affected\":22}],\"requested_resolution\":\"unspecified\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Anna says one pallet was dropped in transit and 22 ceramic table lamps (L-410) arrived broken, with bases cracked through; photos of cartons, lamps and shipping marks are attached and the goods are kept in original boxes.",
+        "claim_lines": [
+          {
+            "qty_affected": 22,
+            "sku": "L-410"
+          }
+        ],
+        "requested_resolution": "unspecified"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1939,
+      "output_tokens": 135
+    }
+  },
+  "suite": "golden-test"
+}

@@ -296,11 +296,12 @@ Key decisions:
   `Settings` refuses a `VALKEY_URL` on DB 0 (or with no DB index, which means 0), so the app
   does not start against Langfuse's DB.
 - **Trace redaction hook:** `common.telemetry.setup_telemetry(..., redactor=...)` runs a
-  `SpanRedactor` on every span before any exporter sees it. M0 ships `noop_redactor`; Presidio
-  redaction (Constitution VII, risks A9) plugs in there in M8.2. **All span export must go
-  through `setup_telemetry`**: an exporter created elsewhere (e.g. a Langfuse SDK exporter)
-  would bypass redaction. Nothing calls `setup_telemetry` yet; apps wire it when they emit
-  spans.
+  `SpanRedactor` on every span before any exporter sees it. The worker
+  passes `common.tracing.allowed_only` (M8.2): an attribute that is not on its fixed list does not
+  leave the process, nor does any event or status text. This replaces Presidio: no text of a
+  person is put into a span at all. **All span export must go through `setup_telemetry`**: an
+  exporter created elsewhere (e.g. a Langfuse SDK exporter) would bypass it. The provider is not
+  made the process-wide one: the MCP client would then add its own spans and send trace headers.
 - **Feature-collection check** (`tests/bdd/test_feature_collection.py`) uses pytest-bdd's
   internal parser API (`pytest_bdd.feature.get_features`, `ScenarioTemplate.render`), which is
   not a public API. pytest-bdd is pinned (9.0.1); re-check this test when upgrading it.
@@ -790,7 +791,8 @@ the version (`reply_drafts.findings`, migration 0009) and asks the drafter once 
 `[finding:<check>]` lines (one detail line each; no buyer text) appended to the same context;
 a second failing pass holds the draft (`guard_failed`); a failed Haiku call holds it at once
 (`guard_unavailable`, no redraft). A held draft gets event `draft.held` {draft_id, reason} and
-goes to `human_review` without an approval request. The approval detail shows the findings of
+goes to `human_review`, or, while actions wait for their approval, to `request_approval` with its
+findings (owner 2026-12-24). The approval detail shows the findings of
 the shown version; the Haiku check of an approver's text is advisory (stored with source
 `guard`, never blocking; one `guard_unavailable` finding when it cannot be made).
 An amount, percentage or date in a sentence with commitment wording must be authorised by the
@@ -1372,7 +1374,10 @@ added: `guard_output → draft_reply` (the one redraft: a pass with findings and
 and `guard_output → human_review` (review reason `guard_failed` after a second failing pass, or
 `guard_unavailable` when the Haiku check failed, timed out or answered outside its schema; an
 earlier review reason of the run such as `unverified_sender` or `needs_info` is kept). A hold
-never enters `send_gate` or `request_approval`. State fields added (reset by every fresh run):
+never enters `send_gate`. Since M8 (owner 2026-12-24, no node changed): a hold while actions wait
+for their approval goes to `request_approval`, which clears the three guard fields, because the
+reply after the decision is a new draft; `run_sop → run_sop` also after `needs_info` while subtasks
+are left, and `risk_gate` clears that reason when there are proposals. State fields added (reset by every fresh run):
 `guard_findings` ([{check, detail, source}] of the last pass), `guard_attempts` (passes of the
 drafting round; 0 after a clean pass), `guard_hold` (the hold reason). Effect sequence of
 `draft_reply` and `guard_output`: `approval_round * 10 + phase + 1000 * guard_attempts`
@@ -1960,8 +1965,10 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 - Metrics: tickets by status/intent, auto-resolution rate, approval latency, guard failure
   rate, escalation rate, cost/ticket, model error rate, queue depth.
 - Grafana dashboards provisioned from `infra/grafana/`.
-- Spans of write calls (when tool spans arrive, M8.2; m5b-plan §9 N6) record tool name,
-  idempotency key, outcome and ids only, never the arguments, `_meta` or an approval token.
+- Traces (M8.2): one trace per message, its id is the message's id without hyphens. Top spans
+  `ticket.run`, `ticket.resume` (after an approval) and `ticket.draft`; below them `step <node>`,
+  `tool <name>` (name and outcome only, never arguments, `_meta`, results or an approval token),
+  `model <id>` (tokens, cost) and `retrieval.*`. The worker's events carry the same `trace_id`.
 
 ## 12. Deployment
 - **Local**: `make up` → compose profile `dev` (postgres, valkey, minio, mailpit, tei,
@@ -2068,8 +2075,8 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     to start (`RuntimeError`) unless `RUNTIME_LIVE_MODELS=true`, unless `RUNTIME_LEDGER_PATH` is
     set, and when that path is the committed eval ledger `evals/ledger/ledger.jsonl`; it needs
     the price table at `PRICE_TABLE_PATH` (`Settings.price_table_path`, default the committed
-    `evals/ledger/prices.yaml`) and the committed eval ledger as baseline, which no container
-    mounts in M5 (live mode is not used in containers). Each
+    `evals/ledger/prices.yaml`) and the committed eval ledger as baseline (`EVAL_LEDGER_PATH` in a
+    container; only the worker of `make demo-live` mounts it, §13 "Live demo"). Each
     role is a `MeteredChatModel` (`agent.llm.metered`) around the `agent.llm.live` client: one
     reservation (the cassette module's `reserve_call`: input estimate + `max_tokens` output)
     before the call and one usage line (`settle_call`) after it, or a failure line when the
@@ -2105,6 +2112,8 @@ EMAIL_WEBHOOK_SECRET (required, ≥ 32 bytes, no default; the API refuses to sta
 EMAIL_AUTHSERV_ID=mx.harborline.example (the only authserv-id whose `Authentication-Results` are trusted, §8), EMAIL_MAX_BODY_BYTES (default 60 MiB), SMTP_HOST / SMTP_PORT (default 1025) / SMTP_FROM (default support@harborline.example; M6.3: the worker's SMTP relay, unset host → every send refused; no credentials), BUSINESS_TZ=Asia/Shanghai (time zone of the SLA calendar: `common.time.calendar_from_settings` → `GraphDeps.calendar`; hours 09–18 Mon–Fri and no holidays are code defaults), BUDGET_USD_PER_TICKET=0.50`.
 
 **Demo clock (M6.4, lead ruling; exists only for the demo set).** `HARBORLINE_FIXED_NOW` (ISO-8601 with an offset; empty = unset; a naive value is refused) is read by `common.config.Settings.fixed_now` (api, worker) and `commerce_mcp.settings.McpSettings.fixed_now` (commerce-mcp). One factory, `common.clock.resolve_clock(fixed_now, *, model_mode, erp_adapter)`: unset → the real UTC clock (`common.time.utcnow`); set → a constant clock, ONLY with `MODEL_MODE=replay` and `ERP_ADAPTER=fake` in api and worker; commerce-mcp has no model (no `MODEL_MODE`, no `model_mode` setting: the isolation pins stand) and passes `model_mode=None`, which keeps only the adapter condition (`ERP_ADAPTER=fake`); the replay condition is enforced by api and worker on the same `make demo` command. Otherwise `Settings` (mode or adapter) and `McpSettings` (adapter) refuse to be built and `api.app.create_app`, `worker.main.on_startup` (before it opens anything) and `commerce_mcp.asgi.build_app` (before any other check) raise `FixedClockRefused`, so a service whose settings skipped validation refuses too. The resolved clock is the service clock: the api's (webhook, PATs, approval-token minting), the worker's (`GraphDeps.clock` and the jobs' `ctx["clock"]`: leases, `processed_at`, SLA cron, sweeper), commerce-mcp's (`Deps.clock`: approval-token validation, policy dates; the mcp store's timestamps; the fake ERP's clock, from which every time of `FakeErpAdapter` now comes: claims, credit notes, refunds, cancellation fees, idempotency log, FX `as_of`). Why all three: a token minted at a fixed api clock is expired at a wall-clock commerce-mcp, and a claim opened at the fake ERP's wall clock is outside the 7-day window of the demo order delivered 2026-12-06. Compose passes `HARBORLINE_FIXED_NOW: ${HARBORLINE_FIXED_NOW:-}` to api, worker and commerce-mcp only (commerce-mcp gets no `MODEL_MODE`); only `make demo` sets it (`2026-12-08T10:00:00Z`, with `MODEL_MODE=replay ERP_ADAPTER=fake`); a later `make up` restores the real clock. Known limit, accepted for the demo: under a constant clock a lease never expires by time and no SLA deadline passes (the sweeper and SLA cron are off by default). `commerce_mcp.asgi.app` is built on first access (module `__getattr__`), so importing `build_app` no longer builds an app from the environment; uvicorn reads `app` at start-up, so every guard of `build_app` still runs before serving.
+
+**Live demo (M8.1, owner 2026-12-24; changelog v1.1.28).** `make demo-live` adds `infra/compose.live.yml`, the only file that passes `ANTHROPIC_API_KEY`, to the worker alone. The worker refuses `MODEL_MODE=live` unless the ERP is the fake one and the database is `harborline_demo`; the api has the same mode but no key and no opt-in, so it can show live mode and not call a model. Money: `agent.llm.ledger.live_caps` (USD 0.50 per UTC day on the real clock, `BUDGET_USD_PER_TICKET` per ticket, the project cap) on `data/live/ledger.jsonl`; a refused call gives the reason `budget_exceeded` (`agent.llm.failures`). `HARBORLINE_CLOCK_OFFSET_SECONDS` is the running demo clock: the same number of seconds added to the real clock in api, worker and commerce-mcp, allowed only there; a fixed clock stays refused with live models. Sessions and the ledger stay on the real clock.
 
 **Wall clock (M6.4, lead ruling 2026-12-21, after the first live demo recording).** The run clock above is compared with the database's own `now()` in two places, and there a fixed clock meets the real one. A wall clock is used there; it equals the run clock everywhere, except under `HARBORLINE_FIXED_NOW`, where it is the real UTC clock. (a) Approval tokens: `api.approvals.minting.mint_tokens(..., wall_clock=None)`; None (production) → the row's `expires_at` is the JWT `exp`; given → the row's `expires_at` is `wall_clock()` + (exp − iat), the JWT claims stay on the run clock (commerce-mcp validates them on its own fixed clock). `api.app.create_app` passes `common.time.utcnow` only when `settings.fixed_now` is set (through `approval_routes.build_router` and `service.decide`). The view `approval_tokens_ready`, `purge_tokens`, `agent.approvals.read_token` and their `now()` guards are unchanged. (b) The reply rate window: `GraphDeps.wall_clock` (None → the run clock; `GraphDeps.wall_now()`) is the `now` of `send_gate.recent_replies` and the `claimed_at` `send_reply` stamps; the count's SQL is unchanged. `worker.main.start(..., wall_clock=None)` sets the real clock when its settings fix the clock; the demo recorder, which passes the demo clock itself, passes the real clock too. The demo driver signs the webhook with the demo clock (`WebhookPoster(api_url, secret, *, clock)`, read per post; the api's ±300 s window is unchanged) and, before it posts, reads the automatic replies to the demo senders over the real last 24 h (read only) and exits 2 when a sender is already at `RATE_LIMIT` (`evals.demo.driver.rate_limit_problems`). `make demo` builds the images on its first `up`. (c) The SLA cron (M6 gate 4): `worker.main.start` puts the same wall clock into the job context (`ctx["wall_clock"]`); the holding reply's rate window, its `claimed_at` and the age of a `sending` row use it.
 

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gd-06"
+  ],
+  "key": "8643ed52827cd05edb9c94c5770594ce2f4f36bdc667f7165aa5ac70483fa332",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:30:56Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"shipping_docs_request\",\"confidence\":0.95,\"evidence\":\"could you send me the bill of lading copy for NH-7106?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "",
+      "primary": {
+        "confidence": 0.95,
+        "evidence": "could you send me the bill of lading copy for NH-7106?",
+        "intent": "shipping_docs_request"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3704,
+      "output_tokens": 182
+    }
+  },
+  "suite": "golden-dev"
+}

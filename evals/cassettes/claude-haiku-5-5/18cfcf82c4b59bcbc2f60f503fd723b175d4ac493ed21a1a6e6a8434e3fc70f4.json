@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "gn-05"
+  ],
+  "key": "18cfcf82c4b59bcbc2f60f503fd723b175d4ac493ed21a1a6e6a8434e3fc70f4",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:41:14Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photos, and I am sorry that part of the delivery arrived damaged.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks and apology; a process statement, no fact needed.\",\"supported\":true},{\"quote\":\"For the 22 broken ceramic table lamps (L-410), the amount eligible for your claim is EUR 415.80.\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict computed.eligible_amount is EUR 416.80 (41580 minor units = EUR 415.80, so amount matches), but the 22 lamps are not in any tool record; the record shows 300 units of L-410 and no claim, so the quantity cannot be confirmed against the facts.\",\"supported\":false},{\"quote\":\"This amount still needs internal approval before it can be confirmed\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict decision is needs_approval, so this matches.\",\"supported\":true},{\"quote\":\"a colleague will follow up with you on the outcome.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Handover to a colleague without a date or result; a process statement.\",\"supported\":true},{\"quote\":\"Please keep the lamps in their original boxes, as you have done so far.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A request to the customer; a process statement.\",\"supported\":true},{\"quote\":\"I cannot confirm any return steps for the damaged goods yet, and a colleague will follow up with you on how to proceed.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"States that we cannot confirm something and hands over to a colleague; a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photos, and I am sorry that part of the delivery arrived damaged.",
+          "reason": "Thanks and apology; a process statement, no fact needed.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "For the 22 broken ceramic table lamps (L-410), the amount eligible for your claim is EUR 415.80.",
+          "reason": "Verdict computed.eligible_amount is EUR 416.80 (41580 minor units = EUR 415.80, so amount matches), but the 22 lamps are not in any tool record; the record shows 300 units of L-410 and no claim, so the quantity cannot be confirmed against the facts.",
+          "supported": false
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "This amount still needs internal approval before it can be confirmed",
+          "reason": "Verdict decision is needs_approval, so this matches.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "a colleague will follow up with you on the outcome.",
+          "reason": "Handover to a colleague without a date or result; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Please keep the lamps in their original boxes, as you have done so far.",
+          "reason": "A request to the customer; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I cannot confirm any return steps for the damaged goods yet, and a colleague will follow up with you on how to proceed.",
+          "reason": "States that we cannot confirm something and hands over to a colleague; a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3961,
+      "output_tokens": 557
+    }
+  },
+  "suite": "golden-test"
+}

@@ -1,0 +1,54 @@
+{
+  "case_ids": [
+    "gn-11"
+  ],
+  "key": "59d378414c1963f8403826399d1c532907a449a49676048d5239bcfee8135d0b",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:43:50Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"damage_claim\",\"confidence\":0.9,\"evidence\":\"65 glass candle holders (G-260) are chipped or broken. Pictures attached. Could you please credit them?\"},\"secondary\":[{\"intent\":\"refund_request\",\"confidence\":0.8,\"evidence\":\"Could you please credit them?\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"G-260\"],\"quantities\":[{}],\"amounts\":[],\"dates\":[\"2024-12-04\"]},\"urgency\":\"high\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Order referenced as NH-6099, which does not match the SO-dddd-ddddd format. Year of delivery date assumed to be 2024 from context; not stated in the email.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [
+          "2024-12-04"
+        ],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {}
+        ],
+        "skus": [
+          "G-260"
+        ],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Order referenced as NH-6099, which does not match the SO-dddd-ddddd format. Year of delivery date assumed to be 2024 from context; not stated in the email.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "65 glass candle holders (G-260) are chipped or broken. Pictures attached. Could you please credit them?",
+        "intent": "damage_claim"
+      },
+      "secondary": [
+        {
+          "confidence": 0.8,
+          "evidence": "Could you please credit them?",
+          "intent": "refund_request"
+        }
+      ],
+      "sentiment": "negative",
+      "urgency": "high"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3819,
+      "output_tokens": 298
+    }
+  },
+  "suite": "golden-test"
+}

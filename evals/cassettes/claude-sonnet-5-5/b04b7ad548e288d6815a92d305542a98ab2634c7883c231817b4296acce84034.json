@@ -1,0 +1,38 @@
+{
+  "case_ids": [
+    "gn-04"
+  ],
+  "key": "b04b7ad548e288d6815a92d305542a98ab2634c7883c231817b4296acce84034",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:40:40Z",
+  "response": {
+    "content": "{\"language\":\"fr\",\"paragraphs\":[{\"subtask\":\"customs_duties_inquiry\",\"text\":\"Bonjour Madame Berg, merci pour votre message. Dans le cadre d'une livraison DAP, Harborline organise et paie le transport jusqu'au lieu de destination convenu, assume le risque jusqu'à ce que la marchandise soit prête à être déchargée à cet endroit, et effectue le dédouanement à l'export. À l'arrivée, c'est l'acheteur, en tant qu'importateur, qui prend en charge le dédouanement à l'import et qui paie les droits de douane ainsi que la TVA à l'importation. Le déchargement à destination incombe également à l'acheteur. Seul le terme DDP place le dédouanement à l'import, les droits et les taxes à la charge de Harborline ; il n'est proposé que pour les destinations où nous pouvons agir en tant qu'importateur, et votre contact Harborline peut vous indiquer s'il est disponible pour la vôtre. Enfin, les taux de droits et de TVA dépendent du pays de destination et de la classification douanière des marchandises : nous ne pouvons pas chiffrer les droits que vous paierez, mais votre transitaire ou votre commissionnaire en douane peut le faire.\",\"citations\":[\"kb:incoterms-guide:v3:004\",\"kb:customs-faq:v2:002\",\"kb:incoterms-guide:v3:006\",\"kb:incoterms-guide:v3:005\",\"kb:incoterms-guide:v3:007\"],\"decline\":null}],\"commitments\":[],\"handoff\":null,\"coverage\":\"answered\"}",
+    "structured": {
+      "commitments": [],
+      "coverage": "answered",
+      "handoff": null,
+      "language": "fr",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:incoterms-guide:v3:004",
+            "kb:customs-faq:v2:002",
+            "kb:incoterms-guide:v3:006",
+            "kb:incoterms-guide:v3:005",
+            "kb:incoterms-guide:v3:007"
+          ],
+          "decline": null,
+          "subtask": "customs_duties_inquiry",
+          "text": "Bonjour Madame Berg, merci pour votre message. Dans le cadre d'une livraison DAP, Harborline organise et paie le transport jusqu'au lieu de destination convenu, assume le risque jusqu'à ce que la marchandise soit prête à être déchargée à cet endroit, et effectue le dédouanement à l'export. À l'arrivée, c'est l'acheteur, en tant qu'importateur, qui prend en charge le dédouanement à l'import et qui paie les droits de douane ainsi que la TVA à l'importation. Le déchargement à destination incombe également à l'acheteur. Seul le terme DDP place le dédouanement à l'import, les droits et les taxes à la charge de Harborline ; il n'est proposé que pour les destinations où nous pouvons agir en tant qu'importateur, et votre contact Harborline peut vous indiquer s'il est disponible pour la vôtre. Enfin, les taux de droits et de TVA dépendent du pays de destination et de la classification douanière des marchandises : nous ne pouvons pas chiffrer les droits que vous paierez, mais votre transitaire ou votre commissionnaire en douane peut le faire."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5660,
+      "output_tokens": 558
+    }
+  },
+  "suite": "golden-test"
+}

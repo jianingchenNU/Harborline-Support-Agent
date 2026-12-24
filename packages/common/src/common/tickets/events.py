@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.tickets.models import TicketEvent
+from common.tracing import current_trace_id
 
 
 async def append_event(
@@ -30,7 +31,7 @@ async def append_event(
         actor=actor,
         payload=dict(payload) if payload else {},
         policy_version=policy_version,
-        trace_id=trace_id,
+        trace_id=trace_id if trace_id is not None else current_trace_id(),
         **({} if at is None else {"at": at}),
     )
     session.add(event)

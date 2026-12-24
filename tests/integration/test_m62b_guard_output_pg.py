@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from agent.drafting.guard_model import GuardOutcome
 from fakes.eml import FAILING_AUTH_RESULTS
 from fakes.fake_chat_model import FakeResponse
 from fakes.intake_env import IntakeEnv
@@ -262,6 +263,21 @@ async def test_an_unavailable_or_invalid_guard_holds_with_guard_unavailable_and_
     assert [e.payload["reason"] for e in await held_events(intake, run)] == ["guard_unavailable"]
     assert "send_gate" not in run.path and "send_reply" not in run.path
     assert await any_outbound(intake, run.ids["ticket_id"]) == []
+
+
+async def test_no_money_for_the_guard_holds_the_reply_and_the_ticket_stays_in_review(
+    intake: IntakeEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M8.1: a ticket with an intent does not leave review by a later mail (`first_triage`)."""
+
+    async def refused(*_: Any) -> Any:
+        return GuardOutcome(findings=(), unavailable=True, no_budget=True), []
+
+    monkeypatch.setattr("agent.nodes.guard_output.judge", refused)
+    run = await drive(intake, STATUS_BODY, answers=[say(CLEAN)])
+    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "budget_exceeded")
+    assert run.ticket.primary_intent == "order_status"
+    assert versions(run)[0]["status"] == "held"
 
 
 async def test_a_guard_that_times_out_holds_with_guard_unavailable(intake: IntakeEnv) -> None:

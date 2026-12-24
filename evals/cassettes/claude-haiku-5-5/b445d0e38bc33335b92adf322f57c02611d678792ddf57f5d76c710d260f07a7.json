@@ -1,0 +1,26 @@
+{
+  "case_ids": [
+    "gn-01"
+  ],
+  "key": "b445d0e38bc33335b92adf322f57c02611d678792ddf57f5d76c710d260f07a7",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:39:53Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {},
+        "id": "toolu_013S6d7j87AhmsEoSr5UN4oe",
+        "name": "finish_gathering"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2293,
+      "output_tokens": 19
+    }
+  },
+  "suite": "golden-test"
+}

@@ -54,6 +54,7 @@ from agent.classify import (
     validate_entities,
 )
 from agent.deps import keep_lease, load_message, record_effect, run_context
+from agent.llm.failures import MODEL_UNAVAILABLE, failure_reason
 from agent.nodes.guard_input import injection_rules
 from agent.prompt_files import load_prompt
 from agent.runs.lease import LeaseLost
@@ -67,7 +68,6 @@ ACTOR = "agent"  # caused by model output (owner ruling 1, 2026-12-17)
 EVENT = "message.classified"
 LOW_CONFIDENCE = "low_confidence"
 SCHEMA_ERROR = "classification_schema_error"
-MODEL_UNAVAILABLE = "model_unavailable"
 # Reasons that go to node `human_triage` (FR-CLS-02); any other reason goes to `human_review`.
 TRIAGE_REASONS = frozenset({LOW_CONFIDENCE, SCHEMA_ERROR})
 INJECTION_SUSPECTED = "injection_suspected"  # review reason, run flag and ticket flag (M6.2a)
@@ -231,7 +231,7 @@ async def classify(state: TicketState, config: RunnableConfig) -> dict[str, Any]
         failed = _failed_update(state, SCHEMA_ERROR, "ClassificationSchemaError")
         return await record_effect(ctx, NAME, _failed_write(state, failed, rules))
     except Exception as err:
-        failed = _failed_update(state, MODEL_UNAVAILABLE, type(err).__name__)
+        failed = _failed_update(state, failure_reason(err), type(err).__name__)
         return await record_effect(ctx, NAME, _failed_write(state, failed, rules))
 
     classification, dropped = validate_entities(result, text=sender_text)

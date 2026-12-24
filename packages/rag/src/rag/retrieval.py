@@ -22,10 +22,11 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
-from opentelemetry import trace
+from opentelemetry.trace import Span
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from common import tracing
 from rag.chunking import rerank_text, section_text
 from rag.embedding import EMBEDDING_DIM, Embedder, EmbedderUnavailable
 from rag.rerank import Reranker, RerankerUnavailable
@@ -33,7 +34,6 @@ from rag.rerank import Reranker, RerankerUnavailable
 MAX_TOP_K = 6
 MAX_FTS_TERMS = 32
 
-_tracer = trace.get_tracer("rag.retrieval")
 
 Status = Literal["ok", "no_match", "unavailable"]
 
@@ -228,7 +228,7 @@ async def _load(
 
 
 def _finish(
-    span: trace.Span,
+    span: Span,
     status: Status,
     *,
     hits: tuple[Candidate, ...] = (),
@@ -269,8 +269,8 @@ async def search(
     if not query.strip():
         return SearchOutcome(status="no_match", hits=(), reason=None, candidates=())
 
-    with _tracer.start_as_current_span("retrieval.search") as root:
-        with _tracer.start_as_current_span("retrieval.embed") as span:
+    with tracing.tracer("rag.retrieval").start_as_current_span("retrieval.search") as root:
+        with tracing.tracer("rag.retrieval").start_as_current_span("retrieval.embed") as span:
             span.set_attribute("retrieval.embedding_model", embedder.model_id)
             try:
                 vectors = await embedder.embed([query])
@@ -280,17 +280,17 @@ async def search(
                 span.set_attribute("retrieval.error", "embedder_unavailable")
                 return _finish(root, "unavailable", reason="embedder_unavailable")
 
-        with _tracer.start_as_current_span("retrieval.dense") as span:
+        with tracing.tracer("rag.retrieval").start_as_current_span("retrieval.dense") as span:
             dense_ids = await dense_candidates(session, vectors[0], now=now, k=p.dense_k)
             span.set_attribute("retrieval.k", p.dense_k)
             span.set_attribute("retrieval.count", len(dense_ids))
 
-        with _tracer.start_as_current_span("retrieval.fts") as span:
+        with tracing.tracer("rag.retrieval").start_as_current_span("retrieval.fts") as span:
             fts_ids = await fts_candidates(session, query, now=now, k=p.fts_k)
             span.set_attribute("retrieval.k", p.fts_k)
             span.set_attribute("retrieval.count", len(fts_ids))
 
-        with _tracer.start_as_current_span("retrieval.fuse") as span:
+        with tracing.tracer("rag.retrieval").start_as_current_span("retrieval.fuse") as span:
             fused = rrf_fuse([dense_ids, fts_ids], [p.dense_weight, p.fts_weight], p.rrf_k)
             fused = fused[: p.rerank_k]
             span.set_attribute("retrieval.rrf_k", p.rrf_k)
@@ -299,7 +299,7 @@ async def search(
         if not candidates:
             return _finish(root, "no_match")
 
-        with _tracer.start_as_current_span("retrieval.rerank") as span:
+        with tracing.tracer("rag.retrieval").start_as_current_span("retrieval.rerank") as span:
             span.set_attribute("retrieval.rerank_model", reranker.model_id)
             span.set_attribute("retrieval.count", len(candidates))
             try:

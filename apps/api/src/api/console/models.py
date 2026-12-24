@@ -127,6 +127,7 @@ MAX_COMMENT_CHARS = 1000
 MAX_REPLY_TEXT_CHARS = 20_000
 MAX_CONFIRMED = 20
 MAX_INSTRUCTION_CHARS = 500
+MAX_PHOTO_BASE64 = 7_000_000  # 5 MB
 
 
 class _Model(BaseModel):
@@ -635,6 +636,7 @@ class CaseAction(_Model):
     action_type: str | None
     tier: str | None
     entity_id: str | None
+    amount: Money | None = Field(description="Null: moves no money, or stored before M8.8.")
 
 
 class CaseVerdict(_Model):
@@ -689,7 +691,8 @@ class TicketEventItem(_Model):
         " (`What the audit trail shows`); empty for a type it does not name."
     )
     policy_version: str | None
-    trace_id: str | None = Field(description="Always null before M8.2.")
+    trace_id: str | None = Field(description="Null when tracing was off, and for the API's events.")
+    trace_url: str | None = Field(description="The trace in Langfuse; null when it is off.")
 
 
 class TicketEventList(_Model):
@@ -795,6 +798,64 @@ class DraftRequestBody(_Model):
     )
 
 
+def _one_line(value: str) -> str:
+    return " ".join(_storable(value).split())
+
+
+class LiveMode(_Model):
+    """`make demo-live`: real models answer, for a limited amount of money per UTC day."""
+
+    on: bool
+    spent: Money | None = Field(
+        description="Of the live calls of today. Null when live mode is off, or when the cost file"
+        " cannot be read; then no call is made."
+    )
+    limit: Money | None
+    used_up: bool = Field(description="What is left may not pay for one more call.")
+    resets_at: datetime | None = Field(description="When the next day of the limit begins.")
+
+
+class LiveOrder(_Model):
+    po_no: str
+    state: str = Field(description="At the start of the demo, in plain words.")
+
+
+class LiveTicket(_Model):
+    ticket_id: UUID
+    ticket_no: StrictInt
+    subject: str | None
+
+
+class LiveBuyer(_Model):
+    buyer_id: str
+    name: str
+    contact: str
+    email: str
+    orders: list[LiveOrder]
+    tickets: list[LiveTicket] = Field(description="Not closed, newest first; a mail can go on one.")
+
+
+class LiveBuyerList(_Model):
+    items: list[LiveBuyer]
+
+
+class LiveMailBody(_Model):
+    """A mail written as a buyer. The text is untrusted, as in every mail."""
+
+    buyer_id: str
+    ticket_id: UUID | None = Field(default=None, description="The conversation it belongs to.")
+    subject: Annotated[str, Field(max_length=200), AfterValidator(_one_line)]
+    text: Annotated[str, Field(min_length=1, max_length=20_000), AfterValidator(_storable)]
+    photo: Annotated[str, Field(max_length=MAX_PHOTO_BASE64)] | None = Field(
+        default=None, description="One JPEG or PNG of at most 5 MB, as base64."
+    )
+
+
+class LiveMailResult(_Model):
+    ticket_id: UUID
+    ticket_no: StrictInt
+
+
 class DraftRequest(_Model):
     """A draft a person asked for. It is never sent; the person sends an own reply."""
 
@@ -802,12 +863,25 @@ class DraftRequest(_Model):
     message_id: UUID = Field(description="The message it answers.")
     status: Literal["queued", "ready", "failed"]
     reason: (
-        Literal["model_unavailable", "not_recorded", "draft_failed", "timed_out", "not_queued"]
+        Literal[
+            "model_unavailable",
+            "budget_exceeded",
+            "not_recorded",
+            "draft_failed",
+            "timed_out",
+            "not_queued",
+        ]
         | None
     ) = Field(description="Why there is no draft; `not_recorded`: the demo has no answer for it.")
     language: str | None
     body_text: str | None = Field(description="Without a signature. Null until `ready`.")
     findings: list[Finding] = Field(description="Advice of the checks; they stop nothing.")
+
+
+class SenderCheckResult(_Model):
+    checked: StrictBool = Field(description="False: no answer in time, or nothing to check.")
+    can_reply: StrictBool = Field(description="A reply has a verified address to go to.")
+    reasons: list[str] = Field(description="Why the sender is not verified for this ticket.")
 
 
 class CloseBody(_Model):

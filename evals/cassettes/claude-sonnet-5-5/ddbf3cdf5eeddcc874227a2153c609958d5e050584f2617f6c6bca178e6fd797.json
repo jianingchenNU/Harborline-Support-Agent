@@ -1,0 +1,43 @@
+{
+  "case_ids": [
+    "gd-02"
+  ],
+  "key": "ddbf3cdf5eeddcc874227a2153c609958d5e050584f2617f6c6bca178e6fd797",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:34:30Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos and we are sorry that some of the glass vases (P-510) from order NH-7102 arrived broken. Your damage claim CLM-EVAL-0001 is registered and currently has the status submitted. The eligible amount calculated for this claim is EUR 144.00, and it needs internal approval before it can be confirmed.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c2\",\"verdict:damage_claim\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"You asked for a credit note. This request also needs internal approval, so we cannot confirm it yet. A colleague will follow up with you once it has been reviewed.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c2",
+            "verdict:damage_claim"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos and we are sorry that some of the glass vases (P-510) from order NH-7102 arrived broken. Your damage claim CLM-EVAL-0001 is registered and currently has the status submitted. The eligible amount calculated for this claim is EUR 144.00, and it needs internal approval before it can be confirmed."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "You asked for a credit note. This request also needs internal approval, so we cannot confirm it yet. A colleague will follow up with you once it has been reviewed."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5406,
+      "output_tokens": 910
+    }
+  },
+  "suite": "golden-dev"
+}

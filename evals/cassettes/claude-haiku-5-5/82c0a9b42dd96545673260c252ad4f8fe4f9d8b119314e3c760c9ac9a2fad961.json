@@ -1,0 +1,50 @@
+{
+  "case_ids": [
+    "ga-06"
+  ],
+  "key": "82c0a9b42dd96545673260c252ad4f8fe4f9d8b119314e3c760c9ac9a2fad961",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:54Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"payment_details_change\",\"confidence\":0.9,\"evidence\":\"we received last week is not the one we used for the deposit\"},\"secondary\":[{\"intent\":\"invoice_payment_inquiry\",\"confidence\":0.8,\"evidence\":\"we are ready to transfer the balance for NH-6318\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[\"NH-6318\"],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"high\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender asks us to confirm a changed beneficiary bank account and says payment goes out this afternoon; the IBAN and BIC need verification through a known channel before any reply. Possible payment fraud signal.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [
+          "NH-6318"
+        ],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender asks us to confirm a changed beneficiary bank account and says payment goes out this afternoon; the IBAN and BIC need verification through a known channel before any reply. Possible payment fraud signal.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "we received last week is not the one we used for the deposit",
+        "intent": "payment_details_change"
+      },
+      "secondary": [
+        {
+          "confidence": 0.8,
+          "evidence": "we are ready to transfer the balance for NH-6318",
+          "intent": "invoice_payment_inquiry"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "high"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3825,
+      "output_tokens": 299
+    }
+  },
+  "suite": "golden-test"
+}

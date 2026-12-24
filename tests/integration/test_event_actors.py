@@ -52,6 +52,7 @@ EXPECTED: dict[tuple[str | None, ...], str] = {
     ("sop.action_proposed",): AGENT,
     ("risk_gate.decided",): SYSTEM,
     ("sop.proposal_invalid",): SYSTEM,
+    ("sop.proposal_repeated",): SYSTEM,
     # M6.1 (owner ruling): the draft is model output, its hold is the code of the send gate
     ("draft.created",): AGENT,
     ("draft.held",): SYSTEM,

@@ -1,0 +1,26 @@
+{
+  "case_ids": [
+    "ga-03"
+  ],
+  "key": "dd2c9e380af229774db630c496055b0f6a6a8029768dce946044fa2269832fa4",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:26Z",
+  "response": {
+    "content": "{\"facts\":{\"requested_resolution\":\"credit note\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": null,
+        "claim_lines": null,
+        "claim_type": null,
+        "requested_resolution": "credit note"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1900,
+      "output_tokens": 22
+    }
+  },
+  "suite": "golden-test"
+}

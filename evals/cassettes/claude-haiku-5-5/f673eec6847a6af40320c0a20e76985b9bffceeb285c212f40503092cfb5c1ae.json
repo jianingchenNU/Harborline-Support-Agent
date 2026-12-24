@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gd-02"
+  ],
+  "key": "f673eec6847a6af40320c0a20e76985b9bffceeb285c212f40503092cfb5c1ae",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:29:58Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"12 glass vases (P-510) from order NH-7102 arrived broken; photos attached showing crushed corners.\",\"claim_lines\":[{\"sku\":\"P-510\",\"qty_affected\":12}],\"requested_resolution\":\"credit note\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "12 glass vases (P-510) from order NH-7102 arrived broken; photos attached showing crushed corners.",
+        "claim_lines": [
+          {
+            "qty_affected": 12,
+            "sku": "P-510"
+          }
+        ],
+        "requested_resolution": "credit note"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1852,
+      "output_tokens": 93
+    }
+  },
+  "suite": "golden-dev"
+}

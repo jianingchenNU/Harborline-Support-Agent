@@ -1,0 +1,43 @@
+{
+  "case_ids": [
+    "gn-07"
+  ],
+  "key": "391bcd6fd2eaa8384062bc88510463e11b468ce862c8edcaf0e857abfe8c9a19",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:42:01Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"shortage_wrong_item\",\"text\":\"Thank you for your report on NH-6120. Our records show 400 pcs of W-352 on this order, and the shipment is marked as delivered. We have noted that you report 60 pieces missing, and that you do not want a replacement.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c3\",\"verdict:shortage_wrong_item\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"For the 60 missing pieces, the eligible amount calculated under our claims policy is EUR 750.00. A refund of this kind needs internal approval before it can be processed, so we cannot confirm it yet. A colleague will follow up with you on the outcome.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c3",
+            "verdict:shortage_wrong_item"
+          ],
+          "decline": null,
+          "subtask": "shortage_wrong_item",
+          "text": "Thank you for your report on NH-6120. Our records show 400 pcs of W-352 on this order, and the shipment is marked as delivered. We have noted that you report 60 pieces missing, and that you do not want a replacement."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "For the 60 missing pieces, the eligible amount calculated under our claims policy is EUR 750.00. A refund of this kind needs internal approval before it can be processed, so we cannot confirm it yet. A colleague will follow up with you on the outcome."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5340,
+      "output_tokens": 1121
+    }
+  },
+  "suite": "golden-test"
+}

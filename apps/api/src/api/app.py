@@ -21,8 +21,9 @@ from starlette.routing import Route
 
 from agent.drafting.guard_model import ROLE as GUARD_ROLE
 from agent.drafting.guard_model import reply_text_guard
+from agent.drafting.text_check import job_guard
 from agent.llm.router import ModelRouter, build_runtime_router
-from api import draft_requests, replies, sessions
+from api import draft_requests, live_demo, replies, sender_checks, sessions
 from api.approvals import minting
 from api.approvals import routes as approval_routes
 from api.approvals.service import REPLY_GUARD_TIMEOUT_S, ReplyGuard
@@ -98,6 +99,9 @@ def _signing_key(settings: Settings, *, required: bool) -> minting.SigningKey | 
     return key
 
 
+TEXT_CHECK_WAIT_S = 25.0  # less than REPLY_GUARD_TIMEOUT_S
+
+
 def default_reply_guard(settings: Settings) -> ReplyGuard:
     """M6.2b change F: the advisory Haiku check of an approver's text, on the model router's
     "fast" role as the worker builds it (`MODEL_MODE`: `unavailable`, or `replay` without the
@@ -137,7 +141,11 @@ def create_app(
     # M6.4: the service clock; a fixed demo clock (common.clock) only with replay models and the
     # fake ERP, refused otherwise (common.clock); a clock given by a test takes precedence
     service_clock = resolve_clock(
-        settings.fixed_now, model_mode=settings.model_mode, erp_adapter=settings.erp_adapter
+        settings.fixed_now,
+        model_mode=settings.model_mode,
+        erp_adapter=settings.erp_adapter,
+        offset_seconds=settings.clock_offset_seconds,
+        database=settings.database,
     )
     clock = clock or service_clock
     # M7.B4: console sessions live on the real clock, also when the service clock stands (demo)
@@ -201,7 +209,13 @@ def create_app(
             max_body_bytes=settings.email_max_body_bytes,
         )
     )
+    # M8.1: in live mode the worker makes the model check of "Check the text". An approver's text
+    # keeps the guard of this process, which has no model there: a decision never waits for it.
+    text_guard = reply_guard
+    if text_guard is None and settings.live_demo and isinstance(enqueuer, ArqEnqueuer):
+        text_guard = job_guard(enqueuer.store, wait_s=TEXT_CHECK_WAIT_S)
     reply_guard = reply_guard if reply_guard is not None else default_reply_guard(settings)
+    text_guard = text_guard if text_guard is not None else reply_guard
     app.include_router(
         approval_routes.build_router(
             session_factory=session_factory,
@@ -211,7 +225,7 @@ def create_app(
             reply_guard=reply_guard,
             own_domains=settings.own_mail_domains,
             # M6.4: under the fixed demo clock the token rows expire on the real clock
-            wall_clock=utcnow if settings.fixed_now is not None else None,
+            wall_clock=utcnow if settings.demo_clock else None,
         )
     )
     app.include_router(
@@ -224,19 +238,32 @@ def create_app(
             session_factory=session_factory,
             object_store=object_store,
             clock=clock,
-            wall_clock=utcnow if settings.fixed_now is not None else clock,
+            wall_clock=utcnow if settings.demo_clock else clock,
+            trace_url=settings.langfuse_trace_url,
         )
     )
     app.include_router(
         draft_requests.build_router(session_factory=session_factory, enqueuer=enqueuer)
     )
     app.include_router(
+        sender_checks.build_router(session_factory=session_factory, checker=enqueuer)
+    )
+    app.include_router(
         replies.build_router(
             session_factory=session_factory,
             enqueuer=enqueuer,
-            wall_clock=utcnow if settings.fixed_now is not None else clock,
-            reply_guard=reply_guard,
+            wall_clock=utcnow if settings.demo_clock else clock,
+            reply_guard=text_guard,
             own_domains=settings.own_mail_domains,
+        )
+    )
+    app.include_router(
+        live_demo.build_router(
+            session_factory=session_factory,
+            object_store=object_store,
+            enqueuer=enqueuer,
+            clock=clock,
+            ledger=settings.runtime_ledger_path if settings.live_demo else None,
         )
     )
     # Approver authentication (M5.4a, m5b-plan §3.1): /v1/approvals and /v1/tickets need a

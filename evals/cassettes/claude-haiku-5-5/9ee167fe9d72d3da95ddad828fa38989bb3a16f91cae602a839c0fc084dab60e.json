@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gn-09"
+  ],
+  "key": "9ee167fe9d72d3da95ddad828fa38989bb3a16f91cae602a839c0fc084dab60e",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:43:14Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_cancellation\",\"confidence\":0.95,\"evidence\":\"Please cancel the complete order and confirm in writing.\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Order referenced as NH-6391, which does not match the SO-dddd-ddddd format; treat as the customer's reference. Deposit not yet paid, per sender.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Order referenced as NH-6391, which does not match the SO-dddd-ddddd format; treat as the customer's reference. Deposit not yet paid, per sender.",
+      "primary": {
+        "confidence": 0.95,
+        "evidence": "Please cancel the complete order and confirm in writing.",
+        "intent": "order_cancellation"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3777,
+      "output_tokens": 231
+    }
+  },
+  "suite": "golden-test"
+}

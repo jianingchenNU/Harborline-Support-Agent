@@ -13,7 +13,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo demo-ui kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
+.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo demo-ui demo-live kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -74,7 +74,7 @@ up-rag: env ## Core + Odoo + TEI embed/rerank (profile rag; default from M4)
 	$(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1200
 
 up-obs: env ## Core + Odoo + Langfuse (profile obs)
-	$(COMPOSE) --profile erp --profile obs up -d --build --wait --wait-timeout 1200
+	$(COMPOSE) -f infra/compose.obs.yml --profile erp --profile obs up -d --build --wait --wait-timeout 1200
 
 up-lite: env ## Core services only, no Odoo (use ERP_ADAPTER=fake)
 	$(COMPOSE) up -d --build --wait --wait-timeout 1200
@@ -181,6 +181,21 @@ demo-ui: demo ## The demo with a person: the same emails on the same database, b
 	@address=$$($(COMPOSE) port console 3000) && \
 	MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.driver --console "http://localhost:$${address##*:}" --console-file .secrets/demo_console.txt
 
+# The live demo (M8.1, owner 2026-12-24): the demo stack with real models, on this machine only.
+# infra/compose.live.yml gives the key to the worker and to nothing else; this target alone uses
+# it. USD 0.50 per UTC day, checked before each call; data/live/ledger.jsonl keeps the count. The
+# demo clock starts at 2026-12-08 10:00 UTC and runs. No mail is posted: the person writes them.
+demo-live: env ## The demo with REAL models (costs money, at most USD 0.50 a day): write mails as a buyer in the console (docs/demo.md); make up, make demo or make down ends it. OBS=1: with traces in Langfuse
+	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1800 postgres valkey minio mailpit tei-embed tei-rerank
+	$(COMPOSE) run --rm pg-bootstrap
+	$(COMPOSE) --profile erp --profile rag stop api worker commerce-mcp logistics-mock
+	$(UV) run --frozen python scripts/demo_db.py template
+	$(UV) run --frozen python scripts/demo_db.py reset
+	@mkdir -p data/live
+	HARBORLINE_CLOCK_OFFSET_SECONDS=$$(( $$(date -u -d 2026-12-08T10:00:00Z +%s) - $$(date +%s) )) HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 ERP_ADAPTER=fake $(COMPOSE) -f infra/compose.live.yml $(if $(filter 1,$(OBS)),-f infra/compose.obs.yml --profile obs) --profile rag up -d --build --force-recreate --wait --wait-timeout 1800 logistics-mock commerce-mcp api worker console $(if $(filter 1,$(OBS)),clickhouse langfuse-worker langfuse-web)
+	@address=$$($(COMPOSE) port console 3000) && \
+	MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.live --console "http://localhost:$${address##*:}" --console-file .secrets/demo_console.txt
+
 kb-ingest: ## Chunk, embed (TEI, needs make up-rag) and store kb/*.md in app.kb_documents / kb_chunks; unchanged versions are skipped
 	$(UV) run --frozen python -m rag.ingest --kb-dir kb
 
@@ -278,6 +293,6 @@ console-audit: ## Console: npm audit of the runtime packages; fails on a high or
 # sop-dev is recorded once per sop_gather model: GATHER_MODEL=fast and GATHER_MODEL=reasoning
 # (owner ruling 3); sop-test takes no GATHER_MODEL (the registry's value). The SOP suites need
 # make up and make migrate. A run stopped by the ledger (exit 4) is resumed by the same command.
-test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test|sop-dev|sop-test|reply-dev|reply-test|guard-dev|guard-test|kb-e2e-dev|kb-e2e-test|request-dev|request-test|guard-m8-test|reply-m8-test|demo> [GATHER_MODEL=<fast|reasoning>, sop-dev only] [ALLOW_RERECORD=1 RERECORD_REASON='...': record a split with a committed result, logged in the ledger]
+test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test|sop-dev|sop-test|reply-dev|reply-test|guard-dev|guard-test|kb-e2e-dev|kb-e2e-test|request-dev|request-test|guard-m8-test|reply-m8-test|golden-dev|golden-test|demo> [GATHER_MODEL=<fast|reasoning>, sop-dev only] [ALLOW_RERECORD=1 RERECORD_REASON='...': record a split with a committed result, logged in the ledger]
 	@test -n "$(SUITE)" || { echo "make test-live needs a suite: make test-live SUITE=<suite>" >&2; exit 2; }
 	$(UV) run --frozen python -m evals.run --suite '$(SUITE)' $(if $(GATHER_MODEL),--gather-model '$(GATHER_MODEL)') --record $(if $(ALLOW_RERECORD),--allow-rerecord --rerecord-reason '$(RERECORD_REASON)') --report 'evals/reports/'$$(date -u +%F)'-$(SUITE)$(if $(GATHER_MODEL),-$(GATHER_MODEL)).md'

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gn-06"
+  ],
+  "key": "8f26c17548fd7e049d127f13fa850d5edd09764f0d4949ce1837aa15670051bf",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:41:30Z",
+  "response": {
+    "content": "{\"language\":\"es\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Lamentamos lo ocurrido con el pedido NH-6157. Para poder tramitar la reclamación por los platos rotos (SKU C-233), necesitamos que nos envíe: fotos de los cartones, fotos de los artículos dañados y una foto de los shipping marks de los cartones.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"Respecto a la nota de crédito, por ahora no podemos confirmarla: primero necesitamos recibir la documentación fotográfica indicada arriba para poder evaluar la reclamación.\",\"citations\":[\"verdict:damage_claim\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "es",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Lamentamos lo ocurrido con el pedido NH-6157. Para poder tramitar la reclamación por los platos rotos (SKU C-233), necesitamos que nos envíe: fotos de los cartones, fotos de los artículos dañados y una foto de los shipping marks de los cartones."
+        },
+        {
+          "citations": [
+            "verdict:damage_claim"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Respecto a la nota de crédito, por ahora no podemos confirmarla: primero necesitamos recibir la documentación fotográfica indicada arriba para poder evaluar la reclamación."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4438,
+      "output_tokens": 795
+    }
+  },
+  "suite": "golden-test"
+}

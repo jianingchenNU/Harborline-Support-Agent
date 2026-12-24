@@ -40,6 +40,7 @@ from uuid import UUID
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
+from agent.sop.steps import record_repeats, without_repeats
 from common.time import utcnow
 from fakes.durable_env import DurableEnv, SimulatedCrash, dump
 from fakes.m52b_env import arm_order
@@ -290,3 +291,20 @@ async def test_a_payload_the_schema_accepts_is_proposed_as_before(
 def test_rest_api_md_lists_the_event(event: str) -> None:
     text = (REPO / "specs/001-support-agent/contracts/rest-api.md").read_text(encoding="utf-8")
     assert f"`{event}`" in text
+
+
+async def test_a_claim_proposed_twice_is_kept_once_and_the_repeat_is_in_the_audit_trail(
+    env: DurableEnv, tmp_path: Path
+) -> None:
+    """M8.3: a second subtask with the same action; `record_repeats` writes one event for it."""
+    ids, _, pipeline, lease = await prepared(env, tmp_path, InMemorySaver())
+    result = await pipeline(UUID(ids["message_id"]), lease)
+    (action,) = result.state["proposed_actions"]
+    again = {**action, "idempotency_key": "of-the-second-subtask"}
+    kept = without_repeats([action, again])
+    assert kept == [action]
+    async with env.factory() as session:
+        await record_repeats(session, result.state, [action, again], kept)
+        await session.commit()
+    (event,) = await env.events(ids["ticket_id"], "sop.proposal_repeated")
+    assert (event.actor, event.payload["idempotency_key"]) == ("system", "of-the-second-subtask")

@@ -14,7 +14,7 @@ line counts at its worst case, so a crash mid-call cannot under-count. Money is 
 (1 USD = 1,000,000); every number in the file is an integer. Anything unexpected in the file is
 an error (fail closed).
 
-`reserve` checks, in this order: unknown model, more than `MAX_INPUT_TOKENS` input tokens, then
+`reserve` checks, in this order: unknown model, more than `Caps.input_tokens` input tokens, then
 the run, phase and project caps. The phase cap is the cap of the ledger's own phase (caps are per
 phase since M5.0). A refusal writes nothing.
 
@@ -27,6 +27,10 @@ shares the caps with the committed eval ledger). Their lines count toward the ph
 totals, never the run total; they are parsed with the same strict parser (fail closed), read under
 a shared lock and never written. A missing baseline file is an error, except the ledger's own path,
 which is ignored as a baseline (it is already counted once).
+
+Live use (M8.1, owner 2026-12-24) has caps of its own, `live_caps`: per UTC day of the ledger's
+clock and per case (the ticket), both computed from this file like every other total, so they
+hold across restarts. `day_total` reads the sum of a day for the console.
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ import os
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, Self, cast
@@ -46,6 +50,7 @@ from agent.llm.prices import PriceTable
 from common.time import utcnow
 
 MAX_INPUT_TOKENS = 20_000
+LIVE_MAX_INPUT_TOKENS = 30_000  # live use only (owner 2026-12-24)
 
 # The phases with a live-call budget (changelog v1.1.5). Adding one is a code change the owner
 # reviews; nothing on the command line or in the environment names a phase.
@@ -53,10 +58,24 @@ KNOWN_PHASES: frozenset[str] = frozenset({"M3", "M4", "M5", "M6", "M8"})
 
 # The phase of every live call now: eval recording runs (`evals.run` re-exports it) and the
 # runtime live mode (M5.0b). The single source of truth; changing it is a reviewed code change.
-# "M8" since M8.0 (phase cap USD 1.00, owner 2026-12-23), "M6" from M6.0b, "M5" from M5.0
+# "M8" since M8.0 (owner 2026-12-23), "M6" from M6.0b, "M5" from M5.0
 CURRENT_PHASE = "M8"
 
-RefusalReason = Literal["unknown_model", "input_too_large", "run_cap", "phase_cap", "project_cap"]
+RefusalReason = Literal[
+    "unknown_model",
+    "input_too_large",
+    "run_cap",
+    "phase_cap",
+    "project_cap",
+    "day_cap",
+    "case_cap",
+]
+# Refused because of money, not because of the request itself
+BUDGET_REASONS: frozenset[RefusalReason] = frozenset(
+    {"run_cap", "phase_cap", "project_cap", "day_cap", "case_cap"}
+)
+NO_CASE = "-"  # a call outside any case: no cap per case
+LIVE_DAY_MICRO_USD = 500_000  # USD 0.50 per UTC day of live use (owner 2026-12-24)
 
 _COMMON_TEXT = ("id", "run_id", "phase", "suite", "case_id", "model", "at")
 _RESERVATION_INTS = ("input_tokens", "max_output_tokens", "cost_micro_usd")
@@ -80,7 +99,7 @@ DEFAULT_PHASE_CAPS: Mapping[str, int] = MappingProxyType(
         "M4": 1_000_000,  # USD 1.00 (owner decision 2026-12-17)
         "M5": 3_000_000,  # USD 3.00 (owner decision at M5 start, task M5.0)
         "M6": 3_000_000,  # USD 3.00 (owner decision 4, 2026-12-20, task M6.0b)
-        "M8": 1_000_000,  # USD 1.00
+        "M8": 1_700_000,  # USD 1.70 (owner 2026-12-24; 1.00 before)
     }
 )
 
@@ -96,6 +115,9 @@ class Caps:
     run_micro_usd: int = 250_000  # USD 0.25 per run
     phase_micro_usd: Mapping[str, int] | int = field(default_factory=lambda: DEFAULT_PHASE_CAPS)
     project_micro_usd: int = 20_000_000  # USD 20 for the project
+    day_micro_usd: int | None = None  # live use only (`live_caps`)
+    case_micro_usd: int | None = None  # live use only: per ticket
+    input_tokens: int = MAX_INPUT_TOKENS  # of one call
 
     def __post_init__(self) -> None:
         raw = self.phase_micro_usd
@@ -113,6 +135,20 @@ class Caps:
     def phase_cap(self, phase: str) -> int:
         caps = self.phase_micro_usd
         return caps if isinstance(caps, int) else caps[phase]  # a mapping after __post_init__
+
+
+def live_caps(case_micro_usd: int) -> Caps:
+    """Live use: USD 0.50 a day and a cap per ticket. The caps of a recording run and of a
+    phase do not apply; the project cap does."""
+    project = Caps().project_micro_usd
+    return Caps(
+        run_micro_usd=project,
+        phase_micro_usd=project,
+        project_micro_usd=project,
+        day_micro_usd=LIVE_DAY_MICRO_USD,
+        case_micro_usd=case_micro_usd,
+        input_tokens=LIVE_MAX_INPUT_TOKENS,
+    )
 
 
 class BudgetRefused(Exception):
@@ -152,6 +188,7 @@ class _Reservation:
     case_id: str
     model: str
     cost: int
+    at: str
 
 
 @dataclass
@@ -159,12 +196,40 @@ class _State:
     reservations: dict[str, _Reservation]
     settled: dict[str, int]
 
-    def total(self, *, run_id: str | None = None, phase: str | None = None) -> int:
+    def total(
+        self,
+        *,
+        run_id: str | None = None,
+        phase: str | None = None,
+        day: date | None = None,
+        case_id: str | None = None,
+    ) -> int:
         return sum(
             self.settled.get(rid, res.cost)
             for rid, res in self.reservations.items()
-            if (run_id is None or res.run_id == run_id) and (phase is None or res.phase == phase)
+            if (run_id is None or res.run_id == run_id)
+            and (phase is None or res.phase == phase)
+            and (day is None or _day(res.at) == day)
+            and (case_id is None or res.case_id == case_id)
         )
+
+
+def _day(at: str) -> date:
+    """The UTC day of a line's `at`; `ValueError` when it is no time with an offset."""
+    moment = datetime.fromisoformat(at)
+    if moment.tzinfo is None:
+        raise ValueError("a ledger time without an offset")
+    return moment.astimezone(UTC).date()
+
+
+def day_total(path: Path, now: datetime) -> int:
+    """What the calls reserved on the UTC day of `now` cost, in micro-USD (0 without a file).
+    An unreadable file raises, as it does for a call."""
+    if not path.exists():
+        return 0
+    with path.open("r", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+        return _parse(handle.read()).total(day=now.astimezone(UTC).date())
 
 
 def _parse(text: str) -> _State:
@@ -216,6 +281,7 @@ def _parse(text: str) -> _State:
                 case_id=obj["case_id"],
                 model=obj["model"],
                 cost=obj["cost_micro_usd"],
+                at=obj["at"],
             )
         else:
             if rid not in state.reservations:
@@ -338,10 +404,11 @@ class Ledger:
         price = self.prices.get(model)
         if price is None:
             raise BudgetRefused("unknown_model", f"model {model!r} is not in the price table")
-        if input_tokens > MAX_INPUT_TOKENS:
+        if input_tokens > self.caps.input_tokens:
             raise BudgetRefused(
                 "input_too_large",
-                f"request of {input_tokens} input tokens is over the limit of {MAX_INPUT_TOKENS}",
+                f"request of {input_tokens} input tokens is over the limit of "
+                f"{self.caps.input_tokens}",
             )
         worst = self.prices.cost_micro_usd(
             model, input_tokens=input_tokens, output_tokens=max_output_tokens
@@ -351,7 +418,8 @@ class Ledger:
         base_phase, base_project = self._read_baseline()
 
         def build(state: _State) -> dict[str, Any]:
-            checks: tuple[tuple[RefusalReason, int, int], ...] = (
+            now = self._clock()
+            checks: list[tuple[RefusalReason, int, int]] = [
                 ("run_cap", state.total(run_id=self.run_id), self.caps.run_micro_usd),
                 (
                     "phase_cap",
@@ -359,7 +427,12 @@ class Ledger:
                     self.caps.phase_cap(self.phase),
                 ),
                 ("project_cap", base_project + state.total(), self.caps.project_micro_usd),
-            )
+            ]
+            if self.caps.day_micro_usd is not None:
+                today = state.total(day=now.astimezone(UTC).date())
+                checks.append(("day_cap", today, self.caps.day_micro_usd))
+            if self.caps.case_micro_usd is not None and case_id != NO_CASE:
+                checks.append(("case_cap", state.total(case_id=case_id), self.caps.case_micro_usd))
             for reason, spent, cap in checks:
                 if spent + worst > cap:
                     raise BudgetRefused(
@@ -374,7 +447,7 @@ class Ledger:
                 "suite": suite,
                 "case_id": case_id,
                 "model": model,
-                "at": self._clock().isoformat(),
+                "at": now.isoformat(),
                 "input_tokens": input_tokens,
                 "max_output_tokens": max_output_tokens,
                 "cost_micro_usd": worst,
@@ -469,13 +542,18 @@ class Ledger:
 
 
 __all__ = [
+    "BUDGET_REASONS",
     "CURRENT_PHASE",
     "DEFAULT_PHASE_CAPS",
     "KNOWN_PHASES",
+    "LIVE_DAY_MICRO_USD",
+    "LIVE_MAX_INPUT_TOKENS",
     "MAX_INPUT_TOKENS",
     "BudgetRefused",
     "Caps",
     "Ledger",
     "RefusalReason",
     "Usage",
+    "day_total",
+    "live_caps",
 ]

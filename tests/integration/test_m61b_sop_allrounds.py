@@ -144,7 +144,14 @@ M80B_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_on_request.md"
 M61_SANCTIONED_EDITS = ("tests/integration/test_m54e_sop_replay.py",)
 
 
-M64_CASSETTE_SUITES = ("reply-", "guard-", "kb-e2e-", "demo", "request-")  # by the suite field
+M64_CASSETTE_SUITES = (
+    "reply-",
+    "guard-",
+    "kb-e2e-",
+    "demo",
+    "request-",
+    "golden-",
+)  # by the suite field
 
 
 def at_base(path: str) -> str | None:

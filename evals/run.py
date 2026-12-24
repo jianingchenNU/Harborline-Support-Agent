@@ -76,7 +76,13 @@ from agent.llm.cassette import DEFAULT_MAX_TOKENS, CassetteChatModel, CassetteSt
 from agent.llm.ledger import CURRENT_PHASE, BudgetRefused, Caps, Ledger
 from agent.llm.live import LiveKeyMissing, build_live_model
 from agent.llm.prices import PriceTable
-from agent.llm.router import ROLES, ModelRole, cassette_router, thinking_off_variant
+from agent.llm.router import (
+    LIVE_MAX_TOKENS,
+    ROLES,
+    ModelRole,
+    cassette_router,
+    thinking_off_variant,
+)
 from common.config import Settings, get_settings
 from common.time import utcnow
 from evals.base import Suite, SuiteReport
@@ -144,6 +150,8 @@ M64_SUITE_NAMES = frozenset(
         "request-test",
         "guard-m8-test",  # M8.0: the blind split
         "reply-m8-test",
+        "golden-dev",  # M8.3: whole mails
+        "golden-test",
     }
 )
 # M6.4: the demo cassettes, recorded on the host through the worker's own start-up
@@ -160,19 +168,38 @@ REASONING_SUITES = SOP_SUITE_NAMES | {
     "kb-e2e-test",
     "request-dev",
     "request-test",
+    "golden-dev",
+    "golden-test",
     DEMO_SUITE,
 }
 BATCHED_SUITES = M64_SUITE_NAMES | {DEMO_SUITE}
 # the ungated M6.4 dev splits: their summary line counts failed cases (dev round 2)
-UNGATED_DEV_SUITES = frozenset({"reply-dev", "kb-e2e-dev", "guard-dev", "request-dev"})
+UNGATED_DEV_SUITES = frozenset(
+    {"reply-dev", "kb-e2e-dev", "guard-dev", "request-dev", "golden-dev"}
+)
 # m6-plan H: tuning stops after at most 3 dev rounds of the reply eval and 2 of the KB
 # end-to-end eval (a round = one committed results file of the dev split); a further recording
 # needs the logged override. A test split is recorded once. reply-dev 4: owner ruling 2026-12-21
 # (the fourth round, on the M6.5 prompts, is the last). request-dev 2: m8-plan §4.
-MAX_DEV_ROUNDS: dict[str, int] = {"reply-dev": 4, "kb-e2e-dev": 2, "request-dev": 2}
+MAX_DEV_ROUNDS: dict[str, int] = {
+    "reply-dev": 4,
+    "kb-e2e-dev": 2,
+    "request-dev": 2,
+    "golden-dev": 2,
+}
 ONCE_SUITES = frozenset(
-    {"reply-test", "guard-test", "kb-e2e-test", "request-test", "guard-m8-test", "reply-m8-test"}
+    {
+        "reply-test",
+        "guard-test",
+        "kb-e2e-test",
+        "request-test",
+        "guard-m8-test",
+        "reply-m8-test",
+        "golden-test",
+    }
 )
+# recorded with the answer length of live mode (M8.3)
+LIVE_LENGTH_SUITES = frozenset({"golden-dev", "golden-test"})
 # m6-plan "Batches: at most about USD 0.20 per run": the run cap of a recording of the M6.4
 # suites (the phase and project caps are unchanged; the SOP recordings keep `Caps()`).
 BATCH_CAP_MICRO_USD = 200_000
@@ -523,12 +550,15 @@ def _m64_document(
 
 def render_m64(results: dict[str, Any], ledger_lines: Sequence[dict[str, Any]]) -> str:
     """The report of an M6.4 results document, by its suite's own renderer."""
+    from evals.golden.report import render_report as golden_report
     from evals.guard.report import render_report as guard_report
     from evals.kb_e2e.report import render_report as kb_report
     from evals.reply.report import render_report as reply_report
     from evals.request.report import render_report as request_report
 
     suite = str(results.get("suite"))
+    if suite.startswith("golden-"):
+        return golden_report(results, ledger_lines)
     if suite.startswith("reply-"):
         return reply_report(results, ledger_lines)
     if suite.startswith("guard-"):
@@ -724,6 +754,8 @@ def main(
     thinking_off_inner: Callable[[ModelRole], BaseChatModel] | None = None
     two_roles = any(s.name in REASONING_SUITES for s in suites)
     m64_only = all(s.name in BATCHED_SUITES for s in suites)
+    long = all(s.name in LIVE_LENGTH_SUITES for s in suites)
+    max_tokens = LIVE_MAX_TOKENS if long else DEFAULT_MAX_TOKENS
     if record:
         factory = inner_factory or build_live_model
 
@@ -732,9 +764,9 @@ def main(
 
         thinking_off_inner = build_thinking_off
         try:
-            inner = factory(cfg, role="fast", max_tokens=DEFAULT_MAX_TOKENS)
+            inner = factory(cfg, role="fast", max_tokens=max_tokens)
             if two_roles:
-                inner_reasoning = factory(cfg, role="reasoning", max_tokens=DEFAULT_MAX_TOKENS)
+                inner_reasoning = factory(cfg, role="reasoning", max_tokens=max_tokens)
         except LiveKeyMissing as exc:
             print(f"{exc}", file=sys.stderr)
             return EXIT_NO_KEY
@@ -773,6 +805,7 @@ def main(
                 report = asyncio.run(
                     run_m64_suite(
                         suite,
+                        max_tokens=max_tokens,
                         mode=mode,
                         store=store,
                         model_ids={"fast": model_id, "reasoning": cfg.model_reasoning},
@@ -906,6 +939,7 @@ def _register_suites() -> None:
     # Imported here: `evals.suites` needs nothing from this module, and a late import keeps
     # `python -m evals.run` (this module as `__main__`) and the suites on the same classes.
     from evals.demo.suite import DemoSuite
+    from evals.golden.suite import GoldenDevSuite, GoldenTestSuite
     from evals.guard.suite import GuardDevSuite, GuardM8TestSuite, GuardTestSuite
     from evals.kb_e2e.suite import KbE2eDevSuite, KbE2eTestSuite
     from evals.reply.suite import ReplyDevSuite, ReplyM8TestSuite, ReplyTestSuite
@@ -928,6 +962,8 @@ def _register_suites() -> None:
         RequestTestSuite(),
         GuardM8TestSuite(),
         ReplyM8TestSuite(),
+        GoldenDevSuite(),
+        GoldenTestSuite(),
         DemoSuite(),
     )
     for suite in suites:

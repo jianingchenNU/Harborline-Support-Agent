@@ -1,0 +1,49 @@
+{
+  "case_ids": [
+    "gd-02"
+  ],
+  "key": "69c343e6848d7d4e048bcc6ecc0337a799a5c5e03a721d110cc6a9798a9f28af",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T22:12:13Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos and for letting us know. We have a damage claim, CLM-EVAL-0001, on record for order NH-7102, and it is currently in status submitted.\",\"citations\":[\"tool:s0-c2\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"As you asked, we have issued a credit note of EUR 144.00 for the damaged vases. No separate refund has been paid out on this order.\",\"citations\":[\"executed:issue_credit_note\",\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[{\"kind\":\"credit_note\",\"amount_minor\":14400,\"currency\":\"EUR\"}],\"handoff\":null}",
+    "structured": {
+      "commitments": [
+        {
+          "amount_minor": 14400,
+          "currency": "EUR",
+          "kind": "credit_note"
+        }
+      ],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c2",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos and for letting us know. We have a damage claim, CLM-EVAL-0001, on record for order NH-7102, and it is currently in status submitted."
+        },
+        {
+          "citations": [
+            "executed:issue_credit_note",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "As you asked, we have issued a credit note of EUR 144.00 for the damaged vases. No separate refund has been paid out on this order."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5129,
+      "output_tokens": 911
+    }
+  },
+  "suite": "golden-dev"
+}

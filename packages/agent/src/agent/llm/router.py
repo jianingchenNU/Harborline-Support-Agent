@@ -3,8 +3,8 @@
 `live` (M5.0b, owner ruling A). `live` is opt-in: it refuses to start unless
 `RUNTIME_LIVE_MODELS=true` and `RUNTIME_LEDGER_PATH` names a ledger other than the committed
 eval ledger, and every call then goes through the cost ledger (price table, per-call
-reservation, run/phase/project caps) under the suite `runtime`. With the setting off no mode
-builds a provider client, whatever keys are configured."""
+reservation, `live_caps`: per day, per ticket, project) under the suite `runtime`. With the
+setting off no mode builds a provider client, whatever keys are configured."""
 
 from __future__ import annotations
 
@@ -36,6 +36,10 @@ PRICES_PATH = _REPO / "evals" / "ledger" / "prices.yaml"
 _EVAL_LEDGER = ("evals", "ledger", "ledger.jsonl")
 # The committed eval ledger: a read-only baseline of the runtime ledger (owner ruling A).
 EVAL_LEDGER_PATH = _REPO.joinpath(*_EVAL_LEDGER)
+
+# Longest answer in live mode. The recordings use 1,024 (their request keys and costs stay as they
+# are); a draft on a claim with two actions needs more (live trial 2026-12-24).
+LIVE_MAX_TOKENS = 2048
 
 
 class ModelRouter(Protocol):
@@ -162,8 +166,7 @@ def _build_live_router(
             "RUNTIME_LEDGER_PATH must not be the committed eval ledger "
             "evals/ledger/ledger.jsonl; refusing to start"
         )
-    from agent.llm.cassette import DEFAULT_MAX_TOKENS
-    from agent.llm.ledger import CURRENT_PHASE, Ledger
+    from agent.llm.ledger import CURRENT_PHASE, Ledger, live_caps
     from agent.llm.metered import RUNTIME_SUITE, MeteredChatModel
     from agent.llm.prices import PriceTable
     from common.time import utcnow
@@ -175,19 +178,21 @@ def _build_live_router(
                 f"MODEL_MODE=live needs the price table {price_table} (PRICE_TABLE_PATH)"
             )
         prices = PriceTable.load(price_table)
-    if not EVAL_LEDGER_PATH.is_file():
-        raise RuntimeError(f"MODEL_MODE=live needs the committed eval ledger {EVAL_LEDGER_PATH}")
+    # the image has no repository: there the committed file is a read-only mount
+    eval_ledger = settings.eval_ledger_path or EVAL_LEDGER_PATH
+    if not eval_ledger.is_file():
+        raise RuntimeError(f"MODEL_MODE=live needs the committed eval ledger {eval_ledger}")
     if inner_factory is None:
         from agent.llm.live import live_model_factory
 
-        inner_factory = live_model_factory(settings, max_tokens=DEFAULT_MAX_TOKENS)
+        inner_factory = live_model_factory(settings, max_tokens=LIVE_MAX_TOKENS)
     ledger = Ledger(
         ledger_path,
         prices,
         phase=CURRENT_PHASE,
         run_id=f"{RUNTIME_SUITE}-{utcnow():%Y%m%dT%H%M%SZ}-{secrets.token_hex(3)}",
-        caps=caps,
-        baseline=(EVAL_LEDGER_PATH,),  # shares the phase and project caps; never written
+        caps=caps if caps is not None else live_caps(settings.budget_micro_usd_per_ticket),
+        baseline=(eval_ledger,),  # shares the project cap; never written
     )
     model_ids: dict[ModelRole, str] = {
         "fast": settings.model_fast,
@@ -199,7 +204,7 @@ def _build_live_router(
         # The default variant is built as before (`inner_factory(role)`); only a thinking-off
         # variant passes the flag, so a factory of one argument keeps working for the default.
         inner = factory(role, thinking_off=True) if thinking_off else factory(role)
-        return MeteredChatModel(model_ids[role], inner, ledger, max_tokens=DEFAULT_MAX_TOKENS)
+        return MeteredChatModel(model_ids[role], inner, ledger, max_tokens=LIVE_MAX_TOKENS)
 
     return VariantModelRouter(build, model_ids)
 
@@ -215,7 +220,7 @@ def build_runtime_router(
     """The router of a running service. `replay` binds replay-only cassette models (no inner
     model, whatever keys are configured) and refuses to start without the cassette directory.
     `live` (only with RUNTIME_LIVE_MODELS=true) binds ledger-metered real models;
-    `inner_factory`, `caps` and `prices` default to the live client, `Caps()` and the price table
+    `inner_factory`, `caps` and `prices` default to the live client, `live_caps` and the price table
     at PRICE_TABLE_PATH (default the committed evals/ledger/prices.yaml; tests pass fakes)."""
     if settings.model_mode == "unavailable":
         return UnavailableModelRouter()

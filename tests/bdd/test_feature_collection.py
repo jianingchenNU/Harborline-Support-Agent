@@ -29,8 +29,8 @@ def _registered_markers(config: pytest.Config) -> set[str]:
     return {line.split(":", 1)[0].strip() for line in config.getini("markers")}
 
 
-def test_exactly_the_sixteen_feature_files_are_parsed() -> None:
-    assert len(FEATURE_FILES) == 16  # 16_model_check_and_drafts added by the owner (M8.0b)
+def test_exactly_the_seventeen_feature_files_are_parsed() -> None:
+    assert len(FEATURE_FILES) == 17  # 17_live_demo added by the owner (M8)
     assert set(_parse_all()) == {p.name for p in FEATURE_FILES}
 
 
@@ -81,8 +81,19 @@ DEFERRED: dict[tuple[str, str], str] = {
     # M6.3 bound the send gate's (01 rate limit, 05 L2 auto-send, 06 resume, 09 three;
     # tests/bdd/test_send_gate*.py). Portal chat (M9.3) lost its task.
     ("05_order_tools.feature", "Same flow works in portal chat with streaming"): NOT_BUILT,
-    # M6.2a (m6-plan, owner decision 1): its steps name the trace exporter, which M8.2 builds
-    ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
+    # owner, 2026-12-24 (m8b-plan section 6): no trace has a text, so there is nothing to redact
+    ("08_security_guardrails.feature", "PII is redacted before traces are exported"): NOT_BUILT,
+    ("10_resilience.feature", "Primary model outage uses the fallback provider"): NOT_BUILT,
+    (
+        "10_resilience.feature",
+        "Read tool timeout is retried, write tool is not blindly retried",
+    ): NOT_BUILT,
+    (
+        "10_resilience.feature",
+        "Deploy is blocked when pending approvals reference a removed node",
+    ): NOT_BUILT,
+    ("11_audit_observability.feature", "Autonomy changes are audited"): NOT_BUILT,
+    ("11_audit_observability.feature", "GDPR erasure redacts a contact's messages"): NOT_BUILT,
 }
 
 
@@ -389,8 +400,8 @@ def test_the_five_m62a_scenarios_are_bound_really_and_not_deferred() -> None:
     assert M62A_BOUND.isdisjoint(DEFERRED)
 
 
-def test_the_pii_scenario_of_08_is_deferred_to_m8_2_and_unbound() -> None:
-    assert DEFERRED[PII_ROW] == "M8.2"
+def test_the_pii_scenario_of_08_is_not_built_and_unbound() -> None:
+    assert DEFERRED[PII_ROW] == NOT_BUILT
     assert PII_ROW not in _bound_scenarios()
 
 
@@ -442,7 +453,7 @@ M62B_BOUND = {
 # what stays deferred after M6.3, each with the task that binds it (exact: nothing else)
 STILL_DEFERRED = {
     ("05_order_tools.feature", "Same flow works in portal chat with streaming"): NOT_BUILT,
-    ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
+    ("08_security_guardrails.feature", "PII is redacted before traces are exported"): NOT_BUILT,
 }
 M63_FEATURE_09 = {
     "Outbound email threading and disclosure",
@@ -458,9 +469,8 @@ def test_the_five_m62b_scenarios_are_bound_really_and_not_deferred() -> None:
     assert M62B_BOUND.isdisjoint(DEFERRED)
 
 
-def test_deferred_is_exactly_portal_chat_and_the_trace_exporter() -> None:
-    assert DEFERRED == STILL_DEFERRED
-    assert len(DEFERRED) == 2  # 5 before M6.3 bound three rows (01 rate limit, 05 L2, 06 resume)
+def test_deferred_up_to_09_is_exactly_portal_chat_and_the_trace_redaction() -> None:
+    assert {k: v for k, v in DEFERRED.items() if k[0] < "10"} == STILL_DEFERRED
     assert not [k for k, task in DEFERRED.items() if task in ("M6.2b", "M6.3")]
 
 
@@ -532,7 +542,7 @@ def test_the_01_09_completeness_check_sees_nine_features_and_every_deferred_row(
     assert len(GATED_01_09) == 9
     features = _parse_all()
     every = {(name, s.name) for name in GATED_01_09 for s in features[name].scenarios.values()}
-    assert set(DEFERRED) <= every  # a DEFERRED row names a scenario of 01-09 that exists
+    assert {k for k in DEFERRED if k[0] < "10"} <= every  # a row names a scenario that exists
     expected = _expected_01_09()
     assert ("09_reply_generation.feature", "Buyer asks for a human") in expected
     assert ("01_intake.feature", "Reply rate limit protects against mail loops") in expected
@@ -545,13 +555,14 @@ def test_every_scenario_of_01_to_09_is_bound_or_deferred() -> None:
     assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 
 
-# --- completeness (M7.B6, M7b): every scenario of 14 to 16 is bound, none deferred -----------------
+# --- completeness (M7.B6, M7b): every scenario of 14 to 17 is bound, none deferred -----------------
 @pytest.mark.parametrize(
     ("feature", "count"),
     [
         ("14_console.feature", 9),  # 5 sign-in (M7.B4), 3 held replies and the queue (M7.B6)
         ("15_console_replies.feature", 8),  # M7b
         ("16_model_check_and_drafts.feature", 8),  # M8.0, M8.0b
+        ("17_live_demo.feature", 8),  # M8
     ],
 )
 def test_every_scenario_of_the_console_features_is_bound(feature: str, count: int) -> None:
@@ -561,6 +572,19 @@ def test_every_scenario_of_the_console_features_is_bound(feature: str, count: in
     assert set(expected).isdisjoint(DEFERRED)
     reasons = unbound_reasons(expected, _collected())
     assert reasons == {}, f"not really bound: {reasons}"
+
+
+# --- completeness (M8): 10 and 11 -------------------------------------------------------------------
+def test_every_scenario_of_10_and_11_is_bound_or_deferred() -> None:
+    expected = {
+        (name, s.name): example_rows(s)
+        for name in ("10_resilience.feature", "11_audit_observability.feature")
+        for s in _parse_all()[name].scenarios.values()
+        if (name, s.name) not in DEFERRED
+    }
+    assert len(expected) == 6
+    reasons = unbound_reasons(expected, _collected())
+    assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 
 
 # --- self-tests of the checker: it cannot be fooled ----------------------------------------------

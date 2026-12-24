@@ -17,6 +17,7 @@ build/
 data/raw/
 data/build/
 data/snapshots/
+data/live/
 # Node
 node_modules/
 .secrets/

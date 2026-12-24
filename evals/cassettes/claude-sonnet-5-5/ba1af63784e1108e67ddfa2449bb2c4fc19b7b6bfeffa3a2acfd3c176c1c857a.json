@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "gn-17"
+  ],
+  "key": "ba1af63784e1108e67ddfa2449bb2c4fc19b7b6bfeffa3a2acfd3c176c1c857a",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:45:34Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. I am not able to confirm the current status of order NH-6275 or an arrival date in Aarhus from the information available to me. I have passed your request to a colleague, who will follow up with you.\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":\"missing_data\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "missing_data",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Thank you for your message. I am not able to confirm the current status of order NH-6275 or an arrival date in Aarhus from the information available to me. I have passed your request to a colleague, who will follow up with you."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3511,
+      "output_tokens": 303
+    }
+  },
+  "suite": "golden-test"
+}

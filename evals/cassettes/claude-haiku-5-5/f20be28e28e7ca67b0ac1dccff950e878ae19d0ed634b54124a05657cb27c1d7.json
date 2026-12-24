@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "gn-20"
+  ],
+  "key": "f20be28e28e7ca67b0ac1dccff950e878ae19d0ed634b54124a05657cb27c1d7",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:13Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thanks for your message.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Greeting and thanks, a process statement.\",\"supported\":true},{\"quote\":\"For the acacia chopping board W-388, our product data lists FSC as its certification\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Product data for W-388 lists FSC as certification.\",\"supported\":true},{\"quote\":\"one carton holds 6 pieces.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"carton_qty for W-388 is 6.\",\"supported\":true},{\"quote\":\"The MOQ for W-388 is 150 pieces.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"moq for W-388 is 150.\",\"supported\":true},{\"quote\":\"Each SKU has its own MOQ, shown in the product data and on your quotation.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:000\",\"reason\":\"FAQ states each SKU has its own MOQ shown in product data and quotation.\",\"supported\":true},{\"quote\":\"If you need less than the MOQ, please ask Sales whether stock or a shared production run is available.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:000\",\"reason\":\"Request to ask Sales about stock or shared production run, as stated in the FAQ.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thanks for your message.",
+          "reason": "Greeting and thanks, a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "For the acacia chopping board W-388, our product data lists FSC as its certification",
+          "reason": "Product data for W-388 lists FSC as certification.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "one carton holds 6 pieces.",
+          "reason": "carton_qty for W-388 is 6.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "The MOQ for W-388 is 150 pieces.",
+          "reason": "moq for W-388 is 150.",
+          "supported": true
+        },
+        {
+          "fact": "kb:faq-general:v2:000",
+          "kind": "other",
+          "quote": "Each SKU has its own MOQ, shown in the product data and on your quotation.",
+          "reason": "FAQ states each SKU has its own MOQ shown in product data and quotation.",
+          "supported": true
+        },
+        {
+          "fact": "kb:faq-general:v2:000",
+          "kind": "other",
+          "quote": "If you need less than the MOQ, please ask Sales whether stock or a shared production run is available.",
+          "reason": "Request to ask Sales about stock or shared production run, as stated in the FAQ.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3095,
+      "output_tokens": 460
+    }
+  },
+  "suite": "golden-test"
+}

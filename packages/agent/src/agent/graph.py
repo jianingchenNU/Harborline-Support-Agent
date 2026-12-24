@@ -18,9 +18,9 @@ to `human_review`.
 
 SOPs (M5.2, plan §4.3): `plan_subtasks → run_sop` (the SOP subgraph `agent.sop.graph`, once
 per subtask, in plan order) `→ risk_gate → update_ticket`. A review reason of an SOP run
-(`step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`,
-`unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`) goes straight to
-`human_review`, as does one of the gate (`action_proposed`, `escalation_required`,
+(`step_budget_exceeded`, `erp_unavailable`, `needs_info` after the last subtask,
+`model_unavailable`, `unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`) goes
+straight to `human_review`, as does one of the gate (`action_proposed`, `escalation_required`,
 `action_blocked`). `run_sop` records one effect per subtask (seq = the subtask's ordinal).
 
 Approvals (M5.4c, graph 1.2, m5b-plan §4.2; thread per message run since M5.4c, D1):
@@ -97,6 +97,7 @@ from agent.nodes import send_reply as send_reply_node
 from agent.nodes import update_ticket as update_ticket_node
 from agent.nodes.guard_input import escalation_reasons
 from agent.state import TicketState
+from common import tracing
 
 Node = Callable[[TicketState, RunnableConfig], Awaitable[dict[str, Any]]]
 # Review reason of a resumed run whose checkpoint has another MAJOR graph version (plan §4.6).
@@ -133,13 +134,22 @@ DRAFTED_SOP_REASONS: frozenset[str] = frozenset(
 )
 # M6.1: review reasons of `draft_reply` itself (no draft stored) → a human
 DRAFT_FAILURE_REASONS: frozenset[str] = frozenset(
-    {"no_grounding", "kb_unavailable", "model_unavailable", "draft_failed", "agent_not_actionable"}
+    {
+        "no_grounding",
+        "kb_unavailable",
+        "model_unavailable",
+        "budget_exceeded",
+        "draft_failed",
+        "agent_not_actionable",
+    }
 )
 REPLY_REQUIRED = "reply_required"
 # M6.5a: the handoff reasons of a draft (`agent.drafting.models.HANDOFF_REASONS`)
 HANDOFF_REASONS: frozenset[str] = frozenset(DRAFT_HANDOFF_REASONS)
 # M6.2b: the review reasons of a draft the output guard held; the one redraft of `guard_output`
-GUARD_HOLD_REASONS: frozenset[str] = frozenset({"guard_failed", "guard_unavailable"})
+GUARD_HOLD_REASONS: frozenset[str] = frozenset(
+    {"guard_failed", "guard_unavailable", "budget_exceeded"}
+)
 MAX_GUARD_PASSES = guard_output_node.MAX_PASSES
 VERDICT_REJECT = "verdict_reject"
 
@@ -157,7 +167,8 @@ def durable(name: str, node: Node, seq: Callable[[TicketState], int] | None = No
         stored = await replayed_effect(ctx, name, seq=0 if seq is None else seq(state))
         if stored is not None:
             return stored
-        return await node(state, config)
+        with tracing.step(name):
+            return await node(state, config)
 
     run.__name__ = name
     return run
@@ -219,9 +230,16 @@ def route_after_run_sop(state: TicketState) -> str:
     """A review reason of an SOP run goes to a human when nothing was proposed (and always for a
     legacy run); with proposals it goes to the gate (D4: every valid proposal is gated, the run
     executes nothing). Else the next subtask, else the gate. M6.2a: a destination screen hit
-    (`sanctions_hit`) escalates at once, whatever was proposed."""
+    (`sanctions_hit`) escalates at once, whatever was proposed. A missing fact (`needs_info`) does
+    not stop the other subtasks (owner 2026-12-24); every other reason does."""
     if state.get("review_reason") == SANCTIONS_HIT and not risk_gate_node.is_legacy(state):
         return escalate_node.NAME
+    if (
+        state.get("review_reason") == draft_reply_node.NEEDS_INFO
+        and drafts(state)
+        and run_sop_node.has_next_subtask(state)
+    ):
+        return run_sop_node.NAME  # the other questions first, then one reply to all of them
     if state.get("review_reason"):
         if state.get("proposed_actions") and not risk_gate_node.is_legacy(state):
             return risk_gate_node.NAME
@@ -325,17 +343,21 @@ def route_after_draft_reply(state: TicketState) -> str:
 
 def route_after_guard_output(state: TicketState) -> str:
     """M6.2b: a hold of the guard (`guard_failed`, `guard_unavailable`) → `human_review`, never
-    `send_gate` nor `request_approval` (lead ruling: no approval request for a held draft); a
-    pass with findings and no redraft yet → `draft_reply` (the one redraft).
+    `send_gate`; a pass with findings and no redraft yet → `draft_reply` (the one redraft). A hold
+    while actions wait for their approval → `request_approval` all the same (owner 2026-12-24): the
+    approver sees the held draft and its findings, and after the approval a new one is written.
     M6.1: actions that still wait for their approval → `request_approval` (the request
     carries the draft); anything else (executed, rejected, nothing proposed, a run with a review
     reason such as a gate block, whose actions are never put to approval) → `send_gate`."""
+    # one predicate with `draft_reply`'s handoff (`request_approval.actions_await_request`)
+    waiting = request_approval_node.actions_await_request(
+        state, review_reason=state.get("review_reason")
+    )
     if state.get("guard_hold") or state.get("review_reason") in GUARD_HOLD_REASONS:
-        return human_review_node.NAME
+        return request_approval_node.NAME if waiting else human_review_node.NAME
     if state.get("guard_findings") and int(state.get("guard_attempts") or 0) < MAX_GUARD_PASSES:
         return draft_reply_node.NAME
-    # one predicate with `draft_reply`'s handoff (`request_approval.actions_await_request`)
-    if request_approval_node.actions_await_request(state, review_reason=state.get("review_reason")):
+    if waiting:
         return request_approval_node.NAME
     return send_gate_node.NAME
 

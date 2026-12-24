@@ -1,0 +1,50 @@
+{
+  "case_ids": [
+    "gn-13"
+  ],
+  "key": "32372829f482df8d1a9b4f0dcc9b6b824e5c783619b4c6c692e3944b30ec8508",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:44:59Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"Thank you for your message. Our records for NH-6262 show payments received of EUR 1,656.00 against an order total of EUR 5,520.00. I cannot confirm the open balance on the commercial invoice or its due date from the information I have, so a colleague will follow up with you on both.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"order_status\",\"text\":\"NH-6262 (SO-2026-06262) currently has the status shipped. I do not have an ETA in our records, so I cannot confirm one. A colleague will follow up with you on this as well.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"shipping_docs_request\",\"text\":\"The certificate of origin (COO) for NH-6262 has not been issued yet. The commercial invoice (CI) has already been issued. A COO is normally available within 3-5 business days after vessel departure.\",\"citations\":[\"tool:s0-c1\",\"kb:documents-guide:v2:004\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"missing_data\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "missing_data",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "invoice_payment_inquiry",
+          "text": "Thank you for your message. Our records for NH-6262 show payments received of EUR 1,656.00 against an order total of EUR 5,520.00. I cannot confirm the open balance on the commercial invoice or its due date from the information I have, so a colleague will follow up with you on both."
+        },
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "NH-6262 (SO-2026-06262) currently has the status shipped. I do not have an ETA in our records, so I cannot confirm one. A colleague will follow up with you on this as well."
+        },
+        {
+          "citations": [
+            "tool:s0-c1",
+            "kb:documents-guide:v2:004"
+          ],
+          "decline": null,
+          "subtask": "shipping_docs_request",
+          "text": "The certificate of origin (COO) for NH-6262 has not been issued yet. The commercial invoice (CI) has already been issued. A COO is normally available within 3-5 business days after vessel departure."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5441,
+      "output_tokens": 1134
+    }
+  },
+  "suite": "golden-test"
+}

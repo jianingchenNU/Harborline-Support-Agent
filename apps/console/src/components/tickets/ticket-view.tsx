@@ -5,6 +5,7 @@ import { Section } from "@/components/section";
 import { EmptyState } from "@/components/states";
 import { DraftCard } from "@/components/tickets/drafts";
 import { HeldReplySection } from "@/components/tickets/held-reply";
+import { SenderCheck } from "@/components/tickets/sender-check";
 import { Approvals, CaseFileBlock, ExecutedActions } from "@/components/tickets/ticket-records";
 import { useTicket, useTicketId } from "@/components/tickets/use-ticket";
 
@@ -24,7 +25,9 @@ function View({ id }: { id: string }) {
       <Section title="Messages">
         {ticket.messages.length === 0 && <EmptyState>No messages</EmptyState>}
         {ticket.messages.map((message) => (
-          <MessageCard key={message.id} message={message} photosOf={ticket.id} />
+          <MessageCard key={message.id} message={message} photosOf={ticket.id}>
+            <SenderCheck ticket={ticket} message={message} />
+          </MessageCard>
         ))}
       </Section>
       <Section title={ticket.held_reply ? "Other drafts" : "Drafts"}>

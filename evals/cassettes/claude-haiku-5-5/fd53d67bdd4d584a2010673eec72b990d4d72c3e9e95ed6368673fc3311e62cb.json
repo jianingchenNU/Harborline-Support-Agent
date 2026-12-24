@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gn-02"
+  ],
+  "key": "fd53d67bdd4d584a2010673eec72b990d4d72c3e9e95ed6368673fc3311e62cb",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:40:12Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"the packing list (PL) for your order NH-6231 (SO-2026-06231) has been sent to you\",\"kind\":\"action\",\"fact\":\"executed:send_document\",\"reason\":\"executed send_document with doc_type PL; the PL document D-6102 exists for order NH-6231 / SO-2026-06231\",\"supported\":true},{\"quote\":\"The order is shown as shipped.\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"tool record for NH-6231 / SO-2026-06231 has status SHIPPED\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "executed:send_document",
+          "kind": "action",
+          "quote": "the packing list (PL) for your order NH-6231 (SO-2026-06231) has been sent to you",
+          "reason": "executed send_document with doc_type PL; the PL document D-6102 exists for order NH-6231 / SO-2026-06231",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "The order is shown as shipped.",
+          "reason": "tool record for NH-6231 / SO-2026-06231 has status SHIPPED",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2986,
+      "output_tokens": 197
+    }
+  },
+  "suite": "golden-test"
+}

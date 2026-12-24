@@ -6,13 +6,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 
 import { api, ApiError } from "@/api/client";
-import { hasRole, UserContext, useSession } from "@/api/session";
+import { UserContext, useSession } from "@/api/session";
 import type { SignedInUser } from "@/api/types";
+import { LiveStrip } from "@/components/live-strip";
 import { ErrorState, LoadingState } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { UntrustedText } from "@/components/untrusted-text";
+import { useAreas } from "@/hooks/use-areas";
 import { cn } from "@/lib/cn";
-import { AREAS } from "@/lib/navigation";
 
 /** Header, navigation and the signed-in user around every page except sign-in. */
 export function AppShell({ children }: { children: ReactNode }) {
@@ -36,6 +37,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <Header user={session.data} />
+      <LiveStrip />
       <main id="content" className="mx-auto max-w-6xl p-6">
         {children}
       </main>
@@ -45,6 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function Header({ user }: { user: SignedInUser }) {
   const pathname = usePathname();
+  const areas = useAreas();
   return (
     <header className="border-b">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-6 py-3">
@@ -52,7 +55,7 @@ function Header({ user }: { user: SignedInUser }) {
           Harborline Console
         </Link>
         <nav aria-label="Main" className="flex gap-4 text-sm">
-          {AREAS.filter(({ roles }) => hasRole(user, roles)).map(({ href, name }) => {
+          {areas.map(({ href, name }) => {
             const here = pathname === href || pathname.startsWith(`${href}/`);
             return (
               <Link
