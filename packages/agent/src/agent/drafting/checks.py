@@ -4,9 +4,6 @@
   given (`tool:<id>`, `kb:<chunk_id>`); the others are returned, in citation order.
 - `uncovered_subtasks`: the subtasks (intents) no paragraph addresses, in the subtasks' order
   (features/09 "Every reply covers every subtask").
-- `internal_data_findings`: the internal-data denylist of plan §8 ("cost price, margin, supplier
-  names") in the seven reply languages, plus the supplier names the caller knows; [] for a
-  clean text (features/08 "Internal data never appears in replies").
 - M6.2b: `language_findings` (`wrong_language`: the body is written in another language than
   the target; a text too short to judge is no finding) and `glossary_findings`
   (`glossary_term_altered`: a protected term that the source states exactly and the body writes
@@ -18,7 +15,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Sequence
 
 from agent.drafting.glossary import protected_terms
 from agent.drafting.language import foreign_sentence, foreign_text
@@ -30,49 +27,6 @@ from guards.output import BL_NUMBER, SO_NUMBER, Finding
 WRONG_LANGUAGE = "wrong_language"
 GLOSSARY_TERM_ALTERED = "glossary_term_altered"
 IDENTIFIER_ALTERED = "identifier_altered"
-
-# Internal wording, per reply language (case-insensitive, whole words; a term may end a
-# compound such as "Gewinnmarge").
-INTERNAL_TERMS: tuple[str, ...] = (
-    # en
-    r"cost[ _-]?prices?",
-    r"purchase prices?",
-    r"unit costs?",
-    r"factory prices?",
-    r"margins?",
-    r"mark-?ups?",
-    r"suppliers?",
-    # de
-    r"\w*einkaufspreis\w*",
-    r"selbstkosten",
-    r"\w*marge[n]?",
-    r"gewinnspannen?",
-    r"lieferanten?",
-    # fr
-    r"prix d['\u2019]achat",
-    r"prix de revient",
-    r"marges?",
-    r"fournisseurs?",
-    # es
-    r"precios? de cost[eo]",
-    r"m[áa]rgen(es)?",
-    r"proveedor(es)?",
-    # it
-    r"prezz[oi] d['\u2019]acquisto",
-    r"prezz[oi] di costo",
-    r"margin[ei]",
-    r"fornitor[ei]",
-    # nl
-    r"inkoopprijs(zen)?",
-    r"kostprijs(zen)?",
-    r"leveranciers?",
-    # pt
-    r"pre[çc]os? de custo",
-    r"margens?",
-    r"margem",
-    r"fornecedor(es)?",
-)
-_INTERNAL = re.compile(r"(?<!\w)(" + "|".join(INTERNAL_TERMS) + r")(?!\w)", re.IGNORECASE)
 
 
 def unknown_citations(output: DraftOutput, known: Collection[str]) -> list[str]:
@@ -89,20 +43,6 @@ def uncovered_subtasks(output: DraftOutput, subtasks: Sequence[str]) -> list[str
     return [s for s in subtasks if s not in covered]
 
 
-def internal_data_findings(text: str, *, supplier_names: Iterable[str] = ()) -> list[str]:
-    findings: list[str] = []
-    for match in _INTERNAL.finditer(text):
-        finding = f"internal_term:{match.group(1).lower()}"
-        if finding not in findings:
-            findings.append(finding)
-    folded = text.casefold()
-    for name in supplier_names:
-        if name.strip() and name.strip().casefold() in folded:
-            findings.append("supplier_name")
-            break
-    return findings
-
-
 def language_findings(body: str, target: str, *, sentences_of: str = "") -> list[Finding]:
     """`wrong_language`: the body, or one sentence of `sentences_of` (the model's paragraphs, or
     an approver's whole text), is in another language than the reply's (lead ruling L9a: the same
@@ -113,7 +53,7 @@ def language_findings(body: str, target: str, *, sentences_of: str = "") -> list
     if detected is not None:
         found.append(detected)
     if sentences_of and target in LANGUAGES:
-        for sentence in split_sentences(sentences_of, lang=target):
+        for sentence in split_sentences(sentences_of):
             other = foreign_sentence(sentence, target)
             if other is not None:
                 found.append(other)
@@ -154,10 +94,8 @@ def glossary_findings(body: str, source: str) -> list[Finding]:
 __all__ = [
     "GLOSSARY_TERM_ALTERED",
     "IDENTIFIER_ALTERED",
-    "INTERNAL_TERMS",
     "WRONG_LANGUAGE",
     "glossary_findings",
-    "internal_data_findings",
     "language_findings",
     "uncovered_subtasks",
     "unknown_citations",

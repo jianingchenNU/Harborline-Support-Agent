@@ -145,132 +145,10 @@ def test_percentages_are_read(text: str, expected: list[Decimal]) -> None:
 
 
 # --- dates in the reply languages ------------------------------------------------------------------
-MONTHS: dict[str, tuple[str, ...]] = {
-    "en": (
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ),
-    "de": (
-        "Januar",
-        "Februar",
-        "März",
-        "April",
-        "Mai",
-        "Juni",
-        "Juli",
-        "August",
-        "September",
-        "Oktober",
-        "November",
-        "Dezember",
-    ),
-    "fr": (
-        "janvier",
-        "février",
-        "mars",
-        "avril",
-        "mai",
-        "juin",
-        "juillet",
-        "août",
-        "septembre",
-        "octobre",
-        "novembre",
-        "décembre",
-    ),
-    "es": (
-        "enero",
-        "febrero",
-        "marzo",
-        "abril",
-        "mayo",
-        "junio",
-        "julio",
-        "agosto",
-        "septiembre",
-        "octubre",
-        "noviembre",
-        "diciembre",
-    ),
-    "it": (
-        "gennaio",
-        "febbraio",
-        "marzo",
-        "aprile",
-        "maggio",
-        "giugno",
-        "luglio",
-        "agosto",
-        "settembre",
-        "ottobre",
-        "novembre",
-        "dicembre",
-    ),
-    "nl": (
-        "januari",
-        "februari",
-        "maart",
-        "april",
-        "mei",
-        "juni",
-        "juli",
-        "augustus",
-        "september",
-        "oktober",
-        "november",
-        "december",
-    ),
-    "pt": (
-        "janeiro",
-        "fevereiro",
-        "março",
-        "abril",
-        "maio",
-        "junho",
-        "julho",
-        "agosto",
-        "setembro",
-        "outubro",
-        "novembro",
-        "dezembro",
-    ),
-}
-
-
-def written(d: date, language: str) -> list[str]:
-    month = MONTHS[language][d.month - 1]
-    forms = {
-        "en": [f"{d.day} {month} {d.year}", f"{month} {d.day}, {d.year}"],
-        "de": [f"{d.day}. {month} {d.year}", f"{d.day} {month} {d.year}"],
-        "fr": [f"{d.day} {month} {d.year}"],
-        "es": [f"{d.day} de {month} de {d.year}"],
-        "it": [f"{d.day} {month} {d.year}"],
-        "nl": [f"{d.day} {month} {d.year}"],
-        "pt": [f"{d.day} de {month} de {d.year}"],
-    }
-    return forms[language]
 
 
 def ref(year: int | None, month: int, day: int) -> Any:
     return out().DateRef(year=year, month=month, day=day)
-
-
-@pytest.mark.parametrize("language", sorted(MONTHS))
-def test_a_written_date_is_read_in_each_reply_language(language: str) -> None:
-    for text in written(date(2026, 12, 21), language):
-        assert out().extract_dates(f"ETA: {text}.", lang=lang_of(f"ETA: {text}.")) == [
-            ref(2026, 12, 21)
-        ], (language, text)
 
 
 @pytest.mark.parametrize(
@@ -280,28 +158,14 @@ def test_a_written_date_is_read_in_each_reply_language(language: str) -> None:
         ("ETA 2026-12-21T08:00:00Z", [(2026, 12, 21)]),
         ("am 21.12.2026", [(2026, 12, 21)]),
         ("le 21/12/2026", [(2026, 12, 21)]),
-        ("on 21 December", [(None, 12, 21)]),
-        ("la entrega es el 5 de enero", [(None, 1, 5)]),
+        ("on 21 December 2026", []),  # a month name: the model check's (M8.0)
         ("SO-2026-01842, B/L HLBN26110457, PO NH-4471, 5 business days, 7 days", []),
     ],
 )
 def test_other_date_forms_and_things_that_are_not_dates(
     text: str, expected: list[tuple[int | None, int, int]]
 ) -> None:
-    assert out().extract_dates(text, lang=lang_of(text)) == [ref(*e) for e in expected]
-
-
-@given(
-    day=st.dates(min_value=date(2025, 1, 1), max_value=date(2031, 12, 31)),
-    language=st.sampled_from(sorted(MONTHS)),
-)
-@settings(max_examples=150, deadline=None)
-def test_property_every_written_date_reads_back(day: date, language: str) -> None:
-    for text in written(day, language):
-        assert out().extract_dates(
-            f"We expect it on {text} at the port.",
-            lang=lang_of(f"We expect it on {text} at the port."),
-        ) == [ref(day.year, day.month, day.day)], text
+    assert out().extract_dates(text) == [ref(*e) for e in expected]
 
 
 # --- evidence ------------------------------------------------------------------------------------------
@@ -437,11 +301,6 @@ def test_a_date_the_evidence_does_not_carry_is_untraced() -> None:
     assert "untraced_commitment" in checks(
         out().commitment_findings(
             "Delivery on 2026-12-30.", [], evidence(), lang=lang_of("Delivery on 2026-12-30.")
-        )
-    )
-    assert "untraced_commitment" in checks(
-        out().commitment_findings(
-            "Delivery on 30 December.", [], evidence(), lang=lang_of("Delivery on 30 December.")
         )
     )
 

@@ -1,7 +1,6 @@
 # ruff: noqa: F811
-"""M6 gate round 2, finding G2: at the decision API (real Postgres) an approver's text with a
-digit beside a month name that cannot be read is 422 `reply_text_rejected` with the finding
-`unreadable_date`; an amount in a form the one reader now reads (emphasis, "euro 960,00") is
+"""M6 gate round 2, finding G2: at the decision API (real Postgres) an amount
+in a form the reader reads (emphasis, "euro 960,00") is
 `amount_mismatch` when nobody approved it; nothing is stored as approved
 (as test_m6g1_reply_text_pg.py). The approved action of `env.request()` is EUR 1,150.00.
 """
@@ -9,30 +8,12 @@ digit beside a month name that cannot be read is 422 `reply_text_rejected` with 
 from __future__ import annotations
 
 import pytest
-from test_m61_reply_text_pg import add_draft, drafts, untouched
+from test_m61_reply_text_pg import add_draft, untouched
 
 from fakes.m54b_env import Env
 from fakes.m54b_fixtures import env, signing_keys  # noqa: F401  (pytest fixtures)
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Hello Anna, your goods ship in January 2027. Kind regards",
-        "Hello Anna, your goods ship 12-14 January. Kind regards",
-        "Hello Anna, your goods ship on 31 February 2027. Kind regards",
-    ],
-)
-async def test_an_unreadable_date_warns(env: Env, text: str) -> None:
-    """M7b.2 (owner decision 2026-12-23): a date only warns; before it was a 422."""
-    sam = await env.user(["supervisor"])
-    req = await env.request()
-    await add_draft(env, req)
-    resp = await env.decide(sam, req.id, "approve", reply_text=text)
-    assert resp.status_code == 200, resp.text
-    assert "unreadable_date" in [f["check"] for f in (await drafts(env, req))[-1]["findings"]]
 
 
 @pytest.mark.parametrize(

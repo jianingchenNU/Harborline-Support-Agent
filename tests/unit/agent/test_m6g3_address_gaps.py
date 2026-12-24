@@ -13,8 +13,8 @@ import importlib
 from typing import Any
 
 import pytest
-from test_m6g1_written_amounts_consumers import checks, mod, run_checks
 
+from fakes.draft_checks import checks, mod, run_checks
 from fakes.lang import lang_of
 from fakes.number_evidence_builders import evidence, goods, money
 

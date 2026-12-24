@@ -72,16 +72,14 @@ def ev(
     kbt: Sequence[str] | None = None,
     buyer: Sequence[str] = (BUYER,),
     extra: Sequence[Any] = (),
-    lang: str = "en",
 ) -> Any:
     from common.reply_numbers import ReplyEvidence, reply_evidence_from
 
     e = reply_evidence_from(
         verdicts=list(verdicts),
         facts=[*tools, *extra],
-        kb=[(t, lang_of(t)) for t in (kb_texts() if kbt is None else kbt)],
+        kb=list(kb_texts() if kbt is None else kbt),
         buyer_texts=buyer,
-        lang=lang,
     )
     return ReplyEvidence.from_json(json.loads(json.dumps(e.to_json())))
 
@@ -96,7 +94,7 @@ def both(s: str, lang: str | None = None, *, declared: Sequence[dict[str, Any]] 
     from guards.output import evidence_from
 
     kbt = kb_texts() if kbt is None else kbt
-    e = ev(tools, verdicts, kbt, buyer, extra, lang)
+    e = ev(tools, verdicts, kbt, buyer, extra)
     if not declared and ("96.00" in s or "96,00" in s):
         declared = [{"kind": "refund", "amount_minor": 9600, "currency": "EUR"}]
     o = DraftOutput(

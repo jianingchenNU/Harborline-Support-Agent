@@ -2,12 +2,10 @@
 
 The evidence is built here from typed facts and trusted texts, NEVER from the sentence under test.
 This is the only place that touches the construction surface of `common.reply_numbers`
-(the interface of the implementer's plan, scratchpad/scope-ruling.md):
+:
 
-    reply_evidence_from(facts=, kb=[(text, lang)], buyer_texts=, message_id=) -> ReplyEvidence
+    reply_evidence_from(facts=, kb=[text], buyer_texts=, message_id=) -> ReplyEvidence
     ReplyEvidence.to_json() / from_json()     the snapshot (version 4)
-    commitment_number_findings(text, evidence, *, lang, own_domains=()) -> findings whose
-                                              `.check` is "untraced_number"
 
 If the implementation names these differently, change THIS file only.
 """
@@ -38,7 +36,6 @@ def evidence(
     texts: Iterable[str] = (),
     buyer: Iterable[str] = (),
     message_id: str | None = None,
-    lang: str | None = None,
 ) -> Any:
     plain: list[Any] = []
     verdicts: list[Any] = []
@@ -58,9 +55,8 @@ def evidence(
     ev = mod().reply_evidence_from(
         verdicts=verdicts,
         facts=plain,
-        kb=kb,
+        kb=[text for text, _ in kb],
         buyer_texts=buyer,
-        lang=lang or (lang_of(buyer[0]) if buyer else "en"),
         message_id=message_id,
     )
     ev.guard = guard  # the amounts, percentages and dates of guards.output, the same facts
@@ -69,9 +65,9 @@ def evidence(
 
 def findings(text: str, ev: Any, lang: str | None = None) -> list[Any]:
     """The FULL path of the drafter (lead 2026-12-22, b3): the amount, percentage and date checks of
-    `guards.output` (authorised amounts, readable forms), the digit numbers of the commitment
-    sentences, the web addresses and the bank details of `common.reply_numbers`, and the API's date
-    check. `declared_vs_extracted` is a check of the declared commitments, not of the numbers."""
+    `guards.output` (authorised amounts, readable forms), the web
+    addresses and the bank details of `common.reply_numbers`, and the API's date check.
+    `declared_vs_extracted` is a check of the declared commitments, not of the numbers."""
     lg = lang or lang_of(text)
     out = importlib.import_module("guards.output")
     rn = mod()
@@ -80,8 +76,6 @@ def findings(text: str, ev: Any, lang: str | None = None) -> list[Any]:
     if guard is not None:
         got += out.commitment_findings(text, [], guard, lang=lg)
     got += out.unreadable_amount_findings(text, lang=lg)
-    got += out.unreadable_date_findings(text, lang=lg)
-    got += rn.commitment_number_findings(text, ev, lang=lg)
     got += rn.address_findings(text, ev)
     got += rn.bank_detail_findings(text, ev, lang=lg)
     seen = {(f.check, f.detail) for f in got}

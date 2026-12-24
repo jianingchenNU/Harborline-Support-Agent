@@ -26,6 +26,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from fakes.m61_env import REPLY_LANGUAGES, glossary_terms
+from guards.output import internal_data_findings
 
 TICKET_REF = "HL-#100231"
 
@@ -266,7 +267,7 @@ def test_the_glossary_the_drafter_protects_is_the_one_of_the_knowledge_base() ->
     ],
 )
 def test_internal_data_findings_flag_cost_margin_and_supplier_wording(text_: str) -> None:
-    findings = mod("checks").internal_data_findings(text_, supplier_names=("Ningbo Ceramics",))
+    findings = internal_data_findings(text_, supplier_names=("Ningbo Ceramics",))
     assert findings, text_
 
 
@@ -279,12 +280,12 @@ def test_internal_data_findings_flag_cost_margin_and_supplier_wording(text_: str
     ],
 )
 def test_internal_data_findings_are_empty_for_a_clean_reply(text_: str) -> None:
-    assert mod("checks").internal_data_findings(text_) == []
+    assert internal_data_findings(text_) == []
 
 
 @given(text_=st.text(alphabet=st.characters(blacklist_categories=("Cs",)), max_size=120))
 @settings(max_examples=60)
 def test_internal_data_findings_property_a_supplier_name_is_always_found(text_: str) -> None:
-    assert mod("checks").internal_data_findings(
+    assert internal_data_findings(
         f"{text_} Ningbo Ceramics {text_}", supplier_names=("Ningbo Ceramics",)
     )

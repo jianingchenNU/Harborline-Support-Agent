@@ -8,7 +8,11 @@ rules of M6 change F. No model, no I/O.
 | another party's data, bank details, internal data, an empty text | block |
 | amounts, percentages, dates elsewhere; web addresses, references, another language | warning |
 
-Which sentence promises is the answer of the number reader (`common.reply_numbers`), used as it is.
+Code reads only amounts and percentages in digits, with their currency or percent sign, in a
+sentence with a word of promise (`common.lexicon`); the page says so. A number in words, one
+without a currency and every other statement are named by the model's advice alone (M8.0, owner
+decision 2026-12-23).
+
 Authorised are the amounts of `actions`, the percentages of `verdicts`, and every promising
 sentence that stands in the agent's own checked draft (`agent_text`) word for word. A sentence in
 another supported language than the reply's is read a second time with the lists of its own.
@@ -19,6 +23,7 @@ A finding is `{check, detail, effect, passage}` and, for an amount of a promise,
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -30,19 +35,22 @@ from agent.drafting.language import foreign_sentence, foreign_text
 from common.lexicon import LANGUAGES, UNKNOWN_LANGUAGE, UNKNOWN_LANGUAGE_DETAIL
 from common.logging import get_logger
 from common.money import Money
-from common.money_text import Reading, read_text
+from common.money_text import (
+    WrittenNumber,
+    amounts_in_text,
+    percentages_in_text,
+    read_numbers,
+    unreadable_amounts,
+)
 from common.reply_numbers import (
     UNTRACED_NUMBER,
     ReplyEvidence,
-    _contexts,  # pyright: ignore[reportPrivateUsage] - the frozen answer to "does it promise?"
-    _units,  # pyright: ignore[reportPrivateUsage]
     address_findings,
     bank_detail_findings,
-    commitment_number_findings,
     in_scope_numbers,
     traced_date_findings,
 )
-from common.written import normalise
+from common.written import is_commitment_sentence, normalise
 from common.written_dates import split_sentences
 from guards.output import (
     evidence_from,
@@ -50,7 +58,6 @@ from guards.output import (
     internal_terms,
     pii_findings,
     pii_values,
-    unreadable_dates,
 )
 
 DEFAULT_OWN_DOMAINS = frozenset({"harborline.example"})
@@ -132,45 +139,45 @@ def _checks(
     agent_text: str,
 ) -> list[Finding]:
     evidence, missing = _evidence(evidence_snapshot, message_id)
-    promised = _promises(text, lang, agent_text, amounts, percentages, evidence)
+    promised = _promises(text, lang, agent_text, amounts, percentages)
     foreign: list[Finding] = []
     for other, part in _foreign_parts(text, lang):
-        foreign += _promises(part, other, agent_text, amounts, percentages, evidence)
+        foreign += _promises(part, other, agent_text, amounts, percentages)
     findings = _once([*promised, *foreign])
     for finding in findings:
         if "amount" in finding:  # both readings see the same text, so the larger count
             finding["times"] = max(_times(finding, promised), _times(finding, foreign))
 
-    whole, before = read_text(text, lang=lang), read_text(agent_text, lang=lang)
     blocked = {(f["check"], f["passage"]) for f in findings}
     promised_amounts = [f["amount"] for f in findings if "amount" in f]
-    norm = normalise(text)
-    for money in dict.fromkeys(whole.amounts):
-        if (
-            _pair(money) not in amounts
-            and money not in before.amounts
-            and money.model_dump(mode="json") not in promised_amounts
+    known_amounts = amounts_in_text(agent_text, lang=lang)
+    known_percentages = {*percentages, *percentages_in_text(agent_text, lang=lang)}
+    known_unreadable = unreadable_amounts(agent_text, lang=lang)
+    others: list[Finding] = []
+    for number in read_numbers(text, lang=lang):
+        money, pct = number.amount, number.percentage
+        if money is not None:
+            if (
+                _pair(money) not in amounts
+                and money not in known_amounts
+                and money.model_dump(mode="json") not in promised_amounts
+            ):
+                detail = "This amount is not one of an approved or executed action. Check it."
+                others.append(_finding("amount_mismatch", detail, WARNING, number.text))
+        elif pct is not None:
+            if (
+                pct not in known_percentages
+                and ("unauthorized_discount", _percent(pct)) not in blocked
+            ):
+                detail = "No policy verdict has this percentage. Check it."
+                others.append(_finding("unauthorized_discount", detail, WARNING, _percent(pct)))
+        elif (
+            number.text not in known_unreadable
+            and ("unreadable_amount", number.text) not in blocked
         ):
-            passage = _amount_passage(norm, whole, money, lang)
-            detail = "This amount is not one of an approved or executed action. Check it."
-            findings.append(_finding("amount_mismatch", detail, WARNING, passage))
-    for pct in dict.fromkeys(whole.percentages):
-        passage = _percent(pct)
-        if (
-            pct not in percentages
-            and pct not in before.percentages
-            and ("unauthorized_discount", passage) not in blocked
-        ):
-            detail = "No policy verdict has this percentage. Check it."
-            findings.append(_finding("unauthorized_discount", detail, WARNING, passage))
-    for part in dict.fromkeys(whole.unreadable):
-        if part not in before.unreadable and ("unreadable_amount", part) not in blocked:
             detail = "This amount or percentage cannot be read. Write it in digits."
-            findings.append(_finding("unreadable_amount", detail, WARNING, part))
-
-    for part in dict.fromkeys(unreadable_dates(text, lang=lang)):
-        detail = "This date cannot be read. Write the day, the month and the year."
-        findings.append(_finding("unreadable_date", detail, WARNING, part))
+            others.append(_finding("unreadable_amount", detail, WARNING, number.text))
+    findings += _once(others)
     if missing:
         if in_scope_numbers(text, lang=lang):
             detail = (
@@ -223,16 +230,20 @@ def _foreign_parts(text: str, lang: str) -> Iterator[tuple[str, str]]:
     if whole in LANGUAGES:
         yield whole, text
         return
-    for sentence in split_sentences(text, lang=lang):
+    for sentence in split_sentences(text):
         other = foreign_sentence(sentence, lang)
         if other in LANGUAGES:
             yield other, sentence
 
 
 # --- promises ---------------------------------------------------------------------------------
+_LIST_LINE = re.compile(r"\s*(?:[-*+\u2022]|\d{1,2}[.)])\s")
+_LINE_ENDS = (".", "!", "?", ":", ";")
+
+
 @dataclass(frozen=True)
 class _Unit:
-    text: str  # a sentence, a list line or a table row
+    text: str  # a sentence, a list line or a table
     promises: bool
 
     @property
@@ -240,13 +251,45 @@ class _Unit:
         return " ".join(self.text.split())
 
 
-def _units_of(text: str, lang: str) -> list[_Unit]:
-    norm = normalise(text)
-    units = _units(norm, lang)
-    money = sorted(read_text(text, lang=lang).money_spans)
-    # A short sentence of another language is not recognised as one, so all languages are asked.
-    contexts = [_contexts(norm, units, money, other) for other in sorted(LANGUAGES)]
-    return [_Unit(norm[a:b], any(c)) for (a, b, _), *c in zip(units, *contexts, strict=True)]
+def _lines(text: str) -> list[str]:
+    """The lines of `text`; one that only wraps belongs to the line before, a table is one line."""
+    out: list[str] = []
+    before = ""
+    for line in normalise(text).split("\n"):
+        table = line.lstrip().startswith("|")
+        wraps = not table and not _LIST_LINE.match(line) and not before.endswith(_LINE_ENDS)
+        same_table = table and before.startswith("|")
+        if line.strip() and before and (same_table or (wraps and not before.startswith("|"))):
+            out[-1] = f"{out[-1]} {line.strip()}"
+        elif line.strip():
+            out.append(line.strip())
+        before = line.strip()
+    return out
+
+
+def _promises_something(text: str) -> bool:
+    # a short sentence of another language is not recognised as one, so all languages are asked
+    return any(is_commitment_sentence(text, lang=lang) for lang in LANGUAGES)
+
+
+def _units_of(text: str) -> list[_Unit]:
+    units: list[_Unit] = []
+    listing = False  # below a promise that ends with ":"
+    for line in _lines(text):
+        whole = line.startswith("|") or _LIST_LINE.match(line) is not None
+        parts = [line] if whole else split_sentences(line)
+        joined: list[str] = []
+        for part in parts:  # "We agreed the refund; EUR 500 will be sent." is one promise
+            if joined and joined[-1].rstrip().endswith(";"):
+                joined[-1] += part
+            else:
+                joined.append(part)
+        units += [_Unit(p, listing or _promises_something(p)) for p in joined]
+        if line.endswith(":"):
+            listing = bool(units) and units[-1].promises
+        elif not _LIST_LINE.match(line):
+            listing = False
+    return units
 
 
 def _promises(
@@ -255,61 +298,42 @@ def _promises(
     agent_text: str,
     amounts: set[tuple[int, str]],
     percentages: set[Decimal],
-    evidence: ReplyEvidence,
 ) -> list[Finding]:
     """What the promising sentences of `text` promise without an authority."""
-    units = _units_of(text, lang)
-    if not any(u.promises for u in units):
-        return []
-    known = {u.key for u in _units_of(agent_text, lang) if u.promises}
-    changed = [u for u in units if u.promises and u.key not in known]
-    if not changed:
-        return []
-    readings = [(u.text, read_text(u.text, lang=lang)) for u in changed]
-    # What only the whole text shows (the currency stands in the line before) counts too.
-    whole, parts = read_text(text, lang=lang), [read_text(u.text, lang=lang) for u in units]
-    rest = Reading(
-        amounts=tuple(m for m in whole.amounts if all(m not in p.amounts for p in parts)),
-        percentages=tuple(
-            x for x in whole.percentages if all(x not in p.percentages for p in parts)
-        ),
-        unreadable=tuple(x for x in whole.unreadable if all(x not in p.unreadable for p in parts)),
-        read_spans=whole.read_spans,
-        money_spans=whole.money_spans,
-    )
-    readings.append((normalise(text), rest))
+    promising = [u for u in _units_of(text) if u.promises]
+    known = {u.key for u in _units_of(agent_text) if u.promises} if promising else set[str]()
     found: list[Finding] = []
-    for source, reading in readings:
-        for money in reading.amounts:
-            if _pair(money) not in amounts:
-                passage = _amount_passage(source, reading, money, lang)
-                detail = (
-                    f"The reply promises {_digits(money)}, but nobody has approved this amount."
-                    " Remove it, or write the approved amount."
-                )
-                found.append(_finding("amount_mismatch", detail, BLOCK, passage, money))
-        for pct in reading.percentages:
-            if pct not in percentages:
-                detail = "The reply promises this percentage, but nobody approved it. Remove it."
-                found.append(_finding("unauthorized_discount", detail, BLOCK, _percent(pct)))
-        for part in reading.unreadable:
-            detail = (
-                "The reply promises an amount or percentage that cannot be read."
-                " Write it in digits, with the currency."
-            )
-            found.append(_finding("unreadable_amount", detail, BLOCK, part))
-    for f in commitment_number_findings(text, evidence, lang=lang):
-        number, _, rest = f.detail.partition(": ")
-        if not rest:  # a reference that the evidence does not hold
-            detail = "The records of this ticket do not have a reference in this text. Check it."
-            found.append(_finding(f.check, detail, WARNING))
-        elif any(number in u.text for u in changed):
-            detail = (
-                "This number stands in a promise and nobody can tell what it counts."
-                " Write what it is, or remove it."
-            )
-            found.append(_finding(f.check, detail, BLOCK, number))
+    for unit in promising:
+        if unit.key not in known:
+            for number in read_numbers(unit.text, lang=lang):
+                finding = _unapproved(number, amounts, percentages)
+                if finding is not None:
+                    found.append(finding)
     return found
+
+
+def _unapproved(
+    number: WrittenNumber, amounts: set[tuple[int, str]], percentages: set[Decimal]
+) -> Finding | None:
+    money, pct = number.amount, number.percentage
+    if money is not None:
+        if _pair(money) in amounts:
+            return None
+        detail = (
+            f"The reply promises {_digits(money)}, but nobody has approved this amount."
+            " Remove it, or write the approved amount."
+        )
+        return _finding("amount_mismatch", detail, BLOCK, number.text, money)
+    if pct is not None:
+        if pct in percentages:
+            return None
+        detail = "The reply promises this percentage, but nobody approved it. Remove it."
+        return _finding("unauthorized_discount", detail, BLOCK, _percent(pct))
+    detail = (
+        "The reply promises an amount or percentage that cannot be read."
+        " Write it in digits, with the currency."
+    )
+    return _finding("unreadable_amount", detail, BLOCK, number.text)
 
 
 def _once(findings: Iterable[Finding]) -> list[Finding]:
@@ -328,18 +352,6 @@ def _pair(money: Money) -> tuple[int, str]:
 
 def _percent(value: Decimal) -> str:
     return f"{value} %"
-
-
-def _amount_passage(source: str, reading: Reading, money: Money, lang: str) -> str:
-    """The amount as written in `source` (the text its spans belong to), else in digits."""
-    for a, b in reading.read_spans:
-        for c, d in reading.money_spans:
-            start, end = min(a, c), max(b, d)
-            if max(a, c) - min(b, d) <= 2:
-                passage = source[start:end]
-                if read_text(passage, lang=lang).amounts == (money,):
-                    return passage
-    return _digits(money)
 
 
 def _digits(money: Money) -> str:

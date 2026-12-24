@@ -278,9 +278,8 @@ def run_number_evidence(
     return reply_evidence_from(
         verdicts=[v for _, v in seen.verdicts],
         facts=[*(c for _, c in seen.tools), *seen.executed, *(c for _, c in facts)],
-        kb=kb_texts_of(inputs),
+        kb=[content for content, _ in kb_texts_of(inputs)],
         buyer_texts=inputs.source,
-        lang=inputs.language,
         message_id=message_id,
     )
 

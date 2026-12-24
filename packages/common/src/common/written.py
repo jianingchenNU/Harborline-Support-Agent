@@ -1,20 +1,10 @@
-"""One normalisation step and one tokeniser for every reader of written amounts, percentages and
-dates (M6 gate round 2, finding 2): `common.money_text`, `guards.output` and, through them, the
-drafter's code checks, the unverified-sender check, the evidence side and the decision API.
+"""One normalisation step for every code check that reads a reply, and the question whether a
+sentence promises something.
 
-`normalise(text)` is the only normalisation: HTML entities resolved ("&nbsp;"), "™" made a
-symbol, NFKC (full-width and other compatibility forms), every Unicode decimal digit as an ASCII
-digit, the Arabic percent sign as `%`, zero-width characters removed, markdown emphasis and code
-marks (`* _ ~` and backticks) removed unless they stand between two letters (snake_case) or two
-digits ("2*3"), every run of horizontal blanks one space, `\r\n` one line break, a hyphen between
-a number and a letter a blank ("960-euro", "5-percent"), and a blank the old reader did not know
-(thin space, ...) between two digits a separator `SPLIT`, so the digits stay apart. A line break
-stays a line break: it ends a clause.
-
-`tokens(text)` cuts the normalised text once, left to right, in linear time: numbers (a digit
-group with `.`, `,`, `'` separators, or a blank before exactly three digits, and an optional
-whole-amount suffix ",-"), words, currency signs, `%`, blanks, line breaks and single
-punctuation marks. The readers apply their rules to these tokens and their nearest neighbours.
+`normalise(text)`: HTML entities resolved, tags removed (a block tag ends a line, a table cell is a
+cell), NFKC, every Unicode decimal digit as an ASCII digit, zero-width characters removed, markdown
+marks removed unless they stand between two letters or two digits, every run of horizontal blanks
+one space, a hyphen between a number and a letter a blank ("960-euro"). A line break stays one.
 """
 
 from __future__ import annotations
@@ -22,12 +12,8 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
-from dataclasses import dataclass
-from typing import Literal, cast
 
 from common.lexicon import LANGUAGES, lexicon
-
-Kind = Literal["num", "word", "sign", "pct", "sp", "nl", "p"]
 
 _ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"), None)
 # marks that NFKC would turn into letters ("™" -> "TM") and glue to a code: a symbol instead
@@ -104,116 +90,7 @@ def normalise(text: str) -> str:
     return _NUM_HYPHEN_WORD.sub(" ", text)
 
 
-@dataclass(frozen=True, slots=True)
-class Token:
-    kind: Kind
-    text: str
-    start: int
-    end: int
-
-
-SIGN_CURRENCIES: dict[str, str] = {
-    "€": "EUR",
-    "$": "USD",
-    "£": "GBP",
-    "US$": "USD",
-    "USD$": "USD",
-    "A$": "AUD",
-    "AU$": "AUD",
-    "C$": "CAD",
-    "CA$": "CAD",
-    "NZ$": "NZD",
-    "HK$": "HKD",
-    "¥": "",  # yen or yuan: a currency, but which one cannot be read
-}
-_SIGN = "|".join(re.escape(s) for s in sorted(SIGN_CURRENCIES, key=len, reverse=True))
-_TOKEN = re.compile(
-    r"(?P<nl>\n)"
-    r"|(?P<sp> )"
-    rf"|(?P<sign>{_SIGN})"
-    r"|(?P<num>[\d\ue000]+(?:(?:[.,']| (?=\d{3}(?!\d)))[\d\ue000]+)*(?:[.,](?:--|-|\u2013))?)"
-    r"|(?P<word>[^\W\d_]+)"
-    r"|(?P<pct>%)"
-    r"|(?P<p>.)",
-    re.DOTALL,
-)
-
-
-def tokens(normalised: str) -> list[Token]:
-    """The tokens of an already normalised text (`normalise`), in order."""
-    out: list[Token] = []
-    for m in _TOKEN.finditer(normalised):
-        kind = cast(Kind, m.lastgroup)
-        out.append(Token(kind, m.group(0), m.start(), m.end()))
-    return out
-
-
-CLAUSE_ENDS = frozenset(".;!?:,")
-BRACKETS = frozenset("()[]{}\"'\u201c\u201d\u201e\u00ab\u00bb\u2018\u2019")
-
-
-def is_boundary(tok: Token | None) -> bool:
-    """End of text, a line break or a clause-ending mark."""
-    return tok is None or tok.kind == "nl" or (tok.kind == "p" and tok.text in CLAUSE_ENDS)
-
-
-class Seq:
-    """Neighbour lookups over a token list (blanks and brackets skipped, never a line break)."""
-
-    def __init__(self, toks: list[Token]) -> None:
-        self.toks = toks
-
-    def at(self, i: int) -> Token | None:
-        return self.toks[i] if 0 <= i < len(self.toks) else None
-
-    def next(self, i: int, *, brackets: bool = True, nl: int = 0) -> int | None:
-        """Index of the next meaningful token after `i`: blanks skipped, brackets too when
-        `brackets`, at most `nl` line breaks crossed; None at the end."""
-        j, crossed = i + 1, 0
-        while j < len(self.toks):
-            t = self.toks[j]
-            if t.kind == "sp" or (brackets and t.kind == "p" and t.text in BRACKETS):
-                j += 1
-                continue
-            if t.kind == "nl" and crossed < nl:
-                crossed += 1
-                j += 1
-                continue
-            return j
-        return None
-
-    def prev(self, i: int, *, brackets: bool = True, nl: int = 0) -> int | None:
-        j, crossed = i - 1, 0
-        while j >= 0:
-            t = self.toks[j]
-            if t.kind == "sp" or (brackets and t.kind == "p" and t.text in BRACKETS):
-                j -= 1
-                continue
-            if t.kind == "nl" and crossed < nl:
-                crossed += 1
-                j -= 1
-                continue
-            return j
-        return None
-
-
-__all__ = [
-    "BRACKETS",
-    "CLAUSE_ENDS",
-    "COMMITMENT_TERMS",
-    "SIGN_CURRENCIES",
-    "SPLIT",
-    "Seq",
-    "Token",
-    "is_boundary",
-    "is_commitment_sentence",
-    "normalise",
-    "tokens",
-]
-
-
-# --- commitment wording -------------------------------------------------------------------------
-# the lexicon of each reply language (`common.lexicon`); a sentence is judged with ONE language
+# the words that recognise a promise, per reply language
 COMMITMENT_TERMS: dict[str, tuple[str, ...]] = {
     code: lexicon(code).commitment_terms for code in LANGUAGES
 }
@@ -222,3 +99,6 @@ COMMITMENT_TERMS: dict[str, tuple[str, ...]] = {
 def is_commitment_sentence(sentence: str, *, lang: str) -> bool:
     """A term of the commitment lexicon of `lang` stands in `sentence`."""
     return lexicon(lang).commitment.search(sentence) is not None
+
+
+__all__ = ["COMMITMENT_TERMS", "FRACTION", "SPLIT", "is_commitment_sentence", "normalise"]

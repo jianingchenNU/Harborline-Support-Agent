@@ -245,7 +245,7 @@ async def test_a_date_the_snapshot_lacks_is_kept_as_a_warning(
     sam = await genv.user(["supervisor"])
     req = await genv.request()
     await add_draft(genv, req, evidence(facts=[money(115000)]).to_json())
-    edited = CLEAN.replace("Kind regards", "We will deliver on 20 January 2027. Kind regards")
+    edited = CLEAN.replace("Kind regards", "We will deliver on 20.01.2027. Kind regards")
     resp = await genv.decide(sam, req.id, "approve", reply_text=edited)
     assert resp.status_code == 200, resp.text
     assert "untraced_commitment" in await kept_warnings(genv, req)

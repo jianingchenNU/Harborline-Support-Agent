@@ -1,6 +1,6 @@
 """M6 gate round 3: the evidence rule in its consumers.
 
-- the drafter's `code_findings` takes the run's `number_evidence` and reports `untraced_number`;
+- the drafter's `code_findings` takes the run's `number_evidence`;
 - the approver's `reply_text_findings` takes the stored snapshot (`evidence_snapshot`), judges the
   same way, and fails closed with a message when there is none (E7, R4);
 - R5: `account_data_findings` for an unverified sender is not loosened by evidence;
@@ -15,8 +15,8 @@ import json
 from typing import Any
 
 import pytest
-from test_m6g1_written_amounts_consumers import checks, run_checks
 
+from fakes.draft_checks import checks, run_checks
 from fakes.lang import lang_of
 from fakes.number_evidence_builders import CODE, damaged, date, evidence, goods, money
 
@@ -45,13 +45,6 @@ def drafter(body: str, ev: Any, **kw: Any) -> Any:
     return run_checks(body, number_evidence=ev, **kw)
 
 
-def test_the_drafter_reports_untraced_number_for_a_value_the_evidence_lacks() -> None:
-    body = "We will refund EUR 960.00 for the 14 damaged cartons."
-    # b5 (lead 2026-12-22): the real name of the finding the drafter reports here
-    assert "amount_mismatch" in checks(drafter(body, evidence(facts=[money(96000), goods(3)])))
-    assert CODE not in checks(drafter(body, evidence(facts=[money(96000), goods(14)])))
-
-
 def test_a_traced_body_gets_no_number_finding_in_the_drafter() -> None:
     body = "We will refund EUR 960.00 for the 3 damaged cartons."
     assert CODE not in checks(drafter(body, evidence(facts=[money(96000), damaged(3)])))
@@ -63,12 +56,6 @@ def test_the_approver_text_is_judged_by_the_snapshot_the_draft_was_written_with(
     bad = "We will refund EUR 960.00 for the 14 cartons; delivery is on 16.01.2027."
     assert CODE not in {f["check"] for f in api(ok, snap)}
     assert "untraced_commitment" in {f["check"] for f in api(bad, snap)}  # b5: the real name
-
-
-def test_the_approver_edit_of_a_quantity_is_printed_not_pinned() -> None:
-    """OUTSIDE THE SCOPE (owner ruling 2026-12-22, b4): a quantity needs no evidence; printed."""
-    snap = evidence(facts=[money(96000)]).to_json()
-    print("quantity edit:", api("We will refund EUR 960.00 for 14 cartons.", snap))
 
 
 @pytest.mark.parametrize("snapshot", [None])
@@ -168,8 +155,3 @@ def test_r6_the_decline_sentence_is_not_checked() -> None:
     body = out.paragraphs[0].text
     assert body == decline.decline_sentence("en")
     assert CODE not in checks(run_checks(body, output=out, number_evidence=evidence()))
-
-
-def test_r6_a_phone_number_in_a_model_written_paragraph_is_a_printed_limit() -> None:
-    """LISTED FALSE HOLD / LIMIT (lead 2026-12-22, b4, M4): printed, not pinned."""
-    print("phone:", checks(drafter("Call us on 0800 5551234 for the 14 cartons.", evidence())))

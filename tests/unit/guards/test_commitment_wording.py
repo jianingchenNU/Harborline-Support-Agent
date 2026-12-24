@@ -125,7 +125,7 @@ def test_the_same_percentage_in_a_promise_is_unauthorized_whatever_it_traces_to(
 # --- dates promised for a money action ---------------------------------------------------------------------------
 def test_a_date_promised_for_a_money_action_must_be_one_the_verdict_carries() -> None:
     ev = evidence()
-    assert out().extract_dates("2026-12-21", lang=lang_of("2026-12-21")) and ev.authorised_dates
+    assert out().extract_dates("2026-12-21") and ev.authorised_dates
     assert "untraced_commitment" in checks(
         findings("We will refund EUR 96.00 on 2026-12-24.", CREDIT_96)
     )
@@ -196,7 +196,7 @@ def stripped(parts: list[str]) -> list[str]:
 
 def test_sentences_split_at_the_pinned_marks() -> None:
     def split(text: str) -> list[str]:
-        return out().split_sentences(text, lang=lang_of(text))
+        return out().split_sentences(text)
 
     assert stripped(split("Your total is EUR 1,150.00. We will refund EUR 96.00!")) == [
         "Your total is EUR 1,150.00",
@@ -219,7 +219,7 @@ def test_sentences_split_at_the_pinned_marks() -> None:
     ],
 )
 def test_decimals_and_abbreviations_do_not_split(text: str) -> None:
-    assert len(out().split_sentences(text + ".", lang=lang_of(text))) == 1
+    assert len(out().split_sentences(text + ".")) == 1
 
 
 # --- the property ----------------------------------------------------------------------------------------------------------

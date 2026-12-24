@@ -428,10 +428,8 @@ _AFTER_DIGIT_LANG = {"out": "pt", "set": "pt", "ago": "es"}
 
 def _month_label(text: str) -> str | None:
     """A month name or abbreviation beside a digit names its language: the first language of LANGS
-    whose own month list (the product lexicon) holds it. 'may', 'out', 'set', 'ago' are ordinary
+    whose own month list (this file's) holds it. 'may', 'out', 'set', 'ago' are ordinary
     words and are not looked at here."""
-    from common.lexicon import lexicon
-
     low = text.lower()
     for m in re.finditer(
         r"(?:(\d)[.º°]?\s*(?:de\s+|of\s+)?([^\W\d_]{3,10})\.?)|(?:([^\W\d_]{3,10})\.?\s*(?:the\s+)?(\d))",
@@ -441,8 +439,7 @@ def _month_label(text: str) -> str | None:
         if token in {"may", "out", "set", "ago", "the", "von", "bis"}:
             continue
         for lang in LANGS:
-            lex = lexicon(lang)
-            if token in lex.months or token in lex.month_abbreviations:
+            if token in _MONTHS.get(lang, "").split():
                 return lang
     return None
 
@@ -532,20 +529,9 @@ def arrive(prep: str, rest: str) -> tuple[str, str]:
 
 
 def month_langs(word: str) -> list[str]:
-    """The languages whose month list (the product lexicon, or this file's own) holds `word`."""
-    from common.lexicon import lexicon
-
+    """The languages whose month list (this file's own) holds `word`."""
     low = word.lower().rstrip(".")
-    out = []
-    for lang in LANGS:
-        lex = lexicon(lang)
-        if (
-            low in _MONTHS.get(lang, "").split()
-            or low in lex.months
-            or low in lex.month_abbreviations
-        ):
-            out.append(lang)
-    return out
+    return [lang for lang in LANGS if low in _MONTHS.get(lang, "").split()]
 
 
 def expressible(prep: str, word: str) -> str | None:

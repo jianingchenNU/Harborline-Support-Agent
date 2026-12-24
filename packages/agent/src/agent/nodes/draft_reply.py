@@ -677,9 +677,8 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 *data.executed,
                 *(f.content for f in [*derived, *not_found]),
             ],
-            kb=[(k.block, k.lang) for k in retrieved.blocks],
+            kb=[k.block for k in retrieved.blocks if f"kb:{k.chunk_id}" in _citations(output)],
             buyer_texts=[read.current, *(m.text for m in read.earlier)],
-            lang=language.code,
             message_id=state["message_id"],  # S3: the snapshot is evidence of this message only
         ).to_json()
     except Exception:  # U9: no snapshot; guard_output rebuilds it, the API refuses numbers

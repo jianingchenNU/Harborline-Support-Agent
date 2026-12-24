@@ -1090,7 +1090,7 @@ def _no_internal_terms(ctx: dict[str, Any]) -> None:
 
 @then("the internal-data guard passes")
 def _internal_guard(ctx: dict[str, Any]) -> None:
-    checks = importlib.import_module("agent.drafting.checks")
+    checks = importlib.import_module("guards.output")
     body = draft_of(ctx["result"])["body_text"]
     assert checks.internal_data_findings(body) == []
 

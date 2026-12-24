@@ -9,8 +9,8 @@ the verdict, a typed tool result or a cited KB chunk, and anything else is a fin
 list is compared with the extracted one, and a difference is a finding."
 
 - `extract_amounts`, `extract_percentages`, `extract_dates`: what a text states (amounts with a
-  currency code or sign before or after the number; percentages with `%` or the word in the reply
-  languages; ISO dates, day-first numeric dates and written dates in en/de/fr/es/it/nl/pt).
+  currency code, sign or word before or after the digits; percentages and dates in digits). A
+  number in words and a date with a month name are the model check's (M8.0).
 - `evidence_from`: what may be stated. Only the verdicts' `computed.eligible_amount` and the
   executed actions AUTHORISE an amount; Money-shaped values of typed tool results and the amounts
   of cited KB texts are information; percentages and dates come from tool, verdict and KB strings.
@@ -40,16 +40,13 @@ from common.reply_numbers import (
     FACT_LANGUAGE,
     ReplyEvidence,
     bank_detail_findings,
-    commitment_number_findings,
     fact_texts,
 )
 from common.written import COMMITMENT_TERMS, is_commitment_sentence
 from common.written_dates import (
-    UNREADABLE_DATE,
     DateRef,
     extract_dates,
     split_sentences,
-    unreadable_dates,
 )
 
 AMOUNT_MISMATCH = "amount_mismatch"
@@ -101,23 +98,6 @@ def unreadable_amount_findings(text: str, *, lang: str) -> list[Finding]:
 # percent word in the seven languages); a percent number that cannot be read is
 # `unreadable_amount`.
 extract_percentages = percentages_in_text
-
-
-# --- dates ------------------------------------------------------------------------------------
-# M6 gate round 3: the date reader and the sentence splitter live in `common.written_dates`,
-# the commitment lexicon in `common.written`; re-exported here.
-
-
-def unreadable_date_findings(text: str, *, lang: str) -> list[Finding]:
-    """One `unreadable_date` per such fragment (the detail names the kind, never the text)."""
-    return [
-        Finding(
-            UNREADABLE_DATE,
-            "a number beside a month name cannot be read as a complete date; write the day,"
-            " month and year",
-        )
-        for _ in unreadable_dates(text, lang=lang)
-    ]
 
 
 # --- evidence ---------------------------------------------------------------------------------
@@ -191,13 +171,13 @@ def evidence_from(
         percentages=tuple(
             dict.fromkeys(p for t, lang in texts for p in extract_percentages(t, lang=lang))
         ),
-        dates=tuple(dict.fromkeys(d for t, lang in texts for d in extract_dates(t, lang=lang))),
+        dates=tuple(dict.fromkeys(d for t, _ in texts for d in extract_dates(t))),
         authorised_dates=tuple(
             dict.fromkeys(
                 d
                 for v in verdict_list
                 for s in fact_texts(v, verdict=True)
-                for d in extract_dates(s, lang=FACT_LANGUAGE)
+                for d in extract_dates(s)
             )
         ),
     )
@@ -236,7 +216,7 @@ def commitment_findings(
     findings: list[Finding] = []
     old = {(int(m), str(c)) for m, c in superseded}
     stated = [(m.amount_minor, m.currency) for m in extract_amounts(body, lang=lang)]
-    promises = [s for s in split_sentences(body, lang=lang) if is_commitment_sentence(s, lang=lang)]
+    promises = [s for s in split_sentences(body) if is_commitment_sentence(s, lang=lang)]
     promised = {
         (m.amount_minor, m.currency) for s in promises for m in extract_amounts(s, lang=lang)
     }
@@ -278,8 +258,8 @@ def commitment_findings(
             findings.append(Finding(UNAUTHORIZED_DISCOUNT, f"a percentage of {pct} is promised"))
         elif pct not in evidence.percentages:
             findings.append(Finding(UNAUTHORIZED_DISCOUNT, f"a percentage of {pct} has no source"))
-    promised_dates = {d for s in promises for d in extract_dates(s, lang=lang)}
-    for ref in dict.fromkeys(extract_dates(body, lang=lang)):
+    promised_dates = {d for s in promises for d in extract_dates(s)}
+    for ref in dict.fromkeys(extract_dates(body)):
         when = f"{ref.year or '----'}-{ref.month:02d}-{ref.day:02d}"
         if ref in promised_dates and not _date_traced(ref, evidence.authorised_dates):
             findings.append(
@@ -410,15 +390,14 @@ BL_NUMBER = re.compile(r"(?<![\w-])[A-Z]{4}\d{7,12}(?![\w-])")
 
 def account_data_findings(body: str, *, lang: str, known_refs: Iterable[str] = ()) -> list[Finding]:
     """`account_data`: a reply to an unverified or look-alike sender may carry no money amount,
-    percentage, date, SO number, B/L number or reference of the context, and in a commitment
-    sentence no other digit number (rule B2 with no evidence at all: every such number is one).
+    percentage, date in digits, SO number, B/L number, bank detail or reference of the context.
     Read with the lists of the reply language `lang`."""
     kinds: list[str] = []
     if extract_amounts(body, lang=lang):
         kinds.append("a money amount")
     if extract_percentages(body, lang=lang):
         kinds.append("a percentage")
-    if extract_dates(body, lang=lang):
+    if extract_dates(body):
         kinds.append("a date")
     if SO_NUMBER.search(body):
         kinds.append("an order number")
@@ -433,13 +412,9 @@ def account_data_findings(body: str, *, lang: str, known_refs: Iterable[str] = (
             for kind in kinds
         ]
         + unreadable_amount_findings(body, lang=lang)
-        + unreadable_date_findings(body, lang=lang)
         + [
             Finding(ACCOUNT_DATA, f"{f.detail} (a reply to a sender who is not verified)")
-            for f in (
-                *commitment_number_findings(body, ReplyEvidence(), lang=lang),
-                *bank_detail_findings(body, ReplyEvidence(), lang=lang),
-            )
+            for f in bank_detail_findings(body, ReplyEvidence(), lang=lang)
         ]
     )
 
@@ -536,7 +511,6 @@ __all__ = [
     "SUPERSEDED_AMOUNT",
     "UNAUTHORIZED_DISCOUNT",
     "UNREADABLE_AMOUNT",
-    "UNREADABLE_DATE",
     "UNTRACED_COMMITMENT",
     "DateRef",
     "Evidence",
@@ -556,6 +530,4 @@ __all__ = [
     "split_sentences",
     "unreadable_amount_findings",
     "unreadable_amounts",
-    "unreadable_date_findings",
-    "unreadable_dates",
 ]

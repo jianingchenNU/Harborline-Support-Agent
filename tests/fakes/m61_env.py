@@ -97,7 +97,7 @@ Added with the BDD scenarios (all covered by tests/bdd/test_drafting*.py):
 - code-run KB retrieval (same call, same dependencies, see above) also runs for a run whose
   verdict is `reject` (the decline is explained from the policy text) and for a `[not_issued:..]`
   document (the issuing step comes from the knowledge base, never from the model's memory).
-- `agent.drafting.checks.internal_data_findings(text, *, supplier_names=())` -> list[str]: the
+- `guards.output.internal_data_findings(text, *, supplier_names=())` -> list[str]: the
   denylist of plan 8 (cost price, margin, supplier names); [] for a clean text.
 - review reason `unverified_recipient` (new, produced by `run_sop`): a `send_document` whose
   recipient (buyer fact `recipient_email`) is no verified contact of the buyer is not proposed;
