@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gd-01"
+  ],
+  "key": "600c3bba1acff44fae79602f8ae2cf2bb2cd4b247712a13e0ac82c6c08c9b773",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:29:42Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_status\",\"confidence\":0.9,\"evidence\":\"Where does our order NH-7101 stand, and when is it arriving?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[\"NH-7101\"],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Order reference NH-7101 does not match the SO-dddd-ddddd format; it may be a PO number. Email is written in English despite the French subject line.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [
+          "NH-7101"
+        ],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Order reference NH-7101 does not match the SO-dddd-ddddd format; it may be a PO number. Email is written in English despite the French subject line.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "Where does our order NH-7101 stand, and when is it arriving?",
+        "intent": "order_status"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3709,
+      "output_tokens": 235
+    }
+  },
+  "suite": "golden-dev"
+}

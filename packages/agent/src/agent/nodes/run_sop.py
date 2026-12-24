@@ -29,6 +29,7 @@ from agent.deps import record_update, run_context
 from agent.sop.budget import Budget
 from agent.sop.call_tool import TOOL_NOT_ALLOWED
 from agent.sop.graph import RECURSION_LIMIT, build_sop_graph
+from agent.sop.steps import without_repeats
 from agent.state import TicketState
 from policy.sops.registry import default_sop_registry
 
@@ -96,10 +97,9 @@ async def run_sop(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     update: dict[str, Any] = {
         "path": [NAME],
         "sop_results": [*(state.get("sop_results") or []), result],
-        "proposed_actions": [
-            *(state.get("proposed_actions") or []),
-            *(final.get("proposed_actions") or []),
-        ],
+        "proposed_actions": without_repeats(
+            [*(state.get("proposed_actions") or []), *(final.get("proposed_actions") or [])]
+        ),
     }
     if reason:
         update["review_reason"] = reason

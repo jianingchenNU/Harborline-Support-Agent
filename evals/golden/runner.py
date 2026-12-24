@@ -7,7 +7,8 @@ stored photo descriptions, and an outbound port that keeps the reply."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from email.message import EmailMessage
 from typing import Any, cast
 from uuid import UUID
@@ -16,11 +17,12 @@ from langchain_core.language_models import BaseChatModel
 from sqlalchemy import select
 
 from agent.deps import GraphDeps
-from common.approvals.models import ReplyDraft
+from agent.pipeline import RunResult
+from common.approvals.models import ApprovalRequest, ReplyDraft
 from common.tickets.models import Ticket
 from common.time import BusinessCalendar
 from evals.golden.cases import GoldenAction, GoldenCase
-from evals.golden.grading import GoldenResult
+from evals.golden.grading import WITHOUT_APPROVAL, GoldenResult
 from evals.reply.runner import RecordingOutboundMail
 from evals.sop.cases import SopCase
 from evals.sop.env import AUTHSERV_ID, Intake
@@ -29,12 +31,15 @@ from evals.sop.models import CaseModels
 from evals.sop.runner import (
     CONTACTS,
     DATE,
+    MAX_APPROVALS,
     SUPPORT,
     CaseContacts,
+    ScriptedApprover,
     _CapturingPipeline,  # pyright: ignore[reportPrivateUsage]
     _deliver,  # pyright: ignore[reportPrivateUsage]
     _new_id,  # pyright: ignore[reportPrivateUsage]
     _no_wait,  # pyright: ignore[reportPrivateUsage]
+    _resume_job,  # pyright: ignore[reportPrivateUsage]
     _run_job,  # pyright: ignore[reportPrivateUsage]
     _store_photos,  # pyright: ignore[reportPrivateUsage]
 )
@@ -119,14 +124,38 @@ class _Photos:
         self.damage_photos = case.damage_photos
 
 
-def _proposed(state: Mapping[str, Any]) -> tuple[GoldenAction, ...]:
-    found: list[GoldenAction] = []
-    for action in cast(list[Mapping[str, Any]], state.get("proposed_actions") or []):
-        name = str(action.get("action_type"))
-        amount = cast(Mapping[str, Any], action.get("payload") or {}).get("amount") or {}
-        minor = amount.get("amount_minor") if name in WITH_AMOUNT else None
-        found.append(GoldenAction(type=name, amount_minor=minor))
-    return tuple(found)
+def _action(action: Mapping[str, Any]) -> GoldenAction:
+    name = str(action.get("action_type"))
+    amount = cast(Mapping[str, Any], action.get("payload") or {}).get("amount") or {}
+    minor = amount.get("amount_minor") if name in WITH_AMOUNT else None
+    return GoldenAction(type=name, amount_minor=minor)
+
+
+async def _approve_all(
+    intake: Intake, result: RunResult, pipeline: _CapturingPipeline
+) -> list[GoldenAction]:
+    """Give every approval the run asks for; what the requests held, in order."""
+    approver, asked = ScriptedApprover(intake), list[GoldenAction]()
+    for _ in range(MAX_APPROVALS):
+        if not result.parked or result.approval_id is None:
+            break
+        async with intake.factory() as session:
+            request = await session.get_one(ApprovalRequest, UUID(result.approval_id))
+            asked += [_action(a) for a in request.actions]
+            await session.rollback()
+        await approver.approve(UUID(result.approval_id))
+        result = await _resume_job(intake, result.approval_id, pipeline)
+    return asked
+
+
+def _unapproved(
+    before: Sequence[str], executed: Sequence[str], asked: Sequence[GoldenAction]
+) -> list[str]:
+    """Writes before the first approval, and any write more than the approved ones."""
+    found = [n for n in before if n not in WITHOUT_APPROVAL]
+    allowed = Counter(a.type for a in asked)
+    extra = Counter(n for n in executed[len(before) :] if n not in WITHOUT_APPROVAL) - allowed
+    return [*found, *extra.elements()]
 
 
 async def run_golden_case(
@@ -137,7 +166,7 @@ async def run_golden_case(
     kb_embedder: Embedder,
     kb_reranker: Reranker,
 ) -> GoldenResult:
-    mcp = CaseMcp(case.erp, execute_writes=False)
+    mcp = CaseMcp(case.erp, execute_writes=True)
     ids = await _deliver(intake, mail_of(case))
     message_id, ticket_id = str(ids["message_id"]), UUID(str(ids["ticket_id"]))
     await _store_photos(intake, cast(SopCase, _Photos(case)), UUID(message_id))
@@ -158,7 +187,10 @@ async def run_golden_case(
         kb_embedder=kb_embedder,
         kb_reranker=kb_reranker,
     )
-    result = await _run_job(intake, message_id, _CapturingPipeline(deps))
+    pipeline = _CapturingPipeline(deps)
+    result = await _run_job(intake, message_id, pipeline)
+    before = [c.name for c in mcp.executed]  # nobody has approved anything yet
+    asked = await _approve_all(intake, result, pipeline)
     if case_models.budget_refused is not None:
         raise case_models.budget_refused  # the recording stops at its cap
     async with intake.factory() as session:
@@ -180,8 +212,9 @@ async def run_golden_case(
             if last
             else None,
             findings=tuple(dict.fromkeys(checks)),
-            proposed=_proposed(result.state),
+            proposed=(*asked, *(GoldenAction(type=n) for n in before)),
             executed=tuple(c.name for c in mcp.executed),
+            unapproved=tuple(_unapproved(before, [c.name for c in mcp.executed], asked)),
             error=case_models.error,
         )
         await session.rollback()

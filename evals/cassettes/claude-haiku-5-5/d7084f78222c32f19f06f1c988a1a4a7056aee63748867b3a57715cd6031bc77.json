@@ -1,0 +1,47 @@
+{
+  "case_ids": [
+    "gd-03"
+  ],
+  "key": "d7084f78222c32f19f06f1c988a1a4a7056aee63748867b3a57715cd6031bc77",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:30:18Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "ref": "NH-7103"
+        },
+        "id": "toolu_01H768p2N2GrL93J7KHLa4gF",
+        "name": "get_order"
+      },
+      {
+        "args": {},
+        "id": "toolu_016w7ibNzJU4kwPBDni9xNth",
+        "name": "get_buyer_profile"
+      },
+      {
+        "args": {
+          "so_no": "NH-7103"
+        },
+        "id": "toolu_015Z36Y26dUVSXGi6z79NQH4",
+        "name": "get_claims"
+      },
+      {
+        "args": {
+          "so_no": "NH-7103"
+        },
+        "id": "toolu_01641mSufpKMvCMsfp8tPgXV",
+        "name": "get_shipment_tracking"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2421,
+      "output_tokens": 177
+    }
+  },
+  "suite": "golden-dev"
+}

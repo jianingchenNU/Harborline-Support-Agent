@@ -68,6 +68,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -1081,6 +1082,31 @@ def proposed_actions(action_type: str, state: SopState, *, round: int = 0) -> li
     return [a for a in found if a is not None]
 
 
+def without_repeats(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The proposals of one message, each only once (M8.3). "12 are broken, please send a credit
+    note" can be two subtasks, a damage claim and a refund: the same claim is opened once, and a
+    claim is paid out once, whichever subtask asked first."""
+    kept: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for action in actions:
+        kind = str(action.get("action_type"))
+        payload = dict(cast(Mapping[str, Any], action.get("payload") or {}))
+        if kind == CREATE_CLAIM:  # told in other words it is still the same claim
+            lines = sorted(
+                json.dumps(x, sort_keys=True) for x in cast(list[Any], payload.get("lines") or [])
+            )
+            what: list[Any] = [kind, payload.get("so_no"), payload.get("type"), lines]
+        elif kind in (ISSUE_CREDIT_NOTE, ISSUE_REFUND) and payload.get("claim_id"):
+            what = ["payout", payload.get("so_no"), payload["claim_id"]]
+        else:
+            what = [kind, payload]
+        key = json.dumps(what, sort_keys=True, default=str)
+        if key not in seen:
+            seen.add(key)
+            kept.append(dict(action))
+    return kept
+
+
 def proposed_action(
     action_type: str,
     state: SopState,
@@ -1255,4 +1281,5 @@ __all__ = [
     "sop_start",
     "start_reason",
     "verdict_event",
+    "without_repeats",
 ]

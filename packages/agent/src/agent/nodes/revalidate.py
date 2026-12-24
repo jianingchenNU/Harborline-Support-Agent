@@ -68,7 +68,7 @@ from agent.sop.facts import (
     is_overpayment,
     policy_facts,
 )
-from agent.sop.steps import proposal_fits, proposed_actions
+from agent.sop.steps import proposal_fits, proposed_actions, without_repeats
 from agent.state import TicketState
 from agent.tools.mcp_caller import (
     READ_ONLY_TOOLS,
@@ -542,7 +542,7 @@ async def revalidate(state: TicketState, config: RunnableConfig) -> dict[str, An
 
     # 4. voided (check mode) or rebuild: what the fresh facts allow
     decision = _fresh_decision(fresh) if fresh else "blocked"
-    proposals = [a for f in fresh for a in f.actions]
+    proposals = without_repeats([a for f in fresh for a in f.actions])
     next_round = round_ + 1
 
     async def changed(session: AsyncSession) -> dict[str, Any]:

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gd-03"
+  ],
+  "key": "998509b62d8b2b61ae5826261385b6ecaaff0768dd7aa45931074d7b8d768de6",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:30:33Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for letting us know, and I am sorry about the broken vases in order NH-7103. To assess your claim, please send us photos of the cartons, photos of the damaged items and the shipping marks. Once we have these, the claim can be assessed. The amount calculated as eligible for the claim is EUR 96.00.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"Regarding your request for a credit note, we cannot confirm one at this stage, as it depends on the outcome of the claim assessment, which needs the photos and shipping marks mentioned above.\",\"citations\":[\"verdict:damage_claim\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for letting us know, and I am sorry about the broken vases in order NH-7103. To assess your claim, please send us photos of the cartons, photos of the damaged items and the shipping marks. Once we have these, the claim can be assessed. The amount calculated as eligible for the claim is EUR 96.00."
+        },
+        {
+          "citations": [
+            "verdict:damage_claim"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Regarding your request for a credit note, we cannot confirm one at this stage, as it depends on the outcome of the claim assessment, which needs the photos and shipping marks mentioned above."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4387,
+      "output_tokens": 984
+    }
+  },
+  "suite": "golden-dev"
+}

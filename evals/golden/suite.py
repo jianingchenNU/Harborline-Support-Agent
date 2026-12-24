@@ -152,6 +152,7 @@ class GoldenSuite:
                 "sent": result.sent,
                 "actions": [a.model_dump() for a in result.proposed],
                 "executed": list(result.executed),
+                "unapproved": list(result.unapproved),
                 "findings": list(result.findings),
                 "error": result.error,
                 "body": result.body,

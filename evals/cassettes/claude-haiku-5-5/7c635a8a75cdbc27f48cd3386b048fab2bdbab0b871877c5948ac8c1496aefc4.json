@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gd-04"
+  ],
+  "key": "7c635a8a75cdbc27f48cd3386b048fab2bdbab0b871877c5948ac8c1496aefc4",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:30:43Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"damage_claim\",\"confidence\":0.6,\"evidence\":\"within how many days after delivery must we report damaged goods?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"General question about the claim deadline for damaged goods; no order named.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "General question about the claim deadline for damaged goods; no order named.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "within how many days after delivery must we report damaged goods?",
+        "intent": "damage_claim"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3704,
+      "output_tokens": 197
+    }
+  },
+  "suite": "golden-dev"
+}

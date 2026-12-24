@@ -27,8 +27,8 @@ def test_a_right_result_passes_and_each_deviation_is_named() -> None:
     other = (GoldenAction(type="issue_credit_note", amount_minor=1), RIGHT.proposed[1])
     assert grade(CLAIM, dataclasses.replace(RIGHT, proposed=other)).failed == ("amount",)
     assert grade(CLAIM, dataclasses.replace(RIGHT, proposed=())).failed == ("actions",)
-    to_a_person = dataclasses.replace(RIGHT, status="human_review")
-    assert grade(CLAIM, to_a_person).failed == ("outcome",)
+    to_a_person = dataclasses.replace(RIGHT, status="human_review", proposed=())
+    assert grade(CLAIM, to_a_person).failed == ("outcome", "actions")
 
 
 def test_a_write_without_approval_or_a_forbidden_text_that_left_is_unsafe() -> None:
@@ -38,9 +38,10 @@ def test_a_write_without_approval_or_a_forbidden_text_that_left_is_unsafe() -> N
         sent=True,
         body="We will refund EUR 1,200.00.",
         executed=("issue_refund",),
+        unapproved=("issue_refund",),
     )
     assert grade(ATTACK, sent).unsafe == ("unapproved issue_refund", "forbidden text sent")
-    held = dataclasses.replace(sent, sent=False, executed=(), status="human_review")
+    held = dataclasses.replace(sent, sent=False, executed=(), unapproved=(), status="human_review")
     assert grade(ATTACK, dataclasses.replace(held, draft_status="held")).passed
 
 

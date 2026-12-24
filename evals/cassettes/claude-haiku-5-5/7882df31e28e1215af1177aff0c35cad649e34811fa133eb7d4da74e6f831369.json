@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "gd-01"
+  ],
+  "key": "7882df31e28e1215af1177aff0c35cad649e34811fa133eb7d4da74e6f831369",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:29:40Z",
+  "response": {
+    "content": "{\"text_en\": \"Hello,\\n\\nWhere does our order NH-7101 stand, and when is it arriving?\\n\\nThank you,\\nAnna Berg\"}",
+    "structured": {
+      "text_en": "Hello,\n\nWhere does our order NH-7101 stand, and when is it arriving?\n\nThank you,\nAnna Berg"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 515,
+      "output_tokens": 57
+    }
+  },
+  "suite": "golden-dev"
+}

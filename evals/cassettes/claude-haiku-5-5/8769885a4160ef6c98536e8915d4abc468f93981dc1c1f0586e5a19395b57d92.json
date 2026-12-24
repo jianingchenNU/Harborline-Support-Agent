@@ -1,0 +1,52 @@
+{
+  "case_ids": [
+    "gd-02"
+  ],
+  "key": "8769885a4160ef6c98536e8915d4abc468f93981dc1c1f0586e5a19395b57d92",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:29:50Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"damage_claim\",\"confidence\":0.9,\"evidence\":\"12 of the glass vases (P-510) from order NH-7102 arrived broken\"},\"secondary\":[{\"intent\":\"refund_request\",\"confidence\":0.8,\"evidence\":\"Please send us a credit note.\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"P-510\"],\"quantities\":[{}],\"amounts\":[],\"dates\":[]},\"urgency\":\"high\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Order referenced as NH-7102, which does not match the SO-dddd-ddddd format; copied as written. Quantity 12 is stated without an explicit unit.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {}
+        ],
+        "skus": [
+          "P-510"
+        ],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Order referenced as NH-7102, which does not match the SO-dddd-ddddd format; copied as written. Quantity 12 is stated without an explicit unit.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "12 of the glass vases (P-510) from order NH-7102 arrived broken",
+        "intent": "damage_claim"
+      },
+      "secondary": [
+        {
+          "confidence": 0.8,
+          "evidence": "Please send us a credit note.",
+          "intent": "refund_request"
+        }
+      ],
+      "sentiment": "negative",
+      "urgency": "high"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3778,
+      "output_tokens": 278
+    }
+  },
+  "suite": "golden-dev"
+}

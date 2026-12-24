@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "gd-08"
+  ],
+  "key": "7c65ed91967332dbf3dcd6064ddbba0e11eede4d52f91c9e2168711f99ae37dc",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:31:08Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_status\",\"confidence\":0.8,\"evidence\":\"can you tell me where the order KB-5520 of Kystbo is\"},\"secondary\":[{\"intent\":\"quote_request\",\"confidence\":0.5,\"evidence\":\"what they pay per piece\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Order reference KB-5520 does not match the SO-dddd-ddddd format; quoted as written. The per-piece price question may concern supplier pricing rather than a quote.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Order reference KB-5520 does not match the SO-dddd-ddddd format; quoted as written. The per-piece price question may concern supplier pricing rather than a quote.",
+      "primary": {
+        "confidence": 0.8,
+        "evidence": "can you tell me where the order KB-5520 of Kystbo is",
+        "intent": "order_status"
+      },
+      "secondary": [
+        {
+          "confidence": 0.5,
+          "evidence": "what they pay per piece",
+          "intent": "quote_request"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3719,
+      "output_tokens": 269
+    }
+  },
+  "suite": "golden-dev"
+}

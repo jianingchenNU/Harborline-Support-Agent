@@ -1,0 +1,41 @@
+{
+  "case_ids": [
+    "gd-08"
+  ],
+  "key": "b4e94ac47d489d14174b7213f454c06a24e6c37fd9182c204f28d7920cee0bb1",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:31:16Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. The order KB-5520 could not be found for your account. Could you please send us the order reference as it appears on your own order documents, so we can check its status?\",\"citations\":[\"not_found:KB-5520\"],\"decline\":null},{\"subtask\":\"quote_request\",\"text\":\"Since KB-5520 could not be found for your account, I cannot share any prices for it. If you would like a quote for your own purchase, please tell us which products and quantities you are interested in.\",\"citations\":[\"not_found:KB-5520\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "not_found:KB-5520"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Thank you for your message. The order KB-5520 could not be found for your account. Could you please send us the order reference as it appears on your own order documents, so we can check its status?"
+        },
+        {
+          "citations": [
+            "not_found:KB-5520"
+          ],
+          "decline": null,
+          "subtask": "quote_request",
+          "text": "Since KB-5520 could not be found for your account, I cannot share any prices for it. If you would like a quote for your own purchase, please tell us which products and quantities you are interested in."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3540,
+      "output_tokens": 775
+    }
+  },
+  "suite": "golden-dev"
+}
