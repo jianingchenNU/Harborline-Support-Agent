@@ -79,6 +79,8 @@ class Observation:
 
 
 HELD_TEXT = "reply drafted, held for review"
+AFTER_PERSON = "after_person"  # the key of console_overlay.json, see `verify`
+ANY_REASON = "*"  # a person closes a ticket with the reason they choose
 
 
 def states_amount(text: str, amount: str) -> bool:
@@ -121,12 +123,23 @@ def load_cases(path: Path = CASES_PATH) -> list[dict[str, Any]]:
 
 # --- verification --------------------------------------------------------------------------
 def verify(case: Mapping[str, Any], obs: Observation) -> list[str]:
-    """Every expectation of the case that the observation does not meet (empty: ok)."""
+    """Every expectation of the case that the observation does not meet (empty: ok).
+
+    `make demo-ui`: `after_person` lists what may be true instead when a person has worked on the
+    ticket. A ticket that nobody touched meets the case's own expectations."""
     expect: Mapping[str, Any] = case["expect"]
+    ways = [expect, *({**expect, **change} for change in expect.get(AFTER_PERSON, []))]
+    found = [(way["ticket_status"], _problems(case, way, obs)) for way in ways]
+    if any(not problems for _, problems in found):
+        return []
+    return next((p for status, p in found if status == obs.ticket_status), found[0][1])
+
+
+def _problems(case: Mapping[str, Any], expect: Mapping[str, Any], obs: Observation) -> list[str]:
     problems: list[str] = []
     if obs.ticket_status != expect["ticket_status"]:
         problems.append(f"ticket_status {obs.ticket_status}, expected {expect['ticket_status']}")
-    if obs.review_reason != expect["review_reason"]:
+    if expect["review_reason"] not in (ANY_REASON, obs.review_reason):
         problems.append(f"review_reason {obs.review_reason}, expected {expect['review_reason']}")
     want_writes = sorted(expect["writes"])
     if sorted(set(obs.executed_writes)) != sorted(set(want_writes)):
@@ -169,7 +182,7 @@ def _describe(case: Mapping[str, Any], obs: Observation) -> str:
         if "issue_credit_note" in expect["writes"]:
             parts.append(f"credit note {obs.credit_note_ref or 'none'}")
     else:
-        parts.append(f"{obs.ticket_status} / {obs.review_reason}")
+        parts.append(" / ".join(str(x) for x in (obs.ticket_status, obs.review_reason) if x))
         parts.append(
             "no write" if not obs.executed_writes else "write(s) " + ", ".join(obs.executed_writes)
         )
@@ -358,6 +371,7 @@ def run_demo(
     recent: Callable[[Sequence[str]], Mapping[str, int]] | None = None,
     replay: bool = True,
     release: Callable[[str], None] | None = None,
+    by_hand: Callable[[Sequence[str]], None] | None = None,
     miss_text: str = MISS_TEXT,
 ) -> int:
     """Post each email, give each approval its run asks for (at most `MAX_APPROVALS` in all),
@@ -366,7 +380,9 @@ def run_demo(
     the reply rate limit (`rate_limit_problems`) or a failed read → 2, nothing posted.
     `replay=False` (the recorder): a model-unavailable run is not called a cassette miss.
     `make demo-ui`: `release(message_id)` waits for a person's decision about the held reply of a
-    case that expects one (`wait_release`), and `miss_text` names a model-unavailable run."""
+    case that expects one (`wait_release`), and `miss_text` names a model-unavailable run.
+    `by_hand(message_ids)` waits, after the last email, for what a person does with the cases that
+    have `after_person`; the lines of the other cases are printed before that wait."""
     if recent is not None:
         try:
             counts = recent(sorted({sender_of(c) for c in cases}))
@@ -380,6 +396,33 @@ def run_demo(
             return 2
     observations: list[Observation] = []
     given_total = 0
+    later: list[tuple[Mapping[str, Any], str, int, datetime]] = []
+
+    def observe(case: Mapping[str, Any], snap: Snapshot, given: int, since: datetime) -> None:
+        to, subjects = mail.messages_for(case, since)
+        observations.append(
+            Observation(
+                case_id=str(case["id"]),
+                ticket_status=snap.ticket_status,
+                review_reason=snap.review_reason,
+                flags=tuple(snap.flags),
+                approvals_given=given,
+                executed_writes=tuple(snap.executed_writes),
+                credit_note_ref=snap.credit_note_ref,
+                mailpit_to=tuple(to),
+                mailpit_subjects=tuple(subjects),
+                held_reply=snap.held_reply,
+                held_reply_text=snap.held_reply_text,
+            )
+        )
+
+    def report(chosen: Sequence[Mapping[str, Any]]) -> bool:
+        lines = outcome_lines(cases, observations, replay=replay, miss_text=miss_text)
+        shown = [line for case, line in zip(cases, lines, strict=True) if case in chosen]
+        for line in shown:
+            out(line)
+        return all(line.endswith(" [ok]") for line in shown)
+
     for case in cases:
         since = datetime.now(UTC)
         message_id = post(case)
@@ -397,26 +440,18 @@ def run_demo(
             snap = db.wait_settled(message_id)
         if snap.pending_approvals and given_total >= MAX_APPROVALS:
             out(redact(f"{case['id']}: stopped after {MAX_APPROVALS} approvals in all"))
-        to, subjects = mail.messages_for(case, since)
-        observations.append(
-            Observation(
-                case_id=str(case["id"]),
-                ticket_status=snap.ticket_status,
-                review_reason=snap.review_reason,
-                flags=tuple(snap.flags),
-                approvals_given=given,
-                executed_writes=tuple(snap.executed_writes),
-                credit_note_ref=snap.credit_note_ref,
-                mailpit_to=tuple(to),
-                mailpit_subjects=tuple(subjects),
-                held_reply=snap.held_reply,
-                held_reply_text=snap.held_reply_text,
-            )
-        )
-    lines = outcome_lines(cases, observations, replay=replay, miss_text=miss_text)
-    for line in lines:
-        out(line)
-    return 0 if all(line.endswith(" [ok]") for line in lines) else 1
+        if by_hand is not None and case["expect"].get(AFTER_PERSON):
+            later.append((case, message_id, given, since))
+        else:
+            observe(case, snap, given, since)
+    if by_hand is None or not later:
+        return 0 if report(cases) else 1
+    waiting = [case for case, *_ in later]
+    ok = report([case for case in cases if case not in waiting])
+    by_hand([message_id for _, message_id, _, _ in later])
+    for case, message_id, given, since in later:
+        observe(case, db.wait_settled(message_id), given, since)
+    return 0 if report(waiting) and ok else 1
 
 
 # --- collaborators of a real run (the running stack) ------------------------------------------
@@ -536,7 +571,9 @@ class DemoDatabase:
         finally:
             await engine.dispose()
         pending = tuple(str(r[0]) for r in requests if r[1] == "awaiting_approval")
-        held = newest is not None and newest[0] == "reply" and newest[1] == "held"
+        # a text that an approver changed stays `approved` while it waits for its release (M7b.2)
+        waits = ("held", "approved") if status == HUMAN_REVIEW else ("held",)
+        held = newest is not None and newest[0] == "reply" and newest[1] in waits
         resuming = any(r[1] == "approved" for r in requests)
         writes: list[str] = []
         credit_note: str | None = None
@@ -753,6 +790,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             out=lambda line: print(redact(line), flush=True),
             clock=fixed,
             address=args.console,
+            mailbox=args.mailpit_url,
             file=args.console_file,
             database_url=settings.database_url.get_secret_value(),
         )
