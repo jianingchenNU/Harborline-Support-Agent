@@ -29,8 +29,8 @@ def _registered_markers(config: pytest.Config) -> set[str]:
     return {line.split(":", 1)[0].strip() for line in config.getini("markers")}
 
 
-def test_exactly_the_sixteen_feature_files_are_parsed() -> None:
-    assert len(FEATURE_FILES) == 16  # 16_model_check_and_drafts added by the owner (M8.0b)
+def test_exactly_the_seventeen_feature_files_are_parsed() -> None:
+    assert len(FEATURE_FILES) == 17  # 17_live_demo added by the owner (M8)
     assert set(_parse_all()) == {p.name for p in FEATURE_FILES}
 
 
@@ -95,7 +95,6 @@ DEFERRED: dict[tuple[str, str], str] = {
     ("11_audit_observability.feature", "Autonomy changes are audited"): NOT_BUILT,
     ("11_audit_observability.feature", "GDPR erasure redacts a contact's messages"): NOT_BUILT,
     # it names two events differently from the code; the owner changes the names in the file
-    ("11_audit_observability.feature", "Every decision is in the append-only audit log"): "M8.2",
 }
 
 
@@ -557,13 +556,14 @@ def test_every_scenario_of_01_to_09_is_bound_or_deferred() -> None:
     assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 
 
-# --- completeness (M7.B6, M7b): every scenario of 14 to 16 is bound, none deferred -----------------
+# --- completeness (M7.B6, M7b): every scenario of 14 to 17 is bound, none deferred -----------------
 @pytest.mark.parametrize(
     ("feature", "count"),
     [
         ("14_console.feature", 9),  # 5 sign-in (M7.B4), 3 held replies and the queue (M7.B6)
         ("15_console_replies.feature", 8),  # M7b
         ("16_model_check_and_drafts.feature", 8),  # M8.0, M8.0b
+        ("17_live_demo.feature", 8),  # M8
     ],
 )
 def test_every_scenario_of_the_console_features_is_bound(feature: str, count: int) -> None:
@@ -583,7 +583,7 @@ def test_every_scenario_of_10_and_11_is_bound_or_deferred() -> None:
         for s in _parse_all()[name].scenarios.values()
         if (name, s.name) not in DEFERRED
     }
-    assert len(expected) == 5
+    assert len(expected) == 6
     reasons = unbound_reasons(expected, _collected())
     assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 

@@ -941,6 +941,7 @@ async def sop_decide(state: SopState, config: RunnableConfig) -> dict[str, Any]:
                 ticket_id=UUID(state["ticket_id"]),
                 type=EVENT_VERDICT,
                 actor=ACTOR_SYSTEM,
+                policy_version=cast(Mapping[str, Any], verdict).get("policy_version"),
                 payload=verdict_event(state, cast(Mapping[str, Any], verdict)),
             )
         return update

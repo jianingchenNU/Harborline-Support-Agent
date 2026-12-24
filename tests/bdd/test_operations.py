@@ -29,10 +29,11 @@ from fakes.live_demo_steps import MODEL, PRICES
 from fakes.live_demo_steps import _run as run_mail
 from fakes.m7b6_env import events, ticket_of
 from fakes.m54b_env import SigningKeys
-from fakes.m54c_env import WorkerDied, World
+from fakes.m54c_env import PhotosOnEveryTicket, WorkerDied, World
 from fakes.m63_env import order_status_mail
 from fakes.sop_env import FINISH, SopScriptModel, call, classification_for
 
+WORKER_EVENTS = ("message.normalized", "reply.sent")  # the first and the last of a run
 F10, F11 = "10_resilience.feature", "11_audit_observability.feature"
 
 
@@ -46,6 +47,10 @@ def test_per_ticket_budget() -> None: ...
 
 @scenario(F10, "Worker crash resumes from the last checkpoint")
 def test_worker_crash_resumes() -> None: ...
+
+
+@scenario(F11, "Every decision is in the append-only audit log")
+def test_every_decision_is_in_the_audit_log() -> None: ...
 
 
 @scenario(F11, "Audit rows cannot be modified")
@@ -171,6 +176,49 @@ def _not_again(run: Any, console: Console, processing: dict[str, Any]) -> None:
 
 
 # --- 11: the audit log --------------------------------------------------------------------------
+@when("a damage claim ticket goes through classification, SOP, approval and sending")
+def _claim(
+    run: Any, console: Console, spans: Any, tmp_path: Path, signing_keys: SigningKeys
+) -> None:
+    async def work() -> None:
+        world = await World.open(
+            tmp_path,
+            signing_keys,
+            api=console.env,
+            autonomy_for=lambda _i: "L1",
+            evidence=PhotosOnEveryTicket(1),
+        )
+        console.world = world
+        parked = await world.park("1150.00", photos=1, intent="damage_claim", claim_type="damage")
+        console.ids, console.ticket = parked.ids, parked.ticket_id
+        await world.approve(parked.approval_id, "sam")
+        assert await (await world.worker("W2")).resume(parked.approval_id) == "processed"
+
+    run(work())
+
+
+@then(parsers.re("ticket_events contain, in order, (?P<listed>.+)"))
+def _in_order(run: Any, console: Console, listed: str) -> None:
+    wanted = json.loads(f"[{listed}]")
+    stored = [e["type"] for e in run(events(console.env, console.ticket))]
+    assert [t for t in stored if t in wanted] == wanted
+
+
+@then("each event has actor, trace_id and policy_version where applicable")
+def _who_and_why(run: Any, console: Console) -> None:
+    stored = run(events(console.env, console.ticket))
+    assert all(e["actor"] for e in stored)
+    # the worker's events are in the trace of the message; the API is not traced
+    first, last = (next(i for i, e in enumerate(stored) if e["type"] == t) for t in WORKER_EVENTS)
+    traced = [e for e in stored[first : last + 1] if not e["actor"].startswith("user:")]
+    assert {e["trace_id"] for e in traced} == {uuid.UUID(console.ids["message_id"]).hex}
+    # the events of a policy calculation name the version of the policy
+    calculated = [e for e in stored if e["type"] in ("sop.verdict", "approval.revalidated")]
+    assert len(calculated) == 2
+    for event in calculated:
+        assert event["policy_version"] == event["payload"]["policy_version"] is not None
+
+
 @when("a database user attempts to UPDATE a row in ticket_events")
 def _update(
     run: Any,
