@@ -467,7 +467,7 @@ test("after signing out, an open page asks to sign in", async () => {
   await old.goto(damagePage);
   await expect(old.getByRole("heading", { name: `Ticket ${DAMAGE}` })).toBeVisible();
   const { name, value } = await sam.sessionCookie();
-  sam.expected = [{ status: 401, path: /^\/v1\/(auth\/me|tickets\/[^/]+)$/ }];
+  sam.expected = [{ status: 401, path: /^\/v1\/(auth\/me|live|tickets\/[^/]+)$/ }];
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in to the console" })).toBeVisible();

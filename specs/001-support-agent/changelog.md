@@ -71,6 +71,7 @@
 - `test_fixture_roles::MODEL_SETTING_OVERRIDES`: one more file, the steps of the live demo, which set the live mode on purpose.
 - `test_m7b5_never_returned_pg`: also walks the new operation "Check the sender again".
 - `ticket-view.test.tsx` (case file): has a refund with an amount, which must be shown.
+- `console.spec.ts` "after signing out …": the open page also asks for the state of live mode and rightly gets 401.
 - `test_feature_collection`: `08` "PII is redacted …" is "not built" instead of "M8.2" (owner decision 5); the exact list of open
   scenarios covers 01 to 09, and a new test covers 10 and 11.
 
