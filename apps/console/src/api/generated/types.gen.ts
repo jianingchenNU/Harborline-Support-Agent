@@ -883,7 +883,8 @@ export type Entities = {
  * ErrorBody
  *
  * The body of every error. `error` is the code; the other keys belong to single codes and
- * are absent otherwise. No error repeats what the client sent.
+ * are absent otherwise. Only `reply_text_rejected` repeats parts of what the client sent: the
+ * passages of the text that a person has to change.
  */
 export type ErrorBody = {
     /**
@@ -911,9 +912,9 @@ export type ErrorBody = {
     /**
      * Findings
      *
-     * `reply_text_rejected`: the checks that refused the text.
+     * `reply_text_rejected`: everything the checks found, the blocks first.
      */
-    findings?: Array<Finding> | null;
+    findings?: Array<TextFinding> | null;
     /**
      * Decision
      *
@@ -1198,6 +1199,30 @@ export type ReleaseBlock = {
 };
 
 /**
+ * ReleaseBody
+ *
+ * `{}` is a valid body and releases the reply as it is.
+ */
+export type ReleaseBody = {
+    /**
+     * Comment
+     */
+    comment?: string;
+    /**
+     * Reply Text
+     *
+     * The changed text, without the signature: the service puts it back.
+     */
+    reply_text?: string | null;
+    /**
+     * Confirmed Amounts
+     *
+     * Promised amounts the person confirms: only those a finding names as `confirmable`.
+     */
+    confirmed_amounts?: Array<Money>;
+};
+
+/**
  * ReleaseResult
  *
  * The same answer when the release is repeated while the draft is `released`.
@@ -1205,6 +1230,8 @@ export type ReleaseBlock = {
 export type ReleaseResult = {
     /**
      * Draft Id
+     *
+     * The released version: a new one when the text changed.
      */
     draft_id: string;
     /**
@@ -1220,9 +1247,56 @@ export type ReleaseResult = {
 };
 
 /**
+ * ReplyCheckBody
+ *
+ * A text and where it would go: with `approval_id` the approval of that request, with
+ * `draft_id` the release of that draft. One of the two.
+ */
+export type ReplyCheckBody = {
+    /**
+     * Reply Text
+     */
+    reply_text: string;
+    /**
+     * Approval Id
+     */
+    approval_id?: string | null;
+    /**
+     * Draft Id
+     */
+    draft_id?: string | null;
+};
+
+/**
+ * ReplyCheckResult
+ *
+ * Nothing is written. The request that sends the text checks it again.
+ */
+export type ReplyCheckResult = {
+    /**
+     * Findings
+     *
+     * The blocks first; empty: nothing found.
+     */
+    findings: Array<TextFinding>;
+    /**
+     * Model Check
+     *
+     * `not_checked`: the model gave no answer, or a finding blocks the text already.
+     */
+    model_check: 'checked' | 'not_checked';
+    /**
+     * Model Findings
+     *
+     * Advice of the model check, never a block.
+     */
+    model_findings: Array<Finding>;
+};
+
+/**
  * ReplyDecisionBody
  *
- * `{}` is a valid body. No reply text can be sent: a release never changes the text.
+ * `{}` is a valid body.
  */
 export type ReplyDecisionBody = {
     /**
@@ -1279,6 +1353,40 @@ export type TakeoverResult = {
      * Absent when no request was ended.
      */
     resume_enqueued?: boolean | null;
+};
+
+/**
+ * TextFinding
+ *
+ * What a code check says about a text a person wrote for the buyer.
+ */
+export type TextFinding = {
+    /**
+     * Check
+     */
+    check: string;
+    /**
+     * Detail
+     *
+     * In plain words: what is wrong and what to change.
+     */
+    detail: string;
+    /**
+     * Effect
+     *
+     * `block`: the text is not accepted like this. `warning`: check it; it may go.
+     */
+    effect: 'block' | 'warning';
+    /**
+     * Passage
+     *
+     * The place as written in the text, when it has one.
+     */
+    passage: string | null;
+    /**
+     * The promised amount, when this person may confirm it (`confirmed_amounts`).
+     */
+    confirmable?: Money | null;
 };
 
 /**
@@ -2228,7 +2336,7 @@ export type DraftsDiscardResponses = {
 export type DraftsDiscardResponse = DraftsDiscardResponses[keyof DraftsDiscardResponses];
 
 export type DraftsReleaseData = {
-    body: ReplyDecisionBody;
+    body: ReleaseBody;
     headers?: {
         /**
          * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
@@ -2267,7 +2375,7 @@ export type DraftsReleaseErrors = {
      */
     409: ErrorBody;
     /**
-     * Refused as sent: `validation_error`
+     * Refused as sent: `validation_error`, `reply_text_rejected`
      */
     422: ErrorBody;
 };
@@ -2327,6 +2435,54 @@ export type TicketsEventsResponses = {
 };
 
 export type TicketsEventsResponse = TicketsEventsResponses[keyof TicketsEventsResponses];
+
+export type ReplyCheckData = {
+    body: ReplyCheckBody;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/reply-check';
+};
+
+export type ReplyCheckErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `origin_not_allowed`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type ReplyCheckError = ReplyCheckErrors[keyof ReplyCheckErrors];
+
+export type ReplyCheckResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReplyCheckResult;
+};
+
+export type ReplyCheckResponse = ReplyCheckResponses[keyof ReplyCheckResponses];
 
 export type TicketsTakeoverData = {
     body?: never;

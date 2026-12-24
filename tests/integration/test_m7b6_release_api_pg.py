@@ -271,7 +271,6 @@ async def test_the_draft_must_belong_to_the_ticket(env: Env, decision: str) -> N
     "body",
     [
         {"body_text": "Send this instead."},
-        {"reply_text": "Send this instead."},
         {"to_addr": "attacker@evil.example"},
         {"comment": "x" * 1001},
         {"comment": "a\x00b"},
@@ -284,6 +283,9 @@ async def test_nothing_but_a_comment_is_accepted(env: Env, body: dict[str, Any])
     for decision in ("release", "discard"):
         response = await env.call(lee, "POST", path(ticket, draft, decision), body)
         assert answer(response) == (422, {"error": "validation_error"})
+    # M7b.2: a release takes a text, a discard does not
+    response = await discard(env, lee, ticket, draft, reply_text="Send this instead.")
+    assert answer(response) == (422, {"error": "validation_error"})
     await assert_nothing_written(env, ticket, draft)
 
 

@@ -1,0 +1,13 @@
+# The amounts a supervisor or finance user may confirm in a person's own reply (M7b.2, owner
+# decision 2026-12-23): each at most this much in USD. The rates are for this limit only, never
+# for a payment; a currency that is not here cannot be confirmed.
+version: "2026.12.1"
+as_of: "2026-12-23"
+limit_usd: "2000"
+units_per_usd:
+  USD: "1"
+  EUR: "0.92"
+  GBP: "0.79"
+  AUD: "1.5"
+  JPY: "150"
+  BHD: "0.376"

@@ -23,34 +23,23 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, f
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.drafting.checks import language_findings
 from api.approvals import minting
 from api.approvals.errors import ApiError
 from api.approvals.keys import KEY_INVALIDATED, KeyState, key_state, key_to_give
 from api.auth import AuthenticatedUser
-from common.approvals.models import ApprovalDecision, ApprovalRequest, ReplyDraft, TicketTakeover
-from common.lexicon import LANGUAGES, UNKNOWN_LANGUAGE, UNKNOWN_LANGUAGE_DETAIL
+from api.person_draft import (
+    REPLY_TEXT_REJECTED,
+    accepted_text,
+    check_text,
+    store_person_draft,
+    text_context,
+)
+from api.person_text import BLOCK, DEFAULT_OWN_DOMAINS, Finding, reply_text_findings
+from common.approvals.models import ApprovalDecision, ApprovalRequest, TicketTakeover
 from common.logging import get_logger
 from common.money import Money
-from common.money_text import amounts_in_text, unreadable_amounts
-from common.reply_numbers import (
-    UNTRACED_NUMBER,
-    ReplyEvidence,
-    address_findings,
-    bank_detail_findings,
-    commitment_number_findings,
-    in_scope_numbers,
-    traced_date_findings,
-)
 from common.tickets import Ticket, TicketStatus, agent_actionable, append_event, set_status
 from common.tickets.models import Message
-from guards.output import (
-    evidence_from,
-    extract_percentages,
-    internal_data_findings,
-    pii_findings,
-    unreadable_dates,
-)
 from policy import PolicyError, PolicyVerdict, evaluate
 from policy.actions import payload_hash
 from policy.facts import FACTS_BY_POLICY
@@ -60,15 +49,11 @@ _log = get_logger(__name__)
 
 AWAITING = "awaiting_approval"
 MAX_REPLY_TEXT_CHARS = 20_000
-REPLY_TEXT_REJECTED = "reply_text_rejected"
-CHECK_FAILED = "check_failed"  # S4: a check that raised; the text is refused
 # M6.2b change F: the advisory Haiku check of an approver's text
 # (`await reply_guard(body_text, ticket_id=..., message_id=...) -> [{check, detail}]`)
 ReplyGuard = Callable[..., Awaitable[list[dict[str, str]]]]
 REPLY_GUARD_TIMEOUT_S = 30.0
 GUARD_UNAVAILABLE = "guard_unavailable"
-NO_DRAFT_LANGUAGE = "en"  # an approver's text for a message with no draft (`draft_language`)
-DEFAULT_OWN_DOMAINS = frozenset({"harborline.example"})
 MONEY_TOOLS = frozenset({"issue_credit_note", "issue_refund"})
 TAKEOVER_ROLES = frozenset({"specialist", "supervisor", "finance", "compliance", "admin"})
 ESCALATED_TAKEOVER_ROLES = frozenset({"compliance", "admin"})
@@ -285,209 +270,46 @@ def _edit(req: ApprovalRequest, edited: EditedAction | None, flags: frozenset[st
     )
 
 
-# --- the approver's reply text (M6.1 change F) ------------------------------------------------
-def _action_amounts(actions: Sequence[Mapping[str, Any]]) -> set[tuple[int, str]]:
-    found: set[tuple[int, str]] = set()
-    for action in actions:
-        payload = action.get("payload")
-        amount = payload.get("amount") if isinstance(payload, Mapping) else None
-        if isinstance(amount, Mapping):
-            fields = cast(Mapping[str, Any], amount)
-            minor, currency = fields.get("amount_minor"), fields.get("currency")
-            if isinstance(minor, int) and isinstance(currency, str):
-                found.add((minor, currency))
-    return found
-
-
-def reply_text_findings(
-    reply_text: str,
-    actions: Sequence[Mapping[str, Any]],
-    *,
-    language: str | None,
-    verdicts: Sequence[Mapping[str, Any]] = (),
-    recipient: str | None = None,
-    own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
-    evidence_snapshot: object = None,
-    message_id: UUID | str | None = None,
-) -> list[dict[str, str]]:
-    """The code checks of an approver's text (change F: they block): a blank text is
-    `empty_reply`; every money amount of the text must be the amount of one of the actions the
-    decision approves (after an edit, the edited amount; the superseded one is refused) else
-    `amount_mismatch`. M6.2b adds the output guard's code checks (`guards.output`): a
-    percentage no verdict carries (`unauthorized_discount`), internal data (`internal_data`),
-    another party's email, phone, IBAN or street address (`other_party_pii`; the ticket's sender
-    and our own domains are not other parties). A detail names a kind or the amount in minor
-    units, never the text. M6 gate round 1: amounts in ordinary written forms are read by the one
-    shared reader (`common.money_text`), and a number beside a currency or percent word that
-    cannot be read is `unreadable_amount`; M6 gate round 2: a number beside a month name that
-    is no complete date is `unreadable_date`.
-
-    Owner ruling 2026-12-22: the text is read with the lists of `language`, the language of the
-    message's latest draft (lead ruling L2); a missing or unknown one refuses the text
-    (`unknown_language`) whatever it says. The language check runs on the text and on each of its
-    sentences (`wrong_language`, L9). With the evidence of the run that wrote the draft
-    (`reply_drafts.evidence_snapshot`, version 4): every complete date traces to it
-    (`untraced_commitment`, B1), every digit number of a commitment sentence is accounted for
-    and every web address is held (`untraced_number`, B2); without a valid snapshot a text with
-    anything those checks need fails closed (L10). A check that raises refuses the text with
-    `check_failed` (a 422), never an error of the request."""
-    if not reply_text.strip():
-        return [{"check": "empty_reply", "detail": "the reply text is empty"}]
-    if language not in LANGUAGES:
-        return [{"check": UNKNOWN_LANGUAGE, "detail": UNKNOWN_LANGUAGE_DETAIL}]
-    try:
-        return _reply_text_checks_of(
-            reply_text,
-            actions,
-            lang=language,
-            verdicts=verdicts,
-            recipient=recipient,
-            own_domains=tuple(own_domains),
-            evidence_snapshot=evidence_snapshot,
-            message_id=None if message_id is None else str(message_id),
-        )
-    except Exception as err:  # S4: the text is refused, the request does not fail
-        _log.warning("reply_text_check_failed", error=type(err).__name__)
-        return [{"check": CHECK_FAILED, "detail": "the checks of the text failed; it is refused"}]
-
-
-def _reply_text_checks_of(
-    reply_text: str,
-    actions: Sequence[Mapping[str, Any]],
-    *,
-    lang: str,
-    verdicts: Sequence[Mapping[str, Any]],
-    recipient: str | None,
-    own_domains: tuple[str, ...],
-    evidence_snapshot: object,
-    message_id: str | None,
-) -> list[dict[str, str]]:
-    allowed = _action_amounts(actions)  # the payload's amounts only
-    findings: list[dict[str, str]] = []
-    for money in amounts_in_text(reply_text, lang=lang):
-        if (money.amount_minor, money.currency) not in allowed:
-            findings.append(
-                {
-                    "check": "amount_mismatch",
-                    "detail": f"{money.currency} {money.amount_minor} (minor units) is not an"
-                    " amount of the approved actions",
-                }
-            )
-    findings += [
-        {
-            "check": "unreadable_amount",
-            "detail": "a number beside a currency or percent word cannot be read (a number word"
-            " or a multiplier); write it in digits",
-        }
-        for _ in unreadable_amounts(reply_text, lang=lang)
-    ]
-    findings += [
-        {
-            "check": "unreadable_date",
-            "detail": "a number beside a month name cannot be read as a complete date; write"
-            " the day, month and year",
-        }
-        for _ in unreadable_dates(reply_text, lang=lang)
-    ]
-    allowed_percentages = evidence_from(verdicts=verdicts).percentages
-    for pct in dict.fromkeys(extract_percentages(reply_text, lang=lang)):
-        if pct not in allowed_percentages:
-            findings.append(
-                {
-                    "check": "unauthorized_discount",
-                    "detail": f"a percentage of {pct} that no verdict carries",
-                }
-            )
-    findings += evidence_checks(
-        reply_text, evidence_snapshot, lang=lang, own_domains=own_domains, message_id=message_id
-    )
-    findings += [f.as_dict() for f in internal_data_findings(reply_text)]
-    findings += [
-        f.as_dict() for f in pii_findings(reply_text, recipient=recipient, own_domains=own_domains)
-    ]
-    findings += [f.as_dict() for f in language_findings(reply_text, lang, sentences_of=reply_text)]
-    return findings
-
-
-def evidence_checks(
-    reply_text: str,
-    snapshot: object,
-    *,
-    lang: str,
-    own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
-    message_id: str | None = None,
-) -> list[dict[str, str]]:
-    """The checks of an approver's text that need the evidence of the run (owner ruling
-    2026-12-22): its dates (B1), the digit numbers of its commitment sentences (B2) and its web
-    addresses. No valid snapshot (an older version, another message, none): one finding when the
-    text has anything these checks need, none otherwise (L10)."""
-    try:
-        evidence = ReplyEvidence.from_json(snapshot, message_id=message_id)
-    except ValueError:
-        if not in_scope_numbers(reply_text, lang=lang):
-            return []
-        return [
-            {
-                "check": UNTRACED_NUMBER,
-                "detail": "the evidence of the run is not available for this draft, so no number"
-                " in the text can be traced; ask the agent for a new draft",
-            }
-        ]
-    found = traced_date_findings(reply_text, evidence, lang=lang)
-    found += commitment_number_findings(reply_text, evidence, lang=lang)
-    found += address_findings(reply_text, evidence, own_domains=own_domains)
-    found += bank_detail_findings(reply_text, evidence, lang=lang)
-    return [f.as_dict() for f in found]
-
-
+# --- the approver's reply text (M6.1 change F; the checks are those of `api.person_text`) --------
 async def _reply_text_checks(
     session: AsyncSession,
     req: ApprovalRequest,
     edit: EditResult | None,
     reply_text: str,
     own_domains: Iterable[str],
-) -> list[dict[str, str]]:
-    approved = edit.actions if edit is not None else _current_actions(req)
+) -> list[Finding]:
     message = await session.get(Message, req.message_id)
-    return reply_text_findings(
-        reply_text,
-        approved,
-        language=await draft_language(session, req.message_id),
-        verdicts=[v for v in _as_list(req.verdicts) if isinstance(v, Mapping)],
+    context = await text_context(
+        session,
+        req.ticket_id,
+        req.message_id,
         recipient=message.from_addr if message is not None else None,
-        own_domains=own_domains,
-        evidence_snapshot=await draft_evidence(session, req.message_id),
-        message_id=req.message_id,
+        approved=edit.actions if edit is not None else _current_actions(req),
+        proposed=_as_list(req.actions),
+        verdicts=[v for v in _as_list(req.verdicts) if isinstance(v, Mapping)],
     )
+    # an approval has an action, so nobody can confirm another amount here
+    return check_text(context, reply_text, roles=(), own_domains=own_domains)
 
 
-async def draft_language(session: AsyncSession, message_id: UUID) -> str:
-    """Lead ruling L2: the language of the message's latest draft (code decided it), the same for
-    the checks of an approver's text and for the draft version that stores it; a message with no
-    draft at all gets `NO_DRAFT_LANGUAGE`. A stored language that is missing or unknown is
-    returned as it is, and the checks refuse the text."""
-    stmt = (
-        select(ReplyDraft.language)
-        .where(ReplyDraft.message_id == message_id)
-        .order_by(ReplyDraft.version.desc())
-        .limit(1)
-    )
-    rows = (await session.execute(stmt)).all()
-    if not rows:
-        return NO_DRAFT_LANGUAGE
-    return rows[0][0]
+def reply_comes_later(req: ApprovalRequest) -> bool:
+    """Step 1 of a claim: a money action follows, and the agent writes a new draft for it, so a
+    text given now would be lost."""
+    return any(a.get("follow_up") for a in _current_actions(req))
 
 
-async def draft_evidence(session: AsyncSession, message_id: UUID) -> object:
-    """M6 gate 3: the evidence snapshot of the latest draft the agent wrote for the message (an
-    approver's version carries its draft's snapshot too); None when there is none."""
-    stmt = (
-        select(ReplyDraft.evidence_snapshot)
-        .where(ReplyDraft.message_id == message_id, ReplyDraft.author == "agent")
-        .order_by(ReplyDraft.version.desc())
-        .limit(1)
-    )
-    return (await session.execute(stmt)).scalar_one_or_none()
+async def approval_text_findings(
+    session: AsyncSession,
+    ticket_id: UUID,
+    approval_id: UUID,
+    reply_text: str,
+    own_domains: Iterable[str],
+) -> tuple[UUID, list[Finding]] | None:
+    """(message id, the findings a plain approval with this text would get now)."""
+    req = await session.get(ApprovalRequest, approval_id)
+    if req is None or req.ticket_id != ticket_id:
+        return None
+    return req.message_id, await _reply_text_checks(session, req, None, reply_text, own_domains)
 
 
 async def reply_text_precheck(
@@ -516,7 +338,8 @@ async def reply_text_precheck(
         edit = _edit(req, body.edited_action, _flags(ticket)) if body.decision == "edit" else None
     except ApiError:
         return None
-    if await _reply_text_checks(session, req, edit, body.reply_text, own_domains):
+    findings = await _reply_text_checks(session, req, edit, body.reply_text, own_domains)
+    if reply_comes_later(req) or any(f["effect"] == BLOCK for f in findings):
         return None
     return (req.ticket_id, req.message_id)
 
@@ -552,66 +375,6 @@ async def advisory_findings(
         for f in found
         if isinstance(f, Mapping)
     ]
-
-
-async def _store_reply_text(
-    session: AsyncSession,
-    req: ApprovalRequest,
-    user: AuthenticatedUser,
-    reply_text: str,
-    findings: Sequence[Mapping[str, str]] = (),
-) -> None:
-    """The approver's text as the next draft version of the request's message (status
-    `approved`, author and `edited_by` the user); the earlier versions become `superseded`."""
-    rows = (
-        (
-            await session.execute(
-                select(ReplyDraft)
-                .where(ReplyDraft.message_id == req.message_id)
-                .order_by(ReplyDraft.version)
-                .with_for_update()
-            )
-        )
-        .scalars()
-        .all()
-    )
-    latest = next((r for r in reversed(rows) if r.status != "superseded"), None)
-    for row in rows:
-        if row.status != "superseded":
-            row.status = "superseded"
-    language = await draft_language(session, req.message_id)  # the language of the checks
-    if latest is not None:
-        kind, subject = latest.kind, latest.subject
-    else:
-        ticket = await session.get(Ticket, req.ticket_id)
-        message = await session.get(Message, req.message_id)
-        original = " ".join(((message.subject if message else None) or "").split())
-        ref = ticket.ref if ticket is not None else ""
-        kind, subject = "reply", f"[{ref}] Re: {original}".strip()
-    session.add(
-        ReplyDraft(
-            id=uuid4(),
-            ticket_id=req.ticket_id,
-            message_id=req.message_id,
-            version=(rows[-1].version if rows else 0) + 1,
-            kind=kind,
-            language=language,
-            subject=subject,
-            body_text=reply_text,
-            paragraphs=[],
-            citations=[],
-            commitments=[],
-            status="approved",
-            author=_actor(user),
-            edited_by=user.user_id,
-            findings=[dict(f) for f in findings],
-            # M6 gate 3: the approver's text was judged by the evidence of the agent's draft
-            evidence_snapshot=next(
-                (r.evidence_snapshot for r in reversed(rows) if r.author == "agent"), None
-            ),
-        )
-    )
-    await session.flush()
 
 
 # --- takeover (§6.4) -----------------------------------------------------------------------------
@@ -870,10 +633,14 @@ async def _give_key(
         raise ApiError(422, "edit_not_allowed")
     edit = _edit(req, body.edited_action, flags) if body.decision == "edit" else None
     if body.reply_text is not None:
+        if reply_comes_later(req):
+            raise ApiError(422, "edit_not_allowed")
         # the code checks again, on the locked rows: a change since the precheck wins
-        findings = await _reply_text_checks(session, req, edit, body.reply_text, own_domains)
-        if findings:
-            raise ApiError(422, REPLY_TEXT_REJECTED, {"findings": findings})
+        _, warnings = accepted_text(
+            await _reply_text_checks(session, req, edit, body.reply_text, own_domains)
+        )
+    else:
+        warnings = []
     before = set(req.approvers_required)
     required = set(before)
     extra: dict[str, Any] = {}
@@ -912,7 +679,15 @@ async def _give_key(
         )
     if body.reply_text is not None:
         # change F: the advisory Haiku findings were made before this transaction
-        await _store_reply_text(session, req, user, body.reply_text, advisory)
+        await store_person_draft(
+            session,
+            ticket,
+            await session.get_one(Message, req.message_id),
+            user,
+            body.reply_text,
+            status="approved",
+            findings=[*warnings, *advisory],
+        )
         extra = {**extra, "reply_edited": True}
     # S11: approvers recomputed from the stored facts; widen only
     required |= _recomputed_approvers(req, _current_actions(req), flags)
@@ -1012,11 +787,15 @@ async def _give_key(
 SessionFactory = Callable[[], AsyncSession]
 
 __all__ = [
+    "DEFAULT_OWN_DOMAINS",
+    "GUARD_UNAVAILABLE",
+    "REPLY_TEXT_REJECTED",
     "DecisionBody",
     "Outcome",
     "ReplyGuard",
     "SessionFactory",
     "advisory_findings",
+    "approval_text_findings",
     "decide",
     "reply_text_findings",
     "reply_text_precheck",

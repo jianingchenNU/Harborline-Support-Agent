@@ -145,18 +145,20 @@ async def _claim_or_hold(
     if to_addr is not None:
         await lock_recipient(session, to_addr)
     hold = await _last_hold(session, ticket_id, draft_id)
-    if (
-        hold is None
-        or hold.at >= decision.at
-        or await newest_draft_id(session, ticket_id) != draft_id
-    ):
+    # A text that was changed at its release was never held itself: the decision has the reason.
+    if hold is None and draft.edited_by is not None:
+        hold_reason = decision.hold_reason
+    else:
+        stands = hold is not None and hold.at < decision.at
+        hold_reason = str(hold.payload.get("reason") or "") if hold and stands else None
+    if hold_reason is None or await newest_draft_id(session, ticket_id) != draft_id:
         reason, counted_at = TICKET_CHANGED, None
     else:
         facts = await reply_facts(
             session,
             ticket,
             message,
-            hold_reason=str(hold.payload.get("reason") or ""),
+            hold_reason=hold_reason,
             mail_status=None,
             wall_now=wall_now,
         )

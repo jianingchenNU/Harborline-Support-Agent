@@ -2,17 +2,18 @@
 
 import { useId, useState } from "react";
 
-import { api } from "@/api/client";
+import { api, type ApiError } from "@/api/client";
 import { hasRole, useUser } from "@/api/session";
 import type {
   DiscardResult,
   ReleaseResult,
-  ReplyDecisionBody,
+  ReleaseBody,
   TicketDetail,
   TicketDraft,
 } from "@/api/types";
 import { ConfirmPanel } from "@/components/confirm-panel";
 import { ConflictNotice } from "@/components/conflict-notice";
+import { ReplyEditor } from "@/components/reply-editor";
 import { Section } from "@/components/section";
 import { DraftCard } from "@/components/tickets/drafts";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
 import { useDecision } from "@/hooks/use-decision";
 import { holdReasonText, releaseOffer } from "@/lib/hold-reasons";
+import { changedText, type ReplyInput, splitSignature } from "@/lib/reply-text";
 import { ticketPath } from "@/lib/ticket-links";
 
 type Action = "release" | "discard";
@@ -129,7 +131,7 @@ const WORDS = {
   release: {
     title: "Release this reply?",
     effect:
-      "The reply is sent to the buyer exactly as shown. Its text cannot be changed, and a sent reply cannot be called back.",
+      "The reply is sent to the buyer with the text below. You can change it first; the text before the change is kept. A sent reply cannot be called back.",
     button: "Yes, release and send",
   },
   discard: {
@@ -150,11 +152,10 @@ function DecisionForm({
   draft: TicketDraft | undefined;
   onClose: () => void;
 }) {
-  const commentId = useId();
   const held = ticket.held_reply;
   const decision = useDecision({
     version: reviewedReply(held, action),
-    send: (body: ReplyDecisionBody, version) => {
+    send: (body: ReleaseBody, version) => {
       const [draftId = ""] = String(version).split(" ");
       return api<ReleaseResult | DiscardResult>("POST", decisionPath(ticket, draftId, action), {
         body,
@@ -188,36 +189,87 @@ function DecisionForm({
       )}
       {action === "release" && draft && <Unanswered ticket={ticket} draft={draft} />}
       <ConflictNotice decision={decision} onClose={allowed ? undefined : onClose} />
-      <form
+      <DecisionFields
         key={decision.formKey}
-        className="grid gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const comment = new FormData(event.currentTarget).get("comment");
-          if (allowed) void decision.decide({ comment: String(comment ?? "") });
-        }}
-      >
-        <Label htmlFor={commentId}>Comment (optional, for the audit trail)</Label>
-        <Textarea id={commentId} name="comment" maxLength={1000} readOnly={decision.locked} />
-        <div className="flex gap-2">
-          <Button
-            type="submit"
-            variant={action === "discard" ? "destructive" : "default"}
-            disabled={decision.locked || !allowed}
-          >
-            {state.status === "sending" ? "Sending your decision…" : WORDS[action].button}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={state.status === "sending"}
-            onClick={onClose}
-          >
-            Cancel
-          </Button>
-        </div>
-      </form>
+        action={action}
+        ticketId={ticket.id}
+        draft={draft}
+        locked={decision.locked}
+        allowed={allowed}
+        sending={state.status === "sending"}
+        refused={state.status === "refused" ? state.error : null}
+        onDecide={(body) => void decision.decide(body)}
+        onClose={onClose}
+      />
     </ConfirmPanel>
+  );
+}
+
+function DecisionFields({
+  action,
+  ticketId,
+  draft,
+  locked,
+  allowed,
+  sending,
+  refused,
+  onDecide,
+  onClose,
+}: {
+  action: Action;
+  ticketId: string;
+  draft: TicketDraft | undefined;
+  locked: boolean;
+  allowed: boolean;
+  sending: boolean;
+  refused: ApiError | null;
+  onDecide: (body: ReleaseBody) => void;
+  onClose: () => void;
+}) {
+  const commentId = useId();
+  // The draft the form began with: another one locks the form until the person begins again.
+  const [reviewed] = useState(draft);
+  const stored = splitSignature(reviewed?.body_text ?? "");
+  const [reply, setReply] = useState<ReplyInput>({ text: stored.text, confirmed: [] });
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const comment = new FormData(event.currentTarget).get("comment");
+        if (!allowed) return;
+        onDecide({
+          comment: String(comment ?? ""),
+          ...(action === "release" && changedText(reviewed?.body_text, reply)),
+        });
+      }}
+    >
+      {action === "release" && reviewed && (
+        <ReplyEditor
+          ticketId={ticketId}
+          target={{ draft_id: reviewed.id }}
+          value={reply}
+          onChange={setReply}
+          signature={stored.signature}
+          refused={refused}
+          locked={locked}
+        />
+      )}
+      <Label htmlFor={commentId}>Comment (optional, for the audit trail)</Label>
+      <Textarea id={commentId} name="comment" maxLength={1000} readOnly={locked} />
+      <div className="flex gap-2">
+        <Button
+          type="submit"
+          variant={action === "discard" ? "destructive" : "default"}
+          disabled={locked || !allowed}
+        >
+          {sending ? "Sending your decision…" : WORDS[action].button}
+        </Button>
+        <Button type="button" variant="outline" disabled={sending} onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -270,7 +322,7 @@ function doneText(result: ReleaseResult | DiscardResult): string {
 function ReleaseAgain({ ticket, draft }: { ticket: TicketDetail; draft: TicketDraft }) {
   const decision = useDecision({
     version: draft.id,
-    send: (body: ReplyDecisionBody, draftId) =>
+    send: (body: ReleaseBody, draftId) =>
       api<ReleaseResult>("POST", decisionPath(ticket, String(draftId), "release"), { body }),
     reload: ["/v1/tickets"],
   });

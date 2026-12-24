@@ -51,7 +51,7 @@ _SHOWN = {
     "message.received": "message_id rfc_message_id threaded_by",
     "message.reply_uncertain": "draft_id outbound_id",
     "reply.failed": "draft_id outbound_id reason",
-    "reply.released": "draft_id reason",
+    "reply.released": "draft_id reason edited previous_draft_id confirmed_amounts",
     "reply.sent": "draft_id outbound_id message_id",
     "risk_gate.decided": "message_id action_type entity_id idempotency_key outcome approvers"
     " reasons review_reason",

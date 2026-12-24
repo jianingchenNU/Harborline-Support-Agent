@@ -1015,7 +1015,7 @@
     "/v1/tickets/{ticket_id}/drafts/{draft_id}/release": {
       "post": {
         "summary": "Release a held reply",
-        "description": "Records the decision; the worker checks again and sends, at most once.",
+        "description": "Records the decision, with a changed text as a new version by this person; the worker checks again and sends, at most once.",
         "operationId": "drafts_release",
         "parameters": [
           {
@@ -1056,7 +1056,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReplyDecisionBody"
+                "$ref": "#/components/schemas/ReleaseBody"
               }
             }
           }
@@ -1130,9 +1130,10 @@
             }
           },
           "422": {
-            "description": "Refused as sent: `validation_error`",
+            "description": "Refused as sent: `validation_error`, `reply_text_rejected`",
             "x-error-codes": [
-              "validation_error"
+              "validation_error",
+              "reply_text_rejected"
             ],
             "content": {
               "application/json": {
@@ -1198,6 +1199,118 @@
             "description": "Not signed in: `unauthenticated`",
             "x-error-codes": [
               "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`",
+            "x-error-codes": [
+              "validation_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
+    "/v1/tickets/{ticket_id}/reply-check": {
+      "post": {
+        "summary": "Check a text before it is sent",
+        "description": "Reads only. The code checks, and the advice of the model check.",
+        "operationId": "reply_check",
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ticket Id"
+            }
+          },
+          {
+            "name": "X-Harborline-Console",
+            "in": "header",
+            "required": false,
+            "description": "Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyCheckBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyCheckResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `origin_not_allowed`",
+            "x-error-codes": [
+              "origin_not_allowed"
             ],
             "content": {
               "application/json": {
@@ -3085,7 +3198,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/Finding"
+                  "$ref": "#/components/schemas/TextFinding"
                 },
                 "type": "array"
               },
@@ -3094,7 +3207,7 @@
               }
             ],
             "title": "Findings",
-            "description": "`reply_text_rejected`: the checks that refused the text."
+            "description": "`reply_text_rejected`: everything the checks found, the blocks first."
           },
           "decision": {
             "anyOf": [
@@ -3137,7 +3250,7 @@
           "error"
         ],
         "title": "ErrorBody",
-        "description": "The body of every error. `error` is the code; the other keys belong to single codes and\nare absent otherwise. No error repeats what the client sent."
+        "description": "The body of every error. `error` is the code; the other keys belong to single codes and\nare absent otherwise. Only `reply_text_rejected` repeats parts of what the client sent: the\npassages of the text that a person has to change."
       },
       "ExecutedAction": {
         "properties": {
@@ -3611,12 +3724,50 @@
         "title": "ReleaseBlock",
         "description": "The error a release would get now."
       },
+      "ReleaseBody": {
+        "properties": {
+          "comment": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Comment",
+            "default": ""
+          },
+          "reply_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Text",
+            "description": "The changed text, without the signature: the service puts it back."
+          },
+          "confirmed_amounts": {
+            "items": {
+              "$ref": "#/components/schemas/Money"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Confirmed Amounts",
+            "description": "Promised amounts the person confirms: only those a finding names as `confirmable`.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReleaseBody",
+        "description": "`{}` is a valid body and releases the reply as it is."
+      },
       "ReleaseResult": {
         "properties": {
           "draft_id": {
             "type": "string",
             "format": "uuid",
-            "title": "Draft Id"
+            "title": "Draft Id",
+            "description": "The released version: a new one when the text changed."
           },
           "status": {
             "type": "string",
@@ -3639,6 +3790,84 @@
         "title": "ReleaseResult",
         "description": "The same answer when the release is repeated while the draft is `released`."
       },
+      "ReplyCheckBody": {
+        "properties": {
+          "reply_text": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Reply Text"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reply_text"
+        ],
+        "title": "ReplyCheckBody",
+        "description": "A text and where it would go: with `approval_id` the approval of that request, with\n`draft_id` the release of that draft. One of the two."
+      },
+      "ReplyCheckResult": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/TextFinding"
+            },
+            "type": "array",
+            "title": "Findings",
+            "description": "The blocks first; empty: nothing found."
+          },
+          "model_check": {
+            "type": "string",
+            "enum": [
+              "checked",
+              "not_checked"
+            ],
+            "title": "Model Check",
+            "description": "`not_checked`: the model gave no answer, or a finding blocks the text already."
+          },
+          "model_findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array",
+            "title": "Model Findings",
+            "description": "Advice of the model check, never a block."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "findings",
+          "model_check",
+          "model_findings"
+        ],
+        "title": "ReplyCheckResult",
+        "description": "Nothing is written. The request that sends the text checks it again."
+      },
       "ReplyDecisionBody": {
         "properties": {
           "comment": {
@@ -3651,7 +3880,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ReplyDecisionBody",
-        "description": "`{}` is a valid body. No reply text can be sent: a release never changes the text."
+        "description": "`{}` is a valid body."
       },
       "SessionUser": {
         "properties": {
@@ -3747,6 +3976,61 @@
           "open_approvals"
         ],
         "title": "TakeoverResult"
+      },
+      "TextFinding": {
+        "properties": {
+          "check": {
+            "type": "string",
+            "title": "Check"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "In plain words: what is wrong and what to change."
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "block",
+              "warning"
+            ],
+            "title": "Effect",
+            "description": "`block`: the text is not accepted like this. `warning`: check it; it may go."
+          },
+          "passage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passage",
+            "description": "The place as written in the text, when it has one."
+          },
+          "confirmable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The promised amount, when this person may confirm it (`confirmed_amounts`)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "check",
+          "detail",
+          "effect",
+          "passage"
+        ],
+        "title": "TextFinding",
+        "description": "What a code check says about a text a person wrote for the buyer."
       },
       "TicketApproval": {
         "properties": {
