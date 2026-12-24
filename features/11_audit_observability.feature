@@ -6,7 +6,7 @@ Feature: Audit trail and observability
 
   Scenario: Every decision is in the append-only audit log
     When a damage claim ticket goes through classification, SOP, approval and sending
-    Then ticket_events contain, in order, "ticket.created", "classified", "sop.started", "policy.verdict", "approval.requested", "approval.decided", "action.executed", "reply.sent"
+    Then ticket_events contain, in order, "ticket.created", "message.classified", "sop.started", "sop.verdict", "approval.requested", "approval.decided", "action.executed", "reply.sent"
     And each event has actor, trace_id and policy_version where applicable
 
   Scenario: Audit rows cannot be modified
