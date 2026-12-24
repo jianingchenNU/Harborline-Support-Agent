@@ -70,7 +70,7 @@ The work is accepted. Three findings of the golden set are fixed in PR #12, with
 1. **Reply language** (`gn-20`): from the stored classification, also for "Draft with AI"; lingua without a valid one.
    **Not taken literally:** for a mail that intake translated, the classifier reads our English translation and answers "en" (10 of the 11
    foreign golden mails it classified). Its language would have answered German, French or Dutch buyers in English. For a translated mail
-   lingua reads the original as before. Finnish still gets English with the offer.
+   lingua reads the original as before, and the language found at intake decides when lingua cannot. Finnish still gets English with the offer.
 2. **Several questions in one mail** (`gn-13`): a missing fact (`needs_info`) no longer stops the other subtasks; every other reason
    does. In the other order, a complete claim plus a question that lacks a fact reaches the approver, and the reply still asks for the fact.
 3. **A claim whose draft is held** (`gn-05`): the model check gets the typed claim lines, marked as stated by the buyer and not
@@ -86,7 +86,18 @@ The work is accepted. Three findings of the golden set are fixed in PR #12, with
 - `sop.verdict` also fills the event's `policy_version` column, for `11` "Every decision is in the append-only audit log", which is now bound
   (all events have an actor; the worker's have the trace id; verdict and re-validation have the policy version).
 - The results after the fixes are separate files (`-r2`, `-r3`), marked as not blind. The blind file and its report are unchanged; the
-  replay test compares the code with the newest file, as for every suite.
+  replay test compares the code with the newest file, as for every suite. They name commit 6409195, but were recorded with the fixes
+  in the working tree, before the commit. In `reply-m8-test` the known case `rm-03` now ends as expected (3 of 4 before, 4 of 4 after).
+
+**Check of these changes (one review: FAIL; fixed)**
+1. **Blocking:** in an overpayment refund the claim lines are not checked against the order, so words of the mail taken for an item code could
+   reach the model check. It now gets only lines that are on the ERP order, and none for an overpayment.
+2. A short translated mail that lingua cannot decide was answered in English. The language found at intake now counts there.
+3. The report of `reply-m8-test-r2` says that it is not blind; two docstrings were out of date.
+
+Known and not changed: when the second writing of a held draft fails because of the budget or the model, the claim still goes to a person without an
+approval request (these reasons stop a run); when an approver writes their own full answer to a mail with an open question, the ticket still waits
+for the buyer (as `gn-14`, M8.10).
 
 **The five known cases, before and after (not blind, one recording, USD 0.249 with all suites):**
 

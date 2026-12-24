@@ -18,9 +18,9 @@ to `human_review`.
 
 SOPs (M5.2, plan §4.3): `plan_subtasks → run_sop` (the SOP subgraph `agent.sop.graph`, once
 per subtask, in plan order) `→ risk_gate → update_ticket`. A review reason of an SOP run
-(`step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`,
-`unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`) goes straight to
-`human_review`, as does one of the gate (`action_proposed`, `escalation_required`,
+(`step_budget_exceeded`, `erp_unavailable`, `needs_info` after the last subtask,
+`model_unavailable`, `unverified_sender`, `buyer_message_needs_reply`, `unsupported_change`) goes
+straight to `human_review`, as does one of the gate (`action_proposed`, `escalation_required`,
 `action_blocked`). `run_sop` records one effect per subtask (seq = the subtask's ordinal).
 
 Approvals (M5.4c, graph 1.2, m5b-plan §4.2; thread per message run since M5.4c, D1):

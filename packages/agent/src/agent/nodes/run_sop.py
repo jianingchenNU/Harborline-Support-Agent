@@ -6,7 +6,8 @@ gets the run's ids and the sender of THIS message (the identity of every tool ca
 `agent.tools.mcp_caller`); nothing else of the ticket state. Its outcome becomes one entry of
 `sop_results` ({sop_id, sop_version, intent, ordinal, path, calls, facts, verdict, ask_for,
 review_reason}), its proposals are appended to `proposed_actions`, a review reason ends the
-loop (→ `human_review`; M6.2a: `sanctions_hit`, the order's destination screened out by
+loop, except `needs_info` while subtasks are left (→ `human_review`; M6.2a:
+`sanctions_hit`, the order's destination screened out by
 `sop_decide`, → `escalate` with that screen as `sanctions_screen` and the run flag), and a
 refused out-of-allowlist call adds the per-run flag `tool_not_allowed` (the ticket flag and
 event were written by `sop_call_tool`).

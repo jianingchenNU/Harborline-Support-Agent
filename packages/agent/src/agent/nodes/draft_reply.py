@@ -116,7 +116,14 @@ from agent.normalize.language import DEFAULT_LANGUAGE
 from agent.normalize.text import strip_quotes_and_signature
 from agent.prompt_files import load_prompt
 from agent.sop.context import from_ticket_buyer
-from agent.sop.facts import CLAIM_LINES, claim_lines_of, document_types_of, documents_issued
+from agent.sop.facts import (
+    CLAIM_LINES,
+    claim_lines_of,
+    claim_value,
+    document_types_of,
+    documents_issued,
+    is_overpayment,
+)
 from agent.state import TicketState
 from agent.tools.kb_search import KbSearchInput, kb_search
 from common.approvals.models import DECIDED_DRAFT_STATUSES, Notification, ReplyDraft
@@ -342,12 +349,13 @@ class Read:
     earlier: list[EarlierMessage] = field(default_factory=list[EarlierMessage])
     approved: dict[str, Any] | None = None
     has_drafts: bool = False
-    translated: bool = False  # the classifier read our English translation
+    translated_from: str | None = None  # the classifier read our English translation
 
 
-def was_translated(message: Message) -> bool:
-    """`body_en` is our translation, not the mail itself (`normalize` copies an English mail)."""
-    return bool(message.body_en) and message.language not in (None, DEFAULT_LANGUAGE)
+def translated_from(message: Message) -> str | None:
+    """The language intake found, when `body_en` is our translation (`normalize` copies an English
+    mail)."""
+    return message.language if message.body_en and message.language != DEFAULT_LANGUAGE else None
 
 
 def _earlier_text(message: Message) -> str:
@@ -421,7 +429,7 @@ async def read_run(ctx: RunContext, state: TicketState) -> Read:
                 "status": approved.status,
             },
             has_drafts=bool(drafts),
-            translated=was_translated(message),
+            translated_from=translated_from(message),
         )
         await session.rollback()
     return read
@@ -573,12 +581,16 @@ def guard_feedback(findings: Sequence[Mapping[str, Any]]) -> str:
 
 
 def claimed_facts(sop_results: Sequence[Mapping[str, Any]]) -> list[Fact]:
-    """The typed claim lines that a verdict was calculated with, marked as the buyer's statement."""
+    """The typed claim lines that a verdict was calculated with, marked as the buyer's statement.
+    Only lines of the ERP order (`claim_value`): an item code that is not on it is text of the
+    mail. An overpayment is calculated without claim lines."""
     found: list[Fact] = []
     for result in sop_results:
         facts = cast(Mapping[str, Any], result.get("facts") or {})
         lines = claim_lines_of(facts.get(CLAIM_LINES))
-        if lines is None or not isinstance(result.get("verdict"), Mapping):
+        if not isinstance(result.get("verdict"), Mapping) or claim_value(facts, facts) is None:
+            continue
+        if is_overpayment(str(result.get("sop_id")), facts):
             continue
         content = {"stated_by": "buyer", "confirmed_by_us": False, "claimed_lines": lines}
         found.append(Fact(f"derived:claimed_by_buyer:{result.get('intent')}", content))
@@ -620,7 +632,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
 
     sop_results = list(state.get("sop_results") or [])
     language = reply_language(
-        read.language_text, state.get("classification"), translated=read.translated
+        read.language_text, state.get("classification"), translated_from=read.translated_from
     )
     not_issued = not_issued_documents(sop_results) if read.from_buyer else []
     ask_for = ask_for_of(sop_results, not_issued=bool(not_issued))

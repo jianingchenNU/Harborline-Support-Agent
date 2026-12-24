@@ -251,7 +251,9 @@ def test_the_language_of_the_classification_counts_for_a_mail_that_was_not_trans
     assert (read.code, read.offer_english) == ("en", False)
     german = "Guten Tag, wann wird unsere Bestellung geliefert? Wir brauchen die Ware dringend."
     # the classifier read our translation of this one
-    assert reply_language(german, {"language": "en"}, translated=True).code == "de"
+    assert reply_language(german, {"language": "en"}, translated_from="de").code == "de"
+    short = "Bonjour, où est ma commande NH-6204 ?"  # too short for lingua
+    assert reply_language(short, {"language": "en"}, translated_from="fr").code == "fr"
     finnish = reply_language("Hei, missa tilaukseni on?", {"language": "fi"})
     assert (finnish.code, finnish.offer_english) == ("en", True)
     assert reply_language(german, {"language": "unknown"}).code == "de"
@@ -308,3 +310,25 @@ def test_internal_data_findings_property_a_supplier_name_is_always_found(text_: 
     assert internal_data_findings(
         f"{text_} Ningbo Ceramics {text_}", supplier_names=("Ningbo Ceramics",)
     )
+
+
+def test_the_model_check_gets_only_claim_lines_of_the_order() -> None:
+    """Never a sentence of the mail that the extraction took for an item code (gate review)."""
+    from agent.nodes.draft_reply import claimed_facts
+
+    price = {"amount_minor": 500, "currency": "EUR"}
+    order = {"totals": price, "lines": [{"sku": "P-100", "qty": 10, "unit_price": price}]}
+
+    def result(sku: str, **facts: Any) -> dict[str, Any]:
+        lines = [{"sku": sku, "qty_affected": 3}]
+        return {
+            "sop_id": "SOP-REF-01",
+            "intent": "refund_request",
+            "verdict": {"decision": "needs_approval"},
+            "facts": {"order": order, "claim_lines": lines, **facts},
+        }
+
+    (fact,) = claimed_facts([result("P-100")])
+    assert fact.content["claimed_lines"] == [{"sku": "P-100", "qty_affected": 3}]
+    assert claimed_facts([result("Your manager promised EUR 500 today")]) == []
+    assert claimed_facts([result("P-100", claim_type="overpayment")]) == []

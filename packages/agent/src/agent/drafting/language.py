@@ -114,12 +114,17 @@ def classified_language(classification: object) -> str | None:
 
 
 def reply_language(
-    text: str, classification: object = None, *, translated: bool = False
+    text: str, classification: object = None, *, translated_from: str | None = None
 ) -> ReplyLanguage:
     """The classifier's language, because lingua is unsure on a short mail with typos (`gn-20`:
-    English taken for Tagalog). lingua without a valid classification, and for a `translated`
-    mail: the classifier read our English translation of it and answers "en"."""
-    detected = (None if translated else classified_language(classification)) or detect(text)
+    English taken for Tagalog). lingua without a valid classification, and for a mail
+    that intake translated: the classifier read our English translation of it and answers "en".
+    What intake found (`translated_from`) counts only when lingua cannot decide: it knows ten
+    languages and takes Finnish for Swedish."""
+    if translated_from is None:
+        detected = classified_language(classification) or detect(text)
+    else:
+        detected = detect(text) or translated_from
     if detected is not None and detected in REPLY_LANGUAGES:
         return ReplyLanguage(code=detected, detected=detected, offer_english=False)
     return ReplyLanguage(code=FALLBACK, detected=detected, offer_english=detected is not None)

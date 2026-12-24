@@ -94,7 +94,6 @@ DEFERRED: dict[tuple[str, str], str] = {
     ): NOT_BUILT,
     ("11_audit_observability.feature", "Autonomy changes are audited"): NOT_BUILT,
     ("11_audit_observability.feature", "GDPR erasure redacts a contact's messages"): NOT_BUILT,
-    # it names two events differently from the code; the owner changes the names in the file
 }
 
 
