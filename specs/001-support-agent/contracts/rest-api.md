@@ -204,6 +204,7 @@ which the release, the discard and the worker's check of M7.B6 use too. The firs
 | Asked for | From |
 |---|---|
 | proposed actions, policy verdict with rule ids | `actions`, `proposed_actions`, `verdicts` |
+| what the approval does | `effect` (M7b.6): one sentence, and whether money moves. "Step 1 of 2" for a claim whose money action follows as a request of its own, "Step 2 of 2" for that request once the claim is registered |
 | evidence | `draft_reply.citations`, `verdicts[].computed`, `photos` |
 | customer excerpt | `GET /tickets/{ticket_id}`: the entry of `messages` whose `id` is the request's `message_id` (`body_text`; `body_en` is the English working text). Every role that may open an approval may open its ticket |
 | risk reasons | `verdicts[].reasons` and `ticket_flags` (the flags now, not those at the request) |

@@ -359,6 +359,10 @@ class ApprovalDetail(_Model):
         description="The ticket's flags now. With `verdicts[].reasons` they are the risk reasons;"
         " `example` marks demo data."
     )
+    effect: str = Field(
+        description="One English sentence: what the approval does and whether money moves. `Step x"
+        " of 2` when a claim is registered first and its money action is a request of its own."
+    )
     actions: list[ApprovalAction] = Field(description="As approved once edited, else proposed.")
     proposed_actions: list[ApprovalAction] = Field(
         description="As the agent proposed them: the upper limit of an edited amount."

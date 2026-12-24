@@ -71,6 +71,18 @@ test("a row shows what the API sent, and overdue only when the API says so", asy
   expect(second).not.toHaveTextContent(/Overdue|Reply held/);
 });
 
+test("a buyer who asks for a human comes first, the older reason stays visible", async () => {
+  show("", [
+    summary({
+      status_reason: "injection_suspected",
+      flags: ["injection_suspected", "human_requested"],
+    }),
+  ]);
+  const row = (await screen.findAllByRole("row"))[1];
+  expect(row).toHaveTextContent(/reason: human_requested.*also: injection_suspected/);
+  expect(row).toHaveTextContent("Suspected injection");
+});
+
 test("Mine is the first tab and marks a ticket whose buyer wrote again", async () => {
   show("queue=mine", [
     summary({ new_message: true }),

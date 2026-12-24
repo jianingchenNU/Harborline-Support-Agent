@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 
-from fakes.m7b5_env import add_draft, add_event, add_passage, own_documents
+from fakes.m7b5_env import add_draft, add_event, add_passage, insert, own_documents
 from fakes.m54a_pg import NOW
 from fakes.m54b_env import Env, SigningKeys, Spec, create_claim, eur, items_of
 from fakes.m54b_fixtures import env, signing_keys
@@ -49,6 +49,26 @@ async def test_a_decision_names_the_person(env: Env) -> None:
     assert (await env.decide(sam, req.id)).status_code == 200
     (row,) = (await env.call(sam, "GET", f"/v1/approvals/{req.id}")).json()["decisions"]
     assert (row["user_id"], row["user_name"]) == (str(sam.id), "T 54a")
+
+
+async def test_the_two_steps_of_a_claim_say_what_they_do(env: Env) -> None:
+    """M7b.6: step 2 is one only when step 1 of the same message was carried out."""
+    sam = await env.user(["supervisor"])
+    claim = {**create_claim(), "follow_up": "money"}
+    first = await env.request(Spec([claim], [None], [{}], ["supervisor"], "R1"))
+
+    async def effect(approval: uuid.UUID) -> str:
+        return (await env.call(sam, "GET", f"/v1/approvals/{approval}")).json()["effect"]
+
+    assert await effect(first.id) == "Step 1 of 2: registers the claim, no money moves."
+    second = await env.request(ticket_id=first.ticket_id, message_id=first.message_id, round_=1)
+    assert await effect(second.id) == "Issues a credit note of EUR 1,150.00."
+    assert (await env.decide(sam, first.id)).status_code == 200
+    await insert(
+        env, "approval_request_closures", approval_id=first.id, status="consumed",
+        reason="all_actions_executed",
+    )  # fmt: skip
+    assert await effect(second.id) == "Step 2 of 2: issues a credit note of EUR 1,150.00."
 
 
 async def test_the_draft_has_its_citations(env: Env) -> None:

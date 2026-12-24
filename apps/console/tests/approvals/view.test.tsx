@@ -67,6 +67,9 @@ test("shows everything a decision needs", async () => {
   ]) {
     expect(policy).toHaveTextContent(text);
   }
+  expect(await region("Your decision")).toHaveTextContent(
+    "What an approval does: Step 2 of 2: issues a credit note of EUR 1,150.00.",
+  );
   expect(await region("Risk")).toHaveTextContent("Refers to another account");
   expect(screen.getByText("Overdue")).toBeInTheDocument();
   const buyer = await region("What the buyer wrote");

@@ -24,7 +24,13 @@ export function TakeTicket({ ticket }: { ticket: TicketDetail }) {
 
   if (open) return <TakeForm ticket={ticket} onClose={close} />;
   if (ticket.assignee?.user_id === user.user_id) {
-    return <p className="text-sm">You have taken this ticket. The agent does nothing on it.</p>;
+    return (
+      <p className="text-sm">
+        {ticket.status === "closed"
+          ? "You had taken this ticket. It is closed."
+          : "You have taken this ticket. The agent does nothing on it: you answer the buyer and close the ticket."}
+      </p>
+    );
   }
   if (ticket.status === "closed") return null;
   if (ticket.status === "escalated" && !hasRole(user, ["compliance", "admin"])) {
@@ -70,7 +76,15 @@ function TakeForm({ ticket, onClose }: { ticket: TicketDetail; onClose: () => vo
   return (
     <ConfirmPanel title={`Take ticket HL-#${ticket.ticket_no}?`}>
       <ul className="list-disc pl-5 text-sm">
-        <li>The agent stops working on this ticket.</li>
+        {ticket.status === "resolved" ? (
+          <li>
+            This ticket is resolved. Later messages from this buyer on it come to you instead of the
+            agent; you find them in the list “Mine”. After 14 days a message opens a new ticket, and
+            the agent works on that one.
+          </li>
+        ) : (
+          <li>The agent stops working on this ticket. You answer the buyer yourself.</li>
+        )}
         <li>
           You can no longer approve anything on it, and a held reply can no longer be released.
         </li>

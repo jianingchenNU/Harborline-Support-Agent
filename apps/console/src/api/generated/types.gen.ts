@@ -241,6 +241,12 @@ export type ApprovalDetail = {
      */
     ticket_flags: Array<string>;
     /**
+     * Effect
+     *
+     * One English sentence: what the approval does and whether money moves. `Step x of 2` when a claim is registered first and its money action is a request of its own.
+     */
+    effect: string;
+    /**
      * Actions
      *
      * As approved once edited, else proposed.

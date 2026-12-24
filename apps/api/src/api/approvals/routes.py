@@ -31,6 +31,7 @@ from api.approvals.errors import ApiError
 from api.approvals.keys import is_overdue, key_state, key_states
 from api.auth import AuthenticatedUser, authenticated_user
 from api.console.citations import Citations
+from api.console.effects import approval_effect, registered_claim
 from api.console.models import KeyRole, RequestStatus
 from api.console.operations import docs
 from common.logging import get_logger
@@ -76,6 +77,12 @@ _DRAFT = text(
 _PHOTOS = text(
     "SELECT id, filename, vision_summary FROM app.attachments WHERE message_id = :m"
     " AND lower(mime) LIKE 'image/%' AND NOT quarantined ORDER BY filename, id"
+)
+# M7b.6: the requests of the same message that were carried out before this one
+_EARLIER = text(
+    "SELECT coalesce(r.approved_actions, r.actions) AS actions FROM app.approval_requests r"
+    " JOIN app.approval_status s ON s.id = r.id"
+    " WHERE r.message_id = :m AND r.round < :round AND s.status = 'consumed'"
 )
 
 
@@ -230,6 +237,8 @@ def build_router(
             photos = (await session.execute(_PHOTOS, {"m": r["message_id"]})).mappings().all()
             cited = [] if draft is None else list(draft["citations"])
             sources = await Citations.load(session, [cited])
+            done = {"m": r["message_id"], "round": r["round"]}
+            earlier = (await session.execute(_EARLIER, done)).scalars().all()
         actions = r["approved_actions"] if r["approved_actions"] is not None else r["actions"]
         return JSONResponse(
             {
@@ -251,6 +260,12 @@ def build_router(
                 "overdue": is_overdue(r["effective_status"], r["due_at"], now),
                 "decided_at": _iso(r["decided_at"]),
                 "ticket_flags": r["ticket_flags"],
+                "effect": approval_effect(
+                    actions,
+                    r["verdicts"],
+                    keys=len(r["approvers_required"]),
+                    after_claim=registered_claim(earlier, actions),
+                ),
                 "actions": _shown_actions(actions),
                 "proposed_actions": _shown_actions(r["actions"]),
                 "verdicts": r["verdicts"],
