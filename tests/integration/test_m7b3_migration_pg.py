@@ -857,6 +857,7 @@ async def test_up_down_up_keeps_every_row(migration_db: MigrationDb) -> None:
     assert REVISION in mig.revisions(), "there is no migration 0013"
     run(migration_db, "upgrade", "head")
     run(migration_db, "downgrade", BEFORE)
+    tables: list[str] = []
     try:
         who = await seed_older_rows(migration_db)
         tables = app_tables(migration_db)

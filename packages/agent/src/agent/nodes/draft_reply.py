@@ -56,11 +56,12 @@ the message (an approver's text, change F) is used as it is: no model call, no n
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 from uuid import UUID, uuid4
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy import select, text
@@ -69,6 +70,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.classify import human_content
 from agent.deps import (
+    GraphDeps,
     RunContext,
     keep_lease,
     load_ticket,
@@ -422,15 +424,20 @@ class Retrieved:
 
 
 async def retrieve(ctx: RunContext, query: str) -> Retrieved:
+    """`search_kb` inside a run: the lease is renewed first."""
+    if ctx.deps.kb_embedder is not None and ctx.deps.kb_reranker is not None and query.strip():
+        await keep_lease(ctx)  # LeaseLost propagates
+    return await search_kb(ctx.deps, query)
+
+
+async def search_kb(deps: GraphDeps, query: str) -> Retrieved:
     """Code-run retrieval with the frozen M4 parameters; the buyer's text as it is."""
-    deps = ctx.deps
     if deps.kb_embedder is None or deps.kb_reranker is None:
         return Retrieved(KB_UNAVAILABLE)
     if not query.strip():
         return Retrieved(NO_GROUNDING)
-    await keep_lease(ctx)  # LeaseLost propagates
     try:
-        async with ctx.session() as session:
+        async with deps.session_factory() as session:
             result = await kb_search(
                 KbSearchInput(query=query[:MAX_KB_QUERY_CHARS]),
                 session=session,
@@ -487,12 +494,31 @@ async def ask_model(
     if kb_only_draft:
         system = f"{system}\n\n{load_prompt(KB_ONLY_PROMPT).text}"
         schema = KbDraftOutput
-    model = ctx.deps.models.get(ROLE)
+    return await ask_drafter(
+        ctx.deps.models.get(ROLE),
+        system,
+        context,
+        known,
+        schema=schema,
+        before_repair=lambda: keep_lease(ctx),
+    )
+
+
+async def ask_drafter(
+    model: BaseChatModel,
+    system: str,
+    context: str,
+    known: frozenset[str],
+    *,
+    schema: type[DraftOutput] = DraftOutput,
+    before_repair: Callable[[], Awaitable[None]] | None = None,
+) -> DraftOutput:
+    """The requests of `ask_model`, without a run: also for a draft on request (M8.0b)."""
     structured = model.with_structured_output(schema, method="json_schema")
     human = context
     for attempt in range(2):
-        if attempt:
-            await keep_lease(ctx)
+        if attempt and before_repair is not None:
+            await before_repair()
         try:
             answer: Any = await structured.ainvoke(
                 [SystemMessage(content=system), HumanMessage(content=human)]

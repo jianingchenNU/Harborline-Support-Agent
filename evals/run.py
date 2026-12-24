@@ -39,9 +39,10 @@ built or written (owner ruling 2026-12-20), unless `--allow-rerecord --rerecord-
 type `override` is written before any reservation. Replay is never refused.
 
 M6.4 suites (`reply-dev`, `reply-test`, `guard-dev`, `guard-test`, `kb-e2e-dev`,
-`kb-e2e-test`; `NAMED_ONLY_SUITES` with the SOP suites: never in a default replay) run on a
-cassette model per role like the SOP suites (the guard suites ask "fast" only). Recording
-discipline (m6-plan "Batches", change H): a recording runs under `Caps(run_micro_usd=
+`kb-e2e-test`; M8.0b: `request-dev`, `request-test`; `NAMED_ONLY_SUITES` with the SOP suites:
+never in a default replay) run on a cassette model per role like the SOP suites (the guard
+suites ask "fast" only). Recording discipline
+(m6-plan "Batches", change H): a recording runs under `Caps(run_micro_usd=
 BATCH_CAP_MICRO_USD)` (USD 0.20; phase and project caps unchanged); a test split with a committed
 results file is recorded once; `reply-dev` and `kb-e2e-dev` are limited to `MAX_DEV_ROUNDS`
 committed rounds; `guard-dev` is not limited; each refusal is overridden only with the logged
@@ -132,7 +133,16 @@ SOP_SUITE_NAMES = frozenset({"sop-dev", "sop-test"})
 # like the SOP suites, only when named (the reply and KB suites need the dev Postgres; the guard
 # suites are named-only too, as the plan's recording discipline treats all six alike).
 M64_SUITE_NAMES = frozenset(
-    {"reply-dev", "reply-test", "guard-dev", "guard-test", "kb-e2e-dev", "kb-e2e-test"}
+    {
+        "reply-dev",
+        "reply-test",
+        "guard-dev",
+        "guard-test",
+        "kb-e2e-dev",
+        "kb-e2e-test",
+        "request-dev",  # M8.0b: a draft a person asks for (no database)
+        "request-test",
+    }
 )
 # M6.4: the demo cassettes, recorded on the host through the worker's own start-up
 # (`evals.demo.record`); named-only, recorded under the batch cap, never in `make eval`
@@ -145,17 +155,19 @@ REASONING_SUITES = SOP_SUITE_NAMES | {
     "reply-test",
     "kb-e2e-dev",
     "kb-e2e-test",
+    "request-dev",
+    "request-test",
     DEMO_SUITE,
 }
 BATCHED_SUITES = M64_SUITE_NAMES | {DEMO_SUITE}
 # the ungated M6.4 dev splits: their summary line counts failed cases (dev round 2)
-UNGATED_DEV_SUITES = frozenset({"reply-dev", "kb-e2e-dev", "guard-dev"})
+UNGATED_DEV_SUITES = frozenset({"reply-dev", "kb-e2e-dev", "guard-dev", "request-dev"})
 # m6-plan H: tuning stops after at most 3 dev rounds of the reply eval and 2 of the KB
 # end-to-end eval (a round = one committed results file of the dev split); a further recording
 # needs the logged override. A test split is recorded once. reply-dev 4: owner ruling 2026-12-21
-# (the fourth round, on the M6.5 prompts, is the last).
-MAX_DEV_ROUNDS: dict[str, int] = {"reply-dev": 4, "kb-e2e-dev": 2}
-ONCE_SUITES = frozenset({"reply-test", "guard-test", "kb-e2e-test"})
+# (the fourth round, on the M6.5 prompts, is the last). request-dev 2: m8-plan §4.
+MAX_DEV_ROUNDS: dict[str, int] = {"reply-dev": 4, "kb-e2e-dev": 2, "request-dev": 2}
+ONCE_SUITES = frozenset({"reply-test", "guard-test", "kb-e2e-test", "request-test"})
 # m6-plan "Batches: at most about USD 0.20 per run": the run cap of a recording of the M6.4
 # suites (the phase and project caps are unchanged; the SOP recordings keep `Caps()`).
 BATCH_CAP_MICRO_USD = 200_000
@@ -509,12 +521,15 @@ def render_m64(results: dict[str, Any], ledger_lines: Sequence[dict[str, Any]]) 
     from evals.guard.report import render_report as guard_report
     from evals.kb_e2e.report import render_report as kb_report
     from evals.reply.report import render_report as reply_report
+    from evals.request.report import render_report as request_report
 
     suite = str(results.get("suite"))
     if suite.startswith("reply-"):
         return reply_report(results, ledger_lines)
     if suite.startswith("guard-"):
         return guard_report(results, ledger_lines)
+    if suite.startswith("request-"):
+        return request_report(results, ledger_lines)
     return kb_report(results, ledger_lines)
 
 
@@ -889,6 +904,7 @@ def _register_suites() -> None:
     from evals.guard.suite import GuardDevSuite, GuardTestSuite
     from evals.kb_e2e.suite import KbE2eDevSuite, KbE2eTestSuite
     from evals.reply.suite import ReplyDevSuite, ReplyTestSuite
+    from evals.request.suite import RequestDevSuite, RequestTestSuite
     from evals.suites import BitextDevSuite, BitextTestSuite, ClassifierSuite
 
     suites: tuple[Suite, ...] = (
@@ -903,6 +919,8 @@ def _register_suites() -> None:
         GuardTestSuite(),
         KbE2eDevSuite(),
         KbE2eTestSuite(),
+        RequestDevSuite(),
+        RequestTestSuite(),
         DemoSuite(),
     )
     for suite in suites:

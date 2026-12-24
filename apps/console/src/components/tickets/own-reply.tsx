@@ -9,6 +9,7 @@ import { ConfirmPanel } from "@/components/confirm-panel";
 import { ConflictNotice } from "@/components/conflict-notice";
 import { ReplyEditor } from "@/components/reply-editor";
 import { ErrorState, LoadingState } from "@/components/states";
+import { DraftWithAi } from "@/components/tickets/draft-request";
 import { Button } from "@/components/ui/button";
 import { UntrustedText } from "@/components/untrusted-text";
 import { useDecision } from "@/hooks/use-decision";
@@ -72,6 +73,13 @@ function ReplyForm({
   // One id for one reply: sending it twice, also after a lost answer, is one mail.
   const [replyId] = useState(() => crypto.randomUUID());
   const [reply, setReply] = useState<ReplyInput>({ text: "", confirmed: [] });
+  // The draft that was put into the field, until the person empties the field: the reply then says
+  // that AI helped.
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  function change(input: ReplyInput): void {
+    setReply(input);
+    if (input.text === "") setSuggestion(null);
+  }
   const decision = useDecision({
     version: `${target.message_id ?? ""} ${target.to_addr ?? ""}`,
     send: (input: ReplyInput, version) => {
@@ -82,6 +90,7 @@ function ReplyForm({
           message_id: messageId,
           reply_text: input.text,
           confirmed_amounts: input.confirmed,
+          ...(suggestion !== null && { suggestion_id: suggestion }),
         } satisfies OwnReplyBody,
       });
     },
@@ -122,15 +131,30 @@ function ReplyForm({
         It answers the newest message of the buyer. The service puts “Harborline Customer Support”
         under it, in the language of the reply. A sent reply cannot be called back.
       </p>
+      {suggestion !== null && (
+        <p className="text-sm">
+          The reply also says that it was written with the help of AI and checked by a person. To
+          leave that out, empty the field and write the reply yourself.
+        </p>
+      )}
       <p>
         The reply goes to: <UntrustedText text={target.to_addr} />
       </p>
       <ConflictNotice decision={decision} />
+      <DraftWithAi
+        path={`${ticketPath(ticket.id)}/draft-requests`}
+        text={reply.text}
+        locked={decision.locked}
+        onUse={(draft, text) => {
+          setReply({ text, confirmed: [] });
+          setSuggestion(draft.id);
+        }}
+      />
       <ReplyEditor
         ticketId={ticket.id}
         target={{}}
         value={reply}
-        onChange={setReply}
+        onChange={change}
         signature={null}
         refused={state.status === "refused" ? state.error : null}
         locked={decision.locked}

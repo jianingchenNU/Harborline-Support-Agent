@@ -58,6 +58,9 @@ REPO_ROOT = DEMO_DIR.parents[1]
 EXIT_OK, EXIT_MISSES, EXIT_REFUSED, EXIT_NO_KEY = 0, 1, 2, 3
 EXIT_FAILED_OUTCOMES = 1  # M6.4: a demo outcome not as expected (like a miss: the run failed)
 OK_MARK = " [ok]"
+# M8.0b: the emails the agent answers with nothing; the recorder also asks for a draft for them, so
+# that "Draft with AI" (without an instruction) has a recorded answer in `make demo-ui`
+DRAFTED_CASES = ("demo-3", "demo-4")
 HINT = "re-record with make test-live SUITE=demo"
 # arq: `Worker.health_check_key` = queue name + `arq.constants.health_check_key_suffix`
 # (".venv/.../arq/constants.py: default_queue_name 'arq:queue', suffix ':health-check'"); a
@@ -499,7 +502,7 @@ class StackRunner:
         from arq.worker import Worker, func, get_kwargs
         from sqlalchemy import select
 
-        from common.approvals.models import ApprovalRequest
+        from common.approvals.models import ApprovalRequest, DraftSuggestion
         from common.tickets.models import Message
         from common.time import utcnow
         from worker import main as wm
@@ -532,6 +535,12 @@ class StackRunner:
             with case_context(SUITE, await case_of(ctx, message_uuid)):
                 return await wm.resume_approval(ctx, approval_id)
 
+        async def suggest(ctx: dict[str, Any], request_id: str) -> str:
+            async with ctx["session_factory"]() as session:
+                row = await session.get_one(DraftSuggestion, UUID(request_id))
+            with case_context(SUITE, await case_of(ctx, row.message_id)):
+                return await wm.write_draft_suggestion(ctx, request_id)
+
         async def startup(ctx: dict[str, Any]) -> None:
             # the demo clock for the run; the real clock for the reply rate window (M6.4)
             await wm.start(ctx, settings, models=models, clock=lambda: clock, wall_clock=utcnow)
@@ -546,6 +555,7 @@ class StackRunner:
             functions=[
                 func(inbound, name="process_inbound_message"),
                 func(resume, name="resume_approval"),
+                func(suggest, name="write_draft_suggestion"),
             ],
             on_startup=startup,
             redis_settings=RedisSettings.from_dsn(settings.valkey_url.get_secret_value()),
@@ -557,6 +567,7 @@ class StackRunner:
     ) -> RunResult:
         from evals.demo.driver import (
             DemoDatabase,
+            DraftAsker,
             MailpitMailbox,
             PatApprover,
             WebhookPoster,
@@ -574,6 +585,7 @@ class StackRunner:
         db = DemoDatabase(self._settings.database_url.get_secret_value())
         mail = MailpitMailbox(self._mailpit_url)
         approver = PatApprover(self._api_url, credential)
+        asker = DraftAsker(self._api_url, credential)
         worker = self._worker(clock)
         task = asyncio.create_task(worker.async_run())
 
@@ -581,6 +593,11 @@ class StackRunner:
 
         async def job(case: Mapping[str, Any]) -> None:
             lines: list[str] = []
+            posted: list[str] = []
+
+            def post(email: Mapping[str, Any]) -> str:
+                posted.append(poster(email))
+                return posted[-1]
 
             def out(line: str) -> None:
                 lines.append(line)
@@ -589,7 +606,7 @@ class StackRunner:
             await asyncio.to_thread(
                 run_demo,
                 [case],
-                post=poster,
+                post=post,
                 db=db,
                 mail=mail,
                 approver=approver,
@@ -599,6 +616,13 @@ class StackRunner:
             # the case's outcome line (`outcome_lines`: the last line run_demo prints)
             if lines:
                 outcomes[str(case["id"])] = lines[-1]
+            if case["id"] in DRAFTED_CASES and lines and lines[-1].endswith(OK_MARK):
+                ticket = await asyncio.to_thread(db.ticket_of, posted[0])
+                reason = await asyncio.to_thread(asker.ask, ticket)
+                line = f"{case['id']}: requested draft"
+                self._out(f"{line} ready" if reason is None else f"{line} failed ({reason})")
+                if reason is not None:
+                    outcomes[str(case["id"])] = f"{line} failed ({reason})"
 
         try:
             await run_cases(cases, job)

@@ -18,6 +18,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   "draft.created": "A reply was drafted",
   "draft.discarded": "A person discarded the reply",
   "draft.held": "The reply was held",
+  "draft.requested": "A person asked for a draft",
   "draft.not_covered": "The knowledge base does not cover the question",
   "message.auto_ignored": "An automatic message was ignored",
   "message.classified": "A message was classified",

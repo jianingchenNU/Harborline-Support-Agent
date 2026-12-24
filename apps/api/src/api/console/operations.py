@@ -158,11 +158,45 @@ OPERATIONS: dict[str, Operation] = {
             401: ("unauthenticated",),
             403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
             404: ("not_found",),
-            409: ("ticket_closed", "no_verified_address", "newer_message", "reply_exists"),
+            409: (
+                "ticket_closed",
+                "no_verified_address",
+                "newer_message",
+                "reply_exists",
+                "draft_not_usable",
+            ),
             422: ("validation_error", "reply_text_rejected"),
         },
         description="Only the person who has the ticket. The text and the decision are stored; the"
         " worker checks again and sends, at most once.",
+    ),
+    "draft_requests_create": Operation(
+        "Ask for a draft",
+        m.DraftRequest,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
+            404: ("not_found",),
+            409: (
+                "ticket_closed",
+                "no_verified_address",
+                "draft_in_progress",
+                "too_many_drafts",
+            ),
+            422: ("validation_error",),
+        },
+        description="Only the person who has the ticket. The worker writes it; nothing is sent.",
+    ),
+    "draft_requests_get": Operation(
+        "A requested draft",
+        m.DraftRequest,
+        {
+            401: ("unauthenticated",),
+            403: ("role_not_permitted", "not_ticket_owner"),
+            404: ("not_found",),
+            422: ("validation_error",),
+        },
+        description="Only the person who has the ticket.",
     ),
     "drafts_discard": Operation(
         "Discard a held reply",

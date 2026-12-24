@@ -1005,6 +1005,237 @@
         ]
       }
     },
+    "/v1/tickets/{ticket_id}/draft-requests": {
+      "post": {
+        "summary": "Ask for a draft",
+        "description": "Only the person who has the ticket. The worker writes it; nothing is sent.",
+        "operationId": "draft_requests_create",
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ticket Id"
+            }
+          },
+          {
+            "name": "X-Harborline-Console",
+            "in": "header",
+            "required": false,
+            "description": "Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftRequestBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`",
+            "x-error-codes": [
+              "origin_not_allowed",
+              "role_not_permitted",
+              "not_ticket_owner"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state changed: load it again and decide again: `ticket_closed`, `no_verified_address`, `draft_in_progress`, `too_many_drafts`",
+            "x-error-codes": [
+              "ticket_closed",
+              "no_verified_address",
+              "draft_in_progress",
+              "too_many_drafts"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`",
+            "x-error-codes": [
+              "validation_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
+    "/v1/tickets/{ticket_id}/draft-requests/{request_id}": {
+      "get": {
+        "summary": "A requested draft",
+        "description": "Only the person who has the ticket.",
+        "operationId": "draft_requests_get",
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ticket Id"
+            }
+          },
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `role_not_permitted`, `not_ticket_owner`",
+            "x-error-codes": [
+              "role_not_permitted",
+              "not_ticket_owner"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`",
+            "x-error-codes": [
+              "validation_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
     "/v1/tickets/{ticket_id}/drafts/{draft_id}/discard": {
       "post": {
         "summary": "Discard a held reply",
@@ -1465,12 +1696,13 @@
             }
           },
           "409": {
-            "description": "The state changed: load it again and decide again: `ticket_closed`, `no_verified_address`, `newer_message`, `reply_exists`",
+            "description": "The state changed: load it again and decide again: `ticket_closed`, `no_verified_address`, `newer_message`, `reply_exists`, `draft_not_usable`",
             "x-error-codes": [
               "ticket_closed",
               "no_verified_address",
               "newer_message",
-              "reply_exists"
+              "reply_exists",
+              "draft_not_usable"
             ],
             "content": {
               "application/json": {
@@ -3443,6 +3675,108 @@
         "title": "DraftReply",
         "description": "The latest draft of the request's message that is not superseded."
       },
+      "DraftRequest": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Message Id",
+            "description": "The message it answers."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "ready",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "model_unavailable",
+                  "not_recorded",
+                  "draft_failed",
+                  "timed_out",
+                  "not_queued"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why there is no draft; `not_recorded`: the demo has no answer for it."
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "body_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Text",
+            "description": "Without a signature. Null until `ready`."
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array",
+            "title": "Findings",
+            "description": "Advice of the checks; they stop nothing."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "message_id",
+          "status",
+          "reason",
+          "language",
+          "body_text",
+          "findings"
+        ],
+        "title": "DraftRequest",
+        "description": "A draft a person asked for. It is never sent; the person sends an own reply."
+      },
+      "DraftRequestBody": {
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Instruction",
+            "description": "What the reply shall say. It approves no amount and no date.",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DraftRequestBody",
+        "description": "`{}` is a valid body."
+      },
       "EditedAction": {
         "properties": {
           "action_index": {
@@ -3558,6 +3892,9 @@
               "reply_in_progress",
               "no_verified_address",
               "reply_exists",
+              "draft_in_progress",
+              "too_many_drafts",
+              "draft_not_usable",
               "not_ticket_owner",
               "already_decided",
               "edit_not_allowed",
@@ -4107,6 +4444,19 @@
             "maxItems": 20,
             "title": "Confirmed Amounts",
             "default": []
+          },
+          "suggestion_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion Id",
+            "description": "The requested draft the text began with; the signature then says that AI helped and that a person checked it."
           }
         },
         "additionalProperties": false,

@@ -90,7 +90,8 @@ def suite(monkeypatch: pytest.MonkeyPatch) -> FakeSuite:
 def test_the_registry_holds_exactly_the_five_older_suites_the_six_m6_suites_and_the_demo() -> None:
     older = {"classifier", "bitext-dev", "bitext-test", "sop-dev", "sop-test"}
     m6 = {"reply-dev", "reply-test", "guard-dev", "guard-test", "kb-e2e-dev", "kb-e2e-test"}
-    assert set(run.SUITES) == older | m6 | {"demo"}
+    m8 = {"request-dev", "request-test"}  # M8.0b (m8-plan 4), added to the pinned registry
+    assert set(run.SUITES) == older | m6 | m8 | {"demo"}
 
 
 def test_suite_report_fields() -> None:

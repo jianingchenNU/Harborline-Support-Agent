@@ -13,8 +13,6 @@ apps/console/tests/approvals/view.test.tsx.
 
 from __future__ import annotations
 
-import dataclasses
-import importlib
 import uuid
 from pathlib import Path
 from typing import Any
@@ -26,12 +24,17 @@ from agent.drafting.render import SIGNATURES
 from agent.normalize.attachments import attachment_key
 from fakes.attachments import fixture_bytes
 from fakes.console_steps import *  # the shared steps
-from fakes.console_steps import Console, sign_in
+from fakes.console_steps import Console
 from fakes.m7b4_env import APPROVALS
-from fakes.m7b6_env import ReleaseWorker, draft_row, path, query
+from fakes.m7b6_env import draft_row, path, query
 from fakes.m54b_env import SigningKeys
 from fakes.m54c_env import World
-from fakes.m61_env import ScriptedReranker, kb_deps
+from fakes.reply_steps import *
+from fakes.reply_steps import drafts as _drafts
+from fakes.reply_steps import get as _get
+from fakes.reply_steps import post as _post
+from fakes.reply_steps import run_queued_jobs as _run_queued_jobs
+from fakes.reply_steps import taken_by as _taken_by
 from fakes.sop_env import SopScriptModel, classification_for
 
 FEATURE = "15_console_replies.feature"
@@ -75,33 +78,6 @@ def test_a_taken_ticket_stays_in_sight() -> None: ...
 
 
 # --- shared by the steps --------------------------------------------------------------------------
-def _get(run: Any, console: Console, name: str, url: str) -> httpx.Response:
-    response: httpx.Response = run(console.env.get(console.sids[name], url))
-    assert response.status_code == 200, response.text
-    return response
-
-
-def _post(run: Any, console: Console, name: str, url: str, body: Any) -> httpx.Response:
-    console.last = name
-    response: httpx.Response = run(console.env.post(console.sids[name], url, json=body))
-    console.response = response
-    return response
-
-
-def _run_queued_jobs(run: Any, console: Console) -> None:
-    """The queue: one `release_reply` for every job the API asked for, each once."""
-    worker = ReleaseWorker(console.env, outbound=console.port)
-    console.port = worker.outbound
-    for draft in console.env.enqueuer.releases:
-        run(worker.run(draft))
-    console.env.enqueuer.releases.clear()
-
-
-def _drafts(run: Any, console: Console) -> list[dict[str, Any]]:
-    sql = "SELECT * FROM app.reply_drafts WHERE ticket_id = :t ORDER BY version, created_at"
-    return run(query(console.env, sql, t=console.ticket))
-
-
 def _audit(run: Any, console: Console, type_: str) -> dict[str, Any]:
     """The one event of the type in the audit trail, as the console shows it."""
     items = _get(run, console, console.last, f"/v1/tickets/{console.ticket}/events").json()["items"]
@@ -126,42 +102,6 @@ async def _claim(console: Console, tmp_path: Path, signing_keys: SigningKeys, **
     assert row["actions"][0].get("follow_up") is None  # the last approval of the claim
     assert row["approvers_required"] == ["supervisor"]
     console.approval = parked.approval_id
-
-
-async def _declined(console: Console, tmp_path: Path, signing_keys: SigningKeys) -> None:
-    """A question for which the agent finds nothing in the knowledge base: it writes no reply."""
-    world = await World.open(tmp_path, signing_keys, api=console.env, autonomy_for=lambda _i: "L1")
-    console.world = world
-    body = "Hello,\n\nDo you ship to Antarctica research stations by drone?\n"
-    console.ids = await world.durable.deliver_mail(body=body)
-    console.ticket = uuid.UUID(console.ids["ticket_id"])
-    world.tickets.append(console.ticket)
-    world.messages.append(uuid.UUID(console.ids["message_id"]))
-    model = SopScriptModel(
-        responses=[], classification=classification_for("customs_duties_inquiry"), script=[]
-    )
-    worker = await world.worker("W1", model=model)
-    deps = dataclasses.replace(worker.deps, **kb_deps(ScriptedReranker({"": 0.0})))
-    build: Any = importlib.import_module("agent.pipeline").build_pipeline
-    worker.ctx["pipeline"] = build(deps, checkpointer=worker.saver)
-    assert await worker.inbound(console.ids["message_id"]) == "processed"
-    (row,) = await query(
-        console.env,
-        "SELECT status, status_reason FROM app.tickets WHERE id = :t",
-        t=console.ticket,
-    )
-    assert (row["status"], row["status_reason"]) == ("human_review", "no_grounding")
-    console.port = deps.outbound
-
-
-def _declined_and_taken(
-    run: Any, console: Console, tmp_path: Path, signing_keys: SigningKeys, name: str
-) -> None:
-    run(_declined(console, tmp_path, signing_keys))
-    assert _drafts(run, console) == [] and console.port.sent == []
-    sign_in(run, console, name)  # the scenario says nothing about the sign-in
-    response = _post(run, console, name, f"/v1/tickets/{console.ticket}/takeover", None)
-    assert response.status_code == 200, response.text
 
 
 # --- the photo ------------------------------------------------------------------------------------
@@ -249,19 +189,6 @@ def _refused(console: Console, amount: str) -> None:
     assert amount in [f["passage"] for f in body["findings"] if f["effect"] == "block"]
 
 
-@then("no email is sent")
-def _no_mail(run: Any, console: Console) -> None:
-    """Also when a job runs for the drafts of the ticket although the API queued none."""
-    assert console.env.enqueuer.release_attempts == []
-    worker = ReleaseWorker(console.env, outbound=console.port)
-    console.port = worker.outbound
-    for draft in _drafts(run, console):
-        run(worker.run(draft["id"]))
-    assert console.port.sent == []
-    sql = "SELECT id FROM app.outbound_messages WHERE ticket_id = :t"
-    assert run(query(console.env, sql, t=console.ticket)) == []
-
-
 # --- the last approval ----------------------------------------------------------------------------
 @given("a pending supervisor approval for the credit note of a claim")
 def _pending_credit_note(
@@ -314,17 +241,9 @@ def _author_of_the_change(run: Any, console: Console, name: str) -> None:
 def _taken_without_action(
     run: Any, console: Console, tmp_path: Path, signing_keys: SigningKeys, name: str
 ) -> None:
-    _declined_and_taken(run, console, tmp_path, signing_keys, name)
+    _taken_by(run, console, tmp_path, signing_keys, name)
     sql = "SELECT id FROM app.ticket_events WHERE ticket_id = :t AND type = 'sop.action_proposed'"
     assert run(query(console.env, sql, t=console.ticket)) == []
-
-
-@given(parsers.parse('a ticket the agent declined to answer and that "{name}" has taken'))
-@given(parsers.parse('a ticket that "{name}" has taken'))
-def _taken(
-    run: Any, console: Console, tmp_path: Path, signing_keys: SigningKeys, name: str
-) -> None:
-    _declined_and_taken(run, console, tmp_path, signing_keys, name)
 
 
 def _writes(run: Any, console: Console, name: str, text: str) -> None:
