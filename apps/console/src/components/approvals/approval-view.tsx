@@ -15,6 +15,7 @@ import { Facts, Section } from "@/components/section";
 import { ErrorState, LoadingState } from "@/components/states";
 import { FlagLabels, StatusLabel } from "@/components/status-label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
 import { usePolledQuery } from "@/hooks/use-polled-query";
 import { codeWords } from "@/lib/format";
@@ -91,6 +92,11 @@ function Page({ approval }: { approval: ApprovalDetail }) {
         <Decisions approval={approval} />
       </Section>
       <Section title="Your decision">
+        {approval.status === "awaiting_approval" && (
+          <p>
+            <strong>What an approval does:</strong> <UntrustedText text={approval.effect} />
+          </p>
+        )}
         <Keys approval={approval} />
         <DecisionPanel approval={approval} ticket={ticket.data} />
       </Section>

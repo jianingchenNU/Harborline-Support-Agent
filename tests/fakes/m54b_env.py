@@ -395,10 +395,11 @@ class Env:
         flags: list[str] | None = None,
         assignee: str | None = None,
         round_: int = 0,
+        message_id: uuid.UUID | None = None,
     ) -> Req:
         spec = spec or Spec.credit_note_1150()
         tid = ticket_id or await self.ticket(status=ticket_status, flags=flags, assignee=assignee)
-        mid = await self.message(tid)
+        mid = message_id or await self.message(tid)
         params = pg.request_params(
             tid,
             mid,

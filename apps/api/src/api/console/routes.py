@@ -27,7 +27,7 @@ MAX_ID = 2**63 - 1
 
 
 def _position(cursor: str | None) -> int | None:
-    """The last id of the page before (`ticket_no`, or the id of an event)."""
+    """The last position of the page before (of a ticket, or the id of an event)."""
     if cursor is None:
         return None
     if re.fullmatch(r"[0-9]{1,19}", cursor) is None or int(cursor) > MAX_ID:
@@ -51,7 +51,7 @@ def build_router(
 
     @router.get("/tickets", **docs("tickets_list"))
     async def ticket_list(  # pyright: ignore[reportUnusedFunction]
-        _user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
+        user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
         queue: Annotated[
             m.TicketQueue | None, Query(description="Defined in rest-api.md; absent: all tickets.")
         ] = None,
@@ -70,6 +70,7 @@ def build_router(
             return await tickets.ticket_list(
                 session,
                 now=clock(),
+                user_id=user.user_id,
                 queue=queue,
                 status=status,
                 reason=reason,

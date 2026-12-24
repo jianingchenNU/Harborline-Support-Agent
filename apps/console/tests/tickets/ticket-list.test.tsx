@@ -71,6 +71,31 @@ test("a row shows what the API sent, and overdue only when the API says so", asy
   expect(second).not.toHaveTextContent(/Overdue|Reply held/);
 });
 
+test("a buyer who asks for a human comes first, the older reason stays visible", async () => {
+  show("", [
+    summary({
+      status_reason: "injection_suspected",
+      flags: ["injection_suspected", "human_requested"],
+    }),
+  ]);
+  const row = (await screen.findAllByRole("row"))[1];
+  expect(row).toHaveTextContent(/reason: human_requested.*also: injection_suspected/);
+  expect(row).toHaveTextContent("Suspected injection");
+});
+
+test("Mine is the first tab and marks a ticket whose buyer wrote again", async () => {
+  show("queue=mine", [
+    summary({ new_message: true }),
+    summary({ id: "77777777-7777-4777-8777-777777777777", ticket_no: 7 }),
+  ]);
+  const [, first, second] = await screen.findAllByRole("row");
+  expect(first).toHaveTextContent("New message");
+  expect(second).not.toHaveTextContent("New message");
+  expect(asked).toEqual(["?queue=mine"]);
+  const queues = screen.getByRole("navigation", { name: "Queues" });
+  expect(within(queues).getAllByRole("link")[0]).toHaveTextContent("Mine");
+});
+
 test("the specialist queue lists a ticket whose buyer asked for a human", async () => {
   show("queue=specialist", [
     summary({

@@ -241,6 +241,12 @@ export type ApprovalDetail = {
      */
     ticket_flags: Array<string>;
     /**
+     * Effect
+     *
+     * One English sentence: what the approval does and whether money moves. `Step x of 2` when a claim is registered first and its money action is a request of its own.
+     */
+    effect: string;
+    /**
      * Actions
      *
      * As approved once edited, else proposed.
@@ -1509,6 +1515,12 @@ export type TicketDetail = {
      */
     has_held_reply: boolean;
     /**
+     * New Message
+     *
+     * A message came after a person took the ticket and after the last reply. False without an assignee.
+     */
+    new_message: boolean;
+    /**
      * Created At
      */
     created_at: string;
@@ -1683,7 +1695,7 @@ export type TicketList = {
     /**
      * Items
      *
-     * Highest `ticket_no` first, 50 per page.
+     * Highest `ticket_no` first, 50 per page. In the queue `mine` those with a new message come first.
      */
     items: Array<TicketSummary>;
     /**
@@ -1824,6 +1836,12 @@ export type TicketSummary = {
      * `held_reply` of the ticket is not null.
      */
     has_held_reply: boolean;
+    /**
+     * New Message
+     *
+     * A message came after a person took the ticket and after the last reply. False without an assignee.
+     */
+    new_message: boolean;
     /**
      * Created At
      */
@@ -2150,7 +2168,7 @@ export type TicketsListData = {
          *
          * Defined in rest-api.md; absent: all tickets.
          */
-        queue?: 'review' | 'specialist' | 'awaiting_approval' | 'escalated' | null;
+        queue?: 'review' | 'specialist' | 'awaiting_approval' | 'escalated' | 'mine' | null;
         /**
          * Status
          */

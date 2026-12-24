@@ -42,6 +42,15 @@ REVIEW_FLAGS = (
 SPECIALIST_KINDS = ("human_requested", "handoff")
 DONE = frozenset({"resolved", "closed"})
 
+# A person has the ticket, and a message came after they took it and after the last reply. By the
+# ids of the events, not by time: the clock of the demo stands still.
+_NEW_MESSAGE = (
+    "(t.assignee_id IS NOT NULL AND"
+    " coalesce((SELECT max(e.id) FROM app.ticket_events e WHERE e.ticket_id = t.id"
+    " AND e.type = 'message.received'), 0) >"
+    " coalesce((SELECT max(e.id) FROM app.ticket_events e WHERE e.ticket_id = t.id"
+    " AND e.type IN ('ticket.taken_over', 'reply.sent')), 0))"
+)
 # rest-api.md, "Queues"
 _QUEUES: dict[m.TicketQueue, str] = {
     "review": "(t.status = 'human_review' OR (t.status <> 'closed' AND t.assignee_id IS NULL"
@@ -52,14 +61,22 @@ _QUEUES: dict[m.TicketQueue, str] = {
     " AND n.kind = ANY(CAST(:specialist_kinds AS text[]))))",
     "awaiting_approval": "t.status = 'awaiting_approval'",
     "escalated": "t.status = 'escalated'",
+    "mine": "t.assignee_id = :me AND t.status <> 'closed'"
+    f" AND (t.status <> 'resolved' OR {_NEW_MESSAGE})",
 }
+# The list goes down by this number, which is also the cursor: the highest `ticket_no` first, in
+# "mine" the tickets with a new message before all others.
+NEW_FIRST = 2**52
+_POSITION = "t.ticket_no"
+_POSITION_MINE = f"t.ticket_no + CASE WHEN {_NEW_MESSAGE} THEN {NEW_FIRST} ELSE 0 END"
 _SUMMARY = (
     "SELECT t.id, t.ticket_no, t.status, t.status_reason, t.flags, t.priority, t.primary_intent,"
     " t.assignee_id, u.name AS assignee_name, t.sla_due_at, t.created_at, t.updated_at,"
-    " held.draft_id IS NOT NULL AS has_held_reply"
+    f" held.draft_id IS NOT NULL AS has_held_reply, {_NEW_MESSAGE} AS new_message,"
+    " {position} AS position"
     " FROM {source} t LEFT JOIN app.users u ON u.id::text = t.assignee_id" + HELD_JOIN
 )
-_ONE = text(_SUMMARY.format(source="app.tickets") + " WHERE t.id = :t")
+_ONE = text(_SUMMARY.format(source="app.tickets", position=_POSITION) + " WHERE t.id = :t")
 _MESSAGES = text(
     "SELECT m.id, m.direction, m.channel, m.from_addr, m.to_addrs, m.subject, m.body_text,"
     " m.body_en, m.language, m.received_at, m.processed_at, m.sender_verified, m.buyer_id,"
@@ -107,39 +124,45 @@ async def ticket_list(
     session: AsyncSession,
     *,
     now: datetime,
+    user_id: UUID,
     queue: m.TicketQueue | None,
     status: str | None,
     reason: str | None,
     flag: str | None,
     before: int | None,
 ) -> m.TicketList:
+    position = _POSITION_MINE if queue == "mine" else _POSITION
     where: list[str] = []
     params: dict[str, Any] = {"limit": LIST_PAGE + 1}
     if queue is not None:
         where.append(_QUEUES[queue])
     if queue == "review":
         params["review_flags"] = list(REVIEW_FLAGS)
+    if queue == "mine":
+        params["me"] = str(user_id)
     if queue == "specialist":
         params["specialist_kinds"] = list(SPECIALIST_KINDS)
     for name, value, condition in (
         ("status", status, "t.status = :status"),
         ("reason", reason, "t.status_reason = :reason"),
         ("flag", flag, "t.flags ? CAST(:flag AS text)"),
-        ("before", before, "t.ticket_no < :before"),
+        ("before", before, f"{position} < :before"),
     ):
         if value is not None:
             where.append(condition)
             params[name] = value
     page = (
-        "(SELECT t.* FROM app.tickets t"
+        f"(SELECT t.*, {position} AS position FROM app.tickets t"
         + (" WHERE " + " AND ".join(where) if where else "")
-        + " ORDER BY t.ticket_no DESC LIMIT :limit)"
+        + " ORDER BY position DESC LIMIT :limit)"
     )
-    sql = _SUMMARY.format(source=page) + " ORDER BY t.ticket_no DESC"
+    sql = _SUMMARY.format(source=page, position="t.position") + " ORDER BY t.position DESC"
     rows = (await session.execute(text(sql), params)).all()
     items = [m.TicketSummary(**_summary(r, now)) for r in rows[:LIST_PAGE]]
     more = len(rows) > LIST_PAGE
-    return m.TicketList(items=items, next_cursor=str(items[-1].ticket_no) if more else None)
+    return m.TicketList(
+        items=items, next_cursor=str(rows[LIST_PAGE - 1].position) if more else None
+    )
 
 
 def _summary(r: Row[Any], now: datetime) -> dict[str, Any]:
@@ -158,6 +181,7 @@ def _summary(r: Row[Any], now: datetime) -> dict[str, Any]:
         "sla_due_at": r.sla_due_at,
         "overdue": late,
         "has_held_reply": r.has_held_reply,
+        "new_message": r.new_message,
         "created_at": r.created_at,
         "updated_at": r.updated_at,
     }

@@ -551,7 +551,8 @@
                     "review",
                     "specialist",
                     "awaiting_approval",
-                    "escalated"
+                    "escalated",
+                    "mine"
                   ],
                   "type": "string"
                 },
@@ -1922,6 +1923,11 @@
             "title": "Ticket Flags",
             "description": "The ticket's flags now. With `verdicts[].reasons` they are the risk reasons; `example` marks demo data."
           },
+          "effect": {
+            "type": "string",
+            "title": "Effect",
+            "description": "One English sentence: what the approval does and whether money moves. `Step x of 2` when a claim is registered first and its money action is a request of its own."
+          },
           "actions": {
             "items": {
               "$ref": "#/components/schemas/ApprovalAction"
@@ -2000,6 +2006,7 @@
           "overdue",
           "decided_at",
           "ticket_flags",
+          "effect",
           "actions",
           "proposed_actions",
           "verdicts",
@@ -4305,6 +4312,11 @@
             "title": "Has Held Reply",
             "description": "`held_reply` of the ticket is not null."
           },
+          "new_message": {
+            "type": "boolean",
+            "title": "New Message",
+            "description": "A message came after a person took the ticket and after the last reply. False without an assignee."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -4410,6 +4422,7 @@
           "sla_due_at",
           "overdue",
           "has_held_reply",
+          "new_message",
           "created_at",
           "updated_at",
           "language",
@@ -4630,7 +4643,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "Highest `ticket_no` first, 50 per page."
+            "description": "Highest `ticket_no` first, 50 per page. In the queue `mine` those with a new message come first."
           },
           "next_cursor": {
             "anyOf": [
@@ -4925,6 +4938,11 @@
             "title": "Has Held Reply",
             "description": "`held_reply` of the ticket is not null."
           },
+          "new_message": {
+            "type": "boolean",
+            "title": "New Message",
+            "description": "A message came after a person took the ticket and after the last reply. False without an assignee."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -4950,6 +4968,7 @@
           "sla_due_at",
           "overdue",
           "has_held_reply",
+          "new_message",
           "created_at",
           "updated_at"
         ],
