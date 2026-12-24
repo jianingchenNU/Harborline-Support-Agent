@@ -75,12 +75,14 @@ against that file only. This section says what the shapes mean.
 | GET | `/tickets/{id}/attachments/{attachment_id}/image` | all | One photo of the buyer | M7b.1 |
 | POST | `/tickets/{id}/drafts/{draft_id}/release` | specialist, supervisor | Release a held reply, with a changed text if wanted | M7.B6, M7b.2 |
 | POST | `/tickets/{id}/reply-check` | all | Check a person's text before it is sent; writes nothing | M7b.2 |
+| GET | `/tickets/{id}/reply-target` | all | Where an own reply goes: `{message_id, to_addr}`, or nulls | M7b.3 |
+| POST | `/tickets/{id}/replies` | the ticket's owner | Send an own reply | M7b.3 |
 | POST | `/tickets/{id}/drafts/{draft_id}/discard` | specialist, supervisor | Discard a held reply | M7.B6 |
 | POST | `/tickets/{id}/takeover` | all; an escalated ticket: compliance, admin | Take the ticket over; the agent stops | M5.4b |
 | GET | `/approvals?status=&role=`, `/approvals/{id}` | supervisor, finance, compliance | Queue and detail | M5.4b |
 | POST | `/approvals/{id}/decision` | supervisor, finance | Decide; see "Approvals (M5b)" | M5.4b |
 
-"All" is specialist, supervisor, finance, compliance and admin. Not in M7: own-text reply, close ticket,
+"All" is specialist, supervisor, finance, compliance and admin. Not in M7: close ticket,
 draft feedback, a stream of updates (the screens poll every 5 seconds).
 
 **Session (M7.B4).** The body of the login is the only place a personal access token goes; there is
@@ -109,7 +111,10 @@ is sent a second time by itself.
 | `not_held` | the ticket is not in `human_review`, has an assignee, or the draft is not held | |
 | `not_releasable` | the hold reason or the present facts forbid a release | `reason` |
 | `not_discardable` | the mail may have gone out (`send_failed`, `reply_uncertain`) | `reason` |
-| `newer_message` | the buyer wrote again after the draft | |
+| `newer_message` | the buyer wrote again after the draft (an own reply: after the page was read) | |
+| `ticket_closed` | the ticket is closed | |
+| `no_verified_address` | no message of a verified contact of the buyer, so no address to send to | |
+| `reply_exists` | the `reply_id` is taken: another text, another person, or the worker held it | |
 
 **Repeating a decision.** A release of a draft that is `released`, or a discard of a draft that is
 `discarded`, gives the same 200 again and writes nothing new. The worker checks the present facts
@@ -140,7 +145,7 @@ wrote again, or a message is not finished) or `ticket_changed` (anything else: t
 draft). These last two cannot be released; a discard is
 possible as for any hold.
 
-**A person's text (M7b.2).** One check (`api.person_text`) for the text of a release and of an approval. It
+**A person's text (M7b.2).** One check (`api.person_text`) for the text of a release, of an approval and of an own reply. It
 answers findings `{check, detail, effect, passage, confirmable}`; `passage` is the place as written, `detail`
 says what to change. With `effect: "block"` the request that sends the text is refused, 422
 `reply_text_rejected`, which lists the warnings too; nothing is written. Warnings are kept with the draft.
@@ -151,7 +156,7 @@ says what to change. With `effect: "block"` the request that sends the text is r
 | another party's data, bank details, internal data | dates, web addresses and references that the records do not confirm |
 | an empty text; a text that could not be checked (unknown language, a check that failed) | another language than the reply's; no evidence stored with the agent's draft |
 
-Authorised are, at an approval, the amounts of the approved actions; at a release, those of the actions
+Authorised are, at an approval, the amounts of the approved actions; at a release and in an own reply, those of the actions
 executed on the ticket after an approval; the percentages of the verdicts at an approval; and a promising
 sentence that stands word for word in the agent's own draft, unless the draft's code checks found something
 or the approver changed the amount.
@@ -161,7 +166,8 @@ action proposed or executed for the message, at most USD 2,000 (rates for this l
 `policy/data/reply_amounts.yaml`; a currency without a rate cannot be confirmed). The person sends it back in
 `confirmed_amounts`, and the event names the person and the amounts. A percentage cannot be confirmed.
 
-`reply-check` takes `{reply_text, draft_id}` or `{reply_text, approval_id}` and answers what the sending
+`reply-check` takes `{reply_text, draft_id}`, `{reply_text, approval_id}` or, for an own reply, only
+`{reply_text}`, and answers what the sending
 request would find now, and the advice of the model check. `model_check: "not_checked"`: a finding blocks
 already, or the model is off or gave no answer. The advice never blocks.
 
@@ -170,6 +176,18 @@ draft's own signature back under it (with the sentence about the AI). The text i
 (`author`, `edited_by`), `released`; the draft on screen becomes `superseded` and stays readable. The answer
 and `reply.released` have the new `draft_id`. The same request again gives the same answer; another text is a
 409 (`stale_draft`, or `already_decided` after a release without a change). A text equal to the draft's is a plain release.
+
+**Own reply (M7b.3).** Only the ticket's assignee writes one (else 403 `not_ticket_owner`; an escalated ticket:
+only as compliance or admin, `role_not_permitted`), also where the agent declined to answer. The body is
+`{reply_id, message_id, reply_text, confirmed_amounts}`. `reply_id` is made by the page and becomes the draft's
+id: the same request again gives the same 200, queues the job again and never sends a second mail. The reply
+answers the newest message of the ticket's verified contact and goes only to that address (`reply-target`). It
+is read in the language it is written in, and signed "Harborline Customer Support" in that language, without the
+sentence about the AI. It is stored as a `released` draft by the person, with a `reply_decisions` row (hold
+reason `own_reply`) and the event `reply.written`. The job sends it when the person still has the ticket, it
+is not closed and the address is there; else it is held (`ticket_changed`). The limit of 3 replies in 24
+hours does not stop it, but it counts for the agent's. Sent: the ticket is `awaiting_customer`; an escalated
+or resolved ticket keeps its status. The owner stays.
 
 **Open needs.** A run that ends with a person records its reason and its `message_id`: in
 `ticket.status_changed` when it brings the ticket into `human_review`, else in `ticket.review_requested`. The
@@ -390,6 +408,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `ticket.handoff` | M6.5a: a draft handed the ticket to a person (actor `system`); `pool:specialist` is notified (kind `handoff`) | `message_id`, `reason`, `pool` |
 | `draft.not_covered` | M6.4: a KB-only draft declared `not_covered`; no draft stored, the ticket goes to `human_review` / `no_grounding` (actor `agent`) | `message_id`, `coverage` |
 | `draft.held` | M6.1: `send_gate` held the draft; M6.3: also `send_reply` after a failing send; M7.B6: also `release_reply`, when a released reply may not be sent or its send failed | `draft_id`, `reason` (M6.3: a send-policy hold reason, `send_failed`; M7.B6: `newer_message`, `ticket_changed`; M6.1 rows may say `send_not_enabled`) |
+| `reply.written` | M7b.3: a person wrote an own reply (actor `user:<uuid>`); a repeated request writes none | `draft_id`, `message_id` (+ `confirmed_amounts`) |
 | `reply.released` | M7.B6: a person released a held reply (actor `user:<uuid>`); a repeated release writes none | `draft_id`, `reason` (of the hold it decides); M7b.2, with a changed text: `edited`, `previous_draft_id` (+ `confirmed_amounts`) |
 | `draft.discarded` | M7.B6: a person discarded a held reply (actor `user:<uuid>`) | `draft_id`, `reason` (of the hold it decides) |
 | `reply.sent` | M6.3: `send_reply` sent the reply, M7.B6: or the job `release_reply` (actor `system`) | `draft_id`, `outbound_id`, `message_id` (the sent mail's Message-ID) |

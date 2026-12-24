@@ -30,6 +30,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   "reply.failed": "Sending the reply failed",
   "reply.released": "A person released the reply",
   "reply.sent": "The reply was sent",
+  "reply.written": "A person wrote a reply",
   "risk_gate.decided": "The risk of the action was decided",
   "sop.action_proposed": "An action was proposed",
   "sop.proposal_invalid": "A proposed action was not valid",
