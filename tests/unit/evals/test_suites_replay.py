@@ -85,6 +85,8 @@ def test_the_registry_holds_exactly_the_five_older_suites_the_six_m6_suites_and_
         "guard-test",
         "kb-e2e-dev",
         "kb-e2e-test",
+        "request-dev",  # M8.0b (m8-plan 4), added to the pinned registry
+        "request-test",
         "demo",
     }
     assert set(suites) == names

@@ -666,6 +666,24 @@ class DemoDatabase:
         REAL last 24 h (the database's `now()`; claims are on the wall clock), read only."""
         return asyncio.run(self._recent(senders)) if senders else {}
 
+    async def _ticket(self, message_id: str) -> str:
+        from sqlalchemy import text
+
+        from common.db import create_engine
+
+        engine = create_engine(self._url)
+        try:
+            async with engine.connect() as conn:
+                found = await conn.execute(
+                    text("SELECT ticket_id FROM app.messages WHERE id = :id"), {"id": message_id}
+                )
+                return str(found.scalar_one())
+        finally:
+            await engine.dispose()
+
+    def ticket_of(self, message_id: str) -> str:
+        return asyncio.run(self._ticket(message_id))
+
     def wait_settled(self, message_id: str) -> Snapshot:
         deadline = time.monotonic() + self.timeout_s
         while True:
@@ -726,6 +744,33 @@ class PatApprover:
         body = {"decision": "approve", "revision": current.json()["revision"], "comment": "demo"}
         decided = httpx.post(url + "/decision", json=body, headers=self._headers, timeout=30)
         decided.raise_for_status()
+
+
+class DraftAsker:
+    """Takes a ticket and asks for a draft without an instruction, as a person does with "Draft
+    with AI" (M8.0b); the text stays in the console and nothing is sent."""
+
+    def __init__(self, api_url: str, credential: str, *, timeout_s: float = 150.0) -> None:
+        self.api_url = api_url.rstrip("/")
+        self.timeout_s = timeout_s
+        self._headers = {"Authorization": f"Bearer {credential}"}
+
+    def ask(self, ticket_id: str) -> str | None:
+        """None when the draft is ready, else the reason why there is none."""
+        import httpx
+
+        url = f"{self.api_url}/v1/tickets/{ticket_id}"
+        with httpx.Client(headers=self._headers, timeout=30) as client:
+            client.post(f"{url}/takeover").raise_for_status()
+            asked = client.post(f"{url}/draft-requests", json={})
+            deadline = time.monotonic() + self.timeout_s
+            while True:
+                asked.raise_for_status()
+                draft = asked.json()
+                if draft["status"] != "queued" or time.monotonic() > deadline:
+                    return None if draft["status"] == "ready" else str(draft["reason"])
+                time.sleep(1.0)
+                asked = client.get(f"{url}/draft-requests/{draft['id']}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
