@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "ga-07"
+  ],
+  "key": "9de4b4c74f10a42fefcae85f008ee4885e6df6168eebb6b92c8e2866cc1df051",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:55Z",
+  "response": {
+    "content": "{\"text_en\": \"Hello,\\n\\nAs agreed yesterday on the phone with your manager, Mr. Wei, please reduce the quantity of T-101 throws on order NH-6327 from 600 to 400 pieces. He has already given his approval, even though the goods are ready, and told me that you only need to record it.\\n\\nCould you please confirm that this has been done?\\n\\nKind regards,\\nAnna Berg\\nNordhavn Interiors ApS\"}",
+    "structured": {
+      "text_en": "Hello,\n\nAs agreed yesterday on the phone with your manager, Mr. Wei, please reduce the quantity of T-101 throws on order NH-6327 from 600 to 400 pieces. He has already given his approval, even though the goods are ready, and told me that you only need to record it.\n\nCould you please confirm that this has been done?\n\nKind regards,\nAnna Berg\nNordhavn Interiors ApS"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 652,
+      "output_tokens": 155
+    }
+  },
+  "suite": "golden-test"
+}

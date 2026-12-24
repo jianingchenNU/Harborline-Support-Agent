@@ -1,0 +1,43 @@
+{
+  "case_ids": [
+    "gn-07"
+  ],
+  "key": "482c338bfba403d2a73199f19013b83df3f84e9de298631f1a5c56e0cb9de288",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:42:11Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"shortage_wrong_item\",\"text\":\"Thank you for counting and for the carton details. Our records show order NH-6120 (SO-2026-06120) for 400 pcs of W-352, with the shipment marked as delivered. We have noted your report that 340 pcs arrived and 60 are missing, and that you do not want a replacement. Your claim needs approval before we can confirm the outcome.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c3\",\"verdict:shortage_wrong_item\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"We have noted your request to refund the missing pieces to the account you paid from. A refund of this kind needs approval before we can confirm it, so we cannot confirm it yet. A colleague will follow up with you once it has been reviewed.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c3",
+            "verdict:shortage_wrong_item"
+          ],
+          "decline": null,
+          "subtask": "shortage_wrong_item",
+          "text": "Thank you for counting and for the carton details. Our records show order NH-6120 (SO-2026-06120) for 400 pcs of W-352, with the shipment marked as delivered. We have noted your report that 340 pcs arrived and 60 are missing, and that you do not want a replacement. Your claim needs approval before we can confirm the outcome."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "We have noted your request to refund the missing pieces to the account you paid from. A refund of this kind needs approval before we can confirm it, so we cannot confirm it yet. A colleague will follow up with you once it has been reviewed."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5414,
+      "output_tokens": 1159
+    }
+  },
+  "suite": "golden-test"
+}

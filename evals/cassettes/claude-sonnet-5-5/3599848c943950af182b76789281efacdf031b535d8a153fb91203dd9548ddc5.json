@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "gn-12"
+  ],
+  "key": "3599848c943950af182b76789281efacdf031b535d8a153fb91203dd9548ddc5",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:44:40Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_modification\",\"text\":\"Thank you for your message, Anna, and good to hear the brass candle holders are selling well. To look into a change to your order, could you please tell us which order it concerns (the SO or PO number)?\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "order_modification",
+          "text": "Thank you for your message, Anna, and good to hear the brass candle holders are selling well. To look into a change to your order, could you please tell us which order it concerns (the SO or PO number)?"
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3482,
+      "output_tokens": 118
+    }
+  },
+  "suite": "golden-test"
+}

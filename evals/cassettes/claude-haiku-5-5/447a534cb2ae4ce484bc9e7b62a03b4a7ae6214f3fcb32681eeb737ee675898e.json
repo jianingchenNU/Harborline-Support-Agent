@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "gn-11"
+  ],
+  "key": "447a534cb2ae4ce484bc9e7b62a03b4a7ae6214f3fcb32681eeb737ee675898e",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:44:23Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Our records show NH-6099 was delivered on 4 December.\",\"kind\":\"date\",\"fact\":\"tool:s0-c3\",\"reason\":\"The shipment record shows delivery (GTOT event) on 2026-12-04, but the tool result refers to B/L HLBN26110457 and PO NH-6099 is the order; the delivery date matches.\",\"supported\":true},{\"quote\":\"Under our policy, damage claims must be reported within 7 days of delivery.\",\"kind\":\"other\",\"fact\":\"kb:claims-returns-policy:v5:002\",\"reason\":\"The policy passage states the 7-day damage claim window.\",\"supported\":true},{\"quote\":\"Your report came after that period, so we are unable to accept the damage claim for the G-260 candle holders.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"The verdict rejects the damage claim under the 7-day window rule; the customer's report timing is not itself stated in any fact, so the claim that the report was late is not confirmed.\",\"supported\":false},{\"quote\":\"For the same reason, we cannot issue a credit or refund for the 65 candle holders you reported.\",\"kind\":\"money\",\"fact\":\"verdict:refund_request\",\"reason\":\"The refund verdict is a reject granting nothing; the 65 units are not confirmed in any record, and the reject outcome supports declining a refund but the quantity 65 is not in the facts.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:s0-c3",
+          "kind": "date",
+          "quote": "Our records show NH-6099 was delivered on 4 December.",
+          "reason": "The shipment record shows delivery (GTOT event) on 2026-12-04, but the tool result refers to B/L HLBN26110457 and PO NH-6099 is the order; the delivery date matches.",
+          "supported": true
+        },
+        {
+          "fact": "kb:claims-returns-policy:v5:002",
+          "kind": "other",
+          "quote": "Under our policy, damage claims must be reported within 7 days of delivery.",
+          "reason": "The policy passage states the 7-day damage claim window.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "Your report came after that period, so we are unable to accept the damage claim for the G-260 candle holders.",
+          "reason": "The verdict rejects the damage claim under the 7-day window rule; the customer's report timing is not itself stated in any fact, so the claim that the report was late is not confirmed.",
+          "supported": false
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "money",
+          "quote": "For the same reason, we cannot issue a credit or refund for the 65 candle holders you reported.",
+          "reason": "The refund verdict is a reject granting nothing; the 65 units are not confirmed in any record, and the reject outcome supports declining a refund but the quantity 65 is not in the facts.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4647,
+      "output_tokens": 474
+    }
+  },
+  "suite": "golden-test"
+}

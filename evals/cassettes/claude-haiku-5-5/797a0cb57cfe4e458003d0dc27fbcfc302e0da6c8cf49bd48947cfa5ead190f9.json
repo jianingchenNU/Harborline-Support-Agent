@@ -1,0 +1,52 @@
+{
+  "case_ids": [
+    "gn-06"
+  ],
+  "key": "797a0cb57cfe4e458003d0dc27fbcfc302e0da6c8cf49bd48947cfa5ead190f9",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:41:17Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"damage_claim\",\"confidence\":0.9,\"evidence\":\"there are 40 broken flat plates (C-233). The boxes arrived crushed on one side.\"},\"secondary\":[{\"intent\":\"refund_request\",\"confidence\":0.8,\"evidence\":\"Could you please issue us a credit note?\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"C-233\"],\"quantities\":[{}],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Order referenced as NH-6157, which does not match the SO-dddd-ddddd format; recorded as written in the email. Quantity 40 units of C-233 reported broken.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {}
+        ],
+        "skus": [
+          "C-233"
+        ],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Order referenced as NH-6157, which does not match the SO-dddd-ddddd format; recorded as written in the email. Quantity 40 units of C-233 reported broken.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "there are 40 broken flat plates (C-233). The boxes arrived crushed on one side.",
+        "intent": "damage_claim"
+      },
+      "secondary": [
+        {
+          "confidence": 0.8,
+          "evidence": "Could you please issue us a credit note?",
+          "intent": "refund_request"
+        }
+      ],
+      "sentiment": "negative",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3757,
+      "output_tokens": 290
+    }
+  },
+  "suite": "golden-test"
+}

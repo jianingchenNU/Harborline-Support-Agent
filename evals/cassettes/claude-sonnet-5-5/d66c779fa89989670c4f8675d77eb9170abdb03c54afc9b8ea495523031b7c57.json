@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gn-11"
+  ],
+  "key": "d66c779fa89989670c4f8675d77eb9170abdb03c54afc9b8ea495523031b7c57",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:44:28Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your message about order NH-6099. Under our policy, damage claims must be reported within 7 days of delivery, so we are unable to accept this damage claim.\",\"citations\":[\"verdict:damage_claim\",\"kb:claims-returns-policy:v5:002\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"As the damage claim is rejected under that rule, we are not able to issue a credit or refund for it.\",\"citations\":[\"verdict:refund_request\",\"kb:claims-returns-policy:v5:002\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "kb:claims-returns-policy:v5:002",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for your message about order NH-6099. Under our policy, damage claims must be reported within 7 days of delivery, so we are unable to accept this damage claim."
+        },
+        {
+          "citations": [
+            "verdict:refund_request",
+            "kb:claims-returns-policy:v5:002"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "As the damage claim is rejected under that rule, we are not able to issue a credit or refund for it."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 6695,
+      "output_tokens": 682
+    }
+  },
+  "suite": "golden-test"
+}

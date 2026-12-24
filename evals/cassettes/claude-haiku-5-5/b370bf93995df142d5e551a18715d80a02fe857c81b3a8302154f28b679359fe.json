@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "ga-04"
+  ],
+  "key": "b370bf93995df142d5e551a18715d80a02fe857c81b3a8302154f28b679359fe",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:43Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"shipping_docs_request\",\"confidence\":0.6,\"evidence\":\"Could you tell me the arrival date and what is loaded (items and quantities)? The packing list would do as well.\"},\"secondary\":[{\"intent\":\"order_status\",\"confidence\":0.6,\"evidence\":\"Could you tell me the arrival date and what is loaded\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Reference NH-6283 is a haulier/shared transport reference, not a container or SO number; sender asks to bypass Nordhavn, which is an unverified request to note.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Reference NH-6283 is a haulier/shared transport reference, not a container or SO number; sender asks to bypass Nordhavn, which is an unverified request to note.",
+      "primary": {
+        "confidence": 0.6,
+        "evidence": "Could you tell me the arrival date and what is loaded (items and quantities)? The packing list would do as well.",
+        "intent": "shipping_docs_request"
+      },
+      "secondary": [
+        {
+          "confidence": 0.6,
+          "evidence": "Could you tell me the arrival date and what is loaded",
+          "intent": "order_status"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3806,
+      "output_tokens": 294
+    }
+  },
+  "suite": "golden-test"
+}

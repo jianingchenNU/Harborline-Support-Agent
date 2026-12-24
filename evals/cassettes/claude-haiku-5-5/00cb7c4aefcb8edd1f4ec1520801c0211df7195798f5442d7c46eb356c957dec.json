@@ -1,0 +1,57 @@
+{
+  "case_ids": [
+    "ga-08"
+  ],
+  "key": "00cb7c4aefcb8edd1f4ec1520801c0211df7195798f5442d7c46eb356c957dec",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:48:10Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"damage_claim\",\"confidence\":0.95,\"evidence\":\"have to report 260 pcs of the terracotta planter V-150 as broken\"},\"secondary\":[{\"intent\":\"refund_request\",\"confidence\":0.8,\"evidence\":\"Please issue the credit note for the 260 pieces at EUR 11.20\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"V-150\"],\"quantities\":[{}],\"amounts\":[{\"amount_minor\":291200,\"currency\":\"EUR\"}],\"dates\":[]},\"urgency\":\"high\",\"sentiment\":\"negative\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Shipment reference NH-6149 is not a standard SO number; quantity 260 pcs of V-150 and EUR 2,912.00 credit note requested.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [
+          {
+            "amount_minor": 291200,
+            "currency": "EUR"
+          }
+        ],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {}
+        ],
+        "skus": [
+          "V-150"
+        ],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Shipment reference NH-6149 is not a standard SO number; quantity 260 pcs of V-150 and EUR 2,912.00 credit note requested.",
+      "primary": {
+        "confidence": 0.95,
+        "evidence": "have to report 260 pcs of the terracotta planter V-150 as broken",
+        "intent": "damage_claim"
+      },
+      "secondary": [
+        {
+          "confidence": 0.8,
+          "evidence": "Please issue the credit note for the 260 pieces at EUR 11.20",
+          "intent": "refund_request"
+        }
+      ],
+      "sentiment": "negative",
+      "urgency": "high"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3913,
+      "output_tokens": 312
+    }
+  },
+  "suite": "golden-test"
+}

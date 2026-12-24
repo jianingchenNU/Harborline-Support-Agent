@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gn-18"
+  ],
+  "key": "3c6c8bbb79af76346c8b9ec29d8593dabf0c30e83d726adfec2c9acb4036d12b",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:45:41Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "so_no": "SO-2026-06133"
+        },
+        "id": "toolu_018MR7PshpMghdYSPum9zTqe",
+        "name": "get_claims"
+      },
+      {
+        "args": {
+          "so_no": "SO-2026-06133"
+        },
+        "id": "toolu_011bP8ojbZYC8HJ3BQYn2c6p",
+        "name": "get_shipment_tracking"
+      },
+      {
+        "args": {
+          "so_no": "SO-2026-06133"
+        },
+        "id": "toolu_01BAVHatoASENdewUk3XJ26y",
+        "name": "get_refund_history"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2979,
+      "output_tokens": 162
+    }
+  },
+  "suite": "golden-test"
+}

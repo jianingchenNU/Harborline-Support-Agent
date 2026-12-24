@@ -1,0 +1,43 @@
+{
+  "case_ids": [
+    "gn-18"
+  ],
+  "key": "27304b0469aeb35f50abc140c7ca8292d249b366cd531ba8f01b3755cd838120",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:46:35Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"shortage_wrong_item\",\"text\":\"Vielen Dank für Ihre Nachricht und es tut uns leid, dass in der Lieferung zu NH-6133 (SO-2026-06133) Ware in der falschen Farbe war. Zu Ihrer Reklamation ist bei uns bereits ein Vorgang erfasst (CLM-2026-0001, Typ: falscher Artikel, Status: eingereicht). Er benötigt vor einer Entscheidung noch eine interne Freigabe.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c2\",\"verdict:shortage_wrong_item\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"Ihre Bitte um eine Gutschrift für die falsch gelieferte Ware haben wir aufgenommen. Da hierfür eine Freigabe erforderlich ist, können wir derzeit noch nicht bestätigen, ob und in welcher Höhe eine Gutschrift erfolgt. Eine Kollegin oder ein Kollege wird sich dazu bei Ihnen melden.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c2",
+            "verdict:shortage_wrong_item"
+          ],
+          "decline": null,
+          "subtask": "shortage_wrong_item",
+          "text": "Vielen Dank für Ihre Nachricht und es tut uns leid, dass in der Lieferung zu NH-6133 (SO-2026-06133) Ware in der falschen Farbe war. Zu Ihrer Reklamation ist bei uns bereits ein Vorgang erfasst (CLM-2026-0001, Typ: falscher Artikel, Status: eingereicht). Er benötigt vor einer Entscheidung noch eine interne Freigabe."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Ihre Bitte um eine Gutschrift für die falsch gelieferte Ware haben wir aufgenommen. Da hierfür eine Freigabe erforderlich ist, können wir derzeit noch nicht bestätigen, ob und in welcher Höhe eine Gutschrift erfolgt. Eine Kollegin oder ein Kollege wird sich dazu bei Ihnen melden."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5467,
+      "output_tokens": 1223
+    }
+  },
+  "suite": "golden-test"
+}

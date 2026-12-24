@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "gn-10"
+  ],
+  "key": "7ac7cfbd0f7e8e63726b1a900b1e3fe3d06c769fddd9c0c484a53cf3f626a589",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:43:29Z",
+  "response": {
+    "content": "{\"text_en\": \"Hello,\\n\\nWe would like to cancel order NH-6204. Sales of the cushion covers are disappointing and our warehouse is still full. Could you arrange this and refund the deposit?\\n\\nKind regards,\\nAnna Berg\"}",
+    "structured": {
+      "text_en": "Hello,\n\nWe would like to cancel order NH-6204. Sales of the cushion covers are disappointing and our warehouse is still full. Could you arrange this and refund the deposit?\n\nKind regards,\nAnna Berg"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 576,
+      "output_tokens": 90
+    }
+  },
+  "suite": "golden-test"
+}

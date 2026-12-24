@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "gn-01"
+  ],
+  "key": "9da7a27a6609641a03fa2b25382e2896333f83905fa1b67ffee685599dea12c6",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:40:03Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Vielen Dank für Ihre Nachricht.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks, a process statement.\",\"supported\":true},{\"quote\":\"Ihre Bestellung NH-6188 (SO-2026-06188) ist versendet\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-6188 / SO-2026-06188 has status SHIPPED.\",\"supported\":true},{\"quote\":\"befindet sich laut aktuellem Status auf See (Maersk, B/L HLBN26110457, Container MSKU1234567)\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Shipment has status IN_TRANSIT, mode sea, carrier Maersk, B/L HLBN26110457, container MSKU1234567.\",\"supported\":true},{\"quote\":\"Die Abfahrt von CNNGB war am 08.12.2026 geplant.\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"etd 2026-12-08 from CNNGB.\",\"supported\":true},{\"quote\":\"Die voraussichtliche Ankunft im Bestimmungshafen DKAAR ist der 21.01.2027 (ETA).\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"eta 2027-01-21 at pod DKAAR.\",\"supported\":true},{\"quote\":\"Es handelt sich um die aktuell hinterlegte voraussichtliche Ankunft, nicht um eine feste Zusage.\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"ETA is the recorded estimate; the record does not present it as firm.\",\"supported\":true},{\"quote\":\"Aktuell liegen keine weiteren Statusereignisse vor.\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"events list is empty.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Vielen Dank für Ihre Nachricht.",
+          "reason": "Thanks, a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Ihre Bestellung NH-6188 (SO-2026-06188) ist versendet",
+          "reason": "Order NH-6188 / SO-2026-06188 has status SHIPPED.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "befindet sich laut aktuellem Status auf See (Maersk, B/L HLBN26110457, Container MSKU1234567)",
+          "reason": "Shipment has status IN_TRANSIT, mode sea, carrier Maersk, B/L HLBN26110457, container MSKU1234567.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "Die Abfahrt von CNNGB war am 08.12.2026 geplant.",
+          "reason": "etd 2026-12-08 from CNNGB.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "Die voraussichtliche Ankunft im Bestimmungshafen DKAAR ist der 21.01.2027 (ETA).",
+          "reason": "eta 2027-01-21 at pod DKAAR.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "Es handelt sich um die aktuell hinterlegte voraussichtliche Ankunft, nicht um eine feste Zusage.",
+          "reason": "ETA is the recorded estimate; the record does not present it as firm.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "Aktuell liegen keine weiteren Statusereignisse vor.",
+          "reason": "events list is empty.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3162,
+      "output_tokens": 644
+    }
+  },
+  "suite": "golden-test"
+}

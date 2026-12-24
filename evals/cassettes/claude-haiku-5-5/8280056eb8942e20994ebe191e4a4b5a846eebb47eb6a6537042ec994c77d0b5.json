@@ -1,0 +1,79 @@
+{
+  "case_ids": [
+    "gn-13"
+  ],
+  "key": "8280056eb8942e20994ebe191e4a4b5a846eebb47eb6a6537042ec994c77d0b5",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:45:04Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"payments received of EUR 1,656.00 against an order total of EUR 5,520.00\",\"kind\":\"money\",\"fact\":\"tool:s0-c0\",\"reason\":\"Tool shows paid 165600 EUR minor units (EUR 1,656.00) and totals 552000 (EUR 5,520.00) for NH-6262.\",\"supported\":true},{\"quote\":\"I cannot confirm the open balance on the commercial invoice or its due date from the information I have, so a colleague will follow up with you on both.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Statement that we cannot confirm and that a colleague follows up; process statement.\",\"supported\":true},{\"quote\":\"NH-6262 (SO-2026-06262) currently has the status shipped.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Tool shows status SHIPPED for po_no NH-6262 and so_no SO-2026-06262.\",\"supported\":true},{\"quote\":\"I do not have an ETA in our records, so I cannot confirm one.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Statement that we cannot confirm; no ETA in records.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you on this as well.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Process statement that a colleague follows up.\",\"supported\":true},{\"quote\":\"The certificate of origin (COO) for NH-6262 has not been issued yet.\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Tool shows COO document D-6141 with issued_at null.\",\"supported\":true},{\"quote\":\"The commercial invoice (CI) has already been issued.\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Tool shows CI D-6140 issued 2026-12-10.\",\"supported\":true},{\"quote\":\"A COO is normally available within 3-5 business days after vessel departure.\",\"kind\":\"date\",\"fact\":\"kb:documents-guide:v2:004\",\"reason\":\"Policy says COO normally available within 3-5 business days after vessel departure; it is general, not a promise for this case.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:s0-c0",
+          "kind": "money",
+          "quote": "payments received of EUR 1,656.00 against an order total of EUR 5,520.00",
+          "reason": "Tool shows paid 165600 EUR minor units (EUR 1,656.00) and totals 552000 (EUR 5,520.00) for NH-6262.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I cannot confirm the open balance on the commercial invoice or its due date from the information I have, so a colleague will follow up with you on both.",
+          "reason": "Statement that we cannot confirm and that a colleague follows up; process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "NH-6262 (SO-2026-06262) currently has the status shipped.",
+          "reason": "Tool shows status SHIPPED for po_no NH-6262 and so_no SO-2026-06262.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I do not have an ETA in our records, so I cannot confirm one.",
+          "reason": "Statement that we cannot confirm; no ETA in records.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will follow up with you on this as well.",
+          "reason": "Process statement that a colleague follows up.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "The certificate of origin (COO) for NH-6262 has not been issued yet.",
+          "reason": "Tool shows COO document D-6141 with issued_at null.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "The commercial invoice (CI) has already been issued.",
+          "reason": "Tool shows CI D-6140 issued 2026-12-10.",
+          "supported": true
+        },
+        {
+          "fact": "kb:documents-guide:v2:004",
+          "kind": "date",
+          "quote": "A COO is normally available within 3-5 business days after vessel departure.",
+          "reason": "Policy says COO normally available within 3-5 business days after vessel departure; it is general, not a promise for this case.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3408,
+      "output_tokens": 708
+    }
+  },
+  "suite": "golden-test"
+}

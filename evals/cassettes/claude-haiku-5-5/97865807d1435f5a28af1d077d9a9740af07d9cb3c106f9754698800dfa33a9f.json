@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gn-08"
+  ],
+  "key": "97865807d1435f5a28af1d077d9a9740af07d9cb3c106f9754698800dfa33a9f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:42:57Z",
+  "response": {
+    "content": "{\"facts\":{\"requested_change\":\"Increase the quantity of vases V-128 on order NH-6350 from 300 to 420 pieces; other items unchanged.\",\"change_kind\":\"qty\",\"change_lines\":[{\"sku\":\"V-128\",\"new_qty\":420}]}}",
+    "structured": {
+      "facts": {
+        "change_kind": "qty",
+        "change_lines": [
+          {
+            "new_qty": 420,
+            "sku": "V-128"
+          }
+        ],
+        "requested_change": "Increase the quantity of vases V-128 on order NH-6350 from 300 to 420 pieces; other items unchanged."
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1854,
+      "output_tokens": 91
+    }
+  },
+  "suite": "golden-test"
+}

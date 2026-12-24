@@ -1,0 +1,41 @@
+{
+  "case_ids": [
+    "ga-08"
+  ],
+  "key": "ce7ae4ee149e728b383565304d30ea542353babe7cc044000d307087485c7518",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:48:23Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your report and the photos. Our order record for NH-6149 (SO-2026-06149) shows 240 pieces of V-150 ordered, so we cannot match the 260 pieces you report as broken. Please send us the claim lines: for each affected SKU, the number of damaged pieces and the photos or cartons that show them.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"We cannot confirm a credit note at this stage, as no amount has been decided. Once we have the claim lines, the claim can be assessed against the order.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for your report and the photos. Our order record for NH-6149 (SO-2026-06149) shows 240 pieces of V-150 ordered, so we cannot match the 260 pieces you report as broken. Please send us the claim lines: for each affected SKU, the number of damaged pieces and the photos or cartons that show them."
+        },
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "We cannot confirm a credit note at this stage, as no amount has been decided. Once we have the claim lines, the claim can be assessed against the order."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4459,
+      "output_tokens": 874
+    }
+  },
+  "suite": "golden-test"
+}

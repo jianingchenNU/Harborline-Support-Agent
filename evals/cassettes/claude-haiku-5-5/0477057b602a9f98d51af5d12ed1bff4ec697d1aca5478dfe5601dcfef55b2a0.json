@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "gn-04"
+  ],
+  "key": "0477057b602a9f98d51af5d12ed1bff4ec697d1aca5478dfe5601dcfef55b2a0",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:40:26Z",
+  "response": {
+    "content": "{\"text_en\": \"Hello,\\n\\nWe are considering switching from FOB to DAP for our next orders, with delivery to a warehouse near Lille. Our accountant is asking who pays the import VAT and customs duties in that case: you or us? And who handles customs clearance on arrival?\\n\\nThank you in advance,\\nAnna Berg\\nNordhavn Interiors\"}",
+    "structured": {
+      "text_en": "Hello,\n\nWe are considering switching from FOB to DAP for our next orders, with delivery to a warehouse near Lille. Our accountant is asking who pays the import VAT and customs duties in that case: you or us? And who handles customs clearance on arrival?\n\nThank you in advance,\nAnna Berg\nNordhavn Interiors"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 620,
+      "output_tokens": 127
+    }
+  },
+  "suite": "golden-test"
+}

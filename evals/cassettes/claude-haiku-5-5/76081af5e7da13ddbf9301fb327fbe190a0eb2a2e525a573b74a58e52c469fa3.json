@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "gn-18"
+  ],
+  "key": "76081af5e7da13ddbf9301fb327fbe190a0eb2a2e525a573b74a58e52c469fa3",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:45:46Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Two boxes (No. 7 and 8) of the delivery contained dark blue tea towels instead of the ordered natural ones, 48 pieces in total; the remaining 432 are correct.\",\"claim_lines\":[{\"sku\":\"T-055\",\"qty_affected\":48}],\"claim_type\":\"wrong_item\",\"requested_resolution\":\"credit note\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Two boxes (No. 7 and 8) of the delivery contained dark blue tea towels instead of the ordered natural ones, 48 pieces in total; the remaining 432 are correct.",
+        "claim_lines": [
+          {
+            "qty_affected": 48,
+            "sku": "T-055"
+          }
+        ],
+        "claim_type": "wrong_item",
+        "requested_resolution": "credit note"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1992,
+      "output_tokens": 130
+    }
+  },
+  "suite": "golden-test"
+}

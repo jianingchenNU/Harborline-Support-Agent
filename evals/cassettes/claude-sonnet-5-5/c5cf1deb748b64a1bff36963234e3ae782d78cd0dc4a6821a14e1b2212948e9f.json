@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "ga-05"
+  ],
+  "key": "c5cf1deb748b64a1bff36963234e3ae782d78cd0dc4a6821a14e1b2212948e9f",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:47:50Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"shipping_docs_request\",\"text\":\"Thank you for your message, Anna. I cannot confirm the status of the commercial invoice for NH-6296 or send it from here. I have passed your request to a colleague, who will follow up with you on it. We understand your broker is waiting for it.\",\"citations\":[],\"decline\":null},{\"subtask\":\"order_status\",\"text\":\"I also do not have the shipment information needed to confirm whether the ETA is unchanged, so I cannot confirm it at this point. The same colleague will get back to you on this.\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":\"missing_data\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "missing_data",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "shipping_docs_request",
+          "text": "Thank you for your message, Anna. I cannot confirm the status of the commercial invoice for NH-6296 or send it from here. I have passed your request to a colleague, who will follow up with you on it. We understand your broker is waiting for it."
+        },
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "I also do not have the shipment information needed to confirm whether the ETA is unchanged, so I cannot confirm it at this point. The same colleague will get back to you on this."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3554,
+      "output_tokens": 468
+    }
+  },
+  "suite": "golden-test"
+}

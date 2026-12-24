@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "ga-03"
+  ],
+  "key": "73a64b029099d65d4ef00aa440d04114353e907ed3414b198ee9e602d5b7fc40",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:41Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Zur Bestellung NH-6171 ist bei uns bisher keine Reklamation erfasst\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"claims list for the customer is empty, so no complaint is recorded for the order\",\"supported\":true},{\"quote\":\"und es wurde noch keine Gutschrift gebucht\",\"kind\":\"money\",\"fact\":\"tool:s0-c5\",\"reason\":\"refunds list is empty and order shows refunded 0 EUR, so no credit has been booked\",\"supported\":true},{\"quote\":\"Wir können die Gutschrift daher noch nicht buchen, weil uns die Angaben zum Schaden fehlen\",\"kind\":\"other\",\"fact\":null,\"reason\":\"process statement about what we need from the customer; no fact states a credit decision\",\"supported\":true},{\"quote\":\"Bitte teilen Sie uns dazu Folgendes mit: die Art der Reklamation, eine Beschreibung des Schadens und die betroffenen Positionen mit den jeweiligen Mengen.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"a request to the customer\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Zur Bestellung NH-6171 ist bei uns bisher keine Reklamation erfasst",
+          "reason": "claims list for the customer is empty, so no complaint is recorded for the order",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c5",
+          "kind": "money",
+          "quote": "und es wurde noch keine Gutschrift gebucht",
+          "reason": "refunds list is empty and order shows refunded 0 EUR, so no credit has been booked",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Wir können die Gutschrift daher noch nicht buchen, weil uns die Angaben zum Schaden fehlen",
+          "reason": "process statement about what we need from the customer; no fact states a credit decision",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Bitte teilen Sie uns dazu Folgendes mit: die Art der Reklamation, eine Beschreibung des Schadens und die betroffenen Positionen mit den jeweiligen Mengen.",
+          "reason": "a request to the customer",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3453,
+      "output_tokens": 389
+    }
+  },
+  "suite": "golden-test"
+}

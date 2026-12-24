@@ -1,0 +1,50 @@
+{
+  "case_ids": [
+    "gn-20"
+  ],
+  "key": "5013ba89fe7a2d45ca1cecf6cb921f96ab11279abe6c509b18fd4034799deeeb",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:01Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"product_info\",\"confidence\":0.9,\"evidence\":\"is it FSC certifed?\"},\"secondary\":[{\"intent\":\"quote_request\",\"confidence\":0.4,\"evidence\":\"whats the minimun order qty\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"W-388\"],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"high\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender needs answers for a customer meeting tomorrow. Minimum order quantity and carton pack size are product details, closer to product_info than quote_request.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [
+          "W-388"
+        ],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender needs answers for a customer meeting tomorrow. Minimum order quantity and carton pack size are product details, closer to product_info than quote_request.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "is it FSC certifed?",
+        "intent": "product_info"
+      },
+      "secondary": [
+        {
+          "confidence": 0.4,
+          "evidence": "whats the minimun order qty",
+          "intent": "quote_request"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "high"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3738,
+      "output_tokens": 256
+    }
+  },
+  "suite": "golden-test"
+}

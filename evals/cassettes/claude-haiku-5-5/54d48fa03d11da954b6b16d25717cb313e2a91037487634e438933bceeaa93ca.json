@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gn-04"
+  ],
+  "key": "54d48fa03d11da954b6b16d25717cb313e2a91037487634e438933bceeaa93ca",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:40:28Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"customs_duties_inquiry\",\"confidence\":0.93,\"evidence\":\"who pays the import VAT and customs duties in that case: you or us? And who handles customs clearance on arrival?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Sender writes in English although the subject line is French; asks about DAP Incoterm responsibilities for import VAT, duties and customs clearance.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Sender writes in English although the subject line is French; asks about DAP Incoterm responsibilities for import VAT, duties and customs clearance.",
+      "primary": {
+        "confidence": 0.93,
+        "evidence": "who pays the import VAT and customs duties in that case: you or us? And who handles customs clearance on arrival?",
+        "intent": "customs_duties_inquiry"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3782,
+      "output_tokens": 246
+    }
+  },
+  "suite": "golden-test"
+}

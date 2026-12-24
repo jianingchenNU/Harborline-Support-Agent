@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gn-07"
+  ],
+  "key": "2cf496135ab9949d6eaab4aa3a9bb0a023e9ccf15995b6e25af68116701dd055",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:42:27Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"shortage_wrong_item\",\"text\":\"Thank you for your count of NH-6120. We have your report of 60 missing pieces of W-352, and a shortage claim, CLM-2026-0001, is on record with the status submitted.\",\"citations\":[\"tool:s0-c2\",\"verdict:shortage_wrong_item\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"The amount calculated as eligible for this shortage is EUR 750.00. A refund of this kind needs internal approval before we can confirm it, so we cannot confirm it yet. A colleague will follow up with you on the outcome.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c2",
+            "verdict:shortage_wrong_item"
+          ],
+          "decline": null,
+          "subtask": "shortage_wrong_item",
+          "text": "Thank you for your count of NH-6120. We have your report of 60 missing pieces of W-352, and a shortage claim, CLM-2026-0001, is on record with the status submitted."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "The amount calculated as eligible for this shortage is EUR 750.00. A refund of this kind needs internal approval before we can confirm it, so we cannot confirm it yet. A colleague will follow up with you on the outcome."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5425,
+      "output_tokens": 957
+    }
+  },
+  "suite": "golden-test"
+}

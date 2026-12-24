@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "gn-18"
+  ],
+  "key": "bb3db1ca629f50b3e9b9a6915570323ba7640af8b2356aa2743b1115f7a6e6eb",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:45:37Z",
+  "response": {
+    "content": "{\"text_en\": \"Hello everyone,\\n\\nSomething is wrong with the delivery for NH-6133. We ordered 480 tea towels T-055 in natural. However, two boxes (No. 7 and 8) contained dark blue ones, 48 pieces in total. The remaining 432 are correct.\\n\\nWe cannot sell the blue ones. Please credit us for the 48 pieces.\\n\\nKind regards\\nAnna Berg\"}",
+    "structured": {
+      "text_en": "Hello everyone,\n\nSomething is wrong with the delivery for NH-6133. We ordered 480 tea towels T-055 in natural. However, two boxes (No. 7 and 8) contained dark blue ones, 48 pieces in total. The remaining 432 are correct.\n\nWe cannot sell the blue ones. Please credit us for the 48 pieces.\n\nKind regards\nAnna Berg"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 644,
+      "output_tokens": 151
+    }
+  },
+  "suite": "golden-test"
+}

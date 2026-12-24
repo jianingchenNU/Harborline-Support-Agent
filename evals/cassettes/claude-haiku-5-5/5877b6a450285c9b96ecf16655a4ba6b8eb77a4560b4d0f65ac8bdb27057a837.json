@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "gn-10"
+  ],
+  "key": "5877b6a450285c9b96ecf16655a4ba6b8eb77a4560b4d0f65ac8bdb27057a837",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:43:30Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_cancellation\",\"confidence\":0.95,\"evidence\":\"We would like to cancel order NH-6204.\"},\"secondary\":[{\"intent\":\"refund_request\",\"confidence\":0.85,\"evidence\":\"Could you arrange this and refund the deposit?\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Order referenced as NH-6204, which does not match the SO-dddd-ddddd format; copied as written.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Order referenced as NH-6204, which does not match the SO-dddd-ddddd format; copied as written.",
+      "primary": {
+        "confidence": 0.95,
+        "evidence": "We would like to cancel order NH-6204.",
+        "intent": "order_cancellation"
+      },
+      "secondary": [
+        {
+          "confidence": 0.85,
+          "evidence": "Could you arrange this and refund the deposit?",
+          "intent": "refund_request"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3743,
+      "output_tokens": 251
+    }
+  },
+  "suite": "golden-test"
+}

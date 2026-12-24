@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "gn-02"
+  ],
+  "key": "46377a5b831e10ee3b8dec0dbe707df192beeb3474300277054e127ad66a73d3",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:40:11Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"shipping_docs_request\",\"text\":\"Hi Anna, the packing list (PL) for your order NH-6231 (SO-2026-06231) has been sent to you. The order is shown as shipped.\",\"citations\":[\"tool:s0-c1\",\"tool:s0-c2\",\"executed:send_document\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c1",
+            "tool:s0-c2",
+            "executed:send_document"
+          ],
+          "decline": null,
+          "subtask": "shipping_docs_request",
+          "text": "Hi Anna, the packing list (PL) for your order NH-6231 (SO-2026-06231) has been sent to you. The order is shown as shipped."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3876,
+      "output_tokens": 138
+    }
+  },
+  "suite": "golden-test"
+}

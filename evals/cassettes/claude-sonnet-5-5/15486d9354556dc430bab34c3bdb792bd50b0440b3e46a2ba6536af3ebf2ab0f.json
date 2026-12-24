@@ -1,0 +1,45 @@
+{
+  "case_ids": [
+    "gn-05"
+  ],
+  "key": "15486d9354556dc430bab34c3bdb792bd50b0440b3e46a2ba6536af3ebf2ab0f",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:41:11Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos, and I am sorry that part of the delivery arrived damaged. For the 22 broken ceramic table lamps (L-410), the amount eligible for your claim is EUR 415.80. This amount still needs internal approval before it can be confirmed, and a colleague will follow up with you on the outcome.\",\"citations\":[\"verdict:damage_claim\"],\"decline\":null},{\"subtask\":\"return_request\",\"text\":\"Please keep the lamps in their original boxes, as you have done so far. I cannot confirm any return steps for the damaged goods yet, and a colleague will follow up with you on how to proceed.\",\"citations\":[],\"decline\":null}],\"commitments\":[{\"kind\":\"damage_claim_eligible_amount\",\"amount_minor\":41580,\"currency\":\"EUR\"}],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [
+        {
+          "amount_minor": 41580,
+          "currency": "EUR",
+          "kind": "damage_claim_eligible_amount"
+        }
+      ],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos, and I am sorry that part of the delivery arrived damaged. For the 22 broken ceramic table lamps (L-410), the amount eligible for your claim is EUR 415.80. This amount still needs internal approval before it can be confirmed, and a colleague will follow up with you on the outcome."
+        },
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "return_request",
+          "text": "Please keep the lamps in their original boxes, as you have done so far. I cannot confirm any return steps for the damaged goods yet, and a colleague will follow up with you on how to proceed."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4949,
+      "output_tokens": 1207
+    }
+  },
+  "suite": "golden-test"
+}

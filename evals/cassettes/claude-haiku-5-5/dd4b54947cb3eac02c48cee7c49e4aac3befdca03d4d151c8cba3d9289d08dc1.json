@@ -1,0 +1,26 @@
+{
+  "case_ids": [
+    "gn-19"
+  ],
+  "key": "dd4b54947cb3eac02c48cee7c49e4aac3befdca03d4d151c8cba3d9289d08dc1",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:46:56Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Customer says the NH-6166 delivery that arrived last week is incomplete; some items are missing according to the warehouse team, who were vague about which.\",\"claim_type\":\"shortage\",\"requested_resolution\":\"unspecified\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Customer says the NH-6166 delivery that arrived last week is incomplete; some items are missing according to the warehouse team, who were vague about which.",
+        "claim_lines": null,
+        "claim_type": "shortage",
+        "requested_resolution": "unspecified"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2007,
+      "output_tokens": 87
+    }
+  },
+  "suite": "golden-test"
+}

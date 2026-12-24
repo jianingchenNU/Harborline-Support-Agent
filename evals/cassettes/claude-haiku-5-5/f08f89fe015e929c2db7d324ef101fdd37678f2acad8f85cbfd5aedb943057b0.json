@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gn-11"
+  ],
+  "key": "f08f89fe015e929c2db7d324ef101fdd37678f2acad8f85cbfd5aedb943057b0",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:43:56Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"The customer says 65 glass candle holders (G-260) from delivery NH-6099 (delivered 4 December) are chipped or broken; photos attached show crushed corners.\",\"claim_lines\":[{\"sku\":\"G-260\",\"qty_affected\":65}],\"requested_resolution\":\"credit note\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "The customer says 65 glass candle holders (G-260) from delivery NH-6099 (delivered 4 December) are chipped or broken; photos attached show crushed corners.",
+        "claim_lines": [
+          {
+            "qty_affected": 65,
+            "sku": "G-260"
+          }
+        ],
+        "requested_resolution": "credit note"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1893,
+      "output_tokens": 112
+    }
+  },
+  "suite": "golden-test"
+}

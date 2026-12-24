@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gn-20"
+  ],
+  "key": "35144267ab3ec65ea1e550754569fa3e9153534e86bc845eaf938ec642e19f83",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:47:11Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"product_info\",\"text\":\"Thanks for your message. For the acacia chopping board W-388, our product data lists FSC as its certification, and one carton holds 6 pieces.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"quote_request\",\"text\":\"The MOQ for W-388 is 150 pieces. Each SKU has its own MOQ, shown in the product data and on your quotation. If you need less than the MOQ, please ask Sales whether stock or a shared production run is available.\",\"citations\":[\"tool:s1-c0\",\"kb:faq-general:v2:000\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "product_info",
+          "text": "Thanks for your message. For the acacia chopping board W-388, our product data lists FSC as its certification, and one carton holds 6 pieces."
+        },
+        {
+          "citations": [
+            "tool:s1-c0",
+            "kb:faq-general:v2:000"
+          ],
+          "decline": null,
+          "subtask": "quote_request",
+          "text": "The MOQ for W-388 is 150 pieces. Each SKU has its own MOQ, shown in the product data and on your quotation. If you need less than the MOQ, please ask Sales whether stock or a shared production run is available."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4951,
+      "output_tokens": 685
+    }
+  },
+  "suite": "golden-test"
+}

@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gn-18"
+  ],
+  "key": "5560725a102ffa877e143e135435a422a7f0bce1433fcc7e1499f41afdd8c7b2",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:46:00Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"shortage_wrong_item\",\"text\":\"Vielen Dank für Ihre Nachricht und die genaue Beschreibung. Sie melden, dass in der Lieferung zur Bestellung NH-6133 (T-055, natur) in den Kartons 7 und 8 insgesamt 48 dunkelblaue Stück statt der bestellten Ware lagen. Wir haben Ihre Reklamation aufgenommen. Sie muss intern freigegeben werden, bevor sie entschieden werden kann.\",\"citations\":[\"tool:s0-c0\",\"verdict:shortage_wrong_item\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"Ihre Bitte um eine Gutschrift für die 48 Stück liegt derzeit zur Freigabe vor. Eine Entscheidung darüber ist noch nicht getroffen. Eine Kollegin oder ein Kollege wird sich dazu bei Ihnen melden.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "verdict:shortage_wrong_item"
+          ],
+          "decline": null,
+          "subtask": "shortage_wrong_item",
+          "text": "Vielen Dank für Ihre Nachricht und die genaue Beschreibung. Sie melden, dass in der Lieferung zur Bestellung NH-6133 (T-055, natur) in den Kartons 7 und 8 insgesamt 48 dunkelblaue Stück statt der bestellten Ware lagen. Wir haben Ihre Reklamation aufgenommen. Sie muss intern freigegeben werden, bevor sie entschieden werden kann."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Ihre Bitte um eine Gutschrift für die 48 Stück liegt derzeit zur Freigabe vor. Eine Entscheidung darüber ist noch nicht getroffen. Eine Kollegin oder ein Kollege wird sich dazu bei Ihnen melden."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5306,
+      "output_tokens": 1166
+    }
+  },
+  "suite": "golden-test"
+}

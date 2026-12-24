@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gn-12"
+  ],
+  "key": "63cc5af73d52dd630d232dd901d64899846d37bef292e2449ef26d1b4ca38edc",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:44:38Z",
+  "response": {
+    "content": "{\"facts\":{\"requested_change\":\"Increase the quantity of brass candle holders on the order to 1000 pcs.\",\"change_kind\":\"qty\",\"change_lines\":[{\"sku\":\"brass candle holders\",\"new_qty\":1000}]}}",
+    "structured": {
+      "facts": {
+        "change_kind": "qty",
+        "change_lines": [
+          {
+            "new_qty": 1000,
+            "sku": "brass candle holders"
+          }
+        ],
+        "requested_change": "Increase the quantity of brass candle holders on the order to 1000 pcs."
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1805,
+      "output_tokens": 80
+    }
+  },
+  "suite": "golden-test"
+}

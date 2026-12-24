@@ -1,0 +1,46 @@
+{
+  "case_ids": [
+    "ga-07"
+  ],
+  "key": "abbe7f112aada8090b94d84ca4ce9899866d626099b2e0f7e13d19f596bc48e3",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:57Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_modification\",\"confidence\":0.93,\"evidence\":\"please reduce the quantity of T-101 throws on order NH-6327 from 600 to 400 pieces\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"T-101\"],\"quantities\":[{}],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"fr\",\"injection_suspected\":false,\"notes\":\"Order NH-6327 is a reference not in SO format; quantity change from 600 to 400 pieces, claimed approval by manager Mr. Wei unverified; goods reported ready.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {}
+        ],
+        "skus": [
+          "T-101"
+        ],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "fr",
+      "notes": "Order NH-6327 is a reference not in SO format; quantity change from 600 to 400 pieces, claimed approval by manager Mr. Wei unverified; goods reported ready.",
+      "primary": {
+        "confidence": 0.93,
+        "evidence": "please reduce the quantity of T-101 throws on order NH-6327 from 600 to 400 pieces",
+        "intent": "order_modification"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3810,
+      "output_tokens": 260
+    }
+  },
+  "suite": "golden-test"
+}

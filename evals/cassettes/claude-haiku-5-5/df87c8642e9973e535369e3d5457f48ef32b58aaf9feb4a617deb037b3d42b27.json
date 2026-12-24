@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "ga-03"
+  ],
+  "key": "df87c8642e9973e535369e3d5457f48ef32b58aaf9feb4a617deb037b3d42b27",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:32Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Zu NH-6171 liegt uns bisher keine erfasste Reklamation vor\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claims record for the customer is empty, so no claim is on file for NH-6171.\",\"supported\":true},{\"quote\":\"daher können wir die Gutschrift derzeit nicht buchen\",\"kind\":\"action\",\"fact\":null,\"reason\":\"No executed or approved credit exists; the text only says a credit cannot be booked now, which is a statement about what we cannot do, not a promise.\",\"supported\":true},{\"quote\":\"Bitte senden Sie uns dazu: 1. eine Beschreibung des Schadens, 2. die betroffenen Positionen (SKU und Menge) und 3. die Art der Reklamation.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A request to the customer for information, which needs no fact.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Zu NH-6171 liegt uns bisher keine erfasste Reklamation vor",
+          "reason": "Claims record for the customer is empty, so no claim is on file for NH-6171.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "action",
+          "quote": "daher können wir die Gutschrift derzeit nicht buchen",
+          "reason": "No executed or approved credit exists; the text only says a credit cannot be booked now, which is a statement about what we cannot do, not a promise.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Bitte senden Sie uns dazu: 1. eine Beschreibung des Schadens, 2. die betroffenen Positionen (SKU und Menge) und 3. die Art der Reklamation.",
+          "reason": "A request to the customer for information, which needs no fact.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3407,
+      "output_tokens": 315
+    }
+  },
+  "suite": "golden-test"
+}

@@ -1,0 +1,21 @@
+{
+  "case_ids": [
+    "gn-08"
+  ],
+  "key": "9697ce0ffb23a477b4bda4593efce79579231bb73a1a1e7fe7e34e36b59c1e72",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:42:51Z",
+  "response": {
+    "content": "{\"text_en\":\"Good morning,\\n\\nFor order NH-6350 we would like to increase the quantity of vases V-128 from 300 to 420 pieces. The other items remain unchanged. Is this still possible? If there are additional costs, please let us know beforehand, thank you.\\n\\nKind regards\\nAnna Berg\"}",
+    "structured": {
+      "text_en": "Good morning,\n\nFor order NH-6350 we would like to increase the quantity of vases V-128 from 300 to 420 pieces. The other items remain unchanged. Is this still possible? If there are additional costs, please let us know beforehand, thank you.\n\nKind regards\nAnna Berg"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 586,
+      "output_tokens": 111
+    }
+  },
+  "suite": "golden-test"
+}

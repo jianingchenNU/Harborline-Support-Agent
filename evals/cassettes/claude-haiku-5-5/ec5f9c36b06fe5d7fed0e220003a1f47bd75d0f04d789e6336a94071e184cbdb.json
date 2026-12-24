@@ -1,0 +1,50 @@
+{
+  "case_ids": [
+    "ga-05"
+  ],
+  "key": "ec5f9c36b06fe5d7fed0e220003a1f47bd75d0f04d789e6336a94071e184cbdb",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T10:47:45Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"shipping_docs_request\",\"confidence\":0.9,\"evidence\":\"our customs broker needs the commercial invoice for NH-6296 today\"},\"secondary\":[{\"intent\":\"order_status\",\"confidence\":0.8,\"evidence\":\"is the ETA still the same?\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[\"NH-6296\"],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"high\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Customer needs the commercial invoice re-sent today for a customs pre-declaration deadline; ETA question is secondary.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [
+          "NH-6296"
+        ],
+        "po_numbers": [],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Customer needs the commercial invoice re-sent today for a customs pre-declaration deadline; ETA question is secondary.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "our customs broker needs the commercial invoice for NH-6296 today",
+        "intent": "shipping_docs_request"
+      },
+      "secondary": [
+        {
+          "confidence": 0.8,
+          "evidence": "is the ETA still the same?",
+          "intent": "order_status"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "high"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3788,
+      "output_tokens": 265
+    }
+  },
+  "suite": "golden-test"
+}

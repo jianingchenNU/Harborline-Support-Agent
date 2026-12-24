@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gn-18"
+  ],
+  "key": "f3f0146d7d502798575488abde401f274d4073d8f00e2a9b75faeb82cc683f2f",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T10:46:13Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"shortage_wrong_item\",\"text\":\"Vielen Dank für Ihre Nachricht, und entschuldigen Sie bitte die falsch gelieferte Ware zu NH-6133. Ihre Reklamation ist unter CLM-2026-0001 als falsche Lieferung erfasst und hat derzeit den Status „eingereicht“. Der dafür ermittelte anspruchsberechtigte Betrag beträgt 297,60 EUR. Dieser Betrag muss noch intern freigegeben werden, die Entscheidung steht also noch aus.\",\"citations\":[\"tool:s0-c2\",\"verdict:shortage_wrong_item\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"Ihre Bitte um eine Gutschrift können wir derzeit noch nicht verbindlich bestätigen, weil sie zuerst intern freigegeben werden muss. Sobald die Entscheidung vorliegt, meldet sich ein Kollege bei Ihnen.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c2",
+            "verdict:shortage_wrong_item"
+          ],
+          "decline": null,
+          "subtask": "shortage_wrong_item",
+          "text": "Vielen Dank für Ihre Nachricht, und entschuldigen Sie bitte die falsch gelieferte Ware zu NH-6133. Ihre Reklamation ist unter CLM-2026-0001 als falsche Lieferung erfasst und hat derzeit den Status „eingereicht“. Der dafür ermittelte anspruchsberechtigte Betrag beträgt 297,60 EUR. Dieser Betrag muss noch intern freigegeben werden, die Entscheidung steht also noch aus."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Ihre Bitte um eine Gutschrift können wir derzeit noch nicht verbindlich bestätigen, weil sie zuerst intern freigegeben werden muss. Sobald die Entscheidung vorliegt, meldet sich ein Kollege bei Ihnen."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5393,
+      "output_tokens": 1423
+    }
+  },
+  "suite": "golden-test"
+}
