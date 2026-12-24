@@ -22,7 +22,7 @@ from starlette.routing import Route
 from agent.drafting.guard_model import ROLE as GUARD_ROLE
 from agent.drafting.guard_model import reply_text_guard
 from agent.llm.router import ModelRouter, build_runtime_router
-from api import replies, sessions
+from api import draft_requests, replies, sessions
 from api.approvals import minting
 from api.approvals import routes as approval_routes
 from api.approvals.service import REPLY_GUARD_TIMEOUT_S, ReplyGuard
@@ -226,6 +226,9 @@ def create_app(
             clock=clock,
             wall_clock=utcnow if settings.fixed_now is not None else clock,
         )
+    )
+    app.include_router(
+        draft_requests.build_router(session_factory=session_factory, enqueuer=enqueuer)
     )
     app.include_router(
         replies.build_router(

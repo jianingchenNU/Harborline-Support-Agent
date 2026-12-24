@@ -12,7 +12,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from api import replies, sessions
+from api import draft_requests, replies, sessions
 from api.approvals import routes as approval_routes
 from api.console import routes as console_routes
 from api.console.operations import OPERATIONS
@@ -76,6 +76,12 @@ def contract_document() -> dict[str, Any]:
             object_store=_not_used,  # pyright: ignore[reportArgumentType]
             clock=lambda: datetime.now(UTC),
             wall_clock=lambda: datetime.now(UTC),
+        )
+    )
+    app.include_router(
+        draft_requests.build_router(
+            session_factory=_not_used,
+            enqueuer=_not_used,  # pyright: ignore[reportArgumentType]
         )
     )
     app.include_router(

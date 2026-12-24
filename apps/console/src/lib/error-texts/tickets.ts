@@ -8,6 +8,9 @@ export const TICKET_ERRORS: ErrorTexts = {
     if (status === "discarded") return "This reply has already been discarded.";
     return "This reply has already been decided.";
   },
+  draft_in_progress: "A draft is already being written for this ticket.",
+  draft_not_usable:
+    "The draft does not belong to this message. Empty the text field and write the reply again.",
   newer_message:
     "The buyer has written again since this reply was drafted, or a message is still being processed.",
   no_verified_address:
@@ -20,5 +23,6 @@ export const TICKET_ERRORS: ErrorTexts = {
   reply_in_progress:
     "A reply of this ticket is still on its way. Wait until it is sent, or release it again.",
   stale_draft: "There is a newer draft of this reply.",
+  too_many_drafts: "No more drafts can be asked for on this ticket.",
   ticket_closed: "The ticket is closed.",
 };

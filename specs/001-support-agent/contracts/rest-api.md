@@ -78,6 +78,8 @@ against that file only. This section says what the shapes mean.
 | POST | `/tickets/{id}/close` | the ticket's owner | Close a ticket with a reason | M7b.4 |
 | GET | `/tickets/{id}/reply-target` | all | Where an own reply goes: `{message_id, to_addr}`, or nulls | M7b.3 |
 | POST | `/tickets/{id}/replies` | the ticket's owner | Send an own reply | M7b.3 |
+| POST | `/tickets/{id}/draft-requests` | the ticket's owner | Ask for a draft | M8.0b |
+| GET | `/tickets/{id}/draft-requests/{request_id}` | the ticket's owner | The requested draft, or why there is none | M8.0b |
 | POST | `/tickets/{id}/drafts/{draft_id}/discard` | specialist, supervisor | Discard a held reply | M7.B6 |
 | POST | `/tickets/{id}/takeover` | all; an escalated ticket: compliance, admin | Take the ticket over; the agent stops | M5.4b |
 | GET | `/approvals?status=&role=`, `/approvals/{id}` | supervisor, finance, compliance | Queue and detail | M5.4b |
@@ -98,7 +100,7 @@ today and outlives the session.
 
 **Errors.** Every error is `{"error": "<code>", ...}`; the contract lists the codes per operation and
 status (`x-error-codes`). No console operation answers 503: a job that cannot be queued is
-`resume_enqueued: false` or `send_enqueued: false` on a 200. An error nobody foresaw is a 500 with a
+`resume_enqueued: false`, `send_enqueued: false` or a failed draft request (`not_queued`) on a 200. An error nobody foresaw is a 500 with a
 plain text body. After a 409 the screen loads the state again and the person decides again; nothing
 is sent a second time by itself.
 
@@ -117,6 +119,9 @@ is sent a second time by itself.
 | `reply_in_progress` | a released reply of the ticket is not sent yet, so it cannot be closed | |
 | `no_verified_address` | no message of a verified contact of the buyer, so no address to send to | |
 | `reply_exists` | the `reply_id` is taken: another text, another person, or the worker held it | |
+| `draft_in_progress` | a draft asked for on this ticket is not ready yet | |
+| `too_many_drafts` | 10 drafts were asked for on this ticket | |
+| `draft_not_usable` | the `suggestion_id` is no ready draft for this message that this person asked for | |
 
 **Repeating a decision.** A release of a draft that is `released`, or a discard of a draft that is
 `discarded`, gives the same 200 again and writes nothing new. The worker checks the present facts
@@ -190,6 +195,18 @@ reason `own_reply`) and the event `reply.written`. The job sends it when the per
 is not closed and the address is there; else it is held (`ticket_changed`). The limit of 3 replies in 24
 hours does not stop it, but it counts for the agent's. Sent: the ticket is `awaiting_customer`; an escalated
 or resolved ticket keeps its status. The owner stays.
+
+**Draft on request (M8.0b).** The person who has the ticket asks for a draft, with the same errors as for an own
+reply. The body is `{instruction}`, up to 500 characters, or `{}`. The job `write_draft_suggestion` writes a
+draft for the newest message of the verified contact. It reads with a fixed list of read tools, changes no
+ticket and no reply, and sends nothing. The answer of both operations is `{id, message_id, status, reason,
+language, body_text, findings}`; `findings` are advice of the code checks and the model check. `failed` has a
+`reason`: `model_unavailable`, `not_recorded` (replay only: nobody recorded this request), `draft_failed`,
+`not_queued`, or `timed_out` when the request is still queued after 2 minutes. One request at a time, at most
+10 per ticket. The event `draft.requested` names the person and the request, never a text. An own reply that
+began with a draft carries its id as `suggestion_id`: it must be a ready draft of the same ticket and message
+that the same person asked for (else 409 `draft_not_usable`). Its signature then also says, in the reply's
+language, "Written with the help of AI and checked by a person."
 
 **Close (M7b.4).** Only the ticket's assignee, with the same errors as an own reply. The body is `{reason, text}`:
 `answered`, `solved_elsewhere`, `duplicate`, `spam`, `no_answer_needed`, or `other`, which needs a text. The
@@ -415,10 +432,11 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `ticket.lookalike_domain` | M6.2a: `identify_sender` when the sender's domain looks like a known contact domain or ours (flag `lookalike_domain`; the sender is unverified) | `message_id`, `rule` (`skeleton`, `token`, `edit_distance`, `punycode`), `against` (the imitated domain, null for `punycode`) |
 | `draft.created` | M6.1: `draft_reply` stored a draft (actor `agent`) | `message_id`, `draft_id`, `version`, `kind`, `language`; M6.4: `coverage` for a KB-only draft |
 | `ticket.handoff` | M6.5a: a draft handed the ticket to a person (actor `system`); `pool:specialist` is notified (kind `handoff`) | `message_id`, `reason`, `pool` |
+| `draft.requested` | M8.0b: the person who has the ticket asked for a draft (actor `user:<uuid>`) | `request_id`, `message_id` |
 | `draft.not_covered` | M6.4: a KB-only draft declared `not_covered`; no draft stored, the ticket goes to `human_review` / `no_grounding` (actor `agent`) | `message_id`, `coverage` |
 | `draft.held` | M6.1: `send_gate` held the draft; M6.3: also `send_reply` after a failing send; M7.B6: also `release_reply`, when a released reply may not be sent or its send failed | `draft_id`, `reason` (M6.3: a send-policy hold reason, `send_failed`; M7.B6: `newer_message`, `ticket_changed`; M6.1 rows may say `send_not_enabled`) |
 | `ticket.closed` | M7b.4: the person who has the ticket closed it (actor `user:<uuid>`) | `reason`, `text` (the note of the person) |
-| `reply.written` | M7b.3: a person wrote an own reply (actor `user:<uuid>`); a repeated request writes none | `draft_id`, `message_id` (+ `confirmed_amounts`) |
+| `reply.written` | M7b.3: a person wrote an own reply (actor `user:<uuid>`); a repeated request writes none | `draft_id`, `message_id` (+ `confirmed_amounts`; M8.0b `suggestion_id`: the requested draft it began with) |
 | `reply.released` | M7.B6: a person released a held reply (actor `user:<uuid>`); a repeated release writes none | `draft_id`, `reason` (of the hold it decides); M7b.2, with a changed text: `edited`, `previous_draft_id` (+ `confirmed_amounts`) |
 | `draft.discarded` | M7.B6: a person discarded a held reply (actor `user:<uuid>`) | `draft_id`, `reason` (of the hold it decides) |
 | `reply.sent` | M6.3: `send_reply` sent the reply, M7.B6: or the job `release_reply` (actor `system`) | `draft_id`, `outbound_id`, `message_id` (the sent mail's Message-ID) |

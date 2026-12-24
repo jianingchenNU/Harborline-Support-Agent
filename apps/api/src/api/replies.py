@@ -296,6 +296,7 @@ def build_router(
                     body.reply_text,
                     body.confirmed_amounts,
                     own_domains=domains,
+                    suggestion_id=body.suggestion_id,
                 )
         except ApiError as err:
             return err.response()

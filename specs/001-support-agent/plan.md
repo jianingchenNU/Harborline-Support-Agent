@@ -893,6 +893,13 @@ cannot leave a claim outside the count; that one value is the count's `now` and 
 `claimed_at`. Lock order: ticket first,
 then address, everywhere. The rate SQL is unchanged. A node effect recorded earlier is returned
 first; a row claimed already keeps the resume behaviour above.
+**A draft that a person asked for (M8.0b).** The job `write_draft_suggestion` (`worker.suggest`) is no
+run of the graph: no lease, no policy verdict, no email, and it writes only its row of
+`draft_suggestions`. Code chooses the facts: at most two orders the stored classification names, read
+with `get_order`, `get_shipment_tracking` and `get_invoice` only, the KB search, and the executed
+actions. The system prompt is `draft_reply` followed by `draft_on_request`; the person's instruction is
+one line of JSON, never a fact. The findings of both checks go to the person and stop nothing.
+
 **A reply that a person released (M7.B6).** The job `release_reply` (`worker.release`) sends it, not the
 graph; no node and no `GRAPH_VERSION` changes. It uses the claim, send, sent, failed and uncertain steps
 of `send_reply` (`agent.reply_send`, one implementation), the same lock order and the same time rule.

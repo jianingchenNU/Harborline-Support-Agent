@@ -94,7 +94,9 @@ def test_no_prompt_file_changed() -> None:
     before = {Path(n).name for n in listed if n.endswith(".md")}
     # M6.4 KB dev round 2 (lead ruling): the KB-only addendum, and nothing else
     added = {"draft_reply.md", "guard_output.md", "draft_reply_kb_only.md"}
-    assert now == {*before, *added}, "no prompt added or removed besides the three above"
+    # M8.0b (owner-approved m8-plan §3): the addendum for a draft a person asked for
+    added |= {"draft_on_request.md"}
+    assert now == {*before, *added}, "no prompt added or removed besides the four above"
 
 
 @pytest.mark.parametrize("suffix", list(SUITES))

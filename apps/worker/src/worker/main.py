@@ -70,13 +70,20 @@ from rag.embedding import TeiEmbedder
 from rag.rerank import TeiReranker
 from worker.release import send_released
 from worker.sla import approval_sla_tick
+from worker.suggest import write_suggestion
 from worker.sweeper import sweep
 
 INBOUND_JOB_PREFIX = "inbound:"  # api.inbound.inbound_job_id
 RESUME_JOB = "resume_approval"
 RESUME_JOB_PREFIX = "resume:"  # m5b-plan §4.3: the API enqueues `resume:<approval_id>`
 RELEASE_JOB_PREFIX = "release:"  # M7.B6: the API enqueues `release:<draft_id>`
-FORGOTTEN_PREFIXES = (INBOUND_JOB_PREFIX, RESUME_JOB_PREFIX, RELEASE_JOB_PREFIX)
+SUGGEST_JOB_PREFIX = "suggest:"  # M8.0b: the API enqueues `suggest:<request id>`
+FORGOTTEN_PREFIXES = (
+    INBOUND_JOB_PREFIX,
+    RESUME_JOB_PREFIX,
+    RELEASE_JOB_PREFIX,
+    SUGGEST_JOB_PREFIX,
+)
 CHECKPOINT_SCHEMA = "lg_checkpoints"
 # Holder name of this process's runs when the context names none (one per process; a live
 # lease blocks every other run, also one of the same process, so the name need not be unique
@@ -323,6 +330,16 @@ async def _release_reply(ctx: dict[str, Any], draft_id: str) -> str:
     return outcome
 
 
+async def write_draft_suggestion(ctx: dict[str, Any], request_id: str) -> str:
+    """Write the draft a person asked for (M8.0b; `worker.suggest`). No lease, no retry: a request
+    whose job died is ended by the API, and the person asks again."""
+    try:
+        rid = UUID(request_id)
+    except ValueError:
+        return "unknown"
+    return await write_suggestion(ctx["deps"], rid)
+
+
 async def _set_processed(
     factory: SessionFactory, lease: Lease, mid: UUID, *, clock: Callable[[], datetime]
 ) -> None:
@@ -520,32 +537,34 @@ async def start(
         else None
     )
     _log.info("drafter_retrieval", enabled=kb_embedder is not None and kb_reranker is not None)
+    deps = GraphDeps(
+        object_store=S3ObjectStore.from_settings(settings),
+        models=models
+        if models is not None
+        else build_runtime_router(settings, cassette_root=settings.cassette_dir),
+        outbound=outbound,
+        clock=clock,
+        wall_clock=wall_clock,
+        contacts=McpContactLookup(mcp_call_tool),
+        authserv_id=settings.email_authserv_id,
+        calendar=calendar_from_settings(settings),
+        session_factory=session_factory,
+        mcp_call_tool=mcp_call_tool,
+        tool_schemas=tool_schemas,
+        # m5b-plan §4.8: the SOP registry's default autonomy per intent; DB overrides are M7.3
+        autonomy_for=None,
+        # M6.1c: the worker's own allowlist (AGENT_AUTO_EXECUTE_ACTIONS, default empty)
+        auto_execute_actions=auto_execute,
+        # M6.2a: our own mail domains, protected by the look-alike check (OWN_MAIL_DOMAINS)
+        own_domains=settings.own_mail_domains,
+        kb_embedder=kb_embedder,
+        kb_reranker=kb_reranker,
+        # M6.3: the From address recorded for a sent reply (the SMTP adapter's)
+        reply_from=settings.smtp_from,
+    )
+    ctx["deps"] = deps  # M8.0b: what the job of a requested draft reads and calls
     ctx["pipeline"] = build_pipeline(
-        GraphDeps(
-            object_store=S3ObjectStore.from_settings(settings),
-            models=models
-            if models is not None
-            else build_runtime_router(settings, cassette_root=settings.cassette_dir),
-            outbound=outbound,
-            clock=clock,
-            wall_clock=wall_clock,
-            contacts=McpContactLookup(mcp_call_tool),
-            authserv_id=settings.email_authserv_id,
-            calendar=calendar_from_settings(settings),
-            session_factory=session_factory,
-            mcp_call_tool=mcp_call_tool,
-            tool_schemas=tool_schemas,
-            # m5b-plan §4.8: the SOP registry's default autonomy per intent; DB overrides are M7.3
-            autonomy_for=None,
-            # M6.1c: the worker's own allowlist (AGENT_AUTO_EXECUTE_ACTIONS, default empty)
-            auto_execute_actions=auto_execute,
-            # M6.2a: our own mail domains, protected by the look-alike check (OWN_MAIL_DOMAINS)
-            own_domains=settings.own_mail_domains,
-            kb_embedder=kb_embedder,
-            kb_reranker=kb_reranker,
-            # M6.3: the From address recorded for a sent reply (the SMTP adapter's)
-            reply_from=settings.smtp_from,
-        ),
+        deps,
         checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
     )
 
@@ -579,7 +598,13 @@ async def forget_inbound_result(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [ping, process_inbound_message, resume_approval, release_reply]
+    functions: ClassVar[list[Any]] = [
+        ping,
+        process_inbound_message,
+        resume_approval,
+        release_reply,
+        write_draft_suggestion,
+    ]
     on_startup = on_startup
     on_shutdown = on_shutdown
     after_job_end = forget_inbound_result

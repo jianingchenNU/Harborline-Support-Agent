@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.drafting.language import detect
-from agent.drafting.render import person_signature, split_signature
+from agent.drafting.render import assisted_signature, person_signature, split_signature
 from agent.held_reply import MESSAGE_SEQ, reply_recipient
 from api.approvals.errors import ApiError
 from api.approvals.service import ESCALATED_TAKEOVER_ROLES
@@ -28,7 +28,13 @@ from api.person_draft import (
     store_person_draft,
     text_context,
 )
-from common.approvals.models import DRAFT_RELEASED, OWN_REPLY, ReplyDecision, ReplyDraft
+from common.approvals.models import (
+    DRAFT_RELEASED,
+    OWN_REPLY,
+    DraftSuggestion,
+    ReplyDecision,
+    ReplyDraft,
+)
 from common.lexicon import LANGUAGES
 from common.money import Money
 from common.tickets.events import append_event
@@ -95,8 +101,10 @@ async def store_own_reply(
     confirmed: Sequence[Money],
     *,
     own_domains: Iterable[str],
+    suggestion_id: UUID | None = None,
 ) -> None:
-    """Store the text as a released draft with this person's decision, or raise `ApiError`."""
+    """Store the text as a released draft with this person's decision, or raise `ApiError`.
+    `suggestion_id`: the requested draft it began with; the signature then says so (M8.0b)."""
     ticket = await session.get(Ticket, ticket_id, with_for_update=True, populate_existing=True)
     if ticket is None:
         raise ApiError(404, "not_found")
@@ -110,6 +118,15 @@ async def store_own_reply(
     message, context = await own_reply_context(session, user, ticket, reply_text)
     if message.id != message_id:
         raise ApiError(409, "newer_message")
+    if suggestion_id is not None:
+        used = await session.get(DraftSuggestion, suggestion_id)
+        if (
+            used is None
+            or (used.ticket_id, used.message_id) != (ticket_id, message.id)
+            or used.requested_by != user.user_id
+            or used.status != "ready"
+        ):
+            raise ApiError(409, "draft_not_usable")
     findings = check_text(context, reply_text, roles=user.roles, own_domains=own_domains)
     amounts, warnings = accepted_text(findings, confirmed)
     language = context.language or "en"
@@ -121,7 +138,9 @@ async def store_own_reply(
         reply_text,
         status=DRAFT_RELEASED,
         language=language,
-        signature=person_signature(language),
+        signature=person_signature(language)
+        if suggestion_id is None
+        else assisted_signature(language),
         findings=warnings,
         draft_id=reply_id,
     )
@@ -138,6 +157,8 @@ async def store_own_reply(
         )
     )
     payload = {"draft_id": str(draft.id), "message_id": str(message.id)}
+    if suggestion_id is not None:
+        payload["suggestion_id"] = str(suggestion_id)
     await append_event(
         session,
         ticket_id=ticket_id,
