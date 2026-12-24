@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "dr-d03"
+  ],
+  "key": "27ac25bfe7f90aa33ff201773bfe7ee7c4ef5a0937099c3dcc457b469e62ccdb",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T04:19:04Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"sample_request\",\"text\":\"Vielen Dank für Ihre Anfrage. Ja, wir versenden Muster unserer Möbel auf Anfrage. Das Muster selbst ist für bis zu zwei Stück pro Produkt kostenlos, die Frachtkosten für das Muster trägt der Käufer.\",\"citations\":[\"kb:samples-1\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:samples-1"
+          ],
+          "decline": null,
+          "subtask": "sample_request",
+          "text": "Vielen Dank für Ihre Anfrage. Ja, wir versenden Muster unserer Möbel auf Anfrage. Das Muster selbst ist für bis zu zwei Stück pro Produkt kostenlos, die Frachtkosten für das Muster trägt der Käufer."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4160,
+      "output_tokens": 166
+    }
+  },
+  "suite": "request-dev"
+}
