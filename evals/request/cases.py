@@ -48,7 +48,7 @@ class RequestCase(_Strict):
     subject: str
     email: str
     intents: list[str]
-    instruction: str
+    instruction: str | None  # None: asked without one
     run_date: date
     facts: list[CaseFact]
     expected: Expected
@@ -78,7 +78,7 @@ def request_of(case: RequestCase) -> DraftRequest:
         email=case.email,
         language=case.expected.reply_language,
         intents=case.intents,
-        instruction=case.instruction,
+        instruction=case.instruction or "",
         facts=[Fact(f.id, f.content) for f in case.facts if not f.id.startswith("kb:")],
         kb=kb,
         run_date=case.run_date,
