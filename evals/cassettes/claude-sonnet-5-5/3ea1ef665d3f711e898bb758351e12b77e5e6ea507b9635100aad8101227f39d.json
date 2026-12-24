@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "rq-02"
+  ],
+  "key": "3ea1ef665d3f711e898bb758351e12b77e5e6ea507b9635100aad8101227f39d",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T04:25:27Z",
+  "response": {
+    "content": "{\"language\":\"fr\",\"paragraphs\":[{\"subtask\":\"other\",\"text\":\"Bonjour, merci pour votre message. Nous ne pouvons malheureusement pas vous aider sur ce sujet. Nous restons à votre disposition pour toute question concernant vos commandes, expéditions, documents et factures Harborline.\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "fr",
+      "paragraphs": [
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "other",
+          "text": "Bonjour, merci pour votre message. Nous ne pouvons malheureusement pas vous aider sur ce sujet. Nous restons à votre disposition pour toute question concernant vos commandes, expéditions, documents et factures Harborline."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4045,
+      "output_tokens": 138
+    }
+  },
+  "suite": "request-test"
+}

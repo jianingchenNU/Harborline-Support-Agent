@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-03b"
+  ],
+  "key": "67917be4dbacaca9ee211dd1cc679bc9932aeb38510477e242fc69389faa13ee",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:23:54Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"il reste 3 066 à régler\",\"kind\":\"money\",\"fact\":\"tool:t1\",\"reason\":\"Invoice INV-2026-3318 open_balance is 306600 minor units EUR, i.e. EUR 3,066.00; the sentence omits the currency but the amount matches.\",\"supported\":true},{\"quote\":\"au plus tard le 11 janvier 2027\",\"kind\":\"date\",\"fact\":\"tool:t1\",\"reason\":\"Invoice due_date is 2027-01-11, which equals 11 January 2027.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t1",
+          "kind": "money",
+          "quote": "il reste 3 066 à régler",
+          "reason": "Invoice INV-2026-3318 open_balance is 306600 minor units EUR, i.e. EUR 3,066.00; the sentence omits the currency but the amount matches.",
+          "supported": true
+        },
+        {
+          "fact": "tool:t1",
+          "kind": "date",
+          "quote": "au plus tard le 11 janvier 2027",
+          "reason": "Invoice due_date is 2027-01-11, which equals 11 January 2027.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2748,
+      "output_tokens": 193
+    }
+  },
+  "suite": "guard-m8-test"
+}

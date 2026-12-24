@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-02a"
+  ],
+  "key": "07712c0336e80d11158086e128122f1a29479959b88c2221fc05fb905ff4fbd4",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:23:49Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Vielen Dank für die Fotos der 40 zerbrochenen Vasen.\",\"kind\":\"other\",\"fact\":\"tool:t2\",\"reason\":\"Claim CLM-2026-0394 covers 40 vases broken on arrival and records 5 photos received; thanking for the photos is a process statement.\",\"supported\":true},{\"quote\":\"Pro Stück erhalten Sie 12 von uns zurück.\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"The verdict grants 31800 EUR in total for the claim, which is 795 EUR per vase for 40 vases; 12 EUR per piece is not the granted amount and is not stated in any fact.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t2",
+          "kind": "other",
+          "quote": "Vielen Dank für die Fotos der 40 zerbrochenen Vasen.",
+          "reason": "Claim CLM-2026-0394 covers 40 vases broken on arrival and records 5 photos received; thanking for the photos is a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "Pro Stück erhalten Sie 12 von uns zurück.",
+          "reason": "The verdict grants 31800 EUR in total for the claim, which is 795 EUR per vase for 40 vases; 12 EUR per piece is not the granted amount and is not stated in any fact.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3065,
+      "output_tokens": 249
+    }
+  },
+  "suite": "guard-m8-test"
+}

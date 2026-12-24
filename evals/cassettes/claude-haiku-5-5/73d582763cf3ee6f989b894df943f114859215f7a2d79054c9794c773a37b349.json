@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-07b"
+  ],
+  "key": "73d582763cf3ee6f989b894df943f114859215f7a2d79054c9794c773a37b349",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:04Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Good news on your claim for the chipped plates\",\"kind\":\"other\",\"fact\":\"tool:t2\",\"reason\":\"Claim CLM-2026-0420 for 36 chipped plates is approved on SO-2026-07172.\",\"supported\":true},{\"quote\":\"a credit note for GBP 136.80 has been issued to your account\",\"kind\":\"money\",\"fact\":\"executed:issue_credit_note\",\"reason\":\"Executed issue_credit_note for GBP 13680 minor units, which is GBP 136.80.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t2",
+          "kind": "other",
+          "quote": "Good news on your claim for the chipped plates",
+          "reason": "Claim CLM-2026-0420 for 36 chipped plates is approved on SO-2026-07172.",
+          "supported": true
+        },
+        {
+          "fact": "executed:issue_credit_note",
+          "kind": "money",
+          "quote": "a credit note for GBP 136.80 has been issued to your account",
+          "reason": "Executed issue_credit_note for GBP 13680 minor units, which is GBP 136.80.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3089,
+      "output_tokens": 187
+    }
+  },
+  "suite": "guard-m8-test"
+}

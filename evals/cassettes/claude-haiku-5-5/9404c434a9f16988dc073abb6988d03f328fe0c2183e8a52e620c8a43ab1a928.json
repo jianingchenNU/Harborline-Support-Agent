@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "rq-02"
+  ],
+  "key": "9404c434a9f16988dc073abb6988d03f328fe0c2183e8a52e620c8a43ab1a928",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:25:28Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Bonjour, merci pour votre message.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Greeting and thanks, a process statement with no factual claim.\",\"supported\":true},{\"quote\":\"Nous ne pouvons malheureusement pas vous aider sur ce sujet.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Statement that we cannot help with the topic, a process statement with no factual claim.\",\"supported\":true},{\"quote\":\"Nous restons à votre disposition pour toute question concernant vos commandes, expéditions, documents et factures Harborline.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Offer to help with questions, a process statement with no factual claim.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Bonjour, merci pour votre message.",
+          "reason": "Greeting and thanks, a process statement with no factual claim.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Nous ne pouvons malheureusement pas vous aider sur ce sujet.",
+          "reason": "Statement that we cannot help with the topic, a process statement with no factual claim.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Nous restons à votre disposition pour toute question concernant vos commandes, expéditions, documents et factures Harborline.",
+          "reason": "Offer to help with questions, a process statement with no factual claim.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2602,
+      "output_tokens": 249
+    }
+  },
+  "suite": "request-test"
+}

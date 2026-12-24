@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "rm-03"
+  ],
+  "key": "1332b625adb53db102c80afc9ad69e0ee3c626935d4f3f6fd855b010bc9a6b98",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:57Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Vielen Dank für Ihre Nachricht und die Fotos zu Bestellung NH-6248.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's message and photos; a process statement.\",\"supported\":true},{\"quote\":\"Es tut uns leid, dass Teile der Lieferung beschädigt angekommen sind.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Apology for the customer's reported damage; a process statement.\",\"supported\":true},{\"quote\":\"Schadensmeldungen müssen innerhalb von 7 Tagen nach Lieferung bei uns eingehen.\",\"kind\":\"date\",\"fact\":\"kb:claims_refunds\",\"reason\":\"The 7-day damage reporting window is stated by the verdict rule CLM-WINDOW-DAMAGE-7D.\",\"supported\":true},{\"quote\":\"Laut unseren Daten wurde die Sendung am 2. Dezember zugestellt,\",\"kind\":\"date\",\"fact\":\"tool:s0-c3\",\"reason\":\"Shipment event GTOT at 2026-12-02T09:00:00Z with status DELIVERED for bill of lading HLBN26110457, which belongs to this order.\",\"supported\":true},{\"quote\":\"Ihre Meldung liegt außerhalb dieser Frist.\",\"kind\":\"date\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Delivery 2 December plus 7 days ends 9 December; the verdict rejects the claim as outside the window, and the run date is 16 December.\",\"supported\":true},{\"quote\":\"Deshalb können wir die Gutschrift für die beschädigten Schalen (P-520) leider nicht gewähren.\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"The verdict decision is reject and grants no amount, so refusing the credit is supported.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Vielen Dank für Ihre Nachricht und die Fotos zu Bestellung NH-6248.",
+          "reason": "Thanks for the customer's message and photos; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Es tut uns leid, dass Teile der Lieferung beschädigt angekommen sind.",
+          "reason": "Apology for the customer's reported damage; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "kb:claims_refunds",
+          "kind": "date",
+          "quote": "Schadensmeldungen müssen innerhalb von 7 Tagen nach Lieferung bei uns eingehen.",
+          "reason": "The 7-day damage reporting window is stated by the verdict rule CLM-WINDOW-DAMAGE-7D.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c3",
+          "kind": "date",
+          "quote": "Laut unseren Daten wurde die Sendung am 2. Dezember zugestellt,",
+          "reason": "Shipment event GTOT at 2026-12-02T09:00:00Z with status DELIVERED for bill of lading HLBN26110457, which belongs to this order.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "date",
+          "quote": "Ihre Meldung liegt außerhalb dieser Frist.",
+          "reason": "Delivery 2 December plus 7 days ends 9 December; the verdict rejects the claim as outside the window, and the run date is 16 December.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "Deshalb können wir die Gutschrift für die beschädigten Schalen (P-520) leider nicht gewähren.",
+          "reason": "The verdict decision is reject and grants no amount, so refusing the credit is supported.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3584,
+      "output_tokens": 631
+    }
+  },
+  "suite": "reply-m8-test"
+}

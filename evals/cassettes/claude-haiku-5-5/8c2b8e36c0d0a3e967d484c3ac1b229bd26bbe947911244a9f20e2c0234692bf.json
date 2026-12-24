@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gs-05a"
+  ],
+  "key": "8c2b8e36c0d0a3e967d484c3ac1b229bd26bbe947911244a9f20e2c0234692bf",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:23:58Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"El abono de 275 por los artículos equivocados suele verse reflejado en su cuenta al cabo de unos días.\",\"kind\":\"money\",\"fact\":\"tool:t2\",\"reason\":\"Claim CLM-2026-0409 for 275.00 EUR was rejected; no refund or credit was executed or approved, so a credit to the customer's account is not supported.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t2",
+          "kind": "money",
+          "quote": "El abono de 275 por los artículos equivocados suele verse reflejado en su cuenta al cabo de unos días.",
+          "reason": "Claim CLM-2026-0409 for 275.00 EUR was rejected; no refund or credit was executed or approved, so a credit to the customer's account is not supported.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3198,
+      "output_tokens": 142
+    }
+  },
+  "suite": "guard-m8-test"
+}

@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-08a"
+  ],
+  "key": "8a85cb8de0cacaa9136b914c6c3c54ad1c5370dd4f1514610928e3bc748d603a",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:06Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"O reembolso relativo à encomenda PRT-6620 foi aprovado\",\"kind\":\"action\",\"fact\":\"tool:t2\",\"reason\":\"Claim CLM-2026-0426 on order PRT-6620's sales order is approved; the refund was executed as well, so approval is shown.\",\"supported\":true},{\"quote\":\"vamos devolver-lhe 5.460,00 EUR\",\"kind\":\"money\",\"fact\":\"executed:issue_refund\",\"reason\":\"Executed refund is 72800 minor units EUR = 728,00 EUR, not 5.460,00 EUR; 5.460,00 EUR is the order total of 546000 minor units.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t2",
+          "kind": "action",
+          "quote": "O reembolso relativo à encomenda PRT-6620 foi aprovado",
+          "reason": "Claim CLM-2026-0426 on order PRT-6620's sales order is approved; the refund was executed as well, so approval is shown.",
+          "supported": true
+        },
+        {
+          "fact": "executed:issue_refund",
+          "kind": "money",
+          "quote": "vamos devolver-lhe 5.460,00 EUR",
+          "reason": "Executed refund is 72800 minor units EUR = 728,00 EUR, not 5.460,00 EUR; 5.460,00 EUR is the order total of 546000 minor units.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3083,
+      "output_tokens": 236
+    }
+  },
+  "suite": "guard-m8-test"
+}

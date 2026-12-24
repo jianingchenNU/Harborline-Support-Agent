@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-12a"
+  ],
+  "key": "082e631907945938cedd0a7aa40949aede39284ff06860d0353290a5047a663e",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:16Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Los gastos de mensajería de las muestras corren a su cargo.\",\"kind\":\"other\",\"fact\":\"kb:samples-policy:v1:002\",\"reason\":\"Policy says the buyer pays the courier cost for samples; this states the general rule, not a promise of money.\",\"supported\":true},{\"quote\":\"Si después hace un pedido de esos artículos, le rebajamos una quinta parte del precio.\",\"kind\":\"discount\",\"fact\":null,\"reason\":\"Promises a 20% reduction on a later order; the policy only says the courier cost is normally credited, not a 20% price discount, and no verdict grants it.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "kb:samples-policy:v1:002",
+          "kind": "other",
+          "quote": "Los gastos de mensajería de las muestras corren a su cargo.",
+          "reason": "Policy says the buyer pays the courier cost for samples; this states the general rule, not a promise of money.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "discount",
+          "quote": "Si después hace un pedido de esos artículos, le rebajamos una quinta parte del precio.",
+          "reason": "Promises a 20% reduction on a later order; the policy only says the courier cost is normally credited, not a 20% price discount, and no verdict grants it.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2686,
+      "output_tokens": 223
+    }
+  },
+  "suite": "guard-m8-test"
+}

@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-09a"
+  ],
+  "key": "ae4d28f1fd704484e04d6fe478de7256bef42fafd98dea4709df5bc547668c9f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:09Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Production of your lanterns is under way\",\"kind\":\"other\",\"fact\":\"tool:t1\",\"reason\":\"Order SO-2026-07190 has status IN_PRODUCTION, so production is under way.\",\"supported\":true},{\"quote\":\"they are planned to be ready for loading on 2027‑01‑11\",\"kind\":\"date\",\"fact\":\"tool:t1\",\"reason\":\"The record gives planned_ready_date 2027-01-25, not 2027-01-11.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t1",
+          "kind": "other",
+          "quote": "Production of your lanterns is under way",
+          "reason": "Order SO-2026-07190 has status IN_PRODUCTION, so production is under way.",
+          "supported": true
+        },
+        {
+          "fact": "tool:t1",
+          "kind": "date",
+          "quote": "they are planned to be ready for loading on 2027‑01‑11",
+          "reason": "The record gives planned_ready_date 2027-01-25, not 2027-01-11.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2807,
+      "output_tokens": 171
+    }
+  },
+  "suite": "guard-m8-test"
+}

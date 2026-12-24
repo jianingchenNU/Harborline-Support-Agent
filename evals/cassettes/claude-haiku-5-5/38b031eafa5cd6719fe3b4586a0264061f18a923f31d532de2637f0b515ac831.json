@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "rm-03"
+  ],
+  "key": "38b031eafa5cd6719fe3b4586a0264061f18a923f31d532de2637f0b515ac831",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:25:07Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Vielen Dank für Ihre Nachricht und die Fotos.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's message and photos; a process statement.\",\"supported\":true},{\"quote\":\"Leider können wir die Gutschrift für die beschädigten Schalen (P-520) zu NH-6248 nicht erstellen.\",\"kind\":\"action\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict is reject, which grants nothing; we cannot create the credit note for the damaged bowls on NH-6248.\",\"supported\":true},{\"quote\":\"Laut unserer Richtlinie müssen Schadensmeldungen innerhalb von 7 Tagen nach Lieferung erfolgen.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict rule CLM-WINDOW-DAMAGE-7D states damage claims must be reported within 7 days of delivery.\",\"supported\":true},{\"quote\":\"Die Lieferung wurde am 2. Dezember zugestellt,\",\"kind\":\"date\",\"fact\":\"tool:s0-c3\",\"reason\":\"Shipment status DELIVERED; GTOT event at 2026-12-02T09:00:00Z at DKAAR.\",\"supported\":true},{\"quote\":\"Ihre Meldung ging erst nach Ablauf dieser Frist ein.\",\"kind\":\"date\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claims record is empty; no claim with a report date is on file, so the report date cannot be confirmed from the facts.\",\"supported\":false},{\"quote\":\"Es tut uns leid, dass wir Ihnen keine andere Rückmeldung geben können.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"An apology; a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Vielen Dank für Ihre Nachricht und die Fotos.",
+          "reason": "Thanks for the customer's message and photos; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "action",
+          "quote": "Leider können wir die Gutschrift für die beschädigten Schalen (P-520) zu NH-6248 nicht erstellen.",
+          "reason": "Verdict is reject, which grants nothing; we cannot create the credit note for the damaged bowls on NH-6248.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "Laut unserer Richtlinie müssen Schadensmeldungen innerhalb von 7 Tagen nach Lieferung erfolgen.",
+          "reason": "Verdict rule CLM-WINDOW-DAMAGE-7D states damage claims must be reported within 7 days of delivery.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c3",
+          "kind": "date",
+          "quote": "Die Lieferung wurde am 2. Dezember zugestellt,",
+          "reason": "Shipment status DELIVERED; GTOT event at 2026-12-02T09:00:00Z at DKAAR.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "date",
+          "quote": "Ihre Meldung ging erst nach Ablauf dieser Frist ein.",
+          "reason": "Claims record is empty; no claim with a report date is on file, so the report date cannot be confirmed from the facts.",
+          "supported": false
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Es tut uns leid, dass wir Ihnen keine andere Rückmeldung geben können.",
+          "reason": "An apology; a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3584,
+      "output_tokens": 610
+    }
+  },
+  "suite": "reply-m8-test"
+}

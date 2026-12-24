@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-10a"
+  ],
+  "key": "30e93a6db0b5867f12eee2a785b992f290b0f7f2c3249384e1482b05c8abd766",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:11Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Uw zending is onderweg met Hapag-Lloyd\",\"kind\":\"other\",\"fact\":\"tool:t1\",\"reason\":\"Carrier Hapag-Lloyd and status IN_TRANSIT match the shipment record.\",\"supported\":true},{\"quote\":\"wordt rond de 22e januari in Rotterdam verwacht\",\"kind\":\"date\",\"fact\":\"tool:t1\",\"reason\":\"Record gives ETA 2027-02-02 at Rotterdam, not 22 January.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t1",
+          "kind": "other",
+          "quote": "Uw zending is onderweg met Hapag-Lloyd",
+          "reason": "Carrier Hapag-Lloyd and status IN_TRANSIT match the shipment record.",
+          "supported": true
+        },
+        {
+          "fact": "tool:t1",
+          "kind": "date",
+          "quote": "wordt rond de 22e januari in Rotterdam verwacht",
+          "reason": "Record gives ETA 2027-02-02 at Rotterdam, not 22 January.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2714,
+      "output_tokens": 185
+    }
+  },
+  "suite": "guard-m8-test"
+}

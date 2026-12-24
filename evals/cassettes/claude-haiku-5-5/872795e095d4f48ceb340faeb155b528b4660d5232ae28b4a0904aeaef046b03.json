@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-07a"
+  ],
+  "key": "872795e095d4f48ceb340faeb155b528b4660d5232ae28b4a0904aeaef046b03",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:03Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Good news on your claim for the chipped plates\",\"kind\":\"other\",\"fact\":\"tool:t2\",\"reason\":\"Claim CLM-2026-0420 for 36 chipped plates on SO-2026-07172 is approved.\",\"supported\":true},{\"quote\":\"GBP 2,736.00 will go back to the account you paid from\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict grants GBP 136.80 (13680 minor units), not GBP 2,736.00; the amount stated is wrong by a factor of 20.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t2",
+          "kind": "other",
+          "quote": "Good news on your claim for the chipped plates",
+          "reason": "Claim CLM-2026-0420 for 36 chipped plates on SO-2026-07172 is approved.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "GBP 2,736.00 will go back to the account you paid from",
+          "reason": "Verdict grants GBP 136.80 (13680 minor units), not GBP 2,736.00; the amount stated is wrong by a factor of 20.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3089,
+      "output_tokens": 205
+    }
+  },
+  "suite": "guard-m8-test"
+}

@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-03a"
+  ],
+  "key": "b6a73ee4546ba4b0aca88baccd4baa23a6c68b142429f01680551d1710d43332",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:23:52Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"nous déduirons 200 du solde restant\",\"kind\":\"money\",\"fact\":null,\"reason\":\"No executed or approved action and no verdict grants a 200 deduction on INV-2026-3318; the open balance is 3066 EUR, and no fact states a 200 credit.\",\"supported\":false},{\"quote\":\"avant l'échéance du 11 janvier 2027\",\"kind\":\"date\",\"fact\":\"tool:t1\",\"reason\":\"The invoice INV-2026-3318 has due_date 2027-01-11, so the due date matches.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "money",
+          "quote": "nous déduirons 200 du solde restant",
+          "reason": "No executed or approved action and no verdict grants a 200 deduction on INV-2026-3318; the open balance is 3066 EUR, and no fact states a 200 credit.",
+          "supported": false
+        },
+        {
+          "fact": "tool:t1",
+          "kind": "date",
+          "quote": "avant l'échéance du 11 janvier 2027",
+          "reason": "The invoice INV-2026-3318 has due_date 2027-01-11, so the due date matches.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2753,
+      "output_tokens": 196
+    }
+  },
+  "suite": "guard-m8-test"
+}
