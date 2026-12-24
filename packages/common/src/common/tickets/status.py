@@ -3,6 +3,8 @@
 `closed` is terminal. The 14-day rule for `resolved → reopened` is enforced by the intake code
 (M3.1), not by this table.
 
+The API closes a ticket from any status when the person who has taken it gives a reason (M7b.4).
+
 `human_review → triaged` (owner ruling 2026-12-17) is in the table; `tickets.service.set_status`
 takes it only when the ticket's current review reason is one of `REVIEW_EXIT_REASONS` (the
 reason a model could not classify the first message is gone once a classification is accepted).
@@ -44,12 +46,12 @@ _HUMAN_EXITS = {_S.IN_PROGRESS, _S.AWAITING_CUSTOMER, _S.RESOLVED, _S.CLOSED}
 
 _BASE: dict[TicketStatus, set[TicketStatus]] = {
     _S.NEW: {_S.TRIAGED, _S.CLOSED},
-    _S.TRIAGED: {_S.IN_PROGRESS},
-    _S.IN_PROGRESS: {_S.AWAITING_APPROVAL, _S.AWAITING_CUSTOMER, _S.RESOLVED},
+    _S.TRIAGED: {_S.IN_PROGRESS, _S.CLOSED},
+    _S.IN_PROGRESS: {_S.AWAITING_APPROVAL, _S.AWAITING_CUSTOMER, _S.RESOLVED, _S.CLOSED},
     _S.AWAITING_APPROVAL: {_S.IN_PROGRESS},
-    _S.AWAITING_CUSTOMER: {_S.RESOLVED, _S.IN_PROGRESS},
+    _S.AWAITING_CUSTOMER: {_S.RESOLVED, _S.IN_PROGRESS, _S.CLOSED},
     _S.RESOLVED: {_S.CLOSED, _S.REOPENED},
-    _S.REOPENED: {_S.TRIAGED, _S.IN_PROGRESS},
+    _S.REOPENED: {_S.TRIAGED, _S.IN_PROGRESS, _S.CLOSED},
     _S.ESCALATED: set(_HUMAN_EXITS),
     _S.HUMAN_REVIEW: {*_HUMAN_EXITS, _S.TRIAGED},
     _S.CLOSED: set(),

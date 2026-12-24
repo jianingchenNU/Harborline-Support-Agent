@@ -65,6 +65,7 @@ _SHOWN = {
     "sop.verdict": "message_id sop_id policy_id policy_version decision rule_ids approvers ask_for",
     "ticket.created": "ticket_no",
     "ticket.cross_account_reference": "message_id reason sop_id",
+    "ticket.closed": "reason text",
     "ticket.escalated": "message_id to reasons case_file_id watchers open_approvals",
     "ticket.escalation_signal": "message_id reasons",
     "ticket.followup_created": "pool document_type reason",

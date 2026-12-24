@@ -20,6 +20,7 @@ test.each([
   ["DraftsRelease", 11],
   ["ReplyCheck", 8],
   ["ReplyTarget", 3],
+  ["TicketsClose", 8],
   ["RepliesCreate", 11],
   ["DraftsDiscard", 9],
 ])("every error code of %s has a text of its own", (operation, count) => {
