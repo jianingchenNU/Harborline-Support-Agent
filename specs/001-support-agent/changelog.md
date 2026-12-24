@@ -67,6 +67,7 @@ M7b.7:
 - `test_m7b7_console_demo.py`, `test_m7b7_demo_console_pg.py`: more allowed endings of emails 3 and 4; the hint "only
   Approve" may stand in any line before the decision; the mailbox address is passed.
 - `test_m7b7_console_compose.py`: the guide shows nine pictures instead of five.
+- `test_feature_collection.py`: 15 feature files instead of 14, and the check that every scenario is bound covers 14 and 15.
 - e2e `console.spec.ts`: with the keyboard the reply text and "Check the text" come before the comment.
 
 ## v1.1.24 — 2026-12-23 (M7 accepted and merged; owner decision for M7b)
