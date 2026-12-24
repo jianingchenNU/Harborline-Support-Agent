@@ -36,6 +36,10 @@
     `awaiting_customer` and `reopened` too. A mail that is only `reply_uncertain` does not prevent closing.
 12. **Demo:** emails 3 and 4 may end answered, closed or untouched; each counts as ok. A reply changed at the last
     approval is still held for release at L0, and the page says so now.
+13. **Gate review, two gaps closed.** The agent's promises are trusted only when every action for the message was
+    carried out as the agent proposed it; before, an own reply after a takeover could repeat an amount nobody had approved. And a changed
+    text is taken only with the last key, also by the API (`edit_not_allowed`); before, a text given with the first
+    key stayed when the amount was lowered afterwards.
 
 ### Older tests changed, with the reason
 M7b.2, all because owner decision 2 above replaces M6 change F:

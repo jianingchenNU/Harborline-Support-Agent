@@ -11,7 +11,8 @@ from typing import Any
 import httpx
 import pytest
 
-from fakes.m7b5_env import add_message, add_ticket
+from agent.drafting.render import SIGNATURES
+from fakes.m7b5_env import add_draft, add_event, add_message, add_ticket
 from fakes.m7b6_env import (
     ReleaseWorker,
     address_of,
@@ -23,7 +24,7 @@ from fakes.m7b6_env import (
     replies_to,
     ticket_of,
 )
-from fakes.m54b_env import Env, SigningKeys, User
+from fakes.m54b_env import Env, SigningKeys, User, eur
 from fakes.m54b_fixtures import env, signing_keys
 
 pytestmark = pytest.mark.integration
@@ -130,3 +131,37 @@ async def test_an_escalated_ticket_keeps_its_status(env: Env) -> None:
     assert (await reply(env, cora, ticket, message, reply_id=reply_id)).status_code == 200
     assert await ReleaseWorker(env).run(reply_id) == "sent"
     assert (await ticket_of(env, ticket))["status"] == "escalated"
+
+
+async def test_the_agents_promise_of_an_action_nobody_approved_is_refused(env: Env) -> None:
+    """The gate review of M7b: a takeover ends the request, so its amount was never approved."""
+    lee = await env.user(["specialist"])
+    ticket = await add_ticket(env, status="awaiting_approval", status_reason=None, flags=[])
+    message = await add_message(env, ticket)
+    await env.request(ticket_id=ticket, message_id=message)
+    promise = "We will credit EUR 1,150.00."
+    body = f"{promise}\n\n--\n{SIGNATURES['en']}"
+    await add_draft(env, ticket, message, body_text=body, status="ready")
+    assert (await env.takeover(lee, ticket)).status_code == 200
+    got = await reply(env, lee, ticket, message, text=promise)
+    assert got.status_code == 422, got.text
+    assert "EUR 1,150.00" in [f["passage"] for f in got.json()["findings"]]
+    assert env.enqueuer.releases == []
+
+
+async def test_after_a_lowered_amount_only_the_executed_one_may_be_promised(env: Env) -> None:
+    """The check of the fixes: the agent wrote no new draft after the approver's change."""
+    lee, sam = await env.user(["specialist"]), await env.user(["supervisor"])
+    ticket = await add_ticket(env, status="awaiting_approval", status_reason=None, flags=[])
+    message = await add_message(env, ticket)
+    req = await env.request(ticket_id=ticket, message_id=message)
+    promise = "We will credit EUR 1,150.00."
+    body = f"{promise}\n\n--\n{SIGNATURES['en']}"
+    await add_draft(env, ticket, message, body_text=body, status="ready")
+    assert (await env.edit(sam, req, eur("1000.00"))).status_code == 200
+    done = {"approval_id": str(req.id), "round": 0, "action_index": 0, "outcome": "ok"}
+    await add_event(env, ticket, "action.executed", done, 0)
+    await env.set_ticket(ticket, status="in_progress", assignee_id=str(lee.id))
+    assert (await reply(env, lee, ticket, message, text=promise)).status_code == 422
+    got = await reply(env, lee, ticket, message, text="We will credit EUR 1,000.00.")
+    assert got.status_code == 200, got.text

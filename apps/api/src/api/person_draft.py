@@ -46,6 +46,22 @@ _HAS_ACTION = text(
     " AND payload ->> 'message_id' = CAST(:mid AS text))"
 )
 
+# An action for the message that was not carried out: it waits, was rejected, expired, ended with a
+# takeover or failed; or it was carried out with an amount that an approver had changed. What the
+# agent's draft promised for it is approved by nobody.
+_NOT_CARRIED_OUT = text(
+    "SELECT EXISTS (SELECT 1 FROM app.approval_requests r WHERE r.message_id = :m"
+    " AND (coalesce(r.approved_actions, r.actions) <> r.actions"
+    " OR jsonb_array_length(coalesce(r.approved_actions, r.actions)) > ("
+    " SELECT count(DISTINCT e.payload ->> 'action_index') FROM app.ticket_events e"
+    " WHERE e.ticket_id = :t AND e.type = 'action.executed'"
+    " AND e.payload ->> 'approval_id' = r.id::text AND e.payload ->> 'outcome' = 'ok')))"
+    " OR EXISTS (SELECT 1 FROM app.ticket_events p WHERE p.ticket_id = :t"
+    " AND p.type = 'sop.action_proposed' AND p.payload ->> 'message_id' = CAST(:mid AS text)"
+    " AND NOT EXISTS (SELECT 1 FROM app.ticket_events e WHERE e.ticket_id = :t AND e.id > p.id"
+    " AND e.type = 'action.executed' AND e.payload ->> 'outcome' = 'ok'))"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class TextContext:
@@ -98,7 +114,8 @@ async def text_context(
 ) -> TextContext:
     """`approved`: at an approval, the actions it approves, and `proposed` those the agent wrote
     its draft for; otherwise the ticket's executed actions count. The sentences of the agent's
-    draft are trusted unless its own code checks found something or an amount was changed."""
+    draft are trusted unless its own code checks found something, an amount was changed, or an
+    action it wrote about was not carried out."""
     if approved is None:
         rows = await session.execute(_EXECUTED, {"t": ticket_id})
         actions = [cast(Mapping[str, Any], a) for a in rows.scalars() if isinstance(a, Mapping)]
@@ -110,9 +127,10 @@ async def text_context(
         and not any(f.get("source") == "code" for f in draft.findings)
         and (approved is None or action_amounts(approved) == action_amounts(proposed))
     )
-    has_action = approved is not None or bool(
-        await session.scalar(_HAS_ACTION, {"t": ticket_id, "m": message_id, "mid": str(message_id)})
-    )
+    ids = {"t": ticket_id, "m": message_id, "mid": str(message_id)}
+    if approved is None and await session.scalar(_NOT_CARRIED_OUT, ids):
+        trusted = False
+    has_action = approved is not None or bool(await session.scalar(_HAS_ACTION, ids))
     return TextContext(
         ticket_id=ticket_id,
         message_id=message_id,
