@@ -408,6 +408,10 @@ export type CaseAction = {
      * Entity Id
      */
     entity_id: string | null;
+    /**
+     * Null: moves no money, or stored before M8.8.
+     */
+    amount: Money | null;
 };
 
 /**
@@ -1601,6 +1605,30 @@ export type ReplyTarget = {
      * To Addr
      */
     to_addr: string | null;
+};
+
+/**
+ * SenderCheckResult
+ */
+export type SenderCheckResult = {
+    /**
+     * Checked
+     *
+     * False: no answer in time, or nothing to check.
+     */
+    checked: boolean;
+    /**
+     * Can Reply
+     *
+     * A reply has a verified address to go to.
+     */
+    can_reply: boolean;
+    /**
+     * Reasons
+     *
+     * Why the sender is not verified for this ticket.
+     */
+    reasons: Array<string>;
 };
 
 /**
@@ -2992,6 +3020,62 @@ export type TicketsEventsResponses = {
 };
 
 export type TicketsEventsResponse = TicketsEventsResponses[keyof TicketsEventsResponses];
+
+export type SenderChecksCreateData = {
+    body?: never;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+        /**
+         * Message Id
+         */
+        message_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/messages/{message_id}/sender-check';
+};
+
+export type SenderChecksCreateErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * The state changed: load it again and decide again: `ticket_closed`
+     */
+    409: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type SenderChecksCreateError = SenderChecksCreateErrors[keyof SenderChecksCreateErrors];
+
+export type SenderChecksCreateResponses = {
+    /**
+     * Successful Response
+     */
+    200: SenderCheckResult;
+};
+
+export type SenderChecksCreateResponse = SenderChecksCreateResponses[keyof SenderChecksCreateResponses];
 
 export type RepliesCreateData = {
     body: OwnReplyBody;

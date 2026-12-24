@@ -209,6 +209,13 @@ began with a draft carries its id as `suggestion_id`: it must be a ready draft o
 that the same person asked for (else 409 `draft_not_usable`). Its signature then also says, in the reply's
 language, "Written with the help of AI and checked by a person."
 
+**Check the sender again (M8.9).** `POST /v1/tickets/{ticket_id}/messages/{message_id}/sender-check`, only by the
+person who has the ticket, for a mail whose run has ended without a verified sender. The worker repeats the
+whole sender check on the stored mail (`check_sender_again`), and the API waits up to 15 s: `{checked,
+can_reply, reasons}`. Verified now: the message, and a ticket without a buyer, get the buyer; own reply and
+"Draft with AI" then work. The agent does not start and the status stays. A sender who is still unknown, whose
+mail failed our mail server's check, or who is a contact of another buyer (`cross_buyer`) changes nothing.
+
 **Live demo (M8.1).** Only in `make demo-live`. `GET /v1/live` answers in every mode: `{on, spent, limit, used_up,
 resets_at}`; `spent` is null when the cost file cannot be read, and then no call is made. `used_up` is true when the
 largest single call no longer fits. Without live mode the other two are 404: `GET /v1/live/buyers` (the four
@@ -446,6 +453,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `draft.created` | M6.1: `draft_reply` stored a draft (actor `agent`) | `message_id`, `draft_id`, `version`, `kind`, `language`; M6.4: `coverage` for a KB-only draft |
 | `ticket.handoff` | M6.5a: a draft handed the ticket to a person (actor `system`); `pool:specialist` is notified (kind `handoff`) | `message_id`, `reason`, `pool` |
 | `draft.requested` | M8.0b: the person who has the ticket asked for a draft (actor `user:<uuid>`) | `request_id`, `message_id` |
+| `sender.checked_again` | M8.9: the person who has the ticket had a sender checked again (actor `user:<uuid>`) | `message_id`, `verified`, `reasons` |
 | `draft.not_covered` | M6.4: a KB-only draft declared `not_covered`; no draft stored, the ticket goes to `human_review` / `no_grounding` (actor `agent`) | `message_id`, `coverage` |
 | `draft.held` | M6.1: `send_gate` held the draft; M6.3: also `send_reply` after a failing send; M7.B6: also `release_reply`, when a released reply may not be sent or its send failed | `draft_id`, `reason` (M6.3: a send-policy hold reason, `send_failed`; M7.B6: `newer_message`, `ticket_changed`; M6.1 rows may say `send_not_enabled`) |
 | `ticket.closed` | M7b.4: the person who has the ticket closed it (actor `user:<uuid>`) | `reason`, `text` (the note of the person) |

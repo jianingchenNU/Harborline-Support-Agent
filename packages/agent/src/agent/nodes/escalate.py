@@ -191,7 +191,7 @@ def _proposed(state: TicketState) -> list[dict[str, Any]]:
             "action_type": a.get("action_type"),
             "tier": a.get("tier"),
             "entity_id": a.get("so_no"),
-            "amount": a.get("amount"),
+            "amount": cast(Mapping[str, Any], a.get("payload") or {}).get("amount"),
             "idempotency_key": a.get("idempotency_key"),
         }
         for a in state.get("proposed_actions") or []

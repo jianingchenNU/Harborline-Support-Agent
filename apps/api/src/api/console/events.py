@@ -57,6 +57,7 @@ _SHOWN = {
     "reply.sent": "draft_id outbound_id message_id",
     "risk_gate.decided": "message_id action_type entity_id idempotency_key outcome approvers"
     " reasons review_reason",
+    "sender.checked_again": "message_id verified reasons",
     "sender.identified": "message_id verified reasons",
     "sop.action_proposed": "message_id sop_id action_type entity_id payload_hash idempotency_key"
     " expected_version",

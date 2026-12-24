@@ -254,7 +254,15 @@ test("the case file for the roles that get it", async () => {
               verification_reasons: ["dmarc_fail"],
             },
             entities,
-            proposed_actions: [{ action_type: "update_contact", tier: "R4", entity_id: null }],
+            proposed_actions: [
+              {
+                action_type: "issue_refund",
+                tier: "R3",
+                entity_id: "SO-1",
+                amount: { amount_minor: 240000, currency: "EUR" },
+              },
+              { action_type: "update_contact", tier: "R4", entity_id: null, amount: null },
+            ],
             verdicts: [
               { policy_id: "P1", policy_version: "3", decision: "escalate", rule_ids: ["r-1"] },
             ],
@@ -269,6 +277,7 @@ test("the case file for the roles that get it", async () => {
   for (const text of [
     "payment_details_change",
     "other@example.org",
+    "issue_refund R3 SO-1 EUR 2,400.00",
     "update_contact R4",
     "P1 3: escalate (r-1)",
   ]) {

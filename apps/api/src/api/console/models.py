@@ -636,6 +636,7 @@ class CaseAction(_Model):
     action_type: str | None
     tier: str | None
     entity_id: str | None
+    amount: Money | None = Field(description="Null: moves no money, or stored before M8.8.")
 
 
 class CaseVerdict(_Model):
@@ -874,6 +875,12 @@ class DraftRequest(_Model):
     language: str | None
     body_text: str | None = Field(description="Without a signature. Null until `ready`.")
     findings: list[Finding] = Field(description="Advice of the checks; they stop nothing.")
+
+
+class SenderCheckResult(_Model):
+    checked: StrictBool = Field(description="False: no answer in time, or nothing to check.")
+    can_reply: StrictBool = Field(description="A reply has a verified address to go to.")
+    reasons: list[str] = Field(description="Why the sender is not verified for this ticket.")
 
 
 class CloseBody(_Model):

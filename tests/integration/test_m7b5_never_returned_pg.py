@@ -248,6 +248,7 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
         ("POST", f"/v1/tickets/{done_with}/close", {"reason": "answered"}),
         ("POST", f"/v1/tickets/{own[0]}/draft-requests", {"instruction": "Be kind."}),
         ("GET", f"/v1/tickets/{own[0]}/draft-requests/{own_draft}", None),
+        ("POST", f"/v1/tickets/{own[0]}/messages/{own[1]}/sender-check", None),  # M8.9
         ("POST", f"/v1/tickets/{own[0]}/replies", own_reply),
         ("POST", f"/v1/tickets/{free[0][0]}/drafts/{free[0][2]}/release", {}),
         ("POST", f"/v1/tickets/{free[1][0]}/drafts/{free[1][2]}/discard", {}),

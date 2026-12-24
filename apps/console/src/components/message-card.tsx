@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { Classification, MessageAttachment, TicketMessage } from "@/api/types";
 import { Photo } from "@/components/photo";
 import { Facts } from "@/components/section";
@@ -10,10 +12,13 @@ import { codeWords, formatSize } from "@/lib/format";
 export function MessageCard({
   message,
   photosOf,
+  children,
 }: {
   message: TicketMessage;
   /** The message's ticket, to show its photos; without it only their names are listed. */
   photosOf?: string;
+  /** What a person can do about this message. */
+  children?: ReactNode;
 }) {
   const inbound = message.direction === "inbound";
   return (
@@ -69,6 +74,7 @@ export function MessageCard({
         />
       )}
       {message.classification && <ClassificationText value={message.classification} />}
+      {children}
     </article>
   );
 }

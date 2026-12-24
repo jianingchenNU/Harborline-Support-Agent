@@ -121,6 +121,7 @@ class ResumeRecorder:
         self.release_attempts: list[uuid.UUID] = []
         self.releases: list[uuid.UUID] = []
         self.suggestions: list[uuid.UUID] = []
+        self.sender_check: Any = None
 
     async def enqueue_release(self, draft_id: uuid.UUID) -> None:
         """M7.B6: the job `release_reply` of a released draft."""
@@ -136,6 +137,12 @@ class ResumeRecorder:
             self.fail_times -= 1
             raise ConnectionError("valkey unavailable")
         self.suggestions.append(request_id)
+
+    async def check_sender(self, message_id: uuid.UUID, user_id: uuid.UUID) -> list[str] | None:
+        """M8.9: `sender_check` is the worker; without one there is no answer."""
+        if self.sender_check is None:
+            return None
+        return await self.sender_check(message_id, user_id)
 
     async def enqueue_inbound(self, message_id: uuid.UUID) -> None:
         self.inbound.append(message_id)

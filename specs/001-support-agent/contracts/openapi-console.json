@@ -1796,6 +1796,133 @@
         ]
       }
     },
+    "/v1/tickets/{ticket_id}/messages/{message_id}/sender-check": {
+      "post": {
+        "summary": "Check the sender of a message again",
+        "description": "Only the person who has the ticket. The agent does not start.",
+        "operationId": "sender_checks_create",
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ticket Id"
+            }
+          },
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Message Id"
+            }
+          },
+          {
+            "name": "X-Harborline-Console",
+            "in": "header",
+            "required": false,
+            "description": "Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SenderCheckResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`",
+            "x-error-codes": [
+              "origin_not_allowed",
+              "role_not_permitted",
+              "not_ticket_owner"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state changed: load it again and decide again: `ticket_closed`",
+            "x-error-codes": [
+              "ticket_closed"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`",
+            "x-error-codes": [
+              "validation_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
     "/v1/tickets/{ticket_id}/replies": {
       "post": {
         "summary": "Send an own reply",
@@ -3026,6 +3153,17 @@
               }
             ],
             "title": "Entity Id"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: moves no money, or stored before M8.8."
           }
         },
         "additionalProperties": false,
@@ -3033,7 +3171,8 @@
         "required": [
           "action_type",
           "tier",
-          "entity_id"
+          "entity_id",
+          "amount"
         ],
         "title": "CaseAction"
       },
@@ -5159,6 +5298,36 @@
         ],
         "title": "ReplyTarget",
         "description": "Where an own reply goes; both null: the ticket has no message of a verified contact, so\nnothing can be sent."
+      },
+      "SenderCheckResult": {
+        "properties": {
+          "checked": {
+            "type": "boolean",
+            "title": "Checked",
+            "description": "False: no answer in time, or nothing to check."
+          },
+          "can_reply": {
+            "type": "boolean",
+            "title": "Can Reply",
+            "description": "A reply has a verified address to go to."
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons",
+            "description": "Why the sender is not verified for this ticket."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "checked",
+          "can_reply",
+          "reasons"
+        ],
+        "title": "SenderCheckResult"
       },
       "SessionUser": {
         "properties": {

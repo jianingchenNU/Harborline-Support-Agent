@@ -72,6 +72,7 @@ from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
 from rag.embedding import TeiEmbedder
 from rag.rerank import TeiReranker
+from worker import sender
 from worker.release import send_released
 from worker.sla import approval_sla_tick
 from worker.suggest import write_suggestion
@@ -362,6 +363,15 @@ async def check_reply_text(ctx: dict[str, Any], check_id: str) -> str:
     return await answer_check(ctx["redis"], check_id, guard)
 
 
+async def check_sender_again(
+    ctx: dict[str, Any], answer_key: str, message_id: str, user_id: str
+) -> str:
+    """A person asked for a new check of a sender (M8.9; `worker.sender`)."""
+    reasons = await sender.check_again(ctx["deps"], UUID(message_id), UUID(user_id))
+    await sender.answer(ctx["redis"], answer_key, reasons)
+    return "not_checked" if reasons is None else "unverified" if reasons else "verified"
+
+
 async def _set_processed(
     factory: SessionFactory, lease: Lease, mid: UUID, *, clock: Callable[[], datetime]
 ) -> None:
@@ -638,6 +648,7 @@ class WorkerSettings:
         release_reply,
         write_draft_suggestion,
         check_reply_text,
+        check_sender_again,
     ]
     on_startup = on_startup
     on_shutdown = on_shutdown

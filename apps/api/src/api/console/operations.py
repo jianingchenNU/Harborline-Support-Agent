@@ -198,6 +198,18 @@ OPERATIONS: dict[str, Operation] = {
         },
         description="Only the person who has the ticket.",
     ),
+    "sender_checks_create": Operation(
+        "Check the sender of a message again",
+        m.SenderCheckResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
+            404: ("not_found",),
+            409: ("ticket_closed",),
+            422: ("validation_error",),
+        },
+        description="Only the person who has the ticket. The agent does not start.",
+    ),
     "live_status": Operation(
         "Live mode and what it has cost today",
         m.LiveMode,

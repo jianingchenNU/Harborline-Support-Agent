@@ -28,11 +28,18 @@
    that is there.
 7. **The four buyers and their orders** on the page are constants, as they stand at the start of the demo.
 
+8. **"Check the sender again"** repeats the whole check of the run, also the check for look-alike domains. A contact of another buyer is refused
+   and changes nothing, although a run would store that buyer on the message. The flags of the ticket stay as a record.
+9. **Behaviour 6 of the plan** (a rejected approval gives a decline that a person releases) has its test with a fake model already: the scenario of `06`.
+
 ### Older tests changed, with the reason
 - `test_ledger` (three tests): the recording limit of M8 is USD 1.70 (owner decision 2).
 - `test_m64_demo_db_stack::test_only_make_demo_sets_the_two_variables`, now `..._the_demo_targets_set_...`: `make demo-live` runs on
   the demo database too.
 - `test_console_contract::served`: the console's API has a fourth area, `/v1/live`.
+- `test_fixture_roles::MODEL_SETTING_OVERRIDES`: one more file, the steps of the live demo, which set the live mode on purpose.
+- `test_m7b5_never_returned_pg`: also walks the new operation "Check the sender again".
+- `ticket-view.test.tsx` (case file): has a refund with an amount, which must be shown.
 
 ## v1.1.27 — 2026-12-23 (the plan for M8.0 and M8.0b is approved)
 
