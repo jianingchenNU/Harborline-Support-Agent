@@ -118,7 +118,8 @@ async def _requested_facts(session: AsyncSession, message_id: UUID) -> list[Fact
 
 def _with_requested(snapshot: object, facts: Sequence[Fact], message_id: UUID) -> object:
     """The evidence of the agent's draft and that of a requested one; without the latter as it is.
-    It only decides which dates, references and links get a warning."""
+    It only decides which dates and links get a warning. Its references stay out: they would let a
+    bank detail pass that the buyer typed."""
     if not facts:
         return snapshot
     both = reply_evidence_from(
@@ -126,6 +127,7 @@ def _with_requested(snapshot: object, facts: Sequence[Fact], message_id: UUID) -
         kb=[f.content for f in facts if f.id.startswith("kb:") and isinstance(f.content, str)],
         message_id=str(message_id),
     )
+    both.identifiers.clear()
     try:
         agent = ReplyEvidence.from_json(snapshot, message_id=str(message_id))
     except ValueError:

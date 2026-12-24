@@ -27,6 +27,9 @@ from common.written_dates import DateRef, extract_dates, split_sentences
         ("1 150,00 €", "fr", 115_000, "EUR"),
         ("50 dólares", "es", 5_000, "USD"),
         ("JPY 1500", "en", 1_500, "JPY"),
+        ("R$ 500.00", "en", 50_000, "BRL"),
+        ("500 zł", "en", 50_000, "PLN"),
+        ("(EUR) 500", "en", 50_000, "EUR"),
         ("Order 4471 EUR 96.00", "en", 9_600, "EUR"),
         ("SO-2026-14903 EUR 96.00", "en", 9_600, "EUR"),
         ("on 12.01.2027 EUR 96.00", "en", 9_600, "EUR"),
@@ -53,7 +56,20 @@ def test_a_percentage_in_digits(text: str, lang: str, value: str) -> None:
     assert [str(p) for p in percentages_in_text(text, lang=lang)] == [value]
 
 
-@pytest.mark.parametrize("text", ["EUR 5k", "1.15.0 EUR", "EUR 96.12345", "½ EUR"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "EUR 5k",
+        "1.15.0 EUR",
+        "EUR 96.12345",
+        "½ EUR",
+        "¥5000",
+        "5000 ¥",
+        "₹500",
+        "kr 500",
+        "MX$ 50",
+    ],
+)
 def test_a_number_with_no_single_meaning_is_reported_and_never_guessed(text: str) -> None:
     assert unreadable_amounts(text, lang="en")
     assert amounts_in_text(text, lang="en") == []

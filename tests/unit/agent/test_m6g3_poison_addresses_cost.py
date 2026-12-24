@@ -223,6 +223,8 @@ SHAPES = {
     "nums": lambda n: "77 " * (n // 3),
     "refund nums": lambda n: "refund " + "77 " * (n // 3),
     "cur mix": lambda n: "EUR 5.00 CAD " * (n // 13),
+    "groups": lambda n: "EUR " + "111 " * (n // 4) + "a",
+    "one side only": lambda n: "5 EUR x " * (n // 8),
     "bad dates": lambda n: "January 2027 " * (n // 13),
     "dates": lambda n: "on 12 January 2027 " * (n // 19),
     "num words": lambda n: "twenty " * (n // 7),

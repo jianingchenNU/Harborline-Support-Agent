@@ -3,7 +3,8 @@
 An amount is a number in digits directly beside a currency: a code ("EUR 96.00", "96 eur"), a sign
 ("€96") or a currency word of the reply's language ("96 euros"). A percentage is a number in digits
 before "%" or a percent word. "50-100 EUR" states both numbers. A number beside a currency that
-has no single meaning ("1.15.0 EUR", "EUR 5k") is `unreadable`, never guessed.
+has no single meaning ("1.15.0 EUR", "EUR 5k") is `unreadable`, never guessed; so is one beside a
+sign of several currencies or of one that is not in `SIGNS` ("¥5000", "kr 500", "MX$ 50").
 
 Everything else is the model check's: numbers in words, a number without a currency, what an
 amount stands for. The numbers of a date, a time or a reference ("12.01.2027 EUR 96.00",
@@ -13,6 +14,7 @@ amount stands for. The numbers of a date, a time or a reference ("12.01.2027 EUR
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal
@@ -34,7 +36,13 @@ SIGNS: dict[str, str] = {
     "CA$": "CAD",
     "NZ$": "NZD",
     "HK$": "HKD",
+    "R$": "BRL",
+    "zł": "PLN",
 }
+# every other currency sign, also with letters before a dollar ("MX$"): no single currency
+_OTHER_SIGNS = "".join(
+    c for c in map(chr, range(0x10000)) if unicodedata.category(c) == "Sc" and c not in "$€£"
+)
 # codes read in any case beside a number ("960 eur"); other codes only in capitals
 _CASUAL = (
     "eur",
@@ -52,7 +60,8 @@ _CASUAL = (
     "pln",
 )
 _DIGITS = rf"[\d{FRACTION}]"
-_NUM = rf"{_DIGITS}+(?:(?:[.,']| (?=\d{{3}}(?!\d))){_DIGITS}+)*(?:[.,](?:--|-|\u2013)(?!\d))?"
+# at most 8 groups: without a limit a long row of numbers costs quadratic time
+_NUM = rf"{_DIGITS}+(?:(?:[.,']| (?=\d{{3}}(?!\d))){_DIGITS}+){{0,8}}(?:[.,](?:--|-|\u2013)(?!\d))?"
 _TIMES = r"(?: ?(?:k|m|mn|bn|mio|mrd)\b\.?)?"  # "5k", "1.2 Mio": not read
 _DASH = r" ?[-\u2013\u2014] ?"
 # a date or a time of day: its numbers are no amount
@@ -140,18 +149,20 @@ def _patterns(lang: str) -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[s
     letter = r"[^\W\d_]"
     cur = (
         rf"(?:(?<!{letter})(?:(?:{codes})s?|(?i:{'|'.join(_CASUAL)})|(?i:{'|'.join(words)}))"
-        rf"(?!{letter})|(?<!{letter})(?:{signs})|[€£])"
+        rf"(?!{letter})|(?<!{letter})(?:(?:{signs}|[A-Za-z]{{1,3}}\$)|(?i:kr)(?!{letter}))"
+        rf"|[€£{re.escape(_OTHER_SIGNS)}])"
     )
     num = rf"(?<![\w.,/#])(?<!\w-)(?P<a>{_NUM})(?:{_DASH}(?P<b>{_NUM}))?(?P<x>{_TIMES})"
     glued = rf"(?P<a>{_NUM})(?:{_DASH}(?:{cur} ?)?(?P<b>{_NUM}))?(?P<x>{_TIMES})(?!\w)(?! ?%)"
-    before = re.compile(rf"(?P<cur>{cur})[ :=(\n-]{{0,3}}{glued}")
+    before = re.compile(rf"(?P<cur>{cur})[ :=()\n-]{{0,3}}{glued}")
     after = re.compile(rf"{num}[ (\n]{{0,2}}(?P<cur>{cur})")
     pct_words = "|".join((*lex.percent_words, r"pct", r"p\.\s?c\."))
     percent = re.compile(rf"{num} ?(?:%|(?i:{pct_words})(?!{letter}))")
     return before, after, percent
 
 
-def _currency(written: str, lang: str) -> str:
+def _currency(written: str, lang: str) -> str | None:
+    """The code, or None for a sign without a single currency."""
     code = SIGNS.get(written)
     if code is not None:
         return code
@@ -161,7 +172,7 @@ def _currency(written: str, lang: str) -> str:
     for word in sorted(words, key=len, reverse=True):
         if re.fullmatch(word, written, re.IGNORECASE):
             return words[word]
-    raise ValueError("no currency")  # pragma: no cover - the pattern matched one of the above
+    return None
 
 
 def _amounts(m: re.Match[str], lang: str) -> Iterator[WrittenNumber]:
@@ -170,11 +181,11 @@ def _amounts(m: re.Match[str], lang: str) -> Iterator[WrittenNumber]:
     for raw in (m["a"], m["b"]):
         if raw is None:
             continue
-        value = None if m["x"].strip() else _parse(raw, minor_units(code))
         amount = None
-        if value is not None:
+        if code is not None and not m["x"].strip():
+            value = _parse(raw, minor_units(code))
             try:
-                amount = Money.from_decimal(value, code)
+                amount = None if value is None else Money.from_decimal(value, code)
             except ValueError:  # more decimals than the currency has
                 amount = None
         yield WrittenNumber(passage, m.start(), amount=amount)
@@ -196,8 +207,13 @@ def _read(text: str, lang: str) -> tuple[WrittenNumber, ...]:
     before, after, percent = _patterns(lang)
     found: list[WrittenNumber] = []
     pos = 0
+    left, right = before.search(norm), after.search(norm)
     while True:
-        left, right = before.search(norm, pos), after.search(norm, pos)
+        # searched again only when passed: the time stays linear
+        if left is not None and left.start() < pos:
+            left = before.search(norm, pos)
+        if right is not None and right.start() < pos:
+            right = after.search(norm, pos)
         if left is None and right is None:
             break
         if right is None or (left is not None and left.start() <= right.start()):

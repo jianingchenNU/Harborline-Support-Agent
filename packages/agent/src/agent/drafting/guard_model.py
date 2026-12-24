@@ -172,7 +172,8 @@ async def judge_statements(
 ) -> GuardOutcome:
     human = guard_request(paragraphs, facts, language=language, run_date=run_date)
     verdict = await ask_guard(model, human, timeout_s)
-    if verdict is None:
+    if verdict is None or not (verdict.statements or verdict.tone):
+        # the prompt asks for every statement: an empty answer has checked nothing
         return GuardOutcome(findings=(), unavailable=True)
     ids = frozenset(f.id for f in facts)
     return GuardOutcome(findings=tuple(findings_of(verdict, ids)), unavailable=False)

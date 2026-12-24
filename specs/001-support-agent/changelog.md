@@ -38,6 +38,18 @@
 7. **The draft refuses nothing in the company's name** (second development round): it says "we cannot confirm this here". A
    refusal such as "we cannot offer a discount" is a decision that no record contains; it belongs to the person.
 8. **No gate for the new suites.** They are reported against the target of `m8-plan.md`.
+9. **After the blind cases were committed,** their loader changed once (273fec8: a case may have no instruction). The cases,
+   prompts and drafting code did not change before the recording.
+
+### Gate review (one review: FAIL; all five findings fixed)
+1. **Blocking:** a promised amount with "¥" or "R$" was no longer read, so a person could send it without a refusal. Every
+   currency sign beside digits is read again; one without a single currency is `unreadable_amount`. Also read: "zł",
+   "kr" and "(EUR) 500".
+2. A long row of digit groups took up to 20 s to read, and the deleted `test_m6g2_linear_cost` had held this shape: its
+   deletion went further than the reason below. Now 0.1 s; the shape is in the remaining cost test.
+3. An answer of the model check that names no statement now holds (`guard_unavailable`).
+4. The references of a requested draft no longer let a bank detail pass in a person's text.
+5. Only the KB chunks that a requested draft cites are stored with it.
 
 ### Older tests changed, with the reason
 Deleted with the reader (owner decision 2), because they pin what code no longer reads:
@@ -58,7 +70,8 @@ Kept, with the cases about words, month names and numbers without a currency rem
   outside becoming evidence stays tested, with amounts, dates in digits and links.
 - `test_m61_drafting_pure` and the step of `08` in `test_drafting.py`: they check the one list of internal terms that is used.
 
-The new answer of the model check (a list of statements instead of pass or hold):
+The new answer of the model check (a list of statements instead of pass or hold); the default fake answer in
+`m62b_env.py` names a statement:
 - `test_m62b_guard_pure`, `test_m62b_guard_output_pg`, `test_m62b_reply_text_guard_pg`, `test_m65_guard_contract`,
   `test_m65_executed_citation` (and `_pg`), `test_m64_prompt_round2`, `test_m64_guard_eval`, `test_output_guards.py`,
   `test_m7b2_edited_reply_pg`: the same expectations on the new form.

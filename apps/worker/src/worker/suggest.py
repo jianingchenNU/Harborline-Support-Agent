@@ -85,13 +85,11 @@ async def write_suggestion(deps: GraphDeps, suggestion_id: UUID) -> str:
         message = await session.get_one(Message, row.message_id)
         asked = await _read(session, row, ticket, message)
         await session.rollback()
-    facts: list[Fact] = []
     try:
         if asked is None:  # the API accepts a verified contact's message only
             result = DraftResult(DRAFT_FAILED)
         else:
             request = await _request(deps, asked)
-            facts = request.all_facts
             result = await write_draft(deps.models, request, guard_timeout_s=deps.guard_timeout_s)
     except Exception as err:  # the person waits for an answer
         _log.warning(
@@ -110,7 +108,7 @@ async def write_suggestion(deps: GraphDeps, suggestion_id: UUID) -> str:
                 language=None if asked is None else asked.language.code,
                 body_text=result.body_text,
                 findings=result.findings,
-                facts=to_json(facts),
+                facts=to_json(result.facts),
                 finished_at=func.now(),
             )
         )

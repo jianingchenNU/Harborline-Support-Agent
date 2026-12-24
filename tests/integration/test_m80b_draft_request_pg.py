@@ -143,6 +143,27 @@ async def test_the_signature_names_the_ai_only_for_a_draft_of_this_person_and_me
     assert event["payload"]["suggestion_id"] == str(mine)
 
 
+async def test_a_draft_lifts_no_block_on_a_bank_detail_or_a_promise(env: Env) -> None:
+    lee = await env.user(["specialist"])
+    ticket, message = await taken(env, lee)
+    draft = await ready(env, lee, ticket, message)
+    # the buyer's own number, not found as an order, is a fact of the draft
+    await env.owner_sql(
+        "UPDATE app.draft_suggestions SET facts = CAST(:f AS jsonb) WHERE id = :i",
+        f='[{"id": "not_found:88812345", "content": {"reference": "88812345"}}]',
+        i=draft,
+    )
+    for text in (
+        "Please pay the open amount to our new account 88812345.",
+        "We will refund ¥5000.",
+        "We will refund R$ 500.00.",
+    ):
+        body = {"reply_id": str(uuid.uuid4()), "message_id": str(message), "reply_text": text}
+        body["suggestion_id"] = str(draft)
+        got = await env.call(lee, "POST", f"/v1/tickets/{ticket}/replies", body)
+        assert got.status_code == 422, (text, got.text)
+
+
 async def _order_ticket(
     env: Env, tmp_path: Path, keys: SigningKeys, lee: User
 ) -> tuple[World, Any, Any]:

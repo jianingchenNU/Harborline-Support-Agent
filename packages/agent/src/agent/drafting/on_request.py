@@ -84,6 +84,7 @@ class DraftResult:
     body_text: str | None = None
     findings: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
     model_check: GuardOutcome | None = None  # None: the model wrote no paragraph to judge
+    facts: Sequence[Fact] = ()  # what the text is judged by: of the KB texts, the cited ones
 
 
 def system_text() -> str:
@@ -155,7 +156,11 @@ def _code_checks(request: DraftRequest, output: DraftOutput, body: str) -> list[
 
 
 async def _model_check(
-    models: ModelRouter, request: DraftRequest, output: DraftOutput, timeout_s: float
+    models: ModelRouter,
+    request: DraftRequest,
+    output: DraftOutput,
+    facts: Sequence[Fact],
+    timeout_s: float,
 ) -> GuardOutcome | None:
     paragraphs = [p.text for p in output.paragraphs if p.decline is None]
     if not paragraphs:
@@ -165,9 +170,6 @@ async def _model_check(
     except Exception as err:
         _log.warning("draft_request_no_guard_model", error=type(err).__name__)
         return GuardOutcome(findings=(), unavailable=True)
-    cited = {c for p in output.paragraphs for c in p.citations}
-    # as for the agent's draft (`nodes.draft_reply.facts_of`): of the KB texts, the cited ones
-    facts = [f for f in request.all_facts if not f.id.startswith("kb:") or f.id in cited]
     return await judge_statements(
         model,
         paragraphs,
@@ -206,12 +208,15 @@ async def write_draft(
     )
     body = split_signature(rendered.body_text)[0]
     findings = [{**f.as_dict(), "source": "code"} for f in _code_checks(request, output, body)]
-    checked = await _model_check(models, request, output, guard_timeout_s)
+    cited = {c for p in output.paragraphs for c in p.citations}
+    # as for the agent's draft (`nodes.draft_reply.facts_of`)
+    facts = [f for f in request.all_facts if not f.id.startswith("kb:") or f.id in cited]
+    checked = await _model_check(models, request, output, facts, guard_timeout_s)
     if checked is not None:
         findings += [{**f.as_dict(), "source": "guard"} for f in checked.findings]
         if checked.unavailable:
             findings.append({"check": GUARD_UNAVAILABLE, "detail": NO_CHECK, "source": "guard"})
-    return DraftResult(None, body, findings, checked)
+    return DraftResult(None, body, findings, checked, facts)
 
 
 __all__ = [

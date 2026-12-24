@@ -1680,8 +1680,8 @@ what is written in digits, in the reply's language:
 - sentences with a word of promise: `common.written.is_commitment_sentence`, one list per language in
   `common.lexicon`.
 
-An amount or percentage in digits that cannot be read with certainty ("1k euros", "EUR 1.15.0") is
-`unreadable_amount`. An amount in a promise must be an authorised one; elsewhere an amount, a percentage or a date needs
+An amount or percentage in digits that cannot be read with certainty ("1k euros", "EUR 1.15.0", and a sign of several or
+unknown currencies: "¥5000", "kr 500") is `unreadable_amount`. An amount in a promise must be an authorised one; elsewhere an amount, a percentage or a date needs
 a source: the verdict, a typed fact, or a KB chunk that the draft cites (the snapshot of the decision API too, finding
 12 of M6 gate round 4). Web addresses, bank details, data of others, internal terms (one list, `guards.output`,
 finding 13) and the language check are as before. The agent's draft is held by any finding. For a person's text only a
@@ -1694,7 +1694,7 @@ month, quantities and durations. The console says so under the text field.
 decline sentence or the signature, which code writes) and all typed facts of the run: verdicts, tool results,
 derived facts, executed actions, and the KB chunks the draft cites. The model lists every statement with the fact that
 states it and whether it is supported. Code decides: a statement that is not supported holds the reply; so does one
-about money, a discount, a date or an action that names no fact of this run, and a tone problem. No valid answer
+about money, a discount, a date or an action that names no fact of this run, and a tone problem. No valid answer, or one that names no statement,
 holds with `guard_unavailable`. The model never releases anything. The facts are stored with the draft
 (`reply_drafts.facts`, migration 0014), so a person's text is judged by the same facts; if they asked for a draft
 (M8.0b), by the records of that draft too. For a person it is advice and never blocks.

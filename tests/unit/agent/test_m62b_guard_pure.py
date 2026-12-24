@@ -271,6 +271,19 @@ def test_an_unavailable_check_holds() -> None:
     assert out.hold is True
 
 
+async def test_an_answer_that_names_no_statement_holds() -> None:
+    class Empty:
+        def with_structured_output(self, *_args: Any, **_kwargs: Any) -> Any:
+            return self
+
+        async def ainvoke(self, *_args: Any) -> Any:
+            return {"statements": [], "tone": []}
+
+    outcome = await mod(GM).judge_statements(Empty(), ["We will refund you."], [])
+    assert outcome.unavailable
+    assert outcome.hold
+
+
 # --- the prompt file --------------------------------------------------------------------------------------------------
 def test_the_guard_prompt_has_a_version_header_and_the_two_rules() -> None:
     text = PROMPT.read_text(encoding="utf-8")

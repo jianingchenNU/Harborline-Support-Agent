@@ -200,7 +200,8 @@ def is_guard_call(messages: Sequence[BaseMessage]) -> bool:
 
 # --- answers ------------------------------------------------------------------------------------
 def passing() -> dict[str, Any]:
-    return {"statements": [], "tone": []}
+    thanks = {"quote": "Thank you", "kind": "other", "fact": None, "supported": True, "reason": "-"}
+    return {"statements": [thanks], "tone": []}
 
 
 def hold(check: str = "grounding", claim: str = "a claim", detail: str = "not supported") -> Any:

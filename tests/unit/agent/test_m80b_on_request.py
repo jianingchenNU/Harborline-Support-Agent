@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 from typing import Any
 
 import pytest
 
+from agent.drafting.context import KbBlock
 from agent.drafting.facts import Fact
 from agent.drafting.on_request import NOT_RECORDED, DraftRequest, render, write_draft
 from agent.drafting.render import (
@@ -19,6 +21,8 @@ from agent.drafting.render import (
 )
 from agent.llm.cassette import CassetteMiss
 from agent.llm.router import StaticModelRouter
+from fakes.m61_env import draft_payload, paragraph, script_drafts
+from fakes.sop_env import SopScriptModel
 from policy.sops.registry import READ_TOOLS, WRITE_TOOLS
 from worker.suggest import READS
 
@@ -58,6 +62,14 @@ async def test_an_answer_nobody_recorded_has_its_own_reason() -> None:
     model: Any = Replay()
     result = await write_draft(StaticModelRouter({"fast": model, "reasoning": model}), REQUEST)
     assert (result.reason, result.body_text) == (NOT_RECORDED, None)
+
+
+async def test_of_the_kb_texts_only_the_cited_ones_are_kept_as_facts() -> None:
+    model = SopScriptModel(responses=[])
+    script_drafts(model, draft_payload([paragraph("other", "Hello.", "kb:a")]))
+    request = dataclasses.replace(REQUEST, kb=[KbBlock("a", "A."), KbBlock("b", "B.")])
+    result = await write_draft(StaticModelRouter({"fast": model, "reasoning": model}), request)
+    assert [f.id for f in result.facts] == ["tool:order-1", "kb:a"]
 
 
 @pytest.mark.parametrize("language", sorted(SIGNATURES))
