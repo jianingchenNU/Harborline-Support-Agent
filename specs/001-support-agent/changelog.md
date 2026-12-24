@@ -34,6 +34,8 @@
     the ticket was escalated after a specialist took it, that person can neither reply nor close.
 11. **Close:** new event `ticket.closed`; the status table allows `closed` from `triaged`, `in_progress`,
     `awaiting_customer` and `reopened` too. A mail that is only `reply_uncertain` does not prevent closing.
+12. **Demo:** emails 3 and 4 may end answered, closed or untouched; each counts as ok. A reply changed at the last
+    approval is still held for release at L0, and the page says so now.
 
 ### Older tests changed, with the reason
 M7b.2, all because owner decision 2 above replaces M6 change F:
@@ -56,6 +58,12 @@ M7b.1, M7b.5 and M7b.6:
 
 M7b.3 and M7b.4: no expectation was changed; `test_m7b5_never_returned_pg.py`, `test_ticket_status.py` and the
 console's `error-codes.test.ts` were extended.
+
+M7b.7:
+- `test_m7b7_console_demo.py`, `test_m7b7_demo_console_pg.py`: more allowed endings of emails 3 and 4; the hint "only
+  Approve" may stand in any line before the decision; the mailbox address is passed.
+- `test_m7b7_console_compose.py`: the guide shows nine pictures instead of five.
+- e2e `console.spec.ts`: with the keyboard the reply text and "Check the text" come before the comment.
 
 ## v1.1.24 — 2026-12-23 (M7 accepted and merged; owner decision for M7b)
 

@@ -184,6 +184,10 @@ test("the second approval with the keyboard only", async () => {
   await expect(panel.getByRole("heading")).toBeFocused();
   await expect(panel).toContainText("469.44");
   await page.keyboard.press("Tab");
+  await expect(panel.getByLabel("Text of the reply")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(panel.getByRole("button", { name: "Check the text" })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(panel.getByLabel("Comment (optional)")).toBeFocused();
   await page.keyboard.type("Checked with the keyboard");
   await page.keyboard.press("Tab");
