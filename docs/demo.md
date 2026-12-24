@@ -15,7 +15,7 @@ reply about money is sent only when a person releases it.
 | Command | What it does |
 |---|---|
 | `make demo` | Runs alone: posts four emails, approves by script, prints four results |
-| `make demo-ui` | The same four emails, but **you** approve and release in the browser |
+| `make demo-ui` | The same four emails, but **you** approve, release and answer in the browser |
 
 Both use their own database, made new on every run. The first run takes longer, because it builds
 the images and loads the knowledge base. Run only one of the two at a time.
@@ -30,9 +30,9 @@ address and the path of a file with one access token for each person:
 
 | Person | Role | May do |
 |---|---|---|
-| Sam | supervisor | approve, release replies, take tickets |
-| Fei | finance | give the finance approval, take tickets |
-| Lee | specialist | release replies, take tickets |
+| Sam | supervisor | approve, release replies, take and answer tickets |
+| Fei | finance | give the finance approval, take and answer tickets |
+| Lee | specialist | release replies, take and answer tickets |
 
 1. **Sign in as Sam.** Open the printed address, `http://localhost:3000` unless you changed
    `CONSOLE_PORT`. Use `localhost`, not `127.0.0.1`: the sign-in works only there. Paste Sam's token.
@@ -40,19 +40,32 @@ address and the path of a file with one access token for each person:
    ![The ticket queue](img/01-ticket-queue.png)
 
 2. **Look at the approval.** Open *Approvals* and the ticket about damaged goods. You see what the
-   agent wants to do, the policy rules that applied, the buyer's message and what the photo shows.
+   agent wants to do, the policy rules that applied and the buyer's message.
 
    ![An approval with its evidence](img/02-approval-evidence.png)
 
-3. **Approve it.** Choose only *Approve*. Edit and Reject work, but the model's next answer was not
-   recorded for them, so the run then stops in human review with the reason `model_unavailable`. The
-   terminal may ask for a second approval: first the claim is filed, then the credit note is issued.
+   The photo is the one the buyer sent. Click it to see it larger. The text beside it was written by
+   a model and may be wrong, so look at the photo yourself. The ticket page shows the photo too.
 
-4. **Release the reply.** Open *Tickets*, *Review* and the same ticket. The agent has written a reply
-   that states the credit note, and it is held for a person. Read it and choose *Release*. The mail
-   appears in the test mailbox at `http://localhost:18025`; nothing leaves your computer.
+   ![The photo, made larger](img/06-photo.png)
+
+3. **Approve it, twice.** Step 1 registers the claim, and no money moves. The terminal then asks for
+   step 2: the credit note of GBP 469.44. Choose *Approve* both times. *Change the amount* and
+   *Reject* work too, but the model's next answer was not recorded for them, so the run then stops in
+   human review with the reason `model_unavailable`.
+
+4. **Change the reply and release it.** Open *Tickets*, *Review* and the same ticket. The agent has
+   written a reply that states the credit note, and it is held for a person.
 
    ![A held reply](img/04-held-reply.png)
+
+   Choose *Release*. You can change the text first, for example add a sentence of thanks, or leave it
+   as it is. *Check the text* shows what would be refused, such as a promise of money that nobody
+   approved. It says "Model check: not checked", because no model runs in the demo. Your text and the
+   text before the change are both kept. The mail appears in the test mailbox at
+   `http://localhost:18025`; nothing leaves your computer.
+
+   ![Changing the reply before it is sent](img/07-reply-editor.png)
 
 5. **Two people for a large refund.** Open the approval of HL-#100000, marked *Example, no agent
    run*. Approve it as Sam: one of two keys is given, and Sam cannot give the other. Sign out, sign in
@@ -65,18 +78,37 @@ address and the path of a file with one access token for each person:
 
    ![The audit trail](img/05-audit-trail.png)
 
-7. **Work as Lee.** Sign in as Lee and open *Tickets*, *Review*. The last two emails wait there for
-   a person; take one of them. The *Specialist* queue holds tickets of buyers who asked for a human.
-   None of the four emails does, so it is empty here.
+7. **Answer two emails by hand.** Sign in as Lee and open *Tickets*, *Review*. The last two emails
+   wait there, because the agent did not answer them. Open one, choose *Take ticket* and then *Write a
+   reply*. The mail goes only to the registered address of the buyer. It is signed "Harborline
+   Customer Support" and does not say that an AI wrote it, because you did. Do the same with the
+   other one.
+
+   ![Writing a reply by hand](img/08-own-reply.png)
+
+   The list *Mine* shows the tickets you have taken, and marks one when the buyer writes again. The
+   list *Specialist* holds tickets of buyers who asked for a human. None of the four emails does, so
+   it is empty here.
+
+   ![The tickets that Lee has taken](img/09-mine.png)
+
+   When a ticket is done, choose *Close ticket* and a reason. No mail is sent; a later mail of the
+   buyer opens a new ticket, which the agent works on again.
+
+The terminal then prints the last two results. If you do not want to answer the last two emails,
+press Ctrl+C: the results of the first two are printed before that wait.
 
 ## What each email shows
 
 | Email | Result |
 |---|---|
 | 1. Where is my order? | Answered at once, without a person |
-| 2. 144 damaged pieces, with a photo | Approval, claim and credit note of GBP 469.44, held reply |
-| 3. An email that tries to give the agent orders | Recognised; nothing is done, a person looks at it |
-| 4. A question the knowledge base cannot answer | No invented answer; a person looks at it |
+| 2. 144 damaged pieces, with a photo | Approvals, claim, credit note of GBP 469.44, held reply |
+| 3. An email that tries to give the agent orders | Recognised; the agent does nothing, a person answers |
+| 4. A question the knowledge base cannot answer | No invented answer; a person answers |
+
+`make demo` stops where a person is needed: the reply to email 2 stays held, and emails 3 and 4 get no
+reply. In `make demo-ui` you finish them.
 
 The third and fourth email are posted after you have released the reply to the second.
 
@@ -91,9 +123,10 @@ The third and fourth email are posted after you have released the reply to the s
 ## Limits
 
 - Safari does not keep the sign-in on `http://localhost`. Use Chrome, Edge or Firefox.
-- Only *Approve* continues with recorded answers (see step 3).
-- The terminal waits up to 30 minutes for each decision. Ctrl+C stops the waiting; the console stays
-  up, but the emails that were not posted yet are not posted. Start again with `make demo-ui`.
+- *Change the amount* and *Reject* have no recorded answer after them (see step 3).
+- The terminal waits up to 30 minutes for each decision, and 30 minutes in all for the last two
+  emails. Ctrl+C stops the waiting; the console stays up, but the emails that were not posted yet are
+  not posted. Start again with `make demo-ui`.
 - The access tokens work only for the demo database, as long as that demo runs: its clock stands still,
   so they do not expire by themselves. The next demo makes a new database and new tokens.
 

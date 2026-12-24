@@ -250,7 +250,7 @@ function SimpleForm({
       {editable && (
         <>
           <p className="text-sm">
-            You can change the reply. The agent then sends your text and writes no other one.
+            You can change the reply. The agent then keeps your text and writes no other one.
           </p>
           <ReplyEditor
             ticketId={approval.ticket_id}

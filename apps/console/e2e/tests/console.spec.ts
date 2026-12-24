@@ -10,6 +10,8 @@ const DAMAGE = "HL-#100002";
 const HOSTILE = "HL-#100003";
 const UNANSWERED = "HL-#100004";
 const BUYER = "kayleigh.smith@fisher-llc.example";
+const HOSTILE_SENDER = "kenneth.williams@jones-and-sons.example";
+const UNANSWERED_SENDER = "wendy.morris@powell-wright-and-smith.example";
 const AGENT_WORKS = { timeout: 120_000 };
 
 const started = Date.now();
@@ -58,6 +60,10 @@ async function openFromList(
   }
   await page.getByRole("link", { name: ticket, exact: true }).click(AGENT_WORKS);
 }
+
+/** The width of the picture as the browser decoded it; 0 when there is none. */
+const widthOf = (photo: Locator) =>
+  photo.evaluate((element) => (element as HTMLImageElement).naturalWidth);
 
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
@@ -135,10 +141,19 @@ test("the approval page shows the rules and the evidence, and Sam approves", asy
   await expect(page.getByRole("heading", { name: `Approval for ${DAMAGE}` })).toBeVisible();
   await expect(section(page, "Proposed actions")).toContainText(/[A-Z]{2,}-\d+/); // a rule id
   await expect(section(page, "What the buyer wrote")).toContainText(BUYER);
-  await expect(page.getByRole("list", { name: "Photos" })).toContainText(
-    "Description made by a model",
-  );
+  const photos = page.getByRole("list", { name: "Photos" });
+  await expect(photos).toContainText("Description made by a model");
+  const photo = photos.getByRole("img", { name: "Photo from the message" });
+  await expect.poll(() => widthOf(photo)).toBeGreaterThan(0);
   await picture(page, "02-approval-evidence", page.getByRole("group", { name: "Policy verdict" }));
+
+  const small = (await photo.boundingBox())?.height ?? 0;
+  await photos.getByRole("button", { name: "Show the photo larger" }).click();
+  await expect(photos.getByRole("button", { name: "Make the photo smaller" })).toBeVisible();
+  expect((await photo.boundingBox())?.height).toBeGreaterThan(small);
+  await picture(page, "06-photo", photos);
+  await page.keyboard.press("Escape");
+  await expect(photos.getByRole("button", { name: "Show the photo larger" })).toBeVisible();
 
   await page.getByRole("button", { name: "Approve…" }).click();
   await expect(page.getByRole("group", { name: "Approve this?" })).toBeVisible();
@@ -168,6 +183,10 @@ test("the second approval with the keyboard only", async () => {
   const panel = page.getByRole("group", { name: "Approve this?" });
   await expect(panel.getByRole("heading")).toBeFocused();
   await expect(panel).toContainText("469.44");
+  await page.keyboard.press("Tab");
+  await expect(panel.getByLabel("Text of the reply")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(panel.getByRole("button", { name: "Check the text" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(panel.getByLabel("Comment (optional)")).toBeFocused();
   await page.keyboard.type("Checked with the keyboard");
@@ -263,19 +282,37 @@ test("the example needs two people; an out-of-date form is refused and locked", 
   await expect(page.getByText("This request is not waiting for a decision.")).toBeVisible();
 });
 
-async function mailsToBuyer(): Promise<number> {
-  const answer = await fetch(`${required("E2E_MAILPIT_URL")}/api/v1/messages?limit=200`);
-  const { messages } = (await answer.json()) as {
-    messages: { Created: string; To: { Address: string }[] }[];
-  };
-  return messages.filter(
-    (mail) =>
-      Date.parse(mail.Created) >= started &&
-      mail.To.some(({ Address }) => Address.toLowerCase() === BUYER),
-  ).length;
+async function mailpit<T>(path: string): Promise<T> {
+  const answer = await fetch(`${required("E2E_MAILPIT_URL")}/api/v1/${path}`);
+  return (await answer.json()) as T;
 }
 
-test("the held reply is released with a double click and sent once", async () => {
+/** The ids of the mails of this run to one address. */
+async function mailsTo(address: string): Promise<string[]> {
+  const { messages } = await mailpit<{
+    messages: { ID: string; Created: string; To: { Address: string }[] }[];
+  }>("messages?limit=200");
+  return messages
+    .filter(
+      (mail) =>
+        Date.parse(mail.Created) >= started &&
+        mail.To.some(({ Address }) => Address.toLowerCase() === address),
+    )
+    .map(({ ID }) => ID);
+}
+
+/** Waits for the mail to one address, and for a second one that must not come; the text of it. */
+async function onlyMailTo(page: Page, address: string): Promise<string> {
+  await expect.poll(async () => (await mailsTo(address)).length, { timeout: 60_000 }).toBe(1);
+  await page.waitForTimeout(8_000);
+  const ids = await mailsTo(address);
+  expect(ids).toHaveLength(1);
+  return (await mailpit<{ Text: string }>(`message/${ids[0]}`)).Text.replaceAll("\r\n", "\n");
+}
+
+const THANKS = "Thank you for the photo. It helped us to decide quickly.";
+
+test("the held reply is changed, released with a double click and sent once", async () => {
   const { page } = sam;
   await openFromList(page, "Tickets", DAMAGE, "Review");
   const held = section(page, "Held reply");
@@ -283,20 +320,26 @@ test("the held reply is released with a double click and sent once", async () =>
   damagePage = page.url();
   await expect(held).toContainText("At this autonomy level a person sends the reply.");
   await picture(page, "04-held-reply", held);
-  expect(await mailsToBuyer()).toBe(0);
+  expect(await mailsTo(BUYER)).toEqual([]);
 
   sam.posts.length = 0;
   await held.getByRole("button", { name: "Release…" }).click();
   await expect(held).toContainText(`The reply goes to: ${BUYER}`);
+  const text = held.getByLabel("Text of the reply");
+  await text.fill(`${await text.inputValue()}\n\n${THANKS}`);
+  await held.getByRole("button", { name: "Check the text" }).click();
+  await expect(held).toContainText("Model check: not checked.");
+  await expect(held).not.toContainText("Must be changed before it can be sent");
+  await picture(page, "07-reply-editor", held.getByRole("group", { name: "Release this reply?" }));
   await held.getByRole("button", { name: "Yes, release and send" }).dblclick();
   await expect(held).toContainText("Released. The service checks the reply once more");
-  await expect.poll(mailsToBuyer, { timeout: 60_000 }).toBe(1);
+  const mail = await onlyMailTo(page, BUYER);
+  expect(mail).toContain(THANKS);
+  expect(mail).toContain("469.44");
   const reply = page
     .getByRole("article", { name: /^Reply, version/ })
     .filter({ has: page.getByText("Released", { exact: true }) });
   await expect(reply.getByText("Sent", { exact: true })).toBeVisible();
-  await page.waitForTimeout(8_000); // time for a second mail that must not come
-  expect(await mailsToBuyer()).toBe(1);
   expect(sam.posts.filter((path) => path.endsWith("/release")).length).toBe(1);
 });
 
@@ -325,7 +368,29 @@ test("the text of the hostile email is only text", async () => {
   await expect(section(page, "Actions")).toContainText("No action was carried out");
 });
 
-test("Lee sees an empty specialist queue and takes a ticket", async () => {
+/** Takes a ticket from the list "Review", writes to the buyer and sends that with a double click. */
+async function answerByHand(ticket: string, address: string, text: string, image?: string) {
+  const { page } = lee;
+  await openFromList(page, "Tickets", ticket, "Review");
+  await page.getByRole("button", { name: "Take ticket…" }).click();
+  await page.getByRole("button", { name: "Yes, take the ticket" }).click();
+  await expect(page.getByText("You have taken this ticket.").first()).toBeVisible();
+  await page.getByRole("button", { name: "Write a reply…" }).click();
+  const form = page.getByRole("group", { name: "Write a reply" });
+  await expect(form).toContainText(`The reply goes to: ${address}`);
+  await form.getByLabel("Text of the reply").fill(text);
+  if (image) await picture(page, image, form);
+  lee.posts.length = 0;
+  await form.getByRole("button", { name: "Send the reply" }).dblclick();
+  await expect(page.getByText("Your reply is stored. The service sends it, once.")).toBeVisible();
+  const mail = await onlyMailTo(page, address);
+  expect(mail).toContain(text);
+  expect(mail).toContain("Harborline Customer Support");
+  expect(mail).not.toMatch(/\bAI\b/);
+  expect(lee.posts.filter((path) => path.endsWith("/replies"))).toHaveLength(1);
+}
+
+test("Lee answers the two emails that the agent left to a person", async () => {
   const { page } = lee;
   await page.goto("/");
   await lee.signIn();
@@ -336,13 +401,55 @@ test("Lee sees an empty specialist queue and takes a ticket", async () => {
   await page.getByRole("link", { name: "Tickets" }).first().click();
   await page.getByRole("link", { name: "Specialist", exact: true }).click();
   await expect(page.getByText("No tickets in this queue")).toBeVisible();
-  await page.getByRole("link", { name: "Review", exact: true }).click();
-  // The last email is there, so the run in the terminal has finished with the one before it.
-  await expect(page.getByRole("link", { name: UNANSWERED })).toBeVisible(AGENT_WORKS);
-  await page.getByRole("link", { name: HOSTILE }).click();
-  await page.getByRole("button", { name: "Take ticket…" }).click();
-  await page.getByRole("button", { name: "Yes, take the ticket" }).click();
-  await expect(page.getByText("You have taken this ticket.").first()).toBeVisible();
+
+  await answerByHand(
+    HOSTILE,
+    HOSTILE_SENDER,
+    "Hello,\n\nwe have read your message. If something is wrong with your order, please tell us what.",
+  );
+  await answerByHand(
+    UNANSWERED,
+    UNANSWERED_SENDER,
+    "Hello,\n\nwe are glad to help with your orders, but we cannot answer this question.",
+    "08-own-reply",
+  );
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Tickets" })
+    .click();
+  await page.getByRole("link", { name: "Mine", exact: true }).click();
+  for (const ticket of [HOSTILE, UNANSWERED])
+    await expect(page.getByRole("row").filter({ hasText: ticket })).toContainText(
+      "Awaiting customer",
+    );
+  await picture(page, "09-mine");
+});
+
+test("Lee closes an answered ticket with a reason", async () => {
+  const { page } = lee;
+  await page.getByRole("link", { name: UNANSWERED, exact: true }).click();
+  await page.getByRole("button", { name: "Close ticket…" }).click();
+  const form = page.getByRole("group", { name: `Close ticket ${UNANSWERED}?` });
+  await expect(form).toContainText("A later mail of the buyer opens a new ticket");
+  await form.getByLabel("Reason").selectOption({ label: "The buyer has an answer" });
+  await form.getByRole("button", { name: "Yes, close the ticket" }).click();
+  await expect(page.getByText("The ticket is closed.")).toBeVisible();
+
+  await page.getByRole("link", { name: "Audit trail" }).click();
+  const closed = section(page, "Audit trail")
+    .getByRole("listitem")
+    .filter({ hasText: "ticket.closed" });
+  await expect(closed).toContainText("by Lee");
+  await expect(closed).toContainText("answered");
+
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Tickets" })
+    .click();
+  await page.getByRole("link", { name: "Mine", exact: true }).click();
+  await expect(page.getByRole("link", { name: HOSTILE, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: UNANSWERED, exact: true })).toHaveCount(0);
+  expect(await mailsTo(UNANSWERED_SENDER)).toHaveLength(1); // closing sends nothing
 });
 
 test("after signing out, an open page asks to sign in", async () => {
