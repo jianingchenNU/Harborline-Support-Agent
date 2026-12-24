@@ -30,7 +30,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from fakes import m54a_pg as pg
 from fakes.console_contract import check_response
-from fakes.intake_env import new_store
 from fakes.m54b_env import Env, SigningKeys, User
 
 ORIGIN = "http://localhost:3000"
@@ -115,7 +114,7 @@ class ConsoleEnv(Env):
             self.settings,
             checks={},
             session_factory=async_sessionmaker(self.api, expire_on_commit=False),
-            object_store=new_store(),
+            object_store=self.store,
             enqueuer=self.enqueuer,
             clock=clock or (lambda: datetime.now(UTC)),
             **extra,
