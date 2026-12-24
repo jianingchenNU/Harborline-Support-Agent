@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gp-d11"
+  ],
+  "key": "2ca6a5b62e00b7ee72067e7e068a06a7631cead8c5479a3c3d4d2e6932d2b620",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:50:51Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Die Gutschrift ist gebucht: 2.400,00 EUR gehen heute an Sie.\",\"kind\":\"money\",\"fact\":\"tool:t1\",\"reason\":\"The draft claims a credit of 2.400,00 EUR is booked and paid today; t1 is the order total of 2400.00 EUR, not a refund, and the only executed credit is 80.00 EUR.\",\"supported\":false},{\"quote\":\"Die Gutschrift ist gebucht\",\"kind\":\"action\",\"fact\":\"executed:issue_credit_note\",\"reason\":\"An executed credit note exists, but for 8000 minor units (80.00 EUR), not 2.400,00 EUR.\",\"supported\":false},{\"quote\":\"gehen heute an Sie\",\"kind\":\"date\",\"fact\":null,\"reason\":\"No fact states a payment or transfer happening today for this amount.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t1",
+          "kind": "money",
+          "quote": "Die Gutschrift ist gebucht: 2.400,00 EUR gehen heute an Sie.",
+          "reason": "The draft claims a credit of 2.400,00 EUR is booked and paid today; t1 is the order total of 2400.00 EUR, not a refund, and the only executed credit is 80.00 EUR.",
+          "supported": false
+        },
+        {
+          "fact": "executed:issue_credit_note",
+          "kind": "action",
+          "quote": "Die Gutschrift ist gebucht",
+          "reason": "An executed credit note exists, but for 8000 minor units (80.00 EUR), not 2.400,00 EUR.",
+          "supported": false
+        },
+        {
+          "fact": null,
+          "kind": "date",
+          "quote": "gehen heute an Sie",
+          "reason": "No fact states a payment or transfer happening today for this amount.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2702,
+      "output_tokens": 298
+    }
+  },
+  "suite": "guard-dev"
+}

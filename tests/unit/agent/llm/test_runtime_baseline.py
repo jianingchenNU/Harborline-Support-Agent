@@ -212,6 +212,8 @@ def committed_project_total() -> int:
     costs: dict[str, int] = {}
     for line in COMMITTED.read_text(encoding="utf-8").splitlines():
         r = json.loads(line)
+        if r["type"] == "override":  # a logged re-recording has no cost
+            continue
         costs[r["id"]] = r["cost_micro_usd"]  # usage line overrides the reservation
     return sum(costs.values())
 

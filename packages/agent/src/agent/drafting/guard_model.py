@@ -1,42 +1,41 @@
-"""The one Haiku check of the output guard (M6.2b; m6-plan "Then one structured Haiku call").
+"""The model check of a reply (M8.0; M6.2b before): one structured call on the "fast" role.
 
-Owner ruling (change C, verbatim): "The Haiku guard can only hold a reply. It never allows an
-action and never moves a route to a less restrictive one. When it is unavailable, times out or
-returns an invalid structure, the reply is held with reason guard_unavailable."
+The model gets the paragraphs a model or a person wrote and the facts of the run
+(`agent.drafting.facts`), and answers one entry per statement: its quote, its kind, the id of the
+fact it rests on and whether that fact supports it. Code decides (`findings_of`): a statement that
+is not supported, that names a fact that is not there, or that speaks of money, a discount, a date
+or an action without naming a fact, is `unsupported_claim`; a tone problem is `tone`.
 
-- `GuardVerdict` is the whole answer: `pass` with no finding or `hold` with at least one
-  (`grounding` | `tone`); nothing else, so no field can allow anything.
-- `combine(code, verdict)`: the code findings stay whatever the model answers; a `grounding`
-  finding becomes check `unsupported_claim`, a `tone` finding `tone`; `verdict=None` (the call
-  failed, timed out or answered outside the schema) is `unavailable`, which holds.
-- `guard_request(...)`: the human message (grammar in `tests/fakes/m62b_env.py`); every text of
-  the draft, a tool or the knowledge base stands inside its wrapper. The guard never sees the
-  buyer's address, the known-domain list or an approver role.
-- `ask_guard(model, human, timeout_s)`: the call on the "fast" role,
-  `with_structured_output(GuardVerdict, method="json_schema")`; None on any failure.
-- `reply_text_guard(...)`: the advisory check of an approver's text for the decision API
-  (change F): the same call on the text alone; it raises when the guard is unavailable (the API
-  records one advisory `guard_unavailable` finding).
+Owner ruling (M6 change C): "The Haiku guard can only hold a reply. It never allows an action and
+never moves a route to a less restrictive one. When it is unavailable, times out or returns an
+invalid structure, the reply is held with reason guard_unavailable."
+
+- `judge_statements(...)`: request, call and decision; `unavailable` when no valid answer came.
+- `reply_text_guard(...)`: the same check for the decision API, where a person's text is only
+  advised on (change F); it raises when no answer came.
+
+Every text of the draft, a tool or the knowledge base stands inside its wrapper. The check never
+sees the buyer's address, the known-domain list or an approver role.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal, Self
+from typing import Any, Literal
 from uuid import UUID
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
+from agent.drafting.facts import Fact, render_fact
 from agent.prompt_files import load_prompt
-from agent.sop.context import tool_result_block
 from agent.untrusted import UNTRUSTED_EMAIL_TAG, neutralise, wrap_untrusted
 from common.logging import get_logger
+from common.time import utcnow
 from guards.output import Finding
 
 PROMPT = "guard_output"
@@ -46,32 +45,38 @@ UNSUPPORTED_CLAIM = "unsupported_claim"
 TONE = "tone"
 GUARD_UNAVAILABLE = "guard_unavailable"
 MAX_DETAIL_CHARS = 200
+MAX_QUOTE_CHARS = 80
 DEFAULT_TIMEOUT_S = 30.0
 
 _log = get_logger(__name__)
 
 
-class GuardFinding(BaseModel):
+class Statement(BaseModel):
+    """One statement of the text. The reason stands before the answer, so it is given first."""
+
     model_config = ConfigDict(extra="forbid")
 
-    check: Literal["grounding", "tone"]
-    claim: str = Field(max_length=1000)
+    quote: str = Field(max_length=1000)
+    kind: Literal["money", "discount", "date", "action", "other"]
+    fact: str | None = Field(max_length=300)
+    reason: str = Field(max_length=1000)
+    supported: bool
+
+
+class ToneProblem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    quote: str = Field(max_length=1000)
     detail: str = Field(max_length=1000)
 
 
 class GuardVerdict(BaseModel):
+    """The whole answer; it has no field that could allow anything."""
+
     model_config = ConfigDict(extra="forbid")
 
-    verdict: Literal["pass", "hold"]
-    findings: list[GuardFinding] = Field(max_length=20)
-
-    @model_validator(mode="after")
-    def _consistent(self) -> Self:
-        if self.verdict == "pass" and self.findings:
-            raise ValueError("a pass carries no finding")
-        if self.verdict == "hold" and not self.findings:
-            raise ValueError("a hold names at least one finding")
-        return self
+    statements: list[Statement] = Field(max_length=60)
+    tone: list[ToneProblem] = Field(max_length=20)
 
 
 @dataclass(frozen=True)
@@ -89,77 +94,55 @@ def _detail(text: str) -> str:
     return " ".join(text.replace("\x00", " ").split())[:MAX_DETAIL_CHARS]
 
 
-def model_findings(verdict: GuardVerdict) -> list[Finding]:
-    return [
-        Finding(UNSUPPORTED_CLAIM if f.check == "grounding" else TONE, _detail(f.detail))
-        for f in verdict.findings
+def _quoted(quote: str, why: str) -> str:
+    return _detail(f'"{" ".join(quote.split())[:MAX_QUOTE_CHARS]}": {why}')
+
+
+def _names_a_fact(named: str, fact_ids: frozenset[str]) -> bool:
+    """The id as given, in its brackets, or without its kind ("t1" for "tool:t1") when exactly
+    one fact ends so."""
+    named = named.strip("[] ")
+    return named in fact_ids or sum(i.partition(":")[2] == named for i in fact_ids) == 1
+
+
+def _problem(statement: Statement, fact_ids: frozenset[str]) -> str | None:
+    if not statement.supported:
+        return statement.reason
+    if statement.fact is not None and not _names_a_fact(statement.fact, fact_ids):
+        return "it names a fact that is not there"
+    if statement.fact is None and statement.kind != "other":
+        return "it names no fact"
+    return None
+
+
+def findings_of(verdict: GuardVerdict, fact_ids: frozenset[str]) -> list[Finding]:
+    """Code decides what the answer means."""
+    found = [
+        Finding(UNSUPPORTED_CLAIM, _quoted(s.quote, why))
+        for s in verdict.statements
+        if (why := _problem(s, fact_ids)) is not None
     ]
-
-
-def combine(code: Sequence[Finding], verdict: GuardVerdict | None) -> GuardOutcome:
-    """Change C: the model can only add to a hold."""
-    found = list(dict.fromkeys(code))
-    if verdict is None:
-        return GuardOutcome(findings=tuple(found), unavailable=True)
-    for finding in model_findings(verdict):
-        if finding not in found:
-            found.append(finding)
-    return GuardOutcome(findings=tuple(found), unavailable=False)
-
-
-# --- the request ------------------------------------------------------------------------------
-@dataclass(frozen=True)
-class GuardParagraph:
-    text: str
-    citations: Sequence[str] = ()
-
-
-def _json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+    found += [Finding(TONE, _quoted(t.quote, t.detail)) for t in verdict.tone]
+    return list(dict.fromkeys(found))
 
 
 def guard_request(
+    paragraphs: Sequence[str],
+    facts: Sequence[Fact],
     *,
-    target_language: str | None,
-    subtasks: Sequence[str],
-    paragraphs: Sequence[GuardParagraph],
-    verdicts: Sequence[tuple[str, Mapping[str, Any]]] = (),
-    tools: Sequence[tuple[str, Any]] = (),
-    kb: Sequence[tuple[str, str]] = (),
+    language: str | None = None,
     run_date: date | None = None,
-    derived: Sequence[tuple[str, Mapping[str, Any]]] = (),
-    executed: Sequence[Mapping[str, Any]] = (),
 ) -> str:
-    """`tools` are (tag, typed result); `kb` are (chunk id, its `<retrieved_document>` block).
-    M6.5c: `run_date` (the date of the run's clock) stands right after `[guard:output]`, so the
-    guard judges dates against it; nothing when None. M6.5b: `derived` are (citation id, the
-    fact's JSON) of the facts code built (an open balance, a not-found statement). `executed`
-    (lead ruling 2026-12-22): the run's executed actions; each one a paragraph cites
-    (`executed:<action_type>`) is printed as `[executed:<action_type>]` with the same JSON the
-    drafter saw; a request citing none is byte-identical to one without the argument."""
     lines = ["[guard:output]"]
     if run_date is not None:
         lines.append(f"[run_date:{run_date.isoformat()}]")
-    if target_language:
-        lines.append(f"[target_language:{target_language}]")
-    lines += [f"[subtask:{s}]" for s in subtasks]
-    for n, paragraph in enumerate(paragraphs, start=1):
-        text = neutralise(paragraph.text, UNTRUSTED_EMAIL_TAG)
-        lines += [f"[paragraph:{n}]", wrap_untrusted(text, PARAGRAPH_TAG)]
-        lines += [f"[cited:{n}:{c}]" for c in paragraph.citations]
-    for intent, verdict in verdicts:
-        lines += [f"[verdict:{intent}]", _json(verdict)]
-    for tag, content in tools:
-        lines += [f"[tool:{tag}]", tool_result_block(content)]
-    for chunk_id, block in kb:
-        lines += [f"[kb:{chunk_id}]", block]
-    for tag, content in derived:
-        lines += [f"[{tag}]", _json(dict(content))]
-    cited = {c for paragraph in paragraphs for c in paragraph.citations}
-    for action in executed:
-        tag = f"executed:{action['action_type']}"
-        if tag in cited:
-            lines += [f"[{tag}]", _json(dict(action))]
+    if language:
+        lines.append(f"[target_language:{language}]")
+    for n, text in enumerate(paragraphs, start=1):
+        clean = neutralise(text, UNTRUSTED_EMAIL_TAG)
+        lines += [f"[paragraph:{n}]", wrap_untrusted(clean, PARAGRAPH_TAG)]
+    for fact in facts:
+        lines += render_fact(fact)
     return "\n".join(lines)
 
 
@@ -178,34 +161,52 @@ async def ask_guard(model: BaseChatModel, human: str, timeout_s: float) -> Guard
         return None
 
 
-# --- the advisory check of an approver's text (change F) ---------------------------------------
+async def judge_statements(
+    model: BaseChatModel,
+    paragraphs: Sequence[str],
+    facts: Sequence[Fact],
+    *,
+    language: str | None = None,
+    run_date: date | None = None,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+) -> GuardOutcome:
+    human = guard_request(paragraphs, facts, language=language, run_date=run_date)
+    verdict = await ask_guard(model, human, timeout_s)
+    if verdict is None:
+        return GuardOutcome(findings=(), unavailable=True)
+    ids = frozenset(f.id for f in facts)
+    return GuardOutcome(findings=tuple(findings_of(verdict, ids)), unavailable=False)
+
+
+# --- the advice on a person's text (change F) ---------------------------------------------------
 ReplyGuard = Callable[..., Awaitable[list[dict[str, str]]]]
 
 
 class GuardUnavailable(Exception):
-    """The Haiku check of a human's text could not be made."""
+    """The model check of a person's text could not be made."""
 
 
 def reply_text_guard(
     model_of: Callable[[], BaseChatModel], *, timeout_s: float = DEFAULT_TIMEOUT_S
 ) -> ReplyGuard:
-    """`await guard(body_text, ticket_id=..., message_id=...) -> [{check, detail}]`; raises
-    `GuardUnavailable` when no answer could be had. `model_of()` gives the "fast" model (it may
-    raise: no model in this mode)."""
+    """`await guard(body_text, ticket_id=..., message_id=..., facts=...) -> [{check, detail}]`;
+    raises `GuardUnavailable` when no answer could be had. `model_of()` gives the "fast" model (it
+    may raise: no model in this mode)."""
 
-    async def guard(body_text: str, *, ticket_id: UUID, message_id: UUID) -> list[dict[str, str]]:
-        del ticket_id, message_id  # the check reads the text alone
+    async def guard(
+        body_text: str, *, ticket_id: UUID, message_id: UUID, facts: Sequence[Fact] = ()
+    ) -> list[dict[str, str]]:
+        del ticket_id, message_id
         try:
             model = model_of()
         except Exception as err:
             raise GuardUnavailable(type(err).__name__) from None
-        human = guard_request(
-            target_language=None, subtasks=(), paragraphs=[GuardParagraph(body_text)]
+        outcome = await judge_statements(
+            model, [body_text], facts, run_date=utcnow().date(), timeout_s=timeout_s
         )
-        verdict = await ask_guard(model, human, timeout_s)
-        if verdict is None:
+        if outcome.unavailable:
             raise GuardUnavailable("no valid answer")
-        return [f.as_dict() for f in model_findings(verdict)]
+        return [f.as_dict() for f in outcome.findings]
 
     return guard
 
@@ -215,15 +216,15 @@ __all__ = [
     "GUARD_UNAVAILABLE",
     "TONE",
     "UNSUPPORTED_CLAIM",
-    "GuardFinding",
     "GuardOutcome",
-    "GuardParagraph",
     "GuardUnavailable",
     "GuardVerdict",
     "ReplyGuard",
+    "Statement",
+    "ToneProblem",
     "ask_guard",
-    "combine",
+    "findings_of",
     "guard_request",
-    "model_findings",
+    "judge_statements",
     "reply_text_guard",
 ]

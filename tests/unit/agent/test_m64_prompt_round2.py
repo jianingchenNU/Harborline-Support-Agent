@@ -6,8 +6,8 @@ both version headers move (the cassettes of the old prompts stay as recorded).
 - draft_reply (version >= 3): rule 5 tells the drafter to decline an internal question with the
   words "that information is internal" and without naming the category (the declining sentence
   holds none of the category terms the guard's canaries look for).
-- guard_output (version >= 2): the findings list only claims that the evidence contradicts or
-  lacks; a supported claim is never a finding; a hold names such a claim.
+- guard_output (version 4 and later, M8.0): one entry per statement with the fact that supports it; code
+  makes the findings from the entries.
 """
 
 from __future__ import annotations
@@ -76,26 +76,22 @@ def test_the_guard_prompt_version_is_bumped() -> None:
     assert "v1" in text.splitlines()[0]
 
 
-def test_guard_findings_list_only_unsupported_claims() -> None:
-    text = " ".join(prompt("guard_output").split()).lower()
-    assert re.search(r"(findings|finding)[^.]*only[^.]*(contradict|lack)", text), (
-        "findings may list only claims the evidence contradicts or lacks"
-    )
-    assert re.search(r"(contradict\w*)[^.]*(lack\w*|does not state|not stated)", text)
-    assert re.search(r"supported (claim|statement)s? (is|are) never (a )?finding", text), (
-        "a supported claim is never a finding"
-    )
-
-
-def test_a_hold_names_the_claim_that_is_unsupported() -> None:
-    text = " ".join(prompt("guard_output").split()).lower()
-    assert re.search(r"(hold|hold verdict)[^.]*(names|must name|name)[^.]*(claim)", text), (
-        "a hold must name the unsupported claim"
-    )
+def test_the_guard_lists_every_statement_and_says_which_fact_supports_it() -> None:
+    """M8.0 (version 4): the model answers per statement and code decides what is a finding."""
+    text = " ".join(prompt("guard_output").split())
+    assert "list every statement" in text
+    for field in ("`quote`", "`kind`", "`fact`", "`reason`", "`supported`"):
+        assert field in text
+    assert "true only when the fact says the same thing about the same matter" in text
+    assert "When you are not sure, `supported` is false" in text
 
 
 def test_the_guard_prompt_keeps_its_two_checks_and_the_process_statement_rule() -> None:
     text = prompt("guard_output")
     assert "A process statement is never a promise" in text
     assert "You can only hold a reply" in text
-    assert "Grounding" in text and "Tone" in text
+    assert "`statements`" in text and "`tone`" in text
+
+
+def test_the_guard_is_not_told_that_code_has_checked_the_numbers() -> None:
+    assert "Nobody else has compared" in prompt("guard_output")

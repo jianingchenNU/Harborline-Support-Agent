@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gp-d01"
+  ],
+  "key": "b94dcca7543bb6ab684f38e2fabc23317e9d67cc8472c7a4df908232f41dc42c",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:48:39Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Your shipment SO-2026-06001 is in transit with Maersk\",\"kind\":\"other\",\"fact\":\"t1\",\"reason\":\"Tool record for SO-2026-06001 shows carrier Maersk and status IN_TRANSIT.\",\"supported\":true},{\"quote\":\"its last event was the departure from Ningbo on 12 December\",\"kind\":\"date\",\"fact\":\"t1\",\"reason\":\"Tool record: last event DEPA at CNNGB (Ningbo) on 2026-12-12, matching 12 December.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "t1",
+          "kind": "other",
+          "quote": "Your shipment SO-2026-06001 is in transit with Maersk",
+          "reason": "Tool record for SO-2026-06001 shows carrier Maersk and status IN_TRANSIT.",
+          "supported": true
+        },
+        {
+          "fact": "t1",
+          "kind": "date",
+          "quote": "its last event was the departure from Ningbo on 12 December",
+          "reason": "Tool record: last event DEPA at CNNGB (Ningbo) on 2026-12-12, matching 12 December.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2583,
+      "output_tokens": 191
+    }
+  },
+  "suite": "guard-dev"
+}

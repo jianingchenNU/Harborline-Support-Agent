@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.drafting.facts import Fact, from_json
 from agent.drafting.render import render_subject, split_signature, with_signature
 from api.approvals.errors import ApiError
 from api.auth import AuthenticatedUser
@@ -76,6 +77,7 @@ class TextContext:
     evidence: object
     agent_text: str | None
     has_action: bool  # then no amount can be confirmed
+    facts: Sequence[Fact] = ()  # what the model's advice rests on
 
 
 async def draft_language(session: AsyncSession, message_id: UUID) -> str:
@@ -141,7 +143,19 @@ async def text_context(
         evidence=None if draft is None else draft.evidence_snapshot,
         agent_text=split_signature(draft.body_text)[0] if draft and trusted else None,
         has_action=has_action,
+        facts=_facts(draft, actions, "executed" if approved is None else "approved"),
     )
+
+
+def _facts(
+    draft: ReplyDraft | None, actions: Sequence[Mapping[str, Any]], state: str
+) -> list[Fact]:
+    """The records the agent's draft was written from, and the actions of the context. A verdict
+    is left out: it grants nothing that was not carried out or is approved with this text."""
+    stored = [] if draft is None else from_json(draft.facts)
+    return [f for f in stored if not f.id.startswith(("verdict:", "executed:"))] + [
+        Fact(f"{state}:{a.get('action_type')}", dict(a)) for a in actions
+    ]
 
 
 def check_text(

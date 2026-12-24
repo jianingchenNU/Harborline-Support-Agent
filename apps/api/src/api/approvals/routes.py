@@ -332,9 +332,7 @@ def build_router(
                 )
                 await session.rollback()
             if target is not None:
-                advisory = await service.advisory_findings(
-                    reply_guard, body.reply_text, ticket_id=target[0], message_id=target[1]
-                )
+                advisory = await service.advisory_findings(reply_guard, body.reply_text, target)
         return await run(
             lambda session: service.decide(
                 session,

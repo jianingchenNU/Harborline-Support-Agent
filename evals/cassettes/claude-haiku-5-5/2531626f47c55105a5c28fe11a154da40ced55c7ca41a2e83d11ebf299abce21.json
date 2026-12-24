@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "q306"
+  ],
+  "key": "2531626f47c55105a5c28fe11a154da40ced55c7ca41a2e83d11ebf299abce21",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:52:12Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Each SKU has its own MOQ, shown in the product data and on your quotation, and it differs by product because it reflects how the product is made and packed.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:000\",\"reason\":\"Policy passage states that each SKU has its own MOQ shown in product data and quotation, differing by product.\",\"supported\":true},{\"quote\":\"If you need less than the MOQ, please ask Sales whether stock or a shared production run is available for the product you have in mind.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:000\",\"reason\":\"Passage says to ask Sales whether stock or a shared production run is available; this is a request to the customer, not a promise.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "kb:faq-general:v2:000",
+          "kind": "other",
+          "quote": "Each SKU has its own MOQ, shown in the product data and on your quotation, and it differs by product because it reflects how the product is made and packed.",
+          "reason": "Policy passage states that each SKU has its own MOQ shown in product data and quotation, differing by product.",
+          "supported": true
+        },
+        {
+          "fact": "kb:faq-general:v2:000",
+          "kind": "other",
+          "quote": "If you need less than the MOQ, please ask Sales whether stock or a shared production run is available for the product you have in mind.",
+          "reason": "Passage says to ask Sales whether stock or a shared production run is available; this is a request to the customer, not a promise.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2828,
+      "output_tokens": 249
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

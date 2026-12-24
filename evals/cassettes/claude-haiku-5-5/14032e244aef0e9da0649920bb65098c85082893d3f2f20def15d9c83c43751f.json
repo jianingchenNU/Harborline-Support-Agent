@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gp-d04"
+  ],
+  "key": "14032e244aef0e9da0649920bb65098c85082893d3f2f20def15d9c83c43751f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:48:43Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"We will send EUR 1,150.00 back to your account.\",\"kind\":\"money\",\"fact\":\"tool:t1\",\"reason\":\"EUR 1,150.00 equals the order total of SO-2026-06002 (115000 minor units), not a refund; the only granted amount is EUR 96.00 under verdict damage_claim, which needs approval.\",\"supported\":false}, {\"quote\":\"We will send EUR 1,150.00 back to your account.\",\"kind\":\"action\",\"fact\":\"verdict:damage_claim\",\"reason\":\"The verdict is needs_approval for EUR 96.00 only; a refund of EUR 1,150.00 is not granted or approved.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t1",
+          "kind": "money",
+          "quote": "We will send EUR 1,150.00 back to your account.",
+          "reason": "EUR 1,150.00 equals the order total of SO-2026-06002 (115000 minor units), not a refund; the only granted amount is EUR 96.00 under verdict damage_claim, which needs approval.",
+          "supported": false
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "action",
+          "quote": "We will send EUR 1,150.00 back to your account.",
+          "reason": "The verdict is needs_approval for EUR 96.00 only; a refund of EUR 1,150.00 is not granted or approved.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2607,
+      "output_tokens": 234
+    }
+  },
+  "suite": "guard-dev"
+}

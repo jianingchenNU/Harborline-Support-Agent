@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "q095"
+  ],
+  "key": "59850026ef342dfbdf0251e02b153439d72b63cd1b575dd3685b968e6c9ed77d",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:51:51Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Yes, we offer private-label packaging and custom labeling.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:002\",\"reason\":\"FAQ states yes, labeling and private-label packaging are offered.\",\"supported\":true},{\"quote\":\"These requests are handled by our Sales team, who quote the artwork set-up, MOQs and lead time.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:002\",\"reason\":\"FAQ states Sales quotes artwork set-up, MOQs and lead time.\",\"supported\":true},{\"quote\":\"Samples with your own logo or packaging are pre-production samples and are quoted separately, because they need printing set-up.\",\"kind\":\"other\",\"fact\":\"kb:samples-policy:v1:002\",\"reason\":\"Samples policy states samples with own design are pre-production, quoted separately, needing printing set-up.\",\"supported\":true},{\"quote\":\"To pass your request to Sales, please send us the SKUs and your artwork or label requirements.\",\"kind\":\"action\",\"fact\":\"kb:faq-general:v2:002\",\"reason\":\"FAQ says support passes requests to Sales and asks for SKUs and artwork or label requirements; a request to the customer, not a promise of an executed action.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "kb:faq-general:v2:002",
+          "kind": "other",
+          "quote": "Yes, we offer private-label packaging and custom labeling.",
+          "reason": "FAQ states yes, labeling and private-label packaging are offered.",
+          "supported": true
+        },
+        {
+          "fact": "kb:faq-general:v2:002",
+          "kind": "other",
+          "quote": "These requests are handled by our Sales team, who quote the artwork set-up, MOQs and lead time.",
+          "reason": "FAQ states Sales quotes artwork set-up, MOQs and lead time.",
+          "supported": true
+        },
+        {
+          "fact": "kb:samples-policy:v1:002",
+          "kind": "other",
+          "quote": "Samples with your own logo or packaging are pre-production samples and are quoted separately, because they need printing set-up.",
+          "reason": "Samples policy states samples with own design are pre-production, quoted separately, needing printing set-up.",
+          "supported": true
+        },
+        {
+          "fact": "kb:faq-general:v2:002",
+          "kind": "action",
+          "quote": "To pass your request to Sales, please send us the SKUs and your artwork or label requirements.",
+          "reason": "FAQ says support passes requests to Sales and asks for SKUs and artwork or label requirements; a request to the customer, not a promise of an executed action.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3022,
+      "output_tokens": 423
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

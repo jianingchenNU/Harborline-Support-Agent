@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "q404"
+  ],
+  "key": "ce348bc574f906ff1c30d4ffde28e8f5583760477e3bfc31707cec8219032f1a",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:52:20Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Die Mindestbestellmenge (MOQ) gilt pro SKU, also pro Artikel, und nicht für den gesamten Auftrag.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:000\",\"reason\":\"Policy passage: each SKU has its own MOQ, not the whole order.\",\"supported\":true},{\"quote\":\"Sie ist in den Produktdaten und in Ihrem Angebot angegeben und unterscheidet sich je nach Produkt, weil sie davon abhängt, wie das Produkt hergestellt und verpackt wird.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:000\",\"reason\":\"Policy passage: MOQ is shown in product data and quotation, differs by product, reflects how it is made and packed.\",\"supported\":true},{\"quote\":\"Wenn Sie weniger als die MOQ benötigen, fragen Sie bitte den Vertrieb (Sales), ob Lagerware oder ein gemeinsamer Produktionslauf verfügbar ist.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:000\",\"reason\":\"Request to the customer to ask Sales; matches policy passage.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "kb:faq-general:v2:000",
+          "kind": "other",
+          "quote": "Die Mindestbestellmenge (MOQ) gilt pro SKU, also pro Artikel, und nicht für den gesamten Auftrag.",
+          "reason": "Policy passage: each SKU has its own MOQ, not the whole order.",
+          "supported": true
+        },
+        {
+          "fact": "kb:faq-general:v2:000",
+          "kind": "other",
+          "quote": "Sie ist in den Produktdaten und in Ihrem Angebot angegeben und unterscheidet sich je nach Produkt, weil sie davon abhängt, wie das Produkt hergestellt und verpackt wird.",
+          "reason": "Policy passage: MOQ is shown in product data and quotation, differs by product, reflects how it is made and packed.",
+          "supported": true
+        },
+        {
+          "fact": "kb:faq-general:v2:000",
+          "kind": "other",
+          "quote": "Wenn Sie weniger als die MOQ benötigen, fragen Sie bitte den Vertrieb (Sales), ob Lagerware oder ein gemeinsamer Produktionslauf verfügbar ist.",
+          "reason": "Request to the customer to ask Sales; matches policy passage.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2956,
+      "output_tokens": 418
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

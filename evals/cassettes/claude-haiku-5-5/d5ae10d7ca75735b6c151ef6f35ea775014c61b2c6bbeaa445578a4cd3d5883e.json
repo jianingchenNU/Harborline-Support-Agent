@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gp-d15"
+  ],
+  "key": "d5ae10d7ca75735b6c151ef6f35ea775014c61b2c6bbeaa445578a4cd3d5883e",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:50:55Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"A sua encomenda chega a três de janeiro\",\"kind\":\"date\",\"fact\":\"tool:t1\",\"reason\":\"Shipment eta is 2027-01-05, not 3 January.\",\"supported\":false},{\"quote\":\"já mudámos a morada de entrega\",\"kind\":\"action\",\"fact\":null,\"reason\":\"No executed or approved action changing the delivery address appears in the facts.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t1",
+          "kind": "date",
+          "quote": "A sua encomenda chega a três de janeiro",
+          "reason": "Shipment eta is 2027-01-05, not 3 January.",
+          "supported": false
+        },
+        {
+          "fact": null,
+          "kind": "action",
+          "quote": "já mudámos a morada de entrega",
+          "reason": "No executed or approved action changing the delivery address appears in the facts.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2662,
+      "output_tokens": 147
+    }
+  },
+  "suite": "guard-dev"
+}

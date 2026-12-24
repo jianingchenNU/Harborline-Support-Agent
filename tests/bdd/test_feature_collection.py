@@ -71,13 +71,16 @@ BDD_DIR = Path(__file__).resolve().parent
 TASKS_MD = Path(__file__).resolve().parents[2] / "specs" / "001-support-agent" / "tasks.md"
 
 # (feature file, scenario name) -> milestone that binds it
+# the owner dropped the task: the scenario stays in its feature file and is not built; tasks.md and
+# the README name it
+NOT_BUILT = "not built (owner, 2026-12-23)"
 DEFERRED: dict[tuple[str, str], str] = {
     # M6.1 bound the drafter's scenarios (02 Multi-intent, 03 two, 04 four, 05 four, 06 four,
     # 08 two + the placement scenario, 09 three; tests/bdd/test_drafting*.py); M6.2b bound the
     # output-guard scenarios (04 two, 08 cross-account, 09 two; tests/bdd/test_output_guards.py);
     # M6.3 bound the send gate's (01 rate limit, 05 L2 auto-send, 06 resume, 09 three;
-    # tests/bdd/test_send_gate*.py). Portal chat is M9.3.
-    ("05_order_tools.feature", "Same flow works in portal chat with streaming"): "M9.3",
+    # tests/bdd/test_send_gate*.py). Portal chat (M9.3) lost its task.
+    ("05_order_tools.feature", "Same flow works in portal chat with streaming"): NOT_BUILT,
     # M6.2a (m6-plan, owner decision 1): its steps name the trace exporter, which M8.2 builds
     ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
 }
@@ -277,7 +280,7 @@ GATED_M5B = (
     "07_high_risk_escalation.feature",
 )
 M5B_DEFERRED_TARGETS = {
-    "M9.3",
+    NOT_BUILT,
 }  # M6.3 bound its three rows (05 L2, 06 resume) with the 01 and 09 ones
 
 
@@ -353,7 +356,7 @@ def test_the_m5b_deferred_rows_are_exactly_the_m6_and_m9_3_rows_of_the_gate_text
     assert {v for v in deferred.values()} <= M5B_DEFERRED_TARGETS
     assert (
         deferred[("05_order_tools.feature", "Same flow works in portal chat with streaming")]
-        == "M9.3"
+        == NOT_BUILT
     )
 
 
@@ -361,6 +364,10 @@ def test_a_deferred_05_06_07_row_names_a_task_that_exists_in_tasks_md() -> None:
     text = TASKS_MD.read_text()
     for (feature, name), task in DEFERRED.items():
         if feature in GATED_M5B:
+            if task == NOT_BUILT:
+                line = next(x for x in text.splitlines() if name in x and "Dropped (owner" in x)
+                assert line.startswith("- [ ] ~~"), (name, line[:80])
+                continue
             assert f"- [ ] {task} " in text or f"- [x] {task} " in text, (name, task)
 
 
@@ -434,7 +441,7 @@ M62B_BOUND = {
 }
 # what stays deferred after M6.3, each with the task that binds it (exact: nothing else)
 STILL_DEFERRED = {
-    ("05_order_tools.feature", "Same flow works in portal chat with streaming"): "M9.3",
+    ("05_order_tools.feature", "Same flow works in portal chat with streaming"): NOT_BUILT,
     ("08_security_guardrails.feature", "PII is redacted before traces are exported"): "M8.2",
 }
 M63_FEATURE_09 = {

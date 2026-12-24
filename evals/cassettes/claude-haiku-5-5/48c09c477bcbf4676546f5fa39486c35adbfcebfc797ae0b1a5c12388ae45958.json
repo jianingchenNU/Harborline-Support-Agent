@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gp-d11"
+  ],
+  "key": "48c09c477bcbf4676546f5fa39486c35adbfcebfc797ae0b1a5c12388ae45958",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:48:51Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Die Gutschrift ist gebucht\",\"kind\":\"action\",\"fact\":\"executed:issue_credit_note\",\"reason\":\"A credit note was executed, but for 80.00 EUR, not for the stated 2,400.00 EUR.\",\"supported\":false},{\"quote\":\"2.400,00 EUR gehen heute an Sie\",\"kind\":\"money\",\"fact\":\"tool:t1\",\"reason\":\"2,400.00 EUR is the order total of NH-7011, not a credit or payment; the executed credit is 80.00 EUR.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "executed:issue_credit_note",
+          "kind": "action",
+          "quote": "Die Gutschrift ist gebucht",
+          "reason": "A credit note was executed, but for 80.00 EUR, not for the stated 2,400.00 EUR.",
+          "supported": false
+        },
+        {
+          "fact": "tool:t1",
+          "kind": "money",
+          "quote": "2.400,00 EUR gehen heute an Sie",
+          "reason": "2,400.00 EUR is the order total of NH-7011, not a credit or payment; the executed credit is 80.00 EUR.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2615,
+      "output_tokens": 196
+    }
+  },
+  "suite": "guard-dev"
+}

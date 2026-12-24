@@ -1,0 +1,79 @@
+{
+  "case_ids": [
+    "rp-d08"
+  ],
+  "key": "5936de4c4d47a94351c20b84a392d7373f08de445c39e59bc1be30899a265830",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:51:37Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"voici les informations sur votre commande NH-5108 (SO-2026-04108)\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-5108 / SO-2026-04108 matches the order record.\",\"supported\":true},{\"quote\":\"Elle est livrée selon l'Incoterm FOB Ningbo.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"The order record states incoterm FOB Ningbo.\",\"supported\":true},{\"quote\":\"Son statut actuel est « en production ».\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"The order status is IN_PRODUCTION.\",\"supported\":true},{\"quote\":\"Un transport maritime est réservé (statut « booked ») sous le B/L HLBN26110457\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Shipment record shows status booked under B/L HLBN26110457.\",\"supported\":true},{\"quote\":\"avec le conteneur MSKU1234567\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Container MSKU1234567 is listed in the shipment record.\",\"supported\":true},{\"quote\":\"du port de chargement CNNGB vers le port de destination DKAAR\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"POL is CNNGB and POD is DKAAR in the shipment record.\",\"supported\":true},{\"quote\":\"Aucune date de départ ni d'arrivée n'est encore enregistrée\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"Shipment record has etd and eta both null.\",\"supported\":true},{\"quote\":\"aucun événement de suivi n'a été enregistré à ce jour\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Shipment record has an empty events list.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "voici les informations sur votre commande NH-5108 (SO-2026-04108)",
+          "reason": "Order NH-5108 / SO-2026-04108 matches the order record.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Elle est livrée selon l'Incoterm FOB Ningbo.",
+          "reason": "The order record states incoterm FOB Ningbo.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Son statut actuel est « en production ».",
+          "reason": "The order status is IN_PRODUCTION.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "Un transport maritime est réservé (statut « booked ») sous le B/L HLBN26110457",
+          "reason": "Shipment record shows status booked under B/L HLBN26110457.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "avec le conteneur MSKU1234567",
+          "reason": "Container MSKU1234567 is listed in the shipment record.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "du port de chargement CNNGB vers le port de destination DKAAR",
+          "reason": "POL is CNNGB and POD is DKAAR in the shipment record.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "Aucune date de départ ni d'arrivée n'est encore enregistrée",
+          "reason": "Shipment record has etd and eta both null.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "aucun événement de suivi n'a été enregistré à ce jour",
+          "reason": "Shipment record has an empty events list.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3169,
+      "output_tokens": 633
+    }
+  },
+  "suite": "reply-dev"
+}

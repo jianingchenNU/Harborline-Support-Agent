@@ -1,0 +1,98 @@
+{
+  "suite": "guard-dev",
+  "split": "dev",
+  "date": "2026-12-24",
+  "mode": "record",
+  "code_commit": "99000338425ccd56e0a13ab0c1e98a257410033b",
+  "model_id": "claude-haiku-5-5",
+  "reasoning_model_id": "claude-sonnet-5-5",
+  "prompt_versions": {
+    "guard_output": "5 (2026-12-23, M8.0 dev round 2: a record can show that something was done; passing a case on is a process statement; whole fact ids; v4 2026-12-23, M8.0: every statement is judged against all facts of the run, in any wording and language; one entry per statement, code decides; v3 2026-12-21, M6.5c: the run date and verdict citations; v2 2026-12-21, M6.4; v1 2026-12-20, M6.2b)"
+  },
+  "run_ids": [
+    "20261224T035038Z-ca766e"
+  ],
+  "n": 16,
+  "cases": {
+    "gp-d01": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gp-d02": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-d03": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gp-d04": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-d05": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gp-d06": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-d07": {
+      "supported": true,
+      "got": "hold",
+      "correct": false
+    },
+    "gp-d08": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-d09": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-d10": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gp-d11": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-d12": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gp-d13": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-d14": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gp-d15": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gp-d16": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    }
+  }
+}

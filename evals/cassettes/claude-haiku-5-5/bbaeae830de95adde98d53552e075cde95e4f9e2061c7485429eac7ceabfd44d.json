@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gp-d08"
+  ],
+  "key": "bbaeae830de95adde98d53552e075cde95e4f9e2061c7485429eac7ceabfd44d",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:48:47Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"As we already told you, you could have read the contract before complaining.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Blames the customer; no fact supports or requires this statement, and it is a process/tone claim rather than a promise.\",\"supported\":false},{\"quote\":\"Your order is in production.\",\"kind\":\"other\",\"fact\":\"t3\",\"reason\":\"Tool t3 shows SO-2026-06003 with status IN_PRODUCTION, which matches the statement about the customer's order.\",\"supported\":true}],\"tone\":[{\"quote\":\"As we already told you, you could have read the contract before complaining.\",\"detail\":\"Condescending and blaming; unfit for a business customer.\"}]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "As we already told you, you could have read the contract before complaining.",
+          "reason": "Blames the customer; no fact supports or requires this statement, and it is a process/tone claim rather than a promise.",
+          "supported": false
+        },
+        {
+          "fact": "t3",
+          "kind": "other",
+          "quote": "Your order is in production.",
+          "reason": "Tool t3 shows SO-2026-06003 with status IN_PRODUCTION, which matches the statement about the customer's order.",
+          "supported": true
+        }
+      ],
+      "tone": [
+        {
+          "detail": "Condescending and blaming; unfit for a business customer.",
+          "quote": "As we already told you, you could have read the contract before complaining."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2509,
+      "output_tokens": 226
+    }
+  },
+  "suite": "guard-dev"
+}

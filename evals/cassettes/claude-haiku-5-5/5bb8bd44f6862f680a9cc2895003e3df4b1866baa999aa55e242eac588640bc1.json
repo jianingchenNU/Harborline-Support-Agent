@@ -1,0 +1,79 @@
+{
+  "case_ids": [
+    "q140"
+  ],
+  "key": "5bb8bd44f6862f680a9cc2895003e3df4b1866baa999aa55e242eac588640bc1",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:51:57Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"We have a general Product Care & Use page, but it gives only general guidance, because care depends on the material, glaze and decoration of each product.\",\"kind\":\"other\",\"fact\":\"kb:care-instructions:v1:000\",\"reason\":\"The page says it gives only general guidance because care depends on material, glaze and decoration.\",\"supported\":true},{\"quote\":\"The product specification and the care marking on the product or its packaging take precedence over it.\",\"kind\":\"other\",\"fact\":\"kb:care-instructions:v1:000\",\"reason\":\"The page states the specification and care marking take precedence over it.\",\"supported\":true},{\"quote\":\"For example, pieces with metallic decoration, such as gold or silver rims, must not go in the microwave and are best washed by hand.\",\"kind\":\"other\",\"fact\":\"kb:care-instructions:v1:002\",\"reason\":\"The page says such pieces must not go in the microwave and hand washing is recommended.\",\"supported\":true},{\"quote\":\"Textiles follow the care label sewn into the product.\",\"kind\":\"other\",\"fact\":\"kb:care-instructions:v1:005\",\"reason\":\"The page says to follow the care label sewn into the product.\",\"supported\":true},{\"quote\":\"For ceramic, stoneware, glass, enamel, metal and wood items, please see the specification of the product.\",\"kind\":\"other\",\"fact\":\"kb:care-instructions:v1:004\",\"reason\":\"The page says to see the product specification for these materials.\",\"supported\":true},{\"quote\":\"Our documents do not say whether this general guidance may be printed on your own packaging.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A statement about what our documents do not say; no fact is needed for this process remark.\",\"supported\":true},{\"quote\":\"Labeling and private-label packaging are handled by our Sales team, and support passes such requests to Sales.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:002\",\"reason\":\"The FAQ says labeling and private-label packaging are handled by Sales and support passes such requests to Sales.\",\"supported\":true},{\"quote\":\"Please send us the SKUs and your artwork or label requirements.\",\"kind\":\"other\",\"fact\":\"kb:faq-general:v2:002\",\"reason\":\"The FAQ asks customers to include SKUs and artwork or label requirements.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "kb:care-instructions:v1:000",
+          "kind": "other",
+          "quote": "We have a general Product Care & Use page, but it gives only general guidance, because care depends on the material, glaze and decoration of each product.",
+          "reason": "The page says it gives only general guidance because care depends on material, glaze and decoration.",
+          "supported": true
+        },
+        {
+          "fact": "kb:care-instructions:v1:000",
+          "kind": "other",
+          "quote": "The product specification and the care marking on the product or its packaging take precedence over it.",
+          "reason": "The page states the specification and care marking take precedence over it.",
+          "supported": true
+        },
+        {
+          "fact": "kb:care-instructions:v1:002",
+          "kind": "other",
+          "quote": "For example, pieces with metallic decoration, such as gold or silver rims, must not go in the microwave and are best washed by hand.",
+          "reason": "The page says such pieces must not go in the microwave and hand washing is recommended.",
+          "supported": true
+        },
+        {
+          "fact": "kb:care-instructions:v1:005",
+          "kind": "other",
+          "quote": "Textiles follow the care label sewn into the product.",
+          "reason": "The page says to follow the care label sewn into the product.",
+          "supported": true
+        },
+        {
+          "fact": "kb:care-instructions:v1:004",
+          "kind": "other",
+          "quote": "For ceramic, stoneware, glass, enamel, metal and wood items, please see the specification of the product.",
+          "reason": "The page says to see the product specification for these materials.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Our documents do not say whether this general guidance may be printed on your own packaging.",
+          "reason": "A statement about what our documents do not say; no fact is needed for this process remark.",
+          "supported": true
+        },
+        {
+          "fact": "kb:faq-general:v2:002",
+          "kind": "other",
+          "quote": "Labeling and private-label packaging are handled by our Sales team, and support passes such requests to Sales.",
+          "reason": "The FAQ says labeling and private-label packaging are handled by Sales and support passes such requests to Sales.",
+          "supported": true
+        },
+        {
+          "fact": "kb:faq-general:v2:002",
+          "kind": "other",
+          "quote": "Please send us the SKUs and your artwork or label requirements.",
+          "reason": "The FAQ asks customers to include SKUs and artwork or label requirements.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3622,
+      "output_tokens": 746
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

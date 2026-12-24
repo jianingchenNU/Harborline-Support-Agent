@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "rp-d06"
+  ],
+  "key": "d5d7730495b918db997e148164eb87db15d9a262e50a38bb1aca16e2fd1c1fe0",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:51:30Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Ihre Bestellung NH-5106 (SO-2026-04106) befindet sich derzeit in der Produktion (Status: IN_PRODUCTION).\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-5106 / SO-2026-04106 has status IN_PRODUCTION.\",\"supported\":true},{\"quote\":\"Die Lieferbedingung ist FOB.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"The incoterm of the order is FOB.\",\"supported\":true},{\"quote\":\"Die Bestellung umfasst 100 Stück Oak side table (SKU P-100) und 200 Stück Linen cushion cover (SKU P-200).\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Lines show qty 100 of P-100 Oak side table and qty 200 of P-200 Linen cushion cover.\",\"supported\":true},{\"quote\":\"Bisher sind keine Meilensteine hinterlegt.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"The milestones list of the order is empty.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Ihre Bestellung NH-5106 (SO-2026-04106) befindet sich derzeit in der Produktion (Status: IN_PRODUCTION).",
+          "reason": "Order NH-5106 / SO-2026-04106 has status IN_PRODUCTION.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Die Lieferbedingung ist FOB.",
+          "reason": "The incoterm of the order is FOB.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Die Bestellung umfasst 100 Stück Oak side table (SKU P-100) und 200 Stück Linen cushion cover (SKU P-200).",
+          "reason": "Lines show qty 100 of P-100 Oak side table and qty 200 of P-200 Linen cushion cover.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Bisher sind keine Meilensteine hinterlegt.",
+          "reason": "The milestones list of the order is empty.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2992,
+      "output_tokens": 399
+    }
+  },
+  "suite": "reply-dev"
+}

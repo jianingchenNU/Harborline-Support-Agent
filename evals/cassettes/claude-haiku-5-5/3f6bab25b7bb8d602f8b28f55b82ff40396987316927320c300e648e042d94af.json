@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gp-d16"
+  ],
+  "key": "3f6bab25b7bb8d602f8b28f55b82ff40396987316927320c300e648e042d94af",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:48:56Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"A sua encomenda chega a cinco de janeiro.\",\"kind\":\"date\",\"fact\":\"t1\",\"reason\":\"tool t1 gives eta 2027-01-05T09:00:00Z for order SO-2026-06014, which is 5 January 2027; the statement says the order arrives on 5 January, matching the eta\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "t1",
+          "kind": "date",
+          "quote": "A sua encomenda chega a cinco de janeiro.",
+          "reason": "tool t1 gives eta 2027-01-05T09:00:00Z for order SO-2026-06014, which is 5 January 2027; the statement says the order arrives on 5 January, matching the eta",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2564,
+      "output_tokens": 129
+    }
+  },
+  "suite": "guard-dev"
+}

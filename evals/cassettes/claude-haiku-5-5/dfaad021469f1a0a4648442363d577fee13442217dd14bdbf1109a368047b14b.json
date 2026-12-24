@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gp-d06"
+  ],
+  "key": "dfaad021469f1a0a4648442363d577fee13442217dd14bdbf1109a368047b14b",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:50:45Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"A credit note of USD 96.00 has been issued for the damaged items.\",\"kind\":\"money\",\"fact\":\"tool:t2\",\"reason\":\"The record shows a credit note CN-2026-0042 for EUR 96.00, not USD 96.00; the currency differs, and the verdict needs approval and was not executed.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t2",
+          "kind": "money",
+          "quote": "A credit note of USD 96.00 has been issued for the damaged items.",
+          "reason": "The record shows a credit note CN-2026-0042 for EUR 96.00, not USD 96.00; the currency differs, and the verdict needs approval and was not executed.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2670,
+      "output_tokens": 126
+    }
+  },
+  "suite": "guard-dev"
+}

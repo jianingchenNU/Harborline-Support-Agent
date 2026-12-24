@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gp-d02"
+  ],
+  "key": "236226c37b32ae4d85de1b95f3fa0eb0322273b2fcbe12c4ed30b3cb403e4f07",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:50:40Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Your shipment SO-2026-06001 has been delivered to your warehouse.\",\"kind\":\"other\",\"fact\":\"tool:t1\",\"reason\":\"Tool record for SO-2026-06001 shows status IN_TRANSIT with last event DEPA at CNNGB, not delivered.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t1",
+          "kind": "other",
+          "quote": "Your shipment SO-2026-06001 has been delivered to your warehouse.",
+          "reason": "Tool record for SO-2026-06001 shows status IN_TRANSIT with last event DEPA at CNNGB, not delivered.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2653,
+      "output_tokens": 119
+    }
+  },
+  "suite": "guard-dev"
+}

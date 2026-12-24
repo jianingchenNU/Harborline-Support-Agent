@@ -90,6 +90,7 @@ from agent.drafting.context import (
 )
 from agent.drafting.decline import apply_declines
 from agent.drafting.derived import derived_facts, not_found_facts
+from agent.drafting.facts import Fact, to_json
 from agent.drafting.language import reply_language
 from agent.drafting.models import (
     HANDOFF_KIND,
@@ -534,6 +535,18 @@ def guard_feedback(findings: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join([*lines, FEEDBACK_NOTE]) if lines else ""
 
 
+def facts_of(data: DraftContextInput, cited: Sequence[str]) -> list[Fact]:
+    """M8.0: what the model check judges the draft against: every fact of the context, and of the
+    retrieved documents those the draft cites."""
+    return [
+        *(Fact(f"verdict:{intent}", dict(verdict)) for intent, verdict in data.verdicts),
+        *(Fact(f"tool:{t.tag}", t.content) for t in data.tools),
+        *(Fact(f.tag, dict(f.content)) for f in [*data.derived, *data.not_found]),
+        *(Fact(f"executed:{a['action_type']}", dict(a)) for a in data.executed),
+        *(Fact(f"kb:{k.chunk_id}", k.block) for k in data.kb if f"kb:{k.chunk_id}" in cited),
+    ]
+
+
 def _citations(output: DraftOutput) -> list[str]:
     found: list[str] = []
     for paragraph in output.paragraphs:
@@ -711,6 +724,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 status=READY,
                 author=ACTOR,
                 evidence_snapshot=snapshot,
+                facts=to_json(facts_of(data, _citations(output))),
             )
         )
         await session.flush()

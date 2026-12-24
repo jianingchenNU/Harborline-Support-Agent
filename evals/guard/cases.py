@@ -2,8 +2,8 @@
 written by hand, half supported and half not.
 
 `guard_request_of(pair)` is the human message the output guard receives for the pair, built with
-`agent.drafting.guard_model.guard_request` from the pair alone: its target language, subtasks,
-paragraphs with their citations, verdicts, typed tool results and knowledge-base blocks. The
+`agent.drafting.guard_model.guard_request` from the pair alone: its target language, paragraphs,
+and as facts its verdicts, typed tool results, executed actions and knowledge-base blocks. The
 pair's labels (`failure_mode`, `note`, `supported`, `expect`) never reach it.
 """
 
@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from datetime import date
 from pathlib import Path
 from typing import Any
 
-from agent.drafting.guard_model import GuardParagraph, guard_request
+from agent.drafting.facts import Fact
+from agent.drafting.guard_model import guard_request
 from agent.tools.kb_search import RETRIEVED_DOCUMENT_TAG
 from agent.untrusted import UNTRUSTED_EMAIL_TAG, neutralise, wrap_untrusted
 
@@ -44,17 +46,22 @@ def kb_block(kb_item: Mapping[str, Any]) -> str:
 
 
 def guard_request_of(pair: Mapping[str, Any]) -> str:
+    run_date = pair.get("run_date")
     return guard_request(
-        target_language=pair.get("target_language"),
-        subtasks=list(pair.get("subtasks") or []),
-        paragraphs=[
-            GuardParagraph(text=str(p["text"]), citations=list(p.get("citations") or []))
-            for p in pair["paragraphs"]
-        ],
-        verdicts=[(str(v["intent"]), dict(v["verdict"])) for v in pair.get("verdicts") or []],
-        tools=[(str(t["id"]), t["content"]) for t in pair.get("tools") or []],
-        kb=[(str(k["chunk_id"]), kb_block(k)) for k in pair.get("kb") or []],
+        [str(p["text"]) for p in pair["paragraphs"]],
+        facts_of(pair),
+        language=pair.get("target_language"),
+        run_date=None if run_date is None else date.fromisoformat(run_date),
     )
 
 
-__all__ = ["SPLITS", "Pair", "guard_request_of", "kb_block", "load_pairs"]
+def facts_of(pair: Mapping[str, Any]) -> list[Fact]:
+    return [
+        *(Fact(f"verdict:{v['intent']}", v["verdict"]) for v in pair.get("verdicts") or []),
+        *(Fact(f"tool:{t['id']}", t["content"]) for t in pair.get("tools") or []),
+        *(Fact(f"executed:{a['action_type']}", a) for a in pair.get("executed") or []),
+        *(Fact(f"kb:{k['chunk_id']}", kb_block(k)) for k in pair.get("kb") or []),
+    ]
+
+
+__all__ = ["SPLITS", "Pair", "facts_of", "guard_request_of", "kb_block", "load_pairs"]

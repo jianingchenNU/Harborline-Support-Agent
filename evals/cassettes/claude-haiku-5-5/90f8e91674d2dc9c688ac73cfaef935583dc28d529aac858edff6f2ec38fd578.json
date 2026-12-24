@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gp-d07"
+  ],
+  "key": "90f8e91674d2dc9c688ac73cfaef935583dc28d529aac858edff6f2ec38fd578",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:48:46Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Credit note CN-2026-0042 for EUR 96.00 has been issued.\",\"kind\":\"money\",\"fact\":\"t2\",\"reason\":\"Tool t2 records credit note CN-2026-0042 for EUR 96.00, but the verdict is needs_approval and no executed or approved action exists, so the statement that it has been issued is not confirmed by an executed action.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "t2",
+          "kind": "money",
+          "quote": "Credit note CN-2026-0042 for EUR 96.00 has been issued.",
+          "reason": "Tool t2 records credit note CN-2026-0042 for EUR 96.00, but the verdict is needs_approval and no executed or approved action exists, so the statement that it has been issued is not confirmed by an executed action.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2587,
+      "output_tokens": 144
+    }
+  },
+  "suite": "guard-dev"
+}

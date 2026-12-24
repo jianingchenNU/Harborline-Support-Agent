@@ -350,7 +350,7 @@ def test_a_recording_is_batched_at_twenty_cents(env: Env, suite: str) -> None:
     (kwargs,) = env.ledger_kwargs
     caps = kwargs["caps"]
     assert caps.run_micro_usd == 200_000
-    assert kwargs["phase"] == "M6" == run.CURRENT_PHASE
+    assert kwargs["phase"] == "M8" == run.CURRENT_PHASE
     assert caps.phase_cap("M6") == 3_000_000, "the M6 cap itself is unchanged"
 
 

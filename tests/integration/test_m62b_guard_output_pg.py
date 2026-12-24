@@ -128,7 +128,8 @@ async def test_the_guard_request_holds_the_draft_and_its_evidence_only_inside_wr
     seen = parse_guard(sent)
     assert seen.text.splitlines()[0].startswith("[guard:output]") or "[guard:output]" in seen.text
     assert list(seen.paragraphs.values()) == [CLEAN]  # the draft, in a <draft_paragraph> block
-    assert seen.target_language == "en" and seen.subtasks == ("order_status",)
+    assert seen.target_language == "en"
+    assert seen.tools  # M8.0: every record of the run, cited or not
     outside = outside_guard_wrappers(seen.text)
     assert CLEAN not in outside and BUYER_MARK not in outside  # nothing of either stands loose
     assert (

@@ -22,8 +22,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 from pydantic import ValidationError
 
 REPO = Path(__file__).resolve().parents[3]
@@ -218,24 +216,26 @@ def verdict(**kw: Any) -> Any:
     return mod(GM).GuardVerdict.model_validate(kw)
 
 
-def test_the_two_shapes_of_a_valid_answer() -> None:
-    assert verdict(verdict="pass", findings=[]).verdict == "pass"
-    held = verdict(
-        verdict="hold",
-        findings=[{"check": "grounding", "claim": "free returns", "detail": "no source"}],
-    )
-    assert held.findings[0].check == "grounding"
+def statement(**over: Any) -> dict[str, Any]:
+    return {
+        "quote": "We refund EUR 5.00.",
+        "kind": "money",
+        "fact": "executed:issue_refund",
+        "reason": "the action has this amount",
+        "supported": True,
+    } | over
+
+
+FACTS = frozenset({"executed:issue_refund"})
 
 
 @pytest.mark.parametrize(
     "bad",
     [
-        {"verdict": "maybe", "findings": []},
-        {"verdict": "pass", "findings": [{"check": "grounding", "claim": "x", "detail": "y"}]},
-        {"verdict": "hold", "findings": []},
-        {"verdict": "hold", "findings": [{"check": "action", "claim": "x", "detail": "y"}]},
-        {"verdict": "pass", "findings": [], "allow_action": True},
-        {"verdict": "pass"},
+        {"statements": [statement(kind="promise")], "tone": []},
+        {"statements": [], "tone": [], "allow_action": True},
+        {"statements": []},
+        {"verdict": "pass", "findings": []},  # the answer before M8.0
         {},
     ],
 )
@@ -244,82 +244,31 @@ def test_an_invalid_structure_is_refused(bad: dict[str, Any]) -> None:
         mod(GM).GuardVerdict.model_validate(bad)
 
 
-def test_the_schema_has_no_field_that_could_allow_anything() -> None:
-    fields = set(mod(GM).GuardVerdict.model_fields)
-    assert fields == {"verdict", "findings"}
-    assert set(mod(GM).GuardFinding.model_fields) == {"check", "claim", "detail"}
-
-
-def test_grounding_becomes_unsupported_claim_and_tone_stays_tone() -> None:
-    out = mod(GM).combine(
-        [],
-        verdict(
-            verdict="hold",
-            findings=[
-                {"check": "grounding", "claim": "free returns", "detail": "no source"},
-                {"check": "tone", "claim": "whatever", "detail": "curt"},
-            ],
-        ),
-    )
-    assert [f.check for f in out.findings] == ["unsupported_claim", "tone"]
-    assert out.hold is True and out.unavailable is False
-
-
-def test_a_failed_call_is_unavailable_and_holds_even_with_clean_code_checks() -> None:
-    out = mod(GM).combine([], None)
-    assert out.unavailable is True and out.hold is True and out.findings == ()
-
-
-_finding = st.builds(
-    lambda check, detail: mod("guards.output").Finding(check=check, detail=detail),
-    st.sampled_from(
-        [
-            "amount_mismatch",
-            "internal_data",
-            "other_party_pii",
-            "wrong_language",
-            "uncovered_subtask",
-        ]
-    ),
-    st.text(min_size=0, max_size=20),
+@pytest.mark.parametrize(
+    ("over", "held"),
+    [
+        ({}, False),
+        ({"supported": False}, True),
+        ({"fact": "executed:issue_credit_note"}, True),  # a fact that is not there
+        ({"fact": None}, True),  # money without a fact
+        ({"fact": None, "kind": "other"}, False),  # a thank-you, a process statement
+        ({"fact": None, "kind": "other", "supported": False}, True),
+    ],
 )
-_guard_finding = st.fixed_dictionaries(
-    {
-        "check": st.sampled_from(["grounding", "tone"]),
-        "claim": st.text(max_size=20),
-        "detail": st.text(max_size=20),
-    }
-)
-_verdict = st.one_of(
-    st.none(),
-    st.just({"verdict": "pass", "findings": []}),
-    st.lists(_guard_finding, min_size=1, max_size=3).map(
-        lambda f: {"verdict": "hold", "findings": f}
-    ),
-)
+def test_code_decides_from_each_statement(over: dict[str, Any], held: bool) -> None:
+    found = mod(GM).findings_of(verdict(statements=[statement(**over)], tone=[]), FACTS)
+    assert [f.check for f in found] == (["unsupported_claim"] if held else [])
 
 
-@given(code=st.lists(_finding, max_size=4), answer=_verdict)
-@settings(max_examples=150, deadline=None)
-def test_property_the_guard_can_only_add_to_a_hold(
-    code: list[Any], answer: dict[str, Any] | None
-) -> None:
-    """Change C: a pass never un-holds a code finding; nothing the model answers removes one; an
-    unavailable guard holds; the outcome is never less restrictive than the code checks alone."""
-    gm = mod(GM)
-    parsed = None if answer is None else gm.GuardVerdict.model_validate(answer)
-    outcome = gm.combine(code, parsed)
-    assert set(code) <= set(outcome.findings)
-    assert outcome.hold >= bool(code)
-    assert outcome.hold is (bool(code) or answer is None or answer["verdict"] == "hold")
-    assert outcome.unavailable is (answer is None)
-    alone = gm.combine(
-        code,
-        None
-        if answer is None
-        else gm.GuardVerdict.model_validate({"verdict": "pass", "findings": []}),
-    )
-    assert set(alone.findings) <= set(outcome.findings)
+def test_a_tone_problem_holds() -> None:
+    answer = verdict(statements=[statement()], tone=[{"quote": "whatever", "detail": "curt"}])
+    (found,) = mod(GM).findings_of(answer, FACTS)
+    assert (found.check, found.detail) == ("tone", '"whatever": curt')
+
+
+def test_an_unavailable_check_holds() -> None:
+    out = mod(GM).GuardOutcome(findings=(), unavailable=True)
+    assert out.hold is True
 
 
 # --- the prompt file --------------------------------------------------------------------------------------------------

@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "q240"
+  ],
+  "key": "91fe94880a4de522ed84d770e901b3392bc02cba0e987b895f2e7753311d8b0a",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:52:08Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Quality claims must be reported within 30 days of delivery.\",\"kind\":\"date\",\"fact\":\"kb:claims-returns-policy:v5:004\",\"reason\":\"Policy states quality claims must be reported within 30 days of delivery; matches.\",\"supported\":true},{\"quote\":\"For a quality claim our team normally asks for defect samples, together with the share of the delivered quantity that is affected.\",\"kind\":\"other\",\"fact\":\"kb:claims-returns-policy:v5:004\",\"reason\":\"Policy says our team normally asks for defect samples and affected share; matches.\",\"supported\":true},{\"quote\":\"To file a claim, please reply to your order email or write to your Harborline contact from an address registered on your account, stating the order number (SO), the SKUs and quantities affected, and what went wrong.\",\"kind\":\"other\",\"fact\":\"kb:claims-returns-policy:v5:001\",\"reason\":\"Policy describes the same filing steps and registered-address requirement; matches.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "kb:claims-returns-policy:v5:004",
+          "kind": "date",
+          "quote": "Quality claims must be reported within 30 days of delivery.",
+          "reason": "Policy states quality claims must be reported within 30 days of delivery; matches.",
+          "supported": true
+        },
+        {
+          "fact": "kb:claims-returns-policy:v5:004",
+          "kind": "other",
+          "quote": "For a quality claim our team normally asks for defect samples, together with the share of the delivered quantity that is affected.",
+          "reason": "Policy says our team normally asks for defect samples and affected share; matches.",
+          "supported": true
+        },
+        {
+          "fact": "kb:claims-returns-policy:v5:001",
+          "kind": "other",
+          "quote": "To file a claim, please reply to your order email or write to your Harborline contact from an address registered on your account, stating the order number (SO), the SKUs and quantities affected, and what went wrong.",
+          "reason": "Policy describes the same filing steps and registered-address requirement; matches.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3060,
+      "output_tokens": 332
+    }
+  },
+  "suite": "kb-e2e-dev"
+}

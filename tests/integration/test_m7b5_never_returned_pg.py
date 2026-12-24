@@ -129,6 +129,10 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
         decision="release", at=rows.at(0),
     )  # fmt: skip
     await marked(
+        env, "draft_suggestions", ticket_id=ticket, message_id=message, requested_by=kim,
+        status="ready", reason=None, findings=[], finished_at=now,
+    )  # fmt: skip
+    await marked(
         env, "outbound_messages", ticket_id=ticket, message_id=message, draft_id=draft,
         kind="reply", status="sent",
     )  # fmt: skip

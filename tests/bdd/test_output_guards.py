@@ -270,10 +270,6 @@ def _grounding_passes(ctx: dict[str, Any]) -> None:
     run: Drafted = ctx["result"]
     (sent,) = guard_calls(run)  # exactly one Haiku call, after the code checks
     seen = parse_guard(sent)
-    cited = set(seen.all_cited)
-    assert cited & {f"kb:{c}" for c in ctx["chunks"]}, (
-        "the guard was not told what the paragraph cites"
-    )
     assert any(k in seen.kbs for k in ctx["chunks"])  # and was given that chunk as evidence
     assert len(run.requests) == 1  # no redraft
     assert [findings_of(d) for d in versions(run)] == [[]]
@@ -541,9 +537,14 @@ def _reply_says_not_found(
             assert value not in blob, value
     for request in guard_calls(result):
         assert "B-20977" not in text_of(request)
-        assert (
-            outside_guard_wrappers(text_of(request)).count(CROSS_SO) == 0
-        )  # the buyer's text stays in its wrapper
+        # the buyer's text stays in its wrapper; code names the reference in its own fact
+        loose = [
+            line
+            for line in outside_guard_wrappers(text_of(request)).splitlines()
+            if CROSS_SO in line
+            and not line.startswith(("[not_found:", '{"kind": "order_not_found"'))
+        ]
+        assert loose == []
 
 
 # --- the plain case: the same sentence, no 60-day duration anywhere in the evidence ----------------------------------------

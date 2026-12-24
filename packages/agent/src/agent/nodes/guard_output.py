@@ -10,9 +10,10 @@ contract). One pass judges the draft `draft_reply` just stored:
    buyer's own message carries may be echoed), account data when the sender is restricted
    (`is_restricted`), language and glossary.
 2. Only when the code checks are clean (lead ruling): ONE structured call on the "fast" role
-   (`agent.drafting.guard_model`), grounding of each cited claim and tone, bounded by
-   `GraphDeps.guard_timeout_s`. Change C: it can only hold; an outage, a timeout or an answer
-   outside the schema holds the draft with `guard_unavailable` (no redraft).
+   (`agent.drafting.guard_model`): every statement the model wrote against the facts stored with
+   the draft, and the tone, bounded by `GraphDeps.guard_timeout_s`. Change C: it
+   can only hold; an outage, a timeout or an answer outside the schema
+   holds the draft with `guard_unavailable` (no redraft).
 
 A pass with findings stores them on the draft version ([{check, detail, source}]) and sends the
 run back to `draft_reply` once (`guard_findings`, `guard_attempts`); a second failing pass holds
@@ -47,15 +48,13 @@ from agent.deps import (
     run_context,
 )
 from agent.drafting.context import tool_blocks
+from agent.drafting.facts import Fact, from_json
 from agent.drafting.guard import code_findings
 from agent.drafting.guard_model import (
     GUARD_UNAVAILABLE,
     ROLE,
     GuardOutcome,
-    GuardParagraph,
-    ask_guard,
-    combine,
-    guard_request,
+    judge_statements,
 )
 from agent.drafting.models import Commitment, DraftOutput, Paragraph
 from agent.drafting.version import PHASE_EXECUTED, pass_seq, phase_of
@@ -129,6 +128,8 @@ class Inputs:
     kb_langs: dict[str, str] = field(default_factory=dict[str, str])
     # M6 gate 3: the evidence the draft was written with (`reply_drafts.evidence_snapshot`)
     evidence_snapshot: Mapping[str, Any] | None = None
+    # M8.0: what the model check judges the draft against (`reply_drafts.facts`)
+    facts: list[Fact] = field(default_factory=list[Fact])
 
 
 def _output(row: ReplyDraft, handoff: object = None) -> DraftOutput | None:
@@ -192,6 +193,7 @@ async def read_inputs(
             kb=kb,
             kb_langs=kb_langs,
             evidence_snapshot=row.evidence_snapshot,
+            facts=from_json(row.facts),
         )
         await session.rollback()
     return inputs
@@ -354,26 +356,25 @@ async def judge(
     )
     if code:  # lead ruling: a code finding goes to the redraft or the hold, no model call
         return GuardOutcome(findings=tuple(code), unavailable=False), code
-    cited = {c for p in output.paragraphs for c in p.citations}
-    human = guard_request(
-        target_language=inputs.language,
-        subtasks=subtask_order(state),
-        paragraphs=[GuardParagraph(p.text, tuple(p.citations)) for p in output.paragraphs],
-        verdicts=seen.verdicts,
-        tools=[(tag, c) for tag, c in seen.tools if f"tool:{tag}" in cited],
-        kb=[(k, block) for k, (_, block) in inputs.kb.items()],
-        run_date=ctx.deps.clock().astimezone(UTC).date(),  # M6.5c
-        derived=[(tag, c) for tag, c in facts if tag in cited],
-        executed=seen.executed,  # printed only when cited (byte-identical otherwise)
-    )
+    # only what the model wrote: a decline is a sentence of code (owner ruling 2026-12-21)
+    written = [p.text for p in output.paragraphs if not p.decline]
+    if not written:
+        return GuardOutcome(findings=(), unavailable=False), []
     await keep_lease(ctx)  # LeaseLost propagates
     try:
         model = ctx.deps.models.get(ROLE)
     except Exception as err:
         _log.warning("output_guard_no_model", error=type(err).__name__)
-        return combine([], None), []
-    verdict = await ask_guard(model, human, ctx.deps.guard_timeout_s)
-    return combine([], verdict), []
+        return GuardOutcome(findings=(), unavailable=True), []
+    outcome = await judge_statements(
+        model,
+        written,
+        inputs.facts,
+        language=inputs.language,
+        run_date=ctx.deps.clock().astimezone(UTC).date(),
+        timeout_s=ctx.deps.guard_timeout_s,
+    )
+    return outcome, []
 
 
 async def guard_output(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
