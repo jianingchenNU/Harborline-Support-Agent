@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "7d72e5cb963146e68acba229e327ee28c9793de8df2e7f74dadb1d9a9d94c6a6",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:29:06Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for your report and the photo of the damaged goods.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's report; process statement.\",\"supported\":true},{\"quote\":\"I am sorry to hear that the 144 pieces of article 85152 on PO FI-1007 arrived damaged.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Customer's reported damage restated; order FI-1007 has 144 units of SKU 85152 and status DELIVERED, but no record confirms damage; restating the customer's report and an apology is a process statement.\",\"supported\":true},{\"quote\":\"Your damage claim needs internal approval before any amount can be confirmed, so I cannot confirm an outcome yet.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict is needs_approval, so no amount may be confirmed yet; consistent.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you on the next steps.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Passing the case to a colleague without a date or result is a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for your report and the photo of the damaged goods.",
+          "reason": "Thanks for the customer's report; process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "I am sorry to hear that the 144 pieces of article 85152 on PO FI-1007 arrived damaged.",
+          "reason": "Customer's reported damage restated; order FI-1007 has 144 units of SKU 85152 and status DELIVERED, but no record confirms damage; restating the customer's report and an apology is a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "Your damage claim needs internal approval before any amount can be confirmed, so I cannot confirm an outcome yet.",
+          "reason": "Verdict is needs_approval, so no amount may be confirmed yet; consistent.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will follow up with you on the next steps.",
+          "reason": "Passing the case to a colleague without a date or result is a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5663,
+      "output_tokens": 387
+    }
+  },
+  "suite": "demo"
+}

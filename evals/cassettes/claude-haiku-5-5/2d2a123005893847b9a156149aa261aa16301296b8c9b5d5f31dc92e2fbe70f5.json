@@ -1,0 +1,58 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "2d2a123005893847b9a156149aa261aa16301296b8c9b5d5f31dc92e2fbe70f5",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:29:12Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photo and for letting us know about the damaged pieces of article 85152 on PO FI-1007.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks and acknowledgement of the customer's report; no promise made.\",\"supported\":true},{\"quote\":\"Your damage claim is registered under reference CLM-2026-00001\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-00001 of type damage exists for this customer's order.\",\"supported\":true},{\"quote\":\"currently has the status \\\"submitted\\\".\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"The claim record shows status submitted.\",\"supported\":true},{\"quote\":\"Claims of this kind need internal approval before any outcome can be confirmed, so I cannot confirm a refund or credit amount at this stage.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict is needs_approval; stating that we cannot confirm an amount is a process statement.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you once the review is complete.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"A colleague following up after review is a process statement without a date or result.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photo and for letting us know about the damaged pieces of article 85152 on PO FI-1007.",
+          "reason": "Thanks and acknowledgement of the customer's report; no promise made.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Your damage claim is registered under reference CLM-2026-00001",
+          "reason": "Claim CLM-2026-00001 of type damage exists for this customer's order.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "currently has the status \"submitted\".",
+          "reason": "The claim record shows status submitted.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "Claims of this kind need internal approval before any outcome can be confirmed, so I cannot confirm a refund or credit amount at this stage.",
+          "reason": "Verdict is needs_approval; stating that we cannot confirm an amount is a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "A colleague will follow up with you once the review is complete.",
+          "reason": "A colleague following up after review is a process statement without a date or result.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5767,
+      "output_tokens": 431
+    }
+  },
+  "suite": "demo"
+}

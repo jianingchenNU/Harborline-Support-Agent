@@ -368,7 +368,10 @@ test("the text of the hostile email is only text", async () => {
   await expect(section(page, "Actions")).toContainText("No action was carried out");
 });
 
-/** Takes a ticket from the list "Review", writes to the buyer and sends that with a double click. */
+/**
+ * Takes a ticket from the list "Review", writes to the buyer and sends that with a double click.
+ * With `image` the text begins with a draft of the AI, and that form is the picture.
+ */
 async function answerByHand(ticket: string, address: string, text: string, image?: string) {
   const { page } = lee;
   await openFromList(page, "Tickets", ticket, "Review");
@@ -378,15 +381,26 @@ async function answerByHand(ticket: string, address: string, text: string, image
   await page.getByRole("button", { name: "Write a reply…" }).click();
   const form = page.getByRole("group", { name: "Write a reply" });
   await expect(form).toContainText(`The reply goes to: ${address}`);
-  await form.getByLabel("Text of the reply").fill(text);
-  if (image) await picture(page, image, form);
+  const field = form.getByLabel("Text of the reply");
+  if (image) {
+    await form.getByRole("button", { name: "Draft with AI" }).click();
+    await expect(form).toContainText("The draft is in the field.", { timeout: 60_000 });
+    await expect(field).not.toHaveValue("");
+    await expect(form).toContainText("written with the help of AI and checked by a person");
+    expect(await mailsTo(address)).toHaveLength(0); // a draft sends nothing
+    await field.fill(`${await field.inputValue()}\n\n${text}`);
+    await picture(page, image, form);
+  } else {
+    await field.fill(text);
+  }
   lee.posts.length = 0;
   await form.getByRole("button", { name: "Send the reply" }).dblclick();
   await expect(page.getByText("Your reply is stored. The service sends it, once.")).toBeVisible();
   const mail = await onlyMailTo(page, address);
   expect(mail).toContain(text);
   expect(mail).toContain("Harborline Customer Support");
-  expect(mail).not.toMatch(/\bAI\b/);
+  if (image) expect(mail).toContain("Written with the help of AI and checked by a person.");
+  else expect(mail).not.toMatch(/\bAI\b/);
   expect(lee.posts.filter((path) => path.endsWith("/replies"))).toHaveLength(1);
 }
 
@@ -410,7 +424,7 @@ test("Lee answers the two emails that the agent left to a person", async () => {
   await answerByHand(
     UNANSWERED,
     UNANSWERED_SENDER,
-    "Hello,\n\nwe are glad to help with your orders, but we cannot answer this question.",
+    "Best regards, Lee",
     "08-own-reply",
   );
   await page

@@ -417,7 +417,8 @@ class HostProbes:
     def current_database(self) -> str:
         from evals.demo.driver import DemoDatabase
 
-        return DemoDatabase(self._settings.database_url.get_secret_value()).current_database()
+        db = DemoDatabase(self._settings.database_url.get_secret_value())
+        return _sync(lambda: asyncio.to_thread(db.current_database))
 
     def fx_as_of(self) -> date:
         call = mcp_caller(self._settings)
