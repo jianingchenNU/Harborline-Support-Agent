@@ -43,7 +43,7 @@ FEE = {"computed": {"fee": {"amount_minor": 15000, "currency": "EUR"}}}
         ),
         (
             action("cancel_order"), FEE, 1, False,
-            "Cancels the order and invoices a cancellation fee of EUR 150.00, no money moves.",
+            "Cancels the order and invoices a cancellation fee of EUR 150.00.",
         ),
     ],
     ids=["claim", "money after the claim", "money alone", "two keys", "cancellation"],

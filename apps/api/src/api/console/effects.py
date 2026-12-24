@@ -54,7 +54,7 @@ def approval_effect(
     ]
     text = " and ".join(parts)
     moves_money = any(a["action_type"] in MONEY_ACTIONS for a in actions)
-    if not moves_money:
+    if not moves_money and "invoices" not in text:  # a fee is billed: that is not "no money"
         text += ", no money moves"
     if any(a.get("follow_up") for a in actions):
         text = f"Step 1 of 2: {text}"

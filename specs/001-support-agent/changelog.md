@@ -21,6 +21,11 @@
    JPY, BHD), used for this limit only. An amount in another currency cannot be confirmed.
 4. **Known limit:** which sentence promises is the frozen reader's answer. It does not recognise every promise:
    "Le damos cinco por ciento." only warns. The model check of M8.0 is the place for this.
+5. **"Mine"** is the first tab; the page still opens on "Review". "New message" compares event ids, not times.
+6. **Approval sentence:** a cancellation with a fee does not end with "no money moves", because the buyer is billed.
+   "Step 2 of 2" appears only when an approved request of the same message registered the claim for that order.
+7. **Photos:** a click enlarges the photo in place. On the approval page they stand under "Evidence" only. The lint
+   rule against `<img>` is off, because `next/image` would fetch the photo on the console's server, without a session.
 
 ### Older tests changed, with the reason
 M7b.2, all because owner decision 2 above replaces M6 change F:
@@ -34,6 +39,12 @@ M7b.2, all because owner decision 2 above replaces M6 change F:
 - `test_m7b6_release_api_pg.py`: a release takes `reply_text`; a discard still refuses it.
 - `test_m6g1_written_amounts.py`: the test of the one shared number reader looks at `api/person_text.py`, where the
   checks moved.
+
+M7b.1, M7b.5 and M7b.6:
+- `test_m7b5_ticket_reads_pg.py`: the example of an invalid queue is `theirs`, because `mine` is valid now.
+- Console `view.test.tsx`, `ticket-view.test.tsx`, e2e `console.spec.ts`: the new label of the model's description;
+  "no picture at all" became "only a picture from the photo's own API address".
+- Console `take-ticket.test.tsx`: the new text for a ticket one has taken.
 
 ## v1.1.24 — 2026-12-23 (M7 accepted and merged; owner decision for M7b)
 
