@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from evals.golden.cases import load_cases as golden
 from fakes.m64_env import EVALS, demo_cases, guard_pairs, reply_cases, request_cases, selection
 
 CASSETTES = EVALS / "cassettes"
@@ -41,6 +42,8 @@ def wanted() -> dict[str, list[str]]:
         "request-test": [c["id"] for c in request_cases("test")],
         "guard-m8-test": [p["id"] for p in guard_pairs("m8-test")],
         "reply-m8-test": [c["id"] for c in reply_cases("m8-test")],
+        "golden-dev": [c.id for c in golden("dev")],
+        "golden-test": [c.id for c in golden("test")],
         "demo": [c["id"] for c in demo_cases()],
     }
 
@@ -50,6 +53,7 @@ def wanted() -> dict[str, list[str]]:
     [
         *("reply-dev", "reply-test", "guard-dev", "guard-test", "kb-e2e-dev", "kb-e2e-test"),
         *("request-dev", "request-test", "guard-m8-test", "reply-m8-test", "demo"),
+        *("golden-dev", "golden-test"),  # M8.3
     ],
 )
 def test_every_case_of_the_suite_has_a_committed_cassette(suite: str) -> None:

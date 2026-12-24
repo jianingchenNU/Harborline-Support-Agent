@@ -89,6 +89,8 @@ def test_the_registry_holds_exactly_the_five_older_suites_the_six_m6_suites_and_
         "request-test",
         "guard-m8-test",
         "reply-m8-test",
+        "golden-dev",  # M8.3
+        "golden-test",
         "demo",
     }
     assert set(suites) == names
@@ -233,6 +235,7 @@ def m64_known() -> dict[str, set[str]]:
     """The case ids of the M6.4 suites (reply, guard, KB end-to-end, demo), from their case files;
     their coverage is demanded by test_m64_cassettes_committed, not here (a split may be recorded
     in part or not yet)."""
+    from evals.golden.cases import load_cases as golden
     from fakes.m64_env import demo_cases, guard_pairs, reply_cases, request_cases, selection
 
     sel = selection()
@@ -247,6 +250,8 @@ def m64_known() -> dict[str, set[str]]:
         "request-test": {c["id"] for c in request_cases("test")},
         "guard-m8-test": {p["id"] for p in guard_pairs("m8-test")},
         "reply-m8-test": {c["id"] for c in reply_cases("m8-test")},
+        "golden-dev": {c.id for c in golden("dev")},
+        "golden-test": {c.id for c in golden("test")},
         "demo": {c["id"] for c in demo_cases()},
     }
 

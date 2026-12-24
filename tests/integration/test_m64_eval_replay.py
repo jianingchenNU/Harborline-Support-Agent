@@ -37,6 +37,7 @@ RESULTS = REPO / "evals" / "results"
 SUITES = [
     *("guard-dev", "guard-test", "reply-dev", "reply-test", "kb-e2e-dev", "kb-e2e-test"),
     *("guard-m8-test", "reply-m8-test", "request-dev", "request-test"),  # M8.0
+    *("golden-dev", "golden-test"),  # M8.3
 ]
 
 

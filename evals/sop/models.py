@@ -102,8 +102,8 @@ class CaseModels:
         self,
         models: Mapping[str, BaseChatModel],
         *,
-        classification: Classification,
-        english: str,
+        classification: Classification | None,
+        english: str | None,
         gather_role: ModelRole | None = None,
         thinking_off: Mapping[str, Callable[[], BaseChatModel]] | None = None,
         stub_drafter: bool = True,
@@ -246,10 +246,12 @@ class RoleView(BaseChatModel):
         self, schema: Any, *, include_raw: bool = False, **kwargs: Any
     ) -> Runnable[LanguageModelInput, Any]:
         owner = cast(CaseModels, self.owner)
-        if schema is Classification and not include_raw:
+        # a value that is None is not given: the model answers (the golden set, M8.3)
+        if schema is Classification and not include_raw and owner.classification is not None:
             return _given(lambda: owner.classification)
-        if schema is Translation and not include_raw:
-            return _given(lambda: Translation(text_en=owner.english))
+        english = owner.english
+        if schema is Translation and not include_raw and english is not None:
+            return _given(lambda: Translation(text_en=english))
         from agent.drafting.models import DraftOutput
 
         if schema is DraftOutput and not include_raw and owner.stub_drafter:
