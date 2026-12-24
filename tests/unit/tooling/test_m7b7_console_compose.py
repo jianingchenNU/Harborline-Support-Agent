@@ -119,11 +119,12 @@ def test_ctrl_c_is_answered_by_the_command_and_not_by_demo_db(tmp_path: Path) ->
     assert out == "stopped cleanly\n", "no traceback of either process"
 
 
-def test_the_guide_names_the_commands_and_the_five_screenshots() -> None:
+def test_the_guide_names_the_commands_and_the_screenshots() -> None:
     guide = (REPO / "docs" / "demo.md").read_text(encoding="utf-8")
     for command in ("make demo", "make demo-ui", "make up"):
         assert f"`{command}`" in guide
     assert sorted(re.findall(r"\(img/([\w-]+)\.png\)", guide)) == [
         "01-ticket-queue", "02-approval-evidence", "03-two-keys", "04-held-reply", "05-audit-trail",
+        "06-photo", "07-reply-editor", "08-own-reply", "09-mine",
     ]  # fmt: skip
     assert "(docs/demo.md)" in (REPO / "README.md").read_text(encoding="utf-8")

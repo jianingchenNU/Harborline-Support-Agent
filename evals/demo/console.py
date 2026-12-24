@@ -2,8 +2,8 @@
 
 `run_with_console` (called by `evals.demo.driver --console`) writes one access token per demo
 account to a file, makes the labelled example request, says what to do, and runs the four emails
-with `ConsoleApprover` and `ConsoleRelease`, which only read the database until a person has
-decided. Expectations that differ from `make demo` are in console_overlay.json.
+with `ConsoleApprover`, `ConsoleRelease` and `ConsoleByHand`, which only read the database until a
+person has decided. Expectations that differ from `make demo` are in console_overlay.json.
 
 The example (owner decision D5) is a refund that needs two keys. Its request is written by the
 graph's own node `request_approval`; no agent run stands behind it. Its message is already
@@ -45,21 +45,29 @@ from common.money import Money
 from common.tickets import Ticket, append_event
 from common.tickets.models import TICKET_NO_START, Message
 from common.time import calendar_from_settings
-from evals.demo.driver import DEMO_DATABASE, DEMO_DIR, DemoDatabase, Mailbox, run_demo
+from evals.demo.driver import (
+    AFTER_PERSON,
+    DEMO_DATABASE,
+    DEMO_DIR,
+    DemoDatabase,
+    Mailbox,
+    run_demo,
+)
 from policy import evaluate
 from policy.actions import TIERS, payload_hash
 from policy.facts import ClaimsRefundsFacts
 from policy.gate import GateAction, gate
 
 OVERLAY_PATH = DEMO_DIR / "console_overlay.json"
-OVERLAY_ONLY = frozenset({"wait_release"})  # keys that cases.json does not have
+OVERLAY_ONLY = frozenset({"wait_release", AFTER_PERSON})  # keys that cases.json does not have
 WAIT_S = 30 * 60.0
 POLL_S = 2.0
 INTERRUPTED = 130
 AWAITING = "awaiting_approval"
 ONLY_APPROVE = (
-    "only Approve has a recorded continuation; after Edit or Reject the run ends in "
-    "human review with model_unavailable"
+    "of the decisions on an approval only Approve has a recorded continuation (you may change the "
+    "reply with it); after Change the amount or Reject the run ends in human review with "
+    "model_unavailable"
 )
 NOT_RECORDED = f"no recorded answer for this decision ({ONLY_APPROVE})"
 
@@ -289,6 +297,19 @@ class Reader:
         row = asyncio.run(self._row(sql, {"m": message_id}))
         return None if row is None else str(row[0])
 
+    def handled(self, message_id: str) -> tuple[int, str | None]:
+        """(ticket number, the event that ended a person's work on a message's ticket, if any)."""
+        sql = (
+            "SELECT t.ticket_no, (SELECT e.type FROM app.ticket_events e WHERE e.ticket_id = t.id"
+            " AND e.type IN ('reply.sent', 'reply.failed', 'message.reply_uncertain',"
+            " 'ticket.closed') ORDER BY e.id DESC LIMIT 1)"
+            " FROM app.messages m JOIN app.tickets t ON t.id = m.ticket_id WHERE m.id = :m"
+        )
+        row = asyncio.run(self._row(sql, {"m": message_id}))
+        if row is None:
+            raise RuntimeError("the message is gone")
+        return int(row[0]), None if row[1] is None else str(row[1])
+
 
 class Waiter:
     def __init__(
@@ -325,7 +346,8 @@ class ConsoleApprover(Waiter):
 
         _, ticket_no = self.reader.approval(approval_id)
         self.out(f"Waiting up to {self.minutes} minutes for your approval of HL-#{ticket_no}.")
-        self.out(f"  As Sam: Approvals, HL-#{ticket_no}, Approve. Note: {ONLY_APPROVE}.")
+        self.out(f"  As Sam: Approvals, HL-#{ticket_no}. Click the photo to see it larger.")
+        self.out(f"  Then Approve. Note: {ONLY_APPROVE}.")
         status = self.until(decided)
         if status is None:
             self.out(f"  No decision on HL-#{ticket_no} within {self.minutes} minutes.")
@@ -338,8 +360,42 @@ class ConsoleRelease(Waiter):
     def __call__(self, message_id: str) -> None:
         self.out(f"The reply is held. Waiting up to {self.minutes} minutes for you to release it.")
         self.out("  As Sam or Lee: Tickets, Review, open the ticket, Release.")
+        self.out("  You can change the text there before it is sent, or release it as it is.")
         end = self.until(lambda: self.reader.reply_end(message_id))
         self.out(f"  Held reply: {end or f'no decision within {self.minutes} minutes'}.")
+
+
+ENDED = {
+    "reply.sent": "your reply was sent",
+    "reply.failed": "the reply could not be sent",
+    "message.reply_uncertain": "it is not known whether the reply was sent",
+    "ticket.closed": "you closed the ticket",
+}
+
+
+class ConsoleByHand(Waiter):
+    """The emails that the agent leaves to people: waits until each one is answered or closed."""
+
+    def __call__(self, message_ids: Sequence[str]) -> None:
+        numbers = [f"HL-#{self.reader.handled(m)[0]}" for m in message_ids]
+        self.out(f"The agent leaves {' and '.join(numbers)} to a person. Waiting up to")
+        self.out(f"{self.minutes} minutes in all for you to answer them.")
+        self.out("  As Lee: Tickets, Review, open the ticket, Take ticket, Write a reply, Send.")
+        self.out("  The tickets you have taken are in the list Mine.")
+        self.out("  To skip this: press Ctrl+C. The results so far are above.")
+        left = dict(zip(message_ids, numbers, strict=True))
+
+        def all_handled() -> str | None:
+            for message_id, number in list(left.items()):
+                _, end = self.reader.handled(message_id)
+                if end is not None:
+                    self.out(f"  {number}: {ENDED[end]}.")
+                    del left[message_id]
+            return None if left else "done"
+
+        self.until(all_handled)
+        for number in left.values():
+            self.out(f"  {number}: no answer within {self.minutes} minutes; it stays in Review.")
 
 
 # --- the run -------------------------------------------------------------------------------------
@@ -357,12 +413,13 @@ async def prepare(database_url: str, *, file: Path, address: str, clock: datetim
         await engine.dispose()
 
 
-def introduction(address: str, file: Path) -> list[str]:
+def introduction(address: str, file: Path, mailbox: str) -> list[str]:
     return [
         "",
         f"The console is ready: open {address} (localhost, not 127.0.0.1: sign-in needs it).",
         f"Access tokens of Sam, Fei and Lee, for this demo only: {file.absolute()}",
         "Sign in with Sam's. docs/demo.md is the guide.",
+        f"The replies arrive in the test mailbox: {mailbox}",
         f"Before you decide: {ONLY_APPROVE}.",
         f"HL-#{EXAMPLE_TICKET_NO} is an example that needs two people (Sam, then Fei); nothing is "
         "carried out for it.",
@@ -380,15 +437,16 @@ def run_with_console(
     out: Callable[[str], None],
     clock: datetime,
     address: str,
+    mailbox: str,
     file: Path,
     database_url: str,
 ) -> int:
     reader = Reader(database_url)
     try:
         asyncio.run(prepare(database_url, file=file, address=address, clock=clock))
-        for line in introduction(address, file):
+        for line in introduction(address, file, mailbox):
             out(line)
-        return run_demo(
+        code = run_demo(
             with_overlay(cases),
             post=post,
             db=db,
@@ -397,8 +455,11 @@ def run_with_console(
             out=out,
             recent=db.recent_reply_counts,
             release=ConsoleRelease(reader, out),
+            by_hand=ConsoleByHand(reader, out),
             miss_text=NOT_RECORDED,
         )
+        out(f'Every "reply in Mailpit" above is one mail in the test mailbox: {mailbox}')
+        return code
     except KeyboardInterrupt:
         out(f"Stopped waiting. The stack is still up at {address}; make up goes back to dev.")
         return INTERRUPTED
@@ -408,6 +469,7 @@ __all__ = [
     "EXAMPLE_TICKET_NO",
     "NOT_RECORDED",
     "ConsoleApprover",
+    "ConsoleByHand",
     "ConsoleRelease",
     "create_example",
     "example_state",

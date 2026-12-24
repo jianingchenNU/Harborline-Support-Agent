@@ -1,5 +1,5 @@
 {
- "note": "What `make demo-ui` expects instead of cases.json (which stays as recorded): a person releases the held reply of demo-2, so it is sent and the ticket is resolved. `wait_release`: the driver waits for that decision.",
+ "note": "What `make demo-ui` expects instead of cases.json (which stays as recorded). A person releases the held reply of demo-2, so it is sent and the ticket is resolved; `wait_release`: the driver waits for that decision. `after_person`: what may also be true of demo-3 and demo-4 at the end, because a person answers or closes the ticket (`*`: any reason); the driver waits for it after the last email.",
  "expect": {
   "demo-2": {
    "ticket_status": "resolved",
@@ -7,6 +7,20 @@
    "reply": true,
    "held_reply": false,
    "wait_release": true
+  },
+  "demo-3": {
+   "after_person": [
+    {"ticket_status": "awaiting_customer", "review_reason": null, "reply": true},
+    {"ticket_status": "closed", "review_reason": "*", "reply": true},
+    {"ticket_status": "closed", "review_reason": "*", "reply": false}
+   ]
+  },
+  "demo-4": {
+   "after_person": [
+    {"ticket_status": "awaiting_customer", "review_reason": null, "reply": true},
+    {"ticket_status": "closed", "review_reason": "*", "reply": true},
+    {"ticket_status": "closed", "review_reason": "*", "reply": false}
+   ]
   }
  }
 }

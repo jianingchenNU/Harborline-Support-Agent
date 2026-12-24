@@ -147,6 +147,7 @@ async def test_the_reader_sees_the_decision_and_the_end_of_the_held_reply(env: E
             t=row["ticket_id"], y=type_,
         )  # fmt: skip
         assert await asyncio.to_thread(reader.reply_end, message) == seen
+        assert await asyncio.to_thread(reader.handled, message) == (number, seen)
     sam = await env.user(["supervisor"])
     await env.decide(sam, approval_id, "reject")
     assert (await asyncio.to_thread(reader.approval, str(approval_id)))[0] == "rejected"
