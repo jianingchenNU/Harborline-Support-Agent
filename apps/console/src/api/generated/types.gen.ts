@@ -618,6 +618,36 @@ export type Classification = {
 };
 
 /**
+ * CloseBody
+ */
+export type CloseBody = {
+    /**
+     * Reason
+     */
+    reason: 'answered' | 'solved_elsewhere' | 'duplicate' | 'spam' | 'no_answer_needed' | 'other';
+    /**
+     * Text
+     *
+     * A note; required with `other`.
+     */
+    text?: string;
+};
+
+/**
+ * CloseResult
+ */
+export type CloseResult = {
+    /**
+     * Ticket Id
+     */
+    ticket_id: string;
+    /**
+     * Status
+     */
+    status: 'closed';
+};
+
+/**
  * DecidedAmount
  */
 export type DecidedAmount = {
@@ -890,7 +920,7 @@ export type ErrorBody = {
     /**
      * Error
      */
-    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'no_verified_address' | 'reply_exists' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused';
+    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'reply_in_progress' | 'no_verified_address' | 'reply_exists' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused';
     /**
      * Status
      *
@@ -2282,6 +2312,58 @@ export type TicketsDetailResponses = {
 };
 
 export type TicketsDetailResponse = TicketsDetailResponses[keyof TicketsDetailResponses];
+
+export type TicketsCloseData = {
+    body: CloseBody;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/close';
+};
+
+export type TicketsCloseErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`
+     */
+    409: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type TicketsCloseError = TicketsCloseErrors[keyof TicketsCloseErrors];
+
+export type TicketsCloseResponses = {
+    /**
+     * Successful Response
+     */
+    200: CloseResult;
+};
+
+export type TicketsCloseResponse = TicketsCloseResponses[keyof TicketsCloseResponses];
 
 export type DraftsDiscardData = {
     body: ReplyDecisionBody;

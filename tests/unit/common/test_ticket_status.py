@@ -45,6 +45,8 @@ EDGES = [
     ("reopened", "triaged"),
     ("reopened", "in_progress"),
     ("new", "closed"),
+    # M7b.4: the person who has taken the ticket closes it
+    *[(s, "closed") for s in ("triaged", "in_progress", "awaiting_customer", "reopened")],
     ("human_review", "escalated"),
     ("escalated", "human_review"),
     ("human_review", "triaged"),  # owner ruling 2026-12-17; reason-guarded by the service

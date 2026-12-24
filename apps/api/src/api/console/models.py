@@ -27,6 +27,7 @@ from pydantic import (
     SecretStr,
     StrictBool,
     StrictInt,
+    model_validator,
 )
 
 from agent.classification import Classification
@@ -104,6 +105,7 @@ ErrorCode = Literal[
     "not_discardable",
     "newer_message",
     "ticket_closed",
+    "reply_in_progress",
     "no_verified_address",
     "reply_exists",
     "not_ticket_owner",
@@ -761,6 +763,24 @@ class OwnReplyBody(_Model):
     message_id: UUID = Field(description="The message it answers, from `reply-target`.")
     reply_text: ReplyText = Field(description="Without a signature: the service adds ours.")
     confirmed_amounts: list[Money] = Field(default=[], max_length=MAX_CONFIRMED)
+
+
+class CloseBody(_Model):
+    reason: Literal[
+        "answered", "solved_elsewhere", "duplicate", "spam", "no_answer_needed", "other"
+    ]
+    text: Comment = Field(default="", description="A note; required with `other`.")
+
+    @model_validator(mode="after")
+    def _other_says_why(self) -> CloseBody:
+        if self.reason == "other" and not self.text.strip():
+            raise ValueError("`other` needs a text")
+        return self
+
+
+class CloseResult(_Model):
+    ticket_id: UUID
+    status: Literal["closed"]
 
 
 class ReleaseResult(_Model):

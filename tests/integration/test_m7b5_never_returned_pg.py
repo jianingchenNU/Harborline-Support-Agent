@@ -214,6 +214,7 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
     # M7b.3: a ticket that the first of `people` has taken
     own = await rows.held_ticket(env, status="in_progress", assignee_id=str(people[0].id))
     own_reply = {"reply_id": str(uuid.uuid4()), "message_id": str(own[1]), "reply_text": "Hello."}
+    done_with = await rows.add_ticket(env, status="in_progress", assignee_id=str(people[0].id))
     calls: list[tuple[str, str, dict[str, Any] | None]] = [
         ("GET", f"/v1/tickets?cursor={number + 1}", None),
         ("GET", f"/v1/tickets/{ticket}", None),
@@ -229,6 +230,7 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
         ("POST", f"/v1/tickets/{ticket}/reply-check", {"draft_id": str(draft), "reply_text": "x"}),
         ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/discard", {}),
         ("GET", f"/v1/tickets/{ticket}/reply-target", None),
+        ("POST", f"/v1/tickets/{done_with}/close", {"reason": "answered"}),
         ("POST", f"/v1/tickets/{own[0]}/replies", own_reply),
         ("POST", f"/v1/tickets/{free[0][0]}/drafts/{free[0][2]}/release", {}),
         ("POST", f"/v1/tickets/{free[1][0]}/drafts/{free[1][2]}/discard", {}),

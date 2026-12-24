@@ -39,6 +39,7 @@ from api.approvals.service import (
     approval_text_findings,
 )
 from api.auth import AuthenticatedUser, authenticated_user
+from api.close_ticket import close_ticket
 from api.console import models as m
 from api.console.held import Held, load_held
 from api.console.operations import RELEASERS, docs
@@ -300,6 +301,19 @@ def build_router(
         return m.ReleaseResult(
             draft_id=body.reply_id, status="released", send_enqueued=await enqueue(body.reply_id)
         )
+
+    @router.post("/tickets/{ticket_id}/close", **docs("tickets_close"))
+    async def close(  # pyright: ignore[reportUnusedFunction]
+        ticket_id: TicketId,
+        body: m.CloseBody,
+        user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
+    ) -> Any:
+        try:
+            async with session_factory() as session, session.begin():
+                await close_ticket(session, user, ticket_id, body.reason, body.text)
+        except ApiError as err:
+            return err.response()
+        return m.CloseResult(ticket_id=ticket_id, status="closed")
 
     @router.post("/tickets/{ticket_id}/reply-check", **docs("reply_check"))
     async def check(  # pyright: ignore[reportUnusedFunction]

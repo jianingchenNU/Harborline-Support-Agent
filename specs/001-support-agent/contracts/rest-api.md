@@ -74,6 +74,7 @@ against that file only. This section says what the shapes mean.
 | GET | `/tickets/{id}/events?cursor=` | all | Audit trail | M7.B5 |
 | POST | `/tickets/{id}/drafts/{draft_id}/release` | specialist, supervisor | Release a held reply, with a changed text if wanted | M7.B6, M7b.2 |
 | POST | `/tickets/{id}/reply-check` | all | Check a person's text before it is sent; writes nothing | M7b.2 |
+| POST | `/tickets/{id}/close` | the ticket's owner | Close a ticket with a reason | M7b.4 |
 | GET | `/tickets/{id}/reply-target` | all | Where an own reply goes: `{message_id, to_addr}`, or nulls | M7b.3 |
 | POST | `/tickets/{id}/replies` | the ticket's owner | Send an own reply | M7b.3 |
 | POST | `/tickets/{id}/drafts/{draft_id}/discard` | specialist, supervisor | Discard a held reply | M7.B6 |
@@ -81,7 +82,7 @@ against that file only. This section says what the shapes mean.
 | GET | `/approvals?status=&role=`, `/approvals/{id}` | supervisor, finance, compliance | Queue and detail | M5.4b |
 | POST | `/approvals/{id}/decision` | supervisor, finance | Decide; see "Approvals (M5b)" | M5.4b |
 
-"All" is specialist, supervisor, finance, compliance and admin. Not in M7: close ticket,
+"All" is specialist, supervisor, finance, compliance and admin. Not in M7:
 draft feedback, a stream of updates (the screens poll every 5 seconds).
 
 **Session (M7.B4).** The body of the login is the only place a personal access token goes; there is
@@ -112,6 +113,7 @@ is sent a second time by itself.
 | `not_discardable` | the mail may have gone out (`send_failed`, `reply_uncertain`) | `reason` |
 | `newer_message` | the buyer wrote again after the draft (an own reply: after the page was read) | |
 | `ticket_closed` | the ticket is closed | |
+| `reply_in_progress` | a released reply of the ticket is not sent yet, so it cannot be closed | |
 | `no_verified_address` | no message of a verified contact of the buyer, so no address to send to | |
 | `reply_exists` | the `reply_id` is taken: another text, another person, or the worker held it | |
 
@@ -187,6 +189,13 @@ reason `own_reply`) and the event `reply.written`. The job sends it when the per
 is not closed and the address is there; else it is held (`ticket_changed`). The limit of 3 replies in 24
 hours does not stop it, but it counts for the agent's. Sent: the ticket is `awaiting_customer`; an escalated
 or resolved ticket keeps its status. The owner stays.
+
+**Close (M7b.4).** Only the ticket's assignee, with the same errors as an own reply. The body is `{reason, text}`:
+`answered`, `solved_elsewhere`, `duplicate`, `spam`, `no_answer_needed`, or `other`, which needs a text. The
+ticket becomes `closed` from any status, no mail is sent, and `ticket.closed` names the person. The same
+request again gives the same 200. Refused (`reply_in_progress`) while a released reply has no mail row or its
+mail is `sending`, unless that one is marked `message.reply_uncertain`. A later mail of the buyer opens a new
+linked ticket ("Threading"), which the agent works on again.
 
 **Open needs.** A run that ends with a person records its reason and its `message_id`: in
 `ticket.status_changed` when it brings the ticket into `human_review`, else in `ticket.review_requested`. The
@@ -395,6 +404,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `ticket.handoff` | M6.5a: a draft handed the ticket to a person (actor `system`); `pool:specialist` is notified (kind `handoff`) | `message_id`, `reason`, `pool` |
 | `draft.not_covered` | M6.4: a KB-only draft declared `not_covered`; no draft stored, the ticket goes to `human_review` / `no_grounding` (actor `agent`) | `message_id`, `coverage` |
 | `draft.held` | M6.1: `send_gate` held the draft; M6.3: also `send_reply` after a failing send; M7.B6: also `release_reply`, when a released reply may not be sent or its send failed | `draft_id`, `reason` (M6.3: a send-policy hold reason, `send_failed`; M7.B6: `newer_message`, `ticket_changed`; M6.1 rows may say `send_not_enabled`) |
+| `ticket.closed` | M7b.4: the person who has the ticket closed it (actor `user:<uuid>`) | `reason`, `text` (the note of the person) |
 | `reply.written` | M7b.3: a person wrote an own reply (actor `user:<uuid>`); a repeated request writes none | `draft_id`, `message_id` (+ `confirmed_amounts`) |
 | `reply.released` | M7.B6: a person released a held reply (actor `user:<uuid>`); a repeated release writes none | `draft_id`, `reason` (of the hold it decides); M7b.2, with a changed text: `edited`, `previous_draft_id` (+ `confirmed_amounts`) |
 | `draft.discarded` | M7.B6: a person discarded a held reply (actor `user:<uuid>`) | `draft_id`, `reason` (of the hold it decides) |
@@ -453,6 +463,8 @@ Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
 - `human_review`, `escalated` and `new → closed` always carry a reason; a missing or blank
   reason is a `ValidationError`.
 - `reopened → triaged | in_progress`.
+- `triaged`, `in_progress`, `awaiting_customer`, `reopened` → `closed`: only when the person who has taken
+  the ticket closes it (M7b.4).
 - Humans leave `human_review` / `escalated` to `in_progress`, `awaiting_customer`, `resolved`,
   `closed`, or to the other of the two.
 - `human_review → triaged` (owner ruling 2026-12-17) has two conditions. (1) The ticket's
