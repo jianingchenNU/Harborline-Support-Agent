@@ -15,6 +15,7 @@ from opentelemetry.sdk.trace.export import (
     SpanExporter,
     SpanExportResult,
 )
+from opentelemetry.sdk.trace.id_generator import IdGenerator
 
 Exporter = Literal["none", "console", "otlp"]
 
@@ -51,13 +52,16 @@ def setup_telemetry(
     extra_exporters: Sequence[SpanExporter] = (),
     headers: dict[str, str] | None = None,
     redactor: SpanRedactor | None = None,
+    id_generator: IdGenerator | None = None,
 ) -> TracerProvider:
     """Build a TracerProvider. Callers decide whether to install it globally.
 
     `endpoint` is the full OTLP/HTTP traces URL (e.g. Langfuse's OTel endpoint).
     """
     redact = redactor or noop_redactor
-    provider = TracerProvider(resource=Resource.create({"service.name": service_name}))
+    provider = TracerProvider(
+        resource=Resource.create({"service.name": service_name}), id_generator=id_generator
+    )
     if exporter == "console":
         provider.add_span_processor(
             BatchSpanProcessor(RedactingExporter(ConsoleSpanExporter(), redact))

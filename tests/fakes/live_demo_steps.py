@@ -10,19 +10,24 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import json
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pytest_bdd import given, parsers, then, when
 
 from agent.llm.ledger import BudgetRefused, Ledger, Usage, live_caps
 from agent.llm.metered import MeteredChatModel
 from agent.llm.prices import PriceTable
 from agent.llm.router import StaticModelRouter
+from common import tracing
+from common.telemetry import setup_telemetry
 from common.time import utcnow
 from fakes.console_steps import Console, sign_in
 from fakes.contacts import FakeContactLookup, contacts_for
@@ -31,6 +36,7 @@ from fakes.llm_api import REPO
 from fakes.m7b6_env import events, ticket_of
 from fakes.m54b_env import SigningKeys
 from fakes.m54c_env import World
+from fakes.m61_env import kb_deps
 from fakes.reply_steps import get, post, run_queued_jobs
 from fakes.sop_env import FINISH, SopScriptModel, call, classification_for
 
@@ -251,6 +257,104 @@ def _shows(console: Console, spent: int, limit: int) -> None:
     assert console.listed is not None
     assert console.listed["spent"] == {"amount_minor": spent, "currency": "USD"}
     assert console.listed["limit"] == {"amount_minor": limit, "currency": "USD"}
+
+
+# --- traces --------------------------------------------------------------------------------------
+@pytest.fixture
+def spans() -> Iterator[InMemorySpanExporter]:
+    exporter = InMemorySpanExporter()
+    tracing.use(
+        setup_telemetry(
+            "test", "none", extra_exporters=[exporter],
+            redactor=tracing.allowed_only, id_generator=tracing.MessageTraceIds(),
+        )
+    )  # fmt: skip
+    yield exporter
+    tracing.use(None)
+
+
+@given("tracing is on")
+def _tracing(spans: InMemorySpanExporter) -> None:
+    """The exporter keeps what Langfuse would get."""
+
+
+@pytest.fixture
+def mail_kind() -> str:
+    return "order_status"
+
+
+@pytest.fixture
+def processing() -> dict[str, Any]:
+    """What a scenario prepares for the run: `models` replaces the scripted ones."""
+    return {}
+
+
+@when("a ticket is processed")
+def _processed(
+    run: Any,
+    console: Console,
+    live: Live,
+    spans: InMemorySpanExporter,
+    mail_kind: str,
+    processing: dict[str, Any],
+    tmp_path: Path,
+    signing_keys: SigningKeys,
+) -> None:
+    tool = {"order_status": call("get_order", ref="NH-4471")}
+    script = [tool.get(mail_kind, call("get_product", sku="85123A")), FINISH]
+    model = SopScriptModel(
+        responses=[], classification=classification_for(mail_kind), script=script
+    )
+    ledger = Ledger(
+        live.path, PRICES, phase="M8", run_id="traced", caps=live_caps(500_000), clock=utcnow
+    )
+    metered = MeteredChatModel(MODEL, model, ledger)
+    models = processing.get("models") or StaticModelRouter({"fast": metered, "reasoning": metered})
+
+    async def work() -> None:
+        world = await World.open(
+            tmp_path, signing_keys, api=console.env, autonomy_for=lambda _i: "L1"
+        )
+        console.world = world
+        console.ids = await world.durable.deliver_mail()
+        console.ticket = uuid.UUID(console.ids["ticket_id"])
+        world.tickets.append(console.ticket)
+        world.messages.append(uuid.UUID(console.ids["message_id"]))
+        worker = await world.worker("W1", model=model)
+        spans.clear()
+        console.deps = await _run(worker, console.ids["message_id"], models=models, **kb_deps())
+
+    run(work())
+
+
+@then("its trace has the steps, the tools, the tokens and the cost")
+def _trace_has(run: Any, console: Console, spans: InMemorySpanExporter) -> None:
+    trace_id = uuid.UUID(console.ids["message_id"]).hex
+    mine = [
+        s
+        for s in spans.get_finished_spans()
+        if s.context and f"{s.context.trace_id:032x}" == trace_id
+    ]
+    names = {s.name for s in mine}
+    assert {"ticket.run", "step classify", "step send_reply", "tool get_order"} <= names
+    calls = [dict(s.attributes or {}) for s in mine if s.name == f"model {MODEL}"]
+    assert calls
+    for call_ in calls:
+        assert call_[tracing.TOKENS_IN] and call_[tracing.TOKENS_OUT]
+        assert json.loads(str(call_[tracing.COST]))["total"] > 0
+    (sent,) = run(events(console.env, console.ticket, "reply.sent"))
+    assert sent["trace_id"] == trace_id
+
+
+@then("the trace has no text of the mail or of the reply")
+def _trace_has_no_text(console: Console, spans: InMemorySpanExporter) -> None:
+    (sent,) = console.deps.outbound.sent
+    dumped = "".join(s.to_json() for s in spans.get_finished_spans())
+    assert console.world is not None
+    for text in ("NH-4471", "Order question", console.world.durable.address):
+        assert text not in dumped
+    for line in filter(None, (x.strip() for x in sent.body_text.splitlines())):
+        assert line == "--" or line not in dumped
 
 
 # --- the sender again ----------------------------------------------------------------------------

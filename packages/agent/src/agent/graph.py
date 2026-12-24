@@ -97,6 +97,7 @@ from agent.nodes import send_reply as send_reply_node
 from agent.nodes import update_ticket as update_ticket_node
 from agent.nodes.guard_input import escalation_reasons
 from agent.state import TicketState
+from common import tracing
 
 Node = Callable[[TicketState, RunnableConfig], Awaitable[dict[str, Any]]]
 # Review reason of a resumed run whose checkpoint has another MAJOR graph version (plan §4.6).
@@ -166,7 +167,8 @@ def durable(name: str, node: Node, seq: Callable[[TicketState], int] | None = No
         stored = await replayed_effect(ctx, name, seq=0 if seq is None else seq(state))
         if stored is not None:
             return stored
-        return await node(state, config)
+        with tracing.step(name):
+            return await node(state, config)
 
     run.__name__ = name
     return run

@@ -36,6 +36,7 @@ from agent.llm.cassette import (
     tool_definitions,
 )
 from agent.llm.ledger import Ledger
+from common import tracing
 
 RUNTIME_SUITE = "runtime"
 
@@ -99,7 +100,19 @@ class MeteredChatModel(BaseChatModel):
         )
 
     def _settle(self, reserved: tuple[str, int], raw: Any) -> None:
-        settle_call(self.ledger, reserved, raw, max_tokens=self.max_tokens)
+        used = settle_call(self.ledger, reserved, raw, max_tokens=self.max_tokens)
+        cached = used.cache_write_tokens + used.cache_read_tokens
+        tracing.model_used(
+            input_tokens=used.input_tokens + cached,
+            output_tokens=used.output_tokens,
+            cost_micro_usd=self.ledger.prices.cost_micro_usd(
+                self.model_id,
+                input_tokens=used.input_tokens,
+                output_tokens=used.output_tokens,
+                cache_write_tokens=used.cache_write_tokens,
+                cache_read_tokens=used.cache_read_tokens,
+            ),
+        )
 
     # --- plain calls ----------------------------------------------------------------------
 
@@ -122,11 +135,12 @@ class MeteredChatModel(BaseChatModel):
         run_manager: AsyncCallbackManagerForLLMRun | None = None,
         **kwargs: Any,
     ) -> ChatResult:
-        reserved = self._reserve(messages, None)
-        raw = await acall_reserved(
-            self.ledger, reserved, lambda: self.inner.ainvoke(messages, stop=stop)
-        )
-        self._settle(reserved, raw)
+        with tracing.model_call(self.model_id):
+            reserved = self._reserve(messages, None)
+            raw = await acall_reserved(
+                self.ledger, reserved, lambda: self.inner.ainvoke(messages, stop=stop)
+            )
+            self._settle(reserved, raw)
         return ChatResult(generations=[ChatGeneration(message=raw)])
 
     # --- tools ----------------------------------------------------------------------------
@@ -150,9 +164,10 @@ class MeteredChatModel(BaseChatModel):
 
         async def arun(value: LanguageModelInput) -> AIMessage:
             messages = self._convert_input(value).to_messages()
-            reserved = self._reserve(messages, None, definitions)
-            raw = await acall_reserved(self.ledger, reserved, lambda: bound().ainvoke(messages))
-            self._settle(reserved, raw)
+            with tracing.model_call(self.model_id):
+                reserved = self._reserve(messages, None, definitions)
+                raw = await acall_reserved(self.ledger, reserved, lambda: bound().ainvoke(messages))
+                self._settle(reserved, raw)
             return raw
 
         return RunnableLambda(run, afunc=arun)
@@ -189,11 +204,12 @@ class MeteredChatModel(BaseChatModel):
 
         async def arun(value: LanguageModelInput) -> Any:
             messages = self._convert_input(value).to_messages()
-            reserved = self._reserve(messages, schema_json)
-            out = await acall_reserved(
-                self.ledger, reserved, lambda: inner_runnable().ainvoke(messages)
-            )
-            self._settle(reserved, out.get("raw"))
+            with tracing.model_call(self.model_id):
+                reserved = self._reserve(messages, schema_json)
+                out = await acall_reserved(
+                    self.ledger, reserved, lambda: inner_runnable().ainvoke(messages)
+                )
+                self._settle(reserved, out.get("raw"))
             return finish(out)
 
         return RunnableLambda(run, afunc=arun)

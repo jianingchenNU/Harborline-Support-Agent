@@ -150,6 +150,11 @@ class Settings(BaseSettings):
     smtp_from: str = "support@harborline.example"
     otel_exporter: Literal["none", "console", "otlp"] = "none"
     otel_exporter_otlp_endpoint: str | None = None
+    # Traces in Langfuse (M8.2, infra/compose.obs.yml): the worker's project keys, and for the api
+    # the page of a trace without its id. Unset: no "Open trace".
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_trace_url: str | None = None
     log_level: str = "INFO"
     # M6.4 demo clock (common.clock): a constant "now" for api and worker, env
     # HARBORLINE_FIXED_NOW (ISO-8601 with offset; empty = unset). Allowed only with

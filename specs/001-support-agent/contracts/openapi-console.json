@@ -6028,7 +6028,19 @@
               }
             ],
             "title": "Trace Id",
-            "description": "Always null before M8.2."
+            "description": "Null when tracing was off, and for the API's events."
+          },
+          "trace_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Url",
+            "description": "The trace in Langfuse; null when it is off."
           }
         },
         "additionalProperties": false,
@@ -6040,7 +6052,8 @@
           "at",
           "payload",
           "policy_version",
-          "trace_id"
+          "trace_id",
+          "trace_url"
         ],
         "title": "TicketEventItem"
       },

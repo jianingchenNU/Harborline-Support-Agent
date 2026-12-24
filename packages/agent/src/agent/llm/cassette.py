@@ -55,6 +55,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic import ValidationError as PydanticValidationError
 
 from agent.llm.ledger import Ledger, Usage
+from common import tracing
 from common.time import utcnow
 
 DEFAULT_MAX_TOKENS = 1024
@@ -490,6 +491,13 @@ class CassetteChatModel(BaseChatModel):
         if self.mode == "record" and case_id not in entry.case_ids:
             entry = entry.model_copy(update={"case_ids": [*entry.case_ids, case_id]})
             self.store.save(entry)
+        used = entry.response.usage
+        with tracing.model_call(self.model_id):  # a recorded answer costs nothing
+            tracing.model_used(
+                input_tokens=used.input_tokens + used.cache_write_tokens + used.cache_read_tokens,
+                output_tokens=used.output_tokens,
+                cost_micro_usd=0,
+            )
         return entry
 
     def _recording(self) -> tuple[BaseChatModel, Ledger]:

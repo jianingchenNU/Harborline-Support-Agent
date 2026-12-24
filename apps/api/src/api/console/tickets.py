@@ -406,7 +406,7 @@ def _intent(value: Mapping[str, Any]) -> m.CaseIntent:
 
 # --- the audit trail --------------------------------------------------------------------------
 async def ticket_events(
-    session: AsyncSession, ticket_id: UUID, *, after: int
+    session: AsyncSession, ticket_id: UUID, *, after: int, trace_url: str | None = None
 ) -> m.TicketEventList | None:
     if (await session.execute(_TICKET, {"t": ticket_id})).first() is None:
         return None
@@ -424,6 +424,7 @@ async def ticket_events(
                 payload=shown_payload(r.type, r.payload),
                 policy_version=r.policy_version,
                 trace_id=r.trace_id,
+                trace_url=f"{trace_url}/{r.trace_id}" if trace_url and r.trace_id else None,
             )
             for r in page
         ],

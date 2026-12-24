@@ -99,6 +99,16 @@ function EventText({ event }: { event: TicketEventItem }) {
           by <ActorText actor={event.actor} />
         </span>
         <TimeText value={event.at} />
+        {event.trace_url !== null && (
+          <a
+            href={event.trace_url}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4"
+          >
+            Open trace
+          </a>
+        )}
       </p>
       <Facts
         items={[

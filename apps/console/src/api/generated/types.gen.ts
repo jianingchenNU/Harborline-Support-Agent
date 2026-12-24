@@ -1985,9 +1985,15 @@ export type TicketEventItem = {
     /**
      * Trace Id
      *
-     * Always null before M8.2.
+     * Null when tracing was off, and for the API's events.
      */
     trace_id: string | null;
+    /**
+     * Trace Url
+     *
+     * The trace in Langfuse; null when it is off.
+     */
+    trace_url: string | null;
 };
 
 /**

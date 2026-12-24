@@ -31,6 +31,15 @@
 8. **"Check the sender again"** repeats the whole check of the run, also the check for look-alike domains. A contact of another buyer is refused
    and changes nothing, although a run would store that buyer on the message. The flags of the ticket stay as a record.
 9. **Behaviour 6 of the plan** (a rejected approval gives a decline that a person releases) has its test with a fake model already: the scenario of `06`.
+10. **A trace has only fields of a fixed list** (`common.tracing.ALLOWED`): names, ids, counts, tokens, cost, outcomes. Everything
+    else, also the message of an error, is dropped before the export. This replaces the redaction of texts.
+11. **One trace per message,** with the id of the message, so that an approval days later continues it. Only the worker
+    traces; events that the API writes have no trace id.
+12. **The spans of the MCP library are not used:** switching them on would also send trace headers with every tool call.
+13. **Langfuse** takes 2.3 GB here (web 1.2, ClickHouse 0.5, its worker 0.5), below the limit of 4 GB. Its project key and the
+    demo password come from `.env.example` as `__GENERATE__` and are set at its first start.
+14. **`10` "Worker crash resumes"** is bound with a worker that dies in the step after `classify`; the test with a real
+    SIGKILL stays beside it.
 
 ### Older tests changed, with the reason
 - `test_ledger` (three tests): the recording limit of M8 is USD 1.70 (owner decision 2).
@@ -40,6 +49,8 @@
 - `test_fixture_roles::MODEL_SETTING_OVERRIDES`: one more file, the steps of the live demo, which set the live mode on purpose.
 - `test_m7b5_never_returned_pg`: also walks the new operation "Check the sender again".
 - `ticket-view.test.tsx` (case file): has a refund with an amount, which must be shown.
+- `test_feature_collection`: `08` "PII is redacted …" is "not built" instead of "M8.2" (owner decision 5); the exact list of open
+  scenarios covers 01 to 09, and a new test covers 10 and 11.
 
 ## v1.1.27 — 2026-12-23 (the plan for M8.0 and M8.0b is approved)
 

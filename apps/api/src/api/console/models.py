@@ -691,7 +691,8 @@ class TicketEventItem(_Model):
         " (`What the audit trail shows`); empty for a type it does not name."
     )
     policy_version: str | None
-    trace_id: str | None = Field(description="Always null before M8.2.")
+    trace_id: str | None = Field(description="Null when tracing was off, and for the API's events.")
+    trace_url: str | None = Field(description="The trace in Langfuse; null when it is off.")
 
 
 class TicketEventList(_Model):

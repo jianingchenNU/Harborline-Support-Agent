@@ -74,7 +74,7 @@ up-rag: env ## Core + Odoo + TEI embed/rerank (profile rag; default from M4)
 	$(COMPOSE) --profile erp --profile rag up -d --build --wait --wait-timeout 1200
 
 up-obs: env ## Core + Odoo + Langfuse (profile obs)
-	$(COMPOSE) --profile erp --profile obs up -d --build --wait --wait-timeout 1200
+	$(COMPOSE) -f infra/compose.obs.yml --profile erp --profile obs up -d --build --wait --wait-timeout 1200
 
 up-lite: env ## Core services only, no Odoo (use ERP_ADAPTER=fake)
 	$(COMPOSE) up -d --build --wait --wait-timeout 1200
@@ -185,14 +185,14 @@ demo-ui: demo ## The demo with a person: the same emails on the same database, b
 # infra/compose.live.yml gives the key to the worker and to nothing else; this target alone uses
 # it. USD 0.50 per UTC day, checked before each call; data/live/ledger.jsonl keeps the count. The
 # demo clock starts at 2026-12-08 10:00 UTC and runs. No mail is posted: the person writes them.
-demo-live: env ## The demo with REAL models (costs money, at most USD 0.50 a day): write mails as a buyer in the console (docs/demo.md); make up, make demo or make down ends it
+demo-live: env ## The demo with REAL models (costs money, at most USD 0.50 a day): write mails as a buyer in the console (docs/demo.md); make up, make demo or make down ends it. OBS=1: with traces in Langfuse
 	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1800 postgres valkey minio mailpit tei-embed tei-rerank
 	$(COMPOSE) run --rm pg-bootstrap
 	$(COMPOSE) --profile erp --profile rag stop api worker commerce-mcp logistics-mock
 	$(UV) run --frozen python scripts/demo_db.py template
 	$(UV) run --frozen python scripts/demo_db.py reset
 	@mkdir -p data/live
-	HARBORLINE_CLOCK_OFFSET_SECONDS=$$(( $$(date -u -d 2026-12-08T10:00:00Z +%s) - $$(date +%s) )) HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 ERP_ADAPTER=fake $(COMPOSE) -f infra/compose.live.yml --profile rag up -d --build --force-recreate --wait --wait-timeout 1800 logistics-mock commerce-mcp api worker console
+	HARBORLINE_CLOCK_OFFSET_SECONDS=$$(( $$(date -u -d 2026-12-08T10:00:00Z +%s) - $$(date +%s) )) HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 ERP_ADAPTER=fake $(COMPOSE) -f infra/compose.live.yml $(if $(filter 1,$(OBS)),-f infra/compose.obs.yml --profile obs) --profile rag up -d --build --force-recreate --wait --wait-timeout 1800 logistics-mock commerce-mcp api worker console $(if $(filter 1,$(OBS)),clickhouse langfuse-worker langfuse-web)
 	@address=$$($(COMPOSE) port console 3000) && \
 	MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.live --console "http://localhost:$${address##*:}" --console-file .secrets/demo_console.txt
 

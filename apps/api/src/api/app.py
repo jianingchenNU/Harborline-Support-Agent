@@ -239,6 +239,7 @@ def create_app(
             object_store=object_store,
             clock=clock,
             wall_clock=utcnow if settings.demo_clock else clock,
+            trace_url=settings.langfuse_trace_url,
         )
     )
     app.include_router(

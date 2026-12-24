@@ -135,6 +135,11 @@ when the next one starts. The count is in `data/live/ledger.jsonl` and survives 
 has a size limit too: a long claim that must be written twice can pass it, and then ends with a person
 (`model_unavailable`).
 
+**Look inside:** `make demo-live OBS=1` also starts Langfuse (about 2.3 GB of memory more). *Open trace* in the
+audit trail of a ticket shows the steps, tools, model calls, tokens and cost. Sign in as
+`demo@harborline.example`; the password is `LANGFUSE_USER_PASSWORD` in `.env`. A trace has no text of a mail
+or a reply. `make down` stops Langfuse too.
+
 **Stop:** `make up` (development), `make demo`, or `make down`. After a restart of the computer live mode
 stays off.
 

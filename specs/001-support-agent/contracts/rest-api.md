@@ -333,6 +333,9 @@ gives only the id, not the tool's name or its result.
 The `evidence_uris` of a proposed claim are storage addresses, so the approval detail leaves them out
 of `payload`.
 
+**Traces (M8.2).** An event has `trace_id` when tracing was on, and `trace_url`, the page of that trace,
+when `LANGFUSE_TRACE_URL` is set. Both are null otherwise.
+
 **What the audit trail shows.** `/tickets/{id}/events` returns of a payload only the keys that the event
 tables of this file name for the type (the list is `api.console.events`; a test compares the two). A type
 that no table names is listed without details. These stored keys are named there and still left out:

@@ -296,11 +296,12 @@ Key decisions:
   `Settings` refuses a `VALKEY_URL` on DB 0 (or with no DB index, which means 0), so the app
   does not start against Langfuse's DB.
 - **Trace redaction hook:** `common.telemetry.setup_telemetry(..., redactor=...)` runs a
-  `SpanRedactor` on every span before any exporter sees it. M0 ships `noop_redactor`; Presidio
-  redaction (Constitution VII, risks A9) plugs in there in M8.2. **All span export must go
-  through `setup_telemetry`**: an exporter created elsewhere (e.g. a Langfuse SDK exporter)
-  would bypass redaction. Nothing calls `setup_telemetry` yet; apps wire it when they emit
-  spans.
+  `SpanRedactor` on every span before any exporter sees it. The worker
+  passes `common.tracing.allowed_only` (M8.2): an attribute that is not on its fixed list does not
+  leave the process, nor does any event or status text. This replaces Presidio: no text of a
+  person is put into a span at all. **All span export must go through `setup_telemetry`**: an
+  exporter created elsewhere (e.g. a Langfuse SDK exporter) would bypass it. The provider is not
+  made the process-wide one: the MCP client would then add its own spans and send trace headers.
 - **Feature-collection check** (`tests/bdd/test_feature_collection.py`) uses pytest-bdd's
   internal parser API (`pytest_bdd.feature.get_features`, `ScenarioTemplate.render`), which is
   not a public API. pytest-bdd is pinned (9.0.1); re-check this test when upgrading it.
@@ -1960,8 +1961,10 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
 - Metrics: tickets by status/intent, auto-resolution rate, approval latency, guard failure
   rate, escalation rate, cost/ticket, model error rate, queue depth.
 - Grafana dashboards provisioned from `infra/grafana/`.
-- Spans of write calls (when tool spans arrive, M8.2; m5b-plan §9 N6) record tool name,
-  idempotency key, outcome and ids only, never the arguments, `_meta` or an approval token.
+- Traces (M8.2): one trace per message, its id is the message's id without hyphens. Top spans
+  `ticket.run`, `ticket.resume` (after an approval) and `ticket.draft`; below them `step <node>`,
+  `tool <name>` (name and outcome only, never arguments, `_meta`, results or an approval token),
+  `model <id>` (tokens, cost) and `retrieval.*`. The worker's events carry the same `trace_id`.
 
 ## 12. Deployment
 - **Local**: `make up` → compose profile `dev` (postgres, valkey, minio, mailpit, tei,

@@ -23,9 +23,12 @@ without it. Ticket and message rows go through the SQLAlchemy engine of `DATABAS
 
 from __future__ import annotations
 
+import asyncio
 import os
 import socket
-from collections.abc import Awaitable, Callable
+from base64 import b64encode
+from collections.abc import Awaitable, Callable, Generator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import Any, ClassVar
 from uuid import UUID
@@ -60,14 +63,16 @@ from agent.pipeline import ThreadBusy, build_pipeline
 from agent.runs.effects import fenced_transaction
 from agent.runs.lease import LEASE_DURATION, Lease, LeaseLost, acquire, live_until, release
 from agent.runs.move import move_if_routed
-from agent.tools.mcp_http import McpHttpToolCaller
+from agent.tools.mcp_http import McpHttpToolCaller, TracedToolCaller
 from agent.tools.schemas import ToolSchemas
+from common import tracing
 from common.approvals.models import DraftSuggestion, ReplyDraft
 from common.clock import DEMO_DATABASE, resolve_clock
 from common.config import Settings, get_settings
 from common.db import create_engine, make_session_factory
 from common.logging import get_logger
 from common.storage import S3ObjectStore
+from common.telemetry import setup_telemetry
 from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
 from rag.embedding import TeiEmbedder
@@ -267,7 +272,7 @@ async def resume_approval(ctx: dict[str, Any], approval_id: str) -> str:
         factory, ref.ticket_id, ref.message_id, holder=holder, now=clock(), duration=duration
     )
     try:
-        with calls_for_ticket(str(lease.ticket_id)):
+        with _work_on(lease.ticket_id, lease.message_id, "ticket.resume"):
             result = await pipeline.resume(aid, lease)
         outcome = str(getattr(result, "outcome", "processed"))
         if outcome == "processed":
@@ -345,12 +350,24 @@ async def write_draft_suggestion(ctx: dict[str, Any], request_id: str) -> str:
         return "unknown"
     deps: GraphDeps = ctx["deps"]
     async with deps.session_factory() as session:
-        ticket_id = await session.scalar(
-            select(DraftSuggestion.ticket_id).where(DraftSuggestion.id == rid)
+        found = await session.execute(
+            select(DraftSuggestion.ticket_id, DraftSuggestion.message_id).where(
+                DraftSuggestion.id == rid
+            )
         )
+        ids = found.one_or_none()
         await session.rollback()
-    with calls_for_ticket(str(ticket_id)):
+    if ids is None:
+        return "unknown"
+    with _work_on(ids.ticket_id, ids.message_id, "ticket.draft"):
         return await write_suggestion(deps, rid)
+
+
+@contextmanager
+def _work_on(ticket_id: UUID, message_id: UUID, name: str) -> Generator[None]:
+    """The model calls inside count for the ticket (M8.1) and belong to the message's trace."""
+    with calls_for_ticket(str(ticket_id)), tracing.message_trace(ticket_id, message_id, name):
+        yield
 
 
 async def check_reply_text(ctx: dict[str, Any], check_id: str) -> str:
@@ -443,7 +460,7 @@ async def _run(
     """Run the pipeline under `lease`, set `processed_at` fenced when the run ended (not when it
     parked at an approval: "parked"), release the lease."""
     try:
-        with calls_for_ticket(str(lease.ticket_id)):
+        with _work_on(lease.ticket_id, lease.message_id, "ticket.run"):
             result = await pipeline(mid, lease)
         outcome = str(getattr(result, "outcome", "processed"))
         if outcome != "parked":  # N9: a parked run leaves `processed_at` NULL
@@ -549,6 +566,7 @@ async def start(
     ctx["engine"] = engine
     session_factory = make_session_factory(engine)
     ctx["session_factory"] = session_factory
+    start_tracing(ctx, settings)
     mcp_call_tool = McpHttpToolCaller(settings.mcp_url, settings.mcp_service_token)
 
     async def fetch_tool_schemas() -> dict[str, dict[str, Any]] | None:
@@ -588,7 +606,7 @@ async def start(
         outbound=outbound,
         clock=clock,
         wall_clock=wall_clock,
-        contacts=McpContactLookup(mcp_call_tool),
+        contacts=McpContactLookup(TracedToolCaller(mcp_call_tool)),
         authserv_id=settings.email_authserv_id,
         calendar=calendar_from_settings(settings),
         session_factory=session_factory,
@@ -612,7 +630,30 @@ async def start(
     )
 
 
+def start_tracing(ctx: dict[str, Any], settings: Settings) -> None:
+    """M8.2: off unless OTEL_EXPORTER is set (infra/compose.obs.yml sends to Langfuse)."""
+    if settings.otel_exporter == "none":
+        return
+    headers = {"x-langfuse-ingestion-version": "4"}
+    if settings.langfuse_public_key and settings.langfuse_secret_key:
+        pair = f"{settings.langfuse_public_key}:{settings.langfuse_secret_key.get_secret_value()}"
+        headers["Authorization"] = f"Basic {b64encode(pair.encode()).decode()}"
+    provider = setup_telemetry(
+        "worker",
+        settings.otel_exporter,
+        endpoint=settings.otel_exporter_otlp_endpoint,
+        headers=headers,
+        redactor=tracing.allowed_only,
+        id_generator=tracing.MessageTraceIds(),
+    )
+    tracing.use(provider)
+    ctx["telemetry"] = provider
+
+
 async def on_shutdown(ctx: dict[str, Any]) -> None:
+    telemetry = ctx.get("telemetry")
+    if telemetry is not None:
+        await asyncio.to_thread(telemetry.shutdown)
     engine = ctx.get("engine")
     if engine is not None:
         await engine.dispose()
