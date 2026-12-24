@@ -116,11 +116,30 @@ OPERATIONS: dict[str, Operation] = {
         m.ReplyCheckResult,
         {
             401: ("unauthenticated",),
-            403: ("origin_not_allowed",),
+            403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
             404: ("not_found",),
+            409: ("ticket_closed", "no_verified_address"),
             422: ("validation_error",),
         },
         description="Reads only. The code checks, and the advice of the model check.",
+    ),
+    "reply_target": Operation(
+        "Where an own reply goes",
+        m.ReplyTarget,
+        {401: ("unauthenticated",), 404: ("not_found",), 422: ("validation_error",)},
+    ),
+    "replies_create": Operation(
+        "Send an own reply",
+        m.ReleaseResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
+            404: ("not_found",),
+            409: ("ticket_closed", "no_verified_address", "newer_message", "reply_exists"),
+            422: ("validation_error", "reply_text_rejected"),
+        },
+        description="Only the person who has the ticket. The text and the decision are stored; the"
+        " worker checks again and sends, at most once.",
     ),
     "drafts_discard": Operation(
         "Discard a held reply",

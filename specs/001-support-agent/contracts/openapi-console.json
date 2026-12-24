@@ -1138,6 +1138,137 @@
         ]
       }
     },
+    "/v1/tickets/{ticket_id}/replies": {
+      "post": {
+        "summary": "Send an own reply",
+        "description": "Only the person who has the ticket. The text and the decision are stored; the worker checks again and sends, at most once.",
+        "operationId": "replies_create",
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ticket Id"
+            }
+          },
+          {
+            "name": "X-Harborline-Console",
+            "in": "header",
+            "required": false,
+            "description": "Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnReplyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`",
+            "x-error-codes": [
+              "origin_not_allowed",
+              "role_not_permitted",
+              "not_ticket_owner"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state changed: load it again and decide again: `ticket_closed`, `no_verified_address`, `newer_message`, `reply_exists`",
+            "x-error-codes": [
+              "ticket_closed",
+              "no_verified_address",
+              "newer_message",
+              "reply_exists"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`, `reply_text_rejected`",
+            "x-error-codes": [
+              "validation_error",
+              "reply_text_rejected"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
     "/v1/tickets/{ticket_id}/reply-check": {
       "post": {
         "summary": "Check a text before it is sent",
@@ -1202,9 +1333,101 @@
             }
           },
           "403": {
-            "description": "Not allowed: `origin_not_allowed`",
+            "description": "Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`",
             "x-error-codes": [
-              "origin_not_allowed"
+              "origin_not_allowed",
+              "role_not_permitted",
+              "not_ticket_owner"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state changed: load it again and decide again: `ticket_closed`, `no_verified_address`",
+            "x-error-codes": [
+              "ticket_closed",
+              "no_verified_address"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`",
+            "x-error-codes": [
+              "validation_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
+    "/v1/tickets/{ticket_id}/reply-target": {
+      "get": {
+        "summary": "Where an own reply goes",
+        "operationId": "reply_target",
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ticket Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyTarget"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "x-error-codes": [
+              "unauthenticated"
             ],
             "content": {
               "application/json": {
@@ -3040,6 +3263,10 @@
               "not_releasable",
               "not_discardable",
               "newer_message",
+              "ticket_closed",
+              "no_verified_address",
+              "reply_exists",
+              "not_ticket_owner",
               "already_decided",
               "edit_not_allowed",
               "edit_currency_mismatch",
@@ -3560,6 +3787,45 @@
         ],
         "title": "Money"
       },
+      "OwnReplyBody": {
+        "properties": {
+          "reply_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Reply Id",
+            "description": "Made by the page, once for a reply: sending it again sends no second mail."
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Message Id",
+            "description": "The message it answers, from `reply-target`."
+          },
+          "reply_text": {
+            "type": "string",
+            "maxLength": 20000,
+            "title": "Reply Text",
+            "description": "Without a signature: the service adds ours."
+          },
+          "confirmed_amounts": {
+            "items": {
+              "$ref": "#/components/schemas/Money"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Confirmed Amounts",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reply_id",
+          "message_id",
+          "reply_text"
+        ],
+        "title": "OwnReplyBody"
+      },
       "PhotoSummary": {
         "properties": {
           "category": {
@@ -3722,7 +3988,7 @@
           "reply_text"
         ],
         "title": "ReplyCheckBody",
-        "description": "A text and where it would go: with `approval_id` the approval of that request, with\n`draft_id` the release of that draft. One of the two."
+        "description": "A text and where it would go: with `approval_id` the approval of that request, with\n`draft_id` the release of that draft, with neither an own reply of the ticket's owner."
       },
       "ReplyCheckResult": {
         "properties": {
@@ -3775,6 +4041,42 @@
         "type": "object",
         "title": "ReplyDecisionBody",
         "description": "`{}` is a valid body."
+      },
+      "ReplyTarget": {
+        "properties": {
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id",
+            "description": "The newest message of the verified contact."
+          },
+          "to_addr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Addr"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message_id",
+          "to_addr"
+        ],
+        "title": "ReplyTarget",
+        "description": "Where an own reply goes; both null: the ticket has no message of a verified contact, so\nnothing can be sent."
       },
       "SessionUser": {
         "properties": {

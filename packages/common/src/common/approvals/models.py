@@ -285,6 +285,7 @@ class OutboundMessage(Base):
 # M7.B6: what a person decided about a held draft; no graph run may overwrite these statuses
 DRAFT_RELEASED, DRAFT_DISCARDED = "released", "discarded"
 DECIDED_DRAFT_STATUSES = (DRAFT_RELEASED, DRAFT_DISCARDED)
+OWN_REPLY = "own_reply"  # M7b.3: the `hold_reason` of a reply a person wrote; it was never held
 
 
 class ReplyDraft(Base):
@@ -400,6 +401,7 @@ __all__ = [
     "DECIDED_DRAFT_STATUSES",
     "DRAFT_DISCARDED",
     "DRAFT_RELEASED",
+    "OWN_REPLY",
     "PAT_AUDIT_ACTIONS",
     "PAT_MAX_DAYS",
     "PAT_PREFIX",

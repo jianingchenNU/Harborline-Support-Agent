@@ -103,6 +103,10 @@ ErrorCode = Literal[
     "not_releasable",
     "not_discardable",
     "newer_message",
+    "ticket_closed",
+    "no_verified_address",
+    "reply_exists",
+    "not_ticket_owner",
     "already_decided",
     "edit_not_allowed",
     "edit_currency_mismatch",
@@ -725,7 +729,7 @@ class ReleaseBody(ReplyDecisionBody):
 
 class ReplyCheckBody(_Model):
     """A text and where it would go: with `approval_id` the approval of that request, with
-    `draft_id` the release of that draft. One of the two."""
+    `draft_id` the release of that draft, with neither an own reply of the ticket's owner."""
 
     reply_text: ReplyText
     approval_id: UUID | None = None
@@ -740,6 +744,23 @@ class ReplyCheckResult(_Model):
         description="`not_checked`: the model gave no answer, or a finding blocks the text already."
     )
     model_findings: list[Finding] = Field(description="Advice of the model check, never a block.")
+
+
+class ReplyTarget(_Model):
+    """Where an own reply goes; both null: the ticket has no message of a verified contact, so
+    nothing can be sent."""
+
+    message_id: UUID | None = Field(description="The newest message of the verified contact.")
+    to_addr: str | None
+
+
+class OwnReplyBody(_Model):
+    reply_id: UUID = Field(
+        description="Made by the page, once for a reply: sending it again sends no second mail."
+    )
+    message_id: UUID = Field(description="The message it answers, from `reply-target`.")
+    reply_text: ReplyText = Field(description="Without a signature: the service adds ours.")
+    confirmed_amounts: list[Money] = Field(default=[], max_length=MAX_CONFIRMED)
 
 
 class ReleaseResult(_Model):

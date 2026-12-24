@@ -42,7 +42,14 @@ from api.auth import AuthenticatedUser, authenticated_user
 from api.console import models as m
 from api.console.held import Held, load_held
 from api.console.operations import RELEASERS, docs
-from api.person_draft import accepted_text, check_text, store_person_draft, text_context
+from api.own_reply import own_reply_context, reply_target, store_own_reply
+from api.person_draft import (
+    accepted_text,
+    check_text,
+    confirmed_payload,
+    store_person_draft,
+    text_context,
+)
 from api.person_text import BLOCK, DEFAULT_OWN_DOMAINS, Finding
 from common.approvals.models import (
     DRAFT_DISCARDED,
@@ -172,11 +179,6 @@ async def decide(
     return draft.id
 
 
-def confirmed_payload(amounts: Sequence[Money]) -> dict[str, Any]:
-    """What an event says of the amounts the person confirmed; nothing without one."""
-    return {"confirmed_amounts": [a.model_dump(mode="json") for a in amounts]} if amounts else {}
-
-
 def _same(reply_text: str, stored: str) -> bool:
     return split_signature(reply_text)[0].strip() == split_signature(stored)[0].strip()
 
@@ -261,6 +263,44 @@ def build_router(
             return err.response()
         return m.DiscardResult(draft_id=draft_id, status="discarded")
 
+    @router.get("/tickets/{ticket_id}/reply-target", **docs("reply_target"))
+    async def target(  # pyright: ignore[reportUnusedFunction]
+        ticket_id: TicketId,
+        user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
+    ) -> Any:
+        async with session_factory() as session:
+            ticket = await session.get(Ticket, ticket_id)
+            if ticket is None:
+                return ApiError(404, "not_found").response()
+            found = await reply_target(session, ticket)
+        if found is None:
+            return m.ReplyTarget(message_id=None, to_addr=None)
+        return m.ReplyTarget(message_id=found[0].id, to_addr=found[1])
+
+    @router.post("/tickets/{ticket_id}/replies", **docs("replies_create"))
+    async def own_reply(  # pyright: ignore[reportUnusedFunction]
+        ticket_id: TicketId,
+        body: m.OwnReplyBody,
+        user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
+    ) -> Any:
+        try:
+            async with session_factory() as session, session.begin():
+                await store_own_reply(
+                    session,
+                    user,
+                    ticket_id,
+                    body.reply_id,
+                    body.message_id,
+                    body.reply_text,
+                    body.confirmed_amounts,
+                    own_domains=domains,
+                )
+        except ApiError as err:
+            return err.response()
+        return m.ReleaseResult(
+            draft_id=body.reply_id, status="released", send_enqueued=await enqueue(body.reply_id)
+        )
+
     @router.post("/tickets/{ticket_id}/reply-check", **docs("reply_check"))
     async def check(  # pyright: ignore[reportUnusedFunction]
         ticket_id: TicketId,
@@ -301,7 +341,7 @@ async def _findings(
     own_domains: frozenset[str],
 ) -> tuple[UUID, list[Finding]]:
     """(the answered message, what the request that sends the text would find now)."""
-    if (body.approval_id is None) == (body.draft_id is None):
+    if body.approval_id is not None and body.draft_id is not None:
         raise ApiError(422, "validation_error")
     ticket = await session.get(Ticket, ticket_id)
     if ticket is None:
@@ -313,6 +353,11 @@ async def _findings(
         if found is None:
             raise ApiError(404, "not_found")
         return found
+    if body.draft_id is None:
+        message, context = await own_reply_context(session, user, ticket, body.reply_text)
+        return message.id, check_text(
+            context, body.reply_text, roles=user.roles, own_domains=own_domains
+        )
     draft = await session.get(ReplyDraft, body.draft_id)
     if draft is None or draft.ticket_id != ticket_id:
         raise ApiError(404, "not_found")
@@ -325,4 +370,4 @@ async def _findings(
     )
 
 
-__all__ = ["ReleaseEnqueuer", "build_router", "confirmed_payload", "decide"]
+__all__ = ["ReleaseEnqueuer", "build_router", "decide"]
