@@ -189,8 +189,8 @@ only as compliance or admin, `role_not_permitted`), also where the agent decline
 `{reply_id, message_id, reply_text, confirmed_amounts}`. `reply_id` is made by the page and becomes the draft's
 id: the same request again gives the same 200, queues the job again and never sends a second mail. The reply
 answers the newest message of the ticket's verified contact and goes only to that address (`reply-target`). It
-is read in the language it is written in, and signed "Harborline Customer Support" in that language, without the
-sentence about the AI. It is stored as a `released` draft by the person, with a `reply_decisions` row (hold
+is read in the language it is written in, and signed "Harborline Customer Support" in that language, without a
+sentence about AI unless it began with a requested draft (below). It is stored as a `released` draft by the person, with a `reply_decisions` row (hold
 reason `own_reply`) and the event `reply.written`. The job sends it when the person still has the ticket, it
 is not closed and the address is there; else it is held (`ticket_changed`). The limit of 3 replies in 24
 hours does not stop it, but it counts for the agent's. Sent: the ticket is `awaiting_customer`; an escalated

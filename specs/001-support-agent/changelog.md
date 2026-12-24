@@ -11,6 +11,71 @@
 5. **Rest of M8 and M9** as in section 8. Scenarios that lose their task stay in the feature files and in `DEFERRED` as
    "not built (owner, 2026-12-23)", and the README names them.
 
+### Result
+- **Development:** all 8 wrong statements were held in both rounds, so the condition for deleting the reader was met.
+  Correct ones held: 6 of 8, then 1 of 8. Requested drafts: 1 of 4 as expected, then 4 of 4.
+- **Blind test, recorded once (2026-12-24):** 14 of 14 wrong statements held, 0 of 14 correct ones; agent replies 3 of 4
+  as expected, none with an unsupported promise; requested drafts 4 of 4. The target is met. With 14 cases the
+  true rate can still be as low as about 81 % (95 % confidence).
+- **The one reply that was not as expected (`rm-03`):** a correct refusal of a late claim was held once, written again and then
+  passed; the ticket's hold reason was `action_blocked`, and the case expected `autonomy_review`.
+
+### Agent decisions
+1. **Code decides, not the model:** the model says for each statement whether a fact supports it; a statement about money,
+   a discount, a date or an action that names no fact of this run is held even when the model calls it supported. A short
+   fact id ("t1" for "tool:t1") is accepted when only one fact fits.
+2. **What stays in code:** amounts with a currency, percentages and dates in digits, and the lists of words of promise. Everything
+   else of the reader is deleted (`common.number_words` and most of `money_text`, `written`, `written_dates`,
+   `lexicon`, `reply_numbers`), with 25 test files.
+3. **Only cited KB chunks are evidence** for the drafter and the decision API (finding 12 of M6 gate round 4), and there
+   is one list of internal terms (finding 13).
+4. **Facts are stored with the draft** (migration 0014), so that a person's text is checked against the same facts without
+   reading the ERP again. A verdict is left out there, because it grants nothing that was not carried out.
+5. **A text that began with a requested draft** is also judged by the records of that draft; without this, true order
+   details in it were called unsupported.
+6. **Requested draft:** one request at a time, at most 10 per ticket, ended after 2 minutes. At most two orders, three
+   read tools, no policy verdict. New error codes `draft_in_progress`, `too_many_drafts`, `draft_not_usable`.
+7. **The draft refuses nothing in the company's name** (second development round): it says "we cannot confirm this here". A
+   refusal such as "we cannot offer a discount" is a decision that no record contains; it belongs to the person.
+8. **No gate for the new suites.** They are reported against the target of `m8-plan.md`.
+
+### Older tests changed, with the reason
+Deleted with the reader (owner decision 2), because they pin what code no longer reads:
+- `tests/unit/common`: `test_m6g1_written_amounts`, `test_m6g2_amount_invariant`, `test_m6g2_amount_tables`,
+  `test_m6g3_count_nouns`, `test_m6g3_differential`, `test_m6g3_evidence_rule`, `test_m6g3_principle`,
+  `test_m6g3_rulings_a`, `test_m70_reader_line_numbers`.
+- `tests/unit/guards`: `test_m6g1_recorded_bodies_unchanged`, `test_m6g1_written_dates_and_percentages`,
+  `test_m6g2_dates_and_percentages`, `test_m6g2_gaps_plurals_cents_breaks`, `test_m6g2_linear_cost`, `test_m6g3_dates`,
+  `test_m6g3_recorded_and_kb`, `test_m6g4_recorded_replies`, `test_m6g4_test_labels`.
+- `tests/unit/agent`: `test_m6g1_written_amounts_consumers`, `test_m6g2_unreadable_date_consumers`, `test_m6g3_consumers`,
+  `test_m6g3_forty_replies`, `test_m6g3_redteam2`, `test_m6g3_redteam3`, `test_m6g3_two_currencies`.
+- New instead: `test_digit_reader.py`, and the model check's tests and measurements.
+
+Kept, with the cases about words, month names and numbers without a currency removed or written in digits:
+- `test_m6g4_reply_number_scope`, `test_m6g3_poison_addresses_cost`, `test_m6g3_evidence_consumers`, `test_m6g3_address_gaps`,
+  `test_m6g3_u9_evidence_build_crash`, `test_output_checks`, `test_commitment_wording`, `test_m6g1_reply_text_pg`,
+  `test_m6g2_reply_text_pg`, `test_m6g3_evidence_snapshot_pg`, `test_m6g3_one_role_pg`. The protection against text from
+  outside becoming evidence stays tested, with amounts, dates in digits and links.
+- `test_m61_drafting_pure` and the step of `08` in `test_drafting.py`: they check the one list of internal terms that is used.
+
+The new answer of the model check (a list of statements instead of pass or hold):
+- `test_m62b_guard_pure`, `test_m62b_guard_output_pg`, `test_m62b_reply_text_guard_pg`, `test_m65_guard_contract`,
+  `test_m65_executed_citation` (and `_pg`), `test_m64_prompt_round2`, `test_m64_guard_eval`, `test_output_guards.py`,
+  `test_m7b2_edited_reply_pg`: the same expectations on the new form.
+
+Migration 0014 is the newest one, with one more table and column:
+- `test_m61_migration_pg`, `test_m54a_roles_pg`, `test_m7b3_migration_pg`, `test_m65_migration_roundtrips_pg`,
+  `test_m65_migration_0011_pg`, `test_m6g3_evidence_snapshot_pg`.
+
+New phase, suites and operations, added to pinned lists:
+- `test_ledger`, `test_cassette_hygiene`, `test_runtime_baseline`, `test_m61b_sop_allrounds`, `test_m54e_sop_replay`: phase M8, its
+  recordings, the new prompt, and ledger lines that log an override.
+- `test_run`, `test_suites_replay`, `test_m64_reports_and_recording`, `test_m64_cassettes_committed`,
+  `test_m64_eval_replay`, `test_m64_demo_recording`: the new suites and the requested drafts of the demo.
+- `test_m7b5_never_returned_pg`: the two new operations are covered; a requested draft's text may be shown.
+- `test_feature_collection`: the value "not built (owner, 2026-12-23)". `test_lock_docs`: a dropped task is struck through.
+- `test_console_replies`: its steps moved to `fakes/reply_steps.py`; the checks are the same. Console `error-codes.test.ts`: the new codes.
+
 ## v1.1.26 — 2026-12-24 (M7b accepted and merged; M8.0 and M8.0b are planned)
 
 ### Owner decision
