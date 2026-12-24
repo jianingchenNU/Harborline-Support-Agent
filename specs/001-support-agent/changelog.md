@@ -1,5 +1,12 @@
 # Spec changelog
 
+## v1.1.28 — 2026-12-24 (M8.0 and M8.0b accepted; the rest of M8 is planned)
+
+### Owner decision
+1. **M8.0 and M8.0b are accepted** with the agent decisions of v1.1.27; PR #11 is merged as 332ceff.
+2. **The rest of M8 is one phase with one PR.** The plan is `m8b-plan.md`. No code before the owner approves it; until then no
+   container makes a live model call.
+
 ## v1.1.27 — 2026-12-23 (the plan for M8.0 and M8.0b is approved)
 
 ### Owner decision
