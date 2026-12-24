@@ -86,7 +86,7 @@ New phase, suites and operations, added to pinned lists:
 - `test_run`, `test_suites_replay`, `test_m64_reports_and_recording`, `test_m64_cassettes_committed`,
   `test_m64_eval_replay`, `test_m64_demo_recording`: the new suites and the requested drafts of the demo.
 - `test_m7b5_never_returned_pg`: the two new operations are covered; a requested draft's text may be shown.
-- `test_feature_collection`: the value "not built (owner, 2026-12-23)". `test_lock_docs`: a dropped task is struck through.
+- `test_feature_collection`: the value "not built (owner, 2026-12-23)"; 16 feature files, and the eight scenarios of `16` are bound. `test_lock_docs`: a dropped task is struck through.
 - `test_console_replies`: its steps moved to `fakes/reply_steps.py`; the checks are the same. Console `error-codes.test.ts`: the new codes.
 
 ## v1.1.26 — 2026-12-24 (M7b accepted and merged; M8.0 and M8.0b are planned)
