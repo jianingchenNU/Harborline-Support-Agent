@@ -14,7 +14,7 @@ line counts at its worst case, so a crash mid-call cannot under-count. Money is 
 (1 USD = 1,000,000); every number in the file is an integer. Anything unexpected in the file is
 an error (fail closed).
 
-`reserve` checks, in this order: unknown model, more than `MAX_INPUT_TOKENS` input tokens, then
+`reserve` checks, in this order: unknown model, more than `Caps.input_tokens` input tokens, then
 the run, phase and project caps. The phase cap is the cap of the ledger's own phase (caps are per
 phase since M5.0). A refusal writes nothing.
 
@@ -50,6 +50,7 @@ from agent.llm.prices import PriceTable
 from common.time import utcnow
 
 MAX_INPUT_TOKENS = 20_000
+LIVE_MAX_INPUT_TOKENS = 30_000  # live use only (owner 2026-12-24)
 
 # The phases with a live-call budget (changelog v1.1.5). Adding one is a code change the owner
 # reviews; nothing on the command line or in the environment names a phase.
@@ -116,6 +117,7 @@ class Caps:
     project_micro_usd: int = 20_000_000  # USD 20 for the project
     day_micro_usd: int | None = None  # live use only (`live_caps`)
     case_micro_usd: int | None = None  # live use only: per ticket
+    input_tokens: int = MAX_INPUT_TOKENS  # of one call
 
     def __post_init__(self) -> None:
         raw = self.phase_micro_usd
@@ -145,6 +147,7 @@ def live_caps(case_micro_usd: int) -> Caps:
         project_micro_usd=project,
         day_micro_usd=LIVE_DAY_MICRO_USD,
         case_micro_usd=case_micro_usd,
+        input_tokens=LIVE_MAX_INPUT_TOKENS,
     )
 
 
@@ -401,10 +404,11 @@ class Ledger:
         price = self.prices.get(model)
         if price is None:
             raise BudgetRefused("unknown_model", f"model {model!r} is not in the price table")
-        if input_tokens > MAX_INPUT_TOKENS:
+        if input_tokens > self.caps.input_tokens:
             raise BudgetRefused(
                 "input_too_large",
-                f"request of {input_tokens} input tokens is over the limit of {MAX_INPUT_TOKENS}",
+                f"request of {input_tokens} input tokens is over the limit of "
+                f"{self.caps.input_tokens}",
             )
         worst = self.prices.cost_micro_usd(
             model, input_tokens=input_tokens, output_tokens=max_output_tokens
@@ -543,6 +547,7 @@ __all__ = [
     "DEFAULT_PHASE_CAPS",
     "KNOWN_PHASES",
     "LIVE_DAY_MICRO_USD",
+    "LIVE_MAX_INPUT_TOKENS",
     "MAX_INPUT_TOKENS",
     "BudgetRefused",
     "Caps",

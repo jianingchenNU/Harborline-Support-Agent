@@ -186,7 +186,14 @@ async def request_approval(state: TicketState, config: RunnableConfig) -> dict[s
         }
         if not await request_exists(session, approval_id):
             await new_request(session, values)
-        update: dict[str, Any] = {"path": [NAME], "approval_id": str(approval_id)}
+        update: dict[str, Any] = {
+            "path": [NAME],
+            "approval_id": str(approval_id),
+            # a draft held before the request says nothing about the one after the decision
+            "guard_hold": None,
+            "guard_findings": [],
+            "guard_attempts": 0,
+        }
         accepted = (
             state.get("subtasks")
             and state.get("classification")

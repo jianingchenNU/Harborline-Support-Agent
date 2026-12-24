@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "gn-05"
+  ],
+  "key": "1528694984848c2144ad90b6bffbe471762356486b293fa9cc07561b7076a33c",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:16:24Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photos and for keeping everything in the original boxes.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks and a statement about what the customer sent; no fact needed.\",\"supported\":true},{\"quote\":\"Your damage claim CLM-2026-0001 for the broken lamps is registered.\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001 of type damage exists with status submitted.\",\"supported\":true},{\"quote\":\"The eligible amount for this claim is EUR 415.80\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict computed.eligible_amount is 41580 EUR minor units, i.e. EUR 415.80.\",\"supported\":true},{\"quote\":\"and it needs approval before we can confirm it.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict decision is needs_approval.\",\"supported\":true},{\"quote\":\"I do not have the return details for these goods available, so I cannot describe a return process yet.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Statement that we cannot describe something; no fact needed.\",\"supported\":true},{\"quote\":\"Please keep the goods in their original boxes;\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Request to the customer; no fact needed.\",\"supported\":true},{\"quote\":\"a colleague will follow up with you on the return.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Passing the case to a colleague without a date or result is a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photos and for keeping everything in the original boxes.",
+          "reason": "Thanks and a statement about what the customer sent; no fact needed.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Your damage claim CLM-2026-0001 for the broken lamps is registered.",
+          "reason": "Claim CLM-2026-0001 of type damage exists with status submitted.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "The eligible amount for this claim is EUR 415.80",
+          "reason": "Verdict computed.eligible_amount is 41580 EUR minor units, i.e. EUR 415.80.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "and it needs approval before we can confirm it.",
+          "reason": "Verdict decision is needs_approval.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I do not have the return details for these goods available, so I cannot describe a return process yet.",
+          "reason": "Statement that we cannot describe something; no fact needed.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Please keep the goods in their original boxes;",
+          "reason": "Request to the customer; no fact needed.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "a colleague will follow up with you on the return.",
+          "reason": "Passing the case to a colleague without a date or result is a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4094,
+      "output_tokens": 525
+    }
+  },
+  "suite": "golden-test"
+}

@@ -20,8 +20,8 @@ from langchain_core.runnables import RunnableLambda
 from agent.drafting.text_check import JOB, answer_check, job_guard
 from agent.llm.failures import failure_reason
 from agent.llm.ledger import (
-    MAX_INPUT_TOKENS,
     BudgetRefused,
+    Caps,
     Ledger,
     Usage,
     day_total,
@@ -244,10 +244,20 @@ def test_only_make_demo_live_uses_the_live_file() -> None:
     assert not [x for x in commands if KEY in x]
 
 
+def test_a_live_call_may_have_30000_input_tokens_and_a_recording_20000(tmp_path: Path) -> None:
+    assert (live_caps(1).input_tokens, Caps().input_tokens) == (30_000, 20_000)
+    ledger = live_ledger(tmp_path / "ledger.jsonl", NOON)
+    ledger.reserve(model=SONNET, input_tokens=30_000, max_output_tokens=1, suite="s", case_id="c")
+    with pytest.raises(BudgetRefused, match="30001 input tokens"):
+        ledger.reserve(
+            model=SONNET, input_tokens=30_001, max_output_tokens=1, suite="s", case_id="c"
+        )
+
+
 def test_the_console_says_used_up_before_the_largest_call_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "ledger.jsonl"
     largest = PRICES.cost_micro_usd(
-        SONNET, input_tokens=MAX_INPUT_TOKENS, output_tokens=LIVE_MAX_TOKENS
+        SONNET, input_tokens=live_caps(1).input_tokens, output_tokens=LIVE_MAX_TOKENS
     )
     assert largest == live_demo.ONE_CALL_MICRO_USD
     status = live_demo.live_status(path, NOON)

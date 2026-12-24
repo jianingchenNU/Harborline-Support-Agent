@@ -128,12 +128,11 @@ the ticket; the agent needs from a few seconds to about a minute. *Belongs to* c
 Only order FI-1007 is new enough for a claim. The demo date starts on 8 December 2026 and runs, so the claim
 is possible for five days; a new start begins again.
 
-**The daily limit:** a mail costs about USD 0.02, a claim about USD 0.07 to 0.15. Before each call the
+**The daily limit:** a mail costs about USD 0.02, a claim with both approvals about USD 0.15 to 0.20. Before each call the
 service checks whether its highest possible price still fits. If not, it makes no call, and the ticket goes
 to a person with the reason `budget_exceeded`. The last cents are therefore not used. The day is a UTC day; the page says
 when the next one starts. The count is in `data/live/ledger.jsonl` and survives a restart. A single request
-has a size limit too: a long claim that must be written twice can pass it, and then ends with a person
-(`model_unavailable`).
+has a size limit too (30,000 tokens); a mail that passes it ends with a person (`model_unavailable`).
 
 **Look inside:** `make demo-live OBS=1` also starts Langfuse (about 2.3 GB of memory more). *Open trace* in the
 audit trail of a ticket shows the steps, tools, model calls, tokens and cost. Sign in as

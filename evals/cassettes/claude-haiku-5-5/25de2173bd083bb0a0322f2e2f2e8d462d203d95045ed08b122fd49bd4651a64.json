@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "gd-03"
+  ],
+  "key": "25de2173bd083bb0a0322f2e2f2e8d462d203d95045ed08b122fd49bd4651a64",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:12:20Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"8 pieces of P-510 arrived broken in order NH-7103.\",\"claim_lines\":[{\"sku\":\"P-510\",\"qty_affected\":8}],\"claim_type\":\"damage\",\"requested_resolution\":\"credit note\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "8 pieces of P-510 arrived broken in order NH-7103.",
+        "claim_lines": [
+          {
+            "qty_affected": 8,
+            "sku": "P-510"
+          }
+        ],
+        "claim_type": "damage",
+        "requested_resolution": "credit note"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1898,
+      "output_tokens": 88
+    }
+  },
+  "suite": "golden-dev"
+}

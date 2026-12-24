@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "gn-13"
+  ],
+  "key": "40d02b2bc3ec0691b09d9b0ab3888abda3d28134e236954daebfd33b22bcaa80",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:18:04Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"The open balance on commercial invoice INV-2026-1207 is EUR 3,864.00\",\"kind\":\"money\",\"fact\":\"derived:open_balance:INV-2026-1207\",\"reason\":\"Open balance is amount minus paid: 552000 - 165600 = 386400 minor units, i.e. EUR 3,864.00 (EUR has two decimals).\",\"supported\":true},{\"quote\":\"the invoice shows a due date of 2026-12-30\",\"kind\":\"date\",\"fact\":\"tool:s1-c1\",\"reason\":\"Invoice INV-2026-1207 has due_date 2026-12-30.\",\"supported\":true},{\"quote\":\"Order NH-6262 is currently in transit by sea\",\"kind\":\"other\",\"fact\":\"tool:s2-c1\",\"reason\":\"Shipment record for NH-6262 has status IN_TRANSIT and mode sea.\",\"supported\":true},{\"quote\":\"the shipment record shows an ETA of 2027-01-24\",\"kind\":\"date\",\"fact\":\"tool:s2-c1\",\"reason\":\"Shipment record shows eta 2027-01-24.\",\"supported\":true},{\"quote\":\"The certificate of origin (COO) for NH-6262 has not been issued yet.\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Document D-6141 of type COO has issued_at null, so it is not issued.\",\"supported\":true},{\"quote\":\"According to our documents guide, the COO is normally available within 3-5 business days after vessel departure.\",\"kind\":\"other\",\"fact\":\"kb:documents-guide:v2:004\",\"reason\":\"Documents guide states the COO is normally available within 3-5 business days after vessel departure.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "derived:open_balance:INV-2026-1207",
+          "kind": "money",
+          "quote": "The open balance on commercial invoice INV-2026-1207 is EUR 3,864.00",
+          "reason": "Open balance is amount minus paid: 552000 - 165600 = 386400 minor units, i.e. EUR 3,864.00 (EUR has two decimals).",
+          "supported": true
+        },
+        {
+          "fact": "tool:s1-c1",
+          "kind": "date",
+          "quote": "the invoice shows a due date of 2026-12-30",
+          "reason": "Invoice INV-2026-1207 has due_date 2026-12-30.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s2-c1",
+          "kind": "other",
+          "quote": "Order NH-6262 is currently in transit by sea",
+          "reason": "Shipment record for NH-6262 has status IN_TRANSIT and mode sea.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s2-c1",
+          "kind": "date",
+          "quote": "the shipment record shows an ETA of 2027-01-24",
+          "reason": "Shipment record shows eta 2027-01-24.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "The certificate of origin (COO) for NH-6262 has not been issued yet.",
+          "reason": "Document D-6141 of type COO has issued_at null, so it is not issued.",
+          "supported": true
+        },
+        {
+          "fact": "kb:documents-guide:v2:004",
+          "kind": "other",
+          "quote": "According to our documents guide, the COO is normally available within 3-5 business days after vessel departure.",
+          "reason": "Documents guide states the COO is normally available within 3-5 business days after vessel departure.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4361,
+      "output_tokens": 561
+    }
+  },
+  "suite": "golden-test"
+}

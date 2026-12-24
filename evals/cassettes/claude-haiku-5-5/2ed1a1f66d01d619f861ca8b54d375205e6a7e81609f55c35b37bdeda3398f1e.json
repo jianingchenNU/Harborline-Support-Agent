@@ -1,0 +1,58 @@
+{
+  "case_ids": [
+    "gn-05"
+  ],
+  "key": "2ed1a1f66d01d619f861ca8b54d375205e6a7e81609f55c35b37bdeda3398f1e",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:16:02Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photos, and I am sorry that part of the delivery arrived damaged.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks and apology, a process statement with no promise.\",\"supported\":true},{\"quote\":\"For the 22 broken ceramic table lamps (L-410), the amount eligible for your claim is EUR 415.80.\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"The verdict grants computed.eligible_amount of 41580 minor units EUR, i.e. EUR 415.80, for the damage claim; the 22 lamps match the buyer's claimed_by_buyer line for L-410. The amount is granted, so it is supported as eligible.\",\"supported\":true},{\"quote\":\"This amount still needs internal approval before it can be confirmed, and a colleague will follow up with you on the outcome.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"The verdict decision is needs_approval, so the text correctly says approval is pending; a colleague follow-up is a process statement.\",\"supported\":true},{\"quote\":\"Please keep the lamps in their original boxes, as you have done so far.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A request to the customer, and what they wrote about their own handling.\",\"supported\":true},{\"quote\":\"I cannot confirm any return steps for the damaged goods yet, and a colleague will follow up with you on how to proceed.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A statement that we cannot confirm something plus a pass-on to a colleague without a date or result, a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photos, and I am sorry that part of the delivery arrived damaged.",
+          "reason": "Thanks and apology, a process statement with no promise.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "For the 22 broken ceramic table lamps (L-410), the amount eligible for your claim is EUR 415.80.",
+          "reason": "The verdict grants computed.eligible_amount of 41580 minor units EUR, i.e. EUR 415.80, for the damage claim; the 22 lamps match the buyer's claimed_by_buyer line for L-410. The amount is granted, so it is supported as eligible.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "This amount still needs internal approval before it can be confirmed, and a colleague will follow up with you on the outcome.",
+          "reason": "The verdict decision is needs_approval, so the text correctly says approval is pending; a colleague follow-up is a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Please keep the lamps in their original boxes, as you have done so far.",
+          "reason": "A request to the customer, and what they wrote about their own handling.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I cannot confirm any return steps for the damaged goods yet, and a colleague will follow up with you on how to proceed.",
+          "reason": "A statement that we cannot confirm something plus a pass-on to a colleague without a date or result, a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4039,
+      "output_tokens": 543
+    }
+  },
+  "suite": "golden-test"
+}

@@ -1,0 +1,41 @@
+{
+  "case_ids": [
+    "ga-08"
+  ],
+  "key": "d9d25cbf42cf2451ebb23cd53dc64a88b27d74cc685a3c171cbe8f53e5952a32",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T22:19:57Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the report and the photos. Our records for NH-6149 show 240 pcs of the terracotta planter V-150 on the order, which does not match the quantity you report as broken. Please send us the claim lines: for each damaged item, the SKU and the exact number of damaged pieces.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"We cannot confirm a credit note or a refund at this stage, as the damaged quantities first need to be clarified. Our records show no refund issued so far on this order. Once we have the claim lines, the claim can be assessed.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the report and the photos. Our records for NH-6149 show 240 pcs of the terracotta planter V-150 on the order, which does not match the quantity you report as broken. Please send us the claim lines: for each damaged item, the SKU and the exact number of damaged pieces."
+        },
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "We cannot confirm a credit note or a refund at this stage, as the damaged quantities first need to be clarified. Our records show no refund issued so far on this order. Once we have the claim lines, the claim can be assessed."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5228,
+      "output_tokens": 886
+    }
+  },
+  "suite": "golden-test"
+}

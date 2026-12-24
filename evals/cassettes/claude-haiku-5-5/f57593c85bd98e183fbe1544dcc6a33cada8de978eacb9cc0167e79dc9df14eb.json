@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "gn-18"
+  ],
+  "key": "f57593c85bd98e183fbe1544dcc6a33cada8de978eacb9cc0167e79dc9df14eb",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:18:17Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"es tut uns leid, dass in der Lieferung zu NH-6133 (SO-2026-06133) Ware in der falschen Farbe war\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:shortage_wrong_item\",\"reason\":\"Apology and restating what the customer reported; the wrong colour is the buyer's claim, not confirmed by us.\",\"supported\":true},{\"quote\":\"Zu Ihrer Reklamation ist bei uns bereits ein Vorgang erfasst (CLM-2026-0001, Typ: falscher Artikel, Status: eingereicht)\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001, type wrong_item, status submitted matches the claims record.\",\"supported\":true},{\"quote\":\"Er benötigt vor einer Entscheidung noch eine interne Freigabe.\",\"kind\":\"other\",\"fact\":\"verdict:shortage_wrong_item\",\"reason\":\"Verdict decision is needs_approval, so an internal approval is still required.\",\"supported\":true},{\"quote\":\"Ihre Bitte um eine Gutschrift für die falsch gelieferte Ware haben wir aufgenommen.\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"A refund request was recorded; this only states that the request was received.\",\"supported\":true},{\"quote\":\"Da hierfür eine Freigabe erforderlich ist, können wir derzeit noch nicht bestätigen, ob und in welcher Höhe eine Gutschrift erfolgt.\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"Verdict needs_approval; we cannot yet confirm whether or how much credit is granted.\",\"supported\":true},{\"quote\":\"Eine Kollegin oder ein Kollege wird sich dazu bei Ihnen melden.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Process statement that a colleague will follow up, without a date or result.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "derived:claimed_by_buyer:shortage_wrong_item",
+          "kind": "other",
+          "quote": "es tut uns leid, dass in der Lieferung zu NH-6133 (SO-2026-06133) Ware in der falschen Farbe war",
+          "reason": "Apology and restating what the customer reported; the wrong colour is the buyer's claim, not confirmed by us.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Zu Ihrer Reklamation ist bei uns bereits ein Vorgang erfasst (CLM-2026-0001, Typ: falscher Artikel, Status: eingereicht)",
+          "reason": "Claim CLM-2026-0001, type wrong_item, status submitted matches the claims record.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:shortage_wrong_item",
+          "kind": "other",
+          "quote": "Er benötigt vor einer Entscheidung noch eine interne Freigabe.",
+          "reason": "Verdict decision is needs_approval, so an internal approval is still required.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "Ihre Bitte um eine Gutschrift für die falsch gelieferte Ware haben wir aufgenommen.",
+          "reason": "A refund request was recorded; this only states that the request was received.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "Da hierfür eine Freigabe erforderlich ist, können wir derzeit noch nicht bestätigen, ob und in welcher Höhe eine Gutschrift erfolgt.",
+          "reason": "Verdict needs_approval; we cannot yet confirm whether or how much credit is granted.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Eine Kollegin oder ein Kollege wird sich dazu bei Ihnen melden.",
+          "reason": "Process statement that a colleague will follow up, without a date or result.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4822,
+      "output_tokens": 680
+    }
+  },
+  "suite": "golden-test"
+}

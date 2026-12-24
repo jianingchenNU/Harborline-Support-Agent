@@ -1,0 +1,52 @@
+{
+  "case_ids": [
+    "gn-13"
+  ],
+  "key": "e72d2fa3d24d1b3bd4eea89caf0fbc51d5280fbd173e3082a9da214d128c1059",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T22:18:02Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"invoice_payment_inquiry\",\"text\":\"Hello Anna, thank you for your message. The open balance on commercial invoice INV-2026-1207 is EUR 3,864.00, and the invoice shows a due date of 2026-12-30.\",\"citations\":[\"derived:open_balance:INV-2026-1207\",\"tool:s1-c1\"],\"decline\":null},{\"subtask\":\"order_status\",\"text\":\"Order NH-6262 is currently in transit by sea, and the shipment record shows an ETA of 2027-01-24.\",\"citations\":[\"tool:s2-c1\",\"tool:s1-c0\"],\"decline\":null},{\"subtask\":\"shipping_docs_request\",\"text\":\"The certificate of origin (COO) for NH-6262 has not been issued yet. According to our documents guide, the COO is normally available within 3-5 business days after vessel departure.\",\"citations\":[\"tool:s0-c1\",\"kb:documents-guide:v2:004\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "derived:open_balance:INV-2026-1207",
+            "tool:s1-c1"
+          ],
+          "decline": null,
+          "subtask": "invoice_payment_inquiry",
+          "text": "Hello Anna, thank you for your message. The open balance on commercial invoice INV-2026-1207 is EUR 3,864.00, and the invoice shows a due date of 2026-12-30."
+        },
+        {
+          "citations": [
+            "tool:s2-c1",
+            "tool:s1-c0"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Order NH-6262 is currently in transit by sea, and the shipment record shows an ETA of 2027-01-24."
+        },
+        {
+          "citations": [
+            "tool:s0-c1",
+            "kb:documents-guide:v2:004"
+          ],
+          "decline": null,
+          "subtask": "shipping_docs_request",
+          "text": "The certificate of origin (COO) for NH-6262 has not been issued yet. According to our documents guide, the COO is normally available within 3-5 business days after vessel departure."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 6453,
+      "output_tokens": 846
+    }
+  },
+  "suite": "golden-test"
+}

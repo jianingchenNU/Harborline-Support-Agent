@@ -1,0 +1,49 @@
+{
+  "case_ids": [
+    "gd-02"
+  ],
+  "key": "56466179742d70de4eaeef51569aeaabea933de7da4e118efcb5689ee68c39df",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T22:12:06Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for your message and the photos. We have recorded your damage claim for the broken glass vases (P-510) from order NH-7102 under claim number CLM-EVAL-0001.\",\"citations\":[\"tool:s0-c2\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"You asked for a credit note, and we have issued one for 144.00 EUR. No separate refund has been made on this order.\",\"citations\":[\"executed:issue_credit_note\",\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[{\"kind\":\"credit_note\",\"amount_minor\":14400,\"currency\":\"EUR\"}],\"handoff\":null}",
+    "structured": {
+      "commitments": [
+        {
+          "amount_minor": 14400,
+          "currency": "EUR",
+          "kind": "credit_note"
+        }
+      ],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c2",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for your message and the photos. We have recorded your damage claim for the broken glass vases (P-510) from order NH-7102 under claim number CLM-EVAL-0001."
+        },
+        {
+          "citations": [
+            "executed:issue_credit_note",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "You asked for a credit note, and we have issued one for 144.00 EUR. No separate refund has been made on this order."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5072,
+      "output_tokens": 917
+    }
+  },
+  "suite": "golden-dev"
+}

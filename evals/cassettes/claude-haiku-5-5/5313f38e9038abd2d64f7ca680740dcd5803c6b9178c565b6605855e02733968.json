@@ -1,0 +1,58 @@
+{
+  "case_ids": [
+    "gn-07"
+  ],
+  "key": "5313f38e9038abd2d64f7ca680740dcd5803c6b9178c565b6605855e02733968",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:17:01Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for counting and reporting this, Ms Berg.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks to the customer for reporting; process statement.\",\"supported\":true},{\"quote\":\"Our records show order NH-6120 (SO-2026-06120) with 400 pcs of W-352, and the shipment is marked as delivered in Aarhus.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-6120 / SO-2026-06120 has 400 pcs of W-352, status DELIVERED; the shipment at DKAAR (Aarhus) is DELIVERED per the B/L record.\",\"supported\":true},{\"quote\":\"A shortage claim, CLM-2026-0001, is registered for this order.\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001 of type shortage with status submitted exists.\",\"supported\":true},{\"quote\":\"We note that you do not need a replacement.\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:shortage_wrong_item\",\"reason\":\"Buyer's stated claim relates to shortage and refund request; statement about the customer's own report, not a promise.\",\"supported\":true},{\"quote\":\"A refund of 750.00 EUR has been issued for the missing pieces.\",\"kind\":\"money\",\"fact\":\"executed:issue_refund\",\"reason\":\"Executed refund is 75000 minor units EUR, i.e. 750.00 EUR, and the claim amount is also 750.00 EUR; matches.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for counting and reporting this, Ms Berg.",
+          "reason": "Thanks to the customer for reporting; process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Our records show order NH-6120 (SO-2026-06120) with 400 pcs of W-352, and the shipment is marked as delivered in Aarhus.",
+          "reason": "Order NH-6120 / SO-2026-06120 has 400 pcs of W-352, status DELIVERED; the shipment at DKAAR (Aarhus) is DELIVERED per the B/L record.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "A shortage claim, CLM-2026-0001, is registered for this order.",
+          "reason": "Claim CLM-2026-0001 of type shortage with status submitted exists.",
+          "supported": true
+        },
+        {
+          "fact": "derived:claimed_by_buyer:shortage_wrong_item",
+          "kind": "other",
+          "quote": "We note that you do not need a replacement.",
+          "reason": "Buyer's stated claim relates to shortage and refund request; statement about the customer's own report, not a promise.",
+          "supported": true
+        },
+        {
+          "fact": "executed:issue_refund",
+          "kind": "money",
+          "quote": "A refund of 750.00 EUR has been issued for the missing pieces.",
+          "reason": "Executed refund is 75000 minor units EUR, i.e. 750.00 EUR, and the claim amount is also 750.00 EUR; matches.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4421,
+      "output_tokens": 531
+    }
+  },
+  "suite": "golden-test"
+}

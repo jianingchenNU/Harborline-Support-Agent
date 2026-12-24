@@ -1,8 +1,8 @@
 {
   "built_at": "2026-12-24T10:31:19Z",
   "counts": {
-    "embeddings": 8,
-    "rerank": 160
+    "embeddings": 9,
+    "rerank": 180
   },
   "embedding_dim": 1024,
   "embedding_model": "BAAI/bge-m3",

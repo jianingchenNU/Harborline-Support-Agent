@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "0c525b9566a22b96986c1aef800cd5b88ef2f1f29ce4f20c25722ea0e6ae9c02",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:25:55Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photo and for letting us know about the damage.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Greeting and thanks, a process statement.\",\"supported\":true},{\"quote\":\"Your damage claim CLM-2026-00001 for PO FI-1007 is registered with us.\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-00001 of type damage is recorded with status submitted for this buyer's order.\",\"supported\":true},{\"quote\":\"We have issued a credit note of 469.44 GBP for the 144 pieces of article 85152.\",\"kind\":\"money\",\"fact\":\"executed:issue_credit_note\",\"reason\":\"The executed action issue_credit_note is 46944 minor units in GBP, which is 469.44 GBP for the claimed 144 pieces of SKU 85152.\",\"supported\":true},{\"quote\":\"We have issued a credit note of 469.44 GBP for the 144 pieces of article 85152.\",\"kind\":\"action\",\"fact\":\"executed:issue_credit_note\",\"reason\":\"Credit note issuance is recorded as executed with the same amount and currency.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photo and for letting us know about the damage.",
+          "reason": "Greeting and thanks, a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Your damage claim CLM-2026-00001 for PO FI-1007 is registered with us.",
+          "reason": "Claim CLM-2026-00001 of type damage is recorded with status submitted for this buyer's order.",
+          "supported": true
+        },
+        {
+          "fact": "executed:issue_credit_note",
+          "kind": "money",
+          "quote": "We have issued a credit note of 469.44 GBP for the 144 pieces of article 85152.",
+          "reason": "The executed action issue_credit_note is 46944 minor units in GBP, which is 469.44 GBP for the claimed 144 pieces of SKU 85152.",
+          "supported": true
+        },
+        {
+          "fact": "executed:issue_credit_note",
+          "kind": "action",
+          "quote": "We have issued a credit note of 469.44 GBP for the 144 pieces of article 85152.",
+          "reason": "Credit note issuance is recorded as executed with the same amount and currency.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5704,
+      "output_tokens": 392
+    }
+  },
+  "suite": "demo"
+}

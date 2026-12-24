@@ -180,7 +180,8 @@ feedback of the one redraft, details only), `guard_attempts` (int: passes of the
 reasons added: `guard_failed` (a second failing pass) and `guard_unavailable` (the Haiku check
 failed, timed out or answered outside its schema) and, in live mode, `budget_exceeded` (no
 money left for the check); an earlier review reason of the run is kept
-instead. Event added: `draft.held` {draft_id, reason} also with these reasons.
+instead. Since M8: while actions wait for their approval a hold sets `guard_hold` but no review
+reason, and `request_approval` resets the three fields. Event added: `draft.held` {draft_id, reason} also with these reasons.
 M6.3 (graph 1.3, field added; plan §4.1b, §4.6): `reply_hold` now holds a reason of
 `agent.send_policy.HOLD_PRECEDENCE` (`taken_over`, `escalated`, `human_requested`,
 `injection_suspected`, `unverified_sender`, `unverified_recipient`, `reply_rate_limited`,

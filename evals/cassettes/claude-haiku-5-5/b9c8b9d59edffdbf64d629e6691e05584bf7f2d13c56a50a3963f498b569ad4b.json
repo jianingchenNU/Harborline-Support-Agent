@@ -1,0 +1,79 @@
+{
+  "case_ids": [
+    "gd-02"
+  ],
+  "key": "b9c8b9d59edffdbf64d629e6691e05584bf7f2d13c56a50a3963f498b569ad4b",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:11:58Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for your message and the photos of the broken glass vases (P-510) from order NH-7102.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks and acknowledgment of the customer's own report; no promise.\",\"supported\":true},{\"quote\":\"Your claim has been assessed\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"The damage_claim verdict exists, so the claim was assessed.\",\"supported\":true},{\"quote\":\"the amount eligible under our claims policy is EUR 144.00\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict grants eligible_amount 14400 minor units EUR, which is EUR 144.00.\",\"supported\":true},{\"quote\":\"This amount needs internal approval before we can confirm it\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict decision is needs_approval, so confirmation is pending approval.\",\"supported\":true},{\"quote\":\"a colleague will follow up with you on the outcome\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Process statement that a colleague follows up; no date or result promised.\",\"supported\":true},{\"quote\":\"The same assessment applies to your request for compensation\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"The refund_request verdict carries the same eligible amount and needs_approval decision.\",\"supported\":true},{\"quote\":\"it needs internal approval before we can confirm how it will be settled\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"Verdict decision is needs_approval.\",\"supported\":true},{\"quote\":\"A colleague will get back to you once it has been reviewed.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Process statement that a colleague writes again; no date or result promised.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for your message and the photos of the broken glass vases (P-510) from order NH-7102.",
+          "reason": "Thanks and acknowledgment of the customer's own report; no promise.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "Your claim has been assessed",
+          "reason": "The damage_claim verdict exists, so the claim was assessed.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "the amount eligible under our claims policy is EUR 144.00",
+          "reason": "Verdict grants eligible_amount 14400 minor units EUR, which is EUR 144.00.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "This amount needs internal approval before we can confirm it",
+          "reason": "Verdict decision is needs_approval, so confirmation is pending approval.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "a colleague will follow up with you on the outcome",
+          "reason": "Process statement that a colleague follows up; no date or result promised.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "The same assessment applies to your request for compensation",
+          "reason": "The refund_request verdict carries the same eligible amount and needs_approval decision.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "it needs internal approval before we can confirm how it will be settled",
+          "reason": "Verdict decision is needs_approval.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will get back to you once it has been reviewed.",
+          "reason": "Process statement that a colleague writes again; no date or result promised.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4576,
+      "output_tokens": 608
+    }
+  },
+  "suite": "golden-dev"
+}

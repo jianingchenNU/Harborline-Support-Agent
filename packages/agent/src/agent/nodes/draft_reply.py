@@ -112,10 +112,11 @@ from agent.drafting.version import (
 from agent.llm.failures import failure_reason
 from agent.nodes.classify import build_input, message_input
 from agent.nodes.request_approval import actions_await_request
+from agent.normalize.language import DEFAULT_LANGUAGE
 from agent.normalize.text import strip_quotes_and_signature
 from agent.prompt_files import load_prompt
 from agent.sop.context import from_ticket_buyer
-from agent.sop.facts import document_types_of, documents_issued
+from agent.sop.facts import CLAIM_LINES, claim_lines_of, document_types_of, documents_issued
 from agent.state import TicketState
 from agent.tools.kb_search import KbSearchInput, kb_search
 from common.approvals.models import DECIDED_DRAFT_STATUSES, Notification, ReplyDraft
@@ -258,7 +259,10 @@ def all_rejected(state: Mapping[str, Any]) -> bool:
 def draft_kind(state: Mapping[str, Any], ask_for: Sequence[str]) -> str:
     if phase_of(state) == PHASE_REJECTED or all_rejected(state):
         return DECLINE
-    if state.get("review_reason") == NEEDS_INFO and ask_for:
+    asked = state.get("review_reason") == NEEDS_INFO or any(
+        r.get("review_reason") == NEEDS_INFO for r in records(state.get("sop_results"))
+    )
+    if asked and ask_for:
         return CLARIFYING
     return REPLY
 
@@ -338,6 +342,12 @@ class Read:
     earlier: list[EarlierMessage] = field(default_factory=list[EarlierMessage])
     approved: dict[str, Any] | None = None
     has_drafts: bool = False
+    translated: bool = False  # the classifier read our English translation
+
+
+def was_translated(message: Message) -> bool:
+    """`body_en` is our translation, not the mail itself (`normalize` copies an English mail)."""
+    return bool(message.body_en) and message.language not in (None, DEFAULT_LANGUAGE)
 
 
 def _earlier_text(message: Message) -> str:
@@ -411,6 +421,7 @@ async def read_run(ctx: RunContext, state: TicketState) -> Read:
                 "status": approved.status,
             },
             has_drafts=bool(drafts),
+            translated=was_translated(message),
         )
         await session.rollback()
     return read
@@ -561,6 +572,19 @@ def guard_feedback(findings: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join([*lines, FEEDBACK_NOTE]) if lines else ""
 
 
+def claimed_facts(sop_results: Sequence[Mapping[str, Any]]) -> list[Fact]:
+    """The typed claim lines that a verdict was calculated with, marked as the buyer's statement."""
+    found: list[Fact] = []
+    for result in sop_results:
+        facts = cast(Mapping[str, Any], result.get("facts") or {})
+        lines = claim_lines_of(facts.get(CLAIM_LINES))
+        if lines is None or not isinstance(result.get("verdict"), Mapping):
+            continue
+        content = {"stated_by": "buyer", "confirmed_by_us": False, "claimed_lines": lines}
+        found.append(Fact(f"derived:claimed_by_buyer:{result.get('intent')}", content))
+    return found
+
+
 def facts_of(data: DraftContextInput, cited: Sequence[str]) -> list[Fact]:
     """M8.0: what the model check judges the draft against: every fact of the context, and of the
     retrieved documents those the draft cites."""
@@ -595,7 +619,9 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
         return await record_update(ctx, NAME, update, seq=seq)
 
     sop_results = list(state.get("sop_results") or [])
-    language = reply_language(read.language_text)
+    language = reply_language(
+        read.language_text, state.get("classification"), translated=read.translated
+    )
     not_issued = not_issued_documents(sop_results) if read.from_buyer else []
     ask_for = ask_for_of(sop_results, not_issued=bool(not_issued))
     kind = draft_kind(state, ask_for)
@@ -618,6 +644,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
             # the knowledge base was the only ground: no draft without it
             update = {"path": [NAME], "review_reason": retrieved.reason}
             return await record_update(ctx, NAME, update, seq=seq)
+    claimed = claimed_facts(sop_results) if read.from_buyer else []
     derived = derived_facts(tools)
     not_found = (
         not_found_facts(sop_results, message_text=f"{read.subject}\n{read.language_text}")
@@ -749,7 +776,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 status=READY,
                 author=ACTOR,
                 evidence_snapshot=snapshot,
-                facts=to_json(facts_of(data, _citations(output))),
+                facts=to_json([*facts_of(data, _citations(output)), *claimed]),
             )
         )
         await session.flush()

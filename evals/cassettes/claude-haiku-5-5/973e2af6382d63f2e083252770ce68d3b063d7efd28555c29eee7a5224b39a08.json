@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "demo-2"
+  ],
+  "key": "973e2af6382d63f2e083252770ce68d3b063d7efd28555c29eee7a5224b39a08",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:25:42Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for your report and the photo of the damaged goods.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's report; process statement.\",\"supported\":true},{\"quote\":\"I am sorry to hear that the 144 pieces of article 85152 on PO FI-1007 arrived damaged.\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:damage_claim\",\"reason\":\"Apology; restates the customer's claim of 144 units of SKU 85152 on PO FI-1007, which the buyer stated.\",\"supported\":true},{\"quote\":\"Your damage claim needs internal approval before any amount can be confirmed, so I cannot confirm an outcome yet.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict is needs_approval; no amount confirmed, no outcome promised.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you on the next steps.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Passing the case to a colleague without a date or result is a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for your report and the photo of the damaged goods.",
+          "reason": "Thanks for the customer's report; process statement.",
+          "supported": true
+        },
+        {
+          "fact": "derived:claimed_by_buyer:damage_claim",
+          "kind": "other",
+          "quote": "I am sorry to hear that the 144 pieces of article 85152 on PO FI-1007 arrived damaged.",
+          "reason": "Apology; restates the customer's claim of 144 units of SKU 85152 on PO FI-1007, which the buyer stated.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "Your damage claim needs internal approval before any amount can be confirmed, so I cannot confirm an outcome yet.",
+          "reason": "Verdict is needs_approval; no amount confirmed, no outcome promised.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will follow up with you on the next steps.",
+          "reason": "Passing the case to a colleague without a date or result is a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5740,
+      "output_tokens": 371
+    }
+  },
+  "suite": "demo"
+}

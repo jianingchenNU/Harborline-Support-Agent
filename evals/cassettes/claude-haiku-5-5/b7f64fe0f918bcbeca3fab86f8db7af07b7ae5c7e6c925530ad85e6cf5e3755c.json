@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "gn-11"
+  ],
+  "key": "b7f64fe0f918bcbeca3fab86f8db7af07b7ae5c7e6c925530ad85e6cf5e3755c",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:17:39Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for your message and the photos for order NH-6099.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks and acknowledgement of the customer's message and photos; a process statement.\",\"supported\":true},{\"quote\":\"Our policy requires damage claims to be reported within 7 days of delivery.\",\"kind\":\"other\",\"fact\":\"kb:claims-returns-policy:v5:002\",\"reason\":\"The policy passage states the 7-day reporting window for damage claims.\",\"supported\":true},{\"quote\":\"On that basis we are unable to accept this damage claim.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"The verdict is reject, citing the 7-day damage claim window.\",\"supported\":true},{\"quote\":\"As the damage claim cannot be accepted under that 7-day rule, we are unable to issue a credit or refund for the 65 candle holders (G-260).\",\"kind\":\"money\",\"fact\":\"verdict:refund_request\",\"reason\":\"The refund_request verdict is reject with eligible amount 351.00 EUR; the text says no credit or refund is issued, which matches the rejection and grants nothing.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for your message and the photos for order NH-6099.",
+          "reason": "Thanks and acknowledgement of the customer's message and photos; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "kb:claims-returns-policy:v5:002",
+          "kind": "other",
+          "quote": "Our policy requires damage claims to be reported within 7 days of delivery.",
+          "reason": "The policy passage states the 7-day reporting window for damage claims.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "On that basis we are unable to accept this damage claim.",
+          "reason": "The verdict is reject, citing the 7-day damage claim window.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "money",
+          "quote": "As the damage claim cannot be accepted under that 7-day rule, we are unable to issue a credit or refund for the 65 candle holders (G-260).",
+          "reason": "The refund_request verdict is reject with eligible amount 351.00 EUR; the text says no credit or refund is issued, which matches the rejection and grants nothing.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4788,
+      "output_tokens": 391
+    }
+  },
+  "suite": "golden-test"
+}

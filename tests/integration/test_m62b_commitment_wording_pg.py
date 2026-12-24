@@ -5,7 +5,7 @@ as commitment wording is `amount_mismatch`, whatever else it traces to."
 
 A real claim run whose verdict is EUR 96.00 and whose order read carries EUR 11,000.00 (the order
 total) and EUR 3,300.00 (paid): promising a traced tool amount is redrafted once and, if repeated,
-held with `guard_failed`; stating it as information passes.
+held; stating it as information passes.
 """
 
 from __future__ import annotations
@@ -92,11 +92,12 @@ async def test_promising_a_tool_traced_amount_is_redrafted_and_the_authorised_pr
     assert len(guard_requests(run.fast)) == 1  # only the code-clean second pass reached Haiku
 
 
-async def test_repeating_the_promise_ends_in_guard_failed_without_a_haiku_call(
+async def test_repeating_the_promise_holds_the_draft_without_a_haiku_call(
     intake: IntakeEnv,
 ) -> None:
     run = await claim_run(intake, say("We will refund EUR 3,300.00 that you paid."))
-    assert (run.ticket.status, run.ticket.status_reason) == ("human_review", "guard_failed")
+    assert run.ticket.status == "awaiting_approval"  # the claim still goes to its approver
+    assert max(run.drafts, key=lambda d: d["version"])["status"] == "held"
     assert guard_requests(run.fast) == []
 
 

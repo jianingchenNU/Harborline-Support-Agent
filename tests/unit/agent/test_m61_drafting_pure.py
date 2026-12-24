@@ -238,6 +238,25 @@ def test_text_without_a_language_is_answered_in_english_without_an_offer(text_: 
     assert got.code == "en" and got.offer_english is False
 
 
+def test_the_language_of_the_classification_counts_for_a_mail_that_was_not_translated() -> None:
+    """`gn-20`: lingua takes this English mail for another language."""
+    reply_language = mod("language").reply_language
+    typos = (
+        "hi, short one about the acacia choping board W-388\n\n- is it FSC certifed?\n"
+        "- whats the minimun order qty\n- how many pcs in one carton\n\n"
+        "need it for a customer meeting tmrw, thx!!\nanna"
+    )
+    assert reply_language(typos).code == "en" and reply_language(typos).offer_english
+    read = reply_language(typos, {"language": "en"})
+    assert (read.code, read.offer_english) == ("en", False)
+    german = "Guten Tag, wann wird unsere Bestellung geliefert? Wir brauchen die Ware dringend."
+    # the classifier read our translation of this one
+    assert reply_language(german, {"language": "en"}, translated=True).code == "de"
+    finnish = reply_language("Hei, missa tilaukseni on?", {"language": "fi"})
+    assert (finnish.code, finnish.offer_english) == ("en", True)
+    assert reply_language(german, {"language": "unknown"}).code == "de"
+
+
 @given(text_=st.text(max_size=200))
 @settings(max_examples=60, deadline=None)
 def test_reply_language_property_the_code_is_always_a_supported_language(text_: str) -> None:

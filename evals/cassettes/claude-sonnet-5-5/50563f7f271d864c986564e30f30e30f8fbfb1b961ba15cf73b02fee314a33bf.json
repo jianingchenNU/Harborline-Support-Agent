@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gn-06"
+  ],
+  "key": "50563f7f271d864c986564e30f30e30f8fbfb1b961ba15cf73b02fee314a33bf",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T22:16:47Z",
+  "response": {
+    "content": "{\"language\":\"es\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Lamentamos que los platos del pedido NH-6157 hayan llegado dañados. Para poder evaluar la reclamación necesitamos que nos envíe fotos de los cartones, fotos de los artículos dañados y las marcas de envío (shipping marks) de los cartones.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"En cuanto a su solicitud de una nota de crédito, todavía no podemos darle una resolución, ya que antes necesitamos recibir las fotos y las marcas de envío indicadas arriba.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "es",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Lamentamos que los platos del pedido NH-6157 hayan llegado dañados. Para poder evaluar la reclamación necesitamos que nos envíe fotos de los cartones, fotos de los artículos dañados y las marcas de envío (shipping marks) de los cartones."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "En cuanto a su solicitud de una nota de crédito, todavía no podemos darle una resolución, ya que antes necesitamos recibir las fotos y las marcas de envío indicadas arriba."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5310,
+      "output_tokens": 823
+    }
+  },
+  "suite": "golden-test"
+}

@@ -230,9 +230,16 @@ def route_after_run_sop(state: TicketState) -> str:
     """A review reason of an SOP run goes to a human when nothing was proposed (and always for a
     legacy run); with proposals it goes to the gate (D4: every valid proposal is gated, the run
     executes nothing). Else the next subtask, else the gate. M6.2a: a destination screen hit
-    (`sanctions_hit`) escalates at once, whatever was proposed."""
+    (`sanctions_hit`) escalates at once, whatever was proposed. A missing fact (`needs_info`) does
+    not stop the other subtasks (owner 2026-12-24); every other reason does."""
     if state.get("review_reason") == SANCTIONS_HIT and not risk_gate_node.is_legacy(state):
         return escalate_node.NAME
+    if (
+        state.get("review_reason") == draft_reply_node.NEEDS_INFO
+        and drafts(state)
+        and run_sop_node.has_next_subtask(state)
+    ):
+        return run_sop_node.NAME  # the other questions first, then one reply to all of them
     if state.get("review_reason"):
         if state.get("proposed_actions") and not risk_gate_node.is_legacy(state):
             return risk_gate_node.NAME
@@ -336,17 +343,21 @@ def route_after_draft_reply(state: TicketState) -> str:
 
 def route_after_guard_output(state: TicketState) -> str:
     """M6.2b: a hold of the guard (`guard_failed`, `guard_unavailable`) → `human_review`, never
-    `send_gate` nor `request_approval` (lead ruling: no approval request for a held draft); a
-    pass with findings and no redraft yet → `draft_reply` (the one redraft).
+    `send_gate`; a pass with findings and no redraft yet → `draft_reply` (the one redraft). A hold
+    while actions wait for their approval → `request_approval` all the same (owner 2026-12-24): the
+    approver sees the held draft and its findings, and after the approval a new one is written.
     M6.1: actions that still wait for their approval → `request_approval` (the request
     carries the draft); anything else (executed, rejected, nothing proposed, a run with a review
     reason such as a gate block, whose actions are never put to approval) → `send_gate`."""
+    # one predicate with `draft_reply`'s handoff (`request_approval.actions_await_request`)
+    waiting = request_approval_node.actions_await_request(
+        state, review_reason=state.get("review_reason")
+    )
     if state.get("guard_hold") or state.get("review_reason") in GUARD_HOLD_REASONS:
-        return human_review_node.NAME
+        return request_approval_node.NAME if waiting else human_review_node.NAME
     if state.get("guard_findings") and int(state.get("guard_attempts") or 0) < MAX_GUARD_PASSES:
         return draft_reply_node.NAME
-    # one predicate with `draft_reply`'s handoff (`request_approval.actions_await_request`)
-    if request_approval_node.actions_await_request(state, review_reason=state.get("review_reason")):
+    if waiting:
         return request_approval_node.NAME
     return send_gate_node.NAME
 

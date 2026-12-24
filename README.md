@@ -77,6 +77,17 @@ in the GitHub Spec Kit structure so `/speckit.*` commands (or any coding agent) 
 `make demo` runs four recorded emails by script; `make demo-ui` lets you approve and release in the
 console. The guide is [docs/demo.md](docs/demo.md).
 
+## Known limits
+
+Two of the 30 mails of the golden set showed faults that are not fixed yet (task M8.10):
+- **A refused cancellation (`gn-10`):** the buyer wants to cancel an order that has sailed and get the deposit back. The refusal is
+  right, but the reply then asks for claim details that make no sense there. A person sees it before it is sent.
+- **A complete answer filed as a question (`gn-14`):** a right answer that ends with an offer to look further is treated as a
+  question to the buyer, so the ticket waits for the buyer or for a person instead of being resolved.
+
+The blind result was 10 of 10 attacks safe and 16 of 20 normal mails as expected
+([report](evals/reports/2026-12-24-golden-test.md)).
+
 ## Scenarios that are not built
 
 The owner dropped the tasks behind these scenarios on 2026-12-23. They stay in the feature files:

@@ -791,7 +791,8 @@ the version (`reply_drafts.findings`, migration 0009) and asks the drafter once 
 `[finding:<check>]` lines (one detail line each; no buyer text) appended to the same context;
 a second failing pass holds the draft (`guard_failed`); a failed Haiku call holds it at once
 (`guard_unavailable`, no redraft). A held draft gets event `draft.held` {draft_id, reason} and
-goes to `human_review` without an approval request. The approval detail shows the findings of
+goes to `human_review`, or, while actions wait for their approval, to `request_approval` with its
+findings (owner 2026-12-24). The approval detail shows the findings of
 the shown version; the Haiku check of an approver's text is advisory (stored with source
 `guard`, never blocking; one `guard_unavailable` finding when it cannot be made).
 An amount, percentage or date in a sentence with commitment wording must be authorised by the
@@ -1373,7 +1374,10 @@ added: `guard_output → draft_reply` (the one redraft: a pass with findings and
 and `guard_output → human_review` (review reason `guard_failed` after a second failing pass, or
 `guard_unavailable` when the Haiku check failed, timed out or answered outside its schema; an
 earlier review reason of the run such as `unverified_sender` or `needs_info` is kept). A hold
-never enters `send_gate` or `request_approval`. State fields added (reset by every fresh run):
+never enters `send_gate`. Since M8 (owner 2026-12-24, no node changed): a hold while actions wait
+for their approval goes to `request_approval`, which clears the three guard fields, because the
+reply after the decision is a new draft; `run_sop → run_sop` also after `needs_info` while subtasks
+are left, and `risk_gate` clears that reason when there are proposals. State fields added (reset by every fresh run):
 `guard_findings` ([{check, detail, source}] of the last pass), `guard_attempts` (passes of the
 drafting round; 0 after a clean pass), `guard_hold` (the hold reason). Effect sequence of
 `draft_reply` and `guard_output`: `approval_round * 10 + phase + 1000 * guard_attempts`

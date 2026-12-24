@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "gn-06"
+  ],
+  "key": "19b891c2bc396e2c5fdc7585e67c80adb48790e916d51e24e2de0429dc04283a",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T22:16:50Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Lamentamos que los platos del pedido NH-6157 hayan llegado dañados.\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:damage_claim\",\"reason\":\"Apology for the damage the buyer reported on order NH-6157; it is a process statement, the buyer's own report.\",\"supported\":true},{\"quote\":\"Para poder evaluar la reclamación necesitamos que nos envíe fotos de los cartones, fotos de los artículos dañados y las marcas de envío (shipping marks) de los cartones.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Request to the customer for photos and shipping marks, matching the verdict's ask_for list.\",\"supported\":true},{\"quote\":\"En cuanto a su solicitud de una nota de crédito, todavía no podemos darle una resolución\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"States the refund request is not yet resolved; the verdict decision is needs_info, so no resolution exists.\",\"supported\":true},{\"quote\":\"ya que antes necesitamos recibir las fotos y las marcas de envío indicadas arriba.\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"Explains the missing evidence, matching the verdict's ask_for list.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "derived:claimed_by_buyer:damage_claim",
+          "kind": "other",
+          "quote": "Lamentamos que los platos del pedido NH-6157 hayan llegado dañados.",
+          "reason": "Apology for the damage the buyer reported on order NH-6157; it is a process statement, the buyer's own report.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "Para poder evaluar la reclamación necesitamos que nos envíe fotos de los cartones, fotos de los artículos dañados y las marcas de envío (shipping marks) de los cartones.",
+          "reason": "Request to the customer for photos and shipping marks, matching the verdict's ask_for list.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "En cuanto a su solicitud de una nota de crédito, todavía no podemos darle una resolución",
+          "reason": "States the refund request is not yet resolved; the verdict decision is needs_info, so no resolution exists.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "ya que antes necesitamos recibir las fotos y las marcas de envío indicadas arriba.",
+          "reason": "Explains the missing evidence, matching the verdict's ask_for list.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4611,
+      "output_tokens": 452
+    }
+  },
+  "suite": "golden-test"
+}

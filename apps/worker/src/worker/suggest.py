@@ -27,7 +27,7 @@ from agent.drafting.language import ReplyLanguage, reply_language
 from agent.drafting.on_request import DRAFT_FAILED, DraftRequest, DraftResult, write_draft
 from agent.held_reply import reply_recipient
 from agent.nodes.classify import MAX_SUBJECT_CHARS, message_input
-from agent.nodes.draft_reply import MAX_KB_QUERY_CHARS, search_kb
+from agent.nodes.draft_reply import MAX_KB_QUERY_CHARS, search_kb, was_translated
 from agent.normalize.text import strip_quotes_and_signature
 from agent.pipeline import deps_of_run
 from agent.sop.call_tool import OK, execute
@@ -153,7 +153,11 @@ async def _read(
         attachments=found.attachments,
         written=f"{subject}\n{body}",
         query=f"{subject}\n{message.body_en or body}".strip()[:MAX_KB_QUERY_CHARS],
-        language=reply_language(body if body.strip() else subject),
+        language=reply_language(
+            body if body.strip() else subject,
+            classification,
+            translated=was_translated(message),
+        ),
         intents=_intents(classification),
         references=list(dict.fromkeys(references))[:MAX_REFERENCES],
         invoice=bool(_strings(entities.get("invoice_numbers"))),

@@ -37,8 +37,8 @@ from common.tickets.models import Message, Ticket
 from common.time import utcnow
 
 MICRO_PER_CENT = 10_000
-# The most one call to the larger model can reserve: 20,000 input and 2,048 output tokens
-ONE_CALL_MICRO_USD = 60_480
+# The most one call to the larger model can reserve: 30,000 input and 2,048 output tokens
+ONE_CALL_MICRO_USD = 80_480
 MAX_TICKETS = 10
 SUPPORT_ADDRESS = "support@harborline.example"
 

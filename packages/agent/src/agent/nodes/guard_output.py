@@ -66,6 +66,7 @@ from agent.nodes.draft_reply import (
     subtask_order,
     verdict_view,
 )
+from agent.nodes.request_approval import actions_await_request
 from agent.state import TicketState
 from agent.tools.kb_search import render_retrieved
 from common.approvals.models import ReplyDraft
@@ -435,7 +436,10 @@ async def guard_output(state: TicketState, config: RunnableConfig) -> dict[str, 
             )
             out["draft"] = {**draft, "status": HELD}
             out["guard_hold"] = hold
-            out["review_reason"] = state.get("review_reason") or hold
+            # while actions wait for an approval the hold is the draft's, not the run's: the
+            # approver gets the request, with this draft and its findings
+            if not actions_await_request(state, review_reason=state.get("review_reason")):
+                out["review_reason"] = state.get("review_reason") or hold
         await session.execute(
             update(ReplyDraft)
             .where(ReplyDraft.id == UUID(draft_id), ReplyDraft.status != APPROVED)
