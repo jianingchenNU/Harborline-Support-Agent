@@ -4,8 +4,14 @@
 
 ### Owner decision
 1. **M8.0 and M8.0b are accepted** with the agent decisions of v1.1.27; PR #11 is merged as 332ceff.
-2. **The rest of M8 is one phase with one PR.** The plan is `m8b-plan.md`. No code before the owner approves it; until then no
-   container makes a live model call.
+2. **The rest of M8 is one phase with one PR.** The plan `m8b-plan.md` is approved. The limit is USD 1.50 for the phase; the
+   recording limit of M8 goes from USD 1.00 to USD 1.70.
+3. **One exception to "no live call from a container":** the worker of `make demo-live`. Live use has its own budget of USD 0.50 per day.
+4. **A running demo clock** is allowed in live mode, only with the fake ERP and the demo database.
+5. **Changes to the plan:** the model check of a person's text becomes a job of the worker (advice; sending never waits for it);
+   no command prints the key; live mode with the form comes first; traces stop above about 4 GB of memory; `docs/demo.md`
+   explains `make demo-live`.
+6. **Open scenarios** as in section 6 of the plan; the owner changes the two event names in `11`.
 
 ## v1.1.27 — 2026-12-23 (the plan for M8.0 and M8.0b is approved)
 

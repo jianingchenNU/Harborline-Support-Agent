@@ -1,6 +1,6 @@
 # The rest of M8: a live demo, small traces, a small golden set
 
-Status: **waiting for the owner's approval** (written 2026-12-24). No code before that.
+Status: **approved by the owner with five changes, 2026-12-24** (changelog v1.1.28; they are worked in below).
 One branch (`m8-live-demo`), one PR, one gate review, one check of its fixes. Same standard as M7b: features first, few tests.
 
 ## 1. What you can do afterwards
@@ -32,6 +32,8 @@ A live mode for models exists since M5 (`MODEL_MODE=live`, every call reserved i
 - In this mode the worker does not restart by itself, so a reboot of the machine does not bring live mode back.
 - `make up`, `make demo` and `make demo-ui` replace that worker with one without the key. Tests check that no other compose file, make
   target or CI job names the key.
+- No command is run that would print the key: no `docker inspect`, `docker compose config` or `env` on the live worker or with the live
+  compose file. Tests use a made-up value.
 - Whoever can use Docker on this machine can read the key from the running container, as with any setting of a container.
 - All ports stay on 127.0.0.1.
 
@@ -66,9 +68,10 @@ Order FI-1007 can be claimed for five days after the start; a new start begins a
 It builds a fresh demo database, as `make demo` does, so tickets of the last session are gone and the cost of the day is not. It sends no mail by itself.
 It writes the sign-in file for Sam, Fei and Lee and prints its path.
 
-### 2.7 One gap
-When you type a reply yourself, the page keeps saying "Model check: not checked". That check runs in the API, and the key goes to the
-worker only. The code checks run as always, and drafts from "Draft with AI" are checked, because the worker writes them.
+### 2.7 The model check of a text you type
+The check runs as a job of the worker, like "Draft with AI", because the key goes to the worker only. "Check the text" shows
+the model's advice in live mode. It stays advice, and sending never waits for it. In replay the page keeps saying "not checked". Its cost
+counts towards the daily budget.
 
 ## 3. Traces (M8.2)
 
@@ -79,7 +82,8 @@ worker only. The code checks run as always, and drafts from "Draft with AI" are 
   exported and nothing waits for it. Langfuse accepts OpenTelemetry directly and takes our own cost figures (checked in its 4.97.0 source).
 - The trace id comes from the message id, so an approval days later continues the same trace. New audit events store it.
 - The audit trail shows "Open trace" when Langfuse is configured.
-- Not known yet: how much memory Langfuse needs here beside the demo. I measure it and write it into the guide.
+- Not known yet: how much memory Langfuse needs here beside the demo. I measure it and write it into the guide. Above about 4 GB
+  the item stops and is reported instead of tuned.
 
 ## 4. Golden set (M8.3)
 
@@ -111,7 +115,7 @@ worker only. The code checks run as always, and drafts from "Draft with AI" are 
 3. A call that could pass the daily cap is not made; the ticket goes to a person with `budget_exceeded`, and the console says why.
 4. The amount spent today survives a restart; on the next day calls are possible again.
 5. The console shows live mode and today's spend.
-6. In live mode a rejected approval leads to a decline draft that a person must release.
+6. In live mode a rejected approval leads to a decline draft that a person must release (covered by `06`; one ordinary test).
 7. "Check the sender again" lets a person answer a buyer who is now known, and starts no agent run.
 8. "Check the sender again" changes nothing for a sender who is still unknown or belongs to another buyer.
 9. A trace holds steps, tools, tokens and cost, and no text of the mail or the reply.
@@ -126,7 +130,7 @@ Tests use fake models. They never use the key.
 | `10` Worker crash resumes from the last checkpoint | bind; the behaviour exists |
 | `11` Audit rows cannot be modified | bind; the behaviour exists |
 | `11` Traces link to tickets | build and bind (section 3) |
-| `11` Every decision is in the append-only audit log | **cannot be built as written:** our events are called `message.classified` and `sop.verdict`, the scenario says `classified` and `policy.verdict`. If you change these two names, I bind it |
+| `11` Every decision is in the append-only audit log | **cannot be built as written:** our events are called `message.classified` and `sop.verdict`, the scenario says `classified` and `policy.verdict`. The owner changes these two names; then it is bound |
 | `10` Fallback provider | not built: a second provider, a second key |
 | `10` Read tool timeout is retried, … | not built as written: a read is not retried, and a write is repeated under the same idempotency key without asking first |
 | `10` Deploy is blocked when pending approvals reference a removed node | not built; the demo has no second version running |
@@ -150,19 +154,17 @@ Your own use of the live demo is extra: at most USD 0.50 per day. The models sta
 
 ## 8. Time
 
-About 3 to 4 hours of my working time after approval, in this order: live mode with cap and form, sender check and M8.8, traces, golden set, M8.6, documents, gate review.
+About 3 to 4 hours of my working time after approval, in this order: live mode with cap and form (pushed when it works end to end), sender check and M8.8, traces, golden set, M8.6, documents, gate review.
 Basis: M8.0 and M8.0b took about 1.5 hours from approval to the PR, and this is two to three times as much. CI and your feature file come on top.
 
 ## 9. What I leave out
 
 - Fallback provider, circuit breaker, and retries of read tools.
-- The model's advice on a text you type in live mode (2.7).
 - More buyers than the four, a buyer's inbox in the console (answers are in the test mailbox), and live mode on a server.
 - Presidio, Grafana, prompt versions and scores in Langfuse.
 - New recordings of older test sets, and judges.
-- **The first thing to drop if you want it smaller:** the traces. They are the largest item after live mode and the demo works without them.
 
-## 10. Your decisions
+## 10. Decisions of the owner (all approved, 2026-12-24)
 
 1. The plan, with one PR.
 2. "No live call from a container" gets one exception: the worker of `make demo-live`.
