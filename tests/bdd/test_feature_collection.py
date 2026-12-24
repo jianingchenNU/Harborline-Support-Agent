@@ -29,8 +29,8 @@ def _registered_markers(config: pytest.Config) -> set[str]:
     return {line.split(":", 1)[0].strip() for line in config.getini("markers")}
 
 
-def test_exactly_the_fourteen_feature_files_are_parsed() -> None:
-    assert len(FEATURE_FILES) == 14  # 14_console added by the owner (M7 task 0)
+def test_exactly_the_fifteen_feature_files_are_parsed() -> None:
+    assert len(FEATURE_FILES) == 15  # 15_console_replies added by the owner (M7b)
     assert set(_parse_all()) == {p.name for p in FEATURE_FILES}
 
 
@@ -538,20 +538,18 @@ def test_every_scenario_of_01_to_09_is_bound_or_deferred() -> None:
     assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 
 
-# --- completeness (M7.B6): every scenario of 14 is bound, none deferred -----------------------------
-CONSOLE_FEATURE = "14_console.feature"
-
-
-def _expected_14() -> dict[tuple[str, str], int]:
-    return {
-        (CONSOLE_FEATURE, s.name): example_rows(s)
-        for s in _parse_all()[CONSOLE_FEATURE].scenarios.values()
-    }
-
-
-def test_every_scenario_of_the_console_feature_is_bound() -> None:
-    expected = _expected_14()
-    assert len(expected) == 9  # 5 sign-in (M7.B4), 3 held replies and the queue (M7.B6)
+# --- completeness (M7.B6, M7b): every scenario of 14 and 15 is bound, none deferred -----------------
+@pytest.mark.parametrize(
+    ("feature", "count"),
+    [
+        ("14_console.feature", 9),  # 5 sign-in (M7.B4), 3 held replies and the queue (M7.B6)
+        ("15_console_replies.feature", 8),  # M7b
+    ],
+)
+def test_every_scenario_of_the_console_features_is_bound(feature: str, count: int) -> None:
+    scenarios = _parse_all()[feature].scenarios.values()
+    expected = {(feature, s.name): example_rows(s) for s in scenarios}
+    assert len(expected) == count
     assert set(expected).isdisjoint(DEFERRED)
     reasons = unbound_reasons(expected, _collected())
     assert reasons == {}, f"not really bound: {reasons}"
