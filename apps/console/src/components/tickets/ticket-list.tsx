@@ -30,6 +30,8 @@ import {
   ticketPage,
 } from "@/lib/ticket-links";
 
+const HUMAN = "human_requested";
+
 /** The ticket list. Queue, flag and page are in the address, so a list can be opened again. */
 export function TicketList() {
   const filter = readFilter(useSearchParams());
@@ -165,17 +167,31 @@ function Rows({ items }: { items: readonly TicketSummary[] }) {
   );
 }
 
-/** Status, its reason as the API names it, and the mark for a held reply. */
+/**
+ * Why the ticket waits. A buyer who asks for a human comes first; the reason the ticket already had
+ * stays beside it (the API keeps the request as a flag then).
+ */
+function reasonsOf({ status, status_reason, flags }: TicketSummary): string[] {
+  const asked = flags.includes(HUMAN) && status !== "resolved" && status !== "closed";
+  const older = status_reason !== null && status_reason !== HUMAN ? [status_reason] : [];
+  return asked || status_reason === HUMAN ? [HUMAN, ...older] : older;
+}
+
+/** Status, its reasons as the API names it, and the marks for a new message and a held reply. */
 export function TicketStatus({ ticket }: { ticket: TicketSummary }) {
+  const reasons = reasonsOf(ticket);
   return (
     <span className="flex flex-wrap items-center gap-1">
       <StatusLabel kind="ticket" value={ticket.status} />
-      {ticket.status_reason && (
-        <span>
-          <span className="sr-only">reason: </span>
-          <UntrustedText text={ticket.status_reason} />
+      {reasons.map((reason, index) => (
+        <span key={reason}>
+          <span className={index === 0 ? "sr-only" : undefined}>
+            {index === 0 ? "reason: " : "also: "}
+          </span>
+          <UntrustedText text={reason} />
         </span>
-      )}
+      ))}
+      {ticket.new_message && <StatusLabel kind="flag" value="new_message" />}
       {ticket.has_held_reply && <StatusLabel kind="flag" value="reply_held" />}
     </span>
   );

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
-import type { ApprovalDetail, TicketDetail } from "@/api/types";
+import type { ApprovalDetail, TicketDetail, TicketMessage } from "@/api/types";
 import { ActionList } from "@/components/approvals/action-list";
 import { approvalPath, DecisionPanel } from "@/components/approvals/decision-panel";
 import { DraftText, Photos } from "@/components/approvals/evidence";
@@ -15,6 +15,7 @@ import { Facts, Section } from "@/components/section";
 import { ErrorState, LoadingState } from "@/components/states";
 import { FlagLabels, StatusLabel } from "@/components/status-label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
 import { usePolledQuery } from "@/hooks/use-polled-query";
 import { codeWords } from "@/lib/format";
@@ -59,6 +60,7 @@ function Loaded({ id }: { id: string }) {
 
 function Page({ approval }: { approval: ApprovalDetail }) {
   const ticket = usePolledQuery<TicketDetail>(ticketPath(approval.ticket_id));
+  const message = ticket.data?.messages.find(({ id }) => id === approval.message_id);
   return (
     <>
       <Head approval={approval} />
@@ -73,10 +75,14 @@ function Page({ approval }: { approval: ApprovalDetail }) {
         )}
       </Section>
       <Section title="What the buyer wrote">
-        <BuyerMessage messageId={approval.message_id} ticket={ticket} />
+        <BuyerMessage message={message} ticket={ticket} />
       </Section>
       <Section title="Evidence">
-        <Photos photos={approval.photos} />
+        <Photos
+          ticketId={approval.ticket_id}
+          photos={approval.photos}
+          unverified={message !== undefined && message.sender_verified !== true}
+        />
         {approval.draft_reply && <Citations citations={approval.draft_reply.citations} />}
       </Section>
       <Section title="Draft reply">
@@ -86,6 +92,11 @@ function Page({ approval }: { approval: ApprovalDetail }) {
         <Decisions approval={approval} />
       </Section>
       <Section title="Your decision">
+        {approval.status === "awaiting_approval" && (
+          <p>
+            <strong>What an approval does:</strong> <UntrustedText text={approval.effect} />
+          </p>
+        )}
         <Keys approval={approval} />
         <DecisionPanel approval={approval} ticket={ticket.data} />
       </Section>
@@ -131,13 +142,12 @@ function Head({ approval }: { approval: ApprovalDetail }) {
 }
 
 function BuyerMessage({
-  messageId,
+  message,
   ticket: { data, error, refetch },
 }: {
-  messageId: string;
+  message: TicketMessage | undefined;
   ticket: ReturnType<typeof usePolledQuery<TicketDetail>>;
 }) {
-  const message = data?.messages.find(({ id }) => id === messageId);
   return (
     <>
       {error && (

@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from fastapi import Response
 from pydantic import BaseModel
 
 from api.console import models as m
@@ -39,6 +40,7 @@ class Operation:
     description: str | None = None
     status: int = 200
     headers: dict[str, Any] = field(default_factory=dict[str, Any])
+    media_types: tuple[str, ...] = ()  # of an answer that is a file, not JSON
 
 
 OPERATIONS: dict[str, Operation] = {
@@ -79,6 +81,14 @@ OPERATIONS: dict[str, Operation] = {
         m.TicketEventList,
         {401: ("unauthenticated",), 404: ("not_found",), 422: ("validation_error",)},
     ),
+    "tickets_image": Operation(
+        "One photo of a buyer",
+        None,
+        {401: ("unauthenticated",), 404: ("not_found",), 422: ("validation_error",)},
+        description="The type comes from the content. 404 also for a quarantined file, for a file"
+        " that is not a JPEG, PNG, GIF or WebP image and for a file of another ticket.",
+        media_types=("image/gif", "image/jpeg", "image/png", "image/webp"),
+    ),
     "tickets_takeover": Operation(
         "Take a ticket over",
         m.TakeoverResult,
@@ -105,10 +115,54 @@ OPERATIONS: dict[str, Operation] = {
                 "not_releasable",
                 "newer_message",
             ),
-            422: ("validation_error",),
+            422: ("validation_error", "reply_text_rejected"),
         },
         roles=RELEASERS,
-        description="Records the decision; the worker checks again and sends, at most once.",
+        description="Records the decision, with a changed text as a new version by this person; the"
+        " worker checks again and sends, at most once.",
+    ),
+    "reply_check": Operation(
+        "Check a text before it is sent",
+        m.ReplyCheckResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
+            404: ("not_found",),
+            409: ("ticket_closed", "no_verified_address"),
+            422: ("validation_error",),
+        },
+        description="Reads only. The code checks, and the advice of the model check.",
+    ),
+    "tickets_close": Operation(
+        "Close a ticket",
+        m.CloseResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
+            404: ("not_found",),
+            409: ("ticket_closed", "reply_in_progress"),
+            422: ("validation_error",),
+        },
+        description="Only the person who has the ticket. No mail is sent; a later mail of the buyer"
+        " opens a new ticket.",
+    ),
+    "reply_target": Operation(
+        "Where an own reply goes",
+        m.ReplyTarget,
+        {401: ("unauthenticated",), 404: ("not_found",), 422: ("validation_error",)},
+    ),
+    "replies_create": Operation(
+        "Send an own reply",
+        m.ReleaseResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
+            404: ("not_found",),
+            409: ("ticket_closed", "no_verified_address", "newer_message", "reply_exists"),
+            422: ("validation_error", "reply_text_rejected"),
+        },
+        description="Only the person who has the ticket. The text and the decision are stored; the"
+        " worker checks again and sends, at most once.",
     ),
     "drafts_discard": Operation(
         "Discard a held reply",
@@ -189,6 +243,11 @@ def docs(operation_id: str) -> dict[str, Any]:
     }
     if op.headers:
         responses[op.status] = {"headers": op.headers}
+    file: dict[str, Any] = {}
+    if op.media_types:
+        schema = {"schema": {"type": "string", "format": "binary"}}
+        responses[op.status] = {"content": dict.fromkeys(op.media_types, schema)}
+        file = {"response_class": Response}  # else FastAPI documents a JSON answer too
     return {
         "operation_id": operation_id,
         "summary": op.summary,
@@ -197,6 +256,7 @@ def docs(operation_id: str) -> dict[str, Any]:
         "response_model": op.result,
         "responses": responses,
         "openapi_extra": {"x-roles": list(op.roles or ())},  # empty: public
+        **file,
     }
 
 

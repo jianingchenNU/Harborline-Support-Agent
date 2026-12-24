@@ -45,7 +45,7 @@ from common.config import Settings
 from common.money import Money
 from fakes import m54a_pg as pg
 from fakes.console_contract import check_response
-from fakes.intake_env import build_app, make_settings
+from fakes.intake_env import build_app, make_settings, new_store
 from policy import evaluate
 from policy.actions import TIERS, payload_hash
 from policy.facts import ClaimsRefundsFacts
@@ -333,8 +333,10 @@ class Env:
         self.owner: AsyncEngine = pg.owner_engine()
         self.enqueuer = enqueuer if enqueuer is not None else ResumeRecorder()
         self.settings = settings or make_settings(approval_signing_key_file=keys.pem)
+        self.store: Any = new_store()  # M7b.1: the photos the API serves
         self.app: Any = build_app(
             self.settings,
+            store=self.store,
             session_factory=async_sessionmaker(self.api, expire_on_commit=False),
             enqueuer=self.enqueuer,
             clock=clock or (lambda: datetime.now(UTC)),
@@ -393,10 +395,11 @@ class Env:
         flags: list[str] | None = None,
         assignee: str | None = None,
         round_: int = 0,
+        message_id: uuid.UUID | None = None,
     ) -> Req:
         spec = spec or Spec.credit_note_1150()
         tid = ticket_id or await self.ticket(status=ticket_status, flags=flags, assignee=assignee)
-        mid = await self.message(tid)
+        mid = message_id or await self.message(tid)
         params = pg.request_params(
             tid,
             mid,

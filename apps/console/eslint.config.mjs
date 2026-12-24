@@ -28,7 +28,12 @@ export default defineConfig([
   {
     // Inline comments cannot switch a rule off (they are reported as warnings instead).
     linterOptions: { noInlineConfig: true },
-    rules: { "no-restricted-syntax": ["error", ...html] },
+    rules: {
+      "no-restricted-syntax": ["error", ...html],
+      // A photo is served by the API to the signed-in browser. next/image would fetch it on the
+      // console's server, which has no session.
+      "@next/next/no-img-element": "off",
+    },
   },
   {
     // The code of the console itself; tests may look into the storage they check.

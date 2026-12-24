@@ -78,6 +78,11 @@ def _content_matches(mime: str, data: bytes) -> bool:
     return head.startswith(_UTF16_BOMS) or b"\x00" not in head
 
 
+def image_mime(data: bytes) -> str | None:
+    """The image type of the content itself, whatever was declared; None for anything else."""
+    return next((mime for mime in sorted(IMAGE_MIME) if _content_matches(mime, data)), None)
+
+
 def screen_attachment(
     *, filename: str, mime: str, size: int, data: bytes, index: int
 ) -> str | None:
@@ -336,6 +341,7 @@ __all__ = [
     "extract_pdf_text",
     "extract_pdf_text_bounded",
     "extract_text_bounded",
+    "image_mime",
     "screen_attachment",
     "zip_precheck",
 ]

@@ -189,24 +189,26 @@ def create_app(
         )
         app.state.own_enqueuer = own
         enqueuer = own
+    object_store = object_store or S3ObjectStore.from_settings(settings)
     adapters: dict[str, InboundEmailAdapter] = {"generic": GenericAdapter(webhook_secret, clock)}
     app.include_router(
         build_router(
             adapters=adapters,
             session_factory=session_factory,
-            object_store=object_store or S3ObjectStore.from_settings(settings),
+            object_store=object_store,
             enqueuer=enqueuer,
             clock=clock,
             max_body_bytes=settings.email_max_body_bytes,
         )
     )
+    reply_guard = reply_guard if reply_guard is not None else default_reply_guard(settings)
     app.include_router(
         approval_routes.build_router(
             session_factory=session_factory,
             enqueuer=enqueuer,
             signing_key=lambda: signing_key,
             clock=clock,
-            reply_guard=reply_guard if reply_guard is not None else default_reply_guard(settings),
+            reply_guard=reply_guard,
             own_domains=settings.own_mail_domains,
             # M6.4: under the fixed demo clock the token rows expire on the real clock
             wall_clock=utcnow if settings.fixed_now is not None else None,
@@ -220,6 +222,7 @@ def create_app(
     app.include_router(
         console_routes.build_router(
             session_factory=session_factory,
+            object_store=object_store,
             clock=clock,
             wall_clock=utcnow if settings.fixed_now is not None else clock,
         )
@@ -229,6 +232,8 @@ def create_app(
             session_factory=session_factory,
             enqueuer=enqueuer,
             wall_clock=utcnow if settings.fixed_now is not None else clock,
+            reply_guard=reply_guard,
+            own_domains=settings.own_mail_domains,
         )
     )
     # Approver authentication (M5.4a, m5b-plan §3.1): /v1/approvals and /v1/tickets need a

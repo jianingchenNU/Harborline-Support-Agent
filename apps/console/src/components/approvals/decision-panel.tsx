@@ -14,6 +14,7 @@ import type {
 import { ActionLine } from "@/components/approvals/action-list";
 import { ConfirmPanel } from "@/components/confirm-panel";
 import { ConflictNotice } from "@/components/conflict-notice";
+import { ReplyEditor } from "@/components/reply-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +23,7 @@ import { MoneyText } from "@/components/values";
 import { useDecision } from "@/hooks/use-decision";
 import { type EditableAmount, editableAmounts, parseAmount } from "@/lib/approval-amount";
 import { type Offer, offerFor, reviewedVersion, revisionOf } from "@/lib/approval-keys";
+import { changedText, type ReplyInput, splitSignature } from "@/lib/reply-text";
 import { ticketPath } from "@/lib/ticket-links";
 
 type Kind = DecisionBody["decision"];
@@ -71,6 +73,7 @@ export function DecisionPanel({
         offer={offer}
         locked={decision.locked}
         sending={state.status === "sending"}
+        refused={state.status === "refused" ? state.error : null}
         onDecide={(input) => void decision.decide(input)}
       />
     </div>
@@ -113,12 +116,14 @@ function DecisionForm({
   offer,
   locked,
   sending,
+  refused,
   onDecide,
 }: {
   approval: ApprovalDetail;
   offer: Offer;
   locked: boolean;
   sending: boolean;
+  refused: ApiError | null;
   onDecide: (input: Input) => void;
 }) {
   const [open, setOpen] = useState<Kind | null>(null);
@@ -138,6 +143,7 @@ function DecisionForm({
       approval,
       locked: locked || !offered[open],
       sending,
+      refused,
       onDecide,
       onCancel: () => {
         setClosed(open);
@@ -180,6 +186,7 @@ interface FormProps {
   approval: ApprovalDetail;
   locked: boolean;
   sending: boolean;
+  refused: ApiError | null;
   onDecide: (input: Input) => void;
   onCancel: () => void;
 }
@@ -200,12 +207,18 @@ function SimpleForm({
   approval,
   locked,
   sending,
+  refused,
   onDecide,
   onCancel,
 }: FormProps & { kind: keyof typeof SIMPLE }) {
   const [comment, setComment] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const text = SIMPLE[kind];
+  // The draft the form began with: another one locks the form until the person begins again.
+  const [draft] = useState(approval.draft_reply);
+  const stored = splitSignature(draft?.body_text ?? "");
+  const [reply, setReply] = useState<ReplyInput>({ text: stored.text, confirmed: [] });
+  const editable = kind === "approve" && draft !== null && replyStep(approval) === "now";
 
   function confirm(): void {
     if (kind === "reject" && comment.trim() === "") {
@@ -213,7 +226,11 @@ function SimpleForm({
       return;
     }
     setProblem(null);
-    onDecide({ decision: kind, comment: comment.trim() });
+    onDecide({
+      decision: kind,
+      comment: comment.trim(),
+      ...(editable && changedText(draft.body_text, reply)),
+    });
   }
 
   return (
@@ -227,6 +244,25 @@ function SimpleForm({
         ))}
       </ul>
       <p className="text-sm">{effectText(kind, approval)}</p>
+      {kind === "approve" && replyStep(approval) === "later" && (
+        <p className="text-sm">The reply to the buyer can be changed at the last step.</p>
+      )}
+      {editable && (
+        <>
+          <p className="text-sm">
+            You can change the reply. The agent then keeps your text and writes no other one.
+          </p>
+          <ReplyEditor
+            ticketId={approval.ticket_id}
+            target={{ approval_id: approval.id }}
+            value={reply}
+            onChange={setReply}
+            signature={stored.signature}
+            refused={refused}
+            locked={locked}
+          />
+        </>
+      )}
       <TextField
         label={text.comment}
         value={comment}
@@ -245,6 +281,12 @@ function SimpleForm({
       />
     </ConfirmPanel>
   );
+}
+
+/** The reply is changed at the last approval: not before another key, nor at step 1 of a claim. */
+function replyStep(approval: ApprovalDetail): "now" | "later" {
+  const more = approval.actions.some(({ follow_up }) => Boolean(follow_up));
+  return more || approval.keys_missing.length > 1 ? "later" : "now";
 }
 
 function effectText(kind: keyof typeof SIMPLE, approval: ApprovalDetail): string {

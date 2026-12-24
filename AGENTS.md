@@ -44,6 +44,11 @@ If two sources conflict, stop and report the conflict. Do not guess.
 - Every `ErpGateway` method must pass the contract suite on both `FakeErpAdapter` and `OdooAdapter`.
 - Prompts live in `packages/agent/prompts/*.md` with a version header; never inline long prompts.
 - Keep PRs/commits small: one task per commit, message `M<phase>.<task>: <summary>`.
+- Tests never use the dev database. Run them with `make test-only` or `make check`; a plain `pytest`
+  has no database.
+- Test ids are the same in every process (no uuid, time or unsorted set without an `id`); a test
+  brings its own rows.
+- When a permission rule or safety check refuses a command or an edit, stop that step and report it; never make the same change with another tool.
 
 ## Commands (create these in M0)
 ```
@@ -52,7 +57,10 @@ make up-lite     # same without Odoo; ERP_ADAPTER=fake
 make seed        # download datasets → transform → seed Odoo + logistics + KB (then dump snapshot)
 make reset-odoo  # restore Odoo from data/snapshots/odoo_seed.dump (< 1 min)
 make test-odoo   # ErpGateway contract tests against the real Odoo container
-make check       # lint + typecheck + deterministic tests
+make check       # lint + typecheck + alembic check + tests in parallel; log in .check-logs/, last line PASS or FAIL
+make test-only T="tests/<path> -k <name>"   # some tests on their own database, while working
+make link-env    # in a second git worktree: use the main worktree's .env (make env/up/demo refuse there)
+make test-db-clean   # drop this worktree's test databases, before git worktree remove
 make test-live   # on demand only: @live scenarios / cassette recording against real models, behind the cost ledger (needs API keys)
 make eval        # offline eval harness → evals/reports/<date>.md
 make bench-tau2  # τ²-bench retail adapter run

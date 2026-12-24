@@ -145,6 +145,7 @@ test.each([
   "/v1/tickets?queue=review&cursor=a%2Bb",
   "/v1/tickets/8f14e45f-ceea-4670-a1a1-0123456789ab/events?cursor=12",
   "/v1/tickets/8f14e45f-ceea-4670-a1a1-0123456789ab/drafts/d_1/release",
+  "/v1/tickets/8f14e45f-ceea-4670-a1a1-0123456789ab/attachments/8f14e45f-ceea-4670-a1a1-0123456789ab/image",
   "/v1/approvals?status=awaiting_approval&role=finance",
   "/v1/approvals/8f14e45f-ceea-4670-a1a1-0123456789ab",
 ])("forwarded: %s", async (path) => {

@@ -373,3 +373,28 @@ test("the form goes when somebody else gives the key first", async () => {
   expect(await screen.findByText("The key of your role has been given.")).toBeInTheDocument();
   expect(offered("Yes, approve")).toBe(false);
 });
+
+test("the reply can be changed with the last approval", async () => {
+  show(request());
+  onDecision(answer(approved()));
+  await press("Approve…");
+  await userEvent.type(screen.getByLabelText("Text of the reply"), " Sorry again.");
+  await press("Yes, approve");
+  expect(await screen.findByText("Approved. No key is missing.")).toBeInTheDocument();
+  expect(state.sent).toEqual([
+    {
+      decision: "approve",
+      revision: 1,
+      comment: "",
+      reply_text: "We credit EUR 1,150.00. Sorry again.",
+    },
+  ]);
+});
+
+test("step 1 of a claim offers no text and says when it can be changed", async () => {
+  const claim = { ...creditNote(115000), follow_up: "money" as const };
+  show(request({ actions: [claim], proposed_actions: [claim] }));
+  await press("Approve…");
+  expect(screen.getByText(/can be changed at the last step/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("Text of the reply")).not.toBeInTheDocument();
+});

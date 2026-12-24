@@ -51,7 +51,8 @@ _SHOWN = {
     "message.received": "message_id rfc_message_id threaded_by",
     "message.reply_uncertain": "draft_id outbound_id",
     "reply.failed": "draft_id outbound_id reason",
-    "reply.released": "draft_id reason",
+    "reply.written": "draft_id message_id confirmed_amounts",
+    "reply.released": "draft_id reason edited previous_draft_id confirmed_amounts",
     "reply.sent": "draft_id outbound_id message_id",
     "risk_gate.decided": "message_id action_type entity_id idempotency_key outcome approvers"
     " reasons review_reason",
@@ -64,6 +65,7 @@ _SHOWN = {
     "sop.verdict": "message_id sop_id policy_id policy_version decision rule_ids approvers ask_for",
     "ticket.created": "ticket_no",
     "ticket.cross_account_reference": "message_id reason sop_id",
+    "ticket.closed": "reason text",
     "ticket.escalated": "message_id to reasons case_file_id watchers open_approvals",
     "ticket.escalation_signal": "message_id reasons",
     "ticket.followup_created": "pool document_type reason",

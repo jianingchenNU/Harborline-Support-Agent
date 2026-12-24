@@ -1,4 +1,4 @@
-# ruff: noqa: F811, F401, PT018
+# ruff: noqa: F811, F401, F403, PT018
 """features/14_console.feature: sign-in and sessions (M7.B4), held replies and the specialist
 queue (M7.B6).
 
@@ -26,6 +26,8 @@ import pytest
 from pytest_bdd import given, parsers, scenario, then, when
 
 from fakes import m54a_pg as pg
+from fakes.console_steps import *  # the shared steps
+from fakes.console_steps import Console, run_by_the_graph
 from fakes.m7b4_env import (
     APPROVALS,
     EVIL_ORIGIN,
@@ -88,57 +90,10 @@ def test_an_injection_hold_cannot_be_released() -> None: ...
 def test_a_human_request_is_in_the_specialist_queue() -> None: ...
 
 
-class Console:
-    """What a scenario remembers: the people by first name, their sessions, the last answer."""
-
-    def __init__(self, env: ConsoleEnv) -> None:
-        self.env = env
-        self.users: dict[str, User] = {}
-        self.sids: dict[str, str] = {}
-        self.last: str = ""  # who "his" and "he" refer to
-        self.response: httpx.Response | None = None
-        self.attempts: list[httpx.Response] = []
-        self.sessions_before = 0
-        self.request: Req | None = None
-        self.world: World | None = None
-        self.ids: dict[str, Any] = {}  # of the mail whose reply is held
-        self.ticket = uuid.UUID(int=0)
-        self.draft: uuid.UUID | None = None
-        self.port: Any = None  # the recording mail port of the jobs
-        self.listed: dict[str, Any] | None = None
-
-
-@pytest.fixture
-def console(run: Callable[[Any], Any], signing_keys: SigningKeys) -> Iterator[Console]:
-    async def build() -> ConsoleEnv:
-        return ConsoleEnv(signing_keys)
-
-    env = run(build())
-    console = Console(env)
-    try:
-        yield console
-    finally:
-        if console.world is not None:
-            run(console.world.close())
-        run(env.close())
-
-
-@given(parsers.parse('the user "{name}" has the role "{role}" and an active access token'))
-def _user_with_token(run: Any, console: Console, name: str, role: str) -> None:
-    console.users[name] = run(console.env.user([role]))
-
-
 @when(parsers.parse('"{name}" signs in to the console with his access token'))
 def _signs_in(run: Any, console: Console, name: str) -> None:
     console.last = name
     console.response = run(console.env.login(console.users[name].token))
-
-
-@given(parsers.parse('"{name}" is signed in to the console'))
-def _is_signed_in(run: Any, console: Console, name: str) -> None:
-    console.last = name
-    console.sids[name] = run(console.env.sign_in(console.users[name]))
-    assert run(console.env.get(console.sids[name])).status_code != 401
 
 
 @then("the response sets a session cookie that is HttpOnly, Secure and SameSite=Strict")
@@ -265,40 +220,6 @@ def _no_decision(run: Any, console: Console) -> None:
 
 
 # --- held replies ---------------------------------------------------------------------------------
-async def _run_by_the_graph(
-    console: Console, tmp_path: Path, signing_keys: SigningKeys, autonomy: str
-) -> Any:
-    """A buyer's mail run through the real graph; returns the run's recording mail port. At L0
-    the reply is held, at L1 it is sent."""
-    console.world = await World.open(
-        tmp_path, signing_keys, api=console.env, autonomy_for=lambda _intent: autonomy
-    )
-    console.ids, worker = await order_status_mail(console.world)
-    console.ticket = uuid.UUID(console.ids["ticket_id"])
-    assert await worker.inbound(console.ids["message_id"]) == "processed"
-    (row,) = await query(
-        console.env, "SELECT id FROM app.reply_drafts WHERE ticket_id = :t", t=console.ticket
-    )
-    console.draft = row["id"]
-    assert len(worker.deps.outbound.sent) == (0 if autonomy == "L0" else 1)
-    return worker.deps.outbound
-
-
-@given(parsers.parse('a ticket whose reply is held with the reason "{reason}"'))
-def _held(
-    run: Any, console: Console, tmp_path: Path, signing_keys: SigningKeys, reason: str
-) -> None:
-    run(_run_by_the_graph(console, tmp_path, signing_keys, "L0"))
-    if reason != "autonomy_review":  # what another run of the send gate would have written
-        run(
-            add_event(
-                console.env, console.ticket, "draft.held",
-                {"draft_id": str(console.draft), "reason": reason}, 0, at=datetime.now(UTC),
-            )
-        )  # fmt: skip
-        run(console.env.set_ticket(console.ticket, status_reason=reason, flags=[reason]))
-
-
 def _decide(run: Any, console: Console, name: str, decision: str) -> httpx.Response:
     console.last = name
     url = path(console.ticket, console.draft, decision)
@@ -333,23 +254,6 @@ def _discards(run: Any, console: Console, name: str) -> None:
 @when(parsers.parse('"{name}" tries to release the reply'))
 def _tries_to_release(run: Any, console: Console, name: str) -> None:
     _decide(run, console, name, "release")
-
-
-@then("exactly one email is sent to the verified sender address")
-def _one_mail(console: Console) -> None:
-    assert console.world is not None
-    assert [m.to for m in console.port.sent] == [console.world.durable.address]
-
-
-@then(parsers.parse('the event "{type_}" names "{name}"'))
-def _event_names(run: Any, console: Console, type_: str, name: str) -> None:
-    (event,) = run(events(console.env, console.ticket, type_))
-    assert event["actor"] == console.users[name].actor
-
-
-@then(parsers.parse('the ticket status is "{status}"'))
-def _ticket_status(run: Any, console: Console, status: str) -> None:
-    assert run(ticket_of(console.env, console.ticket))["status"] == status
 
 
 def _assert_nothing_sent(run: Any, console: Console) -> None:
@@ -395,7 +299,7 @@ def _buyer_replied(
     """The buyer answers our sent reply. (A HUMAN reply while our reply is still held leaves the
     ticket's reason as it was: the ticket is in `human_review` already. The release of such a
     held reply is in tests/integration/test_m7b6_graph_reach_pg.py.)"""
-    run(_run_by_the_graph(console, tmp_path, signing_keys, "L1"))
+    run(run_by_the_graph(console, tmp_path, signing_keys, "L1"))
 
     async def reply() -> None:
         assert console.world is not None

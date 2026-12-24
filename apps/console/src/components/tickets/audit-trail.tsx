@@ -5,6 +5,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { api, type ApiError, type ApiPath } from "@/api/client";
 import { mayPass } from "@/api/query-client";
 import type { TicketEventItem, TicketEventList } from "@/api/types";
+import { isMoney } from "@/components/approvals/fact-value";
 import { Facts, Section } from "@/components/section";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { ActorText } from "@/components/tickets/drafts";
@@ -14,6 +15,7 @@ import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
 import { POLL_MS } from "@/hooks/use-polled-query";
 import { eventText } from "@/lib/event-texts";
+import { formatMoney } from "@/lib/format";
 import { ticketPath } from "@/lib/ticket-links";
 
 export function AuditTrail() {
@@ -112,5 +114,8 @@ function EventText({ event }: { event: TicketEventItem }) {
 }
 
 function payloadText(value: unknown): string {
+  if (Array.isArray(value) && value.length > 0 && value.every(isMoney)) {
+    return value.map(formatMoney).join(", ");
+  }
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }

@@ -6,7 +6,7 @@ export const APPROVAL_ERRORS: ErrorTexts = {
     "You have already given a key. A different person must give the next one.",
   edit_currency_mismatch: "The currency of an amount cannot be changed.",
   edit_exceeds_proposed_amount: "The amount is higher than the proposed amount.",
-  edit_not_allowed: "The amount of this action cannot be changed.",
+  edit_not_allowed: "This cannot be changed at this step.",
   edit_rejected_by_policy: ({ rule_ids }) =>
     `The policy does not allow this amount.${ruleText(rule_ids)}`,
   invalid_amount: "The amount must be more than zero.",
@@ -14,7 +14,8 @@ export const APPROVAL_ERRORS: ErrorTexts = {
   mint_refused: "The service refused to sign the approval.",
   no_missing_key_for_role: "No key of your role is missing on this request.",
   not_pending: "This request is no longer waiting for a decision.",
-  reply_text_rejected: "The checks refused the text of the reply.",
+  reply_text_rejected:
+    "The reply cannot be sent with this text. See what was found below the text.",
   requester_cannot_approve:
     "You took this ticket over or asked for this approval, so you cannot approve.",
   stale_revision: "The request was changed.",

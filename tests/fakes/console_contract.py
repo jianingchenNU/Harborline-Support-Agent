@@ -123,6 +123,9 @@ def check_response(method: str, path: str, response: httpx.Response) -> None:
     operation = OPERATIONS[operation_id]
     status = response.status_code
     if status == operation.status:
+        if operation.media_types:
+            assert response.headers["content-type"] in operation.media_types
+            return
         if operation.result is None:
             assert response.content == b""
             return

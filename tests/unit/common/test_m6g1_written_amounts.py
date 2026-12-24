@@ -344,17 +344,16 @@ def test_property_a_whole_number_with_a_currency_word_reads_as_whole_units(
 # --- one shared extractor ---------------------------------------------------------------------------
 def test_guards_and_the_api_use_the_one_shared_extractor() -> None:
     out = importlib.import_module("guards.output")
-    service = importlib.import_module("api.approvals.service")
+    person_text = importlib.import_module("api.person_text")  # M7b.2: the checks moved there
     assert out.extract_amounts is mt().amounts_in_text
-    assert service.amounts_in_text is mt().amounts_in_text
     assert out.unreadable_amounts is mt().unreadable_amounts
-    assert service.unreadable_amounts is mt().unreadable_amounts
+    assert person_text.read_text is mt().read_text
 
 
 def test_no_second_amount_pattern_exists_outside_money_text() -> None:
     for rel in (
         "packages/guards/src/guards/output.py",
-        "apps/api/src/api/approvals/service.py",
+        "apps/api/src/api/person_text.py",
         "packages/agent/src/agent/drafting/guard.py",
     ):
         source = (REPO / rel).read_text(encoding="utf-8")

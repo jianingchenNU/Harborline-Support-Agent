@@ -19,6 +19,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -26,7 +27,7 @@ from pydantic import (
     SecretStr,
     StrictBool,
     StrictInt,
-    field_validator,
+    model_validator,
 )
 
 from agent.classification import Classification
@@ -83,7 +84,7 @@ DraftKind = Literal["reply", "clarifying_question", "decline"]
 CitationKind = Literal["kb", "tool", "verdict", "derived", "not_found", "executed"]
 DraftStatus = Literal["ready", "held", "superseded", "approved", "released", "discarded"]
 DeliveryStatus = Literal["pending", "sending", "sent", "failed"]
-TicketQueue = Literal["review", "specialist", "awaiting_approval", "escalated"]
+TicketQueue = Literal["review", "specialist", "awaiting_approval", "escalated", "mine"]
 ActorType = Literal["user", "agent", "system"]
 
 ErrorCode = Literal[
@@ -103,6 +104,11 @@ ErrorCode = Literal[
     "not_releasable",
     "not_discardable",
     "newer_message",
+    "ticket_closed",
+    "reply_in_progress",
+    "no_verified_address",
+    "reply_exists",
+    "not_ticket_owner",
     "already_decided",
     "edit_not_allowed",
     "edit_currency_mismatch",
@@ -115,6 +121,8 @@ ErrorCode = Literal[
 ]
 
 MAX_COMMENT_CHARS = 1000
+MAX_REPLY_TEXT_CHARS = 20_000
+MAX_CONFIRMED = 20
 
 
 class _Model(BaseModel):
@@ -132,9 +140,25 @@ class Finding(_Model):
     )
 
 
+class TextFinding(_Model):
+    """What a code check says about a text a person wrote for the buyer."""
+
+    check: str
+    detail: str = Field(description="In plain words: what is wrong and what to change.")
+    effect: Literal["block", "warning"] = Field(
+        description="`block`: the text is not accepted like this. `warning`: check it; it may go."
+    )
+    passage: str | None = Field(description="The place as written in the text, when it has one.")
+    confirmable: Money | None = Field(
+        default=None,
+        description="The promised amount, when this person may confirm it (`confirmed_amounts`).",
+    )
+
+
 class ErrorBody(_Model):
     """The body of every error. `error` is the code; the other keys belong to single codes and
-    are absent otherwise. No error repeats what the client sent."""
+    are absent otherwise. Only `reply_text_rejected` repeats parts of what the client sent: the
+    passages of the text that a person has to change."""
 
     error: ErrorCode
     status: str | None = Field(
@@ -149,8 +173,9 @@ class ErrorBody(_Model):
         default=None,
         description="`not_releasable`, `not_discardable`: the hold reason that forbids it.",
     )
-    findings: list[Finding] | None = Field(
-        default=None, description="`reply_text_rejected`: the checks that refused the text."
+    findings: list[TextFinding] | None = Field(
+        default=None,
+        description="`reply_text_rejected`: everything the checks found, the blocks first.",
     )
     decision: PolicyDecision | None = Field(
         default=None, description="`edit_rejected_by_policy`: the verdict on the edited amount."
@@ -359,6 +384,10 @@ class ApprovalDetail(_Model):
         description="The ticket's flags now. With `verdicts[].reasons` they are the risk reasons;"
         " `example` marks demo data."
     )
+    effect: str = Field(
+        description="One English sentence: what the approval does and whether money moves. `Step x"
+        " of 2` when a claim is registered first and its money action is a request of its own."
+    )
     actions: list[ApprovalAction] = Field(description="As approved once edited, else proposed.")
     proposed_actions: list[ApprovalAction] = Field(
         description="As the agent proposed them: the upper limit of an edited amount."
@@ -426,17 +455,25 @@ class TicketSummary(_Model):
         " `resolved` nor `closed`."
     )
     has_held_reply: StrictBool = Field(description="`held_reply` of the ticket is not null.")
+    new_message: StrictBool = Field(
+        description="A message came after a person took the ticket and after the last reply."
+        " False without an assignee."
+    )
     created_at: datetime
     updated_at: datetime
 
 
 class TicketList(_Model):
-    items: list[TicketSummary] = Field(description="Highest `ticket_no` first, 50 per page.")
+    items: list[TicketSummary] = Field(
+        description="Highest `ticket_no` first, 50 per page. In the queue `mine` those with a new"
+        " message come first."
+    )
     next_cursor: str | None = Field(description="Null on the last page.")
 
 
 class MessageAttachment(_Model):
-    """A name and a summary; there is no download."""
+    """A name and a summary. A photo that is not quarantined is served by `tickets_image`; there
+    is no other download."""
 
     id: UUID
     filename: str
@@ -668,27 +705,100 @@ class TakeoverResult(_Model):
     )
 
 
+def _storable(value: str) -> str:
+    """What the database can keep, else a 422."""
+    if "\x00" in value:
+        raise ValueError("the text contains a NUL character")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("the text contains a lone surrogate") from None
+    return value
+
+
+Comment = Annotated[str, Field(max_length=MAX_COMMENT_CHARS), AfterValidator(_storable)]
+ReplyText = Annotated[str, Field(max_length=MAX_REPLY_TEXT_CHARS), AfterValidator(_storable)]
+
+
 class ReplyDecisionBody(_Model):
-    """`{}` is a valid body. No reply text can be sent: a release never changes the text."""
+    """`{}` is a valid body."""
 
-    comment: str = Field(default="", max_length=MAX_COMMENT_CHARS)
+    comment: Comment = ""
 
-    @field_validator("comment")
-    @classmethod
-    def _storable(cls, value: str) -> str:
-        if "\x00" in value:
-            raise ValueError("the text contains a NUL character")
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            raise ValueError("the text contains a lone surrogate") from None
-        return value
+
+class ReleaseBody(ReplyDecisionBody):
+    """`{}` is a valid body and releases the reply as it is."""
+
+    reply_text: ReplyText | None = Field(
+        default=None,
+        description="The changed text, without the signature: the service puts it back.",
+    )
+    confirmed_amounts: list[Money] = Field(
+        default=[],
+        max_length=MAX_CONFIRMED,
+        description="Promised amounts the person confirms: only those a finding names as"
+        " `confirmable`.",
+    )
+
+
+class ReplyCheckBody(_Model):
+    """A text and where it would go: with `approval_id` the approval of that request, with
+    `draft_id` the release of that draft, with neither an own reply of the ticket's owner."""
+
+    reply_text: ReplyText
+    approval_id: UUID | None = None
+    draft_id: UUID | None = None
+
+
+class ReplyCheckResult(_Model):
+    """Nothing is written. The request that sends the text checks it again."""
+
+    findings: list[TextFinding] = Field(description="The blocks first; empty: nothing found.")
+    model_check: Literal["checked", "not_checked"] = Field(
+        description="`not_checked`: the model gave no answer, or a finding blocks the text already."
+    )
+    model_findings: list[Finding] = Field(description="Advice of the model check, never a block.")
+
+
+class ReplyTarget(_Model):
+    """Where an own reply goes; both null: the ticket has no message of a verified contact, so
+    nothing can be sent."""
+
+    message_id: UUID | None = Field(description="The newest message of the verified contact.")
+    to_addr: str | None
+
+
+class OwnReplyBody(_Model):
+    reply_id: UUID = Field(
+        description="Made by the page, once for a reply: sending it again sends no second mail."
+    )
+    message_id: UUID = Field(description="The message it answers, from `reply-target`.")
+    reply_text: ReplyText = Field(description="Without a signature: the service adds ours.")
+    confirmed_amounts: list[Money] = Field(default=[], max_length=MAX_CONFIRMED)
+
+
+class CloseBody(_Model):
+    reason: Literal[
+        "answered", "solved_elsewhere", "duplicate", "spam", "no_answer_needed", "other"
+    ]
+    text: Comment = Field(default="", description="A note; required with `other`.")
+
+    @model_validator(mode="after")
+    def _other_says_why(self) -> CloseBody:
+        if self.reason == "other" and not self.text.strip():
+            raise ValueError("`other` needs a text")
+        return self
+
+
+class CloseResult(_Model):
+    ticket_id: UUID
+    status: Literal["closed"]
 
 
 class ReleaseResult(_Model):
     """The same answer when the release is repeated while the draft is `released`."""
 
-    draft_id: UUID
+    draft_id: UUID = Field(description="The released version: a new one when the text changed.")
     status: Literal["released"]
     send_enqueued: StrictBool = Field(
         description="False: the decision stands, but the send is not queued; release again."

@@ -170,7 +170,7 @@ async def test_a_code_finding_is_a_422_with_findings_and_nothing_is_stored_as_ap
     assert body["error"] == "reply_text_rejected"
     assert check in {f["check"] for f in body["findings"]}
     for f in body["findings"]:
-        assert set(f) == {"check", "detail"}
+        assert set(f) == {"check", "detail", "effect", "passage"}  # M7b.2
         assert (
             "lars.holm" not in f["detail"]
             and "DE89" not in f["detail"]

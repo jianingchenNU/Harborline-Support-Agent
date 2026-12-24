@@ -201,6 +201,19 @@ async def untouched(env: Env, req: Req) -> None:
     assert await env.decisions(req.id) == []
 
 
+async def kept_warnings(env: Env, req: Req) -> str:
+    """M7b.2 (owner decision 2026-12-23): what only warns is kept with the approver's version."""
+    async with env.owner.connect() as c:
+        found = await c.execute(
+            text(
+                "SELECT findings::text FROM app.reply_drafts WHERE message_id = :m"
+                " ORDER BY version DESC LIMIT 1"
+            ),
+            {"m": req.message_id},
+        )
+        return str(found.scalar_one())
+
+
 async def test_the_api_approves_a_text_whose_numbers_the_snapshot_holds(genv: Env) -> None:
     sam = await genv.user(["supervisor"])
     req = await genv.request()
@@ -226,7 +239,7 @@ async def test_the_api_refuses_a_number_the_snapshot_lacks_with_a_422_and_stores
     await untouched(genv, req)
 
 
-async def test_the_api_refuses_a_date_the_snapshot_lacks_with_a_422_and_stores_nothing(
+async def test_a_date_the_snapshot_lacks_is_kept_as_a_warning(
     genv: Env,
 ) -> None:
     sam = await genv.user(["supervisor"])
@@ -234,11 +247,8 @@ async def test_the_api_refuses_a_date_the_snapshot_lacks_with_a_422_and_stores_n
     await add_draft(genv, req, evidence(facts=[money(115000)]).to_json())
     edited = CLEAN.replace("Kind regards", "We will deliver on 20 January 2027. Kind regards")
     resp = await genv.decide(sam, req.id, "approve", reply_text=edited)
-    assert resp.status_code == 422, resp.text
-    body = resp.json()
-    assert body["error"] == "reply_text_rejected"
-    assert "untraced_commitment" in {f["check"] for f in body["findings"]}  # I6
-    await untouched(genv, req)
+    assert resp.status_code == 200, resp.text
+    assert "untraced_commitment" in await kept_warnings(genv, req)
 
 
 @pytest.mark.parametrize("field", ["reply_text", "comment"])
@@ -256,19 +266,16 @@ async def test_a_nul_in_the_reply_text_or_the_comment_is_a_422_and_stores_nothin
     await untouched(genv, req)
 
 
-async def test_a_draft_without_a_snapshot_fails_closed_naming_the_missing_evidence(
+async def test_a_draft_without_a_snapshot_warns_naming_the_missing_evidence(
     genv: Env,
 ) -> None:
     sam = await genv.user(["supervisor"])
     req = await genv.request()
     await add_draft(genv, req, None)
     resp = await genv.decide(sam, req.id, "approve", reply_text=CLEAN)
-    assert resp.status_code == 422, resp.text
-    body = resp.json()
-    assert body["error"] == "reply_text_rejected"
-    msg = json.dumps(body["findings"]).lower()
-    assert "evidence" in msg and ("not available" in msg or "unavailable" in msg)
-    await untouched(genv, req)
+    assert resp.status_code == 200, resp.text
+    msg = await kept_warnings(genv, req)
+    assert "evidence" in msg and "not available" in msg
 
 
 async def test_an_approvers_edited_version_keeps_the_snapshot_of_the_agents_draft(
@@ -296,11 +303,12 @@ async def test_an_approvers_edited_version_keeps_the_snapshot_of_the_agents_draf
     assert second == first, "the edited version carries the snapshot of the draft it edits"
 
 
-async def test_a_null_snapshot_with_a_number_in_the_text_is_a_422(genv: Env) -> None:
+async def test_a_null_snapshot_does_not_open_the_amounts(genv: Env) -> None:
     sam = await genv.user(["supervisor"])
     req = await genv.request()
     await add_draft(genv, req, None)
-    resp = await genv.decide(sam, req.id, "approve", reply_text=CLEAN)
+    text_ = "Hello Anna, we credit EUR 14.00 to you. Kind regards"
+    resp = await genv.decide(sam, req.id, "approve", reply_text=text_)
     assert resp.status_code == 422, resp.text
     await untouched(genv, req)
 
@@ -320,10 +328,10 @@ async def test_a_null_snapshot_with_a_text_without_any_number_passes_the_number_
     assert resp.status_code == 200, resp.text
 
 
-async def test_a_snapshot_without_its_message_id_is_a_422_for_a_text_with_a_number(
+async def test_a_snapshot_without_its_message_id_warns_for_a_text_with_a_number(
     genv: Env,
 ) -> None:
-    """The product always writes the id; null or a missing key is refused and nothing is stored."""
+    """The product always writes the id; null or a missing key is no evidence."""
     sam = await genv.user(["supervisor"])
     base = evidence(facts=[money(115000)]).to_json()
     absent = {k: v for k, v in base.items() if k != "message_id"}
@@ -331,13 +339,13 @@ async def test_a_snapshot_without_its_message_id_is_a_422_for_a_text_with_a_numb
         req = await genv.request()
         await add_draft(genv, req, snap, stamp=stamp)
         resp = await genv.decide(sam, req.id, "approve", reply_text=CLEAN)
-        assert resp.status_code == 422, resp.text
-        assert resp.json()["error"] == "reply_text_rejected"
-        await untouched(genv, req)
+        assert resp.status_code == 200, resp.text
+        assert "not available" in await kept_warnings(genv, req)
     # control: the same snapshot with its message id is accepted
     req = await genv.request()
     await add_draft(genv, req, base)
     assert (await genv.decide(sam, req.id, "approve", reply_text=CLEAN)).status_code == 200
+    assert "not available" not in await kept_warnings(genv, req)
 
 
 NO_NUMBER = "Hello Anna, we are looking into your claim. Kind regards"

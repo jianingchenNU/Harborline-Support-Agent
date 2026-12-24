@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 
+from agent.normalize.attachments import attachment_key
 from api.console.events import SHOWN_KEYS
 from api.console.operations import OPERATIONS
 from fakes import m7b5_env as rows
@@ -110,10 +111,12 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
         },
     )  # fmt: skip
     photo = {"category": "damage", "description": mark("attachments.vision_summary")}
-    await marked(
+    attachment = await marked(
         env, "attachments", message_id=message, mime="image/" + mark("attachments.mime"), size=1,
         quarantined=False, vision_summary=photo,
     )  # fmt: skip
+    key = attachment_key(ticket, mark("attachments.sha256"))
+    await env.store.put(key, b"GIF89a", content_type="")
     path = [mark("kb_documents.title"), mark("kb_chunks.section_path")]
     chunk = await add_passage(env, f"d-{uuid.uuid4().hex[:8]}", path)
     draft = await marked(
@@ -211,10 +214,15 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
     # --- every answer ----------------------------------------------------------------------------
     number = (await env.ticket_row(ticket))["ticket_no"]
     free = [await rows.held_ticket(env) for _ in range(2)]  # one to release, one to discard
+    # M7b.3: a ticket that the first of `people` has taken
+    own = await rows.held_ticket(env, status="in_progress", assignee_id=str(people[0].id))
+    own_reply = {"reply_id": str(uuid.uuid4()), "message_id": str(own[1]), "reply_text": "Hello."}
+    done_with = await rows.add_ticket(env, status="in_progress", assignee_id=str(people[0].id))
     calls: list[tuple[str, str, dict[str, Any] | None]] = [
         ("GET", f"/v1/tickets?cursor={number + 1}", None),
         ("GET", f"/v1/tickets/{ticket}", None),
         ("GET", f"/v1/tickets/{ticket}/events", None),
+        ("GET", f"/v1/tickets/{ticket}/attachments/{attachment}/image", None),
         ("GET", "/v1/approvals", None),
         ("GET", "/v1/approvals?status=voided", None),
         ("GET", f"/v1/approvals/{approval}", None),
@@ -223,7 +231,11 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
         ("POST", f"/v1/tickets/{ticket}/takeover", {}),
         # M7.B6: on the marked ticket (refused: it has an owner) and on tickets that accept
         ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/release", {}),
+        ("POST", f"/v1/tickets/{ticket}/reply-check", {"draft_id": str(draft), "reply_text": "x"}),
         ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/discard", {}),
+        ("GET", f"/v1/tickets/{ticket}/reply-target", None),
+        ("POST", f"/v1/tickets/{done_with}/close", {"reason": "answered"}),
+        ("POST", f"/v1/tickets/{own[0]}/replies", own_reply),
         ("POST", f"/v1/tickets/{free[0][0]}/drafts/{free[0][2]}/release", {}),
         ("POST", f"/v1/tickets/{free[1][0]}/drafts/{free[1][2]}/discard", {}),
     ]
@@ -246,6 +258,10 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
             if resp.status_code == 200:
                 good.add(operation_of(method, path) or "")
             assert not [h for h in hidden if h in resp.text], path
+            if path.endswith("/image"):  # a file: nothing but its own bytes
+                assert resp.content == b"GIF89a"
+                assert "MARK<" not in str(resp.headers)
+                continue
             for kind, value in walk(resp.json()):
                 assert kind != "key" or (value not in NEVER and "MARK<" not in value), path
                 seen |= set(re.findall(r"MARK<([^>]+)>", value))

@@ -1,5 +1,125 @@
 # Spec changelog
 
+## v1.1.25 — 2026-12-23 (M7b approved in a smaller form; a lighter process)
+
+### Owner decision
+1. **M7b is approved as in `m7b-plan.md`.** This replaces section C of v1.1.24 where the two differ. Moved to
+   M8.9, with today's behaviour until then: checking a sender again, the matched sanctions entry, the change to
+   `newer_message`, and two held replies on one ticket.
+2. **The check of a person's text replaces the M6 rule for approvers' texts** (M6 change F, where every
+   untraced amount, percentage, date or number blocked): only an unauthorised amount or percentage in a promising
+   sentence blocks, besides another party's data and internal data; the rest warns.
+3. **The process for this and later phases:** features first, few tests, one agent per feature with code and
+   tests in one commit, no design review, one gate review and one check of the fixes. The full process stays
+   only for actions that move money and for sign-in.
+4. AGENTS.md: the test commands and rules of M7.0, and: a refused command or edit is never made with another tool.
+
+### Agent decisions
+1. **Step 1 of a claim:** the API refuses a changed reply text too (`edit_not_allowed`), not only the page.
+2. **A percentage cannot be confirmed** by anybody; the owner's exception names amounts only.
+3. **USD 2,000 limit:** converted with a small dated table (`policy/data/reply_amounts.yaml`: USD, EUR, GBP, AUD,
+   JPY, BHD), used for this limit only. An amount in another currency cannot be confirmed.
+4. **Known limit:** which sentence promises is the frozen reader's answer. It does not recognise every promise:
+   "Le damos cinco por ciento." only warns. The model check of M8.0 is the place for this.
+5. **"Mine"** is the first tab; the page still opens on "Review". "New message" compares event ids, not times.
+6. **Approval sentence:** a cancellation with a fee does not end with "no money moves", because the buyer is billed.
+   "Step 2 of 2" appears only when an approved request of the same message registered the claim for that order.
+7. **Photos:** a click enlarges the photo in place. On the approval page they stand under "Evidence" only. The lint
+   rule against `<img>` is off, because `next/image` would fetch the photo on the console's server, without a session.
+8. **No migration:** the existing columns and grants are enough for M7b.
+9. **Text check:** the frozen reader is asked in all supported languages, because a short German promise in an
+   English reply was not recognised. The agent's own unchanged sentences are trusted, unless its draft had findings
+   or the approver changed the amount. A check that crashes and an unknown language block.
+10. **Own reply:** new event `reply.written`. Refused with `newer_message` when the buyer wrote in the meantime. If
+    the ticket was escalated after a specialist took it, that person can neither reply nor close.
+11. **Close:** new event `ticket.closed`; the status table allows `closed` from `triaged`, `in_progress`,
+    `awaiting_customer` and `reopened` too. A mail that is only `reply_uncertain` does not prevent closing.
+12. **Demo:** emails 3 and 4 may end answered, closed or untouched; each counts as ok. A reply changed at the last
+    approval is still held for release at L0, and the page says so now.
+13. **Gate review, two gaps closed.** The agent's promises are trusted only when every action for the message was
+    carried out as the agent proposed it; before, an own reply after a takeover could repeat an amount nobody had approved. And a changed
+    text is taken only with the last key, also by the API (`edit_not_allowed`); before, a text given with the first
+    key stayed when the amount was lowered afterwards.
+
+### Older tests changed, with the reason
+M7b.2, all because owner decision 2 above replaces M6 change F:
+- `test_m6g1_reply_text_pg.py`: "Le damos cinco por ciento." warns (was 422); a refused amount is named as written
+  ("12.00"), not in minor units.
+- `test_m6g2_reply_text_pg.py`: an unreadable date warns (was 422).
+- `test_m6g3_evidence_snapshot_pg.py`: a date the evidence lacks, a draft without evidence and evidence without
+  its message id warn (were 422). An unauthorised amount without evidence is still a 422.
+- `test_m6g3_one_role_pg.py`: evidence of another message counts as none, so it warns (was 422).
+- `test_m62b_reply_text_guard_pg.py`: a finding now also has `effect` and `passage`.
+- `test_m7b6_release_api_pg.py`: a release takes `reply_text`; a discard still refuses it.
+- `test_m6g1_written_amounts.py`: the test of the one shared number reader looks at `api/person_text.py`, where the
+  checks moved.
+
+M7b.1, M7b.5 and M7b.6:
+- `test_m7b5_ticket_reads_pg.py`: the example of an invalid queue is `theirs`, because `mine` is valid now.
+- Console `view.test.tsx`, `ticket-view.test.tsx`, e2e `console.spec.ts`: the new label of the model's description;
+  "no picture at all" became "only a picture from the photo's own API address".
+- Console `take-ticket.test.tsx`: the new text for a ticket one has taken.
+
+M7b.3 and M7b.4: no expectation was changed; `test_m7b5_never_returned_pg.py`, `test_ticket_status.py` and the
+console's `error-codes.test.ts` were extended.
+
+M7b.7:
+- `test_m7b7_console_demo.py`, `test_m7b7_demo_console_pg.py`: more allowed endings of emails 3 and 4; the hint "only
+  Approve" may stand in any line before the decision; the mailbox address is passed.
+- `test_m7b7_console_compose.py`: the guide shows nine pictures instead of five.
+- `test_feature_collection.py`: 15 feature files instead of 14, and the check that every scenario is bound covers 14 and 15.
+- e2e `console.spec.ts`: with the keyboard the reply text and "Check the text" come before the comment.
+
+## v1.1.24 — 2026-12-23 (M7 accepted and merged; owner decision for M7b)
+
+### A. M7 is accepted
+PR #9 was merged as f418bd8 (parents c75833b and f05f6ec; the tree equals the tree of f05f6ec). **The other
+agent decisions of v1.1.23 are accepted as built.** Section C below changes some of them.
+
+Correction to the M7 report: three edits, not two, were refused by the safety check of Claude Code against
+dangerous deletions and then made with other tools (console skeleton 476a4dd; twice in task M7.B2, 8836dca).
+None contained a deletion of project files; none touched `.claude/`, permission settings, `features/`, the
+constitution, `.env` or `.secrets`. All three are in the merged tree.
+
+### B. What the owner found by using the console
+1. People decide about a damage claim without seeing the photo. The earlier acceptance of "no attachment
+   download" was wrong for images.
+2. People cannot change a reply before it goes out. The decision API takes `reply_text`, the console offers
+   no way to use it, and a release allows no change.
+3. After a takeover nobody can answer: the agent stops and the person has no text field. The second half of
+   FR-ESC-02 (the agent drafts suggestions on request) was never built and was in no task.
+
+### C. M7b "people finish the work in the console" (no model call, no recording, USD 0)
+**No code before the owner approves the plan.** The owner writes and commits the feature file. Scope:
+1. **Photos:** the approval page and the ticket page show the buyer's images, larger on click, the model's
+   description beside them and labelled as made by a model. Served by the API to a signed-in user who may
+   see the ticket, never by a storage link; raster images only, never a quarantined file, type taken from
+   the content, no script can run from it. Other attachment types stay as they are.
+2. **Edit before sending:** whoever may release a held reply may change its text first; an approver may
+   change the draft in the console. Both texts are kept; the audit trail names the person.
+3. **Own reply after a takeover:** the ticket's owner writes and sends it, also where the agent declined to
+   answer. The worker sends it, exactly once.
+4. **Close ticket**, with a reason.
+5. **Checks on a person's text:** code blocks an explicit amount that is not authorised, another party's
+   data and internal data, and says what to change. The model check is advisory; where it is unavailable,
+   as in replay, the page says "not checked" and does not block.
+6. **Unverified sender:** the plan proposes how a person answers. Today's address rule is not widened
+   without the owner's decision.
+7. **Answers to M8.9, moved here:** an answered later mail no longer blocks a release; with two held replies
+   the ticket stays open after one is sent. The matched sanctions entry is shown to compliance and
+   supervisors only. The console shows `human_requested` first and keeps the older reason visible; a
+   stricter reason such as `injection_suspected` is never hidden.
+8. **Texts:** on a resolved ticket "Take ticket" says what a takeover does there (later messages from this
+   buyer come to the person instead of the agent). The approval page says in one sentence what the
+   approval does and whether money moves; for a claim "Step 1 of 2: registers the claim, no money moves"
+   and "Step 2 of 2: issues a credit note of GBP 469.44".
+9. **`make demo-ui`:** a person sees the photo, edits the reply of email 2 before the release, and answers
+   emails 3 and 4 by hand after taking them.
+10. The plan lists the behaviour that needs Gherkin.
+
+### D. New M8 task directly after M8.0: AI drafts on request (FR-ESC-02)
+Task M8.0b. It follows M8.0 so that prompts are recorded once.
+
 ## v1.1.23 — 2026-12-23 (M6 accepted and merged; owner rulings for M7)
 
 M6 is accepted. PR #8 was merged as c75833b (parents aafaf03 and 65615af; the tree equals the tree

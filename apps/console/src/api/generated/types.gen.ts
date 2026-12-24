@@ -241,6 +241,12 @@ export type ApprovalDetail = {
      */
     ticket_flags: Array<string>;
     /**
+     * Effect
+     *
+     * One English sentence: what the approval does and whether money moves. `Step x of 2` when a claim is registered first and its money action is a request of its own.
+     */
+    effect: string;
+    /**
      * Actions
      *
      * As approved once edited, else proposed.
@@ -618,6 +624,36 @@ export type Classification = {
 };
 
 /**
+ * CloseBody
+ */
+export type CloseBody = {
+    /**
+     * Reason
+     */
+    reason: 'answered' | 'solved_elsewhere' | 'duplicate' | 'spam' | 'no_answer_needed' | 'other';
+    /**
+     * Text
+     *
+     * A note; required with `other`.
+     */
+    text?: string;
+};
+
+/**
+ * CloseResult
+ */
+export type CloseResult = {
+    /**
+     * Ticket Id
+     */
+    ticket_id: string;
+    /**
+     * Status
+     */
+    status: 'closed';
+};
+
+/**
  * DecidedAmount
  */
 export type DecidedAmount = {
@@ -883,13 +919,14 @@ export type Entities = {
  * ErrorBody
  *
  * The body of every error. `error` is the code; the other keys belong to single codes and
- * are absent otherwise. No error repeats what the client sent.
+ * are absent otherwise. Only `reply_text_rejected` repeats parts of what the client sent: the
+ * passages of the text that a person has to change.
  */
 export type ErrorBody = {
     /**
      * Error
      */
-    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused';
+    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'reply_in_progress' | 'no_verified_address' | 'reply_exists' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused';
     /**
      * Status
      *
@@ -911,9 +948,9 @@ export type ErrorBody = {
     /**
      * Findings
      *
-     * `reply_text_rejected`: the checks that refused the text.
+     * `reply_text_rejected`: everything the checks found, the blocks first.
      */
-    findings?: Array<Finding> | null;
+    findings?: Array<TextFinding> | null;
     /**
      * Decision
      *
@@ -1115,7 +1152,8 @@ export type LoginBody = {
 /**
  * MessageAttachment
  *
- * A name and a summary; there is no download.
+ * A name and a summary. A photo that is not quarantined is served by `tickets_image`; there
+ * is no other download.
  */
 export type MessageAttachment = {
     /**
@@ -1163,6 +1201,34 @@ export type Money = {
 };
 
 /**
+ * OwnReplyBody
+ */
+export type OwnReplyBody = {
+    /**
+     * Reply Id
+     *
+     * Made by the page, once for a reply: sending it again sends no second mail.
+     */
+    reply_id: string;
+    /**
+     * Message Id
+     *
+     * The message it answers, from `reply-target`.
+     */
+    message_id: string;
+    /**
+     * Reply Text
+     *
+     * Without a signature: the service adds ours.
+     */
+    reply_text: string;
+    /**
+     * Confirmed Amounts
+     */
+    confirmed_amounts?: Array<Money>;
+};
+
+/**
  * PhotoSummary
  *
  * What the vision model saw in a photo (model output, untrusted text).
@@ -1197,6 +1263,30 @@ export type ReleaseBlock = {
 };
 
 /**
+ * ReleaseBody
+ *
+ * `{}` is a valid body and releases the reply as it is.
+ */
+export type ReleaseBody = {
+    /**
+     * Comment
+     */
+    comment?: string;
+    /**
+     * Reply Text
+     *
+     * The changed text, without the signature: the service puts it back.
+     */
+    reply_text?: string | null;
+    /**
+     * Confirmed Amounts
+     *
+     * Promised amounts the person confirms: only those a finding names as `confirmable`.
+     */
+    confirmed_amounts?: Array<Money>;
+};
+
+/**
  * ReleaseResult
  *
  * The same answer when the release is repeated while the draft is `released`.
@@ -1204,6 +1294,8 @@ export type ReleaseBlock = {
 export type ReleaseResult = {
     /**
      * Draft Id
+     *
+     * The released version: a new one when the text changed.
      */
     draft_id: string;
     /**
@@ -1219,15 +1311,81 @@ export type ReleaseResult = {
 };
 
 /**
+ * ReplyCheckBody
+ *
+ * A text and where it would go: with `approval_id` the approval of that request, with
+ * `draft_id` the release of that draft, with neither an own reply of the ticket's owner.
+ */
+export type ReplyCheckBody = {
+    /**
+     * Reply Text
+     */
+    reply_text: string;
+    /**
+     * Approval Id
+     */
+    approval_id?: string | null;
+    /**
+     * Draft Id
+     */
+    draft_id?: string | null;
+};
+
+/**
+ * ReplyCheckResult
+ *
+ * Nothing is written. The request that sends the text checks it again.
+ */
+export type ReplyCheckResult = {
+    /**
+     * Findings
+     *
+     * The blocks first; empty: nothing found.
+     */
+    findings: Array<TextFinding>;
+    /**
+     * Model Check
+     *
+     * `not_checked`: the model gave no answer, or a finding blocks the text already.
+     */
+    model_check: 'checked' | 'not_checked';
+    /**
+     * Model Findings
+     *
+     * Advice of the model check, never a block.
+     */
+    model_findings: Array<Finding>;
+};
+
+/**
  * ReplyDecisionBody
  *
- * `{}` is a valid body. No reply text can be sent: a release never changes the text.
+ * `{}` is a valid body.
  */
 export type ReplyDecisionBody = {
     /**
      * Comment
      */
     comment?: string;
+};
+
+/**
+ * ReplyTarget
+ *
+ * Where an own reply goes; both null: the ticket has no message of a verified contact, so
+ * nothing can be sent.
+ */
+export type ReplyTarget = {
+    /**
+     * Message Id
+     *
+     * The newest message of the verified contact.
+     */
+    message_id: string | null;
+    /**
+     * To Addr
+     */
+    to_addr: string | null;
 };
 
 /**
@@ -1278,6 +1436,40 @@ export type TakeoverResult = {
      * Absent when no request was ended.
      */
     resume_enqueued?: boolean | null;
+};
+
+/**
+ * TextFinding
+ *
+ * What a code check says about a text a person wrote for the buyer.
+ */
+export type TextFinding = {
+    /**
+     * Check
+     */
+    check: string;
+    /**
+     * Detail
+     *
+     * In plain words: what is wrong and what to change.
+     */
+    detail: string;
+    /**
+     * Effect
+     *
+     * `block`: the text is not accepted like this. `warning`: check it; it may go.
+     */
+    effect: 'block' | 'warning';
+    /**
+     * Passage
+     *
+     * The place as written in the text, when it has one.
+     */
+    passage: string | null;
+    /**
+     * The promised amount, when this person may confirm it (`confirmed_amounts`).
+     */
+    confirmable?: Money | null;
 };
 
 /**
@@ -1399,6 +1591,12 @@ export type TicketDetail = {
      * `held_reply` of the ticket is not null.
      */
     has_held_reply: boolean;
+    /**
+     * New Message
+     *
+     * A message came after a person took the ticket and after the last reply. False without an assignee.
+     */
+    new_message: boolean;
     /**
      * Created At
      */
@@ -1574,7 +1772,7 @@ export type TicketList = {
     /**
      * Items
      *
-     * Highest `ticket_no` first, 50 per page.
+     * Highest `ticket_no` first, 50 per page. In the queue `mine` those with a new message come first.
      */
     items: Array<TicketSummary>;
     /**
@@ -1715,6 +1913,12 @@ export type TicketSummary = {
      * `held_reply` of the ticket is not null.
      */
     has_held_reply: boolean;
+    /**
+     * New Message
+     *
+     * A message came after a person took the ticket and after the last reply. False without an assignee.
+     */
+    new_message: boolean;
     /**
      * Created At
      */
@@ -2041,7 +2245,7 @@ export type TicketsListData = {
          *
          * Defined in rest-api.md; absent: all tickets.
          */
-        queue?: 'review' | 'specialist' | 'awaiting_approval' | 'escalated' | null;
+        queue?: 'review' | 'specialist' | 'awaiting_approval' | 'escalated' | 'mine' | null;
         /**
          * Status
          */
@@ -2128,6 +2332,100 @@ export type TicketsDetailResponses = {
 
 export type TicketsDetailResponse = TicketsDetailResponses[keyof TicketsDetailResponses];
 
+export type TicketsImageData = {
+    body?: never;
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+        /**
+         * Attachment Id
+         */
+        attachment_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/attachments/{attachment_id}/image';
+};
+
+export type TicketsImageErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type TicketsImageError = TicketsImageErrors[keyof TicketsImageErrors];
+
+export type TicketsImageResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type TicketsImageResponse = TicketsImageResponses[keyof TicketsImageResponses];
+
+export type TicketsCloseData = {
+    body: CloseBody;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/close';
+};
+
+export type TicketsCloseErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`
+     */
+    409: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type TicketsCloseError = TicketsCloseErrors[keyof TicketsCloseErrors];
+
+export type TicketsCloseResponses = {
+    /**
+     * Successful Response
+     */
+    200: CloseResult;
+};
+
+export type TicketsCloseResponse = TicketsCloseResponses[keyof TicketsCloseResponses];
+
 export type DraftsDiscardData = {
     body: ReplyDecisionBody;
     headers?: {
@@ -2185,7 +2483,7 @@ export type DraftsDiscardResponses = {
 export type DraftsDiscardResponse = DraftsDiscardResponses[keyof DraftsDiscardResponses];
 
 export type DraftsReleaseData = {
-    body: ReplyDecisionBody;
+    body: ReleaseBody;
     headers?: {
         /**
          * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
@@ -2224,7 +2522,7 @@ export type DraftsReleaseErrors = {
      */
     409: ErrorBody;
     /**
-     * Refused as sent: `validation_error`
+     * Refused as sent: `validation_error`, `reply_text_rejected`
      */
     422: ErrorBody;
 };
@@ -2284,6 +2582,148 @@ export type TicketsEventsResponses = {
 };
 
 export type TicketsEventsResponse = TicketsEventsResponses[keyof TicketsEventsResponses];
+
+export type RepliesCreateData = {
+    body: OwnReplyBody;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/replies';
+};
+
+export type RepliesCreateErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * The state changed: load it again and decide again: `ticket_closed`, `no_verified_address`, `newer_message`, `reply_exists`
+     */
+    409: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`, `reply_text_rejected`
+     */
+    422: ErrorBody;
+};
+
+export type RepliesCreateError = RepliesCreateErrors[keyof RepliesCreateErrors];
+
+export type RepliesCreateResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReleaseResult;
+};
+
+export type RepliesCreateResponse = RepliesCreateResponses[keyof RepliesCreateResponses];
+
+export type ReplyCheckData = {
+    body: ReplyCheckBody;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/reply-check';
+};
+
+export type ReplyCheckErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * The state changed: load it again and decide again: `ticket_closed`, `no_verified_address`
+     */
+    409: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type ReplyCheckError = ReplyCheckErrors[keyof ReplyCheckErrors];
+
+export type ReplyCheckResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReplyCheckResult;
+};
+
+export type ReplyCheckResponse = ReplyCheckResponses[keyof ReplyCheckResponses];
+
+export type ReplyTargetData = {
+    body?: never;
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/reply-target';
+};
+
+export type ReplyTargetErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type ReplyTargetError = ReplyTargetErrors[keyof ReplyTargetErrors];
+
+export type ReplyTargetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReplyTarget;
+};
+
+export type ReplyTargetResponse = ReplyTargetResponses[keyof ReplyTargetResponses];
 
 export type TicketsTakeoverData = {
     body?: never;

@@ -10,8 +10,15 @@ export const TICKET_ERRORS: ErrorTexts = {
   },
   newer_message:
     "The buyer has written again since this reply was drafted, or a message is still being processed.",
+  no_verified_address:
+    "There is no registered address to send it to: no message of a verified contact of the buyer.",
   not_discardable: ({ reason }) => `This reply cannot be discarded. ${holdReasonText(reason)}`,
   not_held: "This reply is no longer waiting for a person.",
   not_releasable: ({ reason }) => `This reply cannot be released. ${holdReasonText(reason)}`,
+  not_ticket_owner: "Only the person who has taken the ticket can do this.",
+  reply_exists: "This reply was already stored with another text, or it was held back.",
+  reply_in_progress:
+    "A reply of this ticket is still on its way. Wait until it is sent, or release it again.",
   stale_draft: "There is a newer draft of this reply.",
+  ticket_closed: "The ticket is closed.",
 };
