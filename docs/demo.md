@@ -92,6 +92,9 @@ address and the path of a file with one access token for each person:
 
    ![The tickets that Lee has taken](img/09-mine.png)
 
+   When a ticket is done, choose *Close ticket* and a reason. No mail is sent; a later mail of the
+   buyer opens a new ticket, which the agent works on again.
+
 The terminal then prints the last two results. If you do not want to answer the last two emails,
 press Ctrl+C: the results of the first two are printed before that wait.
 
