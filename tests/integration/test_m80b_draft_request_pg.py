@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.drafting.render import AI_HELPED, person_signature
 from agent.llm.router import StaticModelRouter
@@ -204,6 +205,13 @@ async def test_the_job_reads_the_order_and_changes_nothing_but_its_row(
         (row,) = await query(env, "SELECT * FROM app.draft_suggestions WHERE id = :i", i=request)
         assert [f["id"] for f in row["facts"]][:2] == ["tool:order-1", "tool:tracking-1"]
         assert row["facts"][0]["content"]["so_no"] == SO
+        # a text that began with this draft is judged by the same records
+        async with AsyncSession(env.api) as session:
+            person_draft = importlib.import_module("api.person_draft")
+            context = await person_draft.text_context(
+                session, ticket, row["message_id"], recipient=None
+            )
+        assert "tool:order-1" in [f.id for f in context.facts]
         after = (await ticket_of(env, ticket), await query(env, drafts, t=ticket))
         assert after == before
         assert deps.outbound.sent == []

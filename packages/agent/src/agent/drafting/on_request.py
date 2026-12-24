@@ -119,7 +119,8 @@ def _contents(request: DraftRequest, *prefixes: str) -> list[Mapping[str, Any]]:
 
 def _code_checks(request: DraftRequest, output: DraftOutput, body: str) -> list[Finding]:
     email = _email(request)
-    kb = [(k.block, k.lang) for k in request.kb]
+    cited = {c for p in output.paragraphs for c in p.citations}
+    kb = [(k.block, k.lang) for k in request.kb if f"kb:{k.chunk_id}" in cited]
     try:
         evidence = evidence_from(
             executed=_contents(request, "executed:"),
@@ -129,9 +130,8 @@ def _code_checks(request: DraftRequest, output: DraftOutput, body: str) -> list[
         )
         numbers = reply_evidence_from(
             facts=[f.content for f in request.facts],
-            kb=kb,
+            kb=[block for block, _ in kb],
             buyer_texts=[email],
-            lang=request.language,
         )
     except Exception as err:
         _log.warning("draft_request_evidence_failed", error=type(err).__name__)

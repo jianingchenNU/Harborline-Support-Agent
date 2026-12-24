@@ -21,8 +21,9 @@ from agent.drafting.render import render_subject, split_signature, with_signatur
 from api.approvals.errors import ApiError
 from api.auth import AuthenticatedUser
 from api.person_text import BLOCK, Finding, action_amounts, reply_text_findings
-from common.approvals.models import DECIDED_DRAFT_STATUSES, ReplyDraft
+from common.approvals.models import DECIDED_DRAFT_STATUSES, DraftSuggestion, ReplyDraft
 from common.money import Money
+from common.reply_numbers import ReplyEvidence, reply_evidence_from
 from common.tickets.models import Message, Ticket
 from common.time import utcnow
 from policy.reply_amounts import confirmable
@@ -103,6 +104,39 @@ async def _agent_draft(session: AsyncSession, message_id: UUID) -> ReplyDraft | 
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
+async def _requested_facts(session: AsyncSession, message_id: UUID) -> list[Fact]:
+    """The records behind the newest draft a person asked for on the message (M8.0b)."""
+    stmt = (
+        select(DraftSuggestion.facts)
+        .where(DraftSuggestion.message_id == message_id, DraftSuggestion.status == "ready")
+        .order_by(DraftSuggestion.created_at.desc())
+        .limit(1)
+    )
+    facts = from_json(await session.scalar(stmt))
+    return [f for f in facts if not f.id.startswith("executed:")]
+
+
+def _with_requested(snapshot: object, facts: Sequence[Fact], message_id: UUID) -> object:
+    """The evidence of the agent's draft and that of a requested one; without the latter as it is.
+    It only decides which dates, references and links get a warning."""
+    if not facts:
+        return snapshot
+    both = reply_evidence_from(
+        facts=[f.content for f in facts if not f.id.startswith("kb:")],
+        kb=[f.content for f in facts if f.id.startswith("kb:") and isinstance(f.content, str)],
+        message_id=str(message_id),
+    )
+    try:
+        agent = ReplyEvidence.from_json(snapshot, message_id=str(message_id))
+    except ValueError:
+        return both.to_json()
+    both.dates |= agent.dates
+    both.authorised_dates |= agent.authorised_dates
+    both.identifiers |= agent.identifiers
+    both.addresses |= agent.addresses
+    return both.to_json()
+
+
 async def text_context(
     session: AsyncSession,
     ticket_id: UUID,
@@ -132,6 +166,7 @@ async def text_context(
     ids = {"t": ticket_id, "m": message_id, "mid": str(message_id)}
     if approved is None and await session.scalar(_NOT_CARRIED_OUT, ids):
         trusted = False
+    requested = await _requested_facts(session, message_id)
     has_action = approved is not None or bool(await session.scalar(_HAS_ACTION, ids))
     return TextContext(
         ticket_id=ticket_id,
@@ -140,22 +175,29 @@ async def text_context(
         recipient=recipient,
         actions=actions,
         verdicts=verdicts,
-        evidence=None if draft is None else draft.evidence_snapshot,
+        evidence=_with_requested(
+            None if draft is None else draft.evidence_snapshot, requested, message_id
+        ),
         agent_text=split_signature(draft.body_text)[0] if draft and trusted else None,
         has_action=has_action,
-        facts=_facts(draft, actions, "executed" if approved is None else "approved"),
+        facts=_facts(draft, requested, actions, "executed" if approved is None else "approved"),
     )
 
 
 def _facts(
-    draft: ReplyDraft | None, actions: Sequence[Mapping[str, Any]], state: str
+    draft: ReplyDraft | None,
+    requested: Sequence[Fact],
+    actions: Sequence[Mapping[str, Any]],
+    state: str,
 ) -> list[Fact]:
-    """The records the agent's draft was written from, and the actions of the context. A verdict
-    is left out: it grants nothing that was not carried out or is approved with this text."""
+    """The records the agent's draft and a requested one were written from, and the
+    actions of the context. A verdict is left out: it grants nothing that was not carried out
+    or is approved with this text."""
     stored = [] if draft is None else from_json(draft.facts)
-    return [f for f in stored if not f.id.startswith(("verdict:", "executed:"))] + [
-        Fact(f"{state}:{a.get('action_type')}", dict(a)) for a in actions
-    ]
+    records = [f for f in stored if not f.id.startswith(("verdict:", "executed:"))]
+    known = {f.id for f in records}
+    records += [f for f in requested if f.id not in known]
+    return records + [Fact(f"{state}:{a.get('action_type')}", dict(a)) for a in actions]
 
 
 def check_text(
