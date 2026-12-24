@@ -15,8 +15,25 @@
 4. AGENTS.md: the test commands and rules of M7.0, and: a refused command or edit is never made with another tool.
 
 ### Agent decisions
+1. **Step 1 of a claim:** the API refuses a changed reply text too (`edit_not_allowed`), not only the page.
+2. **A percentage cannot be confirmed** by anybody; the owner's exception names amounts only.
+3. **USD 2,000 limit:** converted with a small dated table (`policy/data/reply_amounts.yaml`: USD, EUR, GBP, AUD,
+   JPY, BHD), used for this limit only. An amount in another currency cannot be confirmed.
+4. **Known limit:** which sentence promises is the frozen reader's answer. It does not recognise every promise:
+   "Le damos cinco por ciento." only warns. The model check of M8.0 is the place for this.
 
 ### Older tests changed, with the reason
+M7b.2, all because owner decision 2 above replaces M6 change F:
+- `test_m6g1_reply_text_pg.py`: "Le damos cinco por ciento." warns (was 422); a refused amount is named as written
+  ("12.00"), not in minor units.
+- `test_m6g2_reply_text_pg.py`: an unreadable date warns (was 422).
+- `test_m6g3_evidence_snapshot_pg.py`: a date the evidence lacks, a draft without evidence and evidence without
+  its message id warn (were 422). An unauthorised amount without evidence is still a 422.
+- `test_m6g3_one_role_pg.py`: evidence of another message counts as none, so it warns (was 422).
+- `test_m62b_reply_text_guard_pg.py`: a finding now also has `effect` and `passage`.
+- `test_m7b6_release_api_pg.py`: a release takes `reply_text`; a discard still refuses it.
+- `test_m6g1_written_amounts.py`: the test of the one shared number reader looks at `api/person_text.py`, where the
+  checks moved.
 
 ## v1.1.24 — 2026-12-23 (M7 accepted and merged; owner decision for M7b)
 
