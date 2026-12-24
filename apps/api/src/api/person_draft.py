@@ -148,7 +148,8 @@ def check_text(
     context: TextContext, reply_text: str, *, roles: Iterable[str], own_domains: Iterable[str]
 ) -> list[Finding]:
     """The findings of `api.person_text`; a promised amount that this person may confirm carries
-    it as `confirmable`."""
+    it as `confirmable`. The limit is for the whole reply: every promised amount counts, each time
+    it is written, and above the limit none can be confirmed."""
     findings = reply_text_findings(
         reply_text,
         context.actions,
@@ -160,11 +161,17 @@ def check_text(
         message_id=context.message_id,
         agent_text=context.agent_text,
     )
-    for finding in findings:
-        amount = finding.pop("amount", None)
-        if amount is None or context.has_action or not confirmable(Money(**amount)):
-            continue
-        if CONFIRM_ROLES.isdisjoint(roles):
+    promised = [(f, f.pop("amount"), f.pop("times")) for f in findings if "amount" in f]
+    if context.has_action:
+        return findings
+    within = confirmable([Money(**amount) for _, amount, times in promised for _ in range(times)])
+    for finding, amount, _ in promised:
+        if not within:
+            finding["detail"] += (
+                " Nobody can confirm it here: the promised amounts of a reply may be at most"
+                " USD 2,000 together, in a currency with a known rate."
+            )
+        elif CONFIRM_ROLES.isdisjoint(roles):
             finding["detail"] += " A supervisor or a finance user may confirm it."
         else:
             finding["confirmable"] = amount

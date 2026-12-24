@@ -189,7 +189,7 @@ Approved 2026-12-23 in a smaller form: `m7b-plan.md` (changelog v1.1.25). No mod
   - An own reply that the worker held cannot be sent again; the person writes a new one.
   - `make demo-ui`: if a person takes or discards email 2 instead of releasing it, its line shows FAIL.
   - From the gate review: the page offers no reply text with "Change the amount"; another customer's order number only
-    warns; the USD 2,000 limit is per amount, not per reply; after a rejected credit note a new message lets a
+    warns; after a rejected credit note a new message lets a
     supervisor confirm an amount again; an own reply whose answer got lost gets a new id when the form is opened again,
     so a second mail is possible.
 

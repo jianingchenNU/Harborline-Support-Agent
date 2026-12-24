@@ -156,6 +156,25 @@ async def test_a_supervisor_confirms_an_amount_up_to_the_limit(env: Env) -> None
     assert event["actor"] == f"user:{sam.id}"
 
 
+async def test_the_limit_is_for_the_whole_reply(env: Env) -> None:
+    sam = await env.user(["supervisor"])
+    ticket, message, draft = await held(env)
+    first, rest, more = (
+        {"amount_minor": minor, "currency": "EUR"} for minor in (100000, 84000, 84001)
+    )
+    # USD 2,000 are EUR 1,840.00; the same amount for two things counts twice
+    for text, amounts in (
+        ("We will credit EUR 1,000.00. We will also refund EUR 840.01.", [first, more]),
+        ("We will credit EUR 1,000.00 for the cups and EUR 1,000.00 for the plates.", [first]),
+    ):
+        got = await release(env, sam, ticket, draft, reply_text=text, confirmed_amounts=amounts)
+        findings = await assert_refused(env, got, ticket, message)
+        assert [f.get("confirmable") for f in findings] == [None] * len(amounts)
+    text = "We will credit EUR 1,000.00. We will also refund EUR 840.00."
+    got = await release(env, sam, ticket, draft, reply_text=text, confirmed_amounts=[first, rest])
+    assert got.status_code == 200, got.text
+
+
 async def test_no_amount_is_confirmed_where_an_action_was_proposed(env: Env) -> None:
     sam = await env.user(["supervisor"])
     ticket, message, draft = await held(env)

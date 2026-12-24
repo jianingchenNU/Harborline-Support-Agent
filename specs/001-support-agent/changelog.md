@@ -1,5 +1,18 @@
 # Spec changelog
 
+## v1.1.26 — 2026-12-24 (M7b accepted and merged; M8.0 and M8.0b are planned)
+
+### Owner decision
+1. **M7b is accepted** and merged with PR #10 (388e5a9), after an independent check of 92f08c6.
+2. **The agent decisions of v1.1.25 are accepted with one change:** the USD 2,000 limit for confirmed amounts
+   (decision 3) applies to the whole reply, not to each amount. The other rare cases stay on the list in `tasks.md`.
+3. **M8.0 and M8.0b are planned as one phase with one PR** (`m8-plan.md`). No code before the owner approves the plan.
+
+### Agent decision
+1. **What counts towards the limit:** every promised amount that nobody approved, each time it is written, because
+   "EUR 1,500.00 for the cups and EUR 1,500.00 for the plates" is EUR 3,000.00. A reply that names one amount
+   twice therefore counts it twice. Above the limit no amount of the reply can be confirmed.
+
 ## v1.1.25 — 2026-12-23 (M7b approved in a smaller form; a lighter process)
 
 ### Owner decision

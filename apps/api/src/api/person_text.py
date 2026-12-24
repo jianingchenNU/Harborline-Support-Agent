@@ -133,9 +133,13 @@ def _checks(
 ) -> list[Finding]:
     evidence, missing = _evidence(evidence_snapshot, message_id)
     promised = _promises(text, lang, agent_text, amounts, percentages, evidence)
+    foreign: list[Finding] = []
     for other, part in _foreign_parts(text, lang):
-        promised += _promises(part, other, agent_text, amounts, percentages, evidence)
-    findings = _once(promised)
+        foreign += _promises(part, other, agent_text, amounts, percentages, evidence)
+    findings = _once([*promised, *foreign])
+    for finding in findings:
+        if "amount" in finding:  # both readings see the same text, so the larger count
+            finding["times"] = max(_times(finding, promised), _times(finding, foreign))
 
     whole, before = read_text(text, lang=lang), read_text(agent_text, lang=lang)
     blocked = {(f["check"], f["passage"]) for f in findings}
@@ -310,6 +314,12 @@ def _promises(
 
 def _once(findings: Iterable[Finding]) -> list[Finding]:
     return list({(f["check"], f["passage"]): f for f in findings}.values())
+
+
+def _times(finding: Finding, among: Iterable[Finding]) -> int:
+    """How often the text promises the amount of `finding` in the same writing."""
+    key = finding["check"], finding["passage"]
+    return sum((f["check"], f["passage"]) == key for f in among)
 
 
 def _pair(money: Money) -> tuple[int, str]:

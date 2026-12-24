@@ -164,7 +164,7 @@ sentence that stands word for word in the agent's own draft, unless the draft's 
 or the approver changed the amount.
 
 `confirmable` is set for a promised amount that this person may confirm: a supervisor or finance user, no
-action proposed or executed for the message, at most USD 2,000 (rates for this limit only, dated, in
+action proposed or executed for the message, all promised amounts of the reply together at most USD 2,000, each mention counted (rates for this limit only, dated, in
 `policy/data/reply_amounts.yaml`; a currency without a rate cannot be confirmed). The person sends it back in
 `confirmed_amounts`, and the event names the person and the amounts. A percentage cannot be confirmed.
 
