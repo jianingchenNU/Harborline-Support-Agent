@@ -1,5 +1,16 @@
 # Spec changelog
 
+## v1.1.27 — 2026-12-23 (the plan for M8.0 and M8.0b is approved)
+
+### Owner decision
+1. **One phase, one PR**, as in `m8-plan.md`. The limit is USD 1.00; 36 blind cases, recorded once, committed as measured.
+2. **The number reader and its tests are deleted** after the development measurement, under the condition of section 2.3.
+   The weaker check of a person's text is accepted with a note on the page; no new word lists replace it.
+3. **The public demo plays recorded answers.**
+4. **A reply made from a requested draft says so:** a sentence written by code that AI helped and a person checked it.
+5. **Rest of M8 and M9** as in section 8. Scenarios that lose their task stay in the feature files and in `DEFERRED` as
+   "not built (owner, 2026-12-23)", and the README names them.
+
 ## v1.1.26 — 2026-12-24 (M7b accepted and merged; M8.0 and M8.0b are planned)
 
 ### Owner decision
