@@ -421,6 +421,33 @@ test("Lee answers the two emails that the agent left to a person", async () => {
   await picture(page, "09-mine");
 });
 
+test("Lee closes an answered ticket with a reason", async () => {
+  const { page } = lee;
+  await page.getByRole("link", { name: UNANSWERED, exact: true }).click();
+  await page.getByRole("button", { name: "Close ticket…" }).click();
+  const form = page.getByRole("group", { name: `Close ticket ${UNANSWERED}?` });
+  await expect(form).toContainText("A later mail of the buyer opens a new ticket");
+  await form.getByLabel("Reason").selectOption({ label: "The buyer has an answer" });
+  await form.getByRole("button", { name: "Yes, close the ticket" }).click();
+  await expect(page.getByText("The ticket is closed.")).toBeVisible();
+
+  await page.getByRole("link", { name: "Audit trail" }).click();
+  const closed = section(page, "Audit trail")
+    .getByRole("listitem")
+    .filter({ hasText: "ticket.closed" });
+  await expect(closed).toContainText("by Lee");
+  await expect(closed).toContainText("answered");
+
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Tickets" })
+    .click();
+  await page.getByRole("link", { name: "Mine", exact: true }).click();
+  await expect(page.getByRole("link", { name: HOSTILE, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: UNANSWERED, exact: true })).toHaveCount(0);
+  expect(await mailsTo(UNANSWERED_SENDER)).toHaveLength(1); // closing sends nothing
+});
+
 test("after signing out, an open page asks to sign in", async () => {
   const { page, context } = sam;
   const old = await context.newPage();
