@@ -175,11 +175,12 @@ M6.2b (graph 1.3, fields added; plan §4.1a, §4.6, §8): `guard_findings` ([{ch
 source}] of the last `guard_output` pass, source `code` | `guard`; [] after a clean pass; the
 feedback of the one redraft, details only), `guard_attempts` (int: passes of the drafting round,
 0 after a clean pass, 1 after a first failing pass, 2 when the redraft failed too) and
-`guard_hold` (`guard_failed` | `guard_unavailable` | None); [] / 0 / None in a fresh run.
+`guard_hold` (`guard_failed` | `guard_unavailable` | `budget_exceeded` | None); [] / 0 / None in a fresh run.
 `draft` also carries `status` and `kb_ids` (the chunk ids of the drafter's context). Review
 reasons added: `guard_failed` (a second failing pass) and `guard_unavailable` (the Haiku check
-failed, timed out or answered outside its schema); an earlier review reason of the run is kept
-instead. Event added: `draft.held` {draft_id, reason} also with these two reasons.
+failed, timed out or answered outside its schema) and, in live mode, `budget_exceeded` (no
+money left for the check); an earlier review reason of the run is kept
+instead. Event added: `draft.held` {draft_id, reason} also with these reasons.
 M6.3 (graph 1.3, field added; plan §4.1b, §4.6): `reply_hold` now holds a reason of
 `agent.send_policy.HOLD_PRECEDENCE` (`taken_over`, `escalated`, `human_requested`,
 `injection_suspected`, `unverified_sender`, `unverified_recipient`, `reply_rate_limited`,

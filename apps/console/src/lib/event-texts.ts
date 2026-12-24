@@ -36,6 +36,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   "sender.checked_again": "A person had the sender checked again",
   "sop.action_proposed": "An action was proposed",
   "sop.proposal_invalid": "A proposed action was not valid",
+  "sop.proposal_repeated": "The same action was proposed twice and is kept once",
   "sop.started": "A procedure was started",
   "sop.tool_not_allowed": "A tool was refused",
   "sop.verdict": "The policy gave its verdict",

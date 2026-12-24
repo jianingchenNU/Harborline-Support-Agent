@@ -24,12 +24,13 @@ from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.runnables.config import patch_config
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.deps import record_update, run_context
+from agent.deps import record_effect, run_context
 from agent.sop.budget import Budget
 from agent.sop.call_tool import TOOL_NOT_ALLOWED
 from agent.sop.graph import RECURSION_LIMIT, build_sop_graph
-from agent.sop.steps import without_repeats
+from agent.sop.steps import record_repeats, without_repeats
 from agent.state import TicketState
 from policy.sops.registry import default_sop_registry
 
@@ -94,12 +95,15 @@ async def run_sop(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
     for key in ("order_ambiguous", "order_withheld"):  # M6.5b: no order data to the drafter
         if final.get(key):
             result[key] = True
+    actions: list[dict[str, Any]] = [
+        *(state.get("proposed_actions") or []),
+        *(final.get("proposed_actions") or []),
+    ]
+    kept = without_repeats(actions)
     update: dict[str, Any] = {
         "path": [NAME],
         "sop_results": [*(state.get("sop_results") or []), result],
-        "proposed_actions": without_repeats(
-            [*(state.get("proposed_actions") or []), *(final.get("proposed_actions") or [])]
-        ),
+        "proposed_actions": kept,
     }
     if reason:
         update["review_reason"] = reason
@@ -114,7 +118,12 @@ async def run_sop(state: TicketState, config: RunnableConfig) -> dict[str, Any]:
             flags.append(SANCTIONS_HIT)
     if flags:
         update["flags"] = flags
-    return await record_update(ctx, NAME, update, seq=ordinal)
+
+    async def write(session: AsyncSession) -> dict[str, Any]:
+        await record_repeats(session, state, actions, kept)
+        return update
+
+    return await record_effect(ctx, NAME, write, seq=ordinal)
 
 
 __all__ = ["NAME", "has_next_subtask", "ordinal_of", "run_sop"]

@@ -587,10 +587,12 @@ SOP events (M5.2, plan §4.3; no email text, no tool arguments or results):
 | `sop.verdict` (actor `system`: the policy engine is deterministic code) | once per SOP run whose `sop_decide` got a verdict from the policy engine (constitution V: "Every action and decision is appended to ticket_events ... with ... policy version"); written in the node's effect transaction, so a re-run after a crash writes it once | `message_id`, `sop_id`, `policy_id`, `policy_version`, `decision`, `rule_ids`, `approvers` (sorted), `ask_for` |
 | `sop.action_proposed` (actor `agent`: the action is built by code from facts a model stated) | each action `sop_propose` proposes, after its call arguments (payload, `expected_version` for order tools, `idempotency_key`) were validated against the tool's input schema | `message_id`, `sop_id`, `action_type`, `entity_id` (the SO number), `payload_hash`, `idempotency_key`, `expected_version`. Never the payload itself |
 | `sop.proposal_invalid` (actor `system`) | each action whose call arguments do not fit the tool's input schema (or whose tool has no known schema): the action is NOT proposed, the SOP run ends with reason `invalid_proposal` (gate fix 1) | `message_id`, `sop_id`, `action_type` |
+| `sop.proposal_repeated` (actor `system`) | each action left out because another part of the same message already proposed it (M8.3): the same claim, or a second payout of one claim | `message_id`, `action_type`, `entity_id`, `idempotency_key` |
 | `risk_gate.decided` (actor `system`: the gate is code) | each proposed action the risk gate decides on (node `risk_gate`, a recorded effect: once across a crash and a re-run) | `message_id`, `action_type`, `entity_id`, `idempotency_key`, `outcome` (`auto` \| `approval` \| `escalate` \| `block`), `approvers` (sorted), `reasons`, `review_reason` (the reason this action alone gives) |
 
 A ticket whose SOP run stops goes to `human_review` (`ticket.status_changed`, actor `system`)
 with reason `step_budget_exceeded`, `erp_unavailable`, `needs_info`, `model_unavailable`,
+`budget_exceeded` (live mode: no money left; the classification is applied when there is one),
 `unverified_sender` (an unverified sender whose SOP needs account data; before any model turn,
 and before every other SOP reason), `buyer_message_needs_reply` (SOP-NOI-01 for a message from
 a verified contact of the ticket's buyer: such a message is never closed silently, silent
@@ -616,7 +618,7 @@ messages not from the ticket's buyer and outages change neither value.
   existing `primary_intent` is never overwritten.
 - Status at an accepted classification: `new` or `reopened` → `triaged`.
 - A never-triaged ticket in `human_review` with reason `low_confidence`,
-  `classification_schema_error` or `model_unavailable`: the reason is gone, so intent, priority
+  `classification_schema_error`, `model_unavailable` or `budget_exceeded`: the reason is gone, so intent, priority
   and `sla_due_at` are set, the status becomes `triaged` and `ticket.triaged` is emitted —
   only when the message is from a verified contact of the ticket's buyer; otherwise the status
   stays. If this run needs a person itself, `human_review` with its own reason follows.

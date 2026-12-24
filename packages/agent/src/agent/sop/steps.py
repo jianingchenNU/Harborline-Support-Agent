@@ -154,6 +154,7 @@ ACTOR_STARTED = "system"
 EVENT_VERDICT = "sop.verdict"
 EVENT_ACTION_PROPOSED = "sop.action_proposed"
 EVENT_PROPOSAL_INVALID = "sop.proposal_invalid"
+EVENT_PROPOSAL_REPEATED = "sop.proposal_repeated"
 ACTOR_SYSTEM = "system"
 ACTOR_PROPOSED = "agent"
 INVALID_PROPOSAL = "invalid_proposal"
@@ -1107,6 +1108,30 @@ def without_repeats(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
     return kept
 
 
+async def record_repeats(
+    session: AsyncSession,
+    state: Mapping[str, Any],
+    actions: Sequence[Mapping[str, Any]],
+    kept: Sequence[Mapping[str, Any]],
+) -> None:
+    """One event for each action that `without_repeats` left out."""
+    keys = {a["idempotency_key"] for a in kept}
+    for action in actions:
+        if action["idempotency_key"] not in keys:
+            await append_event(
+                session,
+                ticket_id=UUID(state["ticket_id"]),
+                type=EVENT_PROPOSAL_REPEATED,
+                actor=ACTOR_SYSTEM,
+                payload={
+                    "message_id": state["message_id"],
+                    "action_type": action["action_type"],
+                    "entity_id": action["so_no"],
+                    "idempotency_key": action["idempotency_key"],
+                },
+            )
+
+
 def proposed_action(
     action_type: str,
     state: SopState,
@@ -1275,6 +1300,7 @@ __all__ = [
     "proposed_action",
     "proposed_actions",
     "proposed_event",
+    "record_repeats",
     "sop_decide",
     "sop_extract",
     "sop_propose",

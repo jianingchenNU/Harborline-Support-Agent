@@ -24,6 +24,7 @@ services:
       - ../evals/ledger/ledger.jsonl:/srv/harborline/evals/ledger.jsonl:ro
 
   api:
+    restart: "no"  # nor a page that says live mode is on
     environment:
       <<: *live-clock
       # No key and no opt-in: the api shows live mode and reads the cost file; it cannot call a model

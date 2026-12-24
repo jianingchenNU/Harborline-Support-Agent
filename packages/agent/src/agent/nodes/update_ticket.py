@@ -134,6 +134,9 @@ SOP_REVIEW_REASONS: frozenset[str] = frozenset(
         "conflicting_records",
         "missing_data",
         "needs_specialist",
+        # M8.1: no money left after the classification. The ticket keeps its intent, so a later
+        # mail does not take it out of review with the first one unanswered.
+        "budget_exceeded",
     }
 )
 
@@ -143,8 +146,8 @@ _log = get_logger(__name__)
 def applies_classification(reason: str | None) -> bool:
     """Whether a planned run with this review reason applies its classification to the ticket.
 
-    `erp_unavailable` also names an outage of the contact lookup, but such a run is never
-    classified (identify_sender sends it to a human first), so it has no planned subtasks."""
+    `erp_unavailable` also names an outage of the contact lookup, and `budget_exceeded` a refused
+    classification: such a run was never classified, so it has no planned subtasks."""
     return reason is None or reason in SOP_REVIEW_REASONS
 
 

@@ -141,7 +141,7 @@ audit trail of a ticket shows the steps, tools, model calls, tokens and cost. Si
 or a reply. `make down` stops Langfuse too.
 
 **Stop:** `make up` (development), `make demo`, or `make down`. After a restart of the computer live mode
-stays off.
+stays off and the console does not answer until you run one of them.
 
 ## What each email shows
 
