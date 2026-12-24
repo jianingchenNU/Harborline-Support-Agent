@@ -37,6 +37,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   "sop.started": "A procedure was started",
   "sop.tool_not_allowed": "A tool was refused",
   "sop.verdict": "The policy gave its verdict",
+  "ticket.closed": "A person closed the ticket",
   "ticket.cross_account_reference": "The message refers to another account",
   "ticket.escalated": "The ticket was escalated",
   "ticket.escalation_signal": "Someone else's message has a sign for escalation",

@@ -17,6 +17,8 @@ export const TICKET_ERRORS: ErrorTexts = {
   not_releasable: ({ reason }) => `This reply cannot be released. ${holdReasonText(reason)}`,
   not_ticket_owner: "Only the person who has taken the ticket can do this.",
   reply_exists: "This reply was already stored with another text, or it was held back.",
+  reply_in_progress:
+    "A reply of this ticket is still on its way. Wait until it is sent, or release it again.",
   stale_draft: "There is a newer draft of this reply.",
   ticket_closed: "The ticket is closed.",
 };

@@ -9,6 +9,7 @@ import { DueText } from "@/components/due-text";
 import { Facts } from "@/components/section";
 import { ErrorState, LoadingState } from "@/components/states";
 import { FlagLabels, StatusLabel } from "@/components/status-label";
+import { CloseTicket } from "@/components/tickets/close-ticket";
 import { OwnReply } from "@/components/tickets/own-reply";
 import { TakeTicket } from "@/components/tickets/take-ticket";
 import { AssigneeText, TicketStatus } from "@/components/tickets/ticket-list";
@@ -82,7 +83,10 @@ function Head({ ticket }: { ticket: TicketDetail }) {
         ]}
       />
       <TakeTicket ticket={ticket} />
-      <OwnReply ticket={ticket} />
+      <div className="flex flex-wrap items-start gap-2">
+        <OwnReply ticket={ticket} />
+        <CloseTicket ticket={ticket} />
+      </div>
     </div>
   );
 }

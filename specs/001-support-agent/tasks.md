@@ -173,7 +173,7 @@ Approved 2026-12-23 in a smaller form: `m7b-plan.md` (changelog v1.1.25). No mod
 - [x] M7b.1 Photos on the approval page and the ticket page
 - [x] M7b.2 Edit before sending: at a release and at the last approval; the check of a person's text
 - [x] M7b.3 Own reply after a takeover
-- [ ] M7b.4 Close ticket, with a reason
+- [x] M7b.4 Close ticket, with a reason
 - [x] M7b.5 The list "Mine"
 - [x] M7b.6 Texts: approval, takeover of a resolved ticket, `human_requested` first
 - [ ] M7b.7 `make demo-ui`, `docs/demo.md`, screenshots
@@ -182,6 +182,11 @@ Approved 2026-12-23 in a smaller form: `m7b-plan.md` (changelog v1.1.25). No mod
   - An automatic reply (out of office) also marks a taken ticket as "New message".
   - A claim registered without an approval gives no "Step 2 of 2" on the money request.
   - On the approval page a photo of an unverified sender is marked only once the ticket has loaded.
+  - An amount the agent executed without an approval request is not in the rows, so a new sentence naming it is refused.
+  - Asking all languages can take a harmless sentence with an unapproved amount for a promise.
+  - A ticket still `new` when it is taken keeps that status after an own reply.
+  - If the send job is lost, closing is refused until someone presses "Release again".
+  - An own reply that the worker held cannot be sent again; the person writes a new one.
 
 ## M8 — Resilience, observability, evals
 - [ ] M8.0 **First task: money statements are judged by the model** (owner ruling 2026-12-22, changelog v1.1.22; replaces the open reader items). The guard prompt no longer says that code has checked the numbers. The model check gets the facts (the verdict, executed actions, typed facts, cited KB) and judges every statement in the reply about money, discounts, dates and actions against them, in any wording and any reply language. An unsupported statement holds the reply; the check can only hold, it never allows an action. The code check is reduced to what code does exactly: explicit currency amounts, percentages and digit dates matched against the evidence and the authorised set; what else of the reader goes is decided from the measurement. Measured on a fresh blind reply test split that includes the four gap sentences of gate round 4 (plan §8) and their equivalents in the seven languages, with catches and false holds reported; its recordings get their own budget in the M8 plan. Raising the autonomy of any SOP with a money policy above L0 waits for this task. Also decided or done here (gate round 4): the date evidence of the decision API from cited chunks only (finding 12), and one internal-data list: the `08` step checks `agent.drafting.checks.internal_data_findings`, production uses `guards.output.internal_data_findings` and only that one has "internal notes" (finding 13). Absorbs M8.6b, M8.6c and M8.6d; M8.6e follows it.

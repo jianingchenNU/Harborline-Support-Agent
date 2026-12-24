@@ -133,6 +133,19 @@ OPERATIONS: dict[str, Operation] = {
         },
         description="Reads only. The code checks, and the advice of the model check.",
     ),
+    "tickets_close": Operation(
+        "Close a ticket",
+        m.CloseResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
+            404: ("not_found",),
+            409: ("ticket_closed", "reply_in_progress"),
+            422: ("validation_error",),
+        },
+        description="Only the person who has the ticket. No mail is sent; a later mail of the buyer"
+        " opens a new ticket.",
+    ),
     "reply_target": Operation(
         "Where an own reply goes",
         m.ReplyTarget,

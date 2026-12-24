@@ -877,6 +877,134 @@
         ]
       }
     },
+    "/v1/tickets/{ticket_id}/close": {
+      "post": {
+        "summary": "Close a ticket",
+        "description": "Only the person who has the ticket. No mail is sent; a later mail of the buyer opens a new ticket.",
+        "operationId": "tickets_close",
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ticket Id"
+            }
+          },
+          {
+            "name": "X-Harborline-Console",
+            "in": "header",
+            "required": false,
+            "description": "Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloseResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`",
+            "x-error-codes": [
+              "origin_not_allowed",
+              "role_not_permitted",
+              "not_ticket_owner"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`",
+            "x-error-codes": [
+              "ticket_closed",
+              "reply_in_progress"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`",
+            "x-error-codes": [
+              "validation_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
     "/v1/tickets/{ticket_id}/drafts/{draft_id}/discard": {
       "post": {
         "summary": "Discard a held reply",
@@ -2908,6 +3036,56 @@
         ],
         "title": "Classification"
       },
+      "CloseBody": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "answered",
+              "solved_elsewhere",
+              "duplicate",
+              "spam",
+              "no_answer_needed",
+              "other"
+            ],
+            "title": "Reason"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Text",
+            "description": "A note; required with `other`.",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "CloseBody"
+      },
+      "CloseResult": {
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ticket Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "closed",
+            "title": "Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "status"
+        ],
+        "title": "CloseResult"
+      },
       "DecidedAmount": {
         "properties": {
           "amount_minor": {
@@ -3377,6 +3555,7 @@
               "not_discardable",
               "newer_message",
               "ticket_closed",
+              "reply_in_progress",
               "no_verified_address",
               "reply_exists",
               "not_ticket_owner",
