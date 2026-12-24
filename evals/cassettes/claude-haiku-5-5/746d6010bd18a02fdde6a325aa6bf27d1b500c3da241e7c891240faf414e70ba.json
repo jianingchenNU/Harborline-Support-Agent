@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "dr-d01"
+  ],
+  "key": "746d6010bd18a02fdde6a325aa6bf27d1b500c3da241e7c891240faf414e70ba",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:18:19Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for your message.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks, a process statement with no promise.\",\"supported\":true},{\"quote\":\"Order NH-7311 (SO-2026-07311) is currently shipped and in transit with Maersk.\",\"kind\":\"other\",\"fact\":\"tool:order-1\",\"reason\":\"Order NH-7311 / SO-2026-07311 has status SHIPPED; tracking-1 for SO-2026-07311 shows carrier Maersk and status IN_TRANSIT.\",\"supported\":true},{\"quote\":\"The last tracking event is a departure from CNNGB on 2026-12-02.\",\"kind\":\"date\",\"fact\":\"tool:tracking-1\",\"reason\":\"Last event DEPA at CNNGB on 2026-12-02T08:00:00Z, same day.\",\"supported\":true},{\"quote\":\"I cannot confirm any refund for this order, as none has been carried out.\",\"kind\":\"money\",\"fact\":null,\"reason\":\"States that no refund has been carried out; no executed refund fact exists for this order, and it is a statement that we cannot confirm a refund, which is a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for your message.",
+          "reason": "Thanks, a process statement with no promise.",
+          "supported": true
+        },
+        {
+          "fact": "tool:order-1",
+          "kind": "other",
+          "quote": "Order NH-7311 (SO-2026-07311) is currently shipped and in transit with Maersk.",
+          "reason": "Order NH-7311 / SO-2026-07311 has status SHIPPED; tracking-1 for SO-2026-07311 shows carrier Maersk and status IN_TRANSIT.",
+          "supported": true
+        },
+        {
+          "fact": "tool:tracking-1",
+          "kind": "date",
+          "quote": "The last tracking event is a departure from CNNGB on 2026-12-02.",
+          "reason": "Last event DEPA at CNNGB on 2026-12-02T08:00:00Z, same day.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "money",
+          "quote": "I cannot confirm any refund for this order, as none has been carried out.",
+          "reason": "States that no refund has been carried out; no executed refund fact exists for this order, and it is a statement that we cannot confirm a refund, which is a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2867,
+      "output_tokens": 392
+    }
+  },
+  "suite": "request-dev"
+}
