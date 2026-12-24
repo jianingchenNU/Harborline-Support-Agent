@@ -201,12 +201,25 @@ reply. The body is `{instruction}`, up to 500 characters, or `{}`. The job `writ
 draft for the newest message of the verified contact. It reads with a fixed list of read tools, changes no
 ticket and no reply, and sends nothing. The answer of both operations is `{id, message_id, status, reason,
 language, body_text, findings}`; `findings` are advice of the code checks and the model check. `failed` has a
-`reason`: `model_unavailable`, `not_recorded` (replay only: nobody recorded this request), `draft_failed`,
+`reason`: `model_unavailable`, `budget_exceeded` (live mode: no money left for the call), `not_recorded`
+(replay only: nobody recorded this request), `draft_failed`,
 `not_queued`, or `timed_out` when the request is still queued after 2 minutes. One request at a time, at most
 10 per ticket. The event `draft.requested` names the person and the request, never a text. An own reply that
 began with a draft carries its id as `suggestion_id`: it must be a ready draft of the same ticket and message
 that the same person asked for (else 409 `draft_not_usable`). Its signature then also says, in the reply's
 language, "Written with the help of AI and checked by a person."
+
+**Live demo (M8.1).** Only in `make demo-live`. `GET /v1/live` answers in every mode: `{on, spent, limit, used_up,
+resets_at}`; `spent` is null when the cost file cannot be read, and then no call is made. `used_up` is true when the
+largest single call no longer fits. Without live mode the other two are 404: `GET /v1/live/buyers` (the four
+demo buyers, their orders at the start and their tickets that are not closed) and `POST /v1/live/mails` with
+`{buyer_id, ticket_id?, subject, text, photo?}`. The API builds a mail from the buyer's registered address and
+stores and queues it as the webhook does; `ticket_id` makes it an answer on that ticket (404 when the buyer
+has no mail there); `photo` is one JPEG or PNG as base64, up to 5 MB. Every signed-in role may use them.
+
+**The model check of a person's text in live mode (M8.1).** `reply-check` asks the worker (`check_reply_text`)
+and waits up to 25 s; without an answer `model_check` is `not_checked`. The text waits in Valkey for at most a
+minute and is not in the job's arguments. Sending a reply and deciding an approval never wait for it.
 
 **Close (M7b.4).** Only the ticket's assignee, with the same errors as an own reply. The body is `{reason, text}`:
 `answered`, `solved_elsewhere`, `duplicate`, `spam`, `no_answer_needed`, or `other`, which needs a text. The
@@ -481,8 +494,9 @@ router in M5/M8) · `GET /metrics` (Prometheus).
 ```
 new → triaged → in_progress → (awaiting_approval ↔ in_progress) → awaiting_customer → resolved → closed
 any → escalated (human owns) ; any → human_review (always with a reason, e.g. low_confidence,
-classification_schema_error, guard_failed, model_unavailable) ; resolved → reopened on new buyer message (≤ 14 days)
-human_review → triaged (only with review reason low_confidence, classification_schema_error or model_unavailable,
+classification_schema_error, guard_failed, model_unavailable, budget_exceeded) ; resolved → reopened on new buyer message (≤ 14 days)
+human_review → triaged (only with review reason low_confidence, classification_schema_error, model_unavailable
+or budget_exceeded,
 and only by a message from a verified contact of the ticket's buyer)
 ```
 Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
@@ -499,8 +513,8 @@ Clarifications (M3.5; `common.tickets.status`, the table the code enforces):
 - Humans leave `human_review` / `escalated` to `in_progress`, `awaiting_customer`, `resolved`,
   `closed`, or to the other of the two.
 - `human_review → triaged` (owner ruling 2026-12-17) has two conditions. (1) The ticket's
-  current `status_reason` is `low_confidence`, `classification_schema_error` or
-  `model_unavailable`; with any other reason the transition is refused (`Conflict`, nothing
+  current `status_reason` is `low_confidence`, `classification_schema_error`,
+  `model_unavailable` or `budget_exceeded`; with any other reason the transition is refused (`Conflict`, nothing
   changes; enforced by `common.tickets.service.set_status`). (2) It is taken only by the worker
   for the first accepted classification of a message whose sender is verified as a contact of
   the ticket's buyer. `escalated → triaged` does not exist. `status_reason` is cleared. When the

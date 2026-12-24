@@ -1,7 +1,7 @@
 import type { ErrorBody } from "@/api/types";
 
 /** The areas the console server forwards; see next.config.ts. */
-export type ApiPath = `/v1/${"auth" | "tickets" | "approvals"}${string}`;
+export type ApiPath = `/v1/${"auth" | "tickets" | "approvals" | "live"}${string}`;
 
 /** Another origin cannot send this header without a preflight, which the API never allows. */
 export const CONSOLE_HEADER = "X-Harborline-Console";

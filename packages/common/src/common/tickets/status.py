@@ -39,7 +39,7 @@ HUMAN_OWNED: frozenset[TicketStatus] = frozenset({_S.ESCALATED, _S.HUMAN_REVIEW}
 
 # Review reasons that end with the first accepted classification (`human_review → triaged`).
 REVIEW_EXIT_REASONS: frozenset[str] = frozenset(
-    {"low_confidence", "classification_schema_error", "model_unavailable"}
+    {"low_confidence", "classification_schema_error", "model_unavailable", "budget_exceeded"}
 )
 
 _HUMAN_EXITS = {_S.IN_PROGRESS, _S.AWAITING_CUSTOMER, _S.RESOLVED, _S.CLOSED}

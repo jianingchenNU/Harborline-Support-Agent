@@ -133,13 +133,22 @@ DRAFTED_SOP_REASONS: frozenset[str] = frozenset(
 )
 # M6.1: review reasons of `draft_reply` itself (no draft stored) → a human
 DRAFT_FAILURE_REASONS: frozenset[str] = frozenset(
-    {"no_grounding", "kb_unavailable", "model_unavailable", "draft_failed", "agent_not_actionable"}
+    {
+        "no_grounding",
+        "kb_unavailable",
+        "model_unavailable",
+        "budget_exceeded",
+        "draft_failed",
+        "agent_not_actionable",
+    }
 )
 REPLY_REQUIRED = "reply_required"
 # M6.5a: the handoff reasons of a draft (`agent.drafting.models.HANDOFF_REASONS`)
 HANDOFF_REASONS: frozenset[str] = frozenset(DRAFT_HANDOFF_REASONS)
 # M6.2b: the review reasons of a draft the output guard held; the one redraft of `guard_output`
-GUARD_HOLD_REASONS: frozenset[str] = frozenset({"guard_failed", "guard_unavailable"})
+GUARD_HOLD_REASONS: frozenset[str] = frozenset(
+    {"guard_failed", "guard_unavailable", "budget_exceeded"}
+)
 MAX_GUARD_PASSES = guard_output_node.MAX_PASSES
 VERDICT_REJECT = "verdict_reject"
 

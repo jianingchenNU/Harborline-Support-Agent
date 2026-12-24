@@ -885,7 +885,7 @@ export type DraftRequest = {
      *
      * Why there is no draft; `not_recorded`: the demo has no answer for it.
      */
-    reason: 'model_unavailable' | 'not_recorded' | 'draft_failed' | 'timed_out' | 'not_queued' | null;
+    reason: 'model_unavailable' | 'budget_exceeded' | 'not_recorded' | 'draft_failed' | 'timed_out' | 'not_queued' | null;
     /**
      * Language
      */
@@ -1193,6 +1193,157 @@ export type KbSource = {
      * Headings from the outermost to the innermost, without the title; empty for the introduction. Null when the passage is no longer stored.
      */
     section: Array<string> | null;
+};
+
+/**
+ * LiveBuyer
+ */
+export type LiveBuyer = {
+    /**
+     * Buyer Id
+     */
+    buyer_id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Contact
+     */
+    contact: string;
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Orders
+     */
+    orders: Array<LiveOrder>;
+    /**
+     * Tickets
+     *
+     * Not closed, newest first; a mail can go on one.
+     */
+    tickets: Array<LiveTicket>;
+};
+
+/**
+ * LiveBuyerList
+ */
+export type LiveBuyerList = {
+    /**
+     * Items
+     */
+    items: Array<LiveBuyer>;
+};
+
+/**
+ * LiveMailBody
+ *
+ * A mail written as a buyer. The text is untrusted, as in every mail.
+ */
+export type LiveMailBody = {
+    /**
+     * Buyer Id
+     */
+    buyer_id: string;
+    /**
+     * Ticket Id
+     *
+     * The conversation it belongs to.
+     */
+    ticket_id?: string | null;
+    /**
+     * Subject
+     */
+    subject: string;
+    /**
+     * Text
+     */
+    text: string;
+    /**
+     * Photo
+     *
+     * One JPEG or PNG of at most 5 MB, as base64.
+     */
+    photo?: string | null;
+};
+
+/**
+ * LiveMailResult
+ */
+export type LiveMailResult = {
+    /**
+     * Ticket Id
+     */
+    ticket_id: string;
+    /**
+     * Ticket No
+     */
+    ticket_no: number;
+};
+
+/**
+ * LiveMode
+ *
+ * `make demo-live`: real models answer, for a limited amount of money per UTC day.
+ */
+export type LiveMode = {
+    /**
+     * On
+     */
+    on: boolean;
+    /**
+     * Of the live calls of today. Null when live mode is off, or when the cost file cannot be read; then no call is made.
+     */
+    spent: Money | null;
+    limit: Money | null;
+    /**
+     * Used Up
+     *
+     * What is left may not pay for one more call.
+     */
+    used_up: boolean;
+    /**
+     * Resets At
+     *
+     * When the next day of the limit begins.
+     */
+    resets_at: string | null;
+};
+
+/**
+ * LiveOrder
+ */
+export type LiveOrder = {
+    /**
+     * Po No
+     */
+    po_no: string;
+    /**
+     * State
+     *
+     * At the start of the demo, in plain words.
+     */
+    state: string;
+};
+
+/**
+ * LiveTicket
+ */
+export type LiveTicket = {
+    /**
+     * Ticket Id
+     */
+    ticket_id: string;
+    /**
+     * Ticket No
+     */
+    ticket_no: number;
+    /**
+     * Subject
+     */
+    subject: string | null;
 };
 
 /**
@@ -2299,6 +2450,103 @@ export type AuthMeResponses = {
 };
 
 export type AuthMeResponse = AuthMeResponses[keyof AuthMeResponses];
+
+export type LiveStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/live';
+};
+
+export type LiveStatusErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+};
+
+export type LiveStatusError = LiveStatusErrors[keyof LiveStatusErrors];
+
+export type LiveStatusResponses = {
+    /**
+     * Successful Response
+     */
+    200: LiveMode;
+};
+
+export type LiveStatusResponse = LiveStatusResponses[keyof LiveStatusResponses];
+
+export type LiveBuyersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/live/buyers';
+};
+
+export type LiveBuyersErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+};
+
+export type LiveBuyersError = LiveBuyersErrors[keyof LiveBuyersErrors];
+
+export type LiveBuyersResponses = {
+    /**
+     * Successful Response
+     */
+    200: LiveBuyerList;
+};
+
+export type LiveBuyersResponse = LiveBuyersResponses[keyof LiveBuyersResponses];
+
+export type LiveMailsCreateData = {
+    body: LiveMailBody;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/live/mails';
+};
+
+export type LiveMailsCreateErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `origin_not_allowed`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type LiveMailsCreateError = LiveMailsCreateErrors[keyof LiveMailsCreateErrors];
+
+export type LiveMailsCreateResponses = {
+    /**
+     * Successful Response
+     */
+    200: LiveMailResult;
+};
+
+export type LiveMailsCreateResponse = LiveMailsCreateResponses[keyof LiveMailsCreateResponses];
 
 export type TicketsListData = {
     body?: never;

@@ -139,9 +139,13 @@ export function DraftWithAi({
 }
 
 function failedText({ reason }: DraftRequest): string {
-  return reason === "not_recorded"
-    ? "The demo has no recorded answer for this. Your text was not changed."
-    : "There is no draft now. Your text was not changed.";
+  if (reason === "not_recorded") {
+    return "The demo has no recorded answer for this. Your text was not changed.";
+  }
+  if (reason === "budget_exceeded") {
+    return "There is no money left for a draft today. Your text was not changed.";
+  }
+  return "There is no draft now. Your text was not changed.";
 }
 
 function DraftAdvice({ draft }: { draft: DraftRequest }) {

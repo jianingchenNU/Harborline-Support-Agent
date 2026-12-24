@@ -52,7 +52,7 @@ SESSION_LIFETIME = timedelta(hours=8)
 IDLE_LIMIT = timedelta(minutes=30)
 TOUCH_INTERVAL = timedelta(seconds=60)  # last_seen_at moves at most this often
 LOGIN_PATH = "/v1/auth/login"
-CONSOLE_PATHS = ("/v1/auth", "/v1/tickets", "/v1/approvals")
+CONSOLE_PATHS = ("/v1/auth", "/v1/tickets", "/v1/approvals", "/v1/live")
 PRIVATE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{43}")
 

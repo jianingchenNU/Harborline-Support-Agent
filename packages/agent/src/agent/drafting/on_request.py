@@ -34,6 +34,7 @@ from agent.drafting.guard_model import ROLE as GUARD_ROLE
 from agent.drafting.models import DraftOutput
 from agent.drafting.render import render_reply, split_signature
 from agent.llm.cassette import CassetteMiss
+from agent.llm.failures import MODEL_UNAVAILABLE, failure_reason
 from agent.llm.router import ModelRouter
 from agent.nodes.draft_reply import PROMPT, ROLE, DraftFailed, ask_drafter
 from agent.prompt_files import load_prompt
@@ -44,7 +45,6 @@ from guards.output import Finding, evidence_from, pii_values
 ADDENDUM = "draft_on_request"
 NEUTRAL_SUBTASK = "other"  # the message has no stored intent
 # why there is no draft
-MODEL_UNAVAILABLE = "model_unavailable"
 NOT_RECORDED = "not_recorded"  # replay mode, and nobody recorded this request
 DRAFT_FAILED = "draft_failed"  # two answers that did not fit
 NO_CHECK = "the model check gave no answer; read the draft with care"
@@ -197,7 +197,7 @@ async def write_draft(
         return DraftResult(NOT_RECORDED)
     except Exception as err:
         _log.warning("draft_request_model_unavailable", error=type(err).__name__)
-        return DraftResult(MODEL_UNAVAILABLE)
+        return DraftResult(failure_reason(err))
     # the language is the code's decision, as in the graph
     output = apply_declines(output.model_copy(update={"language": request.language}))
     rendered = render_reply(

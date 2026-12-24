@@ -43,7 +43,13 @@ def build_app(settings: McpSettings) -> Starlette:
     # M6.4: the service clock (a fixed demo clock only with the fake ERP; commerce-mcp has no
     # model, so `model_mode=None`; refused otherwise even when the settings object skipped
     # validation). Tokens, the store and the fake ERP all read this clock.
-    clock = resolve_clock(settings.fixed_now, model_mode=None, erp_adapter=settings.erp_adapter)
+    clock = resolve_clock(
+        settings.fixed_now,
+        model_mode=None,
+        erp_adapter=settings.erp_adapter,
+        offset_seconds=settings.clock_offset_seconds,
+        database=settings.database,
+    )
     if settings.mcp_service_token is None or not settings.mcp_service_token.get_secret_value():
         raise RuntimeError("MCP_SERVICE_TOKEN is required to serve commerce-mcp")
     if not settings.logistics_url:

@@ -12,6 +12,7 @@ const TEXTS: Readonly<Record<string, string>> = {
   unverified_recipient: "The address of the recipient is not verified.",
   guard_failed: "The text failed the output checks.",
   guard_unavailable: "The text could not be checked.",
+  budget_exceeded: "There was no money left to check the text.",
   escalated: "The ticket is escalated, so a person owns it.",
   human_requested: "The buyer asked for a human.",
   taken_over: "A person has taken the ticket over.",

@@ -198,6 +198,28 @@ OPERATIONS: dict[str, Operation] = {
         },
         description="Only the person who has the ticket.",
     ),
+    "live_status": Operation(
+        "Live mode and what it has cost today",
+        m.LiveMode,
+        {401: ("unauthenticated",)},
+    ),
+    "live_buyers": Operation(
+        "The buyers of the live demo",
+        m.LiveBuyerList,
+        {401: ("unauthenticated",), 404: ("not_found",)},
+        description="404 without live mode.",
+    ),
+    "live_mails_create": Operation(
+        "Write a mail as a buyer",
+        m.LiveMailResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed",),
+            404: ("not_found",),
+            422: ("validation_error",),
+        },
+        description="404 without live mode. The mail takes the way of every mail.",
+    ),
     "drafts_discard": Operation(
         "Discard a held reply",
         m.DiscardResult,

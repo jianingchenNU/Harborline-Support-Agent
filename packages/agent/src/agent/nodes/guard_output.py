@@ -58,6 +58,7 @@ from agent.drafting.guard_model import (
 )
 from agent.drafting.models import Commitment, DraftOutput, Paragraph
 from agent.drafting.version import PHASE_EXECUTED, pass_seq, phase_of
+from agent.llm.failures import BUDGET_EXCEEDED
 from agent.nodes.draft_reply import (
     executed_view,
     read_run,
@@ -394,10 +395,10 @@ async def guard_output(state: TicketState, config: RunnableConfig) -> dict[str, 
         return await record_update(ctx, NAME, clean, seq=seq)
 
     if outcome.unavailable:
+        hold: str | None = BUDGET_EXCEEDED if outcome.no_budget else GUARD_UNAVAILABLE
         stored = [
             {"check": GUARD_UNAVAILABLE, "detail": UNAVAILABLE_DETAIL, "source": SOURCE_GUARD}
         ]
-        hold: str | None = GUARD_UNAVAILABLE
     else:
         stored = [
             {**f.as_dict(), "source": SOURCE_CODE if f in code else SOURCE_GUARD}

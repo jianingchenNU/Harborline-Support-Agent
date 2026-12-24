@@ -1,0 +1,38 @@
+# Live demo (M8.1, owner 2026-12-24): added to compose.dev.yml by `make demo-live` and by nothing else.
+# The worker is the only container that may make a live model call, and the only one that gets the
+# key. Never print the configuration made with this file (`docker compose config`, `docker inspect`):
+# it holds the key. The daily limit is USD 0.50, in code (agent.llm.ledger.live_caps).
+x-live-clock: &live-clock
+  # The running demo clock (common.clock): the same number for the three services
+  HARBORLINE_CLOCK_OFFSET_SECONDS: ${HARBORLINE_CLOCK_OFFSET_SECONDS:?set by make demo-live}
+
+services:
+  worker:
+    # The cost file belongs to the person who started the demo
+    user: "${HOST_UID:?run make env}:${HOST_GID:?run make env}"
+    restart: "no"  # a reboot does not bring live mode back
+    environment:
+      <<: *live-clock
+      HOME: /tmp
+      MODEL_MODE: live
+      RUNTIME_LIVE_MODELS: "true"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?is missing, live mode needs it}
+      RUNTIME_LEDGER_PATH: /srv/harborline/live/ledger.jsonl
+      EVAL_LEDGER_PATH: /srv/harborline/evals/ledger.jsonl
+    volumes:
+      - ../data/live:/srv/harborline/live
+      - ../evals/ledger/ledger.jsonl:/srv/harborline/evals/ledger.jsonl:ro
+
+  api:
+    environment:
+      <<: *live-clock
+      # No key and no opt-in: the api shows live mode and reads the cost file; it cannot call a model
+      MODEL_MODE: live
+      RUNTIME_LIVE_MODELS: "false"
+      RUNTIME_LEDGER_PATH: /srv/harborline/live/ledger.jsonl
+    volumes:
+      - ../data/live:/srv/harborline/live:ro
+
+  commerce-mcp:
+    environment:
+      <<: *live-clock

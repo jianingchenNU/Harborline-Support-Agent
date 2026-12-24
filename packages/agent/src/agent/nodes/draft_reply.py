@@ -109,6 +109,7 @@ from agent.drafting.version import (
     pass_seq,
     phase_of,
 )
+from agent.llm.failures import failure_reason
 from agent.nodes.classify import build_input, message_input
 from agent.nodes.request_approval import actions_await_request
 from agent.normalize.text import strip_quotes_and_signature
@@ -146,7 +147,6 @@ FOLLOWUP_KIND = "document_followup"
 KB_INTENTS: frozenset[str] = frozenset({"customs_duties_inquiry", "product_info", "other"})
 NO_GROUNDING = "no_grounding"
 KB_UNAVAILABLE = "kb_unavailable"
-MODEL_UNAVAILABLE = "model_unavailable"
 DRAFT_FAILED = "draft_failed"
 AGENT_NOT_ACTIONABLE = "agent_not_actionable"
 NEEDS_INFO = "needs_info"
@@ -656,7 +656,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
             "draft_model_unavailable", ticket_id=state["ticket_id"], error=type(err).__name__
         )
         return await record_update(
-            ctx, NAME, {"path": [NAME], "review_reason": MODEL_UNAVAILABLE}, seq=seq
+            ctx, NAME, {"path": [NAME], "review_reason": failure_reason(err)}, seq=seq
         )
     coverage = output.coverage if isinstance(output, KbDraftOutput) else None
     if coverage == NOT_COVERED:

@@ -189,6 +189,10 @@ class ArqEnqueuer:
             self._pool = self._owned
         return self._pool
 
+    async def store(self) -> _JobPool:
+        """The Valkey client behind the queue (`agent.drafting.text_check`)."""
+        return await self._get_pool()
+
     async def enqueue_inbound(self, message_id: UUID) -> None:
         pool = await self._get_pool()
         # None = a job with this id is already queued or running: that is success.
@@ -421,6 +425,16 @@ async def _store(
         return result
 
 
+async def store_mail(
+    raw: bytes, *, session_factory: SessionFactory, object_store: ObjectStore, now: datetime
+) -> Ingested:
+    """Store one mail and its rows; `InvalidMessage` when it is none. The caller queues it."""
+    digest = hashlib.sha256(raw).hexdigest()
+    parsed = parse_email(raw, digest)
+    raw_uri = await object_store.put(raw_mime_key(digest), raw, content_type="message/rfc822")
+    return await _store(session_factory, parsed, raw_uri=raw_uri, raw_sha256=digest, now=now)
+
+
 # --- HTTP -----------------------------------------------------------------------------------
 def _error(status_code: int, code: str) -> JSONResponse:
     return JSONResponse({"error": code}, status_code=status_code)
@@ -466,17 +480,14 @@ def build_router(
             return _error(401, "invalid_signature")
 
         raw = adapter.raw_mime(body)
-        digest = hashlib.sha256(raw).hexdigest()
         try:
-            parsed = parse_email(raw, digest)
+            result = await store_mail(
+                raw, session_factory=session_factory, object_store=object_store, now=clock()
+            )
         except InvalidMessage:
+            digest = hashlib.sha256(raw).hexdigest()
             _log.warning("inbound.invalid_message", provider=provider, raw_sha256=digest)
             return _error(400, "invalid_message")
-
-        raw_uri = await object_store.put(raw_mime_key(digest), raw, content_type="message/rfc822")
-        result = await _store(
-            session_factory, parsed, raw_uri=raw_uri, raw_sha256=digest, now=clock()
-        )
         if not result.processed:
             try:
                 await enqueuer.enqueue_inbound(result.message_id)
@@ -517,5 +528,6 @@ __all__ = [
     "resume_job_id",
     "routes_to_new_ticket",
     "sign",
+    "store_mail",
     "suggestion_job_id",
 ]

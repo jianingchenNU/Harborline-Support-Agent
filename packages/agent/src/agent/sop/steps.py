@@ -90,6 +90,7 @@ from agent.deps import (
     replayed_effect,
     run_context,
 )
+from agent.llm.failures import failure_reason
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.auto_total import read_auto_approved_total
@@ -158,7 +159,6 @@ INVALID_PROPOSAL = "invalid_proposal"
 EXTRACT_PROMPT = "sop_extract"
 EXTRACT_ROLE = "fast"
 ERP_UNAVAILABLE = "erp_unavailable"
-MODEL_UNAVAILABLE = "model_unavailable"
 NEEDS_INFO = "needs_info"
 UNVERIFIED_SENDER = "unverified_sender"
 BUYER_MESSAGE_NEEDS_REPLY = "buyer_message_needs_reply"
@@ -439,7 +439,7 @@ async def sop_extract(state: SopState, config: RunnableConfig) -> dict[str, Any]
         stated = cast(dict[str, object], parsed["facts"])
     except Exception as err:
         _log.warning("sop_extract_failed", ticket_id=state["ticket_id"], error=type(err).__name__)
-        update = {"path": _path(state, EXTRACT), "review_reason": MODEL_UNAVAILABLE}
+        update = {"path": _path(state, EXTRACT), "review_reason": failure_reason(err)}
         return await record_update(ctx, EXTRACT, update, seq=seq_of(state))
     facts.update(default_unstated(spec, wanted, keep_statements(stated, wanted)))
     return await record_update(

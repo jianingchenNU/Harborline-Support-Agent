@@ -13,6 +13,27 @@
    explains `make demo-live`.
 6. **Open scenarios** as in section 6 of the plan; the owner changes the two event names in `11`.
 
+### Agent decisions
+1. **Live caps are caps of the cost ledger** (`live_caps`): per UTC day, per ticket and the project. The caps of a recording run and
+   of a phase do not apply to live use. Live use counts the recordings toward the USD 20 of the project; a recording does not count
+   live use.
+2. **"Used up" is shown a little early:** when the largest possible single call (USD 0.06) no longer fits. Smaller calls may
+   still be made until the limit is reached.
+3. **Answers in live mode may have 2,048 tokens,** recordings keep 1,024. In the live trial a draft on a claim with two actions was cut off.
+4. **The limit of 20,000 input tokens per call is unchanged.** In the trial the second draft of that claim passed it (counted
+   as one token per byte; the real request had about 9,800) and the ticket went to a person. Raising it is the owner's decision.
+5. **The check of a person's text** passes through Valkey under a random id for at most a minute, because the job queue logs its
+   arguments. In live mode an approver's text is still not checked by a model at the decision, so that a decision never waits.
+6. **A photo that was not read because of the budget** also gives `budget_exceeded`: otherwise the agent could ask for a photo
+   that is there.
+7. **The four buyers and their orders** on the page are constants, as they stand at the start of the demo.
+
+### Older tests changed, with the reason
+- `test_ledger` (three tests): the recording limit of M8 is USD 1.70 (owner decision 2).
+- `test_m64_demo_db_stack::test_only_make_demo_sets_the_two_variables`, now `..._the_demo_targets_set_...`: `make demo-live` runs on
+  the demo database too.
+- `test_console_contract::served`: the console's API has a fourth area, `/v1/live`.
+
 ## v1.1.27 — 2026-12-23 (the plan for M8.0 and M8.0b is approved)
 
 ### Owner decision

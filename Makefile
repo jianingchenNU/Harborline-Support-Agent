@@ -13,7 +13,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo demo-ui kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
+.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo demo-ui demo-live kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -180,6 +180,21 @@ demo-ui: DEMO_UI := 1
 demo-ui: demo ## The demo with a person: the same emails on the same database, but you approve and release in the console (docs/demo.md); Ctrl+C stops the waiting, the stack stays up
 	@address=$$($(COMPOSE) port console 3000) && \
 	MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.driver --console "http://localhost:$${address##*:}" --console-file .secrets/demo_console.txt
+
+# The live demo (M8.1, owner 2026-12-24): the demo stack with real models, on this machine only.
+# infra/compose.live.yml gives the key to the worker and to nothing else; this target alone uses
+# it. USD 0.50 per UTC day, checked before each call; data/live/ledger.jsonl keeps the count. The
+# demo clock starts at 2026-12-08 10:00 UTC and runs. No mail is posted: the person writes them.
+demo-live: env ## The demo with REAL models (costs money, at most USD 0.50 a day): write mails as a buyer in the console (docs/demo.md); make up, make demo or make down ends it
+	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1800 postgres valkey minio mailpit tei-embed tei-rerank
+	$(COMPOSE) run --rm pg-bootstrap
+	$(COMPOSE) --profile erp --profile rag stop api worker commerce-mcp logistics-mock
+	$(UV) run --frozen python scripts/demo_db.py template
+	$(UV) run --frozen python scripts/demo_db.py reset
+	@mkdir -p data/live
+	HARBORLINE_CLOCK_OFFSET_SECONDS=$$(( $$(date -u -d 2026-12-08T10:00:00Z +%s) - $$(date +%s) )) HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 ERP_ADAPTER=fake $(COMPOSE) -f infra/compose.live.yml --profile rag up -d --build --force-recreate --wait --wait-timeout 1800 logistics-mock commerce-mcp api worker console
+	@address=$$($(COMPOSE) port console 3000) && \
+	MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.live --console "http://localhost:$${address##*:}" --console-file .secrets/demo_console.txt
 
 kb-ingest: ## Chunk, embed (TEI, needs make up-rag) and store kb/*.md in app.kb_documents / kb_chunks; unchanged versions are skipped
 	$(UV) run --frozen python -m rag.ingest --kb-dir kb

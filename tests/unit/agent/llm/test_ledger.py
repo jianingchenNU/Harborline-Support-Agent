@@ -17,7 +17,7 @@ from fakes.llm_api import FIXED_NOW, HAIKU, REPO, llm, make_ledger, write_prices
 ledger: Any = llm("ledger")
 
 BIG = 10**12
-PHASE_CAPS = {"M3": 1_000_000, "M4": 1_000_000, "M5": 3_000_000, "M6": 3_000_000, "M8": 1_000_000}
+PHASE_CAPS = {"M3": 1_000_000, "M4": 1_000_000, "M5": 3_000_000, "M6": 3_000_000, "M8": 1_700_000}
 INT_FIELDS = (
     "input_tokens",
     "output_tokens",
@@ -442,7 +442,8 @@ def test_default_phase_caps_are_per_phase_m5_and_m6_three_dollars_others_one() -
     assert dict(ledger.Caps().phase_micro_usd) == PHASE_CAPS
     assert PHASE_CAPS["M5"] == 3_000_000
     assert PHASE_CAPS["M6"] == 3_000_000
-    assert {PHASE_CAPS[p] for p in ("M3", "M4", "M8")} == {1_000_000}
+    assert {PHASE_CAPS[p] for p in ("M3", "M4")} == {1_000_000}
+    assert PHASE_CAPS["M8"] == 1_700_000  # owner 2026-12-24 (1.00 before)
 
 
 def test_m6_0b_every_cap_is_exactly_as_decided() -> None:
@@ -452,7 +453,7 @@ def test_m6_0b_every_cap_is_exactly_as_decided() -> None:
         "M4": 1_000_000,
         "M5": 3_000_000,
         "M6": 3_000_000,
-        "M8": 1_000_000,
+        "M8": 1_700_000,
     }
     assert caps.run_micro_usd == 250_000
     assert caps.project_micro_usd == 20_000_000

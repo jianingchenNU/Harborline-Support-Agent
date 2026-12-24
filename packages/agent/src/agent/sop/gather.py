@@ -36,6 +36,7 @@ from langchain_core.runnables import RunnableConfig
 
 from agent.deps import record_update, run_context
 from agent.llm.capabilities import gather_tool_choice
+from agent.llm.failures import MODEL_UNAVAILABLE, failure_reason
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.budget import Budget
@@ -51,7 +52,6 @@ PROMPT_NAME = "sop_gather"
 # The pseudo-tool a turn calls to stop gathering (never a server tool: the registry's tool
 # lists do not hold it, a test checks).
 FINISH_TOOL = "finish_gathering"
-MODEL_UNAVAILABLE = "model_unavailable"
 STEP_BUDGET_EXCEEDED = "step_budget_exceeded"
 CALL, FINISH, RESULT = "call", "finish", "result"
 
@@ -194,15 +194,16 @@ async def sop_gather(state: SopState, config: RunnableConfig) -> dict[str, Any]:
         bound = model.bind_tools(tool_definitions(offered, schemas), tool_choice=choice)
         reply = await bound.ainvoke(messages)
     except Exception as err:
+        reason = failure_reason(err)
         _log.warning(
             "sop_gather_failed",
             ticket_id=state["ticket_id"],
             sop_id=spec.sop_id,
-            reason=MODEL_UNAVAILABLE,
+            reason=reason,
             error=type(err).__name__,
         )
         return await record_update(
-            ctx, NAME, {**base, "pending": None, "review_reason": MODEL_UNAVAILABLE}, seq=seq
+            ctx, NAME, {**base, "pending": None, "review_reason": reason}, seq=seq
         )
 
     proposal = proposal_of(reply, f"sop{int(state.get('ordinal', 0))}_turn{turn}")

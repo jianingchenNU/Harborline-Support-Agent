@@ -12,7 +12,14 @@ from urllib.parse import parse_qs, urlsplit
 from pydantic import AliasChoices, AwareDatetime, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from common.clock import fixed_clock_allowed, refusal_message
+from common.clock import (
+    DEMO_DATABASE,
+    database_name,
+    fixed_clock_allowed,
+    refusal_message,
+    running_clock_allowed,
+    running_refusal_message,
+)
 from common.money import Money
 
 # scheme://host[:port] as a browser writes it in the Origin header
@@ -63,8 +70,12 @@ class Settings(BaseSettings):
     # present and this off, no model request leaves the process.
     runtime_live_models: bool = False
     # The runtime ledger file of MODEL_MODE=live (no default; never the committed eval ledger
-    # evals/ledger/ledger.jsonl). Same caps as the eval ledger: per call, run, phase, project.
+    # evals/ledger/ledger.jsonl). Its caps: USD 0.50 per UTC day, `budget_usd_per_ticket`, project.
+    # The api reads it to show what live use has cost today.
     runtime_ledger_path: Path | None = None
+    # The committed eval ledger, read only (it counts toward the project cap); unset: the
+    # repository's own file, which an image does not have.
+    eval_ledger_path: Path | None = None
     # Placed by the owner; used by `make test-live` and by MODEL_MODE=live (agent.llm.live).
     anthropic_api_key: SecretStr | None = None
     erp_adapter: Literal["odoo", "fake"] = "fake"
@@ -147,9 +158,14 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("HARBORLINE_FIXED_NOW")
     )
 
-    @field_validator("fixed_now", mode="before")
+    # M8.1: the running clock of the live demo (common.clock), set by `make demo-live` only.
+    clock_offset_seconds: int | None = Field(
+        default=None, validation_alias=AliasChoices("HARBORLINE_CLOCK_OFFSET_SECONDS")
+    )
+
+    @field_validator("fixed_now", "clock_offset_seconds", mode="before")
     @classmethod
-    def _blank_fixed_now_is_unset(cls, value: object) -> object:
+    def _blank_clock_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value
@@ -160,6 +176,11 @@ class Settings(BaseSettings):
             self.model_mode, self.erp_adapter
         ):
             raise ValueError(refusal_message(self.model_mode, self.erp_adapter))
+        if self.clock_offset_seconds is not None and (
+            self.fixed_now is not None
+            or not running_clock_allowed(self.model_mode, self.erp_adapter, self.database)
+        ):
+            raise ValueError(running_refusal_message())
         return self
 
     @model_validator(mode="after")
@@ -224,6 +245,24 @@ class Settings(BaseSettings):
             )
         return value
 
+    @property
+    def database(self) -> str:
+        return database_name(self.database_url.get_secret_value())
+
+    @property
+    def demo_clock(self) -> bool:
+        """The service clock is not the real one (the database's own times are)."""
+        return self.fixed_now is not None or self.clock_offset_seconds is not None
+
+    @property
+    def live_demo(self) -> bool:
+        """`make demo-live`: live models, only on the demo database with the fake ERP."""
+        return (
+            self.model_mode == "live"
+            and self.erp_adapter == "fake"
+            and self.database == DEMO_DATABASE
+        )
+
     def odoo_api_key(self) -> SecretStr | None:
         if not self.odoo_api_key_file.is_file():
             return None
@@ -236,6 +275,10 @@ class Settings(BaseSettings):
     @property
     def budget_per_ticket(self) -> Money:
         return Money.from_decimal(self.budget_usd_per_ticket, "USD")
+
+    @property
+    def budget_micro_usd_per_ticket(self) -> int:
+        return self.budget_per_ticket.amount_minor * 10_000
 
 
 @lru_cache(maxsize=1)

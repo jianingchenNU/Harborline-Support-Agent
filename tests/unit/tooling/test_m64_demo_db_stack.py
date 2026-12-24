@@ -155,11 +155,11 @@ def test_the_stack_comes_up_on_the_demo_database_with_the_demo_settings() -> Non
     assert "HARBORLINE_VALKEY_DB=2" in recreate
 
 
-def test_only_make_demo_sets_the_two_variables() -> None:
+def test_only_the_demo_targets_set_the_two_variables() -> None:
     recipes = makefile_recipes()
     for variable in ("HARBORLINE_DB_NAME", "HARBORLINE_VALKEY_DB"):
         holders = [t for t, (_d, body) in recipes.items() if any(variable in x for x in body)]
-        assert holders == ["demo"], (variable, holders)
+        assert holders == ["demo", "demo-live"], (variable, holders)
     makefile = (REPO / "Makefile").read_text(encoding="utf-8")
     for n, line in enumerate(makefile.splitlines(), 1):
         if "HARBORLINE_DB_NAME" in line and not line.startswith("\t"):

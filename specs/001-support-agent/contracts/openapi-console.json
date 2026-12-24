@@ -534,6 +534,198 @@
         ]
       }
     },
+    "/v1/live": {
+      "get": {
+        "summary": "Live mode and what it has cost today",
+        "operationId": "live_status",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveMode"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "unauthenticated"
+            ]
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
+    "/v1/live/buyers": {
+      "get": {
+        "summary": "The buyers of the live demo",
+        "description": "404 without live mode.",
+        "operationId": "live_buyers",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveBuyerList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "unauthenticated"
+            ]
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "not_found"
+            ]
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
+    "/v1/live/mails": {
+      "post": {
+        "summary": "Write a mail as a buyer",
+        "description": "404 without live mode. The mail takes the way of every mail.",
+        "operationId": "live_mails_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveMailBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveMailResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "unauthenticated"
+            ]
+          },
+          "403": {
+            "description": "Not allowed: `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "origin_not_allowed"
+            ]
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "not_found"
+            ]
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "validation_error"
+            ]
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ],
+        "parameters": [
+          {
+            "name": "X-Harborline-Console",
+            "in": "header",
+            "required": false,
+            "description": "Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ]
+      }
+    },
     "/v1/tickets": {
       "get": {
         "summary": "Tickets, by queue or filter",
@@ -3703,6 +3895,7 @@
                 "type": "string",
                 "enum": [
                   "model_unavailable",
+                  "budget_exceeded",
                   "not_recorded",
                   "draft_failed",
                   "timed_out",
@@ -4320,6 +4513,253 @@
         ],
         "title": "KbSource",
         "description": "The passage of our own documents behind a `kb` citation, as stored now."
+      },
+      "LiveBuyer": {
+        "properties": {
+          "buyer_id": {
+            "type": "string",
+            "title": "Buyer Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "contact": {
+            "type": "string",
+            "title": "Contact"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/LiveOrder"
+            },
+            "type": "array",
+            "title": "Orders"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/LiveTicket"
+            },
+            "type": "array",
+            "title": "Tickets",
+            "description": "Not closed, newest first; a mail can go on one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "buyer_id",
+          "name",
+          "contact",
+          "email",
+          "orders",
+          "tickets"
+        ],
+        "title": "LiveBuyer"
+      },
+      "LiveBuyerList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LiveBuyer"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "LiveBuyerList"
+      },
+      "LiveMailBody": {
+        "properties": {
+          "buyer_id": {
+            "type": "string",
+            "title": "Buyer Id"
+          },
+          "ticket_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Id",
+            "description": "The conversation it belongs to."
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Subject"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 7000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo",
+            "description": "One JPEG or PNG of at most 5 MB, as base64."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "buyer_id",
+          "subject",
+          "text"
+        ],
+        "title": "LiveMailBody",
+        "description": "A mail written as a buyer. The text is untrusted, as in every mail."
+      },
+      "LiveMailResult": {
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ticket Id"
+          },
+          "ticket_no": {
+            "type": "integer",
+            "title": "Ticket No"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "ticket_no"
+        ],
+        "title": "LiveMailResult"
+      },
+      "LiveMode": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          },
+          "spent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the live calls of today. Null when live mode is off, or when the cost file cannot be read; then no call is made."
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "used_up": {
+            "type": "boolean",
+            "title": "Used Up",
+            "description": "What is left may not pay for one more call."
+          },
+          "resets_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resets At",
+            "description": "When the next day of the limit begins."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "on",
+          "spent",
+          "limit",
+          "used_up",
+          "resets_at"
+        ],
+        "title": "LiveMode",
+        "description": "`make demo-live`: real models answer, for a limited amount of money per UTC day."
+      },
+      "LiveOrder": {
+        "properties": {
+          "po_no": {
+            "type": "string",
+            "title": "Po No"
+          },
+          "state": {
+            "type": "string",
+            "title": "State",
+            "description": "At the start of the demo, in plain words."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "po_no",
+          "state"
+        ],
+        "title": "LiveOrder"
+      },
+      "LiveTicket": {
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Ticket Id"
+          },
+          "ticket_no": {
+            "type": "integer",
+            "title": "Ticket No"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "ticket_no",
+          "subject"
+        ],
+        "title": "LiveTicket"
       },
       "LoginBody": {
         "properties": {
