@@ -34,7 +34,10 @@ pytestmark = pytest.mark.integration
 
 REPO = Path(__file__).resolve().parents[2]
 RESULTS = REPO / "evals" / "results"
-SUITES = ["guard-dev", "guard-test", "reply-dev", "reply-test", "kb-e2e-dev", "kb-e2e-test"]
+SUITES = [
+    *("guard-dev", "guard-test", "reply-dev", "reply-test", "kb-e2e-dev", "kb-e2e-test"),
+    *("guard-m8-test", "reply-m8-test", "request-dev", "request-test"),  # M8.0
+]
 
 
 def committed(suite: str) -> Path:

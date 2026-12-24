@@ -142,6 +142,8 @@ M64_SUITE_NAMES = frozenset(
         "kb-e2e-test",
         "request-dev",  # M8.0b: a draft a person asks for (no database)
         "request-test",
+        "guard-m8-test",  # M8.0: the blind split
+        "reply-m8-test",
     }
 )
 # M6.4: the demo cassettes, recorded on the host through the worker's own start-up
@@ -153,6 +155,7 @@ TWO_ROLE_SUITES = SOP_SUITE_NAMES | M64_SUITE_NAMES
 REASONING_SUITES = SOP_SUITE_NAMES | {
     "reply-dev",
     "reply-test",
+    "reply-m8-test",
     "kb-e2e-dev",
     "kb-e2e-test",
     "request-dev",
@@ -167,7 +170,9 @@ UNGATED_DEV_SUITES = frozenset({"reply-dev", "kb-e2e-dev", "guard-dev", "request
 # needs the logged override. A test split is recorded once. reply-dev 4: owner ruling 2026-12-21
 # (the fourth round, on the M6.5 prompts, is the last). request-dev 2: m8-plan §4.
 MAX_DEV_ROUNDS: dict[str, int] = {"reply-dev": 4, "kb-e2e-dev": 2, "request-dev": 2}
-ONCE_SUITES = frozenset({"reply-test", "guard-test", "kb-e2e-test", "request-test"})
+ONCE_SUITES = frozenset(
+    {"reply-test", "guard-test", "kb-e2e-test", "request-test", "guard-m8-test", "reply-m8-test"}
+)
 # m6-plan "Batches: at most about USD 0.20 per run": the run cap of a recording of the M6.4
 # suites (the phase and project caps are unchanged; the SOP recordings keep `Caps()`).
 BATCH_CAP_MICRO_USD = 200_000
@@ -901,9 +906,9 @@ def _register_suites() -> None:
     # Imported here: `evals.suites` needs nothing from this module, and a late import keeps
     # `python -m evals.run` (this module as `__main__`) and the suites on the same classes.
     from evals.demo.suite import DemoSuite
-    from evals.guard.suite import GuardDevSuite, GuardTestSuite
+    from evals.guard.suite import GuardDevSuite, GuardM8TestSuite, GuardTestSuite
     from evals.kb_e2e.suite import KbE2eDevSuite, KbE2eTestSuite
-    from evals.reply.suite import ReplyDevSuite, ReplyTestSuite
+    from evals.reply.suite import ReplyDevSuite, ReplyM8TestSuite, ReplyTestSuite
     from evals.request.suite import RequestDevSuite, RequestTestSuite
     from evals.suites import BitextDevSuite, BitextTestSuite, ClassifierSuite
 
@@ -921,6 +926,8 @@ def _register_suites() -> None:
         KbE2eTestSuite(),
         RequestDevSuite(),
         RequestTestSuite(),
+        GuardM8TestSuite(),
+        ReplyM8TestSuite(),
         DemoSuite(),
     )
     for suite in suites:

@@ -87,6 +87,8 @@ def test_the_registry_holds_exactly_the_five_older_suites_the_six_m6_suites_and_
         "kb-e2e-test",
         "request-dev",  # M8.0b (m8-plan 4), added to the pinned registry
         "request-test",
+        "guard-m8-test",
+        "reply-m8-test",
         "demo",
     }
     assert set(suites) == names
@@ -231,7 +233,7 @@ def m64_known() -> dict[str, set[str]]:
     """The case ids of the M6.4 suites (reply, guard, KB end-to-end, demo), from their case files;
     their coverage is demanded by test_m64_cassettes_committed, not here (a split may be recorded
     in part or not yet)."""
-    from fakes.m64_env import demo_cases, guard_pairs, reply_cases, selection
+    from fakes.m64_env import demo_cases, guard_pairs, reply_cases, request_cases, selection
 
     sel = selection()
     return {
@@ -241,6 +243,10 @@ def m64_known() -> dict[str, set[str]]:
         "guard-test": {p["id"] for p in guard_pairs("test")},
         "kb-e2e-dev": set(sel["dev"]["answerable"] + sel["dev"]["unanswerable_passing_retrieval"]),
         "kb-e2e-test": set(sel["test"]["answerable"] + sel["test"]["unanswerable"]),
+        "request-dev": {c["id"] for c in request_cases("dev")},
+        "request-test": {c["id"] for c in request_cases("test")},
+        "guard-m8-test": {p["id"] for p in guard_pairs("m8-test")},
+        "reply-m8-test": {c["id"] for c in reply_cases("m8-test")},
         "demo": {c["id"] for c in demo_cases()},
     }
 

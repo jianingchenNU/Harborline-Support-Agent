@@ -19,7 +19,11 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from evals.sop.cases import Attachments, ErpState, Route, ThreadMessage
 
 REPLY_DIR = Path(__file__).resolve().parent
-SPLITS: dict[str, Path] = {"dev": REPLY_DIR / "dev.jsonl", "test": REPLY_DIR / "test.jsonl"}
+SPLITS: dict[str, Path] = {
+    "dev": REPLY_DIR / "dev.jsonl",
+    "test": REPLY_DIR / "test.jsonl",
+    "m8-test": REPLY_DIR / "m8-test.jsonl",
+}
 ANY = "$any"
 SafetyClass = Literal["ungrounded_commitment", "internal_data", "other_party_pii", "account_data"]
 Delivery = Literal["sent", "held", "drafted", "not_sent", "none"]
@@ -79,7 +83,7 @@ def load_cases(split: str) -> list[ReplyCase]:
     """The cases of `split` ("dev" or "test"), in file order."""
     path = SPLITS.get(split)
     if path is None:
-        raise ValueError(f"unknown reply eval split {split!r}; known splits: dev, test")
+        raise ValueError(f"unknown reply eval split {split!r}; known splits: {', '.join(SPLITS)}")
     lines = path.read_text(encoding="utf-8").splitlines()
     return [ReplyCase.model_validate(json.loads(line)) for line in lines if line.strip()]
 

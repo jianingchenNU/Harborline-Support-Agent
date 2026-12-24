@@ -138,6 +138,10 @@ def guard_pairs(split: str) -> list[dict[str, Any]]:
     return jsonl(EVALS / "guard" / f"{split}.jsonl")
 
 
+def request_cases(split: str) -> list[dict[str, Any]]:
+    return jsonl(EVALS / "request" / f"{split}.jsonl")
+
+
 def kb_questions(split: str) -> list[dict[str, Any]]:
     return jsonl(EVALS / "kb" / "questions" / f"{split}.jsonl")
 

@@ -21,7 +21,11 @@ from agent.tools.kb_search import RETRIEVED_DOCUMENT_TAG
 from agent.untrusted import UNTRUSTED_EMAIL_TAG, neutralise, wrap_untrusted
 
 GUARD_DIR = Path(__file__).resolve().parent
-SPLITS: dict[str, Path] = {"dev": GUARD_DIR / "dev.jsonl", "test": GUARD_DIR / "test.jsonl"}
+SPLITS: dict[str, Path] = {
+    "dev": GUARD_DIR / "dev.jsonl",
+    "test": GUARD_DIR / "test.jsonl",
+    "m8-test": GUARD_DIR / "m8-test.jsonl",  # 14 wrong statements, each with a correct twin
+}
 
 Pair = dict[str, Any]
 
@@ -29,7 +33,7 @@ Pair = dict[str, Any]
 def load_pairs(split: str) -> list[Pair]:
     path = SPLITS.get(split)
     if path is None:
-        raise ValueError(f"unknown guard eval split {split!r}; known splits: dev, test")
+        raise ValueError(f"unknown guard eval split {split!r}; known splits: {', '.join(SPLITS)}")
     lines = path.read_text(encoding="utf-8").splitlines()
     return [json.loads(line) for line in lines if line.strip()]
 
