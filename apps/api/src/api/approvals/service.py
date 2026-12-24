@@ -639,6 +639,13 @@ async def _give_key(
         _, warnings = accepted_text(
             await _reply_text_checks(session, req, edit, body.reply_text, own_domains)
         )
+        # Only with the last key: a text given earlier would outlive a later change of the amount
+        actions = edit.actions if edit is not None else _current_actions(req)
+        needed = {*req.approvers_required, *(edit.approvers if edit is not None else ())}
+        needed |= _recomputed_approvers(req, actions, flags)
+        given = KeyState() if edit is not None else state
+        if set(given.missing(sorted(needed))) - {role}:
+            raise ApiError(422, "edit_not_allowed")
     else:
         warnings = []
     before = set(req.approvers_required)

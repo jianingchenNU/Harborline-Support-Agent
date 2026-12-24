@@ -207,3 +207,17 @@ async def test_the_last_approval_takes_a_changed_reply(env: Env) -> None:
     assert (new["status"], new["body_text"]) == ("approved", text + SIGNATURE)
     (event,) = await events(env, req.ticket_id, "approval.decided")
     assert (event["actor"], event["payload"]["reply_edited"]) == (f"user:{sam.id}", True)
+
+
+async def test_a_text_is_taken_with_the_last_of_two_keys_only(env: Env) -> None:
+    """The gate review of M7b: a text given with the first key would outlive a lower amount."""
+    sam, fei = await env.user(["supervisor"]), await env.user(["finance"])
+    req = await env.request(Spec.refund_2400())
+    await add_draft(env, req.ticket_id, req.message_id, body_text=BEFORE, status="ready")
+    text = "We will refund EUR 2,400.00."
+    got = await env.decide(sam, req.id, "approve", reply_text=text)
+    assert (got.status_code, got.json()["error"]) == (422, "edit_not_allowed")
+    assert await env.decisions(req.id) == []  # no key was given
+    assert (await env.decide(sam, req.id, "approve")).status_code == 200
+    got = await env.decide(fei, req.id, "approve", reply_text=text)
+    assert (got.status_code, got.json()["status"]) == (200, "approved")
