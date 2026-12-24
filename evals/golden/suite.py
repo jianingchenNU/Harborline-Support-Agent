@@ -102,6 +102,7 @@ class GoldenSuite:
     name: str
     split: str
     gated: bool = False
+    claim_prefix = "CLM-2026-"  # as the ERP names a claim
 
     def cases(self) -> list[GoldenCase]:
         return load_cases(self.split)
@@ -130,6 +131,7 @@ class GoldenSuite:
                             models=models,
                             kb_embedder=knowledge,
                             kb_reranker=KnowledgeReranker(knowledge),
+                            claim_prefix=self.claim_prefix,
                         )
                     except (BudgetRefused, CacheMiss):
                         raise
@@ -171,6 +173,8 @@ class GoldenSuite:
 class GoldenDevSuite(GoldenSuite):
     name = "golden-dev"
     split = "dev"
+    # as recorded: the output check takes this one for a rule id and holds the reply of gd-02
+    claim_prefix = "CLM-EVAL-"
 
 
 class GoldenTestSuite(GoldenSuite):

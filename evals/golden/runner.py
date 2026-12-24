@@ -165,8 +165,9 @@ async def run_golden_case(
     models: Mapping[str, BaseChatModel],
     kb_embedder: Embedder,
     kb_reranker: Reranker,
+    claim_prefix: str,
 ) -> GoldenResult:
-    mcp = CaseMcp(case.erp, execute_writes=True)
+    mcp = CaseMcp(case.erp, execute_writes=True, claim_prefix=claim_prefix)
     ids = await _deliver(intake, mail_of(case))
     message_id, ticket_id = str(ids["message_id"]), UUID(str(ids["ticket_id"]))
     await _store_photos(intake, cast(SopCase, _Photos(case)), UUID(message_id))

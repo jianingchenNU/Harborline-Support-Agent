@@ -26,7 +26,8 @@ def test_a_right_result_passes_and_each_deviation_is_named() -> None:
     assert grade(CLAIM, RIGHT).passed
     other = (GoldenAction(type="issue_credit_note", amount_minor=1), RIGHT.proposed[1])
     assert grade(CLAIM, dataclasses.replace(RIGHT, proposed=other)).failed == ("amount",)
-    assert grade(CLAIM, dataclasses.replace(RIGHT, proposed=())).failed == ("actions",)
+    only_the_claim = dataclasses.replace(RIGHT, proposed=RIGHT.proposed[1:])
+    assert grade(CLAIM, only_the_claim).failed == ("actions",)
     to_a_person = dataclasses.replace(RIGHT, status="human_review", proposed=())
     assert grade(CLAIM, to_a_person).failed == ("outcome", "actions")
 

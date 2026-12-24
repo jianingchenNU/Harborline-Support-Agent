@@ -153,8 +153,11 @@ class CaseMcp:
     """`call_tool(name, arguments, *, meta)` for `GraphDeps.mcp_call_tool`, answered from one
     case's ERP state. `calls` lists every call received, in order."""
 
-    def __init__(self, erp: ErpState, *, execute_writes: bool = False) -> None:
+    def __init__(
+        self, erp: ErpState, *, execute_writes: bool = False, claim_prefix: str = "CLM-EVAL-"
+    ) -> None:
         self.erp = erp
+        self.claim_prefix = claim_prefix
         self.calls: list[ReceivedCall] = []
         self.execute_writes = execute_writes
         self.executed: list[ReceivedCall] = []  # writes that answered ok (execute_writes only)
@@ -257,7 +260,7 @@ class CaseMcp:
             ]
             value = sum(x["qty_affected"] * prices.get(x["sku"], 0) for x in lines)
             claim = {
-                "claim_id": f"CLM-EVAL-{n:04d}",
+                "claim_id": f"{self.claim_prefix}{n:04d}",
                 "type": arguments.get("type"),
                 "status": "submitted",
                 "amount": _money(value, order.currency),
