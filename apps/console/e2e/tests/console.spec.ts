@@ -421,12 +421,7 @@ test("Lee answers the two emails that the agent left to a person", async () => {
     HOSTILE_SENDER,
     "Hello,\n\nwe have read your message. If something is wrong with your order, please tell us what.",
   );
-  await answerByHand(
-    UNANSWERED,
-    UNANSWERED_SENDER,
-    "Best regards, Lee",
-    "08-own-reply",
-  );
+  await answerByHand(UNANSWERED, UNANSWERED_SENDER, "Best regards, Lee", "08-own-reply");
   await page
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Tickets" })
