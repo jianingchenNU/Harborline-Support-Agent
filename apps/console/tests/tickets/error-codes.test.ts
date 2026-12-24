@@ -17,7 +17,8 @@ test.each([
   ["TicketsDetail", 3],
   ["TicketsEvents", 3],
   ["TicketsTakeover", 5],
-  ["DraftsRelease", 10],
+  ["DraftsRelease", 11],
+  ["ReplyCheck", 4],
   ["DraftsDiscard", 9],
 ])("every error code of %s has a text of its own", (operation, count) => {
   expect(codes(operation)).toHaveLength(count);

@@ -72,7 +72,8 @@ against that file only. This section says what the shapes mean.
 | GET | `/tickets?queue=&status=&reason=&flag=&cursor=` | all | Ticket list | M7.B5 |
 | GET | `/tickets/{id}` | all | Thread, drafts, held reply, approvals, executed actions, case files | M7.B5 |
 | GET | `/tickets/{id}/events?cursor=` | all | Audit trail | M7.B5 |
-| POST | `/tickets/{id}/drafts/{draft_id}/release` | specialist, supervisor | Release a held reply | M7.B6 |
+| POST | `/tickets/{id}/drafts/{draft_id}/release` | specialist, supervisor | Release a held reply, with a changed text if wanted | M7.B6, M7b.2 |
+| POST | `/tickets/{id}/reply-check` | all | Check a person's text before it is sent; writes nothing | M7b.2 |
 | POST | `/tickets/{id}/drafts/{draft_id}/discard` | specialist, supervisor | Discard a held reply | M7.B6 |
 | POST | `/tickets/{id}/takeover` | all; an escalated ticket: compliance, admin | Take the ticket over; the agent stops | M5.4b |
 | GET | `/approvals?status=&role=`, `/approvals/{id}` | supervisor, finance, compliance | Queue and detail | M5.4b |
@@ -137,6 +138,37 @@ wrote again, or a message is not finished) or `ticket_changed` (anything else: t
 `human_review` or got another reason, the run that wrote the draft needs a person, or there is a newer
 draft). These last two cannot be released; a discard is
 possible as for any hold.
+
+**A person's text (M7b.2).** One check (`api.person_text`) for the text of a release and of an approval. It
+answers findings `{check, detail, effect, passage, confirmable}`; `passage` is the place as written, `detail`
+says what to change. With `effect: "block"` the request that sends the text is refused, 422
+`reply_text_rejected`, which lists the warnings too; nothing is written. Warnings are kept with the draft.
+
+| Blocks | Warns |
+|---|---|
+| an amount or percentage that is not authorised, or cannot be read, in a sentence that promises something | any other amount or percentage that is not authorised or cannot be read |
+| another party's data, bank details, internal data | dates, web addresses and references that the records do not confirm |
+| an empty text; a text that could not be checked (unknown language, a check that failed) | another language than the reply's; no evidence stored with the agent's draft |
+
+Authorised are, at an approval, the amounts of the approved actions; at a release, those of the actions
+executed on the ticket after an approval; the percentages of the verdicts at an approval; and a promising
+sentence that stands word for word in the agent's own draft, unless the draft's code checks found something
+or the approver changed the amount.
+
+`confirmable` is set for a promised amount that this person may confirm: a supervisor or finance user, no
+action proposed or executed for the message, at most USD 2,000 (rates for this limit only, dated, in
+`policy/data/reply_amounts.yaml`; a currency without a rate cannot be confirmed). The person sends it back in
+`confirmed_amounts`, and the event names the person and the amounts. A percentage cannot be confirmed.
+
+`reply-check` takes `{reply_text, draft_id}` or `{reply_text, approval_id}` and answers what the sending
+request would find now, and the advice of the model check. `model_check: "not_checked"`: a finding blocks
+already, or the model is off or gave no answer. The advice never blocks.
+
+**Release with a changed text.** `reply_text` is the text without the signature. The service puts the
+draft's own signature back under it (with the sentence about the AI). The text is a new version by the person
+(`author`, `edited_by`), `released`; the draft on screen becomes `superseded` and stays readable. The answer
+and `reply.released` have the new `draft_id`. The same request again gives the same answer; another text is a
+409 (`stale_draft`, or `already_decided` after a release without a change). A text equal to the draft's is a plain release.
 
 **Open needs.** A run that ends with a person records its reason and its `message_id`: in
 `ticket.status_changed` when it brings the ticket into `human_review`, else in `ticket.review_requested`. The
@@ -282,24 +314,16 @@ is locked first, then the request row. Checks in this order (m5b-plan §3.3), fi
    `no_missing_key_for_role`; a second key of the same user on the revision → 403
    `distinct_approvers_required`;
 9. `reply_text` (M6.1, owner Change F; at most 20,000 characters) only with `approve` or
-   `edit` (with `reject`/`takeover` → 422 `edit_not_allowed`): checked by code before anything
-   is stored — empty text, or an amount in the text that is not the (edited) action's amount →
-   422 `reply_text_rejected` `{findings: [{check, detail}]}` (`empty_reply`, `amount_mismatch`;
-   M6.2b: `unauthorized_discount` for a percentage no verdict carries, `internal_data`,
-   `other_party_pii` for an email, phone, IBAN or street address that is not the ticket
-   sender's or ours; M6 gate rounds 1 to 3: `unreadable_amount` and `unreadable_date` for a number
-   beside a currency, percent word or month name that cannot be read, `untraced_commitment` for a
-   date the evidence of the run does not hold, `untraced_number` for a number of a commitment
-   sentence, a web address or a bank detail it does not hold, or when the draft has no valid
-   evidence and the text needs it, `unknown_language` when the draft's language is missing or not
-   supported, `wrong_language` for a text or sentence in another language, `check_failed` when a
-   check raised), nothing stored as approved. Before that, at the request body: a NUL character or
+   `edit`, and not while an action has a `follow_up` (step 1 of a claim: the agent writes a new
+   draft for step 2) → else 422 `edit_not_allowed`. Checked by code before anything is stored:
+   "A person's text (M7b.2)" above → 422 `reply_text_rejected` `{findings}`. Before that, at the request body: a NUL character or
    a lone surrogate in `reply_text` or `comment`, or a `comment` over 1,000 characters, is a 422
    validation error; accepted text is checked by the advisory
    Haiku guard before the decision transaction opens (M6.2b change F: no model call under row
    locks; at most 30 s; its findings never block; an error or timeout is
    one finding `guard_unavailable`) and stored as a new `reply_drafts` version (status
-   `approved`, author `user:<id>`, `edited_by`, `findings` with source `guard`; earlier
+   `approved`, author `user:<id>`, `edited_by`, `findings` with source `code` or `guard`, the signature of the
+   agent's draft; earlier
    versions superseded) and the decision event records `reply_edited: true`; edit: amount only,
    on a money action (422 `edit_not_allowed`), same currency (422 `edit_currency_mismatch`),
    positive (422 `invalid_amount`), not above the proposed amount (422
@@ -353,7 +377,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `ticket.handoff` | M6.5a: a draft handed the ticket to a person (actor `system`); `pool:specialist` is notified (kind `handoff`) | `message_id`, `reason`, `pool` |
 | `draft.not_covered` | M6.4: a KB-only draft declared `not_covered`; no draft stored, the ticket goes to `human_review` / `no_grounding` (actor `agent`) | `message_id`, `coverage` |
 | `draft.held` | M6.1: `send_gate` held the draft; M6.3: also `send_reply` after a failing send; M7.B6: also `release_reply`, when a released reply may not be sent or its send failed | `draft_id`, `reason` (M6.3: a send-policy hold reason, `send_failed`; M7.B6: `newer_message`, `ticket_changed`; M6.1 rows may say `send_not_enabled`) |
-| `reply.released` | M7.B6: a person released a held reply (actor `user:<uuid>`); a repeated release writes none | `draft_id`, `reason` (of the hold it decides) |
+| `reply.released` | M7.B6: a person released a held reply (actor `user:<uuid>`); a repeated release writes none | `draft_id`, `reason` (of the hold it decides); M7b.2, with a changed text: `edited`, `previous_draft_id` (+ `confirmed_amounts`) |
 | `draft.discarded` | M7.B6: a person discarded a held reply (actor `user:<uuid>`) | `draft_id`, `reason` (of the hold it decides) |
 | `reply.sent` | M6.3: `send_reply` sent the reply, M7.B6: or the job `release_reply` (actor `system`) | `draft_id`, `outbound_id`, `message_id` (the sent mail's Message-ID) |
 | `reply.failed` | M6.3: the outbound port refused the reply (never retried) | `draft_id`, `outbound_id`, `reason` (exception class name) |

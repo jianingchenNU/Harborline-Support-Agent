@@ -105,10 +105,22 @@ OPERATIONS: dict[str, Operation] = {
                 "not_releasable",
                 "newer_message",
             ),
-            422: ("validation_error",),
+            422: ("validation_error", "reply_text_rejected"),
         },
         roles=RELEASERS,
-        description="Records the decision; the worker checks again and sends, at most once.",
+        description="Records the decision, with a changed text as a new version by this person; the"
+        " worker checks again and sends, at most once.",
+    ),
+    "reply_check": Operation(
+        "Check a text before it is sent",
+        m.ReplyCheckResult,
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed",),
+            404: ("not_found",),
+            422: ("validation_error",),
+        },
+        description="Reads only. The code checks, and the advice of the model check.",
     ),
     "drafts_discard": Operation(
         "Discard a held reply",

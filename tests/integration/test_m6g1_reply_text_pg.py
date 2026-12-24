@@ -11,7 +11,7 @@ The approved action of `env.request()` is a credit note of EUR 1,150.00.
 from __future__ import annotations
 
 import pytest
-from test_m61_reply_text_pg import add_draft, untouched
+from test_m61_reply_text_pg import add_draft, drafts, untouched
 
 from fakes.m54b_env import Env
 from fakes.m54b_fixtures import env, signing_keys  # noqa: F401  (pytest fixtures)
@@ -65,7 +65,6 @@ async def test_an_unreadable_amount_is_refused_422(env: Env, text: str) -> None:
     ("text", "language"),
     [
         ("Wir gutschreiben zweihundert Euro.", "de"),
-        ("Le damos cinco por ciento.", "es"),
     ],
 )
 async def test_an_unreadable_amount_in_the_language_of_the_draft_is_refused_422(
@@ -84,9 +83,7 @@ async def test_an_unreadable_amount_in_the_language_of_the_draft_is_refused_422(
     await untouched(env, req)
 
 
-@pytest.mark.parametrize(
-    "text", ["Wir gutschreiben zweihundert Euro.", "Le damos cinco por ciento."]
-)
+@pytest.mark.parametrize("text", ["Wir gutschreiben zweihundert Euro."])
 async def test_a_sentence_of_another_language_in_an_english_draft_is_a_wrong_language_422(
     env: Env, text: str
 ) -> None:
@@ -101,6 +98,22 @@ async def test_a_sentence_of_another_language_in_an_english_draft_is_a_wrong_lan
     assert body["error"] == "reply_text_rejected"
     assert "wrong_language" in [f["check"] for f in body["findings"]]
     await untouched(env, req)
+
+
+@pytest.mark.parametrize(
+    ("language", "check"), [("es", "unreadable_amount"), ("en", "wrong_language")]
+)
+async def test_what_the_reader_does_not_call_a_promise_only_warns(
+    env: Env, language: str, check: str
+) -> None:
+    """M7b.2 (owner decision 2026-12-23): refused before; the warning is kept with the text."""
+    sam = await env.user(["supervisor"])
+    req = await env.request()
+    await add_draft(env, req, language=language)
+    text = "Le damos cinco por ciento."
+    resp = await env.decide(sam, req.id, "approve", reply_text=text)
+    assert resp.status_code == 200, resp.text
+    assert check in [f["check"] for f in (await drafts(env, req))[-1]["findings"]]
 
 
 async def test_the_approved_amount_written_in_words_is_accepted(env: Env) -> None:
@@ -140,5 +153,5 @@ async def test_the_same_text_with_amounts_the_evidence_lacks_is_a_422(env: Env) 
     body = resp.json()
     assert body["error"] == "reply_text_rejected"
     bad = [f for f in body["findings"] if f["check"] == "amount_mismatch"]
-    assert bad and any("1200" in f["detail"] or "1500" in f["detail"] for f in bad), body
+    assert bad and any("12.00" in f["detail"] or "15.00" in f["detail"] for f in bad), body
     await untouched(env, req)

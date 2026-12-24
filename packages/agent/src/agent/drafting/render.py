@@ -84,4 +84,32 @@ def render_reply(
     return RenderedReply(subject=render_subject(ticket_ref, original_subject), body_text=body)
 
 
-__all__ = ["ENGLISH_OFFER", "SIGNATURES", "RenderedReply", "render_reply", "render_subject"]
+def split_signature(body: str) -> tuple[str, str | None]:
+    """(the text, the signature code put under it), None when it has none of ours."""
+    text, mark, signature = body.rstrip().rpartition("--\n")
+    known = {*SIGNATURES.values(), *map(person_signature, SIGNATURES)}
+    if not mark or signature not in known:
+        return body, None
+    return text.rstrip(), signature
+
+
+def with_signature(text: str, signature: str | None) -> str:
+    return text if signature is None else f"{text.rstrip()}\n\n--\n{signature}"
+
+
+def person_signature(language: str) -> str:
+    """Under a reply that a person wrote (M7b.3): our name in the reply's language, without the
+    sentence about the AI assistant."""
+    return SIGNATURES.get(language, SIGNATURES["en"]).rpartition("\n")[2]
+
+
+__all__ = [
+    "ENGLISH_OFFER",
+    "SIGNATURES",
+    "RenderedReply",
+    "person_signature",
+    "render_reply",
+    "render_subject",
+    "split_signature",
+    "with_signature",
+]

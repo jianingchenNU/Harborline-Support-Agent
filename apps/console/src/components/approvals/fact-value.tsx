@@ -26,7 +26,7 @@ function factText(value: unknown): ReactNode {
   return <UntrustedText block text={JSON.stringify(value, null, 1)} />;
 }
 
-function isMoney(value: unknown): value is Money {
+export function isMoney(value: unknown): value is Money {
   if (typeof value !== "object" || value === null) return false;
   const { amount_minor, currency, ...rest } = value as Partial<Money>;
   return (

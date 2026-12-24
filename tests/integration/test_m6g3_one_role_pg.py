@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 import pytest
-from test_m6g3_evidence_snapshot_pg import add_draft, untouched
+from test_m6g3_evidence_snapshot_pg import add_draft, kept_warnings, untouched
 from test_m62b_guard_output_pg import STATUS_BODY, guard_calls, held_events, say, versions
 
 from fakes.intake_env import IntakeEnv
@@ -55,7 +55,7 @@ async def test_s3_an_amount_lowered_by_the_approver_is_accepted_in_the_text_and_
     assert ok.status_code == 200, ok.text
 
 
-async def test_s3_a_snapshot_of_another_message_is_refused(genv: Env) -> None:
+async def test_s3_a_snapshot_of_another_message_is_no_evidence(genv: Env) -> None:
     sam = await genv.user(["supervisor"])
     req = await genv.request()
     other = await genv.request()
@@ -66,9 +66,9 @@ async def test_s3_a_snapshot_of_another_message_is_refused(genv: Env) -> None:
         "approve",
         reply_text="Hello Anna, we issue a credit note of EUR 1,150.00. Kind regards",
     )
-    assert resp.status_code == 422, resp.text
-    assert resp.json()["error"] == "reply_text_rejected"
-    await untouched(genv, req)
+    # M7b.2 (owner decision 2026-12-23): missing evidence only warns; before it was a 422
+    assert resp.status_code == 200, resp.text
+    assert "not available" in await kept_warnings(genv, req)
 
 
 async def test_s3_the_snapshot_of_the_message_itself_is_accepted(genv: Env) -> None:

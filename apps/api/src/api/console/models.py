@@ -19,6 +19,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -26,7 +27,6 @@ from pydantic import (
     SecretStr,
     StrictBool,
     StrictInt,
-    field_validator,
 )
 
 from agent.classification import Classification
@@ -115,6 +115,8 @@ ErrorCode = Literal[
 ]
 
 MAX_COMMENT_CHARS = 1000
+MAX_REPLY_TEXT_CHARS = 20_000
+MAX_CONFIRMED = 20
 
 
 class _Model(BaseModel):
@@ -132,9 +134,25 @@ class Finding(_Model):
     )
 
 
+class TextFinding(_Model):
+    """What a code check says about a text a person wrote for the buyer."""
+
+    check: str
+    detail: str = Field(description="In plain words: what is wrong and what to change.")
+    effect: Literal["block", "warning"] = Field(
+        description="`block`: the text is not accepted like this. `warning`: check it; it may go."
+    )
+    passage: str | None = Field(description="The place as written in the text, when it has one.")
+    confirmable: Money | None = Field(
+        default=None,
+        description="The promised amount, when this person may confirm it (`confirmed_amounts`).",
+    )
+
+
 class ErrorBody(_Model):
     """The body of every error. `error` is the code; the other keys belong to single codes and
-    are absent otherwise. No error repeats what the client sent."""
+    are absent otherwise. Only `reply_text_rejected` repeats parts of what the client sent: the
+    passages of the text that a person has to change."""
 
     error: ErrorCode
     status: str | None = Field(
@@ -149,8 +167,9 @@ class ErrorBody(_Model):
         default=None,
         description="`not_releasable`, `not_discardable`: the hold reason that forbids it.",
     )
-    findings: list[Finding] | None = Field(
-        default=None, description="`reply_text_rejected`: the checks that refused the text."
+    findings: list[TextFinding] | None = Field(
+        default=None,
+        description="`reply_text_rejected`: everything the checks found, the blocks first.",
     )
     decision: PolicyDecision | None = Field(
         default=None, description="`edit_rejected_by_policy`: the verdict on the edited amount."
@@ -668,27 +687,65 @@ class TakeoverResult(_Model):
     )
 
 
+def _storable(value: str) -> str:
+    """What the database can keep, else a 422."""
+    if "\x00" in value:
+        raise ValueError("the text contains a NUL character")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("the text contains a lone surrogate") from None
+    return value
+
+
+Comment = Annotated[str, Field(max_length=MAX_COMMENT_CHARS), AfterValidator(_storable)]
+ReplyText = Annotated[str, Field(max_length=MAX_REPLY_TEXT_CHARS), AfterValidator(_storable)]
+
+
 class ReplyDecisionBody(_Model):
-    """`{}` is a valid body. No reply text can be sent: a release never changes the text."""
+    """`{}` is a valid body."""
 
-    comment: str = Field(default="", max_length=MAX_COMMENT_CHARS)
+    comment: Comment = ""
 
-    @field_validator("comment")
-    @classmethod
-    def _storable(cls, value: str) -> str:
-        if "\x00" in value:
-            raise ValueError("the text contains a NUL character")
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            raise ValueError("the text contains a lone surrogate") from None
-        return value
+
+class ReleaseBody(ReplyDecisionBody):
+    """`{}` is a valid body and releases the reply as it is."""
+
+    reply_text: ReplyText | None = Field(
+        default=None,
+        description="The changed text, without the signature: the service puts it back.",
+    )
+    confirmed_amounts: list[Money] = Field(
+        default=[],
+        max_length=MAX_CONFIRMED,
+        description="Promised amounts the person confirms: only those a finding names as"
+        " `confirmable`.",
+    )
+
+
+class ReplyCheckBody(_Model):
+    """A text and where it would go: with `approval_id` the approval of that request, with
+    `draft_id` the release of that draft. One of the two."""
+
+    reply_text: ReplyText
+    approval_id: UUID | None = None
+    draft_id: UUID | None = None
+
+
+class ReplyCheckResult(_Model):
+    """Nothing is written. The request that sends the text checks it again."""
+
+    findings: list[TextFinding] = Field(description="The blocks first; empty: nothing found.")
+    model_check: Literal["checked", "not_checked"] = Field(
+        description="`not_checked`: the model gave no answer, or a finding blocks the text already."
+    )
+    model_findings: list[Finding] = Field(description="Advice of the model check, never a block.")
 
 
 class ReleaseResult(_Model):
     """The same answer when the release is repeated while the draft is `released`."""
 
-    draft_id: UUID
+    draft_id: UUID = Field(description="The released version: a new one when the text changed.")
     status: Literal["released"]
     send_enqueued: StrictBool = Field(
         description="False: the decision stands, but the send is not queued; release again."

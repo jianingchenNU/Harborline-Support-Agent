@@ -351,3 +351,50 @@ test("an address that is gone ends the open release; a discard does not depend o
   await vi.waitFor(() => expect(screen.queryByText(/no verified address/)).toBeNull());
   expect(button("Yes, discard")).toBeEnabled();
 });
+
+test("a changed text is sent without the signature, and a promise can be confirmed", async () => {
+  const ticket = detail({
+    drafts: [draft({ body_text: "We are sorry.\n\n--\nAn AI wrote this.\nHarborline" })],
+  });
+  await open(ticket, sam);
+  const amount = { amount_minor: 9600, currency: "EUR" };
+  const finding = {
+    check: "amount_mismatch",
+    detail: "Nobody has approved it.",
+    effect: "block",
+    passage: "EUR 96.00",
+    confirmable: amount,
+  };
+  onPost(RELEASE, () => refuse(422, "reply_text_rejected", { findings: [finding] }), released);
+  await press("Release…");
+  const text = screen.getByLabelText("Text of the reply");
+  expect(text).toHaveValue("We are sorry.");
+  await userEvent.clear(text);
+  await userEvent.type(text, "We will credit EUR 96.00.");
+  await press("Yes, release and send");
+  await userEvent.click(await screen.findByRole("checkbox", { name: /I confirm EUR 96\.00/ }));
+  await press("Yes, release and send");
+  expect(await screen.findByText(/^Released\. The service checks/)).toBeInTheDocument();
+  const reply_text = "We will credit EUR 96.00.";
+  expect(state.posts.map(([, body]) => JSON.parse(body) as unknown)).toEqual([
+    { comment: "", reply_text },
+    { comment: "", reply_text, confirmed_amounts: [amount] },
+  ]);
+});
+
+test("the check of a text shows what to change and that no model looked", async () => {
+  await open(detail());
+  onPost("reply-check", () =>
+    HttpResponse.json({
+      findings: [{ check: "x", detail: "Check the date.", effect: "warning", passage: null }],
+      model_check: "not_checked",
+      model_findings: [],
+    }),
+  );
+  await press("Release…");
+  await press("Check the text");
+  expect(await screen.findByText("Check the date.")).toBeInTheDocument();
+  expect(screen.getByText("Model check: not checked.")).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("Text of the reply"), " More.");
+  expect(screen.queryByText("Check the date.")).not.toBeInTheDocument();
+});

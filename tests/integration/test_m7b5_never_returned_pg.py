@@ -223,6 +223,7 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
         ("POST", f"/v1/tickets/{ticket}/takeover", {}),
         # M7.B6: on the marked ticket (refused: it has an owner) and on tickets that accept
         ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/release", {}),
+        ("POST", f"/v1/tickets/{ticket}/reply-check", {"draft_id": str(draft), "reply_text": "x"}),
         ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/discard", {}),
         ("POST", f"/v1/tickets/{free[0][0]}/drafts/{free[0][2]}/release", {}),
         ("POST", f"/v1/tickets/{free[1][0]}/drafts/{free[1][2]}/discard", {}),
