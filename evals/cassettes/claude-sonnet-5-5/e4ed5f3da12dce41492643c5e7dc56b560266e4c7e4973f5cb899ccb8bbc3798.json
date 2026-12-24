@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "rq-01"
+  ],
+  "key": "e4ed5f3da12dce41492643c5e7dc56b560266e4c7e4973f5cb899ccb8bbc3798",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T04:25:23Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Yes, order GLA-4471 (SO-2026-07302) has shipped: it is in transit by sea with Maersk, which left the port of loading CNNGB on its scheduled departure date of 2026-12-15. The estimated arrival at GBFXT is 2027-01-22.\",\"citations\":[\"tool:o1\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:o1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Thank you for your message. Yes, order GLA-4471 (SO-2026-07302) has shipped: it is in transit by sea with Maersk, which left the port of loading CNNGB on its scheduled departure date of 2026-12-15. The estimated arrival at GBFXT is 2027-01-22."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4403,
+      "output_tokens": 164
+    }
+  },
+  "suite": "request-test"
+}

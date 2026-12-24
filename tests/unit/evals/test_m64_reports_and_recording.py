@@ -324,8 +324,8 @@ def test_the_dev_rounds_are_limited_to_four_and_two(
 ) -> None:
     """M6.5 (an older test changed: it pinned reply-dev at 3): the owner ruled on 2026-12-21 that
     the reply eval gets a dev round 4, "the last"; a fifth reply-dev round and a third
-    kb-e2e-dev round are still refused."""
-    assert run.MAX_DEV_ROUNDS == {"reply-dev": 4, "kb-e2e-dev": 2}
+    kb-e2e-dev round are still refused. M8.0b adds request-dev with 2 rounds (m8-plan 4)."""
+    assert run.MAX_DEV_ROUNDS == {"reply-dev": 4, "kb-e2e-dev": 2, "request-dev": 2}
     reporting_mod = reporting()
     for suite, limit in (("reply-dev", 4), ("kb-e2e-dev", 2)):
         for n in range(1, limit):  # one round fewer than the limit: still allowed
@@ -350,7 +350,7 @@ def test_a_recording_is_batched_at_twenty_cents(env: Env, suite: str) -> None:
     (kwargs,) = env.ledger_kwargs
     caps = kwargs["caps"]
     assert caps.run_micro_usd == 200_000
-    assert kwargs["phase"] == "M6" == run.CURRENT_PHASE
+    assert kwargs["phase"] == "M8" == run.CURRENT_PHASE
     assert caps.phase_cap("M6") == 3_000_000, "the M6 cap itself is unchanged"
 
 

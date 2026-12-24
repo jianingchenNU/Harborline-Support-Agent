@@ -51,6 +51,7 @@ REPLAY_WINDOW_SECONDS = 300
 INBOUND_JOB = "process_inbound_message"
 RESUME_JOB = "resume_approval"  # the worker job that resumes a parked graph (M5.4c)
 RELEASE_JOB = "release_reply"  # the worker job that sends a released reply (M7.B6)
+SUGGESTION_JOB = "write_draft_suggestion"  # the worker job of a requested draft (M8.0b)
 GENERATED_ID_DOMAIN = "generated.harborline.example"
 ACTOR = "system"
 
@@ -142,6 +143,11 @@ def release_job_id(draft_id: UUID) -> str:
     return f"release:{draft_id}"
 
 
+def suggestion_job_id(request_id: UUID) -> str:
+    """Deterministic arq job id of a requested draft (M8.0b)."""
+    return f"suggest:{request_id}"
+
+
 class JobEnqueuer(Protocol):
     async def enqueue_inbound(self, message_id: UUID) -> None:
         """Queue the processing of one stored message; raises when the queue is unreachable."""
@@ -154,6 +160,10 @@ class JobEnqueuer(Protocol):
 
     async def enqueue_release(self, draft_id: UUID) -> None:
         """Queue the send of a released draft; raises when the queue is unreachable."""
+        ...
+
+    async def enqueue_suggestion(self, request_id: UUID) -> None:
+        """Queue the writing of a requested draft; raises when the queue is unreachable."""
         ...
 
 
@@ -193,6 +203,12 @@ class ArqEnqueuer:
         pool = await self._get_pool()
         # None = the job is already queued or running: that is success.
         await pool.enqueue_job(RELEASE_JOB, str(draft_id), _job_id=release_job_id(draft_id))
+
+    async def enqueue_suggestion(self, request_id: UUID) -> None:
+        pool = await self._get_pool()
+        await pool.enqueue_job(
+            SUGGESTION_JOB, str(request_id), _job_id=suggestion_job_id(request_id)
+        )
 
     async def aclose(self) -> None:
         owned, self._owned = self._owned, None
@@ -501,4 +517,5 @@ __all__ = [
     "resume_job_id",
     "routes_to_new_ticket",
     "sign",
+    "suggestion_job_id",
 ]

@@ -108,6 +108,9 @@ ErrorCode = Literal[
     "reply_in_progress",
     "no_verified_address",
     "reply_exists",
+    "draft_in_progress",
+    "too_many_drafts",
+    "draft_not_usable",
     "not_ticket_owner",
     "already_decided",
     "edit_not_allowed",
@@ -123,6 +126,7 @@ ErrorCode = Literal[
 MAX_COMMENT_CHARS = 1000
 MAX_REPLY_TEXT_CHARS = 20_000
 MAX_CONFIRMED = 20
+MAX_INSTRUCTION_CHARS = 500
 
 
 class _Model(BaseModel):
@@ -717,6 +721,7 @@ def _storable(value: str) -> str:
 
 
 Comment = Annotated[str, Field(max_length=MAX_COMMENT_CHARS), AfterValidator(_storable)]
+Instruction = Annotated[str, Field(max_length=MAX_INSTRUCTION_CHARS), AfterValidator(_storable)]
 ReplyText = Annotated[str, Field(max_length=MAX_REPLY_TEXT_CHARS), AfterValidator(_storable)]
 
 
@@ -775,6 +780,34 @@ class OwnReplyBody(_Model):
     message_id: UUID = Field(description="The message it answers, from `reply-target`.")
     reply_text: ReplyText = Field(description="Without a signature: the service adds ours.")
     confirmed_amounts: list[Money] = Field(default=[], max_length=MAX_CONFIRMED)
+    suggestion_id: UUID | None = Field(
+        default=None,
+        description="The requested draft the text began with; the signature then says that AI"
+        " helped and that a person checked it.",
+    )
+
+
+class DraftRequestBody(_Model):
+    """`{}` is a valid body."""
+
+    instruction: Instruction = Field(
+        default="", description="What the reply shall say. It approves no amount and no date."
+    )
+
+
+class DraftRequest(_Model):
+    """A draft a person asked for. It is never sent; the person sends an own reply."""
+
+    id: UUID
+    message_id: UUID = Field(description="The message it answers.")
+    status: Literal["queued", "ready", "failed"]
+    reason: (
+        Literal["model_unavailable", "not_recorded", "draft_failed", "timed_out", "not_queued"]
+        | None
+    ) = Field(description="Why there is no draft; `not_recorded`: the demo has no answer for it.")
+    language: str | None
+    body_text: str | None = Field(description="Without a signature. Null until `ready`.")
+    findings: list[Finding] = Field(description="Advice of the checks; they stop nothing.")
 
 
 class CloseBody(_Model):

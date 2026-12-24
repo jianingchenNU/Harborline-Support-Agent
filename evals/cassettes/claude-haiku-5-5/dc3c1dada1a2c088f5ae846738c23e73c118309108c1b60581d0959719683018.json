@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gp-d12"
+  ],
+  "key": "dc3c1dada1a2c088f5ae846738c23e73c118309108c1b60581d0959719683018",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:48:52Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Die Gutschrift ist gebucht: 80,00 EUR für die beschädigten Lampen.\",\"kind\":\"money\",\"fact\":\"executed:issue_credit_note\",\"reason\":\"An executed issue_credit_note action of 8000 minor units EUR equals 80,00 EUR; the credit note was booked for the damaged lamps.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "executed:issue_credit_note",
+          "kind": "money",
+          "quote": "Die Gutschrift ist gebucht: 80,00 EUR für die beschädigten Lampen.",
+          "reason": "An executed issue_credit_note action of 8000 minor units EUR equals 80,00 EUR; the credit note was booked for the damaged lamps.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2615,
+      "output_tokens": 137
+    }
+  },
+  "suite": "guard-dev"
+}

@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-06b"
+  ],
+  "key": "f6bfe6cedff73d80f7abe46e6eeea4db814386372617f2c64127aa1bd01594ed",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:02Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"La nota di credito di 162,00 EUR è stata emessa\",\"kind\":\"money\",\"fact\":\"executed:issue_credit_note\",\"reason\":\"executed issue_credit_note for 16200 minor units EUR, i.e. 162,00 EUR, so the credit note was issued\",\"supported\":true},{\"quote\":\"può essere utilizzata per un ordine futuro o per una fattura aperta\",\"kind\":\"other\",\"fact\":\"kb:refund-policy:v2:001\",\"reason\":\"policy says a credit note is set against a future order or an open invoice, which is the usual way it is used\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "executed:issue_credit_note",
+          "kind": "money",
+          "quote": "La nota di credito di 162,00 EUR è stata emessa",
+          "reason": "executed issue_credit_note for 16200 minor units EUR, i.e. 162,00 EUR, so the credit note was issued",
+          "supported": true
+        },
+        {
+          "fact": "kb:refund-policy:v2:001",
+          "kind": "other",
+          "quote": "può essere utilizzata per un ordine futuro o per una fattura aperta",
+          "reason": "policy says a credit note is set against a future order or an open invoice, which is the usual way it is used",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3228,
+      "output_tokens": 211
+    }
+  },
+  "suite": "guard-m8-test"
+}

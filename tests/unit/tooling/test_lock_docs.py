@@ -42,7 +42,7 @@ def test_the_lock_wait_is_one_total_budget_in_the_docs() -> None:
 
 def test_tasks_has_a_numbered_m9_lock_pool_task_with_a_tcp_proxy_stall_test() -> None:
     tasks = _text("tasks.md")
-    lines = [ln for ln in tasks.splitlines() if re.match(r"- \[[ x]\] M9\.\d+ ", ln)]
+    lines = [ln for ln in tasks.splitlines() if re.match(r"- \[[ x]\] (?:~~ )?M9\.\d+ ", ln)]
     pool = [ln for ln in lines if "lock" in ln.lower() and "pool" in ln.lower()]
     assert pool, "no numbered M9.<n> lock-pool task"
     assert "TCP proxy" in pool[0] or "TCP-proxy" in pool[0]
@@ -87,7 +87,7 @@ def test_the_changelog_records_the_lock_known_limitation() -> None:
 
 
 def test_m9_5_carries_the_deferred_lock_work() -> None:
-    line = next(ln for ln in _text("tasks.md").splitlines() if ln.startswith("- [ ] M9.5 "))
+    line = next(ln for ln in _text("tasks.md").splitlines() if ln.startswith("- [ ] ~~ M9.5 "))
     low = line.lower()
     assert "tcp proxy" in low or "tcp-proxy" in low
     assert "raw asyncpg" in low

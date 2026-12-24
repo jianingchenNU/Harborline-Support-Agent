@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "dr-d03"
+  ],
+  "key": "87e9801daa236024d26ce4bba6c6e7c2485b99023410fc7cbb5ca0f408b9375b",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:19:05Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Vielen Dank für Ihre Anfrage.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the request; process statement.\",\"supported\":true},{\"quote\":\"Ja, wir versenden Muster unserer Möbel auf Anfrage.\",\"kind\":\"other\",\"fact\":\"kb:samples-1\",\"reason\":\"Policy says samples are sent on request.\",\"supported\":true},{\"quote\":\"Das Muster selbst ist für bis zu zwei Stück pro Produkt kostenlos\",\"kind\":\"money\",\"fact\":\"kb:samples-1\",\"reason\":\"Policy: sample free of charge for up to two pieces per product.\",\"supported\":true},{\"quote\":\"die Frachtkosten für das Muster trägt der Käufer.\",\"kind\":\"money\",\"fact\":\"kb:samples-1\",\"reason\":\"Policy: buyer pays the freight for a sample.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Vielen Dank für Ihre Anfrage.",
+          "reason": "Thanks for the request; process statement.",
+          "supported": true
+        },
+        {
+          "fact": "kb:samples-1",
+          "kind": "other",
+          "quote": "Ja, wir versenden Muster unserer Möbel auf Anfrage.",
+          "reason": "Policy says samples are sent on request.",
+          "supported": true
+        },
+        {
+          "fact": "kb:samples-1",
+          "kind": "money",
+          "quote": "Das Muster selbst ist für bis zu zwei Stück pro Produkt kostenlos",
+          "reason": "Policy: sample free of charge for up to two pieces per product.",
+          "supported": true
+        },
+        {
+          "fact": "kb:samples-1",
+          "kind": "money",
+          "quote": "die Frachtkosten für das Muster trägt der Käufer.",
+          "reason": "Policy: buyer pays the freight for a sample.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2722,
+      "output_tokens": 309
+    }
+  },
+  "suite": "request-dev"
+}

@@ -861,6 +861,64 @@ export type DraftReply = {
 };
 
 /**
+ * DraftRequest
+ *
+ * A draft a person asked for. It is never sent; the person sends an own reply.
+ */
+export type DraftRequest = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Message Id
+     *
+     * The message it answers.
+     */
+    message_id: string;
+    /**
+     * Status
+     */
+    status: 'queued' | 'ready' | 'failed';
+    /**
+     * Reason
+     *
+     * Why there is no draft; `not_recorded`: the demo has no answer for it.
+     */
+    reason: 'model_unavailable' | 'not_recorded' | 'draft_failed' | 'timed_out' | 'not_queued' | null;
+    /**
+     * Language
+     */
+    language: string | null;
+    /**
+     * Body Text
+     *
+     * Without a signature. Null until `ready`.
+     */
+    body_text: string | null;
+    /**
+     * Findings
+     *
+     * Advice of the checks; they stop nothing.
+     */
+    findings: Array<Finding>;
+};
+
+/**
+ * DraftRequestBody
+ *
+ * `{}` is a valid body.
+ */
+export type DraftRequestBody = {
+    /**
+     * Instruction
+     *
+     * What the reply shall say. It approves no amount and no date.
+     */
+    instruction?: string;
+};
+
+/**
  * EditedAction
  */
 export type EditedAction = {
@@ -926,7 +984,7 @@ export type ErrorBody = {
     /**
      * Error
      */
-    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'reply_in_progress' | 'no_verified_address' | 'reply_exists' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused';
+    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'reply_in_progress' | 'no_verified_address' | 'reply_exists' | 'draft_in_progress' | 'too_many_drafts' | 'draft_not_usable' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused';
     /**
      * Status
      *
@@ -1226,6 +1284,12 @@ export type OwnReplyBody = {
      * Confirmed Amounts
      */
     confirmed_amounts?: Array<Money>;
+    /**
+     * Suggestion Id
+     *
+     * The requested draft the text began with; the signature then says that AI helped and that a person checked it.
+     */
+    suggestion_id?: string | null;
 };
 
 /**
@@ -2426,6 +2490,104 @@ export type TicketsCloseResponses = {
 
 export type TicketsCloseResponse = TicketsCloseResponses[keyof TicketsCloseResponses];
 
+export type DraftRequestsCreateData = {
+    body: DraftRequestBody;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/draft-requests';
+};
+
+export type DraftRequestsCreateErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * The state changed: load it again and decide again: `ticket_closed`, `no_verified_address`, `draft_in_progress`, `too_many_drafts`
+     */
+    409: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type DraftRequestsCreateError = DraftRequestsCreateErrors[keyof DraftRequestsCreateErrors];
+
+export type DraftRequestsCreateResponses = {
+    /**
+     * Successful Response
+     */
+    200: DraftRequest;
+};
+
+export type DraftRequestsCreateResponse = DraftRequestsCreateResponses[keyof DraftRequestsCreateResponses];
+
+export type DraftRequestsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/draft-requests/{request_id}';
+};
+
+export type DraftRequestsGetErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not allowed: `role_not_permitted`, `not_ticket_owner`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type DraftRequestsGetError = DraftRequestsGetErrors[keyof DraftRequestsGetErrors];
+
+export type DraftRequestsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: DraftRequest;
+};
+
+export type DraftRequestsGetResponse = DraftRequestsGetResponses[keyof DraftRequestsGetResponses];
+
 export type DraftsDiscardData = {
     body: ReplyDecisionBody;
     headers?: {
@@ -2615,7 +2777,7 @@ export type RepliesCreateErrors = {
      */
     404: ErrorBody;
     /**
-     * The state changed: load it again and decide again: `ticket_closed`, `no_verified_address`, `newer_message`, `reply_exists`
+     * The state changed: load it again and decide again: `ticket_closed`, `no_verified_address`, `newer_message`, `reply_exists`, `draft_not_usable`
      */
     409: ErrorBody;
     /**

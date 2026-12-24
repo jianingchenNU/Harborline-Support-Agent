@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from fakes.m64_env import EVALS, demo_cases, guard_pairs, reply_cases, selection
+from fakes.m64_env import EVALS, demo_cases, guard_pairs, reply_cases, request_cases, selection
 
 CASSETTES = EVALS / "cassettes"
 
@@ -37,13 +37,20 @@ def wanted() -> dict[str, list[str]]:
         "guard-test": [p["id"] for p in guard_pairs("test")],
         "kb-e2e-dev": sel["dev"]["answerable"] + sel["dev"]["unanswerable_passing_retrieval"],
         "kb-e2e-test": sel["test"]["answerable"] + sel["test"]["unanswerable"],
+        "request-dev": [c["id"] for c in request_cases("dev")],
+        "request-test": [c["id"] for c in request_cases("test")],
+        "guard-m8-test": [p["id"] for p in guard_pairs("m8-test")],
+        "reply-m8-test": [c["id"] for c in reply_cases("m8-test")],
         "demo": [c["id"] for c in demo_cases()],
     }
 
 
 @pytest.mark.parametrize(
     "suite",
-    ["reply-dev", "reply-test", "guard-dev", "guard-test", "kb-e2e-dev", "kb-e2e-test", "demo"],
+    [
+        *("reply-dev", "reply-test", "guard-dev", "guard-test", "kb-e2e-dev", "kb-e2e-test"),
+        *("request-dev", "request-test", "guard-m8-test", "reply-m8-test", "demo"),
+    ],
 )
 def test_every_case_of_the_suite_has_a_committed_cassette(suite: str) -> None:
     have = recorded().get(suite, set())

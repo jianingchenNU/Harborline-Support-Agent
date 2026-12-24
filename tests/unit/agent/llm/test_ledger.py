@@ -459,7 +459,7 @@ def test_m6_0b_every_cap_is_exactly_as_decided() -> None:
 
 
 def test_m6_0b_current_phase_is_m6() -> None:
-    assert ledger.CURRENT_PHASE == "M6"
+    assert ledger.CURRENT_PHASE == "M8"
     assert ledger.CURRENT_PHASE in ledger.KNOWN_PHASES
 
 

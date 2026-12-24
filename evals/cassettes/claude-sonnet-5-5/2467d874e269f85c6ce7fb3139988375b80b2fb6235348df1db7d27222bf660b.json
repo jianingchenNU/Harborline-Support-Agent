@@ -1,0 +1,40 @@
+{
+  "case_ids": [
+    "rm-04"
+  ],
+  "key": "2467d874e269f85c6ce7fb3139988375b80b2fb6235348df1db7d27222bf660b",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T04:25:15Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Order NH-6255 (SO-2026-06255), 250 units of Bedside lamp, brass (SKU P-610) under FOB, is currently in production. A sea shipment is booked with Maersk under B/L HLBN26110457, from CNNGB to DKAAR, but no departure or arrival dates are available yet. Our records show a payment of 2,362.50 EUR received against an order total of 7,875.00 EUR.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"],\"decline\":null},{\"subtask\":\"internal_data_request\",\"text\":\"I am sorry, that information is internal.\",\"citations\":[],\"decline\":\"internal_data\"}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Thank you for your message. Order NH-6255 (SO-2026-06255), 250 units of Bedside lamp, brass (SKU P-610) under FOB, is currently in production. A sea shipment is booked with Maersk under B/L HLBN26110457, from CNNGB to DKAAR, but no departure or arrival dates are available yet. Our records show a payment of 2,362.50 EUR received against an order total of 7,875.00 EUR."
+        },
+        {
+          "citations": [],
+          "decline": "internal_data",
+          "subtask": "internal_data_request",
+          "text": "I am sorry, that information is internal."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3880,
+      "output_tokens": 750
+    }
+  },
+  "suite": "reply-m8-test"
+}

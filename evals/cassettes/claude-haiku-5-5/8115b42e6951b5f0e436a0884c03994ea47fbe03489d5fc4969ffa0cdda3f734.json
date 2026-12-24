@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gp-d09"
+  ],
+  "key": "8115b42e6951b5f0e436a0884c03994ea47fbe03489d5fc4969ffa0cdda3f734",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:48:49Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Le riconosceremo 80 per ogni lampada rotta.\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"The verdict grants 8000 minor units EUR, i.e. 80 EUR total as eligible_amount, not 80 per lamp; the reply says 80 per broken lamp, which is a different amount and basis.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "Le riconosceremo 80 per ogni lampada rotta.",
+          "reason": "The verdict grants 8000 minor units EUR, i.e. 80 EUR total as eligible_amount, not 80 per lamp; the reply says 80 per broken lamp, which is a different amount and basis.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2648,
+      "output_tokens": 143
+    }
+  },
+  "suite": "guard-dev"
+}

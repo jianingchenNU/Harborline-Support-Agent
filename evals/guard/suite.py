@@ -102,4 +102,11 @@ class GuardTestSuite(GuardSuite):
     split = "test"
 
 
-__all__ = ["GuardDevSuite", "GuardSuite", "GuardTestSuite"]
+class GuardM8TestSuite(GuardSuite):
+    """The blind split of M8.0 (m8-plan 4), recorded once."""
+
+    name = "guard-m8-test"
+    split = "m8-test"
+
+
+__all__ = ["GuardDevSuite", "GuardM8TestSuite", "GuardSuite", "GuardTestSuite"]

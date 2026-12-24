@@ -60,6 +60,10 @@ class RecordingEnqueuer:
         """The eval releases no reply either (M7.B6)."""
         self.enqueued.append(draft_id)
 
+    async def enqueue_suggestion(self, request_id: UUID) -> None:
+        """No person asks for a draft in the eval (M8.0b)."""
+        self.enqueued.append(request_id)
+
 
 class EvalIntake:
     """`await EvalIntake.open()`, then `close()` (rolls everything back)."""

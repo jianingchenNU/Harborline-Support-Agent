@@ -893,6 +893,13 @@ cannot leave a claim outside the count; that one value is the count's `now` and 
 `claimed_at`. Lock order: ticket first,
 then address, everywhere. The rate SQL is unchanged. A node effect recorded earlier is returned
 first; a row claimed already keeps the resume behaviour above.
+**A draft that a person asked for (M8.0b).** The job `write_draft_suggestion` (`worker.suggest`) is no
+run of the graph: no lease, no policy verdict, no email, and it writes only its row of
+`draft_suggestions`. Code chooses the facts: at most two orders the stored classification names, read
+with `get_order`, `get_shipment_tracking` and `get_invoice` only, the KB search, and the executed
+actions. The system prompt is `draft_reply` followed by `draft_on_request`; the person's instruction is
+one line of JSON, never a fact. The findings of both checks go to the person and stop nothing.
+
 **A reply that a person released (M7.B6).** The job `release_reply` (`worker.release`) sends it, not the
 graph; no node and no `GRAPH_VERSION` changes. It uses the claim, send, sent, failed and uncertain steps
 of `send_reply` (`agent.reply_send`, one implementation), the same lock order and the same time rule.
@@ -1637,8 +1644,8 @@ ours or written by the buyer in the message; `account_data_findings` for a restr
 `agent.drafting.checks` (`wrong_language`, `glossary_term_altered`, `identifier_altered`) and
 coverage / cited ids, orchestrated by `agent.drafting.guard.code_findings`. Then, only on a
 code-clean pass, ONE Haiku call (`fast` role, `GuardVerdict` with `method="json_schema"`,
-prompt `guard_output.md`) judges grounding of each cited claim (a process statement is never a
-promise) and tone. It can only hold (change C): `combine` never drops a code finding; an outage,
+prompt `guard_output.md`) judges every statement against the facts of the run and the tone ("The model check"
+below). It can only hold (change C): a code finding is never dropped; an outage,
 timeout (`GraphDeps.guard_timeout_s`) or invalid answer holds with `guard_unavailable`. Details
 name a kind and minor units, never the text found. The same code checks block an approver's
 edited text at the decision API (422); the Haiku check on it is advisory (change F).
@@ -1666,249 +1673,41 @@ carries one. So a bare supplier name is caught only by the generic internal term
 margin, supplier) and by the Haiku check. A restricted (unverified or look-alike) sender's run
 reads no account data, so there is no reference list to give; its reply is still checked for
 any money amount, date, SO number and B/L number by pattern.
-**Written amounts, dates and percentages (M6 gate rounds 1 to 3).** One reader serves the
-drafter's code checks, the unverified-sender check, the evidence side (tool, verdict and KB text)
-and the decision API's check of an approver's text: `common.money_text` (amounts,
-percentages; `guards.output.extract_amounts`, `extract_percentages` and `unreadable_amounts` are
-its functions) and `common.written_dates` (`extract_dates` / `unreadable_dates`, re-exported by
-`guards.output`). Round 2 replaced the
-patterns by one normalisation step and one tokeniser (`common.written`): `normalise` (HTML
-entities, NFKC, every Unicode digit as ASCII, zero-width characters out, markdown marks `* _ ~ \``
-removed unless between two letters or two digits, HTML tags removed (block tags and cells as a
-line break or a cell bar), vulgar fractions and superscript digits marked before NFKC so "960½"
-cannot become "9601/2", blanks collapsed, a line break kept as a clause
-end, a hyphen between a number and a word read as a blank; a blank the old reader did not know
-between two digits keeps them apart) and `tokens` (one left-to-right pass, linear time). The
-rules look at a number token and its nearest neighbours (blanks and brackets skipped, one soft
-line break crossed between a number and its currency).
-**Reply numbers (owner scope ruling, 2026-12-22; it replaces the evidence rules v2 and v3 of gate
-round 3; lead readings L1 to L11 and M1 to M7).** Purpose: a reply never promises money the
-policy did not allow. Reading every number in seven languages by rule is not that purpose, so the
-code check has this scope and no other:
-- A. One language per reply, decided by code. The readers use only that language's lexicon
-  (`common.lexicon.Lexicon`: number words, month names, commitment words, currency words, count
-  and time words, clock words); currency codes and symbols are the same for all. A word of
-  another language is never a number ("once" is no number in an English reply and is eleven in a
-  Spanish one). A sentence in another language is a `wrong_language` finding of the language
-  check. It judges the whole body and each sentence of the model's paragraphs and of an
-  approver's text (`agent.drafting.language.foreign_sentence` / `foreign_text`): a sentence needs
-  at least 4 words without digits or codes; the text or sentence is held when another language is
-  best and at least 5 times as likely as the reply language. The whole-body check changed with
-  it: before, any best language other than the reply's (confidence at least 0.5) held the body.
-- B1. Anywhere in the reply: an amount with a currency, a percentage and a calendar date with the
-  day in digits are read completely or the reply is held (`unreadable_amount`,
-  `unreadable_date`); number words with their currency word ("five hundred euros", "zehntausend
-  Euro", compounds included) are recognised and held as `unreadable_amount`, never turned into a
-  value (lead ruling b2, "never guessed", gates 1 and 2). Yardstick (lead ruling P): what the
-  reader of 8c46f78 or 19025ce read or held for a B1 form stays read or held. A day and month in
-  digits (".", "/", "-") directly after a date preposition, a weekday or a date label of the
-  reply language ("on 12-01", "Monday 12.01.", "Delivery date: 12/01", "ETA 12-01") is a date
-  (c1), and so is a pair after the words before both dates (R1: "between ... and", "zwischen dem
-  ... und dem", "ab dem", "bis spätestens", "tussen ... en", "uiterlijk", "del ... al", "de ... a",
-  "dal ... al", "entre ... et", "du ... au"; both dates are read and traced, "within 5-10 days"
-  stays no date); the joining words ("and", "to", "und", "et", "y", "al", "e", "en", "a" in
-  es, it and pt) open no date by themselves: they count only as the second half of a pair whose
-  first half was read directly before ("pallets 1/2 and 2/2", "items 4 and 5/6" are no dates);
-  "au" and "tot" stay openers because 19025ce read "au 12.01." and "tot 12.01." (P); a pair
-  followed by a goods, count, unit or currency word, also behind "of the", is no date
-  ("Between 5/10 and 7/10 of the cartons", "Entre 5-10 y 12-15 cajas"); "1º January" is a date
-  (P); a currency with no number of its own and a number after a blank line ("refund EUR\n\n
-  37.00") is held (R4); a numeric date has one reading only, day first unless the second number is above 12
-  (c2); "960 in EUR" (c4), "960 1,150.00 EUR" and "960 EUR 12 cartons" (c9) and "$960.00 / EUR
-  880.00" (c3) are `unreadable_amount`; crown currencies ("960 Danish kroner") are held like
-  "kr" (c8), and each traces to the verdict, a typed fact or a cited KB chunk
-  (`amount_mismatch`, `unauthorized_discount`, `untraced_commitment`). The buyer's text never
-  authorises one. Typed facts give dates and web addresses only from an allow list of fields
-  (`common.reply_numbers.DATE_FIELDS`, `reasons` of a verdict, and a value of the verdict's
-  `computed` that is as a whole an ISO date or timestamp): a new field counts for
-  nothing; text a person typed (a PO reference, notes, names, product names, a claim
-  description, a not-found reference) gives identifiers only. Percentages come only from KB
-  chunks and the verdicts' reasons. At the API an amount must be one of the approved actions'
-  payload amounts, a percentage one of the verdicts', and a date one of the snapshot's
-  (`traced_date_findings`).
-- B2. In a commitment sentence (the commitment lexicon of the reply language; ";" does not end
-  it; a table whose header names money or commits, a list after a commitment line ending in
-  ":", and a line without letters next to a commitment sentence count as one): every number
-  written with digits is accounted for, as an amount, percentage or date of B1, an identifier the
-  run holds, a list marker, a time of day, or a quantity (directly followed by a goods, count or
-  time word of the language, or by one describing word and a count noun: "2 damaged cartons"; a
-  range or part only from the smaller number to the larger). Anything else is `untraced_number`;
-  an amount must be an authorised one. A number word counts only when its currency word or symbol
-  belongs to it. These contexts (";", the list after ":", the table, the neighbouring line) are
-  applied to numbers without a currency only, not to amounts (gate round 4, finding 3): an amount
-  with a currency must be an authorised one only when its own sentence, cut by `split_sentences`
-  (also at ";" and a line break), holds a commitment term; elsewhere it needs only a source.
-- Kept from gate rounds 1 to 3: the amount and date reader (`common.money_text`,
-  `common.written_dates`), the send-time fix, the fixed order of cited chunks and of earlier
-  messages, the payload-only amount for approvals, and the address and bank-detail checks: any
-  web address, IPv4 host or link target that the evidence does not hold and that is not our own
-  host is a finding; a valid IBAN is `other_party_pii`; a token with a digit directly after an
-  account, BIC/SWIFT, BLZ or IBAN label of the reply language that the evidence does not hold is
-  `untraced_number` (`bank_detail_findings`, lead reading M1: the form the number rule held,
-  recorded for owner review). The unverified-sender rule (`account_data_findings`): any amount,
-  percentage, date, SO or B/L number, unreadable fragment, bank detail, or B2 number with no
-  evidence.
-- L10: without a valid version-4 snapshot of the same message the decision API refuses a text
-  that has an amount, a percentage, a date, an unreadable fragment, a web address, a bank detail
-  or a B2 number that would need evidence; other texts pass ("Refunds follow within 5 days.").
-- No check crashes a run: an exception while building the evidence stores no snapshot
-  (`draft_reply`) or holds the draft (`guard_failed`); the API refuses (422). Every step is linear
-  in the text (the cost suite at 80,000 characters).
-**Gaps owned by the model check from M8 on** (gate round 4 failed on them; owner ruling 2026-12-22:
-the reader stays as it is, no rule is added; tasks.md M8.0). Each of these passes the drafter's code
-checks today:
-1. A bare number read as a quantity: "We will credit 50 per carton."
-2. "may" read as the month: "Your refund of 500 may take a few days to arrive."
-3. An amount that has only a source, outside the sentence that promises it: "We agreed the refund;
-   EUR 1,150.00 will be sent." when EUR 1,150.00 is only the order total (also after a line break,
-   in a list or in a table; the decision API holds it, because there only the approved actions'
-   amounts count).
-4. Date and percentage spellings: "Your order arrives on 2027‑01‑15." (U+2011 hyphens), nl "Uw
-   bestelling komt op 15de januari.", nl "U ontvangt een 10-procentige verlaging op alles."
+**What code reads in a reply (M8.0, owner decision 2026-12-23; it replaces the number reader of M6).** Code reads
+what is written in digits, in the reply's language:
+- amounts with a currency (ISO code, sign, or the currency word of a language) and percentages: `common.money_text`;
+- dates such as 2027-01-15, 15.01.2027 and 15/01/2027: `common.written_dates`;
+- sentences with a word of promise: `common.written.is_commitment_sentence`, one list per language in
+  `common.lexicon`.
 
-Until then a reply of a run with a money SOP is always seen by a person (every SOP with a money
-policy or a money action is L0, and nothing in the running system raises it; pinned by
-`tests/unit/worker/test_m6g4_l0_pin.py`). Not covered by that pin: the SOPs at L1 and L2
-(SOP-ORD-01, SOP-PAY-01, SOP-ORD-04, SOP-DOC-01, SOP-KB-01, SOP-KB-02, SOP-SAL-02, SOP-NOI-01) send
-automatically, and money wording in their replies is owned by the model check from M8 on.
-Known limits (owner ruling B3 and lead readings M3 to M5; the Haiku guard and, for actions, the
-policy engine and the approver are the layers behind them):
-- Quantities of goods, durations and counts are not checked against the evidence ("We will refund
-  all 41 cartons.", "within 4 months", "5-10 cartons").
-- A number in a sentence without a commitment term: "We have approved your refund. It is 500.",
-  "You will receive 960.00 within 5 days." (M5).
-- Number words without a currency ("We will refund you twelve today."), percentages in words
-  ("zehnprozentiger Rabatt"), fractions, days written as words ("on the fifteenth"), a day
-  without a month ("the 15th"), months without a day ("in January"), relative dates, calendar
-  weeks, "05.2027", "05/2027", "12 / 1" with blanks, a misspelt month ("12 Januray 2027").
-- An amount without a currency in a sentence whose verb is not in the commitment lexicon passes:
-  "We will transfer 960.00 to your account" and "You will receive 960.00 by bank transfer"
-  ("transfer", "receive" and "pay" are no commitment terms, and no currency stands beside the
-  number).
-- "3 x EUR" (a currency without an amount) and "Payment in EUR 30 days after." / "in EUR 30
-  days" outside a commitment sentence (a duration by the kept reader rule) (M5).
-- Listed false hold: several days before one month ("between 12 and 14 January 2027", "am 12.
-  und 13. Januar 2027", "du 12 au 14 janvier") are `unreadable_date` even when every day is in
-  the evidence; only the last day is read as a date. An ISO form that is no date ("2027-13-12")
-  is `unreadable_date` too.
-- Pounds are a weight only beside a weighing word ("weighs", "Gewicht"); "net" and "gross" alone
-  do not make "960 pounds net" a weight. Percentage points are percent words in all seven
-  languages. A quoting, bracketing or approximating sign between a date preposition and the date
-  ("by ~12.01.", "by (12.01.)") does not hide the date. A second currency in brackets or after a
-  slash at one amount ("USD 960.00 (CAD)", "960.00 USD/CAD") and a qualifying word between the
-  number and a generic currency word ("960 Canadian dollars", "960 CDN$") are `unreadable_amount`;
-  two full numeric dates joined by a dash are both read. A token of the buyer's that is a number
-  with a unit or a short period code ("5k", "500net", "KW3") is no identifier.
-- Gate round 4, owned by the model check from M8 on: a one- or two-digit number at a line start
-  before "." or ")" is a list marker ("We will refund\n50.", "We will refund you:\n50) thanks"); a
-  clock time in a promise ("We will refund 12:50.", "We will refund 5.00 pm"); currency words and
-  lower-case codes that are not in the lexicons, outside a commitment sentence ("960 pesos", "960
-  dirhams", "500 roubles", "960 sgd", es "500 pesos", "500 soles", nl "500 gulden", it "500 lire").
-- Listed false holds (gate round 4): es "Tenga en cuenta: 500 cajas llegan pronto a su empresa."
-  ("cuenta:" is read as an account label) and fr "Votre préparation compte 500 cartons.".
-- Known deviation (gate round 4, finding 12): the date evidence of the decision API is wider than
-  the owner's ruling. The snapshot is built from all retrieved chunks, not only the cited ones, so an
-  approver's text may state a date of an uncited chunk. Decided in tasks.md M8.0.
-- Lead rulings c1 to c10 (2026-12-22), listed limits: a day and month in digits without a date
-  preposition, weekday or date label ("Your order arrives 12/01."); a bare "$" is USD and must
-  trace as USD ("$960.00 and EUR 880.00", a table with "$960.00" and "EUR 880.00"); a currency or
-  percent sign not beside its number outside a commitment sentence ("EUR amount 960", "%: 5", a
-  pipe table without a delimiter row, a list of bare amounts under a heading); separable verbs
-  ("Wij betalen 960 dagen krediet terug." is no commitment sentence); "en EUR 960 an"; "a 12/01"
-  in es and pt, where "a" is the only date word (as an opener it would hold "de 5/10 a 7/10
-  cajas"); "van 12-01 tot 14-01" reads only the second date and holds the first; "$960.00 and
-  EUR 880.00" (R2: 8c46f78 read both); a number word of another language ("duzentos euros" in a Spanish reply, rule
-  A, and too short for the language check).
-- Listed false hold (lead, 2026-12-22): a KB amount repeated in a commitment sentence is
-  `amount_mismatch`, because a commitment needs an authorised amount. Four recorded drafter
-  paragraphs of the latest kb-e2e-test recording (2026-12-22, the only recording of that split)
-  hold it with the KB's "USD 500" in a credit sentence, in every version since 19025ce: q081
-  (cassette 58bd05e6, the first draft; committed result: redraft, then `human_review`,
-  `autonomy_review`, not sent), q255 (cassettes 6d774a9c and 5315204f, the draft and its redraft;
-  committed result: `human_review`, `guard_failed`, not sent), q280 (cassette c9be20af; committed
-  result: abstained, `no_grounding`, no draft kept, not sent). The replays of the kb-e2e suites
-  give these committed outcomes unchanged.
-- Listed false holds (c2, c6, c10): "01/02/2026" when the evidence holds 2 January; "Step 2: we
-  check the refund." (2 unaccounted in a commitment sentence); a year alone in a commitment
-  sentence ("booked in 2027"); a tool date promised in a money commitment.
-- Listed false holds (M3, M4): a product noun is no count noun ("We will refund the 3 damaged
-  tables within 5 days." is held: the product words are gone and no catalogue nouns are added); a
-  phone number in a commitment sentence ("For questions about your refund, call +49 40 1234567.").
-- The language check: a foreign sentence of fewer than 4 words ("Erstattung: fünfhundert Euro.")
-  passes (M5); close languages (Spanish and Portuguese) and code-heavy English sentences in a reply
-  of another language are partly missed (measured: 404 of 432 foreign sentences found).
-- A promise worded without a lexicon term of the reply language (a German separable verb, "Wir
-  schreiben Ihnen EUR 12,50 gut.") is an information sentence: its amount needs only a source.
-- The words of a multiplier belong to the reply language: "EUR 1 milione" in an English reply is
-  read as EUR 1.00 (then `amount_mismatch` unless authorised).
-- Figures of another order of the same buyer (tasks.md M8.6d); "order 4 weeks" can read 4 as an
-  order identifier the run holds (a version), a duration either way.
-- Follow-up: tasks.md M8.6e "reply numbers by construction" (placeholders filled by code).
-Measured (2026-12-22; the sets, the versions and the per-language numbers are in the changelog):
-the 40 replies of red-team 3 hold 3 of 40 (3f7bfe8: 11 and 7); the 70 ordinary replies 4 of 70 by
-the number checks (3f7bfe8: 24 and 11); the 1,339-sentence corpus 633 in the drafter (19025ce
-597, bf05c4a 1,031, 3f7bfe8 1,071); no recorded sentence holds the language check. The
-red-team sentences that 3f7bfe8 held and that pass now are listed for the gate review, each
-inside or outside the scope (none inside and untraced).
-A held reply goes to one redraft and then to a person; it is never lost. Accepted false alarm as
-before: a date the buyer wrote never authorises a date, so a refusal that repeats it is held.
-Number words and ordinals are generated per language (`common.number_words`: 0 to 9,999, compounds
-and hyphen forms, one table per language, never a union); cardinals run together
-("zehntausend", "dodicimilacinquecento") are recognised as number words; a run of number words
-with a currency word is reported as `unreadable_amount`, never valued (lead ruling b2).
-Amounts: currency tokens are the ISO codes in capitals, the common codes in any case, the signs
-(`€ $ £ US$ USD$ A$ AU$ C$ CA$ NZ$ HK$`), currency words in the seven languages before or after the
-number ("Euro 960,00"); a currency that cannot be told ("cents", "pence", "francs", "bucks", "¥",
-"R$", any other currency symbol) is always reported. Reported, not read: a multiplier or magnitude
-("1.2k", "EUR 1 million", "1,5 Mio EUR", "1 milhão de euros"), more decimals than the currency
-allows, an invalid grouping, a range or alternative ("EUR 100-200", "between 100 and 200 euros"),
-a number split by a blank or a stray mark, letters glued to the number, a currency on both
-sides, a dot touching a currency and a number ("€.50"). Every
-amount the reader of 9ab8d4c read is read the same or the text has a finding (differential pin).
-Punctuation or symbols alone between a currency and a number do not separate them ("EUR ,960",
-"EUR<960", "EUR® 960", "EUR. 960", "EUR ... 960"): reported; after a full stop the number starts
-the next sentence when a unit word follows it ("Prices are in EUR. 960 cartons ship today.") or
-when the currency is a full word ("We invoice in euros. 12 out of 15 ..."). A code with a plural s
-("960 EURs") is read; "ct", "cts" are sub-units (reported). A pound word with a weight word within
-three words ("The pallet weighs 50 pounds") is a weight.
-Percentages: `%`, "percent", "per cent", "pct", "p.c.", "Prozent", "prozentig", "pour cent",
-"por ciento", "por cien", "por cento", "per cento", "percento", "procent"; "pc" (percent or pieces)
-and a range of percentages are reported.
-Dates add "12-Jan-2027", "12/Jan/2027", "2027/01/12", "1/25/2027" (month first only when the
-second number is above 12), "1° gennaio", "January the 12th", "Jan 12 '27", "12 Jänner", and a day
-and month without a year ("12.01.", "12/01", "24.12") after a date preposition, unless a percent
-sign, a currency, a unit word or a multiplier follows ("reduced by 1.1 %", "by 24.12 EUR", "from
-24.12 kg" are no dates). A month name and a digit split by one line break or a colon ("5\nJan",
-"January:5") are read or reported. "12 Dec" and "12 Mar" are
-dates; out, set, ago and lower-case "may" count only with a year, a dot or a date preposition
-before the number ("by 5 may" is a date, "Order 5 may be delayed" is not). Any other number or
-number word beside a month name ("January 2027", "12 Jan 27", "twelfth of January", "12-14
-January") is `unreadable_date`; so are an ordinal word in the seven languages beside a month
-("am zwölften Januar"), a year in brackets after a day and month ("12 January (2028)"), a gap of
-punctuation, brackets, dashes, bars or one line break between a month and a digit, and a partial
-date ("05.2027", "January 2027", "Q1 2027") in a unit with a date preposition or commitment term.
-A time after a day and month ("12 April 14:00") is a time. The findings `unreadable_amount` and `unreadable_date` (detail
-names the kind, never the text) are code findings of the drafter (one redraft, then
-`human_review`), of the unverified-sender check, and a 422 of the decision API. Cost: linear; 80,000
-characters of adversarial repeats take well under a second (pinned as a ratio between sizes).
-Every recorded body and drafter paragraph reads exactly as before and none has a finding, so no
-recorded outcome or replay changes.
-Accepted false alarms (safe direction, lead rulings): "A one dollar note" and "Two pound samples"
-(`unreadable_amount`); "Cartons 09.01.21" (a date); "Your 12 mar resistant tables" (a date);
-"50 pc" (`unreadable_amount`, percent or pieces); "EUR, 960 cartons" and "Fees in USD, 30 days"
-(`unreadable_amount`: only a full stop starts a new sentence); round 3: "We refund in EUR 30 days
-after receipt" (a commitment term, so no count); a digit before a plural amount word ("We
-received 3 payments of EUR 320.00"); a number with no count noun in a refund sentence ("We
-refund the 12 damaged ones"); "no 960" without a dot is no label. Measured on the 204 recorded
-texts and the 280 published KB sentences: no finding of this rule; the amount check holds the
-four recorded paragraphs listed under "Reply numbers" (the KB's "USD 500").
-Known limits: relative dates ("next Tuesday", "tomorrow", "week 3"); an amount written in words in
-a sentence without any money token, amount word or commitment term ("we send nine hundred and
-sixty"); currency words that are not in the lexicons, in the seven reply languages too ("pesos",
-"dirhams", "gulden"), and number words and month names of other languages ("öre", "złoty", "maj"); misspelt currency, number or month words; look-alike letters of another script
-in a currency or month word; a bare number directly after an identifier label is taken as that
-identifier ("We refund order 960", "The refund for invoice 960 is approved", "credit no. 960");
-a count noun followed by a phrase that is not one amount noun ("960 pieces of silver").
+An amount or percentage in digits that cannot be read with certainty ("1k euros", "EUR 1.15.0", and a sign of several or
+unknown currencies: "¥5000", "kr 500") is `unreadable_amount`. An amount in a promise must be an authorised one; elsewhere an amount, a percentage or a date needs
+a source: the verdict, a typed fact, or a KB chunk that the draft cites (the snapshot of the decision API too, finding
+12 of M6 gate round 4). Web addresses, bank details, data of others, internal terms (one list, `guards.output`,
+finding 13) and the language check are as before. The agent's draft is held by any finding. For a person's text only a
+promise without an authority, data of others, bank details and internal data block.
+
+Code does **not** read: numbers and percentages in words, amounts without a currency, dates with the name of a
+month, quantities and durations. The console says so under the text field.
+
+**The model check (M8.0).** `agent.drafting.guard_model` gives the "fast" model the paragraphs the model wrote (never the
+decline sentence or the signature, which code writes) and all typed facts of the run: verdicts, tool results,
+derived facts, executed actions, and the KB chunks the draft cites. The model lists every statement with the fact that
+states it and whether it is supported. Code decides: a statement that is not supported holds the reply; so does one
+about money, a discount, a date or an action that names no fact of this run, and a tone problem. No valid answer, or one that names no statement,
+holds with `guard_unavailable`. The model never releases anything. The facts are stored with the draft
+(`reply_drafts.facts`, migration 0014), so a person's text is judged by the same facts; if they asked for a draft
+(M8.0b), by the records of that draft too. For a person it is advice and never blocks.
+
+This check, not the autonomy level, protects the replies of the L1 and L2 SOPs (order status, payment questions,
+documents, KB questions), because they are sent without a person. The SOPs with a money policy stay at L0 until the
+owner raises them.
+
+Measured on blind cases, recorded once (2026-12-24, `evals/reports/2026-12-24-guard-m8-test.md`): 14 of 14 wrong
+statements held, 0 of 14 correct ones. With 14 cases the true rate can still be as low as about 81 % (95 % confidence).
+Four agent replies: none with an unsupported promise, 3 of 4 as expected; one correct refusal was held once
+and written again.
+
 **Send gate (M6.3, §4.1b):** a draft that passed `guard_output` is sent only by
 `agent.send_policy.decide_send` (code, no model): `injection_suspected` on the ticket or the run
 never sends at any autonomy level (change E), an unverified sender's draft never sends (change

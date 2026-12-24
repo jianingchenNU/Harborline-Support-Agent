@@ -80,7 +80,7 @@ def test_the_migration_goes_down_and_up_on_the_throwaway_database(
         up = migration_db.alembic("upgrade", "head")
     assert up.returncode == 0, up.stdout + up.stderr
     cur = migration_db.alembic("current")
-    assert "0013 (head)" in cur.stdout + cur.stderr
+    assert "0014 (head)" in cur.stdout + cur.stderr
     assert migration_db.scalar(COLUMN) == 1
     assert migration_db.alembic("check").returncode == 0
 
@@ -245,7 +245,7 @@ async def test_a_date_the_snapshot_lacks_is_kept_as_a_warning(
     sam = await genv.user(["supervisor"])
     req = await genv.request()
     await add_draft(genv, req, evidence(facts=[money(115000)]).to_json())
-    edited = CLEAN.replace("Kind regards", "We will deliver on 20 January 2027. Kind regards")
+    edited = CLEAN.replace("Kind regards", "We will deliver on 20.01.2027. Kind regards")
     resp = await genv.decide(sam, req.id, "approve", reply_text=edited)
     assert resp.status_code == 200, resp.text
     assert "untraced_commitment" in await kept_warnings(genv, req)

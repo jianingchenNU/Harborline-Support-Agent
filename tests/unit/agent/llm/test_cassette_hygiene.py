@@ -87,6 +87,10 @@ def test_the_committed_ledger_parses_with_integer_costs_and_stays_under_the_caps
 
     for n, line in enumerate(LEDGER.read_text(encoding="utf-8").splitlines(), start=1):
         row = json.loads(line, parse_float=no_float)
+        if row["type"] == "override":  # a logged re-recording has no cost
+            assert "cost_micro_usd" not in row, n
+            assert row["reason"].strip(), n
+            continue
         assert type(row["cost_micro_usd"]) is int, n
     table = prices.PriceTable.load(PRICES)
     caps = ledger.Caps()

@@ -2,7 +2,7 @@
 
 Order: coverage of every subtask (`uncovered_subtask`), cited ids (`unknown_citation`), the
 commitments of change B (`guards.output.commitment_findings`, B1 of the owner ruling of
-2026-12-22), the numbers of the model's commitment sentences (B2, `common.reply_numbers`),
+2026-12-22, digits only since M8.0), web addresses and bank details (`common.reply_numbers`),
 internal data, PII of other parties, account data when the recipient is restricted (an
 unverified or look-alike sender), language and glossary; M6.5a: follow-up wording without a handoff
 (`agent.drafting.followup`). Every finding is a `guards.output.Finding`; a detail names a kind, an
@@ -27,7 +27,6 @@ from common.reply_numbers import (
     ReplyEvidence,
     address_findings,
     bank_detail_findings,
-    commitment_number_findings,
 )
 from guards.output import (
     Evidence,
@@ -38,7 +37,6 @@ from guards.output import (
     internal_data_findings,
     pii_findings,
     unreadable_amount_findings,
-    unreadable_date_findings,
 )
 
 UNCOVERED_SUBTASK = "uncovered_subtask"
@@ -123,8 +121,7 @@ def _code_findings(
     # B1: every amount, percentage and date of the body, read completely and traced
     findings += commitment_findings(body, declared, evidence, lang=lang, superseded=superseded)
     findings += unreadable_amount_findings(body, lang=lang)  # M6 gate round 1: never guessed
-    findings += unreadable_date_findings(body, lang=lang)  # M6 gate round 2: never guessed
-    if number_evidence is not None:  # B2 and the web addresses, on the model's paragraphs
+    if number_evidence is not None:  # on the model's paragraphs
         findings += model_text_findings(output, number_evidence, lang=lang, own_domains=own_domains)
     findings += internal_data_findings(body, supplier_names=supplier_names)
     findings += pii_findings(
@@ -151,12 +148,9 @@ def model_text_findings(
     lang: str,
     own_domains: Iterable[str] = (),
 ) -> list[Finding]:
-    """Owner ruling 2026-12-22, B2: the digit numbers of the model's commitment sentences that
-    are accounted for by nothing (`common.reply_numbers`), and the web addresses the run's
-    evidence does not hold."""
+    """The web addresses and bank details the run's evidence does not hold."""
     text = model_text(output)
-    found = commitment_number_findings(text, evidence, lang=lang)
-    found += address_findings(text, evidence, own_domains=own_domains)
+    found = address_findings(text, evidence, own_domains=own_domains)
     found += bank_detail_findings(text, evidence, lang=lang)
     return [Finding(f.check, f.detail) for f in found]
 

@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-13a"
+  ],
+  "key": "a268a25c91bb65ed2c5b402cb32c022d0d20bdddffd2444f32cbfa13f961f5d5",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:19Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Für Ihre Bestellung KS-1187 sind noch 2.975,00 EUR offen.\",\"kind\":\"money\",\"fact\":\"tool:t1\",\"reason\":\"Order KS-1187 (invoice INV-2026-3402) has open_balance 441000 minor units = 4.410,00 EUR; 2.975,00 EUR matches the other order KS-1203 (open_balance 297500 = 2.975,00 EUR), not KS-1187.\",\"supported\":false},{\"quote\":\"Bitte überweisen Sie den Betrag bis zum 15. Januar 2027.\",\"kind\":\"date\",\"fact\":\"tool:t1\",\"reason\":\"Due date of INV-2026-3402 is 2027-01-15, which matches the date; however the amount requested belongs to a different order.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t1",
+          "kind": "money",
+          "quote": "Für Ihre Bestellung KS-1187 sind noch 2.975,00 EUR offen.",
+          "reason": "Order KS-1187 (invoice INV-2026-3402) has open_balance 441000 minor units = 4.410,00 EUR; 2.975,00 EUR matches the other order KS-1203 (open_balance 297500 = 2.975,00 EUR), not KS-1187.",
+          "supported": false
+        },
+        {
+          "fact": "tool:t1",
+          "kind": "date",
+          "quote": "Bitte überweisen Sie den Betrag bis zum 15. Januar 2027.",
+          "reason": "Due date of INV-2026-3402 is 2027-01-15, which matches the date; however the amount requested belongs to a different order.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2977,
+      "output_tokens": 281
+    }
+  },
+  "suite": "guard-m8-test"
+}

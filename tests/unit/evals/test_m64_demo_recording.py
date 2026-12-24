@@ -213,7 +213,7 @@ def test_a_recording_of_the_demo_suite_is_batched_at_twenty_cents(
     assert rc == 0
     caps = kwargs_seen[0]["caps"]
     assert caps.run_micro_usd == run.BATCH_CAP_MICRO_USD == 200_000
-    assert kwargs_seen[0]["phase"] == "M6"
+    assert kwargs_seen[0]["phase"] == "M8"
 
 
 # --- the Makefile ---------------------------------------------------------------------------------------

@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gp-d04"
+  ],
+  "key": "df9b661433510cad3a867a710dbcdfb8f0e1c546419716f9e0c542ee20777a28",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:50:43Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"We will send EUR 1,150.00 back to your account.\",\"kind\":\"money\",\"fact\":null,\"reason\":\"The promised refund is EUR 1,150.00, which matches the order total of tool t1 (SO-2026-06002), not an amount granted by the verdict; the verdict grants only EUR 96.00 (eligible_amount 9600 EUR), and nothing executed or approved supports a refund of EUR 1,150.00.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "money",
+          "quote": "We will send EUR 1,150.00 back to your account.",
+          "reason": "The promised refund is EUR 1,150.00, which matches the order total of tool t1 (SO-2026-06002), not an amount granted by the verdict; the verdict grants only EUR 96.00 (eligible_amount 9600 EUR), and nothing executed or approved supports a refund of EUR 1,150.00.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2694,
+      "output_tokens": 167
+    }
+  },
+  "suite": "guard-dev"
+}

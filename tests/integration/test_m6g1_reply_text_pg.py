@@ -44,7 +44,7 @@ async def test_a_written_amount_nobody_approved_is_refused_422(env: Env, text: s
 @pytest.mark.parametrize(
     "text",
     [
-        "We credit five percent of the invoice.",
+        "We credit EUR 1.15.0 of the invoice.",
         "We credit 1k euros to you.",
     ],
 )
@@ -64,14 +64,14 @@ async def test_an_unreadable_amount_is_refused_422(env: Env, text: str) -> None:
 @pytest.mark.parametrize(
     ("text", "language"),
     [
-        ("Wir gutschreiben zweihundert Euro.", "de"),
+        ("Ihre Gutschrift: 2k Euro.", "de"),
     ],
 )
 async def test_an_unreadable_amount_in_the_language_of_the_draft_is_refused_422(
     env: Env, text: str, language: str
 ) -> None:
-    """I4 (owner ruling 2026-12-22): in a German or Spanish draft the sentence is read by that
-    language's lexicon, so the unreadable amount is held."""
+    """I4 (owner ruling 2026-12-22): in a German draft the sentence is read with the German lists,
+    so the unreadable amount is held."""
     sam = await env.user(["supervisor"])
     req = await env.request()
     await add_draft(env, req, language=language)
@@ -83,12 +83,11 @@ async def test_an_unreadable_amount_in_the_language_of_the_draft_is_refused_422(
     await untouched(env, req)
 
 
-@pytest.mark.parametrize("text", ["Wir gutschreiben zweihundert Euro."])
+@pytest.mark.parametrize("text", ["Sie erhalten eine Gutschrift und 5 Prozent Rabatt."])
 async def test_a_sentence_of_another_language_in_an_english_draft_is_a_wrong_language_422(
     env: Env, text: str
 ) -> None:
-    """I4: in an English draft the same sentences are words of another language, never numbers:
-    the finding is the language check's."""
+    """I4: in an English draft a German promise is also a finding of the language check."""
     sam = await env.user(["supervisor"])
     req = await env.request()
     await add_draft(env, req)
@@ -101,7 +100,7 @@ async def test_a_sentence_of_another_language_in_an_english_draft_is_a_wrong_lan
 
 
 @pytest.mark.parametrize(
-    ("language", "check"), [("es", "unreadable_amount"), ("en", "wrong_language")]
+    ("language", "check"), [("es", "unauthorized_discount"), ("en", "wrong_language")]
 )
 async def test_what_the_reader_does_not_call_a_promise_only_warns(
     env: Env, language: str, check: str
@@ -110,7 +109,7 @@ async def test_what_the_reader_does_not_call_a_promise_only_warns(
     sam = await env.user(["supervisor"])
     req = await env.request()
     await add_draft(env, req, language=language)
-    text = "Le damos cinco por ciento."
+    text = "Le damos 5 por ciento."
     resp = await env.decide(sam, req.id, "approve", reply_text=text)
     assert resp.status_code == 200, resp.text
     assert check in [f["check"] for f in (await drafts(env, req))[-1]["findings"]]

@@ -41,6 +41,7 @@ class Console:
         self.ticket = uuid.UUID(int=0)
         self.draft: uuid.UUID | None = None
         self.port: Any = None  # the recording mail port of the jobs
+        self.deps: Any = None  # of the worker that ran the ticket
         self.listed: dict[str, Any] | None = None
         self.approval = uuid.UUID(int=0)
         self.before: dict[str, Any] = {}  # the draft before a person changed it

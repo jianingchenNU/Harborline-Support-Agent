@@ -54,7 +54,7 @@ class RecordingReplyGuard:
         self.calls: list[dict[str, Any]] = []
 
     async def __call__(
-        self, body_text: str, *, ticket_id: uuid.UUID, message_id: uuid.UUID
+        self, body_text: str, *, ticket_id: uuid.UUID, message_id: uuid.UUID, facts: Any
     ) -> list[dict[str, str]]:
         self.calls.append({"text": body_text, "ticket_id": ticket_id, "message_id": message_id})
         if self.error is not None:

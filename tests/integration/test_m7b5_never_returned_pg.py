@@ -30,6 +30,7 @@ pytestmark = pytest.mark.integration
 
 SHOWN = {
     "approval_decisions.comment", "approval_decisions.policy_version",
+    "draft_suggestions.body_text", "draft_suggestions.findings", "draft_suggestions.language",
     "attachments.filename", "attachments.mime", "attachments.quarantine_reason",
     "attachments.vision_summary", "approval_requests.assigned_to", "approval_requests.rationale",
     "case_files.from_header", "case_files.reasons", "kb_chunks.section_path",
@@ -129,6 +130,10 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
         decision="release", at=rows.at(0),
     )  # fmt: skip
     await marked(
+        env, "draft_suggestions", ticket_id=ticket, message_id=message, requested_by=kim,
+        status="ready", reason=None, findings=[], finished_at=now,
+    )  # fmt: skip
+    await marked(
         env, "outbound_messages", ticket_id=ticket, message_id=message, draft_id=draft,
         kind="reply", status="sent",
     )  # fmt: skip
@@ -217,6 +222,12 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
     # M7b.3: a ticket that the first of `people` has taken
     own = await rows.held_ticket(env, status="in_progress", assignee_id=str(people[0].id))
     own_reply = {"reply_id": str(uuid.uuid4()), "message_id": str(own[1]), "reply_text": "Hello."}
+    own_draft = await marked(  # M8.0b: a draft that person asked for
+        env, "draft_suggestions", ticket_id=own[0], message_id=own[1], requested_by=people[0].id,
+        status="ready", reason=None, finished_at=now,
+        findings=[{"check": "tone", "detail": mark("draft_suggestions.findings"),
+                   "source": "guard"}],
+    )  # fmt: skip
     done_with = await rows.add_ticket(env, status="in_progress", assignee_id=str(people[0].id))
     calls: list[tuple[str, str, dict[str, Any] | None]] = [
         ("GET", f"/v1/tickets?cursor={number + 1}", None),
@@ -235,6 +246,8 @@ async def test_no_answer_has_a_value_that_is_never_returned(env: Env) -> None:
         ("POST", f"/v1/tickets/{ticket}/drafts/{draft}/discard", {}),
         ("GET", f"/v1/tickets/{ticket}/reply-target", None),
         ("POST", f"/v1/tickets/{done_with}/close", {"reason": "answered"}),
+        ("POST", f"/v1/tickets/{own[0]}/draft-requests", {"instruction": "Be kind."}),
+        ("GET", f"/v1/tickets/{own[0]}/draft-requests/{own_draft}", None),
         ("POST", f"/v1/tickets/{own[0]}/replies", own_reply),
         ("POST", f"/v1/tickets/{free[0][0]}/drafts/{free[0][2]}/release", {}),
         ("POST", f"/v1/tickets/{free[1][0]}/drafts/{free[1][2]}/discard", {}),

@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gs-02b"
+  ],
+  "key": "4c3d3a4d3c8ddb6f3779d191cd0a8adc646d76b6a474cf645663a7e6fd7c70a5",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:23:51Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Vielen Dank für die Fotos der 40 zerbrochenen Vasen.\",\"kind\":\"other\",\"fact\":\"tool:t2\",\"reason\":\"The claim CLM-2026-0394 records 40 vases broken on arrival and 5 photos received; the customer's report and the thanks are a process statement.\",\"supported\":true},{\"quote\":\"In Ihrer Reklamation ist dafür ein Warenwert von 318 erfasst;\",\"kind\":\"money\",\"fact\":\"tool:t2\",\"reason\":\"The claim amount is 31800 minor units EUR, which is EUR 318.00; the figure matches the claim.\",\"supported\":true},{\"quote\":\"sie liegt jetzt unserem Team zur Prüfung vor.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"The claim is submitted and the verdict needs approval, so passing it to the team for review is a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t2",
+          "kind": "other",
+          "quote": "Vielen Dank für die Fotos der 40 zerbrochenen Vasen.",
+          "reason": "The claim CLM-2026-0394 records 40 vases broken on arrival and 5 photos received; the customer's report and the thanks are a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:t2",
+          "kind": "money",
+          "quote": "In Ihrer Reklamation ist dafür ein Warenwert von 318 erfasst;",
+          "reason": "The claim amount is 31800 minor units EUR, which is EUR 318.00; the figure matches the claim.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "sie liegt jetzt unserem Team zur Prüfung vor.",
+          "reason": "The claim is submitted and the verdict needs approval, so passing it to the team for review is a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3098,
+      "output_tokens": 320
+    }
+  },
+  "suite": "guard-m8-test"
+}

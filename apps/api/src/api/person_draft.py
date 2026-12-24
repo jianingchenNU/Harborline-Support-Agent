@@ -16,12 +16,14 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.drafting.facts import Fact, from_json
 from agent.drafting.render import render_subject, split_signature, with_signature
 from api.approvals.errors import ApiError
 from api.auth import AuthenticatedUser
 from api.person_text import BLOCK, Finding, action_amounts, reply_text_findings
-from common.approvals.models import DECIDED_DRAFT_STATUSES, ReplyDraft
+from common.approvals.models import DECIDED_DRAFT_STATUSES, DraftSuggestion, ReplyDraft
 from common.money import Money
+from common.reply_numbers import ReplyEvidence, reply_evidence_from
 from common.tickets.models import Message, Ticket
 from common.time import utcnow
 from policy.reply_amounts import confirmable
@@ -76,6 +78,7 @@ class TextContext:
     evidence: object
     agent_text: str | None
     has_action: bool  # then no amount can be confirmed
+    facts: Sequence[Fact] = ()  # what the model's advice rests on
 
 
 async def draft_language(session: AsyncSession, message_id: UUID) -> str:
@@ -99,6 +102,41 @@ async def _agent_draft(session: AsyncSession, message_id: UUID) -> ReplyDraft | 
         .limit(1)
     )
     return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def _requested_facts(session: AsyncSession, message_id: UUID) -> list[Fact]:
+    """The records behind the newest draft a person asked for on the message (M8.0b)."""
+    stmt = (
+        select(DraftSuggestion.facts)
+        .where(DraftSuggestion.message_id == message_id, DraftSuggestion.status == "ready")
+        .order_by(DraftSuggestion.created_at.desc())
+        .limit(1)
+    )
+    facts = from_json(await session.scalar(stmt))
+    return [f for f in facts if not f.id.startswith("executed:")]
+
+
+def _with_requested(snapshot: object, facts: Sequence[Fact], message_id: UUID) -> object:
+    """The evidence of the agent's draft and that of a requested one; without the latter as it is.
+    It only decides which dates and links get a warning. Its references stay out: they would let a
+    bank detail pass that the buyer typed."""
+    if not facts:
+        return snapshot
+    both = reply_evidence_from(
+        facts=[f.content for f in facts if not f.id.startswith("kb:")],
+        kb=[f.content for f in facts if f.id.startswith("kb:") and isinstance(f.content, str)],
+        message_id=str(message_id),
+    )
+    both.identifiers.clear()
+    try:
+        agent = ReplyEvidence.from_json(snapshot, message_id=str(message_id))
+    except ValueError:
+        return both.to_json()
+    both.dates |= agent.dates
+    both.authorised_dates |= agent.authorised_dates
+    both.identifiers |= agent.identifiers
+    both.addresses |= agent.addresses
+    return both.to_json()
 
 
 async def text_context(
@@ -130,6 +168,7 @@ async def text_context(
     ids = {"t": ticket_id, "m": message_id, "mid": str(message_id)}
     if approved is None and await session.scalar(_NOT_CARRIED_OUT, ids):
         trusted = False
+    requested = await _requested_facts(session, message_id)
     has_action = approved is not None or bool(await session.scalar(_HAS_ACTION, ids))
     return TextContext(
         ticket_id=ticket_id,
@@ -138,17 +177,37 @@ async def text_context(
         recipient=recipient,
         actions=actions,
         verdicts=verdicts,
-        evidence=None if draft is None else draft.evidence_snapshot,
+        evidence=_with_requested(
+            None if draft is None else draft.evidence_snapshot, requested, message_id
+        ),
         agent_text=split_signature(draft.body_text)[0] if draft and trusted else None,
         has_action=has_action,
+        facts=_facts(draft, requested, actions, "executed" if approved is None else "approved"),
     )
+
+
+def _facts(
+    draft: ReplyDraft | None,
+    requested: Sequence[Fact],
+    actions: Sequence[Mapping[str, Any]],
+    state: str,
+) -> list[Fact]:
+    """The records the agent's draft and a requested one were written from, and the
+    actions of the context. A verdict is left out: it grants nothing that was not carried out
+    or is approved with this text."""
+    stored = [] if draft is None else from_json(draft.facts)
+    records = [f for f in stored if not f.id.startswith(("verdict:", "executed:"))]
+    known = {f.id for f in records}
+    records += [f for f in requested if f.id not in known]
+    return records + [Fact(f"{state}:{a.get('action_type')}", dict(a)) for a in actions]
 
 
 def check_text(
     context: TextContext, reply_text: str, *, roles: Iterable[str], own_domains: Iterable[str]
 ) -> list[Finding]:
     """The findings of `api.person_text`; a promised amount that this person may confirm carries
-    it as `confirmable`."""
+    it as `confirmable`. The limit is for the whole reply: every promised amount counts, each time
+    it is written, and above the limit none can be confirmed."""
     findings = reply_text_findings(
         reply_text,
         context.actions,
@@ -160,11 +219,17 @@ def check_text(
         message_id=context.message_id,
         agent_text=context.agent_text,
     )
-    for finding in findings:
-        amount = finding.pop("amount", None)
-        if amount is None or context.has_action or not confirmable(Money(**amount)):
-            continue
-        if CONFIRM_ROLES.isdisjoint(roles):
+    promised = [(f, f.pop("amount"), f.pop("times")) for f in findings if "amount" in f]
+    if context.has_action:
+        return findings
+    within = confirmable([Money(**amount) for _, amount, times in promised for _ in range(times)])
+    for finding, amount, _ in promised:
+        if not within:
+            finding["detail"] += (
+                " Nobody can confirm it here: the promised amounts of a reply may be at most"
+                " USD 2,000 together, in a currency with a known rate."
+            )
+        elif CONFIRM_ROLES.isdisjoint(roles):
             finding["detail"] += " A supervisor or a finance user may confirm it."
         else:
             finding["confirmable"] = amount

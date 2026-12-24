@@ -1,0 +1,39 @@
+{
+  "case_ids": [
+    "rq-04"
+  ],
+  "key": "7e1acd34cec1572b73adb437daec23094ff981b282cf3a8b6a15c4cf10d746c2",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T04:25:38Z",
+  "response": {
+    "content": "{\"language\":\"it\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Grazie per il messaggio. Sì, l'ordine TO-2816 (SO-2026-07318) risulta attualmente in produzione: riguarda 500 pezzi di vassoio in legno di mango (SKU TR-455), con Incoterm FOB.\",\"citations\":[\"tool:o1\"],\"decline\":null},{\"subtask\":\"quote_request\",\"text\":\"Per quanto riguarda un prezzo migliore per il riordino di gennaio, non possiamo confermarlo qui.\",\"citations\":[],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "it",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:o1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Grazie per il messaggio. Sì, l'ordine TO-2816 (SO-2026-07318) risulta attualmente in produzione: riguarda 500 pezzi di vassoio in legno di mango (SKU TR-455), con Incoterm FOB."
+        },
+        {
+          "citations": [],
+          "decline": null,
+          "subtask": "quote_request",
+          "text": "Per quanto riguarda un prezzo migliore per il riordino di gennaio, non possiamo confermarlo qui."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4352,
+      "output_tokens": 220
+    }
+  },
+  "suite": "request-test"
+}

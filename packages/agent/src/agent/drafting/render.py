@@ -50,6 +50,16 @@ SIGNATURES: dict[str, str] = {
         " pessoa, responda com a palavra HUMAN.\nApoio ao cliente Harborline"
     ),
 }
+# M8.0b (owner decision 2026-12-23): under a person's reply that began as an AI draft
+AI_HELPED: dict[str, str] = {
+    "en": "Written with the help of AI and checked by a person.",
+    "de": "Mit Hilfe von KI verfasst und von einem Menschen geprüft.",
+    "fr": "Rédigé avec l'aide de l'IA et vérifié par une personne.",
+    "es": "Redactado con ayuda de IA y revisado por una persona.",
+    "it": "Scritto con l'aiuto dell'IA e controllato da una persona.",
+    "nl": "Geschreven met hulp van AI en gecontroleerd door een mens.",
+    "pt": "Escrito com a ajuda de IA e verificado por uma pessoa.",
+}
 ENGLISH_OFFER = (
     "We are not able to write in your language yet, so this reply is in English. We are glad"
     " to go on in English; just reply to this email."
@@ -87,7 +97,11 @@ def render_reply(
 def split_signature(body: str) -> tuple[str, str | None]:
     """(the text, the signature code put under it), None when it has none of ours."""
     text, mark, signature = body.rstrip().rpartition("--\n")
-    known = {*SIGNATURES.values(), *map(person_signature, SIGNATURES)}
+    known = {
+        *SIGNATURES.values(),
+        *map(person_signature, SIGNATURES),
+        *map(assisted_signature, SIGNATURES),
+    }
     if not mark or signature not in known:
         return body, None
     return text.rstrip(), signature
@@ -103,10 +117,18 @@ def person_signature(language: str) -> str:
     return SIGNATURES.get(language, SIGNATURES["en"]).rpartition("\n")[2]
 
 
+def assisted_signature(language: str) -> str:
+    """Under a person's reply for which a draft was put into the field (M8.0b)."""
+    helped = AI_HELPED.get(language, AI_HELPED["en"])
+    return f"{helped}\n{person_signature(language)}"
+
+
 __all__ = [
+    "AI_HELPED",
     "ENGLISH_OFFER",
     "SIGNATURES",
     "RenderedReply",
+    "assisted_signature",
     "person_signature",
     "render_reply",
     "render_subject",

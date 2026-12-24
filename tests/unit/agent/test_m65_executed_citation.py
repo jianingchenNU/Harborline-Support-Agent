@@ -6,10 +6,7 @@ note of GBP 469.44" unsupported (the evidence of a paragraph held only the tool 
 
 1. `known_ids(data)` holds `executed:<action_type>` exactly for the `[executed:...]` blocks the
    context renders; an executed id the context does not carry is an unknown citation.
-2. `guard_request(..., executed=[...])` prints, for each executed action of the paragraphs'
-   citations, the `[executed:<action_type>]` block with the same JSON the drafter saw, next to the
-   paragraph's `[cited:n:executed:<action_type>]` line. A request without executed citations is
-   byte-identical to today's (the committed cassettes keep replaying).
+2. M8.0: the model check gets each executed action as a fact, with the same JSON the drafter saw.
 4. The guard's code checks stay as strict: an amount other than the executed one is a finding.
 """
 
@@ -24,8 +21,8 @@ from hypothesis import strategies as st
 
 from agent.drafting.checks import unknown_citations
 from agent.drafting.context import DraftContextInput, known_ids, render_context
-from agent.drafting.guard_model import GuardParagraph, guard_request
-from agent.sop.context import tool_result_block
+from agent.drafting.facts import Fact
+from agent.drafting.guard_model import guard_request
 
 CREDIT = {"action_type": "issue_credit_note", "amount_minor": 46944, "currency": "GBP"}
 CLAIM = {"action_type": "create_claim", "claim_id": "CLM-1"}
@@ -116,76 +113,13 @@ def test_before_execution_the_citation_is_unknown_and_a_code_finding() -> None:
 
 
 # --- 2. the guard request -------------------------------------------------------------------------------------
-def request(
-    *, executed: Any = None, cites: tuple[str, ...] = ("executed:issue_credit_note",)
-) -> str:
-    kwargs: dict[str, Any] = {} if executed is None else {"executed": executed}
-    kwargs.update(
-        target_language="en",
-        subtasks=["damage_claim"],
-        paragraphs=[GuardParagraph("We have issued a credit note of GBP 469.44.", cites)],
-    )
-    return guard_request(**kwargs)
-
-
 def test_the_guard_request_carries_the_executed_block_the_drafter_saw() -> None:
-    lines = request(executed=[CREDIT]).splitlines()
-    assert "[cited:1:executed:issue_credit_note]" in lines
+    fact = Fact("executed:issue_credit_note", CREDIT)
+    lines = guard_request(["We have issued a credit note of GBP 469.44."], [fact]).splitlines()
     at = lines.index("[executed:issue_credit_note]")
     drafter = render_context(data(CREDIT)).splitlines()
-    assert lines[at + 1] == drafter[drafter.index("[executed:issue_credit_note]") + 1], (
-        "the same JSON, not a rewrite"
-    )
+    assert lines[at + 1] == drafter[drafter.index("[executed:issue_credit_note]") + 1]
     assert json.loads(lines[at + 1]) == CREDIT
-
-
-@given(
-    amount=st.integers(min_value=1, max_value=10**9),
-    currency=st.sampled_from(["EUR", "GBP", "USD"]),
-)
-def test_property_the_executed_json_equals_the_drafters_for_any_amount(
-    amount: int, currency: str
-) -> None:
-    action = {"action_type": "issue_credit_note", "amount_minor": amount, "currency": currency}
-    lines = request(executed=[action]).splitlines()
-    drafter = render_context(data(action)).splitlines()
-    assert (
-        lines[lines.index("[executed:issue_credit_note]") + 1]
-        == drafter[drafter.index("[executed:issue_credit_note]") + 1]
-    )
-
-
-def test_a_request_without_executed_citations_is_byte_identical_to_todays() -> None:
-    """Today's format, written out: the recorded guard cassettes are keyed by these bytes."""
-    from agent.drafting.guard_model import PARAGRAPH_TAG
-    from agent.untrusted import UNTRUSTED_EMAIL_TAG, neutralise, wrap_untrusted
-
-    text = "Your order is on its way."
-    expected = "\n".join(
-        [
-            "[guard:output]",
-            "[target_language:en]",
-            "[subtask:order_status]",
-            "[paragraph:1]",
-            wrap_untrusted(neutralise(text, UNTRUSTED_EMAIL_TAG), PARAGRAPH_TAG),
-            "[cited:1:tool:s0-c0]",
-            "[verdict:order_status]",
-            json.dumps({"decision": "approve"}, sort_keys=True),
-            "[tool:s0-c0]",
-            tool_result_block({"eta": "2026-12-24"}),
-        ]
-    )
-    kwargs: dict[str, Any] = {
-        "target_language": "en",
-        "subtasks": ["order_status"],
-        "paragraphs": [GuardParagraph(text, ("tool:s0-c0",))],
-        "verdicts": [("order_status", {"decision": "approve"})],
-        "tools": [("s0-c0", {"eta": "2026-12-24"})],
-    }
-    assert guard_request(**kwargs) == expected
-    assert guard_request(**{**kwargs, "executed": []}) == expected, "an empty list changes nothing"
-    assert "[executed:" not in request(cites=("tool:s0-c0",), executed=[])
-    assert request(executed=[]) == request()
 
 
 # --- 4. the code checks stay strict ----------------------------------------------------------------------------

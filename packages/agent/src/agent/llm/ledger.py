@@ -53,7 +53,8 @@ KNOWN_PHASES: frozenset[str] = frozenset({"M3", "M4", "M5", "M6", "M8"})
 
 # The phase of every live call now: eval recording runs (`evals.run` re-exports it) and the
 # runtime live mode (M5.0b). The single source of truth; changing it is a reviewed code change.
-CURRENT_PHASE = "M6"  # since task M6.0b (phase cap USD 3.00); "M5" from M5.0, "M4" before
+# "M8" since M8.0 (phase cap USD 1.00, owner 2026-12-23), "M6" from M6.0b, "M5" from M5.0
+CURRENT_PHASE = "M8"
 
 RefusalReason = Literal["unknown_model", "input_too_large", "run_cap", "phase_cap", "project_cap"]
 

@@ -57,11 +57,12 @@ Agent side:
   evidence, source_text, recipient, own_domains, restricted, supplier_names=(), allowed_pii=(),
   superseded=()) -> list[Finding]`: all code checks (coverage `uncovered_subtask`,
   `unknown_citation` and every check above).
-- `agent.drafting.guard_model`: `GuardFinding(check: "grounding" | "tone", claim, detail)`,
-  `GuardVerdict(verdict: "pass" | "hold", findings)` (pydantic, `extra="forbid"`; "pass" with a
-  finding or "hold" without one is invalid), `combine(code, verdict) -> GuardOutcome(findings,
-  unavailable)` with `.hold`; a grounding finding becomes check `unsupported_claim`, a tone
-  finding `tone`; `verdict=None` (the call failed) is `unavailable`.
+- `agent.drafting.guard_model` (M8.0): `GuardVerdict(statements, tone)`; a statement is {quote,
+  kind, fact, reason, supported}. `findings_of(verdict, fact_ids)` makes the findings:
+  `unsupported_claim` for a statement that is not supported, that names no fact although it is
+  about money, a discount, a date or an action, or that names a fact that is not there; `tone`
+  for a tone problem. `GuardOutcome(findings, unavailable)` has `.hold`; a failed call is
+  `unavailable`.
 - `agent.nodes.guard_output.is_restricted(state) -> bool`: True for a run whose sender is not a
   verified contact of a buyer or carries `lookalike_domain` among its reasons.
 - prompt `packages/agent/prompts/guard_output.md` (version header; "a process statement is never
@@ -72,12 +73,12 @@ per `guard_output` pass that the code checks pass (lead ruling: a code finding g
 redraft or to guard_failed, with no Haiku call). Its human message (every tag at the start of its
 own line; the guard never sees the buyer's address, the known-domain list or an approver role):
     [guard:output]
+    [run_date:<date>]
     [target_language:<code>]
-    [subtask:<intent>]                 per subtask
-    [paragraph:<n>]                    then one <draft_paragraph> block (1-based)
-    [cited:<n>:<id>]                   per citation of paragraph n (<id> = tool:<id> | kb:<chunk>)
-    [verdict:<intent>] + the verdict JSON; [tool:<id>] + <untrusted_tool_result> block;
-    [kb:<chunk_id>] + <retrieved_document> block (only blocks the draft cites or the verdict needs)
+    [paragraph:<n>]                    then one <draft_paragraph> block (1-based); a paragraph code
+                                       wrote (a declined internal question) is left out
+    every fact of the run (M8.0, `agent.drafting.facts`): [verdict:<intent>], [executed:<action>],
+    [approved:<action>], [tool:<id>], [derived:...], [not_found:...], [kb:<chunk_id>]
   The buyer's email, if included at all, only inside <untrusted_email>.
 
 Graph (`agent.graph`): `draft_reply -> guard_output`; `guard_output -> draft_reply` when the pass
@@ -199,14 +200,17 @@ def is_guard_call(messages: Sequence[BaseMessage]) -> bool:
 
 # --- answers ------------------------------------------------------------------------------------
 def passing() -> dict[str, Any]:
-    return {"verdict": "pass", "findings": []}
+    thanks = {"quote": "Thank you", "kind": "other", "fact": None, "supported": True, "reason": "-"}
+    return {"statements": [thanks], "tone": []}
 
 
 def hold(check: str = "grounding", claim: str = "a claim", detail: str = "not supported") -> Any:
-    return {
-        "verdict": "hold",
-        "findings": [{"check": check, "claim": claim, "detail": detail}],
-    }
+    if check == "tone":
+        return {"statements": [], "tone": [{"quote": claim, "detail": detail}]}
+    unsupported = {
+        "quote": claim, "kind": "other", "fact": None, "reason": detail, "supported": False
+    }  # fmt: skip
+    return {"statements": [unsupported], "tone": []}
 
 
 GuardAnswer = Mapping[str, Any] | Callable[[GuardContext], Mapping[str, Any]] | FakeResponse | str

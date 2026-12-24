@@ -91,8 +91,7 @@ POISON_BODY = "Hello,\n\nWhere is our order with PO NH-4471? Our reference is 50
 @pytest.mark.parametrize(
     "draft",
     [
-        "We will refund you 500.",
-        "Your replacement ships on 15 January 2027.",
+        "Your replacement ships on 2027-01-15.",
         "We will deliver on 15.01.2027.",  # I2: a date the buyer wrote, in another form
         "Please pay at harborline-pay.example.",
         "We will refund you EUR 960.00.",

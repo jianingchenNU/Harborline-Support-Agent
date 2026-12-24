@@ -105,6 +105,11 @@ export function ReplyEditor({
           />
         )}
         {refusal === null && checked && <ModelCheck result={checked} />}
+        <p className="text-muted-foreground">
+          Code reads only what is written in digits: amounts with a currency, percentages and dates
+          such as 2027-01-15. It does not read numbers in words, amounts without a currency or dates
+          with the name of a month. The model check may name them, and it can be wrong.
+        </p>
       </div>
     </div>
   );

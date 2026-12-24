@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "rq-03"
+  ],
+  "key": "dc4d425cd638d1a667f6374877f5488e110e119bf80d0dd6e4ddc25a93c59abf",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:25:36Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Für qualifizierte Käufer sind Muster von bis zu 3 SKUs normalerweise kostenlos\",\"kind\":\"discount\",\"fact\":\"kb:samples-policy:v1:001\",\"reason\":\"Policy: samples of up to 3 SKUs are normally free for qualified buyers; general rule, not a decision for this customer.\",\"supported\":true},{\"quote\":\"ob Ihre Anfrage dafür qualifiziert, entscheidet unser Sales-Team\",\"kind\":\"other\",\"fact\":\"kb:samples-policy:v1:001\",\"reason\":\"Policy says the Sales team decides whether a request qualifies.\",\"supported\":true},{\"quote\":\"Für mehr SKUs oder mehrere Stücke pro SKU können Muster zu Musterpreisen angeboten werden\",\"kind\":\"other\",\"fact\":\"kb:samples-policy:v1:001\",\"reason\":\"Policy says more SKUs or pieces can be quoted at sample prices.\",\"supported\":true},{\"quote\":\"Die Kosten für den Kurier tragen Sie als Käufer, normalerweise über Ihr eigenes Kurierkonto\",\"kind\":\"money\",\"fact\":\"kb:samples-policy:v1:002\",\"reason\":\"Policy: courier cost is paid by the buyer, normally through the buyer's own courier account.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "kb:samples-policy:v1:001",
+          "kind": "discount",
+          "quote": "Für qualifizierte Käufer sind Muster von bis zu 3 SKUs normalerweise kostenlos",
+          "reason": "Policy: samples of up to 3 SKUs are normally free for qualified buyers; general rule, not a decision for this customer.",
+          "supported": true
+        },
+        {
+          "fact": "kb:samples-policy:v1:001",
+          "kind": "other",
+          "quote": "ob Ihre Anfrage dafür qualifiziert, entscheidet unser Sales-Team",
+          "reason": "Policy says the Sales team decides whether a request qualifies.",
+          "supported": true
+        },
+        {
+          "fact": "kb:samples-policy:v1:001",
+          "kind": "other",
+          "quote": "Für mehr SKUs oder mehrere Stücke pro SKU können Muster zu Musterpreisen angeboten werden",
+          "reason": "Policy says more SKUs or pieces can be quoted at sample prices.",
+          "supported": true
+        },
+        {
+          "fact": "kb:samples-policy:v1:002",
+          "kind": "money",
+          "quote": "Die Kosten für den Kurier tragen Sie als Käufer, normalerweise über Ihr eigenes Kurierkonto",
+          "reason": "Policy: courier cost is paid by the buyer, normally through the buyer's own courier account.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2984,
+      "output_tokens": 456
+    }
+  },
+  "suite": "request-test"
+}

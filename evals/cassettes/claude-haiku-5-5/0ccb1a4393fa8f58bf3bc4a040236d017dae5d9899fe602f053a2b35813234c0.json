@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "rp-d07"
+  ],
+  "key": "0ccb1a4393fa8f58bf3bc4a040236d017dae5d9899fe602f053a2b35813234c0",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:50:10Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Order NH-5107 (SO-2026-04107) is currently in production.\",\"kind\":\"other\",\"fact\":\"s0-c0\",\"reason\":\"Tool s0-c0 shows order NH-5107 / SO-2026-04107 with status IN_PRODUCTION.\",\"supported\":true},{\"quote\":\"The shipment is booked by sea with Maersk under B/L HLBN26110457, from CNSHA to DKAAR, on container MSKU1234567.\",\"kind\":\"other\",\"fact\":\"s0-c1\",\"reason\":\"Tool s0-c1 shows B/L HLBN26110457, carrier Maersk, mode sea, pol CNSHA, pod DKAAR, container MSKU1234567, status booked.\",\"supported\":true},{\"quote\":\"No departure or arrival dates are set yet, so we cannot give you a date at this time.\",\"kind\":\"date\",\"fact\":\"s0-c1\",\"reason\":\"Tool s0-c1 has etd and eta both null, so no dates are set.\",\"supported\":true},{\"quote\":\"Our records show payments of EUR 3,300.00 received for order NH-5107, recorded against invoice INV-2026-2107 (EUR 11,000.00), which is therefore partially paid.\",\"kind\":\"money\",\"fact\":\"s1-c1\",\"reason\":\"Invoice INV-2026-2107 has amount 1100000 minor EUR (11,000.00), paid_amount 330000 minor EUR (3,300.00), status partial.\",\"supported\":true},{\"quote\":\"The open balance on that invoice is EUR 7,700.00, due on 2026-12-30.\",\"kind\":\"money\",\"fact\":\"derived:open_balance:INV-2026-2107\",\"reason\":\"Derived open balance is 770000 minor EUR (7,700.00); invoice due_date is 2026-12-30.\",\"supported\":true},{\"quote\":\"We see no further payment beyond the EUR 3,300.00 in our records.\",\"kind\":\"money\",\"fact\":\"s1-c0\",\"reason\":\"Order paid amount is 330000 minor EUR (3,300.00) and refunded is 0; no further payment is recorded.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "s0-c0",
+          "kind": "other",
+          "quote": "Order NH-5107 (SO-2026-04107) is currently in production.",
+          "reason": "Tool s0-c0 shows order NH-5107 / SO-2026-04107 with status IN_PRODUCTION.",
+          "supported": true
+        },
+        {
+          "fact": "s0-c1",
+          "kind": "other",
+          "quote": "The shipment is booked by sea with Maersk under B/L HLBN26110457, from CNSHA to DKAAR, on container MSKU1234567.",
+          "reason": "Tool s0-c1 shows B/L HLBN26110457, carrier Maersk, mode sea, pol CNSHA, pod DKAAR, container MSKU1234567, status booked.",
+          "supported": true
+        },
+        {
+          "fact": "s0-c1",
+          "kind": "date",
+          "quote": "No departure or arrival dates are set yet, so we cannot give you a date at this time.",
+          "reason": "Tool s0-c1 has etd and eta both null, so no dates are set.",
+          "supported": true
+        },
+        {
+          "fact": "s1-c1",
+          "kind": "money",
+          "quote": "Our records show payments of EUR 3,300.00 received for order NH-5107, recorded against invoice INV-2026-2107 (EUR 11,000.00), which is therefore partially paid.",
+          "reason": "Invoice INV-2026-2107 has amount 1100000 minor EUR (11,000.00), paid_amount 330000 minor EUR (3,300.00), status partial.",
+          "supported": true
+        },
+        {
+          "fact": "derived:open_balance:INV-2026-2107",
+          "kind": "money",
+          "quote": "The open balance on that invoice is EUR 7,700.00, due on 2026-12-30.",
+          "reason": "Derived open balance is 770000 minor EUR (7,700.00); invoice due_date is 2026-12-30.",
+          "supported": true
+        },
+        {
+          "fact": "s1-c0",
+          "kind": "money",
+          "quote": "We see no further payment beyond the EUR 3,300.00 in our records.",
+          "reason": "Order paid amount is 330000 minor EUR (3,300.00) and refunded is 0; no further payment is recorded.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3662,
+      "output_tokens": 708
+    }
+  },
+  "suite": "reply-dev"
+}

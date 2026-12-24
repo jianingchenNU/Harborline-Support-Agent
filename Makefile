@@ -127,7 +127,7 @@ test-odoo: reset-odoo seed-fixtures ## Contract suite + @odoo scenarios against 
 	$(UV) run --frozen python data/snapshot_guard.py clear
 	$(TEST_DB) pytest --workers 1 -- -m odoo -q
 
-eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md; then the SOP suites (need make up + make migrate): sop-dev with each gather model and sop-test → <date>-sop-dev-fast.md, <date>-sop-dev-reasoning.md, <date>-sop-test.md; then the M6.4 suites (reply and KB end-to-end need make up + make migrate): reply-dev, reply-test, guard-dev, guard-test, kb-e2e-dev, kb-e2e-test → <date>-<suite>-replay.md, rendered from each replay's results
+eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed cassettes → evals/reports/<date>.md and <date>-bitext-split.md (dev v2 | dev v3 | test v3); then kb-dev and kb-test from evals/kb/cache → <date>-kb.md; then the SOP suites (need make up + make migrate): sop-dev with each gather model and sop-test → <date>-sop-dev-fast.md, <date>-sop-dev-reasoning.md, <date>-sop-test.md; then the M6.4 suites (reply and KB end-to-end need make up + make migrate): reply-dev, reply-test, guard-dev, guard-test, kb-e2e-dev, kb-e2e-test, and those of M8: request-dev, request-test, guard-m8-test, reply-m8-test → <date>-<suite>-replay.md, rendered from each replay's results
 	$(UV) run --frozen python -m evals.run --report evals/reports/$$(date -u +%F).md --split-report evals/reports/$$(date -u +%F)-bitext-split.md
 	$(UV) run --frozen python -m evals.kb.report --report evals/reports/$$(date -u +%F)-kb.md
 	$(UV) run --frozen python -m evals.run --suite sop-dev --gather-model fast --report evals/reports/$$(date -u +%F)-sop-dev-fast.md
@@ -139,6 +139,10 @@ eval: ## Offline eval: replay classifier, bitext-dev, bitext-test from committed
 	$(UV) run --frozen python -m evals.run --suite guard-test --report evals/reports/$$(date -u +%F)-guard-test-replay.md
 	$(UV) run --frozen python -m evals.run --suite kb-e2e-dev --report evals/reports/$$(date -u +%F)-kb-e2e-dev-replay.md
 	$(UV) run --frozen python -m evals.run --suite kb-e2e-test --report evals/reports/$$(date -u +%F)-kb-e2e-test-replay.md
+	$(UV) run --frozen python -m evals.run --suite request-dev --report evals/reports/$$(date -u +%F)-request-dev-replay.md
+	$(UV) run --frozen python -m evals.run --suite request-test --report evals/reports/$$(date -u +%F)-request-test-replay.md
+	$(UV) run --frozen python -m evals.run --suite guard-m8-test --report evals/reports/$$(date -u +%F)-guard-m8-test-replay.md
+	$(UV) run --frozen python -m evals.run --suite reply-m8-test --report evals/reports/$$(date -u +%F)-reply-m8-test-replay.md
 
 # The demo set (m6-plan change G): the four emails of evals/demo, end to end in the containers
 # with MODEL_MODE=replay (committed cassettes; no model key reaches a container) at the
@@ -274,6 +278,6 @@ console-audit: ## Console: npm audit of the runtime packages; fails on a high or
 # sop-dev is recorded once per sop_gather model: GATHER_MODEL=fast and GATHER_MODEL=reasoning
 # (owner ruling 3); sop-test takes no GATHER_MODEL (the registry's value). The SOP suites need
 # make up and make migrate. A run stopped by the ledger (exit 4) is resumed by the same command.
-test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test|sop-dev|sop-test|reply-dev|reply-test|guard-dev|guard-test|kb-e2e-dev|kb-e2e-test|demo> [GATHER_MODEL=<fast|reasoning>, sop-dev only] [ALLOW_RERECORD=1 RERECORD_REASON='...': record a split with a committed result, logged in the ledger]
+test-live: ## Record missing cassettes of one suite against the real model: make test-live SUITE=<classifier|bitext-dev|bitext-test|sop-dev|sop-test|reply-dev|reply-test|guard-dev|guard-test|kb-e2e-dev|kb-e2e-test|request-dev|request-test|guard-m8-test|reply-m8-test|demo> [GATHER_MODEL=<fast|reasoning>, sop-dev only] [ALLOW_RERECORD=1 RERECORD_REASON='...': record a split with a committed result, logged in the ledger]
 	@test -n "$(SUITE)" || { echo "make test-live needs a suite: make test-live SUITE=<suite>" >&2; exit 2; }
 	$(UV) run --frozen python -m evals.run --suite '$(SUITE)' $(if $(GATHER_MODEL),--gather-model '$(GATHER_MODEL)') --record $(if $(ALLOW_RERECORD),--allow-rerecord --rerecord-reason '$(RERECORD_REASON)') --report 'evals/reports/'$$(date -u +%F)'-$(SUITE)$(if $(GATHER_MODEL),-$(GATHER_MODEL)).md'

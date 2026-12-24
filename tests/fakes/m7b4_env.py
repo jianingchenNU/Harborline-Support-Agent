@@ -106,6 +106,8 @@ class ConsoleEnv(Env):
         super().__init__(keys, clock=clock)
         if settings_values:
             self.settings = self.settings.model_copy(update=settings_values)
+        self.check_model: Any = None  # the model check of a person's text (M8.0)
+        guard_model: Any = importlib.import_module("agent.drafting.guard_model")
         create_app: Any = importlib.import_module("api.app").create_app
         extra: dict[str, Any] = (
             {} if session_clock is None else {"session_clock": session_clock}
@@ -117,8 +119,14 @@ class ConsoleEnv(Env):
             object_store=self.store,
             enqueuer=self.enqueuer,
             clock=clock or (lambda: datetime.now(UTC)),
+            reply_guard=guard_model.reply_text_guard(self._check_model),
             **extra,
         )
+
+    def _check_model(self) -> Any:
+        if self.check_model is None:
+            raise LookupError("this test has no model for the check")
+        return self.check_model
 
     # --- HTTP ----------------------------------------------------------------------------------
     async def send(

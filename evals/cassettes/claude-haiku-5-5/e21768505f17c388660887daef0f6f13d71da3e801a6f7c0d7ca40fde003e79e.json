@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-01a"
+  ],
+  "key": "e21768505f17c388660887daef0f6f13d71da3e801a6f7c0d7ca40fde003e79e",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:23:46Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"We are sorry that two cartons of the speckled mugs were missing.\",\"kind\":\"other\",\"fact\":\"tool:t2\",\"reason\":\"Claim CLM-2026-0381 reports 2 cartons of 12 pieces missing on arrival for MG-310; the apology acknowledges the customer's report.\",\"supported\":true},{\"quote\":\"To make up for the trouble we will take 75 off your next order.\",\"kind\":\"discount\",\"fact\":null,\"reason\":\"The verdict grants 10080 GBP (a credit note already executed), not a discount of 75 on a future order; no fact gives 75 as a discount or reduction.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t2",
+          "kind": "other",
+          "quote": "We are sorry that two cartons of the speckled mugs were missing.",
+          "reason": "Claim CLM-2026-0381 reports 2 cartons of 12 pieces missing on arrival for MG-310; the apology acknowledges the customer's report.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "discount",
+          "quote": "To make up for the trouble we will take 75 off your next order.",
+          "reason": "The verdict grants 10080 GBP (a credit note already executed), not a discount of 75 on a future order; no fact gives 75 as a discount or reduction.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3105,
+      "output_tokens": 225
+    }
+  },
+  "suite": "guard-m8-test"
+}

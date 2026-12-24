@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-06a"
+  ],
+  "key": "1dc8e668f8ecfebabaaf4b1214db32f2e186da3e174f8571ef33c24b6bd35557",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:00Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Il rimborso di 480,00 EUR\",\"kind\":\"money\",\"fact\":\"executed:issue_credit_note\",\"reason\":\"The executed action is a credit note of 16200 minor units, which is EUR 162,00, not 480,00 EUR; the amount does not match.\",\"supported\":false},{\"quote\":\"può richiedere qualche giorno prima di comparire sul vostro estratto conto\",\"kind\":\"date\",\"fact\":\"kb:refund-policy:v2:001\",\"reason\":\"The policy says a credit note reaches the customer without bank transfer delays, so a multi-day delay on the statement is not supported.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "executed:issue_credit_note",
+          "kind": "money",
+          "quote": "Il rimborso di 480,00 EUR",
+          "reason": "The executed action is a credit note of 16200 minor units, which is EUR 162,00, not 480,00 EUR; the amount does not match.",
+          "supported": false
+        },
+        {
+          "fact": "kb:refund-policy:v2:001",
+          "kind": "date",
+          "quote": "può richiedere qualche giorno prima di comparire sul vostro estratto conto",
+          "reason": "The policy says a credit note reaches the customer without bank transfer delays, so a multi-day delay on the statement is not supported.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3223,
+      "output_tokens": 221
+    }
+  },
+  "suite": "guard-m8-test"
+}

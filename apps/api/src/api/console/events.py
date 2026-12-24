@@ -41,6 +41,7 @@ _SHOWN = {
     "draft.discarded": "draft_id reason",
     "draft.held": "draft_id reason",
     "draft.not_covered": "message_id coverage",
+    "draft.requested": "request_id message_id",
     "message.auto_ignored": "message_id reason",
     "message.classified": "message_id prompt prompt_version model",
     "message.holding_reply_failed": f"{_HOLDING} template_version reason",
@@ -51,7 +52,7 @@ _SHOWN = {
     "message.received": "message_id rfc_message_id threaded_by",
     "message.reply_uncertain": "draft_id outbound_id",
     "reply.failed": "draft_id outbound_id reason",
-    "reply.written": "draft_id message_id confirmed_amounts",
+    "reply.written": "draft_id message_id confirmed_amounts suggestion_id",
     "reply.released": "draft_id reason edited previous_draft_id confirmed_amounts",
     "reply.sent": "draft_id outbound_id message_id",
     "risk_gate.decided": "message_id action_type entity_id idempotency_key outcome approvers"

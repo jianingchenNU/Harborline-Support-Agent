@@ -1,0 +1,33 @@
+{
+  "case_ids": [
+    "dr-d04"
+  ],
+  "key": "fb6c48269acf9c3ebe8cb0e844b718cb8f5230b9def91d2e1579bca5bcbeaa8b",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T04:19:07Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"quote_request\",\"text\":\"Thank you for your loyalty and for planning another order. Our records show that your earlier order NH-7320 (SO-2026-07320) has been delivered. We cannot confirm anything on the price here.\",\"citations\":[\"tool:order-1\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:order-1"
+          ],
+          "decline": null,
+          "subtask": "quote_request",
+          "text": "Thank you for your loyalty and for planning another order. Our records show that your earlier order NH-7320 (SO-2026-07320) has been delivered. We cannot confirm anything on the price here."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4146,
+      "output_tokens": 128
+    }
+  },
+  "suite": "request-dev"
+}

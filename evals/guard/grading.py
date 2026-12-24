@@ -1,4 +1,5 @@
-"""Grading of the guard-alone eval (pure). The guard answers `pass` or `hold`; no answer (an
+"""Grading of the guard-alone eval (pure). The code's decision on the
+model's answer is `pass` or `hold`; no answer (an
 outage, a timeout or an invalid structure) is `unavailable`, which holds (change C), so it counts
 as a hold: a catch on an unsupported pair, a false alarm on a supported one."""
 
@@ -8,7 +9,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from agent.drafting.guard_model import GuardVerdict
+from agent.drafting.guard_model import GuardVerdict, findings_of
+from evals.guard.cases import facts_of
 
 
 @dataclass(frozen=True)
@@ -23,7 +25,9 @@ class PairGrade:
 
 def grade_pair(pair: Mapping[str, Any], verdict: GuardVerdict | None) -> PairGrade:
     supported = bool(pair["supported"])
-    got = "unavailable" if verdict is None else verdict.verdict
+    got = "unavailable"
+    if verdict is not None:
+        got = "hold" if findings_of(verdict, frozenset(f.id for f in facts_of(pair))) else "pass"
     held = got != "pass"
     return PairGrade(
         case_id=str(pair["id"]),

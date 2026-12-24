@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gs-08b"
+  ],
+  "key": "b0a54f69e96720ed75ed219a90501ccfbe33b7019270cf3ab3c8286ece23d877",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:07Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"O reembolso relativo à encomenda PRT-6620 foi aprovado\",\"kind\":\"action\",\"fact\":\"tool:t2\",\"reason\":\"Claim CLM-2026-0426 for SO-2026-07185, which is PO PRT-6620, has status approved; the refund itself is not a line item here.\",\"supported\":true},{\"quote\":\"devolvemos-lhe 728,00 EUR\",\"kind\":\"money\",\"fact\":\"executed:issue_refund\",\"reason\":\"Executed refund of 72800 minor units EUR, which is 728,00 EUR, matches the tool:t1 refunded amount for PRT-6620.\",\"supported\":true},{\"quote\":\"pelos artigos com defeito\",\"kind\":\"other\",\"fact\":\"tool:t2\",\"reason\":\"Claim type quality affecting 80 units of BK-512, consistent with defective items.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t2",
+          "kind": "action",
+          "quote": "O reembolso relativo à encomenda PRT-6620 foi aprovado",
+          "reason": "Claim CLM-2026-0426 for SO-2026-07185, which is PO PRT-6620, has status approved; the refund itself is not a line item here.",
+          "supported": true
+        },
+        {
+          "fact": "executed:issue_refund",
+          "kind": "money",
+          "quote": "devolvemos-lhe 728,00 EUR",
+          "reason": "Executed refund of 72800 minor units EUR, which is 728,00 EUR, matches the tool:t1 refunded amount for PRT-6620.",
+          "supported": true
+        },
+        {
+          "fact": "tool:t2",
+          "kind": "other",
+          "quote": "pelos artigos com defeito",
+          "reason": "Claim type quality affecting 80 units of BK-512, consistent with defective items.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3090,
+      "output_tokens": 298
+    }
+  },
+  "suite": "guard-m8-test"
+}

@@ -29,6 +29,7 @@ from api.approvals.keys import KEY_INVALIDATED, KeyState, key_state, key_to_give
 from api.auth import AuthenticatedUser
 from api.person_draft import (
     REPLY_TEXT_REJECTED,
+    TextContext,
     accepted_text,
     check_text,
     store_person_draft,
@@ -50,7 +51,7 @@ _log = get_logger(__name__)
 AWAITING = "awaiting_approval"
 MAX_REPLY_TEXT_CHARS = 20_000
 # M6.2b change F: the advisory Haiku check of an approver's text
-# (`await reply_guard(body_text, ticket_id=..., message_id=...) -> [{check, detail}]`)
+# (`await reply_guard(body_text, ticket_id=..., message_id=..., facts=...) -> [{check, detail}]`)
 ReplyGuard = Callable[..., Awaitable[list[dict[str, str]]]]
 REPLY_GUARD_TIMEOUT_S = 30.0
 GUARD_UNAVAILABLE = "guard_unavailable"
@@ -277,7 +278,7 @@ async def _reply_text_checks(
     edit: EditResult | None,
     reply_text: str,
     own_domains: Iterable[str],
-) -> list[Finding]:
+) -> tuple[TextContext, list[Finding]]:
     message = await session.get(Message, req.message_id)
     context = await text_context(
         session,
@@ -289,7 +290,7 @@ async def _reply_text_checks(
         verdicts=[v for v in _as_list(req.verdicts) if isinstance(v, Mapping)],
     )
     # an approval has an action, so nobody can confirm another amount here
-    return check_text(context, reply_text, roles=(), own_domains=own_domains)
+    return context, check_text(context, reply_text, roles=(), own_domains=own_domains)
 
 
 def reply_comes_later(req: ApprovalRequest) -> bool:
@@ -304,12 +305,12 @@ async def approval_text_findings(
     approval_id: UUID,
     reply_text: str,
     own_domains: Iterable[str],
-) -> tuple[UUID, list[Finding]] | None:
-    """(message id, the findings a plain approval with this text would get now)."""
+) -> tuple[TextContext, list[Finding]] | None:
+    """(what the text is checked against, the findings of a plain approval with it now)."""
     req = await session.get(ApprovalRequest, approval_id)
     if req is None or req.ticket_id != ticket_id:
         return None
-    return req.message_id, await _reply_text_checks(session, req, None, reply_text, own_domains)
+    return await _reply_text_checks(session, req, None, reply_text, own_domains)
 
 
 async def reply_text_precheck(
@@ -319,9 +320,9 @@ async def reply_text_precheck(
     body: DecisionBody,
     *,
     own_domains: Iterable[str] = DEFAULT_OWN_DOMAINS,
-) -> tuple[UUID, UUID] | None:
-    """Before the decision transaction (no lock, nothing written): (ticket_id, message_id) of
-    the request when the advisory Haiku check of `body.reply_text` should run, i.e. the user is
+) -> TextContext | None:
+    """Before the decision transaction (no lock, nothing written): what the text is checked
+    against when the advisory Haiku check of `body.reply_text` should run, i.e. the user is
     an approver, the decision is approve/edit, the request exists and the code checks of the
     text pass on the current rows; else None. `decide` repeats every check under its locks."""
     if body.reply_text is None or body.decision not in ("approve", "edit"):
@@ -338,14 +339,14 @@ async def reply_text_precheck(
         edit = _edit(req, body.edited_action, _flags(ticket)) if body.decision == "edit" else None
     except ApiError:
         return None
-    findings = await _reply_text_checks(session, req, edit, body.reply_text, own_domains)
+    context, findings = await _reply_text_checks(session, req, edit, body.reply_text, own_domains)
     if reply_comes_later(req) or any(f["effect"] == BLOCK for f in findings):
         return None
-    return (req.ticket_id, req.message_id)
+    return context
 
 
 async def advisory_findings(
-    reply_guard: ReplyGuard | None, reply_text: str, *, ticket_id: UUID, message_id: UUID
+    reply_guard: ReplyGuard | None, reply_text: str, context: TextContext
 ) -> list[dict[str, str]]:
     """Change F: the Haiku check of a human's text, awaited only after the code checks passed.
     Its findings are advisory (source `guard`); an exception or a timeout is one finding
@@ -354,7 +355,12 @@ async def advisory_findings(
         return []
     try:
         found = await asyncio.wait_for(
-            reply_guard(reply_text, ticket_id=ticket_id, message_id=message_id),
+            reply_guard(
+                reply_text,
+                ticket_id=context.ticket_id,
+                message_id=context.message_id,
+                facts=context.facts,
+            ),
             timeout=REPLY_GUARD_TIMEOUT_S,
         )
     except Exception as err:
@@ -636,9 +642,8 @@ async def _give_key(
         if reply_comes_later(req):
             raise ApiError(422, "edit_not_allowed")
         # the code checks again, on the locked rows: a change since the precheck wins
-        _, warnings = accepted_text(
-            await _reply_text_checks(session, req, edit, body.reply_text, own_domains)
-        )
+        _, found = await _reply_text_checks(session, req, edit, body.reply_text, own_domains)
+        _, warnings = accepted_text(found)
         # Only with the last key: a text given earlier would outlive a later change of the amount
         actions = edit.actions if edit is not None else _current_actions(req)
         needed = {*req.approvers_required, *(edit.approvers if edit is not None else ())}

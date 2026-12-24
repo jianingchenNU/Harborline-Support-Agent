@@ -44,6 +44,7 @@ COLUMNS = {
     "edited_by": "uuid",
     "findings": "jsonb",  # M6.2b, migration 0009
     "evidence_snapshot": "jsonb",  # M6 gate 3, migration 0012
+    "facts": "jsonb",  # M8.0, migration 0014
     "created_at": "timestamp with time zone",
 }
 
@@ -214,7 +215,7 @@ def test_alembic_check_is_clean_and_the_migration_goes_down_and_up_again(
         up = migration_db.alembic("upgrade", "head")
     assert up.returncode == 0, up.stdout + up.stderr
     cur = migration_db.alembic("current")
-    assert "0013 (head)" in cur.stdout + cur.stderr  # M7.B3 added 0013 (sessions, reply decisions)
+    assert "0014 (head)" in cur.stdout + cur.stderr  # M7.B3 added 0013 (sessions, reply decisions)
     again = migration_db.alembic("check")
     assert again.returncode == 0, again.stdout + again.stderr
 

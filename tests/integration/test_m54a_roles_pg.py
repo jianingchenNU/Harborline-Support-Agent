@@ -112,6 +112,11 @@ API: dict[str, dict[str, Any]] = {
         "UPDATE": ("last_seen_at", "ended_at", "end_reason"),
     },
     "reply_decisions": {"SELECT": ALL, "INSERT": ALL},
+    "draft_suggestions": {  # 0014
+        "SELECT": ALL,
+        "INSERT": ALL,
+        "UPDATE": ("status", "reason", "finished_at"),
+    },
     "kb_documents": {"SELECT": ("doc_id", "version", "title")},
     "kb_chunks": {"SELECT": ("chunk_id", "section_path")},
 }
@@ -146,6 +151,18 @@ WORKER: dict[str, dict[str, Any]] = {
     "ticket_watchers": {"SELECT": ALL, "INSERT": ALL},
     "reply_drafts": {"SELECT": ALL, "INSERT": ALL, "UPDATE": ("status", "findings")},  # 0008, 0009
     "reply_decisions": {"SELECT": ALL},  # 0013
+    "draft_suggestions": {  # 0014
+        "SELECT": ALL,
+        "UPDATE": (
+            "status",
+            "reason",
+            "language",
+            "body_text",
+            "findings",
+            "facts",
+            "finished_at",
+        ),
+    },
 }
 MCP_APP: dict[str, dict[str, Any]] = {"ticket_photo_evidence": {"SELECT": ALL}}
 SPECS = {"app_api": API, "app_worker": WORKER, "mcp_app": MCP_APP}
@@ -184,7 +201,7 @@ def test_t_mig_1_the_database_is_at_revision_0011_and_alembic_check_is_clean() -
     draft_id). 0007 was m5b-plan §2.5 + agent decision, a replacement key after an invalidation
     (approval_decisions.replaces_decision_id; no new table)."""
     cur = _alembic("current")
-    assert "0013 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
+    assert "0014 (head)" in cur.stdout + cur.stderr, cur.stdout + cur.stderr
     check = _alembic("check")
     assert check.returncode == 0, check.stdout + check.stderr
 

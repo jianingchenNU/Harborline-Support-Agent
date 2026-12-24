@@ -59,7 +59,8 @@ def cited_final(ctx: DraftContext) -> dict[str, Any]:
 
 def holds_without_the_block(seen: GuardContext) -> dict[str, Any]:
     """What the real guard does with a cited fact it was not shown: it cannot ground the claim."""
-    if EXECUTED in seen.cited.get(1, ()) and "[executed:issue_credit_note]" not in seen.text:
+    claimed = "We have issued a credit note" in seen.text
+    if claimed and "[executed:issue_credit_note]" not in seen.text:
         return hold("grounding", "We have issued a credit note", "no evidence for the claim")
     return passing()
 
@@ -83,9 +84,9 @@ async def test_a_reply_citing_the_executed_action_is_grounded_sent_and_resolved(
         m
         for req in guard_requests(resumer.model)
         for m in req
-        if m.type == "human" and "[cited:1:executed:issue_credit_note]" in str(m.content)
+        if m.type == "human" and "[executed:issue_credit_note]" in str(m.content)
     ]
-    assert shown, "the guard was asked about the cited executed action"
+    assert shown, "the guard was given the executed action"
     for message in shown:
         lines = str(message.content).splitlines()
         assert "[executed:issue_credit_note]" in lines

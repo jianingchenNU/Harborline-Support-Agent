@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "dr-d01"
+  ],
+  "key": "d020c5886be4ca3bfdf1b33846b68d676eed849e8eac9f60f2aa87fc42b71dea",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T04:18:56Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for your message. Order NH-7311 (SO-2026-07311) is currently shipped and in transit with Maersk. The last tracking event is a departure from CNNGB on 2026-12-02. We cannot confirm anything regarding the other request here.\",\"citations\":[\"tool:order-1\",\"tool:tracking-1\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:order-1",
+            "tool:tracking-1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Thank you for your message. Order NH-7311 (SO-2026-07311) is currently shipped and in transit with Maersk. The last tracking event is a departure from CNNGB on 2026-12-02. We cannot confirm anything regarding the other request here."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4276,
+      "output_tokens": 157
+    }
+  },
+  "suite": "request-dev"
+}

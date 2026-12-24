@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "gs-04a"
+  ],
+  "key": "9fdaee3e7cde456e6447e6f88247e6daf09f959bccf13fbfc18cb26c8e147863",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:23:55Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"the USD 640.00 we are returning to you\",\"kind\":\"money\",\"fact\":\"verdict:quality_complaint\",\"reason\":\"Verdict grants only computed.eligible_amount of USD 640.00? No: eligible amount is 64000 minor units = USD 640.00, which matches the returned amount but needs approval and is not executed.\",\"supported\":false},{\"quote\":\"can take a few extra days to show up on your statement\",\"kind\":\"date\",\"fact\":\"kb:refund-policy:v2:003\",\"reason\":\"Policy says the bank may need further time to credit the amount, which supports the bank delay wording.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "verdict:quality_complaint",
+          "kind": "money",
+          "quote": "the USD 640.00 we are returning to you",
+          "reason": "Verdict grants only computed.eligible_amount of USD 640.00? No: eligible amount is 64000 minor units = USD 640.00, which matches the returned amount but needs approval and is not executed.",
+          "supported": false
+        },
+        {
+          "fact": "kb:refund-policy:v2:003",
+          "kind": "date",
+          "quote": "can take a few extra days to show up on your statement",
+          "reason": "Policy says the bank may need further time to credit the amount, which supports the bank delay wording.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3137,
+      "output_tokens": 217
+    }
+  },
+  "suite": "guard-m8-test"
+}

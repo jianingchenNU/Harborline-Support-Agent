@@ -19,7 +19,7 @@ One rule for all three places; it replaces the M6 rule for approvers' texts (cha
 | Finding | Effect |
 |---|---|
 | In a sentence that promises something: an amount or percentage that is not authorised | blocks |
-| The same amount, on a reply without a proposed or executed action | a supervisor or finance user may confirm it up to USD 2,000 equivalent; the event records who and how much |
+| The same amount, on a reply without a proposed or executed action | a supervisor or finance user may confirm it, up to USD 2,000 equivalent for the whole reply (owner decision 2026-12-24); the event records who and how much |
 | Another party's data, internal data, an empty text | blocks |
 | Amounts, percentages and dates everywhere else | warning |
 | The model check | advisory; without an answer the page says "not checked" |

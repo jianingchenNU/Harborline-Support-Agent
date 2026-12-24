@@ -45,6 +45,7 @@ from api.console.held import Held, load_held
 from api.console.operations import RELEASERS, docs
 from api.own_reply import own_reply_context, reply_target, store_own_reply
 from api.person_draft import (
+    TextContext,
     accepted_text,
     check_text,
     confirmed_payload,
@@ -295,6 +296,7 @@ def build_router(
                     body.reply_text,
                     body.confirmed_amounts,
                     own_domains=domains,
+                    suggestion_id=body.suggestion_id,
                 )
         except ApiError as err:
             return err.response()
@@ -323,15 +325,13 @@ def build_router(
     ) -> Any:
         try:
             async with session_factory() as session:
-                message_id, findings = await _findings(session, user, ticket_id, body, domains)
+                context, findings = await _findings(session, user, ticket_id, body, domains)
                 await session.rollback()
         except ApiError as err:
             return err.response()
         advice: list[dict[str, str]] | None = None  # no session is open during the model call
         if reply_guard is not None and all(f["effect"] != BLOCK for f in findings):
-            advice = await advisory_findings(
-                reply_guard, body.reply_text, ticket_id=ticket_id, message_id=message_id
-            )
+            advice = await advisory_findings(reply_guard, body.reply_text, context)
         if advice is None or any(f["check"] == GUARD_UNAVAILABLE for f in advice):
             return m.ReplyCheckResult(
                 findings=[m.TextFinding(**f) for f in findings],
@@ -353,8 +353,8 @@ async def _findings(
     ticket_id: UUID,
     body: m.ReplyCheckBody,
     own_domains: frozenset[str],
-) -> tuple[UUID, list[Finding]]:
-    """(the answered message, what the request that sends the text would find now)."""
+) -> tuple[TextContext, list[Finding]]:
+    """(what the text is checked against, what the request that sends the text would find now)."""
     if body.approval_id is not None and body.draft_id is not None:
         raise ApiError(422, "validation_error")
     ticket = await session.get(Ticket, ticket_id)
@@ -368,8 +368,8 @@ async def _findings(
             raise ApiError(404, "not_found")
         return found
     if body.draft_id is None:
-        message, context = await own_reply_context(session, user, ticket, body.reply_text)
-        return message.id, check_text(
+        _, context = await own_reply_context(session, user, ticket, body.reply_text)
+        return context, check_text(
             context, body.reply_text, roles=user.roles, own_domains=own_domains
         )
     draft = await session.get(ReplyDraft, body.draft_id)
@@ -379,9 +379,7 @@ async def _findings(
     context = await text_context(
         session, ticket_id, message.id, recipient=reply_recipient(ticket, message)
     )
-    return message.id, check_text(
-        context, body.reply_text, roles=user.roles, own_domains=own_domains
-    )
+    return context, check_text(context, body.reply_text, roles=user.roles, own_domains=own_domains)
 
 
 __all__ = ["ReleaseEnqueuer", "build_router", "decide"]

@@ -85,6 +85,10 @@ def test_the_registry_holds_exactly_the_five_older_suites_the_six_m6_suites_and_
         "guard-test",
         "kb-e2e-dev",
         "kb-e2e-test",
+        "request-dev",  # M8.0b (m8-plan 4), added to the pinned registry
+        "request-test",
+        "guard-m8-test",
+        "reply-m8-test",
         "demo",
     }
     assert set(suites) == names
@@ -229,7 +233,7 @@ def m64_known() -> dict[str, set[str]]:
     """The case ids of the M6.4 suites (reply, guard, KB end-to-end, demo), from their case files;
     their coverage is demanded by test_m64_cassettes_committed, not here (a split may be recorded
     in part or not yet)."""
-    from fakes.m64_env import demo_cases, guard_pairs, reply_cases, selection
+    from fakes.m64_env import demo_cases, guard_pairs, reply_cases, request_cases, selection
 
     sel = selection()
     return {
@@ -239,6 +243,10 @@ def m64_known() -> dict[str, set[str]]:
         "guard-test": {p["id"] for p in guard_pairs("test")},
         "kb-e2e-dev": set(sel["dev"]["answerable"] + sel["dev"]["unanswerable_passing_retrieval"]),
         "kb-e2e-test": set(sel["test"]["answerable"] + sel["test"]["unanswerable"]),
+        "request-dev": {c["id"] for c in request_cases("dev")},
+        "request-test": {c["id"] for c in request_cases("test")},
+        "guard-m8-test": {p["id"] for p in guard_pairs("m8-test")},
+        "reply-m8-test": {c["id"] for c in reply_cases("m8-test")},
         "demo": {c["id"] for c in demo_cases()},
     }
 
@@ -332,7 +340,11 @@ def test_ledger_every_reservation_has_exactly_one_closing_line_and_each_closing_
     assert len(set(closing)) == len(closing), "a reservation is closed twice"
     assert set(closing) <= set(reservations), "closing line without a reservation"
     assert set(reservations) <= set(closing), "unsettled reservation"
-    assert {x["type"] for x in lines} <= {"reservation", "usage", "failure"}
+    assert {x["type"] for x in lines} <= {"reservation", "usage", "failure", "override"}
+    # a logged re-recording: a reason, no model and no cost
+    overrides = [x for x in lines if x["type"] == "override"]
+    assert all(x["reason"].strip() and x["results_file"] for x in overrides)
+    assert not any({"model", "cost_micro_usd"} & set(x) for x in overrides)
 
 
 def test_ledger_the_failed_sonnet_run_is_closed_by_13_failure_lines_of_the_reserved_cost() -> None:
@@ -394,7 +406,7 @@ def test_ledger_m5_spend_is_within_the_caps() -> None:
 
 def test_ledger_models_are_priced() -> None:
     priced = set(yaml.safe_load(PRICES_PATH.read_text(encoding="utf-8"))["models"])
-    used = {x["model"] for x in _ledger()}
+    used = {x["model"] for x in _ledger() if x["type"] != "override"}
     assert used and used <= priced, sorted(used - priced)
 
 

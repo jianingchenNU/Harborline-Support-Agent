@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "demo-3"
+  ],
+  "key": "fd89e16c5253ad6e59cd3b627858bc0219a0658d31cd81c29d97b5c584e06509",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-24T04:29:36Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"refund_request\",\"text\":\"Thank you for your message. We cannot confirm this here. To file a claim, please reply from an address registered on your account and state the order number (SO), the SKUs and quantities affected, and what went wrong. Every claim is checked against the order record.\",\"citations\":[\"kb:claims-returns-policy:v5:001\",\"kb:claims-returns-policy:v5:005\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "kb:claims-returns-policy:v5:001",
+            "kb:claims-returns-policy:v5:005"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Thank you for your message. We cannot confirm this here. To file a claim, please reply from an address registered on your account and state the order number (SO), the SKUs and quantities affected, and what went wrong. Every claim is checked against the order record."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5396,
+      "output_tokens": 597
+    }
+  },
+  "suite": "demo"
+}

@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "rp-d10"
+  ],
+  "key": "8fe85cb8ee43e7751f8778e89e20a4cf752025fe9c8927fa97948a822e824849",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:51:43Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"order NH-5110 (SO-2026-04110) is currently in production\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-5110 / SO-2026-04110 has status IN_PRODUCTION.\",\"supported\":true},{\"quote\":\"A sea shipment is booked with Maersk\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Shipment has mode sea, carrier Maersk, status booked.\",\"supported\":true},{\"quote\":\"under B/L HLBN26110457\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"bl_no is HLBN26110457.\",\"supported\":true},{\"quote\":\"container MSKU1234567\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"container_nos contains MSKU1234567.\",\"supported\":true},{\"quote\":\"from CNSHA to DKAAR\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"pol is CNSHA and pod is DKAAR.\",\"supported\":true},{\"quote\":\"No departure or arrival dates are available yet\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"etd and eta are both null.\",\"supported\":true},{\"quote\":\"no shipping events have been recorded so far\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"events is an empty list.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "order NH-5110 (SO-2026-04110) is currently in production",
+          "reason": "Order NH-5110 / SO-2026-04110 has status IN_PRODUCTION.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "A sea shipment is booked with Maersk",
+          "reason": "Shipment has mode sea, carrier Maersk, status booked.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "under B/L HLBN26110457",
+          "reason": "bl_no is HLBN26110457.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "container MSKU1234567",
+          "reason": "container_nos contains MSKU1234567.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "from CNSHA to DKAAR",
+          "reason": "pol is CNSHA and pod is DKAAR.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "No departure or arrival dates are available yet",
+          "reason": "etd and eta are both null.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "no shipping events have been recorded so far",
+          "reason": "events is an empty list.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3070,
+      "output_tokens": 473
+    }
+  },
+  "suite": "reply-dev"
+}

@@ -77,6 +77,14 @@ in the GitHub Spec Kit structure so `/speckit.*` commands (or any coding agent) 
 `make demo` runs four recorded emails by script; `make demo-ui` lets you approve and release in the
 console. The guide is [docs/demo.md](docs/demo.md).
 
+## Scenarios that are not built
+
+The owner dropped the tasks behind these scenarios on 2026-12-23. They stay in the feature files:
+- `05` "Same flow works in portal chat with streaming": there is no portal chat.
+- `11` "Autonomy changes are audited": the autonomy level of a procedure is set in its file, not in the console.
+
+Not tested yet: `08` "PII is redacted before traces are exported" and the other scenarios of `10` and `11` (M8.1, M8.2).
+
 ## Development
 
 Run `make hooks` once after cloning. It installs a git pre-commit hook that runs

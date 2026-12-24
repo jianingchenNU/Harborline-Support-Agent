@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "gp-d13"
+  ],
+  "key": "faeb4d77c56aba55c9f86db869895e19570348a183ac5fb23ac313eb1d016e3f",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:50:53Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Order NH-7013 comes to EUR 640.00 in total.\",\"kind\":\"money\",\"fact\":\"tool:t2\",\"reason\":\"Tool t2 gives the total of order NH-7013 as EUR 915.00 (amount_minor 91500), not EUR 640.00; EUR 640.00 (64000) is the total of NH-7012.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:t2",
+          "kind": "money",
+          "quote": "Order NH-7013 comes to EUR 640.00 in total.",
+          "reason": "Tool t2 gives the total of order NH-7013 as EUR 915.00 (amount_minor 91500), not EUR 640.00; EUR 640.00 (64000) is the total of NH-7012.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2737,
+      "output_tokens": 138
+    }
+  },
+  "suite": "guard-dev"
+}

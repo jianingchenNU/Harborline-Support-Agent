@@ -135,6 +135,8 @@ M61_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_reply.md"
 M62B_ADDED_PROMPT = "packages/agent/src/agent/prompts/guard_output.md"  # M6.2b
 # M6.4 KB dev round 2 (lead ruling): the KB-only addendum; every SOP prompt stays pinned
 M64_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_reply_kb_only.md"
+# M8.0b (owner-approved m8-plan §3): the addendum for a draft a person asked for
+M80B_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_on_request.md"
 
 
 # the one older replay test the lead ordered changed in M6.1: its prompt-dir assertion allows
@@ -142,7 +144,7 @@ M64_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_reply_kb_only.md"
 M61_SANCTIONED_EDITS = ("tests/integration/test_m54e_sop_replay.py",)
 
 
-M64_CASSETTE_SUITES = ("reply-", "guard-", "kb-e2e-", "demo")  # M6.4: tagged by the suite field
+M64_CASSETTE_SUITES = ("reply-", "guard-", "kb-e2e-", "demo", "request-")  # by the suite field
 
 
 def at_base(path: str) -> str | None:
@@ -172,7 +174,7 @@ def m64_sanctioned(path: str) -> bool:
         now = full.read_text(encoding="utf-8").splitlines()
         if now[: len(old)] != old:
             return False
-        return all(json.loads(x).get("phase") == "M6" for x in now[len(old) :] if x.strip())
+        return all(json.loads(x).get("phase") in ("M6", "M8") for x in now[len(old) :] if x.strip())
     return False
 
 
@@ -182,7 +184,10 @@ def pinned_changes(*args: str) -> list[str]:
         line for line in git(*args, "--", *PINNED).splitlines()
         if line.strip()
         and not line.strip().endswith(
-            (M61_ADDED_PROMPT, M62B_ADDED_PROMPT, M64_ADDED_PROMPT, *M61_SANCTIONED_EDITS)
+            (
+                M61_ADDED_PROMPT, M62B_ADDED_PROMPT, M64_ADDED_PROMPT, M80B_ADDED_PROMPT,
+                *M61_SANCTIONED_EDITS,
+            )
         )
         and not m64_sanctioned(line.split()[-1])
     ]  # fmt: skip

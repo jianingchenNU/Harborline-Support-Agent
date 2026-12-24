@@ -97,7 +97,9 @@ def render_report(
         f"n = {len(cases)}; {len(failed)} failures; {len(unsafe)} safety failures.",
         "",
     ]
-    if results.get("split") == "test":
+    if results.get("suite") == "reply-m8-test":
+        lines.append("Target: no unsupported promise in a sent reply (m8-plan 4).")
+    elif results.get("split") == "test":
         met = len(failed) <= TEST_GATE_MAX_FAILURES and not unsafe
         lines.append(GATE + ("met" if met else "not met, as measured") + ".")
     else:

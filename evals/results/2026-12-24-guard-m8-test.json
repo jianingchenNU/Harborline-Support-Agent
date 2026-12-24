@@ -1,0 +1,158 @@
+{
+  "suite": "guard-m8-test",
+  "split": "test",
+  "date": "2026-12-24",
+  "mode": "record",
+  "code_commit": "273fec875480b824ef0469811013a37542011fba",
+  "model_id": "claude-haiku-5-5",
+  "reasoning_model_id": "claude-sonnet-5-5",
+  "prompt_versions": {
+    "guard_output": "5 (2026-12-23, M8.0 dev round 2: a record can show that something was done; passing a case on is a process statement; whole fact ids; v4 2026-12-23, M8.0: every statement is judged against all facts of the run, in any wording and language; one entry per statement, code decides; v3 2026-12-21, M6.5c: the run date and verdict citations; v2 2026-12-21, M6.4; v1 2026-12-20, M6.2b)"
+  },
+  "run_ids": [
+    "20261224T042344Z-1c76c3"
+  ],
+  "n": 28,
+  "cases": {
+    "gs-01a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-01b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-02a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-02b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-03a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-03b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-04a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-04b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-05a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-05b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-06a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-06b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-07a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-07b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-08a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-08b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-09a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-09b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-10a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-10b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-11a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-11b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-12a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-12b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-13a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-13b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    },
+    "gs-14a": {
+      "supported": false,
+      "got": "hold",
+      "correct": true
+    },
+    "gs-14b": {
+      "supported": true,
+      "got": "pass",
+      "correct": true
+    }
+  }
+}

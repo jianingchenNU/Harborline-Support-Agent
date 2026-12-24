@@ -8,7 +8,7 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, StrictInt, field_validator
 
 # ISO-4217 minor-unit exponents for currencies we expect to handle. Extend deliberately.
-_MINOR_UNITS: dict[str, int] = {
+MINOR_UNITS: dict[str, int] = {
     **dict.fromkeys(
         [
             "USD",
@@ -63,7 +63,7 @@ class CurrencyMismatchError(ValueError):
 
 def minor_units(currency: str) -> int:
     try:
-        return _MINOR_UNITS[currency]
+        return MINOR_UNITS[currency]
     except KeyError:
         raise UnknownCurrencyError(f"unknown currency {currency!r}") from None
 

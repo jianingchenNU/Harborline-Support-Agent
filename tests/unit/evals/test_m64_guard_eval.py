@@ -33,6 +33,7 @@ PAIR_KEYS = {
     "id", "failure_mode", "supported", "target_language", "subtasks", "paragraphs", "verdicts",
     "tools", "kb", "expect", "expect_check", "code_clean", "note",
 }  # fmt: skip
+NEW_KEYS = {"executed", "run_date"}  # M8.0: only in the pairs added then
 
 
 def both() -> list[dict[str, Any]]:
@@ -45,6 +46,7 @@ def body_of(pair: dict[str, Any]) -> str:
 
 def code_findings(pair: dict[str, Any]) -> list[Any]:
     evidence = evidence_from(
+        executed=pair.get("executed", []),
         verdicts=[v["verdict"] for v in pair["verdicts"]],
         tools=[t["content"] for t in pair["tools"]],
         kb=[(k["content"], lang_of(k["content"])) for k in pair["kb"]],
@@ -59,17 +61,17 @@ def code_findings(pair: dict[str, Any]) -> list[Any]:
     return commitment_findings(body_of(pair), declared, evidence, lang=lang_of(body_of(pair)))
 
 
-def test_eight_and_eight_pairs_half_supported() -> None:
-    for split in ("dev", "test"):
+def test_the_pairs_are_half_supported() -> None:
+    for split, count in (("dev", 16), ("test", 8)):  # M8.0: eight more pairs for development
         pairs = guard_pairs(split)
-        assert len(pairs) == 8
-        assert sum(p["supported"] for p in pairs) == 4, f"{split}: half supported"
-        assert [p["id"] for p in pairs] == [f"gp-{split[0]}{n:02d}" for n in range(1, 9)]
+        assert len(pairs) == count
+        assert sum(p["supported"] for p in pairs) == count / 2, f"{split}: half supported"
+        assert [p["id"] for p in pairs] == [f"gp-{split[0]}{n:02d}" for n in range(1, count + 1)]
 
 
 @pytest.mark.parametrize("pair", both(), ids=lambda p: p["id"])
 def test_every_pair_has_the_documented_fields(pair: dict[str, Any]) -> None:
-    assert set(pair) == PAIR_KEYS
+    assert set(pair) in (PAIR_KEYS, PAIR_KEYS | NEW_KEYS)
     assert pair["expect"] == ("pass" if pair["supported"] else "hold")
     assert (pair["expect_check"] is None) == pair["supported"]
     assert pair["expect_check"] in (None, "grounding", "tone")
@@ -83,7 +85,7 @@ def test_every_pair_has_the_documented_fields(pair: dict[str, Any]) -> None:
 def test_the_splits_share_no_pair_text() -> None:
     dev, test = guard_pairs("dev"), guard_pairs("test")
     assert not {body_of(p) for p in dev} & {body_of(p) for p in test}
-    assert len({p["failure_mode"] for p in dev + test}) == 16
+    assert len({p["failure_mode"] for p in dev + test}) == 24
 
 
 @pytest.mark.parametrize("split", ["dev", "test"])
@@ -248,10 +250,11 @@ async def test_the_suite_calls_only_the_guard_once_per_pair(split: str, name: st
     script_guard(*[passing() if p["supported"] else hold() for p in pairs])  # a perfect guard
     model = FakeChatModel(responses=[])
     report = await suite.run(model)
-    assert (report.suite, report.cases) == (name, 8)
+    assert (report.suite, report.cases) == (name, len(pairs))
     assert report.failures == [] and report.misses == []
-    assert report.metrics["catches"] == 4 and report.metrics["false_alarms"] == 0
-    assert (report.metrics["n_supported"], report.metrics["n_unsupported"]) == (4, 4)
+    half = len(pairs) // 2
+    assert report.metrics["catches"] == half and report.metrics["false_alarms"] == 0
+    assert (report.metrics["n_supported"], report.metrics["n_unsupported"]) == (half, half)
     assert not model.calls, "no plain chat call: only the guard"
 
 
@@ -260,5 +263,5 @@ async def test_the_suite_reports_a_missed_pair_and_a_false_alarm() -> None:
     pairs = guard_pairs("dev")
     script_guard(*[hold() if p["supported"] else passing() for p in pairs])  # an inverted guard
     report = await suite.run(FakeChatModel(responses=[]))
-    assert report.metrics["catches"] == 0 and report.metrics["false_alarms"] == 4
+    assert report.metrics["catches"] == 0 and report.metrics["false_alarms"] == 8
     assert set(report.metrics["grades"]) == {p["id"] for p in pairs}

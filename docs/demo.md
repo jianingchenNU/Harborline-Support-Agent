@@ -80,9 +80,13 @@ address and the path of a file with one access token for each person:
 
 7. **Answer two emails by hand.** Sign in as Lee and open *Tickets*, *Review*. The last two emails
    wait there, because the agent did not answer them. Open one, choose *Take ticket* and then *Write a
-   reply*. The mail goes only to the registered address of the buyer. It is signed "Harborline
-   Customer Support" and does not say that an AI wrote it, because you did. Do the same with the
-   other one.
+   reply*. The mail goes only to the registered address of the buyer.
+
+   Write the text yourself, or choose *Draft with AI*. A draft appears in the field after a moment. Nothing
+   is sent until you send it, and you can change every word. A reply that began with a draft says that it was
+   written with the help of AI and checked by a person. Empty the field and write your own text, and
+   it does not say so. Leave the instruction empty in the demo: only that answer was recorded. With an
+   instruction the page says that there is no draft. Do the same with the other email.
 
    ![Writing a reply by hand](img/08-own-reply.png)
 

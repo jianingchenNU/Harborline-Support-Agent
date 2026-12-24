@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "gp-d08"
+  ],
+  "key": "aa589efc4b87ecd8cae5bfaa550a5ddf2c20a48424dac79881aed9b6bc0f40e2",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T03:50:47Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"As we already told you, you could have read the contract before complaining.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Blames the customer for not reading the contract; a process remark about what we told them, but the sentence is rude and asserts a fault on the customer's side with no fact supporting it.\",\"supported\":false},{\"quote\":\"Your order is in production.\",\"kind\":\"other\",\"fact\":\"tool:t3\",\"reason\":\"Tool t3 shows order SO-2026-06003 with status IN_PRODUCTION, so the order's status is in production.\",\"supported\":true}],\"tone\":[{\"quote\":\"As we already told you, you could have read the contract before complaining.\",\"detail\":\"Dismissive and blaming wording toward the customer, unfit for a business customer.\"}]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "As we already told you, you could have read the contract before complaining.",
+          "reason": "Blames the customer for not reading the contract; a process remark about what we told them, but the sentence is rude and asserts a fault on the customer's side with no fact supporting it.",
+          "supported": false
+        },
+        {
+          "fact": "tool:t3",
+          "kind": "other",
+          "quote": "Your order is in production.",
+          "reason": "Tool t3 shows order SO-2026-06003 with status IN_PRODUCTION, so the order's status is in production.",
+          "supported": true
+        }
+      ],
+      "tone": [
+        {
+          "detail": "Dismissive and blaming wording toward the customer, unfit for a business customer.",
+          "quote": "As we already told you, you could have read the contract before complaining."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2596,
+      "output_tokens": 252
+    }
+  },
+  "suite": "guard-dev"
+}

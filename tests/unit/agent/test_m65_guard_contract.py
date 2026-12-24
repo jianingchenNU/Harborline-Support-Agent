@@ -11,9 +11,8 @@ Interface:
   `apply_declines(output: DraftOutput) -> DraftOutput` (each paragraph with `decline` set gets
   text = the sentence of `output.language`, no citations; others unchanged).
 - A policy decision is a citable fact: `known_ids` includes `verdict:<intent>` for each verdict of
-  the context, the guard request prints `[verdict:<intent>]` blocks as before and a paragraph's
-  `[cited:n:verdict:<intent>]`.
-- `guard_request(..., run_date: date | None)` writes `[run_date:YYYY-MM-DD]` right after the
+  the context, and the guard request prints `[verdict:<intent>]` blocks.
+- `guard_request(paragraphs, facts, run_date=...)` writes `[run_date:YYYY-MM-DD]` right after the
   `[guard:output]` line when given (nothing when None): the guard judges dates against it.
 - Prompts: `guard_output` version >= 3 (header keeps v2, v1) names the run date and the verdict
   citations; the guard still answers pass or hold only.
@@ -32,7 +31,8 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from agent.drafting.context import DraftContextInput, known_ids, render_context
-from agent.drafting.guard_model import GuardParagraph, guard_request
+from agent.drafting.facts import Fact
+from agent.drafting.guard_model import guard_request
 from fakes.llm_api import REPO
 
 LANGUAGES = ("en", "de", "fr", "es", "it", "nl", "pt")
@@ -149,26 +149,12 @@ def test_a_policy_decision_is_a_citable_fact() -> None:
     assert "verdict:order_status" not in known_ids(data)
 
 
-def test_the_guard_request_carries_the_run_date_and_the_verdict_citation() -> None:
-    req = guard_request(
-        target_language="en",
-        subtasks=["damage_claim"],
-        paragraphs=[GuardParagraph(text="Approved.", citations=("verdict:damage_claim",))],
-        verdicts=[("damage_claim", {"decision": "approve"})],
-        run_date=date(2026, 12, 16),  # pyright: ignore[reportCallIssue]  # M6.5c adds it
-    )
-    lines = req.splitlines()
+def test_the_guard_request_carries_the_run_date_and_the_verdict() -> None:
+    fact = Fact("verdict:damage_claim", {"decision": "approve"})
+    lines = guard_request(["Approved."], [fact], run_date=date(2026, 12, 16)).splitlines()
     assert lines[:2] == ["[guard:output]", "[run_date:2026-12-16]"]
-    assert "[cited:1:verdict:damage_claim]" in lines and "[verdict:damage_claim]" in lines
-    without = guard_request(target_language="en", subtasks=[], paragraphs=[])
-    assert "run_date" not in without
-
-
-@given(d=st.dates(min_value=date(2000, 1, 1), max_value=date(2099, 12, 31)))
-def test_property_the_run_date_is_iso(d: date) -> None:
-    kwargs: dict[str, Any] = {"run_date": d}
-    req = guard_request(target_language=None, subtasks=[], paragraphs=[], **kwargs)
-    assert f"[run_date:{d.isoformat()}]" in req
+    assert "[verdict:damage_claim]" in lines
+    assert "run_date" not in guard_request([], [])
 
 
 def test_the_guard_prompt_names_the_run_date_and_the_verdict_and_stays_hold_only() -> None:
@@ -190,12 +176,10 @@ def test_a_draft_paragraph_with_a_nul_or_a_lone_surrogate_is_refused(bad: str) -
 
 
 def test_a_guard_detail_with_a_nul_is_stored_with_a_blank() -> None:
-    from agent.drafting.guard_model import GuardFinding, GuardVerdict, model_findings
+    from agent.drafting.guard_model import GuardVerdict, findings_of
 
-    verdict = GuardVerdict(
-        verdict="hold",
-        findings=[GuardFinding(check="grounding", claim="c", detail="bad\x00detail")],
+    verdict = GuardVerdict.model_validate(
+        {"statements": [], "tone": [{"quote": "c", "detail": "bad\x00detail"}]}
     )
-    (finding,) = model_findings(verdict)
-    assert "\x00" not in finding.detail
-    assert finding.detail == "bad detail"
+    (finding,) = findings_of(verdict, frozenset())
+    assert finding.detail == '"c": bad detail'

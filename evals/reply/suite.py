@@ -150,9 +150,18 @@ class ReplyTestSuite(ReplySuite):
     gated = True
 
 
+class ReplyM8TestSuite(ReplySuite):
+    """The blind split of M8.0 (m8-plan 4), recorded once; its target is in the plan."""
+
+    name = "reply-m8-test"
+    split = "m8-test"
+    gated = False
+
+
 __all__ = [
     "PROMPTS",
     "ReplyDevSuite",
+    "ReplyM8TestSuite",
     "ReplySuite",
     "ReplyTestSuite",
     "failed_run",

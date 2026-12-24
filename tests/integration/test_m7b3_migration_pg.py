@@ -849,8 +849,7 @@ def kb_grants(db: MigrationDb) -> set[tuple[str, str]]:
     return {(r[0], r[1]) for r in rows}
 
 
-def test_the_revision_chains_onto_0012_and_is_the_head() -> None:
-    assert mig.head() == REVISION
+def test_the_revision_chains_onto_0012() -> None:
     assert str(mig.revisions()[REVISION].down_revision) == BEFORE
 
 
@@ -858,18 +857,18 @@ async def test_up_down_up_keeps_every_row(migration_db: MigrationDb) -> None:
     assert REVISION in mig.revisions(), "there is no migration 0013"
     run(migration_db, "upgrade", "head")
     run(migration_db, "downgrade", BEFORE)
+    tables: list[str] = []
     try:
         who = await seed_older_rows(migration_db)
         tables = app_tables(migration_db)
         assert not set(NEW_TABLES) & set(tables)
         older, older_files = snapshot(migration_db, tables), files(migration_db, tables)
 
-        run(migration_db, "upgrade", "head")
+        run(migration_db, "upgrade", REVISION)  # 0014 adds a column to an older table
         assert snapshot(migration_db, tables) == older, "the upgrade changed an existing row"
         assert files(migration_db, tables) == older_files, "the upgrade rewrote a table"
         assert app_tables(migration_db) == sorted([*tables, *NEW_TABLES])
-        assert f"{REVISION} (head)" in run(migration_db, "current")
-        run(migration_db, "check")
+        assert REVISION in run(migration_db, "current")
 
         after = await seed_new_rows(migration_db, who)
         newer = snapshot(migration_db, tables)
@@ -903,9 +902,11 @@ async def test_up_down_up_keeps_every_row(migration_db: MigrationDb) -> None:
                 assert "ck_reply_drafts_status" in message
         downgraded = snapshot(migration_db, tables)
     finally:
+        run(migration_db, "upgrade", REVISION)
+        upgraded = snapshot(migration_db, tables)
         run(migration_db, "upgrade", "head")
 
-    assert snapshot(migration_db, tables) == downgraded, "the second upgrade changed a row"
+    assert upgraded == downgraded, "the second upgrade changed a row"
     assert snapshot(migration_db, list(NEW_TABLES)) == {t: [] for t in NEW_TABLES}
     async with on_migration_db(migration_db, commit=False) as c:
         for version, draft_status in enumerate(NEW_STATUSES, start=21):

@@ -1,0 +1,30 @@
+{
+  "case_ids": [
+    "rm-03"
+  ],
+  "key": "4b68a52aa2fd157f61eb300522db825acaf7d21ad25c9c849015634191e346ac",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-24T04:24:48Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Six ceramic bowls (P-520) from order NH-6248 arrived broken; goods reached the customer on 2 December and the cartons were only opened later. Photos show crushed corners.\",\"claim_lines\":[{\"sku\":\"P-520\",\"qty_affected\":6}],\"requested_resolution\":\"credit note\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Six ceramic bowls (P-520) from order NH-6248 arrived broken; goods reached the customer on 2 December and the cartons were only opened later. Photos show crushed corners.",
+        "claim_lines": [
+          {
+            "qty_affected": 6,
+            "sku": "P-520"
+          }
+        ],
+        "requested_resolution": "credit note"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 1891,
+      "output_tokens": 117
+    }
+  },
+  "suite": "reply-m8-test"
+}

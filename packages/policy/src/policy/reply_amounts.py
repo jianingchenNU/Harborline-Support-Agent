@@ -1,9 +1,11 @@
-"""Which amount a person may confirm in an own reply (M7b.2): up to a fixed limit in US dollars,
-converted with the small dated table `data/reply_amounts.yaml`. Pure; no ERP call."""
+"""Which amounts a person may confirm in a reply (M7b.2): together up to a fixed limit in US
+dollars, converted with the small dated table `data/reply_amounts.yaml`. Pure; no ERP call."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from decimal import Decimal
+from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
@@ -21,11 +23,14 @@ def _table() -> tuple[Decimal, dict[str, Decimal]]:
     return limit, {code: Decimal(as_str(rate, code)) for code, rate in rates.items()}
 
 
-def confirmable(amount: Money) -> bool:
-    """Up to the limit; never in a currency without a rate."""
+def confirmable(amounts: Sequence[Money]) -> bool:
+    """`amounts`, every one a reply promises, are together up to the limit; never with one in a
+    currency without a rate."""
     limit, rates = _table()
-    rate = rates.get(amount.currency)
-    return rate is not None and amount.to_decimal() <= limit * rate
+    if any(a.currency not in rates for a in amounts):
+        return False
+    usd = sum(Fraction(a.to_decimal()) / Fraction(rates[a.currency]) for a in amounts)
+    return usd <= limit
 
 
 __all__ = ["confirmable"]
