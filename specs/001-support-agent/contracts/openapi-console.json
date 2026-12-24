@@ -551,7 +551,8 @@
                     "review",
                     "specialist",
                     "awaiting_approval",
-                    "escalated"
+                    "escalated",
+                    "mine"
                   ],
                   "type": "string"
                 },
@@ -717,6 +718,112 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TicketDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in: `unauthenticated`",
+            "x-error-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "x-error-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`",
+            "x-error-codes": [
+              "validation_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [
+          "specialist",
+          "supervisor",
+          "finance",
+          "compliance",
+          "admin"
+        ]
+      }
+    },
+    "/v1/tickets/{ticket_id}/attachments/{attachment_id}/image": {
+      "get": {
+        "summary": "One photo of a buyer",
+        "description": "The type comes from the content. 404 also for a quarantined file, for a file that is not a JPEG, PNG, GIF or WebP image and for a file of another ticket.",
+        "operationId": "tickets_image",
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Ticket Id"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -2167,6 +2274,11 @@
             "title": "Ticket Flags",
             "description": "The ticket's flags now. With `verdicts[].reasons` they are the risk reasons; `example` marks demo data."
           },
+          "effect": {
+            "type": "string",
+            "title": "Effect",
+            "description": "One English sentence: what the approval does and whether money moves. `Step x of 2` when a claim is registered first and its money action is a request of its own."
+          },
           "actions": {
             "items": {
               "$ref": "#/components/schemas/ApprovalAction"
@@ -2245,6 +2357,7 @@
           "overdue",
           "decided_at",
           "ticket_flags",
+          "effect",
           "actions",
           "proposed_actions",
           "verdicts",
@@ -3946,7 +4059,7 @@
           "summary"
         ],
         "title": "MessageAttachment",
-        "description": "A name and a summary; there is no download."
+        "description": "A name and a summary. A photo that is not quarantined is served by `tickets_image`; there\nis no other download."
       },
       "Money": {
         "properties": {
@@ -4680,6 +4793,11 @@
             "title": "Has Held Reply",
             "description": "`held_reply` of the ticket is not null."
           },
+          "new_message": {
+            "type": "boolean",
+            "title": "New Message",
+            "description": "A message came after a person took the ticket and after the last reply. False without an assignee."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -4785,6 +4903,7 @@
           "sla_due_at",
           "overdue",
           "has_held_reply",
+          "new_message",
           "created_at",
           "updated_at",
           "language",
@@ -5005,7 +5124,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "Highest `ticket_no` first, 50 per page."
+            "description": "Highest `ticket_no` first, 50 per page. In the queue `mine` those with a new message come first."
           },
           "next_cursor": {
             "anyOf": [
@@ -5300,6 +5419,11 @@
             "title": "Has Held Reply",
             "description": "`held_reply` of the ticket is not null."
           },
+          "new_message": {
+            "type": "boolean",
+            "title": "New Message",
+            "description": "A message came after a person took the ticket and after the last reply. False without an assignee."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -5325,6 +5449,7 @@
           "sla_due_at",
           "overdue",
           "has_held_reply",
+          "new_message",
           "created_at",
           "updated_at"
         ],

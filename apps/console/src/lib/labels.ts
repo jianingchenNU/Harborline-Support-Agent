@@ -69,13 +69,14 @@ export const LABELS = {
     not_ticket_buyer: ["Not from this ticket's buyer", "stop"],
     overdue: ["Overdue", "warning"],
     reply_held: ["Reply held", "waiting"],
+    new_message: ["New message", "warning"],
     example: ["Example, no agent run", "neutral"],
   },
 } as const satisfies Record<string, Labels>;
 
 /** Flags the API sets on a ticket, for the filter of the list; the others are made here. */
 export const TICKET_FLAGS = Object.keys(LABELS.flag).filter(
-  (flag) => !["not_ticket_buyer", "reply_held", "overdue", "example"].includes(flag),
+  (flag) => !["not_ticket_buyer", "reply_held", "new_message", "overdue", "example"].includes(flag),
 );
 
 export type LabelKind = keyof typeof LABELS;

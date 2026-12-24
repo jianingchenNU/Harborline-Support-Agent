@@ -241,6 +241,12 @@ export type ApprovalDetail = {
      */
     ticket_flags: Array<string>;
     /**
+     * Effect
+     *
+     * One English sentence: what the approval does and whether money moves. `Step x of 2` when a claim is registered first and its money action is a request of its own.
+     */
+    effect: string;
+    /**
      * Actions
      *
      * As approved once edited, else proposed.
@@ -1146,7 +1152,8 @@ export type LoginBody = {
 /**
  * MessageAttachment
  *
- * A name and a summary; there is no download.
+ * A name and a summary. A photo that is not quarantined is served by `tickets_image`; there
+ * is no other download.
  */
 export type MessageAttachment = {
     /**
@@ -1585,6 +1592,12 @@ export type TicketDetail = {
      */
     has_held_reply: boolean;
     /**
+     * New Message
+     *
+     * A message came after a person took the ticket and after the last reply. False without an assignee.
+     */
+    new_message: boolean;
+    /**
      * Created At
      */
     created_at: string;
@@ -1759,7 +1772,7 @@ export type TicketList = {
     /**
      * Items
      *
-     * Highest `ticket_no` first, 50 per page.
+     * Highest `ticket_no` first, 50 per page. In the queue `mine` those with a new message come first.
      */
     items: Array<TicketSummary>;
     /**
@@ -1900,6 +1913,12 @@ export type TicketSummary = {
      * `held_reply` of the ticket is not null.
      */
     has_held_reply: boolean;
+    /**
+     * New Message
+     *
+     * A message came after a person took the ticket and after the last reply. False without an assignee.
+     */
+    new_message: boolean;
     /**
      * Created At
      */
@@ -2226,7 +2245,7 @@ export type TicketsListData = {
          *
          * Defined in rest-api.md; absent: all tickets.
          */
-        queue?: 'review' | 'specialist' | 'awaiting_approval' | 'escalated' | null;
+        queue?: 'review' | 'specialist' | 'awaiting_approval' | 'escalated' | 'mine' | null;
         /**
          * Status
          */
@@ -2312,6 +2331,48 @@ export type TicketsDetailResponses = {
 };
 
 export type TicketsDetailResponse = TicketsDetailResponses[keyof TicketsDetailResponses];
+
+export type TicketsImageData = {
+    body?: never;
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+        /**
+         * Attachment Id
+         */
+        attachment_id: string;
+    };
+    query?: never;
+    url: '/v1/tickets/{ticket_id}/attachments/{attachment_id}/image';
+};
+
+export type TicketsImageErrors = {
+    /**
+     * Not signed in: `unauthenticated`
+     */
+    401: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+};
+
+export type TicketsImageError = TicketsImageErrors[keyof TicketsImageErrors];
+
+export type TicketsImageResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type TicketsImageResponse = TicketsImageResponses[keyof TicketsImageResponses];
 
 export type TicketsCloseData = {
     body: CloseBody;

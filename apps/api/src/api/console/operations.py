@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from fastapi import Response
 from pydantic import BaseModel
 
 from api.console import models as m
@@ -39,6 +40,7 @@ class Operation:
     description: str | None = None
     status: int = 200
     headers: dict[str, Any] = field(default_factory=dict[str, Any])
+    media_types: tuple[str, ...] = ()  # of an answer that is a file, not JSON
 
 
 OPERATIONS: dict[str, Operation] = {
@@ -78,6 +80,14 @@ OPERATIONS: dict[str, Operation] = {
         "The audit trail of a ticket",
         m.TicketEventList,
         {401: ("unauthenticated",), 404: ("not_found",), 422: ("validation_error",)},
+    ),
+    "tickets_image": Operation(
+        "One photo of a buyer",
+        None,
+        {401: ("unauthenticated",), 404: ("not_found",), 422: ("validation_error",)},
+        description="The type comes from the content. 404 also for a quarantined file, for a file"
+        " that is not a JPEG, PNG, GIF or WebP image and for a file of another ticket.",
+        media_types=("image/gif", "image/jpeg", "image/png", "image/webp"),
     ),
     "tickets_takeover": Operation(
         "Take a ticket over",
@@ -233,6 +243,11 @@ def docs(operation_id: str) -> dict[str, Any]:
     }
     if op.headers:
         responses[op.status] = {"headers": op.headers}
+    file: dict[str, Any] = {}
+    if op.media_types:
+        schema = {"schema": {"type": "string", "format": "binary"}}
+        responses[op.status] = {"content": dict.fromkeys(op.media_types, schema)}
+        file = {"response_class": Response}  # else FastAPI documents a JSON answer too
     return {
         "operation_id": operation_id,
         "summary": op.summary,
@@ -241,6 +256,7 @@ def docs(operation_id: str) -> dict[str, Any]:
         "response_model": op.result,
         "responses": responses,
         "openapi_extra": {"x-roles": list(op.roles or ())},  # empty: public
+        **file,
     }
 
 

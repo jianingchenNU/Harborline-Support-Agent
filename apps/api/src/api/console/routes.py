@@ -16,9 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.approvals.errors import ApiError
 from api.auth import AuthenticatedUser, authenticated_user
+from api.console import images, tickets
 from api.console import models as m
-from api.console import tickets
 from api.console.operations import docs
+from common.storage import ObjectStore
 
 TicketId = Annotated[UUID, Path()]
 Cursor = Annotated[str | None, Query(description="`next_cursor` of the page before; opaque.")]
@@ -26,7 +27,7 @@ MAX_ID = 2**63 - 1
 
 
 def _position(cursor: str | None) -> int | None:
-    """The last id of the page before (`ticket_no`, or the id of an event)."""
+    """The last position of the page before (of a ticket, or the id of an event)."""
     if cursor is None:
         return None
     if re.fullmatch(r"[0-9]{1,19}", cursor) is None or int(cursor) > MAX_ID:
@@ -37,6 +38,7 @@ def _position(cursor: str | None) -> int | None:
 def build_router(
     *,
     session_factory: Callable[[], AsyncSession],
+    object_store: ObjectStore,
     clock: Callable[[], datetime],
     wall_clock: Callable[[], datetime],
 ) -> APIRouter:
@@ -49,7 +51,7 @@ def build_router(
 
     @router.get("/tickets", **docs("tickets_list"))
     async def ticket_list(  # pyright: ignore[reportUnusedFunction]
-        _user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
+        user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
         queue: Annotated[
             m.TicketQueue | None, Query(description="Defined in rest-api.md; absent: all tickets.")
         ] = None,
@@ -68,6 +70,7 @@ def build_router(
             return await tickets.ticket_list(
                 session,
                 now=clock(),
+                user_id=user.user_id,
                 queue=queue,
                 status=status,
                 reason=reason,
@@ -100,6 +103,17 @@ def build_router(
         async with session_factory() as session:
             await snapshot(session)
             found = await tickets.ticket_events(session, ticket_id, after=after or 0)
+        return found or ApiError(404, "not_found").response()
+
+    @router.get("/tickets/{ticket_id}/attachments/{attachment_id}/image", **docs("tickets_image"))
+    async def image(  # pyright: ignore[reportUnusedFunction]
+        ticket_id: TicketId,
+        attachment_id: Annotated[UUID, Path()],
+        _user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
+    ) -> Any:
+        async with session_factory() as session:
+            key = await images.stored_key(session, ticket_id, attachment_id)
+        found = key and await images.image_response(object_store, key, attachment_id=attachment_id)
         return found or ApiError(404, "not_found").response()
 
     return router

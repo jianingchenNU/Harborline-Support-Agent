@@ -34,8 +34,16 @@ test("taking a ticket names what ends, needs a second step and is sent once", as
   expect(await screen.findByText(/1 waiting approval request ended/)).toBeInTheDocument();
   expect(state.posts).toEqual([["takeover", ""]]);
   await press("Close");
-  expect(screen.getByText(/You have taken this ticket/)).toBeInTheDocument();
+  expect(screen.getByText(/You have taken this ticket.*you answer the buyer/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Take ticket…" })).not.toBeInTheDocument();
+});
+
+test("taking a resolved ticket says who gets the buyer's later messages", async () => {
+  show(detail({ status: "resolved" }, null), page);
+  await press("Take ticket…");
+  expect(screen.getByRole("group")).toHaveTextContent(
+    /Later messages from this buyer on it come to you instead of the agent/,
+  );
 });
 
 test("an escalated ticket is for compliance and admin", async () => {

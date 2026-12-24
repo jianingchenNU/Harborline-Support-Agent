@@ -72,6 +72,7 @@ against that file only. This section says what the shapes mean.
 | GET | `/tickets?queue=&status=&reason=&flag=&cursor=` | all | Ticket list | M7.B5 |
 | GET | `/tickets/{id}` | all | Thread, drafts, held reply, approvals, executed actions, case files | M7.B5 |
 | GET | `/tickets/{id}/events?cursor=` | all | Audit trail | M7.B5 |
+| GET | `/tickets/{id}/attachments/{attachment_id}/image` | all | One photo of the buyer | M7b.1 |
 | POST | `/tickets/{id}/drafts/{draft_id}/release` | specialist, supervisor | Release a held reply, with a changed text if wanted | M7.B6, M7b.2 |
 | POST | `/tickets/{id}/reply-check` | all | Check a person's text before it is sent; writes nothing | M7b.2 |
 | POST | `/tickets/{id}/close` | the ticket's owner | Close a ticket with a reason | M7b.4 |
@@ -232,6 +233,10 @@ reason and the `message_id` of its message. A person ends such a ticket by takin
 | `review` | status `human_review`; also a ticket that is not `closed`, has no assignee and has the flag `unverified_reply`, `cross_account_reference`, `review_requested`, `lookup_unavailable`, `processing_stuck`, `reply_uncertain` or `escalation_signal` (its status stays, so the flag is the only signal) |
 | `specialist` | no assignee, not `resolved` or `closed`, and flag `human_requested` or a notification to `pool:specialist` (kinds `human_requested`, `handoff`) |
 | `awaiting_approval`, `escalated` | the status of that name |
+| `mine` (M7b.5) | assignee is the signed-in person, not `closed`; a `resolved` one only with a new message. Those with a new message come first |
+
+`new_message` of a ticket (M7b.5): it has an assignee, and a message came in after the newest
+`ticket.taken_over` and after the newest `reply.sent`. The ids of the events are compared, not times.
 
 **Held reply.** `held_reply` is the ticket's newest draft when it is held and undecided. "Held" comes
 from the draft's last `draft.held` event, because an approver's text keeps the status `approved` when
@@ -258,10 +263,18 @@ which the release, the discard and the worker's check of M7.B6 use too. The firs
 | Asked for | From |
 |---|---|
 | proposed actions, policy verdict with rule ids | `actions`, `proposed_actions`, `verdicts` |
+| what the approval does | `effect` (M7b.6): one sentence, and whether money moves. "Step 1 of 2" for a claim whose money action follows as a request of its own, "Step 2 of 2" for that request once the claim is registered |
 | evidence | `draft_reply.citations`, `verdicts[].computed`, `photos` |
 | customer excerpt | `GET /tickets/{ticket_id}`: the entry of `messages` whose `id` is the request's `message_id` (`body_text`; `body_en` is the English working text). Every role that may open an approval may open its ticket |
 | risk reasons | `verdicts[].reasons` and `ticket_flags` (the flags now, not those at the request) |
 | draft reply | `draft_reply` |
+
+**Photos (M7b.1).** `/tickets/{id}/attachments/{attachment_id}/image` serves the bytes of a photo. The type
+is read from the first bytes (JPEG, PNG, GIF, WebP), never from the mail's declaration or the file name. 404
+`not_found` for a file of another ticket, a quarantined one, one that is not such an image and one that is not
+stored. Headers: `nosniff`, `no-store`, `Content-Security-Policy: default-src 'none'; sandbox`,
+`Cross-Origin-Resource-Policy: same-origin`. There is no other download. The screens label the description as
+made by a model and mark a photo from a sender who is not verified.
 
 **Citations** (`draft_reply.citations`, and `drafts[].citations` of a ticket) are the ids stored with the
 draft, in the order of the text; a text an approver wrote has none. An id names a source the model

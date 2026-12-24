@@ -98,6 +98,7 @@ export function request(over: Partial<ApprovalDetail> = {}): ApprovalDetail {
     overdue: false,
     decided_at: null,
     ticket_flags: [],
+    effect: "Step 2 of 2: issues a credit note of EUR 1,150.00.",
     actions: [creditNote(115000)],
     proposed_actions: [creditNote(115000)],
     verdicts: [verdict()],

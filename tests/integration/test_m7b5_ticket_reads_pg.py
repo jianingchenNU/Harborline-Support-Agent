@@ -83,7 +83,7 @@ async def test_unknown_and_malformed_ids(env: Env) -> None:
 @pytest.mark.parametrize(
     "query",
     ["cursor=", "cursor=x", "cursor=-1", "cursor=1.5", "cursor=9223372036854775808",
-     "cursor=%D9%A1", "queue=mine", "status=open", "flag=%00", "reason=a%00"],
+     "cursor=%D9%A1", "queue=theirs", "status=open", "flag=%00", "reason=a%00"],
 )  # fmt: skip
 async def test_an_invalid_filter_or_cursor_is_refused(env: Env, query: str) -> None:
     lee = await env.user(["specialist"])
