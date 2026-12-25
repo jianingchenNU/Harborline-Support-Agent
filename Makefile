@@ -13,7 +13,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo demo-ui demo-live kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
+.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo demo-ui demo-live demo-record kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -180,6 +180,16 @@ demo-ui: DEMO_UI := 1
 demo-ui: demo ## The demo with a person: the same emails on the same database, but you approve and release in the console (docs/demo.md); Ctrl+C stops the waiting, the stack stays up
 	@address=$$($(COMPOSE) port console 3000) && \
 	MODEL_MODE=replay $(UV) run --frozen python scripts/demo_db.py run -- python -m evals.demo.driver --console "http://localhost:$${address##*:}" --console-file .secrets/demo_console.txt
+
+# Record the demo again: the demo stack on a fresh database without its worker, then the recorder on
+# this machine in the worker's place. It waits for the old worker's sign of life to expire (60 s).
+DEMO_RUN = HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake
+demo-record: ## Record the demo set again with real models (costs money, on the ledger; run make demo first)
+	$(COMPOSE) --profile erp --profile rag stop api worker commerce-mcp logistics-mock console
+	$(UV) run --frozen python scripts/demo_db.py reset
+	$(DEMO_RUN) $(COMPOSE) --profile erp --profile rag up -d --no-deps --force-recreate --wait logistics-mock commerce-mcp api
+	@sleep 65
+	$(UV) run --frozen python scripts/demo_db.py run -- $(MAKE) test-live SUITE=demo
 
 # The live demo (M8.1, owner 2026-12-24): the demo stack with real models, on this machine only.
 # infra/compose.live.yml gives the key to the worker and to nothing else; this target alone uses
