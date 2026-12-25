@@ -8,6 +8,8 @@
    and copied over SSH; one-click sign-in as Sam or Fei only, with a security review; what has no recorded answer is off on the page and on the
    server; no start with an Anthropic key; everything runs here first; `release.yml` publishes nothing before the merge; MIT licence.
 3. The owner buys server and domain at the end: at most EUR 12 a month, monthly term, three months.
+4. **After the review of e116a8a: PR #13 is accepted.** One change first: nested values of a proposed action are readable rows on the approval page, not JSON
+   ("Article 85152, Quantity 144"). The policy facts use the same rows. The audit trail stays as it is.
 
 ### Agent decisions
 1. **The recording cost USD 0.0008** (one new answer; the others were reused).
