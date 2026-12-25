@@ -149,6 +149,8 @@ class DemoEnv:
             s=EMAILS["sam"],
             f=EMAILS["fei"],
         )
+        for person in EMAILS:  # another test of this database makes the demo accounts itself
+            await self.take_away(person)
         await self.env.close()
 
     # --- HTTP ------------------------------------------------------------------------------------

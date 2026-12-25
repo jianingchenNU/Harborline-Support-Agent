@@ -67,6 +67,22 @@ async def _accounts(owner: Any) -> dict[str, User]:
     return users
 
 
+@pytest.fixture
+def accounts(run: Any, console: Console) -> Iterator[None]:
+    """The two accounts for one scenario. Their addresses are fixed, and another test of this
+    database makes the same accounts itself: afterwards the rows move to other addresses."""
+    console.users |= run(_accounts(console.env.owner))
+    yield
+    for email, _, _ in ACCOUNTS.values():
+        run(
+            console.env.owner_sql(
+                "UPDATE app.users SET email = :new, active = false WHERE email = :e",
+                new=f"gone-{uuid.uuid4().hex}@m9.test",
+                e=email,
+            )
+        )
+
+
 def _start(console: Console, state_file: Path) -> None:
     console.env.start_app(
         public_demo_state=state_file,
@@ -84,17 +100,16 @@ async def _chooses(console: Console, person: str) -> httpx.Response:
 
 
 @given("the public demo is running")
-def _running(run: Any, console: Console, tmp_path: Path) -> None:
+def _running(console: Console, tmp_path: Path, accounts: None) -> None:
     state = tmp_path / "state.json"
     up = {"state": "up", "epoch": "e1", "next_reset_at": "2026-12-25T13:00:00+00:00"}
     state.write_text(json.dumps(up), encoding="utf-8")
-    console.users |= run(_accounts(console.env.owner))
     _start(console, state)
 
 
 @given("the public demo is switched off")
-def _off(run: Any, console: Console) -> None:
-    console.users |= run(_accounts(console.env.owner))
+def _off(accounts: None) -> None:
+    """The API of the scenario starts without a state file."""
 
 
 @given(parsers.parse('a visitor is signed in as "{person}"'))
