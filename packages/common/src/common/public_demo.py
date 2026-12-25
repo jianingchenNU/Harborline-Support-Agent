@@ -60,6 +60,14 @@ def write_state(path: Path, state: DemoState) -> None:
     os.replace(new, path)
 
 
+def refuses_to_start() -> bool:
+    """The compose file passes on that an Anthropic key is set, never the key."""
+    if not os.environ.get("HARBORLINE_ANTHROPIC_KEY_PRESENT"):
+        return False
+    print("the public demo refuses to start while ANTHROPIC_API_KEY is set", flush=True)
+    return True
+
+
 def is_up(state: DemoState | None, now: datetime) -> bool:
     return state is not None and state.state == UP and now < state.next_reset_at + OVERDUE
 
@@ -111,6 +119,8 @@ def main() -> int:
     if len(sys.argv) < 2 or not os.environ.get(STATE_ENV):
         print(f"usage: {STATE_ENV}=<file> python -m common.public_demo <command...>")
         return 2
+    if refuses_to_start():
+        return 1
     return run_while_up(sys.argv[1:], Path(os.environ[STATE_ENV]))
 
 

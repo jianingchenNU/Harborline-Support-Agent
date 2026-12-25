@@ -24,12 +24,15 @@ http://127.0.0.1:2020 {
 			header_up X-Harborline-Client {remote_host}
 		}
 	}
-	@other path /v1 /v1/*
+	# Next.js would map its data paths to the API; this console has no such pages
+	@other path /v1 /v1/* /_next/data /_next/data/*
 	handle @other {
 		respond 404
 	}
 	handle {
-		reverse_proxy console:3000
+		reverse_proxy console:3000 {
+			header_up X-Harborline-Client {remote_host} # the console may pass a request on
+		}
 	}
 	handle_errors 502 503 504 {
 		header Content-Type application/json

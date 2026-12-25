@@ -18,7 +18,8 @@
 4. **Only requests to the API are counted** per address (300 a minute, 10 sign-ins a minute); page files are not. The address comes from Caddy, which overwrites
    what a visitor sends.
 5. **Own replies, *Release* with a changed text, *Take ticket* and *Close* stay on:** they need no model. "Check the text" says "not checked" for the model.
-6. **The key never reaches a container of the public stack:** compose passes the word "yes" when one is set, and every service then refuses to start.
+6. **The key never reaches a container of the public stack:** compose passes the word "yes" when one is set. API, worker, tool server, shipping mock and reset then
+   refuse to start, and Caddy does not open.
 7. **The release workflow is started by hand and only on main.** The deploy script runs on the owner's computer, so GitHub has no key of the server.
 8. **The tests of the sign-in were written from the contract by another agent, but never seen failing:** the code was already there when they first ran.
 
@@ -29,6 +30,12 @@
     "The demo starts again every hour"; the page says so before the sign-in.
 11. **Feature 18:** its steps are in `tests/bdd/test_public_demo.py` and passed against the owner's text. They are bound from the commit of the file on. The
     reset scenario reads the throwaway databases through `psql`; what a page shows is checked in the console's own tests.
+
+12. **Gate review (another agent): not passed at first, one blocking finding.** Through the data paths of Next.js (`/_next/data/...`) a visitor could still choose the
+    address that the limits count by. Caddy answers 404 there now and sets the address for the console too. Also fixed: a bundle of another commit is refused by the
+    deploy script; a search that is not stored has its test; the README names the Unicode file.
+13. **Only seen in the running stack, without a test:** that a reset empties the message store, the queue and the mailbox and posts the four mails (`ComposeStack`), and that the
+    services stop and start with the state file. The scenario of the reset covers the order, the database and the webhook.
 
 ### Older tests changed, with the reason
 - `test_m64_demo_db::test_drop_database_occurs_in_one_place_behind_the_guard`: the code moved to `common.demo_database`; the script itself may have none now.

@@ -131,7 +131,8 @@ The public demo is built and runs locally. It is not on a server yet: [m9-plan.m
 | [`docs/development.md`](docs/development.md) | Set-up (start with `make hooks`), tests, Odoo, seed data |
 
 The code has the [MIT licence](LICENSE). Data and third-party parts keep their own licences: `evals/bitext` is CDLA-Sharing-1.0, the
-components in `apps/console/src/components/ui` come from shadcn/ui (MIT, their own notice).
+components in `apps/console/src/components/ui` come from shadcn/ui (MIT, their own notice), and
+`packages/guards/src/guards/data/confusables.txt` is from Unicode, Inc. (the terms are named in the file).
 
 The data is synthetic or from public data sets that are not redistributed here
 ([sources and licences](data/licenses/REPORT.md)). Products come from Online Retail II, Daqing Chen, UCI Machine Learning Repository (CC BY 4.0),

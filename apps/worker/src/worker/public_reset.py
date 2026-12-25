@@ -27,7 +27,7 @@ from redis.asyncio import Redis
 from common.clock import DEMO_DATABASE
 from common.demo_database import MAINTENANCE_DATABASE, reset
 from common.logging import configure_logging, get_logger
-from common.public_demo import RESETTING, UP, DemoState, write_state
+from common.public_demo import RESETTING, UP, DemoState, refuses_to_start, write_state
 from common.storage import S3ObjectStore
 from common.time import utcnow
 from common.webhook import SIGNATURE_HEADER, TIMESTAMP_HEADER, sign
@@ -211,6 +211,8 @@ async def run(settings: ResetSettings) -> None:
 
 
 def main() -> int:
+    if refuses_to_start():
+        return 1
     configure_logging("INFO")
     asyncio.run(run(ResetSettings()))  # pyright: ignore[reportCallIssue]
     return 0

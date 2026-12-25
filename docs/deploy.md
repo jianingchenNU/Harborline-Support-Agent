@@ -35,7 +35,7 @@ of the domain (no AAAA record: with IPv6 all visitors would share one address be
 1. On the server, once: create `/opt/harborline`, owned by that user.
 2. On GitHub, after the merge: run the workflow `release` on `main`. It publishes five images with the commit as
    tag. New packages are private at first: set the five to public once, or the server cannot fetch them.
-3. Here: `make demo-public-bundle`, then `scripts/deploy_public.sh <user@server> <domain>`.
+3. Here, on the same commit of `main` and without changes: `make demo-public-bundle`, then `scripts/deploy_public.sh <user@server> <domain>`.
 
 The script copies the compose file, a few scripts and the demo database (about 1 MB) over SSH. The server makes its own secrets at
 the first start; none is copied or shown. If a new release does not get healthy, the one before it is started again.

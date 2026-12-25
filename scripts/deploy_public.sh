@@ -11,7 +11,12 @@ commit=$(git rev-parse --verify "${3:-origin/main}^{commit}")
 base=${DEPLOY_DIR:-/opt/harborline}
 registry=ghcr.io/jianingchennu
 bundle=data/public/bundle
-[[ -f $bundle/VERSION ]] || { echo "deploy: no bundle, run make demo-public-bundle" >&2; exit 1; }
+made_from=$(cat "$bundle/COMMIT" 2>/dev/null || echo nothing)
+if [[ $made_from != "$commit" ]]; then
+  echo "deploy: the bundle is made from $made_from, not from $commit." >&2
+  echo "deploy: check out that commit without changes and run make demo-public-bundle" >&2
+  exit 1
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

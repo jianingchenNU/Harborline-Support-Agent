@@ -125,6 +125,23 @@ def _version(bundle: Path) -> str:
     return digest.hexdigest()
 
 
+def _commit() -> str:
+    """The commit this is made from, `-changed` with uncommitted changes: deploy_public.sh takes a
+    bundle only for exactly its commit."""
+
+    def git(*argv: str) -> str:
+        done = subprocess.run(  # noqa: S603  # fixed argv
+            ["git", *argv],  # noqa: S607
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return done.stdout.strip()
+
+    return git("rev-parse", "HEAD") + ("-changed" if git("status", "--porcelain") else "")
+
+
 def bundle(directory: Path, seed_dir: Path) -> None:
     for name in ("state",):
         (directory / name).mkdir(parents=True, exist_ok=True)
@@ -142,6 +159,7 @@ def bundle(directory: Path, seed_dir: Path) -> None:
     _cassettes(new / "cassettes")
     _database(new / "demo.dump")
     (new / "VERSION").write_text(_version(new) + "\n", encoding="utf-8")
+    (new / "COMMIT").write_text(_commit() + "\n", encoding="utf-8")  # after VERSION: not data
     old = directory / "bundle"
     shutil.rmtree(old, ignore_errors=True)  # this script's own output of the last time
     new.rename(old)
