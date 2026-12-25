@@ -259,6 +259,16 @@ class StrictBodyRoute(APIRoute):
         return handle
 
 
+class NotThereRoute(StrictBodyRoute):
+    """404 whatever was sent: nothing of the request is read and the handler never runs."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        async def handle(request: Request) -> Response:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+
+        return handle
+
+
 async def open_session(
     db: AsyncSession,
     request: Request,
@@ -310,12 +320,7 @@ def build_router(
     """`token_login`: False in the public demo, which has its own sign-in (api.public_demo)."""
     router = APIRouter(prefix="/v1", route_class=StrictBodyRoute)
 
-    @router.post("/auth/login", **docs("auth_login"))
-    async def login(  # pyright: ignore[reportUnusedFunction]
-        body: LoginBody, request: Request, response: Response
-    ) -> Any:
-        if not token_login:
-            return JSONResponse({"error": "not_found"}, status_code=404)
+    async def login(body: LoginBody, request: Request, response: Response) -> Any:
         media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
         if media_type != "application/json":  # FastAPI also takes application/<x>+json
             raise RequestValidationError([])
@@ -328,6 +333,14 @@ def build_router(
             await db.commit()
         set_session_cookie(response, sid)
         return person
+
+    router.add_api_route(
+        "/auth/login",
+        login,
+        methods=["POST"],
+        route_class_override=StrictBodyRoute if token_login else NotThereRoute,
+        **docs("auth_login"),
+    )
 
     @router.post("/auth/logout", **docs("auth_logout"))
     async def logout(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -356,6 +369,7 @@ __all__ = [
     "PRIVATE_HEADERS",
     "SESSION_COOKIE",
     "ConsoleSession",
+    "NotThereRoute",
     "SessionAuthMiddleware",
     "StrictBodyRoute",
     "build_router",

@@ -29,8 +29,13 @@ def _registered_markers(config: pytest.Config) -> set[str]:
     return {line.split(":", 1)[0].strip() for line in config.getini("markers")}
 
 
-def test_exactly_the_seventeen_feature_files_are_parsed() -> None:
-    assert len(FEATURE_FILES) == 17  # 17_live_demo added by the owner (M8)
+# The owner adds 18_public_demo (M9.1) in a commit of their own. From that commit on it must be
+# bound like the others; before it there is nothing to bind.
+WITH_18 = (FEATURES_DIR / "18_public_demo.feature").exists()
+
+
+def test_exactly_the_known_feature_files_are_parsed() -> None:
+    assert len(FEATURE_FILES) == (18 if WITH_18 else 17)
     assert set(_parse_all()) == {p.name for p in FEATURE_FILES}
 
 
@@ -555,7 +560,7 @@ def test_every_scenario_of_01_to_09_is_bound_or_deferred() -> None:
     assert reasons == {}, f"neither really bound nor in DEFERRED: {reasons}"
 
 
-# --- completeness (M7.B6, M7b): every scenario of 14 to 17 is bound, none deferred -----------------
+# --- completeness (M7.B6, M7b): every scenario of 14 to 18 is bound, none deferred -----------------
 @pytest.mark.parametrize(
     ("feature", "count"),
     [
@@ -563,6 +568,7 @@ def test_every_scenario_of_01_to_09_is_bound_or_deferred() -> None:
         ("15_console_replies.feature", 8),  # M7b
         ("16_model_check_and_drafts.feature", 8),  # M8.0, M8.0b
         ("17_live_demo.feature", 8),  # M8
+        *([("18_public_demo.feature", 6)] if WITH_18 else []),  # M9.1
     ],
 )
 def test_every_scenario_of_the_console_features_is_bound(feature: str, count: int) -> None:

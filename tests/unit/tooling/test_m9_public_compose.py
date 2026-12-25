@@ -20,8 +20,14 @@ def test_the_memory_limits_add_up_to_at_most_3_gb() -> None:
 
 def test_only_caddy_has_ports_and_a_way_out() -> None:
     assert [name for name, body in SERVICES.items() if "ports" in body] == ["caddy"]
-    assert [n for n, body in SERVICES.items() if body["networks"] != ["inside"]] == ["caddy"]
-    assert yaml.safe_load(TEXT)["networks"]["inside"] == {"internal": True}
+    other = {n: b["networks"] for n, b in SERVICES.items() if b["networks"] != ["inside"]}
+    assert other == {
+        "caddy": ["front", "outside"],
+        "console": ["front"],  # it cannot reach the database, the mailbox or the tool server
+        "api": ["front", "inside"],
+    }
+    networks = yaml.safe_load(TEXT)["networks"]
+    assert networks["inside"] == networks["front"] == {"internal": True}
     assert all("${" in port and "127.0.0.1" in port for port in SERVICES["caddy"]["ports"])
 
 

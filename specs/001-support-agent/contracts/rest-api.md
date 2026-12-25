@@ -247,10 +247,10 @@ sets to `yes` instead of passing a key on). The message never shows a value.
 - Refused with 403 `not_in_public_demo`, before anything is read or written: `POST .../approvals/{id}/decision` with
   `decision` `reject` or `edit` or with an `edited_action`, and `POST .../tickets/{id}/draft-requests`. An invalid body stays 422.
 - **Request limit:** on the console's paths (`/v1/auth`, `/v1/tickets`, `/v1/approvals`, `/v1/live`) one address
-  may send 300 requests per minute; more are 429 `too_many_requests` with `Retry-After` (whole seconds, at
+  may send 300 requests per minute, 30 of them other than GET or HEAD; more are 429 `too_many_requests` with `Retry-After` (whole seconds, at
   least 1), before any database read. The address is the header `X-Harborline-Client`, which the proxy in front
   sets and overwrites; an IPv6 address counts by its /64; a missing, repeated or unreadable value counts as one shared address.
-  At most 10,000 addresses are remembered, in memory only and never logged. Without the public demo there is no limit
+  Caddy takes request bodies up to 4 KB. At most 10,000 addresses are remembered, in memory only and never logged. Without the public demo there is no limit
   and the header means nothing.
 
 **The model check of a person's text in live mode (M8.1).** `reply-check` asks the worker (`check_reply_text`)

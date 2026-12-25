@@ -186,6 +186,16 @@ class ComposeStack:
         return found
 
 
+def _close(state_file: Path) -> None:
+    """After a failed reset nobody works on half a demo. When even this fails (a full disk), the
+    services close by themselves (`common.public_demo.OVERDUE`)."""
+    state = DemoState(state=RESETTING, epoch="failed", next_reset_at=utcnow())
+    try:
+        write_state(state_file, state)
+    except OSError as err:
+        _log.error("public_reset.state_not_written", error_type=type(err).__name__)
+
+
 async def run(settings: ResetSettings) -> None:
     stack = ComposeStack(settings)
     while True:
@@ -193,6 +203,7 @@ async def run(settings: ResetSettings) -> None:
             state = await reset_once(stack, settings.state_file)
         except Exception as err:  # the text may hold a connection string
             _log.error("public_reset.failed", error_type=type(err).__name__)
+            _close(settings.state_file)
             await asyncio.sleep(RETRY_S)
             continue
         _log.info("public_reset.done", epoch=state.epoch)

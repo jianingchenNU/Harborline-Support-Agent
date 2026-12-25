@@ -1990,9 +1990,8 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
   `APPROVAL_SLA_CRON_ENABLED` / `SWEEPER_ENABLED` is true (default false: a running dev worker
   would act on test rows).
 - **Memory budget**: Odoo + its workers ≈ 1–2 GB; full stack fits in 8 GB (16 GB comfortable).
-- **Prod (single VM)**: compose profile `prod` behind Caddy with TLS; managed Postgres
-  optional; Langfuse either self-hosted on the same VM (≥ 8 GB RAM total with Odoo; 16 GB
-  recommended) or Langfuse Cloud to save memory. Odoo restored from the seed dump on first deploy.
+- **Public demo (single VM, 4 GB)**: `infra/compose.prod.yml` behind Caddy with TLS: fake ERP, recorded
+  answers, stored searches; no Odoo, no Langfuse, no search model (`docs/deploy.md`, `m9-plan.md`).
 - **CI** (`ci.yml`): lint, typecheck, unit, BDD deterministic, alembic check, build images,
   Trivy scan, eval smoke (30 golden tickets with fake model replay).
 - **Live runs are on demand** (owner decision 2026-12-16, changelog v1.1.5; was a nightly
@@ -2092,8 +2091,9 @@ Odoo keeps its own database `odoo` on the same Postgres server; see `contracts/e
     `Ledger` reads `evals/ledger/ledger.jsonl` as a read-only `baseline` (same strict parser,
     shared lock, never written; missing or corrupt fails closed) counted toward the phase and
     project totals, never the run total, so the run cap counts per worker process.
-- **Release** (`release.yml`): tag → push images to GHCR → SSH deploy (`docker compose pull
-  && up -d`) → run migrations → smoke test → rollback on failure.
+- **Release** (`release.yml`, by hand, only on main): images to GHCR. `scripts/deploy_public.sh` on the owner's computer copies
+  the files and the demo database over SSH; `infra/public/start.sh` starts the release, or the one before it when it fails.
+  No migration runs there: the database comes from the copied template.
 - Migrations: Alembic for app/mcp/logistics; Odoo addon upgrades via `odoo-bin -u harborline_trade`; checkpointer `setup()` idempotent; deploy refuses if
   pending approvals reference removed nodes (§4.6).
 

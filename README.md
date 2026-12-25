@@ -11,7 +11,7 @@ wrote it, looks up the order, applies the company's written policy, proposes an 
 - **Anything doubtful** goes to a person with the reason: an unknown sender, changed bank details, a mail that gives the agent orders, a
   question that the documents do not answer.
 
-![An approval with its evidence](docs/img/02-approval-evidence.png)
+![A damage claim in the console, from the buyer's photo to the sent reply, 38 seconds](docs/img/damage-claim.gif)
 
 ## How it works
 
@@ -94,6 +94,7 @@ make demo-ui       # four recorded emails; you approve and release in the browse
 
 No key and no cost: the model's answers are recorded. `make demo-live` lets you write your own mails with real models; it needs an API key
 and stops at USD 0.50 a day. The [demo guide](docs/demo.md) walks through both.
+`make demo-public` runs the public version on your computer: one-click sign-in, a new start every hour ([how it works](docs/deploy.md)).
 
 ## Known limits
 
@@ -117,7 +118,7 @@ Dropped on 2026-12-23 to finish a smaller thing well. The scenarios stay in the 
 - `11` "Autonomy changes are audited": the autonomy level of a procedure is set in its file, not in the console.
 - `11` "GDPR erasure redacts a contact's messages".
 
-A public server is planned, not built: [m9-plan.md](specs/001-support-agent/m9-plan.md).
+The public demo is built and runs locally. It is not on a server yet: [m9-plan.md](specs/001-support-agent/m9-plan.md).
 
 ## In this repository
 
@@ -128,6 +129,9 @@ A public server is planned, not built: [m9-plan.md](specs/001-support-agent/m9-p
 | `packages/`, `apps/`, `services/` | The agent, the API, the worker, the console, the tool server |
 | [`evals/`](evals) | Cases, recorded answers, results, reports and the cost ledger |
 | [`docs/development.md`](docs/development.md) | Set-up (start with `make hooks`), tests, Odoo, seed data |
+
+The code has the [MIT licence](LICENSE). Data and third-party parts keep their own licences: `evals/bitext` is CDLA-Sharing-1.0, the
+components in `apps/console/src/components/ui` come from shadcn/ui (MIT, their own notice).
 
 The data is synthetic or from public data sets that are not redistributed here
 ([sources and licences](data/licenses/REPORT.md)). Products come from Online Retail II, Daqing Chen, UCI Machine Learning Repository (CC BY 4.0),

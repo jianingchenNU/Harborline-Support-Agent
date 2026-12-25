@@ -1,0 +1,55 @@
+# Builds the five images of the public demo and puts them in GitHub's registry, tagged with the commit.
+# Started by hand and only for main, so nothing is published before a merge. It has no server and no
+# secret of one: scripts/deploy_public.sh runs on the owner's computer.
+name: release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  images:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - {app: api, dockerfile: apps/api/Dockerfile}
+          - {app: worker, dockerfile: apps/worker/Dockerfile}
+          - {app: commerce-mcp, dockerfile: services/commerce-mcp/Dockerfile}
+          - {app: logistics-mock, dockerfile: services/logistics-mock/Dockerfile}
+          - {app: console, dockerfile: apps/console/Dockerfile}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Checked before anything is published (`output: standalone` of Next.js copies .env files).
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: false
+          load: true
+          tags: harborline/${{ matrix.app }}:release
+      - run: ./scripts/image_has_no_env_file.sh "harborline/${{ matrix.app }}:release"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish the checked image
+        env:
+          APP: ${{ matrix.app }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          target="ghcr.io/${OWNER,,}/harborline-$APP:$GITHUB_SHA"
+          docker tag "harborline/$APP:release" "$target"
+          docker push "$target"

@@ -8,11 +8,13 @@ there stops both.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from common import public_demo
 from common.config import Settings
 
 DB_PASSWORD = "pw-marker-9f3a"
@@ -106,3 +108,12 @@ def test_the_public_demo_refuses_to_start_and_shows_no_value(
     shown = str(caught.value) + repr(caught.value)
     for value in (DB_PASSWORD, KEY, PRESENT, STATE):
         assert value not in shown
+
+
+def test_the_demo_closes_when_its_reset_is_long_overdue() -> None:
+    """Security review 2026-12-25: a dead reset must not leave what visitors wrote in public."""
+    due = datetime(2026, 12, 25, 13, tzinfo=UTC)
+    state = public_demo.DemoState(state=public_demo.UP, epoch="e", next_reset_at=due)
+    assert public_demo.is_up(state, due + timedelta(minutes=9))
+    assert not public_demo.is_up(state, due + timedelta(minutes=10))
+    assert not public_demo.is_up(None, due)

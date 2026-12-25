@@ -19,6 +19,7 @@ CHECKS = {"checked_url", "check_role"}
 SCANNED = ("fakes", "integration")
 # tests that must set a deployed service's model settings by hand, and why
 MODEL_SETTING_OVERRIDES = {
+    "fakes/public_demo_steps.py": "M9.1: the settings of infra/compose.prod.yml, not the dev stack",
     "unit/agent/llm/test_runtime_live.py": "tests the live-mode guard of Settings itself",
     "unit/agent/llm/test_runtime_baseline.py": "tests the live runtime router",
     "unit/agent/llm/test_live_guard.py": "tests the model_mode values of Settings",

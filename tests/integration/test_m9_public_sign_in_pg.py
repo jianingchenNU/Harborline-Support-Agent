@@ -215,6 +215,7 @@ async def demo(make: Make) -> DemoEnv:
 async def test_off_there_is_no_demo_sign_in_whatever_is_sent(make: Make) -> None:
     off = await make(on=False)
     sam = await off.account("sam")
+    before = await off.env.sessions(sam)
     for n in range(12):  # beyond the sign-in limit: still 404, not 429
         response = await off.choose("sam", address="192.0.2.1")
         assert answer(response) == (404, {"error": "not_found"}), n
@@ -227,7 +228,7 @@ async def test_off_there_is_no_demo_sign_in_whatever_is_sent(make: Make) -> None
             content=body,
         )
         assert answer(response) == (404, {"error": "not_found"}), body
-    assert await off.env.sessions(sam) == []
+    assert await off.env.sessions(sam) == before
     assert answer(await off.env.send("GET", DEMO)) == (
         200,
         {"on": False, "people": [], "next_reset_at": None},
@@ -546,6 +547,18 @@ async def test_one_address_has_300_requests_a_minute_on_the_console_paths(
     demo.clock.at(minutes=2)
     [again] = await demo.raw(headers=one)
     assert again.status_code == 401
+
+
+async def test_one_address_has_30_changes_a_minute(demo: DemoEnv) -> None:
+    """Security review 2026-12-25: the checks of a text take the API's time."""
+    one = [(CLIENT, "192.0.2.25")]
+    path = "/v1/tickets/x/reply-check"
+    first = await demo.raw(path, method="POST", headers=one, times=30)
+    assert 429 not in {r.status_code for r in first}
+    [response] = await demo.raw(path, method="POST", headers=one)
+    assert answer(response) == TOO_MANY
+    [read] = await demo.raw(headers=one)
+    assert read.status_code == 401  # reading goes on
 
 
 async def test_an_ipv6_address_counts_by_its_64_bit_prefix(demo: DemoEnv) -> None:

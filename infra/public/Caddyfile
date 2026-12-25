@@ -9,17 +9,20 @@ http://127.0.0.1:2020 {
 }
 
 {$SITE_ADDRESS} {
-	# What the API counts requests by. Set here for every request, so a visitor cannot choose it.
-	request_header X-Harborline-Client {remote_host}
+	# A visitor sends short texts only; checking a long one takes the API's time
 	request_body {
-		max_size 256KB
+		max_size 4KB
 	}
 	header Strict-Transport-Security "max-age=86400"
 
 	# The four areas of the console, plain segments only (as apps/console/next.config.ts)
 	@api path_regexp ^/v1/(auth|tickets|approvals|live)(/[A-Za-z0-9_-]+)*$
 	handle @api {
-		reverse_proxy api:8000
+		reverse_proxy api:8000 {
+			# What the API counts requests by. Set here, after Caddy has removed the headers that
+			# `Connection` names, so a visitor can neither choose nor remove it.
+			header_up X-Harborline-Client {remote_host}
+		}
 	}
 	@other path /v1 /v1/*
 	handle @other {

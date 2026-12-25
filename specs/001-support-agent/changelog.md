@@ -1,5 +1,44 @@
 # Spec changelog
 
+## v1.1.30 — 2026-12-25 (the public demo, built and run on this machine)
+
+### Owner decision
+1. The money fix and the README are accepted. The demo is recorded again; the README gets a GIF.
+2. **The plan is approved with changes:** 4 GB server, stored searches instead of the two search models, limits of 3 GB; the database is built here
+   and copied over SSH; one-click sign-in as Sam or Fei only, with a security review; what has no recorded answer is off on the page and on the
+   server; no start with an Anthropic key; everything runs here first; `release.yml` publishes nothing before the merge; MIT licence.
+3. The owner buys server and domain at the end: at most EUR 12 a month, monthly term, three months.
+
+### Agent decisions
+1. **The recording cost USD 0.0008** (one new answer; the others were reused).
+2. **A session of the one-click sign-in lasts 30 minutes at most.** It hangs on a token row that is in the copied database; the token itself was
+   thrown away when the row was made, so nobody can use it. Sign-in with a token is off in the public demo.
+3. **Reset by stopping the services:** the database starts again from its template, the message store, queue and mailbox are emptied, the four mails are posted again. It
+   takes about 10 seconds here. For that time the page says that the demo is starting again.
+4. **Only requests to the API are counted** per address (300 a minute, 10 sign-ins a minute); page files are not. The address comes from Caddy, which overwrites
+   what a visitor sends.
+5. **Own replies, *Release* with a changed text, *Take ticket* and *Close* stay on:** they need no model. "Check the text" says "not checked" for the model.
+6. **The key never reaches a container of the public stack:** compose passes the word "yes" when one is set, and every service then refuses to start.
+7. **The release workflow is started by hand and only on main.** The deploy script runs on the owner's computer, so GitHub has no key of the server.
+8. **The tests of the sign-in were written from the contract by another agent, but never seen failing:** the code was already there when they first ran.
+
+9. **Security review of the sign-in part (another agent):** no way around the sign-in. Fixed after it: long texts could keep the API busy (request bodies up to 4 KB,
+   30 changes a minute per address); a dead or failed reset left the demo open (it closes now, at the latest 10 minutes after the time of the
+   reset); a trick with the header `Connection` gave an address extra requests; the console could reach the database, the mailbox and the tool server (own network now).
+10. **Visitors see each other's texts until the reset,** under the name of Sam or Fei, and can use up the four tickets for the others. This follows from the scenario
+    "The demo starts again every hour"; the page says so before the sign-in.
+11. **Feature 18:** its steps are in `tests/bdd/test_public_demo.py` and passed against the owner's text. They are bound from the commit of the file on. The
+    reset scenario reads the throwaway databases through `psql`; what a page shows is checked in the console's own tests.
+
+### Older tests changed, with the reason
+- `test_m64_demo_db::test_drop_database_occurs_in_one_place_behind_the_guard`: the code moved to `common.demo_database`; the script itself may have none now.
+- `test_m64_demo_db_stack::test_only_the_demo_targets_set_the_two_variables`, `test_m64_fixed_clock::test_only_make_demo_sets_the_variable`: `demo-record` is a demo target too.
+- `test_m64_fixed_clock::test_no_other_production_file_mentions_the_variable`: the public stack has the same fixed clock.
+- `test_live_mode::test_only_the_worker_of_the_live_file_gets_the_key`: the one form `${ANTHROPIC_API_KEY:+yes}` is allowed elsewhere, as it cannot carry the key.
+- `test_fixture_roles`: the steps of feature 18 are on the list of files that set the model mode on purpose.
+- `test_feature_collection`: 17 files, or 18 with `18_public_demo.feature`.
+- Console, two `error-codes` tests: one more code each. `server-stub.ts` answers "no public demo" by default.
+
 ## v1.1.29 — 2026-12-24 (M8 accepted; README and the plan for the public server)
 
 ### Owner decision
@@ -14,7 +53,7 @@
    amount that the text does not state are findings as before.
 2. **The golden test was recorded again for three cases** (`gn-05`, `gn-07`, `gn-18`; USD 0.027 on the budget of M8), as round 3,
    not blind: 10 of 10 and 19 of 20, as in round 2. The dev round 4 had no model call. In `gn-05` and `gn-18` the final draft is now written once and has no finding.
-3. **The recorded demo is not recorded again yet.** Its claim drafts state the amount undeclared too, so the model check is now asked about a
+3. **The recorded demo is not recorded again yet** (done on 2026-12-25, v1.1.30)**.** Its claim drafts state the amount undeclared too, so the model check is now asked about a
    draft that it had not seen. Until then `make demo` on this branch shows `guard_unavailable` on the draft of the approval page. The recording
    needs the demo database and its containers, which the owner is using; it must be done before the merge.
 4. **README:** the set-up part is now `docs/development.md`, unchanged. The table of job requirements and the template of résumé

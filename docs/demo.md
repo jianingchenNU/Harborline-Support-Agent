@@ -10,14 +10,15 @@ reply about money is sent only when a person releases it.
 - The data, once: `make sync`, then `make data`.
 - No API key. The model's answers are recorded, so the demo costs nothing.
 
-## The two commands
+## The commands
 
 | Command | What it does |
 |---|---|
 | `make demo` | Runs alone: posts four emails, approves by script, prints four results |
 | `make demo-ui` | The same four emails, but **you** approve, release and answer in the browser |
+| `make demo-public` | The public version, with one-click sign-in ([deploy.md](deploy.md)) |
 
-Both use their own database, made new on every run. The first run takes longer, because it builds
+The first two use their own database, made new on every run. The first run takes longer, because it builds
 the images and loads the knowledge base. Run only one of the two at a time.
 
 `make console-e2e-all` runs `make demo-ui` and lets a test browser take the steps below. It also

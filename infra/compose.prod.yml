@@ -3,7 +3,7 @@
 # with --env-file <PUBLIC_DIR>/secrets/settings.env (made by infra/public/make-secrets.sh).
 # PUBLIC_DIR holds what is not in an image: secrets/ (made on that machine), bundle/ (made by
 # scripts/public_demo.py) and state/.
-# Only Caddy has ports and a way out; all others are on an internal network. The memory limits add
+# Only Caddy has ports and a way out; all others are on internal networks. The memory limits add
 # up to less than 3 GB (tests/unit/tooling/test_m9_public_compose.py).
 name: ${COMPOSE_PROJECT_NAME:-harborline-public}
 
@@ -50,7 +50,7 @@ services:
   caddy:
     <<: *service
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
-    networks: [inside, outside]
+    networks: [front, outside]
     cap_add: [NET_BIND_SERVICE]
     read_only: true
     mem_limit: 96m
@@ -76,6 +76,7 @@ services:
   console:
     <<: *service
     image: ${CONSOLE_IMAGE:-harborline/console:dev}
+    networks: [front]
     read_only: true
     tmpfs: [/tmp, /srv/console/.next/cache]
     mem_limit: 256m
@@ -84,6 +85,7 @@ services:
   api:
     <<: *service
     image: ${API_IMAGE:-harborline/api:dev}
+    networks: [front, inside]
     command: [python, -m, common.public_demo, uvicorn, "api.asgi:app", --host, 0.0.0.0, --port, "8000"]
     user: "${RUN_UID:?}:${RUN_GID:?}"  # may read the signing key (0600)
     read_only: true
@@ -345,6 +347,7 @@ services:
       retries: 20
 
 networks:
+  front: {internal: true}  # the console and Caddy reach the API and nothing behind it
   inside: {internal: true}
   outside: {}
 

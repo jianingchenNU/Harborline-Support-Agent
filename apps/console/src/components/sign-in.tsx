@@ -23,6 +23,8 @@ export function SignIn() {
   return <DemoSignIn people={demo.data.people} />;
 }
 
+const SOURCE = "https://github.com/jianingchenNU/Harborline-Support-Agent";
+
 const MAY: Readonly<Record<DemoPerson["role"], string>> = {
   supervisor: "approves claims and releases replies",
   finance: "gives the second key for large amounts",
@@ -68,6 +70,12 @@ function DemoSignIn({ people }: { people: readonly DemoPerson[] }) {
         </div>
       ))}
       <p className="text-sm">Begin with Sam: the damage claim waits for an approval.</p>
+      <p className="text-sm text-muted-foreground">
+        <a className="underline" href={SOURCE}>
+          Source code
+        </a>
+        . Product data: Online Retail II by Daqing Chen, CC BY 4.0, changed.
+      </p>
     </div>
   );
 }

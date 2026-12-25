@@ -12,7 +12,7 @@ from __future__ import annotations
 import ipaddress
 import math
 from collections import OrderedDict
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -31,6 +31,7 @@ from api.console import models as m
 from api.console.operations import docs
 from api.sessions import (
     PRIVATE_HEADERS,
+    NotThereRoute,
     StrictBodyRoute,
     is_console_path,
     open_session,
@@ -42,6 +43,7 @@ from common.public_demo import read_state
 
 SIGN_INS_PER_MINUTE = 10
 REQUESTS_PER_MINUTE = 300
+CHANGES_PER_MINUTE = 30  # all but GET: the checks of a text take the API's time
 CLIENT_HEADER = "X-Harborline-Client"
 MAX_ADDRESSES = 10_000
 WINDOW = timedelta(minutes=1)
@@ -116,10 +118,14 @@ class RequestLimitMiddleware:
     def __init__(self, app: ASGIApp, *, clock: Clock) -> None:
         self.app = app
         self.limiter = Limiter(REQUESTS_PER_MINUTE, clock)
+        self.changes = Limiter(CHANGES_PER_MINUTE, clock)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and is_console_path(str(scope.get("path", ""))):
-            wait = self.limiter.refused_for(client_address(Headers(scope=scope)))
+            address = client_address(Headers(scope=scope))
+            wait = self.limiter.refused_for(address)
+            if wait is None and scope["method"] not in ("GET", "HEAD"):
+                wait = self.changes.refused_for(address)
             if wait is not None:
                 await too_many(wait)(scope, receive, send)
                 return
@@ -151,16 +157,6 @@ async def _account(
     return AuthenticatedUser(user_id=row.id, pat_id=row.pat_id, roles=frozenset(row.roles))
 
 
-class _NotThere(StrictBodyRoute):
-    """404 whatever was sent: nothing of the request is read and the handler never runs."""
-
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        async def handle(request: Request) -> Response:
-            return ApiError(404, "not_found").response()
-
-        return handle
-
-
 def build_router(
     *,
     session_factory: SessionFactory,
@@ -169,7 +165,7 @@ def build_router(
     state_file: Path | None,
 ) -> APIRouter:
     """`state_file`: None without the public demo."""
-    route_class = _NotThere if state_file is None else StrictBodyRoute
+    route_class = NotThereRoute if state_file is None else StrictBodyRoute
     router = APIRouter(prefix="/v1")
     sign_ins = Limiter(SIGN_INS_PER_MINUTE, session_clock)
 

@@ -17,13 +17,15 @@ import sys
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 STATE_ENV = "HARBORLINE_PUBLIC_DEMO_STATE"
 UP, RESETTING = "up", "resetting"
 POLL_S = 0.5
 END_S = 20.0  # then the command is killed
+# Without a reset for this long after its time the demo closes: a dead reset leaves nothing open
+OVERDUE = timedelta(minutes=10)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +60,10 @@ def write_state(path: Path, state: DemoState) -> None:
     os.replace(new, path)
 
 
+def is_up(state: DemoState | None, now: datetime) -> bool:
+    return state is not None and state.state == UP and now < state.next_reset_at + OVERDUE
+
+
 def _end(process: subprocess.Popen[bytes]) -> None:
     process.terminate()
     try:
@@ -82,7 +88,7 @@ def run_while_up(command: Sequence[str], path: Path) -> int:
     try:
         while not stop:
             now = read_state(path)
-            up = now is not None and now.state == UP
+            up = is_up(now, datetime.now(UTC))
             if process is not None:
                 code = process.poll()
                 if code is not None:
