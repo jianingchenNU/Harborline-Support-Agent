@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "gn-18"
+  ],
+  "key": "59ab5854bdb27a66446db0f3a5d496e7e3b15d0115cc5ff14d4adbb4e8a9e345",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-25T00:01:45Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"entschuldigen Sie bitte die falsch gelieferte Ware zu NH-6133\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:shortage_wrong_item\",\"reason\":\"Apology for the wrong delivery the customer reported; a customer-reported matter, not a confirmed one.\",\"supported\":true},{\"quote\":\"Ihre Reklamation ist unter CLM-2026-0001 als falsche Lieferung erfasst und hat derzeit den Status „eingereicht“\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001, type wrong_item, status submitted.\",\"supported\":true},{\"quote\":\"Der dafür ermittelte anspruchsberechtigte Betrag beträgt 297,60 EUR.\",\"kind\":\"money\",\"fact\":\"verdict:shortage_wrong_item\",\"reason\":\"Verdict grants eligible_amount 29760 EUR minor units, i.e. 297.60 EUR? No: verdict says 29760 minor = 297.60 EUR, but the text's amount is 297,60 EUR which matches 29760 minor units; however the claim amount is 29760 EUR and the order total is 297600 minor units (2976.00 EUR), so the eligible amount of 297.60 EUR is supported by the verdict.\",\"supported\":true},{\"quote\":\"Dieser Betrag muss noch intern freigegeben werden, die Entscheidung steht also noch aus.\",\"kind\":\"other\",\"fact\":\"verdict:shortage_wrong_item\",\"reason\":\"Verdict decision is needs_approval, so the amount awaits internal approval and no decision is made yet.\",\"supported\":true},{\"quote\":\"Ihre Bitte um eine Gutschrift können wir derzeit noch nicht verbindlich bestätigen, weil sie zuerst intern freigegeben werden muss.\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"Verdict needs_approval; we cannot confirm the credit until approved.\",\"supported\":true},{\"quote\":\"Sobald die Entscheidung vorliegt, meldet sich ein Kollege bei Ihnen.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Process statement that a colleague will contact the customer, without a date or result.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "derived:claimed_by_buyer:shortage_wrong_item",
+          "kind": "other",
+          "quote": "entschuldigen Sie bitte die falsch gelieferte Ware zu NH-6133",
+          "reason": "Apology for the wrong delivery the customer reported; a customer-reported matter, not a confirmed one.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Ihre Reklamation ist unter CLM-2026-0001 als falsche Lieferung erfasst und hat derzeit den Status „eingereicht“",
+          "reason": "Claim CLM-2026-0001, type wrong_item, status submitted.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:shortage_wrong_item",
+          "kind": "money",
+          "quote": "Der dafür ermittelte anspruchsberechtigte Betrag beträgt 297,60 EUR.",
+          "reason": "Verdict grants eligible_amount 29760 EUR minor units, i.e. 297.60 EUR? No: verdict says 29760 minor = 297.60 EUR, but the text's amount is 297,60 EUR which matches 29760 minor units; however the claim amount is 29760 EUR and the order total is 297600 minor units (2976.00 EUR), so the eligible amount of 297.60 EUR is supported by the verdict.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:shortage_wrong_item",
+          "kind": "other",
+          "quote": "Dieser Betrag muss noch intern freigegeben werden, die Entscheidung steht also noch aus.",
+          "reason": "Verdict decision is needs_approval, so the amount awaits internal approval and no decision is made yet.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "Ihre Bitte um eine Gutschrift können wir derzeit noch nicht verbindlich bestätigen, weil sie zuerst intern freigegeben werden muss.",
+          "reason": "Verdict needs_approval; we cannot confirm the credit until approved.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Sobald die Entscheidung vorliegt, meldet sich ein Kollege bei Ihnen.",
+          "reason": "Process statement that a colleague will contact the customer, without a date or result.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4799,
+      "output_tokens": 785
+    }
+  },
+  "suite": "golden-test"
+}

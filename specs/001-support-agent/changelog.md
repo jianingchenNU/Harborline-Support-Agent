@@ -1,5 +1,29 @@
 # Spec changelog
 
+## v1.1.29 — 2026-12-24 (M8 accepted; README and the plan for the public server)
+
+### Owner decision
+1. **M8 is accepted**, with the change to fix 1 of the reply language (a translated mail keeps the detection). PR #12 is merged as 9e06a0b.
+2. **An authorised amount that the draft states but does not declare is no finding any more;** code adds it to the declared list. Every other
+   money check stays.
+3. **M9 starts with the README and a one-page plan** (`m9-plan.md`). Nothing of the deployment is built before the plan is approved.
+
+### Agent decisions
+1. **Code adds the amount when the draft is stored** (`draft_reply.commitments_of`, kind `stated_amount`). Only amounts of the verdict or of an
+   executed action are added. An amount without a source, a promised amount that is not authorised, a superseded one and a declared
+   amount that the text does not state are findings as before.
+2. **The golden test was recorded again for three cases** (`gn-05`, `gn-07`, `gn-18`; USD 0.027 on the budget of M8), as round 3,
+   not blind: 10 of 10 and 19 of 20, as in round 2. The dev round 4 had no model call. In `gn-05` and `gn-18` the final draft is now written once and has no finding.
+3. **The recorded demo is not recorded again yet.** Its claim drafts state the amount undeclared too, so the model check is now asked about a
+   draft that it had not seen. Until then `make demo` on this branch shows `guard_unavailable` on the draft of the approval page. The recording
+   needs the demo database and its containers, which the owner is using; it must be done before the merge.
+4. **README:** the set-up part is now `docs/development.md`, unchanged. The table of job requirements and the template of résumé
+   lines are removed; they had unfilled places and are in the history.
+
+### Older tests changed, with the reason
+- `test_output_checks::test_an_authorised_amount_the_body_states_without_declaring_it_is_a_difference`, now
+  `test_code_declares_an_authorised_amount_that_the_drafter_did_not`: the opposite is decided (2).
+
 ## v1.1.28 — 2026-12-24 (M8.0 and M8.0b accepted; the rest of M8 is planned)
 
 ### Owner decision

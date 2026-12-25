@@ -245,11 +245,25 @@ def test_a_declared_amount_the_body_does_not_state_is_a_difference() -> None:
     )
 
 
-def test_an_authorised_amount_the_body_states_without_declaring_it_is_a_difference() -> None:
-    body = "We will issue a credit note of EUR 96.00."
-    assert "declared_vs_extracted" in checks(
-        out().commitment_findings(body, [], evidence(), lang=lang_of(body))
+def test_code_declares_an_authorised_amount_that_the_drafter_did_not() -> None:
+    """Owner 2026-12-24: no finding any more; an amount nobody authorised is one as before."""
+    from agent.drafting.context import DraftContextInput
+    from agent.drafting.models import DraftOutput
+    from agent.nodes.draft_reply import commitments_of
+
+    body = "The eligible amount is EUR 96.00."
+    assert out().commitment_findings(body, [], evidence(), lang="en") == []
+    text = {"subtask": "damage_claim", "text": body, "citations": [], "decline": None}
+    output = DraftOutput.model_validate(
+        {"language": "en", "paragraphs": [text], "commitments": [], "handoff": None}
     )
+    verdict = {"computed": {"eligible_amount": {"amount_minor": 9600, "currency": "EUR"}}}
+    data = DraftContextInput("en", ["damage_claim"], "", verdicts=[("damage_claim", verdict)])
+    added = {"kind": "stated_amount", "amount_minor": 9600, "currency": "EUR"}
+    assert commitments_of(output, body, data) == [added]
+    other = "The eligible amount is EUR 97.00."
+    assert commitments_of(output, other, data) == []
+    assert "amount_mismatch" in checks(out().commitment_findings(other, [], evidence(), lang="en"))
 
 
 def test_a_tool_reported_amount_is_information_and_needs_no_declaration() -> None:

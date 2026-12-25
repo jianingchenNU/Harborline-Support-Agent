@@ -1642,7 +1642,8 @@ M6.2b (built): the code checks are `guards.output` (pure: amounts, percentages a
 extracted from the rendered body; `evidence_from` where only the verdicts'
 `computed.eligible_amount` and executed actions authorise an amount and typed tool results and
 cited KB texts inform; `commitment_findings` `amount_mismatch` / `unauthorized_discount` /
-`untraced_commitment` / `declared_vs_extracted` / `superseded_amount`; `pii_findings`
+`untraced_commitment` / `declared_vs_extracted` (a declared amount the text does not state; an
+authorised amount stated undeclared is added by code, owner 2026-12-24) / `superseded_amount`; `pii_findings`
 `other_party_pii` for an email, phone, valid IBAN or street address that is not the recipient's,
 ours or written by the buyer in the message; `account_data_findings` for a restricted sender;
 `internal_data_findings` with tool and system names and rule ids), plus

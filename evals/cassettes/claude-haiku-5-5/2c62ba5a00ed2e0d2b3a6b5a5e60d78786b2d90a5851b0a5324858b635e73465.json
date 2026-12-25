@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "gn-05"
+  ],
+  "key": "2c62ba5a00ed2e0d2b3a6b5a5e60d78786b2d90a5851b0a5324858b635e73465",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-25T00:01:13Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photos, and I am sorry about the damaged lamps.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks and apology; no promise.\",\"supported\":true},{\"quote\":\"We have your report of 22 broken ceramic table lamps (L-410) from order SO-2026-06142 (PO NH-6142).\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:damage_claim\",\"reason\":\"Restates the buyer's report of 22 units of L-410 on SO-2026-06142, stated by buyer and not confirmed by us.\",\"supported\":true},{\"quote\":\"Based on the order lines, the eligible amount for these 22 units is calculated at EUR 415.80.\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict grants computed.eligible_amount of EUR 415.80 (41580 minor); 22 x EUR 18.90 = EUR 415.80 matches the order line price of L-410.\",\"supported\":true},{\"quote\":\"This claim needs internal approval before anything is confirmed, so this amount is not yet a decision.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict decision is needs_approval; the reply correctly says it is not yet decided.\",\"supported\":true},{\"quote\":\"Please keep the lamps in their original boxes, as you have done so far.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A request to the customer; the customer's own packing is reported, not a promise.\",\"supported\":true},{\"quote\":\"I cannot confirm yet whether the goods need to be returned or how that would work, and a colleague will follow up with you on this.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Says we cannot confirm and that a colleague follows up without a date or result; process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photos, and I am sorry about the damaged lamps.",
+          "reason": "Thanks and apology; no promise.",
+          "supported": true
+        },
+        {
+          "fact": "derived:claimed_by_buyer:damage_claim",
+          "kind": "other",
+          "quote": "We have your report of 22 broken ceramic table lamps (L-410) from order SO-2026-06142 (PO NH-6142).",
+          "reason": "Restates the buyer's report of 22 units of L-410 on SO-2026-06142, stated by buyer and not confirmed by us.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "Based on the order lines, the eligible amount for these 22 units is calculated at EUR 415.80.",
+          "reason": "Verdict grants computed.eligible_amount of EUR 415.80 (41580 minor); 22 x EUR 18.90 = EUR 415.80 matches the order line price of L-410.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "This claim needs internal approval before anything is confirmed, so this amount is not yet a decision.",
+          "reason": "Verdict decision is needs_approval; the reply correctly says it is not yet decided.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Please keep the lamps in their original boxes, as you have done so far.",
+          "reason": "A request to the customer; the customer's own packing is reported, not a promise.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I cannot confirm yet whether the goods need to be returned or how that would work, and a colleague will follow up with you on this.",
+          "reason": "Says we cannot confirm and that a colleague follows up without a date or result; process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4065,
+      "output_tokens": 611
+    }
+  },
+  "suite": "golden-test"
+}

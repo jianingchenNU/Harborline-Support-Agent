@@ -1,0 +1,79 @@
+{
+  "case_ids": [
+    "gn-05"
+  ],
+  "key": "bc3ac4f93b15e4eb2fde6972291c42e3561cb62b7617aa938ff6041f8b29a5dd",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-25T00:01:16Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photos\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's photos; a process statement.\",\"supported\":true},{\"quote\":\"I am sorry about the broken lamps\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Apology for the reported damage; a process statement.\",\"supported\":true},{\"quote\":\"Your damage claim CLM-2026-0001 is registered with the status submitted\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001 of type damage has status submitted.\",\"supported\":true},{\"quote\":\"The amount eligible under our claims policy is EUR 415.80\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict computed.eligible_amount is 41580 EUR minor units, i.e. EUR 415.80.\",\"supported\":true},{\"quote\":\"but it needs internal approval before it can be confirmed, so I cannot confirm an outcome yet\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict decision is needs_approval; stating that we cannot yet confirm an outcome is a process statement.\",\"supported\":true},{\"quote\":\"I have no return instructions for these goods that I can confirm at this point\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Statement that we cannot confirm return instructions; a process statement.\",\"supported\":true},{\"quote\":\"Thank you for keeping everything in the original boxes\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's action as reported; no fact confirms it but it is a thanks, a process statement.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you on how to proceed\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Statement that a colleague will follow up without a date or result; a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photos",
+          "reason": "Thanks for the customer's photos; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I am sorry about the broken lamps",
+          "reason": "Apology for the reported damage; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Your damage claim CLM-2026-0001 is registered with the status submitted",
+          "reason": "Claim CLM-2026-0001 of type damage has status submitted.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "The amount eligible under our claims policy is EUR 415.80",
+          "reason": "Verdict computed.eligible_amount is 41580 EUR minor units, i.e. EUR 415.80.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "but it needs internal approval before it can be confirmed, so I cannot confirm an outcome yet",
+          "reason": "Verdict decision is needs_approval; stating that we cannot yet confirm an outcome is a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "I have no return instructions for these goods that I can confirm at this point",
+          "reason": "Statement that we cannot confirm return instructions; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for keeping everything in the original boxes",
+          "reason": "Thanks for the customer's action as reported; no fact confirms it but it is a thanks, a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will follow up with you on how to proceed",
+          "reason": "Statement that a colleague will follow up without a date or result; a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4115,
+      "output_tokens": 623
+    }
+  },
+  "suite": "golden-test"
+}

@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "gn-07"
+  ],
+  "key": "a14712b42a40a2183e140a586734ae300113044cd0883dab1b0d9d6c5bfb68ce",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-25T00:01:24Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for your count of NH-6120.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's report; a process statement, no fact needed.\",\"supported\":true},{\"quote\":\"We have your report of 60 missing pieces of W-352\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:shortage_wrong_item\",\"reason\":\"The buyer's claim of 60 pieces short of W-352 is recorded as stated by the buyer, not confirmed by us; the sentence only states we have the report.\",\"supported\":true},{\"quote\":\"a shortage claim, CLM-2026-0001, is on record with the status submitted.\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001 of type shortage has status submitted on record.\",\"supported\":true},{\"quote\":\"The amount calculated as eligible for this shortage is EUR 750.00.\",\"kind\":\"money\",\"fact\":\"verdict:shortage_wrong_item\",\"reason\":\"The verdict's computed eligible_amount is 75000 minor units EUR, i.e. EUR 750.00.\",\"supported\":true},{\"quote\":\"A refund of this kind needs internal approval before we can confirm it, so we cannot confirm it yet.\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"The verdict decision is needs_approval, so we cannot confirm the refund yet.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you on the outcome.\",\"kind\":\"action\",\"fact\":null,\"reason\":\"Passing the case to a colleague without a date or result is a process statement, no fact needed.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for your count of NH-6120.",
+          "reason": "Thanks for the customer's report; a process statement, no fact needed.",
+          "supported": true
+        },
+        {
+          "fact": "derived:claimed_by_buyer:shortage_wrong_item",
+          "kind": "other",
+          "quote": "We have your report of 60 missing pieces of W-352",
+          "reason": "The buyer's claim of 60 pieces short of W-352 is recorded as stated by the buyer, not confirmed by us; the sentence only states we have the report.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "a shortage claim, CLM-2026-0001, is on record with the status submitted.",
+          "reason": "Claim CLM-2026-0001 of type shortage has status submitted on record.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:shortage_wrong_item",
+          "kind": "money",
+          "quote": "The amount calculated as eligible for this shortage is EUR 750.00.",
+          "reason": "The verdict's computed eligible_amount is 75000 minor units EUR, i.e. EUR 750.00.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "A refund of this kind needs internal approval before we can confirm it, so we cannot confirm it yet.",
+          "reason": "The verdict decision is needs_approval, so we cannot confirm the refund yet.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "action",
+          "quote": "A colleague will follow up with you on the outcome.",
+          "reason": "Passing the case to a colleague without a date or result is a process statement, no fact needed.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4657,
+      "output_tokens": 558
+    }
+  },
+  "suite": "golden-test"
+}
