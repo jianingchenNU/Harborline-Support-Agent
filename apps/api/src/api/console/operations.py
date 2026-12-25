@@ -26,6 +26,8 @@ STATUS_TEXT = {
     404: "Not found",
     409: "The state changed: load it again and decide again",
     422: "Refused as sent",
+    429: "Too many requests from this address",
+    503: "The demo is starting again",
     500: "The approval tokens could not be made; nothing was decided",
 }
 Errors = dict[int, tuple[m.ErrorCode, ...]]
@@ -47,7 +49,12 @@ OPERATIONS: dict[str, Operation] = {
     "auth_login": Operation(
         "Sign in with a personal access token",
         m.SessionUser,
-        {401: ("unauthenticated",), 403: ("origin_not_allowed",), 422: ("validation_error",)},
+        {
+            401: ("unauthenticated",),
+            403: ("origin_not_allowed",),
+            404: ("not_found",),
+            422: ("validation_error",),
+        },
         roles=None,
         description="Sets the session cookie. The body has no token and no session id.",
         headers={
@@ -63,6 +70,32 @@ OPERATIONS: dict[str, Operation] = {
         {401: ("unauthenticated",), 403: ("origin_not_allowed",)},
         description="Ends the session and clears the cookie.",
         status=204,
+    ),
+    "auth_demo": Operation(
+        "The public demo, and who a visitor can sign in as",
+        m.PublicDemo,
+        {},
+        roles=None,
+        description="Answers in every mode; `on` is false outside the public demo.",
+    ),
+    "auth_demo_sign_in": Operation(
+        "Sign in to the public demo with one click",
+        m.SessionUser,
+        {
+            403: ("origin_not_allowed",),
+            404: ("not_found",),
+            422: ("validation_error",),
+            429: ("too_many_requests",),
+            503: ("demo_not_ready",),
+        },
+        roles=None,
+        description="404 outside the public demo. Sets the session cookie for 30 minutes at most.",
+        headers={
+            "Set-Cookie": {
+                "description": "`__Host-hl_session`; HttpOnly; Secure; SameSite=Strict; Path=/",
+                "schema": {"type": "string"},
+            }
+        },
     ),
     "auth_me": Operation("The signed-in person", m.SessionUser, {401: ("unauthenticated",)}),
     "tickets_list": Operation(
@@ -175,7 +208,12 @@ OPERATIONS: dict[str, Operation] = {
         m.DraftRequest,
         {
             401: ("unauthenticated",),
-            403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
+            403: (
+                "origin_not_allowed",
+                "role_not_permitted",
+                "not_ticket_owner",
+                "not_in_public_demo",
+            ),
             404: ("not_found",),
             409: (
                 "ticket_closed",
@@ -278,6 +316,7 @@ OPERATIONS: dict[str, Operation] = {
                 "role_not_permitted",
                 "no_missing_key_for_role",
                 "distinct_approvers_required",
+                "not_in_public_demo",
             ),
             404: ("not_found",),
             409: ("not_pending", "stale_revision", "ticket_not_actionable"),

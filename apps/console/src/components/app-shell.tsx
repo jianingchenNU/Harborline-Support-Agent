@@ -8,6 +8,7 @@ import { type ReactNode, useState } from "react";
 import { api, ApiError } from "@/api/client";
 import { UserContext, useSession } from "@/api/session";
 import type { SignedInUser } from "@/api/types";
+import { DemoNotice } from "@/components/demo-notice";
 import { LiveStrip } from "@/components/live-strip";
 import { ErrorState, LoadingState } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       <Header user={session.data} />
       <LiveStrip />
+      <DemoNotice />
       <main id="content" className="mx-auto max-w-6xl p-6">
         {children}
       </main>

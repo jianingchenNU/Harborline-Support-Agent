@@ -18,6 +18,7 @@ data/raw/
 data/build/
 data/snapshots/
 data/live/
+data/public/
 # Node
 node_modules/
 .secrets/

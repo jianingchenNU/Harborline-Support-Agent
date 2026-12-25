@@ -23,7 +23,7 @@ from agent.drafting.guard_model import ROLE as GUARD_ROLE
 from agent.drafting.guard_model import reply_text_guard
 from agent.drafting.text_check import job_guard
 from agent.llm.router import ModelRouter, build_runtime_router
-from api import draft_requests, live_demo, replies, sender_checks, sessions
+from api import draft_requests, live_demo, public_demo, replies, sender_checks, sessions
 from api.approvals import minting
 from api.approvals import routes as approval_routes
 from api.approvals.service import REPLY_GUARD_TIMEOUT_S, ReplyGuard
@@ -226,11 +226,23 @@ def create_app(
             own_domains=settings.own_mail_domains,
             # M6.4: under the fixed demo clock the token rows expire on the real clock
             wall_clock=utcnow if settings.demo_clock else None,
+            public_demo=settings.public_demo,
         )
     )
     app.include_router(
         sessions.build_router(
-            session_factory=session_factory, clock=clock, session_clock=session_clock
+            session_factory=session_factory,
+            clock=clock,
+            session_clock=session_clock,
+            token_login=not settings.public_demo,
+        )
+    )
+    app.include_router(
+        public_demo.build_router(
+            session_factory=session_factory,
+            clock=clock,
+            session_clock=session_clock,
+            state_file=settings.public_demo_state,
         )
     )
     app.include_router(
@@ -243,7 +255,9 @@ def create_app(
         )
     )
     app.include_router(
-        draft_requests.build_router(session_factory=session_factory, enqueuer=enqueuer)
+        draft_requests.build_router(
+            session_factory=session_factory, enqueuer=enqueuer, public_demo=settings.public_demo
+        )
     )
     app.include_router(
         sender_checks.build_router(session_factory=session_factory, checker=enqueuer)
@@ -269,7 +283,12 @@ def create_app(
     # Approver authentication (M5.4a, m5b-plan §3.1): /v1/approvals and /v1/tickets need a
     # personal access token, checked before routing and body validation (401 for every cause).
     # The inbound webhook keeps its HMAC.
-    app.add_middleware(PatAuthMiddleware, session_factory=session_factory, clock=clock)
+    app.add_middleware(
+        PatAuthMiddleware,
+        session_factory=session_factory,
+        clock=clock,
+        accept_tokens=not settings.public_demo,
+    )
     # M7.B4: added later, so it runs first: origin rule, session cookie, private answers
     app.add_middleware(
         sessions.SessionAuthMiddleware,
@@ -278,6 +297,8 @@ def create_app(
         session_clock=session_clock,
         console_origin=settings.console_origin,
     )
+    if settings.public_demo:  # M9.1: the outermost of the three
+        app.add_middleware(public_demo.RequestLimitMiddleware, clock=session_clock)
 
     @app.exception_handler(Unauthenticated)
     async def _unauthenticated(  # pyright: ignore[reportUnusedFunction]

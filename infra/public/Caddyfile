@@ -1,0 +1,37 @@
+# The only way in. SITE_ADDRESS: ":80" on this machine, the domain on the server (then Caddy gets
+# the certificate itself). No access log: no visitor's address is written down.
+{
+	admin off
+}
+
+http://127.0.0.1:2020 {
+	respond 200
+}
+
+{$SITE_ADDRESS} {
+	# What the API counts requests by. Set here for every request, so a visitor cannot choose it.
+	request_header X-Harborline-Client {remote_host}
+	request_body {
+		max_size 256KB
+	}
+	header Strict-Transport-Security "max-age=86400"
+
+	# The four areas of the console, plain segments only (as apps/console/next.config.ts)
+	@api path_regexp ^/v1/(auth|tickets|approvals|live)(/[A-Za-z0-9_-]+)*$
+	handle @api {
+		reverse_proxy api:8000
+	}
+	@other path /v1 /v1/*
+	handle @other {
+		respond 404
+	}
+	handle {
+		reverse_proxy console:3000
+	}
+	handle_errors 502 503 504 {
+		header Content-Type application/json
+		header Cache-Control no-store
+		header Retry-After 30
+		respond `{"error":"demo_not_ready"}` 503
+	}
+}

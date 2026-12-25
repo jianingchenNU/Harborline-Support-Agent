@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
 
-from api import draft_requests, live_demo, replies, sender_checks, sessions
+from api import draft_requests, live_demo, public_demo, replies, sender_checks, sessions
 from api.approvals import routes as approval_routes
 from api.console import routes as console_routes
 from api.console.operations import OPERATIONS
@@ -68,6 +69,14 @@ def contract_document() -> dict[str, Any]:
             session_factory=_not_used,
             clock=lambda: datetime.now(UTC),
             session_clock=lambda: datetime.now(UTC),
+        )
+    )
+    app.include_router(
+        public_demo.build_router(
+            session_factory=_not_used,
+            clock=lambda: datetime.now(UTC),
+            session_clock=lambda: datetime.now(UTC),
+            state_file=Path("on"),  # so that the body is documented
         )
     )
     app.include_router(

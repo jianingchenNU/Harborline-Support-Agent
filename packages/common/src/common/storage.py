@@ -125,5 +125,13 @@ class S3ObjectStore:
                 raise
         return True
 
+    async def clear(self) -> None:
+        """Delete every object of the bucket (the hourly reset of the public demo only)."""
+        async with self._client() as client:
+            pages = client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket)
+            keys = [item["Key"] async for page in pages for item in page.get("Contents", [])]
+            for key in keys:
+                await client.delete_object(Bucket=self.bucket, Key=key)
+
 
 __all__ = ["InMemoryObjectStore", "ObjectStore", "S3ObjectStore", "raw_mime_key"]

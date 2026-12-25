@@ -13,7 +13,7 @@ LOGISTICS_ALEMBIC := $(UV) run --frozen alembic -c services/logistics-mock/alemb
 # MCP_MIGRATE_DATABASE_URL; the runtime role `mcp_app` (MCP_DATABASE_URL) gets grants only).
 MCP_ALEMBIC := $(UV) run --frozen alembic -c services/commerce-mcp/alembic.ini
 
-.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo demo-ui demo-live demo-record kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
+.PHONY: test-only test-db-clean link-env dump odoo-fresh help sync lint fmt typecheck test check migrate alembic-check env up up-rag up-obs up-lite down logs ps data odoo-bootstrap odoo-snapshot test-odoo-addon test-odoo seed seed-fixtures reset-odoo hooks eval demo demo-ui demo-live demo-record demo-public demo-public-down demo-public-bundle demo-public-reset kb-ingest kb-cache kb-tune kb-rerank-compare console-install console-check console-audit console-contract console-lock console-types console-types-check
 
 help: ## List targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -183,13 +183,39 @@ demo-ui: demo ## The demo with a person: the same emails on the same database, b
 
 # Record the demo again: the demo stack on a fresh database without its worker, then the recorder on
 # this machine in the worker's place. It waits for the old worker's sign of life to expire (60 s).
-DEMO_RUN = HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake
-demo-record: ## Record the demo set again with real models (costs money, on the ledger; run make demo first)
+demo-record: env ## Record the demo set again with real models (costs money, on the ledger; run make demo first)
 	$(COMPOSE) --profile erp --profile rag stop api worker commerce-mcp logistics-mock console
 	$(UV) run --frozen python scripts/demo_db.py reset
-	$(DEMO_RUN) $(COMPOSE) --profile erp --profile rag up -d --no-deps --force-recreate --wait logistics-mock commerce-mcp api
+	HARBORLINE_DB_NAME=harborline_demo HARBORLINE_VALKEY_DB=2 HARBORLINE_FIXED_NOW=2026-12-08T10:00:00Z MODEL_MODE=replay ERP_ADAPTER=fake $(COMPOSE) --profile erp --profile rag up -d --no-deps --force-recreate --wait logistics-mock commerce-mcp api
 	@sleep 65
 	$(UV) run --frozen python scripts/demo_db.py run -- $(MAKE) test-live SUITE=demo
+
+# The public demo (M9.1): the production compose file on this machine, on 127.0.0.1. It has its own
+# containers, volumes and secrets (data/public, not in git) and stays apart from the dev stack, which
+# is used only to make the bundle: Postgres for the demo database, the search model for a stale
+# template. No model key: it refuses to start with one set.
+PUBLIC_DIR := $(CURDIR)/data/public
+PUBLIC_COMPOSE = PUBLIC_DIR=$(PUBLIC_DIR) docker compose --env-file $(PUBLIC_DIR)/secrets/settings.env -f infra/compose.prod.yml
+demo-public-bundle: env
+	$(COMPOSE) --profile rag up -d --wait --wait-timeout 1800 postgres tei-embed
+	$(COMPOSE) run --rm pg-bootstrap
+	$(COMPOSE) --profile erp stop api worker commerce-mcp logistics-mock
+	$(UV) run --frozen python scripts/demo_db.py template
+	$(UV) run --frozen python -m scripts.public_demo bundle $(PUBLIC_DIR)
+
+demo-public: ## The public demo as it will run on the server: http://localhost:8088, recorded answers, one-click sign-in, reset every hour
+	@$(UV) run --frozen python -m scripts.public_demo key-check
+	$(MAKE) demo-public-bundle
+	@./infra/public/make-secrets.sh $(PUBLIC_DIR)
+	$(COMPOSE) build api worker commerce-mcp logistics-mock console
+	$(PUBLIC_COMPOSE) up -d --force-recreate --wait --wait-timeout 600
+	@echo "The public demo runs: open http://localhost:8088 (localhost, not 127.0.0.1). To end it: make demo-public-down"
+
+demo-public-reset: ## Start the running public demo again now instead of at the next hour
+	$(PUBLIC_COMPOSE) restart reset
+
+demo-public-down: ## End the public demo (its volumes stay)
+	$(PUBLIC_COMPOSE) down
 
 # The live demo (M8.1, owner 2026-12-24): the demo stack with real models, on this machine only.
 # infra/compose.live.yml gives the key to the worker and to nothing else; this target alone uses

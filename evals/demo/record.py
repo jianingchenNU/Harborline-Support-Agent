@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 
 SUITE = "demo"
 RECORDED_PATH = DEMO_DIR / "recorded.json"
+SEARCH_DIR = DEMO_DIR / "search"  # the searches of the four mails, for the public demo
 REPO_ROOT = DEMO_DIR.parents[1]
 EXIT_OK, EXIT_MISSES, EXIT_REFUSED, EXIT_NO_KEY = 0, 1, 2, 3
 EXIT_FAILED_OUTCOMES = 1  # M6.4: a demo outcome not as expected (like a miss: the run failed)
@@ -495,6 +496,26 @@ class StackRunner:
         self._out = out
         self._api_url = api_url
         self._mailpit_url = mailpit_url
+        self._searches: Any = None
+
+    def _search(self, settings: Settings) -> Any:
+        """The two search models; what they answer is kept for the public demo (M9.1)."""
+        import httpx
+
+        from rag.embedding import TeiEmbedder
+        from rag.rerank import TeiReranker
+        from rag.search_cache import KbCache, RecordingEmbedder, RecordingReranker
+
+        embed, rerank = str(settings.tei_embed_url), str(settings.tei_rerank_url)
+        revisions = [str(httpx.get(f"{u}/info").json()["model_sha"]) for u in (embed, rerank)]
+        cache = KbCache.empty(
+            settings.embedding_model, revisions[0], settings.rerank_model, revisions[1]
+        )
+        self._searches = cache
+        return (
+            RecordingEmbedder(TeiEmbedder(embed, settings.embedding_model), cache),
+            RecordingReranker(TeiReranker(rerank, settings.rerank_model), cache),
+        )
 
     def _worker(self, clock: datetime) -> Any:
         from uuid import UUID
@@ -544,7 +565,14 @@ class StackRunner:
 
         async def startup(ctx: dict[str, Any]) -> None:
             # the demo clock for the run; the real clock for the reply rate window (M6.4)
-            await wm.start(ctx, settings, models=models, clock=lambda: clock, wall_clock=utcnow)
+            await wm.start(
+                ctx,
+                settings,
+                models=models,
+                clock=lambda: clock,
+                wall_clock=utcnow,
+                search=self._search(settings),
+            )
 
         kwargs: dict[str, Any] = {
             k: v
@@ -632,6 +660,8 @@ class StackRunner:
             with contextlib.suppress(asyncio.CancelledError, Exception):  # stopping, then closing
                 await task
             await worker.close()
+        if self._searches is not None:
+            self._searches.save(SEARCH_DIR)
         misses: dict[str, list[str]] = {}
         built: Callable[[], list[Any]] | None = getattr(self._models, "built", None)
         models: list[Any] = built() if built is not None else []

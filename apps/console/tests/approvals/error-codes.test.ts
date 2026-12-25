@@ -15,7 +15,7 @@ function codes(operation: string): string[] {
 test.each([
   ["ApprovalsList", 3],
   ["ApprovalsDetail", 4],
-  ["ApprovalsDecide", 19],
+  ["ApprovalsDecide", 20],
 ])("every error code of %s has a text of its own", (operation, count) => {
   expect(codes(operation)).toHaveLength(count);
   const texts = codes(operation).map((code) => errorText(new ApiError(418, code)));

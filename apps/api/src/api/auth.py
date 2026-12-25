@@ -141,10 +141,13 @@ class PatAuthMiddleware:
         *,
         session_factory: Callable[[], Any],
         clock: Callable[[], datetime],
+        accept_tokens: bool = True,
     ) -> None:
+        """`accept_tokens`: False in the public demo, where only a console session counts."""
         self.app = app
         self.session_factory = session_factory
         self.clock = clock
+        self.accept_tokens = accept_tokens
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not is_protected(str(scope.get("path", ""))):
@@ -155,7 +158,8 @@ class PatAuthMiddleware:
             return
         values = Headers(scope=scope).getlist("authorization")
         header = values[0] if len(values) == 1 else None
-        if bearer_token(header) is None:  # shape first: no database read
+        # shape first: no database read
+        if bearer_token(header) is None or not self.accept_tokens:
             await unauthenticated_response()(scope, receive, send)
             return
         try:

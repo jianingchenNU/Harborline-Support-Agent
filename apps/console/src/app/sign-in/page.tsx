@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { SignInForm } from "@/components/sign-in-form";
+import { SignIn } from "@/components/sign-in";
 
 export const metadata: Metadata = { title: "Sign in | Harborline Support Agent" };
 
@@ -11,7 +11,7 @@ export default function SignInPage() {
         <p className="text-sm text-muted-foreground">Harborline Support Agent</p>
         <h1 className="text-2xl font-semibold">Sign in to the console</h1>
       </div>
-      <SignInForm />
+      <SignIn />
     </main>
   );
 }

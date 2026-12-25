@@ -1,0 +1,355 @@
+# The public demo (M9.1, owner 2026-12-25): recorded answers, fake ERP, a new start every hour.
+# Started by `make demo-public` on this machine and by scripts/deploy_public.sh on the server, always
+# with --env-file <PUBLIC_DIR>/secrets/settings.env (made by infra/public/make-secrets.sh).
+# PUBLIC_DIR holds what is not in an image: secrets/ (made on that machine), bundle/ (made by
+# scripts/public_demo.py) and state/.
+# Only Caddy has ports and a way out; all others are on an internal network. The memory limits add
+# up to less than 3 GB (tests/unit/tooling/test_m9_public_compose.py).
+name: ${COMPOSE_PROJECT_NAME:-harborline-public}
+
+x-service: &service
+  restart: unless-stopped
+  networks: [inside]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+
+x-stateful: &stateful  # images that start as root and change to their own user
+  restart: unless-stopped
+  networks: [inside]
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+
+x-demo: &demo
+  HARBORLINE_PUBLIC_DEMO_STATE: /run/harborline/demo/state.json
+  HARBORLINE_FIXED_NOW: "2026-12-08T10:00:00Z"
+  # The word "yes", never the key: with a key set where the stack is started, nothing starts.
+  HARBORLINE_ANTHROPIC_KEY_PRESENT: ${ANTHROPIC_API_KEY:+yes}
+
+x-app-env: &app-env
+  <<: *demo
+  HOME: /tmp
+  ENVIRONMENT: prod
+  VALKEY_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379/2
+  S3_ENDPOINT_URL: http://minio:9000
+  S3_BUCKET: harborline-messages
+  S3_ACCESS_KEY: harborline
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+  EMAIL_WEBHOOK_SECRET: ${EMAIL_WEBHOOK_SECRET:?}
+  ERP_ADAPTER: fake
+  MODEL_MODE: replay
+
+x-state: &state
+  type: bind
+  source: ${PUBLIC_DIR:?}/state
+  target: /run/harborline/demo
+  read_only: true
+  bind: {create_host_path: false}
+
+services:
+  caddy:
+    <<: *service
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    networks: [inside, outside]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    mem_limit: 96m
+    memswap_limit: 96m
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ${PUBLIC_DIR}/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "${HTTP_BIND:-127.0.0.1:8088}:80"
+      - "${HTTPS_BIND:-127.0.0.1:8443}:443"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2020/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      console: {condition: service_healthy}
+      api: {condition: service_healthy}
+
+  console:
+    <<: *service
+    image: ${CONSOLE_IMAGE:-harborline/console:dev}
+    read_only: true
+    tmpfs: [/tmp, /srv/console/.next/cache]
+    mem_limit: 256m
+    memswap_limit: 256m
+
+  api:
+    <<: *service
+    image: ${API_IMAGE:-harborline/api:dev}
+    command: [python, -m, common.public_demo, uvicorn, "api.asgi:app", --host, 0.0.0.0, --port, "8000"]
+    user: "${RUN_UID:?}:${RUN_GID:?}"  # may read the signing key (0600)
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 320m
+    memswap_limit: 320m
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql+asyncpg://app_api:${APP_API_DB_PASSWORD:?}@postgres:5432/harborline_demo
+      APPROVAL_SIGNING_KEY_FILE: /run/harborline/approval_signing_key.pem
+      CONSOLE_ORIGIN: ${CONSOLE_ORIGIN:-http://localhost:8088}
+    volumes:
+      - *state
+      - type: bind
+        source: ${PUBLIC_DIR}/secrets/approval_signing_key.pem
+        target: /run/harborline/approval_signing_key.pem
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck: &slow-start
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 180s
+    depends_on:
+      postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+
+  worker:
+    <<: *service
+    image: ${WORKER_IMAGE:-harborline/worker:dev}
+    command: [python, -m, common.public_demo, python, -m, worker]
+    user: "${RUN_UID}:${RUN_GID}"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    memswap_limit: 512m
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql+asyncpg://app_worker:${APP_WORKER_DB_PASSWORD:?}@postgres:5432/harborline_demo
+      CHECKPOINT_DATABASE_URL: postgresql://app_worker:${APP_WORKER_DB_PASSWORD}@postgres:5432/harborline_demo
+      MCP_URL: http://commerce-mcp:8080/mcp
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN:?}
+      CASSETTE_DIR: /srv/harborline/cassettes
+      PRICE_TABLE_PATH: /srv/harborline/prices.yaml
+      KB_SEARCH_CACHE_DIR: /srv/harborline/search  # in place of the two search models
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    volumes:
+      - *state
+      - ${PUBLIC_DIR}/bundle/cassettes:/srv/harborline/cassettes:ro
+      - ${PUBLIC_DIR}/bundle/prices.yaml:/srv/harborline/prices.yaml:ro
+      - ${PUBLIC_DIR}/bundle/search:/srv/harborline/search:ro
+    healthcheck:
+      # Starts a Python of its own (about 100 MB for a moment), so not often
+      test: ["CMD", "python", "-m", "worker", "--check"]
+      interval: 60s
+      timeout: 20s
+      retries: 5
+      start_period: 180s
+      start_interval: 10s
+    depends_on:
+      postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+      mailpit: {condition: service_healthy}
+
+  commerce-mcp:
+    <<: *service
+    image: ${MCP_IMAGE:-harborline/commerce-mcp:dev}
+    command: [python, -m, common.public_demo, uvicorn, "commerce_mcp.asgi:app", --host, 0.0.0.0, --port, "8080"]
+    user: "${RUN_UID}:${RUN_GID}"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      <<: *demo
+      HOME: /tmp
+      MCP_DATABASE_URL: postgresql+asyncpg://mcp_app:${MCP_APP_DB_PASSWORD:?}@postgres:5432/harborline_demo
+      MCP_SERVICE_TOKEN: ${MCP_SERVICE_TOKEN}
+      MCP_ALLOWED_HOSTS: '["commerce-mcp:8080"]'
+      LOGISTICS_URL: http://logistics-mock:8070
+      ERP_ADAPTER: fake
+      ERP_FAKE_SEED_DIR: /srv/commerce-mcp/seed
+      APPROVAL_VERIFY_KEYS_FILE: /run/harborline/approval_verify_keys.json
+    volumes:
+      - *state
+      - ${PUBLIC_DIR}/bundle/seed:/srv/commerce-mcp/seed:ro
+      - type: bind
+        source: ${PUBLIC_DIR}/secrets/approval_verify_keys.json
+        target: /run/harborline/approval_verify_keys.json
+        read_only: true
+        bind: {create_host_path: false}
+    healthcheck:
+      <<: *slow-start
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  logistics-mock:
+    <<: *service
+    image: ${LOGISTICS_IMAGE:-harborline/logistics-mock:dev}
+    command: [python, -m, common.public_demo, uvicorn, "logistics_mock.asgi:app", --host, 0.0.0.0, --port, "8070"]
+    user: "${RUN_UID}:${RUN_GID}"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 192m
+    memswap_limit: 192m
+    environment:
+      <<: *demo
+      HOME: /tmp
+      ENVIRONMENT: prod
+      LOGISTICS_DATABASE_URL: postgresql+asyncpg://logistics:${LOGISTICS_DB_PASSWORD:?}@postgres:5432/harborline_demo
+    volumes: [*state]
+    healthcheck:
+      <<: *slow-start
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8070/healthz', timeout=2)"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  # Every hour: stops the services above, starts the database again from its template, posts the
+  # four mails. The only one that writes the state file, and the only one with the superuser.
+  reset:
+    <<: *service
+    image: ${WORKER_IMAGE:-harborline/worker:dev}
+    command: [python, -m, worker.public_reset]
+    user: "${RUN_UID}:${RUN_GID}"
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 192m
+    memswap_limit: 192m
+    environment:
+      <<: *app-env
+      ADMIN_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/postgres
+    volumes:
+      - type: bind
+        source: ${PUBLIC_DIR}/state
+        target: /run/harborline/demo
+        bind: {create_host_path: false}
+      - ${PUBLIC_DIR}/bundle/mails:/srv/harborline/mails:ro
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q '\"up\"' /run/harborline/demo/state.json"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 180s
+    depends_on:
+      db-init: {condition: service_completed_successfully}
+      valkey: {condition: service_healthy}
+      minio: {condition: service_healthy}
+      mailpit: {condition: service_healthy}
+
+  # Once per start: the roles, and the template database from the bundle when it changed
+  db-init:
+    <<: *service
+    image: &postgres pgvector/pgvector:1.0.0-pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+    restart: "no"
+    user: "${RUN_UID}:${RUN_GID}"
+    entrypoint: ["bash", "/init/init-db.sh"]
+    mem_limit: 128m
+    memswap_limit: 128m
+    environment: &db-passwords
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+      APP_API_DB_PASSWORD: ${APP_API_DB_PASSWORD}
+      APP_WORKER_DB_PASSWORD: ${APP_WORKER_DB_PASSWORD}
+      MCP_DB_PASSWORD: ${MCP_DB_PASSWORD:?}
+      MCP_APP_DB_PASSWORD: ${MCP_APP_DB_PASSWORD}
+      LOGISTICS_DB_PASSWORD: ${LOGISTICS_DB_PASSWORD}
+    volumes:
+      - ${PUBLIC_DIR}/init-db.sh:/init/init-db.sh:ro
+      - ${PUBLIC_DIR}/bundle:/bundle:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  postgres:
+    <<: *stateful
+    image: *postgres
+    command:  # as compose.dev.yml: no row values and no statements in the log
+      - postgres
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_parameter_max_length_on_error=0
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_min_duration_statement=-1
+      - -c
+      - shared_buffers=96MB
+      - -c
+      - max_connections=60
+    shm_size: 64mb
+    mem_limit: 448m
+    memswap_limit: 448m
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: UTC
+      PGTZ: UTC
+    volumes: [pg-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  valkey:
+    <<: *stateful
+    image: valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91
+    entrypoint: ["tini", "--", "sh", "-c"]
+    command:  # as compose.dev.yml: the password is not on the command line; nothing on disk
+      - >-
+        umask 077 && rm -f /tmp/valkey-auth.conf &&
+        printf 'requirepass %s\n' "$$VALKEY_PASSWORD" > /tmp/valkey-auth.conf &&
+        chown valkey:valkey /tmp/valkey-auth.conf &&
+        exec docker-entrypoint.sh /tmp/valkey-auth.conf --maxmemory 32mb
+        --maxmemory-policy noeviction --save "" --appendonly no
+    mem_limit: 64m
+    memswap_limit: 64m
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "VALKEYCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio:
+    <<: *stateful
+    image: cgr.dev/chainguard/minio@sha256:3eca1c5c75b305c0e37c68409620bfce0b3535927ff0fd948992b238e9edc7c1
+    entrypoint: sh
+    command: -c 'mkdir -p /data/harborline-messages && exec minio server --address :9000 /data'
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      MINIO_ROOT_USER: harborline
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+    volumes: [minio-data:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mailpit:
+    <<: *stateful
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    mem_limit: 64m
+    memswap_limit: 64m
+    environment: {MP_MAX_MESSAGES: "500"}
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+networks:
+  inside: {internal: true}
+  outside: {}
+
+volumes:
+  pg-data:
+  minio-data:
+  caddy-data:
+  caddy-config:

@@ -126,6 +126,7 @@ def build_router(
     reply_guard: service.ReplyGuard | None = None,
     own_domains: Iterable[str] = service.DEFAULT_OWN_DOMAINS,
     wall_clock: Callable[[], datetime] | None = None,
+    public_demo: bool = False,
 ) -> APIRouter:
     """`wall_clock` (M6.4): the real clock for the token rows' expiry, given only when the api
     runs on a fixed clock (`mint_tokens`)."""
@@ -318,6 +319,8 @@ def build_router(
         body: service.DecisionBody,
         user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
     ) -> JSONResponse:
+        if public_demo and (body.decision in ("reject", "edit") or body.edited_action is not None):
+            return ApiError(403, "not_in_public_demo").response()  # no recorded answer after it
         await purge_tokens(session_factory)
         key = signing_key()
         now = clock()

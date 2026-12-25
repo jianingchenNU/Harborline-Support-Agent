@@ -44,10 +44,8 @@ from common.storage import ObjectStore, raw_mime_key
 from common.tickets.events import append_event
 from common.tickets.models import Message, Ticket
 from common.tickets.service import open_linked_ticket, open_ticket, routes_to_new_ticket
+from common.webhook import SIGNATURE_HEADER, SIGNATURE_SCHEME, TIMESTAMP_HEADER, sign
 
-TIMESTAMP_HEADER = "X-Harborline-Timestamp"
-SIGNATURE_HEADER = "X-Harborline-Signature"
-SIGNATURE_SCHEME = "v1"
 REPLAY_WINDOW_SECONDS = 300
 INBOUND_JOB = "process_inbound_message"
 RESUME_JOB = "resume_approval"  # the worker job that resumes a parked graph (M5.4c)
@@ -69,12 +67,6 @@ _SUBJECT_TOKEN = re.compile(r"\[HL-#([0-9]{1,18})\]")
 
 
 # --- signature ----------------------------------------------------------------------------
-def sign(secret: str, timestamp: str, body: bytes) -> str:
-    """`v1=` + hex(HMAC-SHA256(secret, timestamp + "." + body))."""
-    mac = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256)
-    return f"{SIGNATURE_SCHEME}={mac.hexdigest()}"
-
-
 class InboundEmailAdapter(Protocol):
     """One email provider's webhook format. A new provider is another implementation."""
 

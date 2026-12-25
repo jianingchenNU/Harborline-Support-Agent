@@ -261,13 +261,14 @@
             }
           },
           "403": {
-            "description": "Not allowed: `origin_not_allowed`, `requester_cannot_approve`, `role_not_permitted`, `no_missing_key_for_role`, `distinct_approvers_required`",
+            "description": "Not allowed: `origin_not_allowed`, `requester_cannot_approve`, `role_not_permitted`, `no_missing_key_for_role`, `distinct_approvers_required`, `not_in_public_demo`",
             "x-error-codes": [
               "origin_not_allowed",
               "requester_cannot_approve",
               "role_not_permitted",
               "no_missing_key_for_role",
-              "distinct_approvers_required"
+              "distinct_approvers_required",
+              "not_in_public_demo"
             ],
             "content": {
               "application/json": {
@@ -345,6 +346,143 @@
         ]
       }
     },
+    "/v1/auth/demo": {
+      "get": {
+        "summary": "The public demo, and who a visitor can sign in as",
+        "description": "Answers in every mode; `on` is false outside the public demo.",
+        "operationId": "auth_demo",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDemo"
+                }
+              }
+            }
+          }
+        },
+        "x-roles": [],
+        "security": []
+      },
+      "post": {
+        "summary": "Sign in to the public demo with one click",
+        "description": "404 outside the public demo. Sets the session cookie for 30 minutes at most.",
+        "operationId": "auth_demo_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoSignInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "headers": {
+              "Set-Cookie": {
+                "description": "`__Host-hl_session`; HttpOnly; Secure; SameSite=Strict; Path=/",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionUser"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed: `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "origin_not_allowed"
+            ]
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "not_found"
+            ]
+          },
+          "422": {
+            "description": "Refused as sent: `validation_error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "validation_error"
+            ]
+          },
+          "429": {
+            "description": "Too many requests from this address: `too_many_requests`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "too_many_requests"
+            ]
+          },
+          "503": {
+            "description": "The demo is starting again: `demo_not_ready`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "demo_not_ready"
+            ]
+          }
+        },
+        "x-roles": [],
+        "parameters": [
+          {
+            "name": "X-Harborline-Console",
+            "in": "header",
+            "required": false,
+            "description": "Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "security": []
+      }
+    },
     "/v1/auth/login": {
       "post": {
         "summary": "Sign in with a personal access token",
@@ -403,6 +541,19 @@
             },
             "x-error-codes": [
               "origin_not_allowed"
+            ]
+          },
+          "404": {
+            "description": "Not found: `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "x-error-codes": [
+              "not_found"
             ]
           },
           "422": {
@@ -1261,11 +1412,12 @@
             }
           },
           "403": {
-            "description": "Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`",
+            "description": "Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`, `not_in_public_demo`",
             "x-error-codes": [
               "origin_not_allowed",
               "role_not_permitted",
-              "not_ticket_owner"
+              "not_ticket_owner",
+              "not_in_public_demo"
             ],
             "content": {
               "application/json": {
@@ -3876,6 +4028,56 @@
           }
         }
       },
+      "DemoPerson": {
+        "properties": {
+          "person": {
+            "type": "string",
+            "enum": [
+              "sam",
+              "fei"
+            ],
+            "title": "Person"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "supervisor",
+              "finance"
+            ],
+            "title": "Role"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "person",
+          "name",
+          "role"
+        ],
+        "title": "DemoPerson"
+      },
+      "DemoSignInBody": {
+        "properties": {
+          "person": {
+            "type": "string",
+            "enum": [
+              "sam",
+              "fei"
+            ],
+            "title": "Person"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "person"
+        ],
+        "title": "DemoSignInBody"
+      },
       "DiscardResult": {
         "properties": {
           "draft_id": {
@@ -4236,7 +4438,10 @@
               "edit_rejected_by_policy",
               "reply_text_rejected",
               "mint_failed",
-              "mint_refused"
+              "mint_refused",
+              "not_in_public_demo",
+              "too_many_requests",
+              "demo_not_ready"
             ],
             "title": "Error"
           },
@@ -5071,6 +5276,43 @@
         ],
         "title": "PhotoSummary",
         "description": "What the vision model saw in a photo (model output, untrusted text)."
+      },
+      "PublicDemo": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/DemoPerson"
+            },
+            "type": "array",
+            "title": "People",
+            "description": "Who a visitor can sign in as; empty when off."
+          },
+          "next_reset_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Reset At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "on",
+          "people",
+          "next_reset_at"
+        ],
+        "title": "PublicDemo",
+        "description": "The public demo: recorded answers, a fictional company, a new start every hour."
       },
       "ReleaseBlock": {
         "properties": {
