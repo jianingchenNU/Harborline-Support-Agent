@@ -21,6 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { MoneyText } from "@/components/values";
 import { useDecision } from "@/hooks/use-decision";
+import { LOCAL_DEMO_ONLY, useSwitchedOff } from "@/hooks/use-public-demo";
 import { type EditableAmount, editableAmounts, parseAmount } from "@/lib/approval-amount";
 import { type Offer, offerFor, reviewedVersion, revisionOf } from "@/lib/approval-keys";
 import { changedText, type ReplyInput, splitSignature } from "@/lib/reply-text";
@@ -129,6 +130,7 @@ function DecisionForm({
   const [open, setOpen] = useState<Kind | null>(null);
   const [closed, setClosed] = useState<Kind | null>(null); // whose button gets the focus back
   const editable = editableAmounts(approval);
+  const switchedOff = useSwitchedOff();
   const offered: Readonly<Record<Kind, boolean>> = {
     approve: offer.approve,
     edit: offer.change && editable.length > 0,
@@ -158,19 +160,25 @@ function DecisionForm({
     (kind) => offered[kind],
   );
   if (buttons.length === 0) return null;
+  const off = (kind: Kind) => switchedOff && (kind === "edit" || kind === "reject");
   return (
     <div className="flex flex-wrap gap-2">
       {buttons.map((kind) => (
         <Button
           key={kind}
           variant={kind === "approve" ? "default" : "outline"}
-          disabled={locked}
+          disabled={locked || off(kind)}
           autoFocus={closed === kind}
           onClick={() => setOpen(kind)}
         >
           {OPEN_TEXT[kind]}
         </Button>
       ))}
+      {buttons.some(off) && (
+        <p className="w-full text-sm">
+          “Reject”, “Change the amount” and “Draft with AI” {LOCAL_DEMO_ONLY}
+        </p>
+      )}
     </div>
   );
 }

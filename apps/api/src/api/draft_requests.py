@@ -129,7 +129,10 @@ def _answer(row: DraftSuggestion) -> m.DraftRequest:
 
 
 def build_router(
-    *, session_factory: Callable[[], AsyncSession], enqueuer: SuggestionEnqueuer
+    *,
+    session_factory: Callable[[], AsyncSession],
+    enqueuer: SuggestionEnqueuer,
+    public_demo: bool = False,
 ) -> APIRouter:
     router = APIRouter(prefix="/v1")
 
@@ -139,6 +142,8 @@ def build_router(
         body: m.DraftRequestBody,
         user: AuthenticatedUser = Depends(authenticated_user),  # noqa: B008
     ) -> Any:
+        if public_demo:  # an instruction has no recorded answer
+            return ApiError(403, "not_in_public_demo").response()
         try:
             async with session_factory() as session, session.begin():
                 row = await request_draft(session, user, ticket_id, body.instruction)

@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "gn-07"
+  ],
+  "key": "93051d0f4c7f6092e137af8ca229c5460b18a2bcd491e0f1172257e4c774e663",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-25T00:01:33Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"shortage_wrong_item\",\"text\":\"Thank you for counting NH-6120 and for the details. Our order record shows 400 pcs of W-352 (oak serving board 45 cm) on this order, and you report receiving 340. Your shortage claim CLM-2026-0001 is registered with status submitted. The eligible amount calculated for it is EUR 750.00, and it needs internal approval before any refund can be decided.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c2\",\"verdict:shortage_wrong_item\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"We have noted that you want a refund and not a replacement or a credit. No refund has been issued on this order so far, and the refund request is still subject to the approval mentioned above.\",\"citations\":[\"tool:s0-c5\",\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c2",
+            "verdict:shortage_wrong_item"
+          ],
+          "decline": null,
+          "subtask": "shortage_wrong_item",
+          "text": "Thank you for counting NH-6120 and for the details. Our order record shows 400 pcs of W-352 (oak serving board 45 cm) on this order, and you report receiving 340. Your shortage claim CLM-2026-0001 is registered with status submitted. The eligible amount calculated for it is EUR 750.00, and it needs internal approval before any refund can be decided."
+        },
+        {
+          "citations": [
+            "tool:s0-c5",
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "We have noted that you want a refund and not a replacement or a credit. No refund has been issued on this order so far, and the refund request is still subject to the approval mentioned above."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5501,
+      "output_tokens": 1137
+    }
+  },
+  "suite": "golden-test"
+}

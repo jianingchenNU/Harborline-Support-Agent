@@ -98,6 +98,7 @@ from agent.drafting.models import (
     HANDOFF_KIND,
     HANDOFF_POOL,
     HANDOFF_REASONS,
+    MAX_PARAGRAPHS,
     DraftOutput,
     KbDraftOutput,
 )
@@ -132,6 +133,7 @@ from common.reply_numbers import reply_evidence_from
 from common.tickets.actionable import agent_actionable
 from common.tickets.events import append_event
 from common.tickets.models import Message, TicketEvent
+from guards.output import evidence_from, undeclared_amounts
 from policy.sops.registry import default_sop_registry
 from rag.retrieval import RetrievalParams
 
@@ -161,6 +163,7 @@ NEEDS_INFO = "needs_info"
 UNVERIFIED_RECIPIENT = "unverified_recipient"
 DOCUMENT_TYPE = "document_type"
 SEND_DOCUMENT = "send_document"
+STATED_AMOUNT = "stated_amount"  # a commitment that code declared
 REPLY, CLARIFYING, DECLINE = "reply", "clarifying_question", "decline"
 READY, SUPERSEDED, APPROVED = "ready", "superseded", "approved"
 MAX_KB_QUERY_CHARS = 2000
@@ -597,6 +600,22 @@ def claimed_facts(sop_results: Sequence[Mapping[str, Any]]) -> list[Fact]:
     return found
 
 
+def commitments_of(output: DraftOutput, body: str, data: DraftContextInput) -> list[dict[str, Any]]:
+    """What the model declared and, added by code, every authorised amount that the text states
+    without a declaration (owner 2026-12-24: no reason to write the draft again)."""
+    declared = [c.model_dump(mode="json") for c in output.commitments]
+    try:
+        evidence = evidence_from(
+            verdicts=[view for _, view in data.verdicts], executed=data.executed, tools=[], kb=[]
+        )
+        missing = undeclared_amounts(body, declared, evidence, lang=data.language)
+    except Exception:  # the output guard reads the same text and holds the draft
+        _log.warning("undeclared_amounts_failed")
+        return declared
+    added = [{"kind": STATED_AMOUNT, "amount_minor": m, "currency": c} for m, c in missing]
+    return [*declared, *added][:MAX_PARAGRAPHS]  # the limit of `DraftOutput.commitments`
+
+
 def facts_of(data: DraftContextInput, cited: Sequence[str]) -> list[Fact]:
     """M8.0: what the model check judges the draft against: every fact of the context, and of the
     retrieved documents those the draft cites."""
@@ -784,7 +803,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 body_text=rendered.body_text,
                 paragraphs=[p.model_dump(mode="json") for p in output.paragraphs],
                 citations=_citations(output),
-                commitments=[c.model_dump(mode="json") for c in output.commitments],
+                commitments=commitments_of(output, rendered.body_text, data),
                 status=READY,
                 author=ACTOR,
                 evidence_snapshot=snapshot,

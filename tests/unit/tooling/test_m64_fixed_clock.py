@@ -299,7 +299,7 @@ def test_only_make_demo_sets_the_variable() -> None:
 
     recipes = makefile_recipes()
     holders = [t for t, (_d, body) in recipes.items() if any(ENV in x for x in body)]
-    assert holders == ["demo"], holders
+    assert holders == ["demo", "demo-record"], holders
     demo = "\n".join(recipes["demo"][1])
     assert re.search(rf"{ENV}=\d{{4}}-\d{{2}}-\d{{2}}T\d{{2}}:\d{{2}}:\d{{2}}Z", demo)
     makefile = src("Makefile")
@@ -347,4 +347,5 @@ def test_no_other_production_file_mentions_the_variable() -> None:
                     continue
                 if ENV in path.read_text(encoding="utf-8", errors="ignore"):
                     found.add(str(path.relative_to(REPO)))
-    assert found - allowed == {"infra/compose.dev.yml"}, found - allowed
+    public_demo = {"infra/compose.prod.yml", "apps/worker/src/worker/public_reset.py"}
+    assert found - allowed == {"infra/compose.dev.yml"} | public_demo, found - allowed

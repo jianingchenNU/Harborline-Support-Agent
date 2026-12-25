@@ -36,6 +36,7 @@ from common.money import Money
 
 Role = Literal["specialist", "supervisor", "finance", "compliance", "admin"]
 KeyRole = Literal["supervisor", "finance"]
+DemoPersonId = Literal["sam", "fei"]
 Tier = Literal["R1", "R2", "R3"]
 RequestStatus = Literal[
     "awaiting_approval", "approved", "rejected", "taken_over", "voided", "expired", "consumed"
@@ -121,6 +122,9 @@ ErrorCode = Literal[
     "reply_text_rejected",
     "mint_failed",
     "mint_refused",
+    "not_in_public_demo",
+    "too_many_requests",
+    "demo_not_ready",
 ]
 
 MAX_COMMENT_CHARS = 1000
@@ -236,6 +240,24 @@ class SessionUser(_Model):
     user_id: UUID
     name: str
     roles: list[Role]
+
+
+class DemoPerson(_Model):
+    person: DemoPersonId
+    name: str
+    role: KeyRole
+
+
+class PublicDemo(_Model):
+    """The public demo: recorded answers, a fictional company, a new start every hour."""
+
+    on: bool
+    people: list[DemoPerson] = Field(description="Who a visitor can sign in as; empty when off.")
+    next_reset_at: datetime | None
+
+
+class DemoSignInBody(_Model):
+    person: DemoPersonId
 
 
 # --- approvals --------------------------------------------------------------------------------

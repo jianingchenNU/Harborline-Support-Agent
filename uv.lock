@@ -860,6 +860,7 @@ dependencies = [
     { name = "arq" },
     { name = "harborline-agent" },
     { name = "harborline-common" },
+    { name = "httpx" },
     { name = "redis" },
 ]
 
@@ -868,6 +869,7 @@ requires-dist = [
     { name = "arq", specifier = "==0.28.0" },
     { name = "harborline-agent", editable = "packages/agent" },
     { name = "harborline-common", editable = "packages/common" },
+    { name = "httpx", specifier = "==0.29.0" },
     { name = "redis", specifier = "==5.3.1" },
 ]
 

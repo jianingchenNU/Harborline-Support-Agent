@@ -224,6 +224,35 @@ demo buyers, their orders at the start and their tickets that are not closed) an
 stores and queues it as the webhook does; `ticket_id` makes it an answer on that ticket (404 when the buyer
 has no mail there); `photo` is one JPEG or PNG as base64, up to 5 MB. Every signed-in role may use them.
 
+**Public demo (M9.1, owner 2026-12-25).** On only when `HARBORLINE_PUBLIC_DEMO_STATE` names the state file of the
+demo stack (`Settings.public_demo_state`). The API and the worker then refuse to start unless models are replayed,
+the ERP is the fake one, the database is `harborline_demo`, the clock is the fixed demo clock, live models are off
+and no Anthropic key is set (`ANTHROPIC_API_KEY`, or `HARBORLINE_ANTHROPIC_KEY_PRESENT`, which the compose file
+sets to `yes` instead of passing a key on). The message never shows a value.
+
+- `GET /v1/auth/demo` needs no sign-in and answers in every mode: `{on, people, next_reset_at}`. Off: `on` false,
+  `people` empty, `next_reset_at` null. On: `people` is `[{person: "sam", name: "Sam", role: "supervisor"},
+  {person: "fei", name: "Fei", role: "finance"}]`; `next_reset_at` comes from the state file, null when it
+  cannot be read.
+- `POST /v1/auth/demo` with `{person: "sam" | "fei"}` signs in without a token. Checks in this order: the origin rule of
+  a login (403 `origin_not_allowed`); demo off: 404 `not_found`, whatever the body is; body not JSON of this form:
+  422; more than 10 tries per address and minute: 429; the account is missing, inactive, does not have
+  exactly the one role above, or has no usable token row labelled `public-demo`: 503 `demo_not_ready`. Else 200 with
+  the `SessionUser` and the same cookie as a login. The session lives **30 minutes** at most, on the real clock, with
+  the same idle limit; a session of the cookie sent along is ended (`signed_out`). Its token row is the newest one
+  labelled `public-demo` of that person that is neither revoked nor expired. Nobody knows that token: only its
+  digest exists. No other account can be reached, whatever is sent.
+- Every other way in is closed while the demo is on: `POST /v1/auth/login` is 404 `not_found`, and a request with an
+  Authorization header is 401 also with a valid access token.
+- Refused with 403 `not_in_public_demo`, before anything is read or written: `POST .../approvals/{id}/decision` with
+  `decision` `reject` or `edit` or with an `edited_action`, and `POST .../tickets/{id}/draft-requests`. An invalid body stays 422.
+- **Request limit:** on the console's paths (`/v1/auth`, `/v1/tickets`, `/v1/approvals`, `/v1/live`) one address
+  may send 300 requests per minute, 30 of them other than GET or HEAD; more are 429 `too_many_requests` with `Retry-After` (whole seconds, at
+  least 1), before any database read. The address is the header `X-Harborline-Client`, which the proxy in front
+  sets and overwrites; an IPv6 address counts by its /64; a missing, repeated or unreadable value counts as one shared address.
+  Caddy takes request bodies up to 4 KB. At most 10,000 addresses are remembered, in memory only and never logged. Without the public demo there is no limit
+  and the header means nothing.
+
 **The model check of a person's text in live mode (M8.1).** `reply-check` asks the worker (`check_reply_text`)
 and waits up to 25 s; without an answer `model_check` is `not_checked`. The text waits in Valkey for at most a
 minute and is not in the job's arguments. Sending a reply and deciding an approval never wait for it.

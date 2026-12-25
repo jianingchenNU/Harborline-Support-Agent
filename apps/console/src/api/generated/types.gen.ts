@@ -791,6 +791,34 @@ export type DecisionResult = ({
 } & DecisionEnded);
 
 /**
+ * DemoPerson
+ */
+export type DemoPerson = {
+    /**
+     * Person
+     */
+    person: 'sam' | 'fei';
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Role
+     */
+    role: 'supervisor' | 'finance';
+};
+
+/**
+ * DemoSignInBody
+ */
+export type DemoSignInBody = {
+    /**
+     * Person
+     */
+    person: 'sam' | 'fei';
+};
+
+/**
  * DiscardResult
  */
 export type DiscardResult = {
@@ -988,7 +1016,7 @@ export type ErrorBody = {
     /**
      * Error
      */
-    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'reply_in_progress' | 'no_verified_address' | 'reply_exists' | 'draft_in_progress' | 'too_many_drafts' | 'draft_not_usable' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused';
+    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'reply_in_progress' | 'no_verified_address' | 'reply_exists' | 'draft_in_progress' | 'too_many_drafts' | 'draft_not_usable' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused' | 'not_in_public_demo' | 'too_many_requests' | 'demo_not_ready';
     /**
      * Status
      *
@@ -1461,6 +1489,28 @@ export type PhotoSummary = {
      * Description
      */
     description: string;
+};
+
+/**
+ * PublicDemo
+ *
+ * The public demo: recorded answers, a fictional company, a new start every hour.
+ */
+export type PublicDemo = {
+    /**
+     * On
+     */
+    on: boolean;
+    /**
+     * People
+     *
+     * Who a visitor can sign in as; empty when off.
+     */
+    people: Array<DemoPerson>;
+    /**
+     * Next Reset At
+     */
+    next_reset_at: string | null;
 };
 
 /**
@@ -2354,7 +2404,7 @@ export type ApprovalsDecideErrors = {
      */
     401: ErrorBody;
     /**
-     * Not allowed: `origin_not_allowed`, `requester_cannot_approve`, `role_not_permitted`, `no_missing_key_for_role`, `distinct_approvers_required`
+     * Not allowed: `origin_not_allowed`, `requester_cannot_approve`, `role_not_permitted`, `no_missing_key_for_role`, `distinct_approvers_required`, `not_in_public_demo`
      */
     403: ErrorBody;
     /**
@@ -2386,6 +2436,69 @@ export type ApprovalsDecideResponses = {
 
 export type ApprovalsDecideResponse = ApprovalsDecideResponses[keyof ApprovalsDecideResponses];
 
+export type AuthDemoData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/auth/demo';
+};
+
+export type AuthDemoResponses = {
+    /**
+     * Successful Response
+     */
+    200: PublicDemo;
+};
+
+export type AuthDemoResponse = AuthDemoResponses[keyof AuthDemoResponses];
+
+export type AuthDemoSignInData = {
+    body: DemoSignInBody;
+    headers?: {
+        /**
+         * Required, with the value `1`, on every POST of the console (403 `origin_not_allowed` without it); not needed with an access token in the Authorization header.
+         */
+        'X-Harborline-Console'?: '1';
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/auth/demo';
+};
+
+export type AuthDemoSignInErrors = {
+    /**
+     * Not allowed: `origin_not_allowed`
+     */
+    403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
+    /**
+     * Refused as sent: `validation_error`
+     */
+    422: ErrorBody;
+    /**
+     * Too many requests from this address: `too_many_requests`
+     */
+    429: ErrorBody;
+    /**
+     * The demo is starting again: `demo_not_ready`
+     */
+    503: ErrorBody;
+};
+
+export type AuthDemoSignInError = AuthDemoSignInErrors[keyof AuthDemoSignInErrors];
+
+export type AuthDemoSignInResponses = {
+    /**
+     * Successful Response
+     */
+    200: SessionUser;
+};
+
+export type AuthDemoSignInResponse = AuthDemoSignInResponses[keyof AuthDemoSignInResponses];
+
 export type AuthLoginData = {
     body: LoginBody;
     headers?: {
@@ -2408,6 +2521,10 @@ export type AuthLoginErrors = {
      * Not allowed: `origin_not_allowed`
      */
     403: ErrorBody;
+    /**
+     * Not found: `not_found`
+     */
+    404: ErrorBody;
     /**
      * Refused as sent: `validation_error`
      */
@@ -2796,7 +2913,7 @@ export type DraftRequestsCreateErrors = {
      */
     401: ErrorBody;
     /**
-     * Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`
+     * Not allowed: `origin_not_allowed`, `role_not_permitted`, `not_ticket_owner`, `not_in_public_demo`
      */
     403: ErrorBody;
     /**

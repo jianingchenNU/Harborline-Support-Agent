@@ -6,10 +6,14 @@ import { TICKET_ERRORS } from "@/lib/error-texts/tickets";
 /** Codes that more than one area can get. Each area has its own file in src/lib/error-texts. */
 const GENERAL: ErrorTexts = {
   invalid_path: "This address is not valid.",
+  demo_not_ready: "The demo is starting again. Try again in a minute.",
   not_found: "This does not exist.",
+  not_in_public_demo:
+    "This has no recorded answer, so the public demo refuses it. It works in the local demo.",
   origin_not_allowed:
     "The service refused the request because of where it came from. Open the console at its own address and try again.",
   role_not_permitted: "Your role does not permit this.",
+  too_many_requests: "Too many requests from your address. Wait a minute and try again.",
   unauthenticated: "You are signed out. Sign in again.",
   validation_error: "The service did not accept the input.",
 };

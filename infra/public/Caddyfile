@@ -1,0 +1,43 @@
+# The only way in. SITE_ADDRESS: ":80" on this machine, the domain on the server (then Caddy gets
+# the certificate itself). No access log: no visitor's address is written down.
+{
+	admin off
+}
+
+http://127.0.0.1:2020 {
+	respond 200
+}
+
+{$SITE_ADDRESS} {
+	# A visitor sends short texts only; checking a long one takes the API's time
+	request_body {
+		max_size 4KB
+	}
+	header Strict-Transport-Security "max-age=86400"
+
+	# The four areas of the console, plain segments only (as apps/console/next.config.ts)
+	@api path_regexp ^/v1/(auth|tickets|approvals|live)(/[A-Za-z0-9_-]+)*$
+	handle @api {
+		reverse_proxy api:8000 {
+			# What the API counts requests by. Set here, after Caddy has removed the headers that
+			# `Connection` names, so a visitor can neither choose nor remove it.
+			header_up X-Harborline-Client {remote_host}
+		}
+	}
+	# Next.js would map its data paths to the API; this console has no such pages
+	@other path /v1 /v1/* /_next/data /_next/data/*
+	handle @other {
+		respond 404
+	}
+	handle {
+		reverse_proxy console:3000 {
+			header_up X-Harborline-Client {remote_host} # the console may pass a request on
+		}
+	}
+	handle_errors 502 503 504 {
+		header Content-Type application/json
+		header Cache-Control no-store
+		header Retry-After 30
+		respond `{"error":"demo_not_ready"}` 503
+	}
+}

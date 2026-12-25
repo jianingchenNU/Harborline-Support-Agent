@@ -144,6 +144,8 @@ def test_the_dev_database_cannot_be_dropped_even_with_a_wide_allowlist_for_other
 def test_drop_database_occurs_in_one_place_behind_the_guard() -> None:
     source = SCRIPT.read_text(encoding="utf-8") if SCRIPT.exists() else ""
     assert source, "scripts/demo_db.py does not exist"
+    assert not re.search(r"drop\s+database", source, re.I), "only common.demo_database drops"
+    source += (REPO / "packages/common/src/common/demo_database.py").read_text(encoding="utf-8")
     assert len(re.findall(r"drop\s+database", source, re.I)) == 1
     tree = ast.parse(source)
     holders = [

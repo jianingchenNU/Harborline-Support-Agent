@@ -232,7 +232,9 @@ def test_only_the_worker_of_the_live_file_gets_the_key() -> None:
     assert "env_file" not in LIVE_FILE.read_text()
     assert "ports" not in LIVE_FILE.read_text()
     others = [*(REPO / "infra").rglob("*.yml"), *(REPO / ".github").rglob("*.yml")]
-    assert [p.name for p in others if KEY in p.read_text()] == [LIVE_FILE.name]
+    word_only = f"${{{KEY}:+yes}}"  # compose puts in "yes" or nothing, never the key
+    text_of = {p.name: p.read_text().replace(word_only, "") for p in others}
+    assert [name for name, text in text_of.items() if KEY in text] == [LIVE_FILE.name]
 
 
 def test_only_make_demo_live_uses_the_live_file() -> None:

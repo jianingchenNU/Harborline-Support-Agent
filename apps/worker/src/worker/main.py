@@ -75,8 +75,9 @@ from common.storage import S3ObjectStore
 from common.telemetry import setup_telemetry
 from common.tickets.models import Message, TicketRunLease
 from common.time import calendar_from_settings, utcnow
-from rag.embedding import TeiEmbedder
-from rag.rerank import TeiReranker
+from rag.embedding import Embedder, TeiEmbedder
+from rag.rerank import Reranker, TeiReranker
+from rag.search_cache import KbCache, StoredEmbedder, StoredReranker
 from worker import sender
 from worker.release import send_released
 from worker.sla import approval_sla_tick
@@ -506,6 +507,7 @@ async def start(
     models: ModelRouter | Any = None,
     clock: Callable[[], datetime] | None = None,
     wall_clock: Callable[[], datetime] | None = None,
+    search: tuple[Embedder, Reranker] | None = None,
 ) -> None:
     """Everything the worker's start-up does after reading its settings (M6.4: also run on the
     host by the demo recorder, `evals.demo.record`). `models=None` → `build_runtime_router`,
@@ -513,7 +515,8 @@ async def start(
     field of `GraphDeps` (and the jobs' `ctx["clock"]`); the caller owns an override clock.
     `wall_clock` (`GraphDeps.wall_clock`, the reply rate window): None → the real UTC clock when
     the settings fix the clock (`settings.fixed_now`), else none (the run clock); the demo
-    recorder, which fixes the clock itself, passes the real clock."""
+    recorder, which fixes the clock itself, passes the real clock. `search`: the two search
+    models, for the recorder; None → `build_search`."""
     from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
     from psycopg_pool import AsyncConnectionPool
 
@@ -587,16 +590,7 @@ async def start(
     _log.info("sweeper_cron", enabled=settings.sweeper_enabled)
     # M6.1: the drafter's code-run retrieval (TEI, the M4 models); none when unset, and then a
     # draft that needs the knowledge base goes to a human (`kb_unavailable`)
-    kb_embedder = (
-        TeiEmbedder(settings.tei_embed_url, settings.embedding_model)
-        if settings.tei_embed_url
-        else None
-    )
-    kb_reranker = (
-        TeiReranker(settings.tei_rerank_url, settings.rerank_model)
-        if settings.tei_rerank_url
-        else None
-    )
+    kb_embedder, kb_reranker = search or build_search(settings)
     _log.info("drafter_retrieval", enabled=kb_embedder is not None and kb_reranker is not None)
     deps = GraphDeps(
         object_store=S3ObjectStore.from_settings(settings),
@@ -627,6 +621,21 @@ async def start(
     ctx["pipeline"] = build_pipeline(
         deps,
         checkpointer=AsyncPostgresSaver(pool),  # pyright: ignore[reportArgumentType]
+    )
+
+
+def build_search(settings: Settings) -> tuple[Embedder | None, Reranker | None]:
+    """The two search models, or the stored searches of the public demo in their place (M9.1)."""
+    if settings.kb_search_cache_dir is not None:
+        stored = KbCache.load(settings.kb_search_cache_dir)
+        return StoredEmbedder(stored), StoredReranker(stored)
+    return (
+        TeiEmbedder(settings.tei_embed_url, settings.embedding_model)
+        if settings.tei_embed_url
+        else None,
+        TeiReranker(settings.tei_rerank_url, settings.rerank_model)
+        if settings.tei_rerank_url
+        else None,
     )
 
 

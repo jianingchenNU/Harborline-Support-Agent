@@ -205,7 +205,8 @@ def commitment_findings(
     superseded: Iterable[Pair] = (),
 ) -> list[Finding]:
     """Change B: every amount, percentage and date of `body` against `evidence`; the drafter's
-    `declared` commitments against what the body states.
+    `declared` commitments against what the body states (an authorised amount the drafter did not
+    declare is no finding: code adds it, `undeclared_amounts`, owner 2026-12-24).
 
     Owner ruling on the M6.2b commitments check: in a sentence with commitment wording
     (`is_commitment_sentence`) an amount must be authorised (`amount_mismatch` whatever else it
@@ -247,11 +248,6 @@ def commitment_findings(
             findings.append(
                 Finding(DECLARED_VS_EXTRACTED, f"declared {_money(pair)} is not in the text")
             )
-    for pair in dict.fromkeys(stated):
-        if pair in evidence.authorised and pair not in old and pair not in declared_pairs:
-            findings.append(
-                Finding(DECLARED_VS_EXTRACTED, f"{_money(pair)} is stated but not declared")
-            )
     promised_pcts = {p for s in promises for p in extract_percentages(s, lang=lang)}
     for pct in dict.fromkeys(extract_percentages(body, lang=lang)):
         if pct in promised_pcts:
@@ -271,6 +267,15 @@ def commitment_findings(
         elif ref not in promised_dates and not _date_traced(ref, evidence.dates):
             findings.append(Finding(UNTRACED_COMMITMENT, f"the date {when} has no source"))
     return findings
+
+
+def undeclared_amounts(
+    body: str, declared: Iterable[Mapping[str, Any]], evidence: Evidence, *, lang: str
+) -> list[Pair]:
+    """The authorised amounts that `body` states and the drafter did not declare."""
+    known = {p for d in declared if (p := _pair(d)) is not None}
+    stated = [(m.amount_minor, m.currency) for m in extract_amounts(body, lang=lang)]
+    return [p for p in dict.fromkeys(stated) if p in evidence.authorised and p not in known]
 
 
 # --- PII of other parties ---------------------------------------------------------------------
@@ -528,6 +533,7 @@ __all__ = [
     "pii_findings",
     "pii_values",
     "split_sentences",
+    "undeclared_amounts",
     "unreadable_amount_findings",
     "unreadable_amounts",
 ]

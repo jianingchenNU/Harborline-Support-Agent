@@ -168,6 +168,27 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("HARBORLINE_CLOCK_OFFSET_SECONDS")
     )
 
+    # M9.1: the state file of the public demo (common.public_demo); set by infra/compose.prod.yml
+    # only. Set, the API offers the one-click sign-in and refuses what has no recorded answer.
+    public_demo_state: Path | None = Field(
+        default=None, validation_alias=AliasChoices("HARBORLINE_PUBLIC_DEMO_STATE")
+    )
+    # "yes" when the machine that starts the public demo has an Anthropic key set. The compose file
+    # passes this word on, never the key.
+    anthropic_key_present: str = Field(
+        default="", validation_alias=AliasChoices("HARBORLINE_ANTHROPIC_KEY_PRESENT")
+    )
+    # KB searches answered from this directory of stored embeddings and scores (rag.search_cache)
+    # instead of the two search models; a search that is not stored is `unavailable`.
+    kb_search_cache_dir: Path | None = None
+
+    @field_validator("public_demo_state", "kb_search_cache_dir", mode="before")
+    @classmethod
+    def _blank_path_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator("fixed_now", "clock_offset_seconds", mode="before")
     @classmethod
     def _blank_clock_is_unset(cls, value: object) -> object:
@@ -186,6 +207,27 @@ class Settings(BaseSettings):
             or not running_clock_allowed(self.model_mode, self.erp_adapter, self.database)
         ):
             raise ValueError(running_refusal_message())
+        return self
+
+    @model_validator(mode="after")
+    def _public_demo_costs_nothing(self) -> Self:
+        if self.public_demo_state is None:
+            return self
+        if self.anthropic_key_present.strip() or (
+            self.anthropic_api_key is not None and self.anthropic_api_key.get_secret_value()
+        ):
+            raise ValueError("the public demo refuses to start while ANTHROPIC_API_KEY is set")
+        if (
+            self.model_mode != "replay"
+            or self.runtime_live_models
+            or self.erp_adapter != "fake"
+            or self.fixed_now is None
+            or self.database != DEMO_DATABASE
+        ):
+            raise ValueError(
+                "the public demo needs MODEL_MODE=replay, RUNTIME_LIVE_MODELS off,"
+                f" ERP_ADAPTER=fake, HARBORLINE_FIXED_NOW and the database {DEMO_DATABASE}"
+            )
         return self
 
     @model_validator(mode="after")
@@ -267,6 +309,10 @@ class Settings(BaseSettings):
             and self.erp_adapter == "fake"
             and self.database == DEMO_DATABASE
         )
+
+    @property
+    def public_demo(self) -> bool:
+        return self.public_demo_state is not None
 
     def odoo_api_key(self) -> SecretStr | None:
         if not self.odoo_api_key_file.is_file():

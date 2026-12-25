@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { UntrustedText } from "@/components/untrusted-text";
+import { LOCAL_DEMO_ONLY, useSwitchedOff } from "@/hooks/use-public-demo";
 import { errorText } from "@/lib/error-text";
 
 export const DRAFT_POLL_MS = 1_500;
@@ -37,6 +38,7 @@ export function DraftWithAi({
   onUse: (draft: DraftRequest, text: string) => void;
 }) {
   const id = useId();
+  const switchedOff = useSwitchedOff();
   const [instruction, setInstruction] = useState("");
   const [state, setState] = useState<State>({ status: "idle" });
   const now = useRef(text);
@@ -90,18 +92,19 @@ export function DraftWithAi({
         rows={2}
         maxLength={500}
         value={instruction}
-        readOnly={locked || state.status === "writing"}
+        readOnly={locked || switchedOff || state.status === "writing"}
         onChange={(event) => setInstruction(event.target.value)}
       />
       <Button
         type="button"
         variant="outline"
         size="sm"
-        disabled={locked || state.status === "writing"}
+        disabled={locked || switchedOff || state.status === "writing"}
         onClick={() => void ask()}
       >
         {state.status === "writing" ? "Writing a draft…" : "Draft with AI"}
       </Button>
+      {switchedOff && <p>Drafts on request {LOCAL_DEMO_ONLY}</p>}
       <div role="status" className="grid justify-items-start gap-2">
         {state.status === "failed" && <p>{state.text}</p>}
         {state.status === "offered" && (

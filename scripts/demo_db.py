@@ -11,8 +11,8 @@ with the simulation clock at 2026-12-09T00:00:00Z) and each `make demo` recreate
 `harborline_demo` from it. Nothing is read from the dev database.
 
 Safety:
-- Only the two names below are ever created or removed (`checked_name`, applied inside every
-  function that issues such a statement, before any SQL). Removal happens in one function only.
+- Only two names are ever created or removed (`common.demo_database.checked_name`, applied inside
+  every function that issues such a statement, before any SQL). Removal happens in one function.
 - The superuser statements run through `docker compose exec -T postgres psql` (no password is
   passed, none is created; no role gets the right to create databases).
 - A child process gets the host settings' connection strings with only the database name
@@ -37,24 +37,26 @@ import sys
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
+
+from common.demo_database import (
+    ALLOWED,
+    DEMO_DATABASE,
+    MAINTENANCE_DATABASE,
+    OWNER,
+    TEMPLATE_DATABASE,
+    Executor,
+    apply_role_settings,
+    checked_name,
+    create_database,
+    drop_database,
+    quoted,
+    reset,
+    template_comment,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 SEED_DIR = REPO / "data" / "build"
-
-DEMO_DATABASE = "harborline_demo"
-TEMPLATE_DATABASE = "harborline_demo_template"
-ALLOWED = frozenset({DEMO_DATABASE, TEMPLATE_DATABASE})
-# Belt and braces: even an injected list (the integration test's throwaway names) cannot name a
-# database outside this family.
-_FAMILY = re.compile(r"harborline_demo[a-z0-9_]*")
-MAINTENANCE_DATABASE = "postgres"
-OWNER = "app"  # as the dev database (infra/postgres/init): the migrations run as `app`
-
-# infra/postgres/bootstrap.sql gives these on the dev database; a new database gets neither from
-# its template, so `reset` (and the template build) apply them.
-SEARCH_PATHS = (("logistics", "logistics"), ("mcp", "mcp"), ("mcp_app", "mcp"))
-CONNECT_ROLES = ("app_api", "app_worker", "logistics", "mcp", "mcp_app")
 
 DEMO_BUYERS = ("B-12931", "B-17873", "B-16923", "B-16353")
 SIM_CLOCK = "2026-12-09T00:00:00Z"
@@ -88,76 +90,6 @@ class StepFailed(RuntimeError):
     """A build step failed; the text names the step and the exception type, nothing else."""
 
 
-class Executor(Protocol):
-    def run(self, database: str, sql: str) -> None: ...
-    def scalar(self, database: str, sql: str) -> str | None: ...
-
-
-# --- the name guard ------------------------------------------------------------------------------
-def checked_name(name: str, allowed: frozenset[str] = ALLOWED) -> str:
-    """`name` when it is one of the allowed demo databases; ValueError before any SQL otherwise."""
-    if not isinstance(name, str) or name not in allowed or not _FAMILY.fullmatch(name):  # pyright: ignore[reportUnnecessaryIsInstance]
-        raise ValueError(f"not a demo database name: {name!r}")
-    return name
-
-
-def _ident(name: str) -> str:
-    return f'"{name}"'  # a checked name is [a-z0-9_] only
-
-
-def drop_database(ex: Executor, name: str, *, allowed: frozenset[str] = ALLOWED) -> None:
-    """The only removal in this file: a demo database, with its open sessions ended."""
-    target = checked_name(name, allowed)
-    ex.run(MAINTENANCE_DATABASE, f"DROP DATABASE IF EXISTS {_ident(target)} WITH (FORCE)")
-
-
-def create_database(
-    ex: Executor, name: str, *, template: str | None = None, allowed: frozenset[str] = ALLOWED
-) -> None:
-    target = checked_name(name, allowed)
-    source = "template0" if template is None else _ident(checked_name(template, allowed))
-    if template is not None and template == target:
-        raise ValueError("a database cannot be its own template")
-    ex.run(
-        MAINTENANCE_DATABASE,
-        f"CREATE DATABASE {_ident(target)} OWNER {OWNER} ENCODING 'UTF8' TEMPLATE {source}",
-    )
-
-
-def apply_role_settings(ex: Executor, name: str, *, allowed: frozenset[str] = ALLOWED) -> None:
-    """Per-database search paths and CONNECT grants, as bootstrap.sql gives the dev database."""
-    target = checked_name(name, allowed)
-    for role, schema in SEARCH_PATHS:
-        ex.run(
-            MAINTENANCE_DATABASE,
-            f"ALTER ROLE {role} IN DATABASE {_ident(target)} SET search_path = {schema}",
-        )
-    for role in CONNECT_ROLES:
-        ex.run(MAINTENANCE_DATABASE, f"GRANT CONNECT ON DATABASE {_ident(target)} TO {role}")
-
-
-def reset(
-    ex: Executor,
-    *,
-    demo: str = DEMO_DATABASE,
-    template: str = TEMPLATE_DATABASE,
-    allowed: frozenset[str] = ALLOWED,
-) -> None:
-    """Recreate the demo database from the template (a demo run's rows go with it)."""
-    target, source = checked_name(demo, allowed), checked_name(template, allowed)
-    if target == source:
-        raise ValueError("the demo database and its template are different databases")
-    drop_database(ex, target, allowed=allowed)
-    create_database(ex, target, template=source, allowed=allowed)
-    apply_role_settings(ex, target, allowed=allowed)
-
-
-def template_comment(ex: Executor, name: str, *, allowed: frozenset[str] = ALLOWED) -> str | None:
-    target = checked_name(name, allowed)
-    sql = "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '%s'"
-    return ex.scalar(MAINTENANCE_DATABASE, sql % target)  # a checked name: [a-z0-9_] only
-
-
 def ensure_template(
     ex: Executor,
     build: Callable[[], None],
@@ -176,7 +108,7 @@ def ensure_template(
     drop_database(ex, target, allowed=allowed)
     create_database(ex, target, allowed=allowed)
     build()
-    ex.run(MAINTENANCE_DATABASE, f"COMMENT ON DATABASE {_ident(target)} IS '{fingerprint}'")
+    ex.run(MAINTENANCE_DATABASE, f"COMMENT ON DATABASE {quoted(target)} IS '{fingerprint}'")
     return True
 
 
@@ -185,7 +117,7 @@ class DockerPsql:
     psql` (one statement per call). Its error text is psql's own (statements carry no secret)."""
 
     def __init__(self, repo: Path = REPO) -> None:
-        self._base = [
+        self._exec = [
             "docker",
             "compose",
             "--env-file",
@@ -195,14 +127,12 @@ class DockerPsql:
             "exec",
             "-T",
             "postgres",
-            "psql",
-            "-U",
-            "postgres",
-            "-X",
-            "-q",
-            "-v",
-            "ON_ERROR_STOP=1",
         ]
+        self._base = self.command("psql", "-U", "postgres", "-X", "-q", "-v", "ON_ERROR_STOP=1")
+
+    def command(self, *argv: str) -> list[str]:
+        """The command line that runs `argv` in the Postgres container."""
+        return [*self._exec, *argv]
 
     def _psql(self, database: str, sql: str, *extra: str) -> str:
         done = subprocess.run(  # noqa: S603  # fixed argv; the statement is one argument
@@ -353,7 +283,7 @@ def run_inline(name: str, action: Callable[[], None]) -> None:
 
 
 # --- the seed rows the demo uses -----------------------------------------------------------------
-def _rows(path: Path) -> list[dict[str, Any]]:
+def seed_rows(path: Path) -> list[dict[str, Any]]:
     """The JSON objects of a seed file, one after another (whitespace, newlines included,
     between them is skipped)."""
     if not path.exists():
@@ -377,16 +307,18 @@ def logistics_rows(seed_dir: Path, buyers: Iterable[str]) -> dict[str, list[dict
     events; nothing of another buyer."""
     wanted = set(buyers)
     orders = {
-        str(o["ref"]) for o in _rows(seed_dir / "orders.jsonl") if o.get("buyer_ref") in wanted
+        str(o["ref"]) for o in seed_rows(seed_dir / "orders.jsonl") if o.get("buyer_ref") in wanted
     }
-    shipments = [s for s in _rows(seed_dir / "shipments.jsonl") if s.get("order_ref") in orders]
+    shipments = [s for s in seed_rows(seed_dir / "shipments.jsonl") if s.get("order_ref") in orders]
     refs = {str(s["ref"]) for s in shipments}
     return {
         "shipments": shipments,
         "equipment": [
-            e for e in _rows(seed_dir / "equipment.jsonl") if e.get("shipment_ref") in refs
+            e for e in seed_rows(seed_dir / "equipment.jsonl") if e.get("shipment_ref") in refs
         ],
-        "events": [e for e in _rows(seed_dir / "events.jsonl") if e.get("shipment_ref") in refs],
+        "events": [
+            e for e in seed_rows(seed_dir / "events.jsonl") if e.get("shipment_ref") in refs
+        ],
     }
 
 
@@ -405,6 +337,7 @@ def _input_files(root: Path) -> list[Path]:
         "scripts/users.py",
         "scripts/checkpoints_setup.py",
         "scripts/demo_db.py",
+        "packages/common/src/common/demo_database.py",
     )
     found = {p for g in globs for p in root.glob(g) if p.is_file() and "__pycache__" not in p.parts}
     return sorted(found)
@@ -418,9 +351,9 @@ def fingerprint(root: Path, seed_dir: Path) -> str:
         digest.update(path.relative_to(root).as_posix().encode() + b"\0")
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     buyers = set(DEMO_BUYERS)
-    orders = [o for o in _rows(seed_dir / "orders.jsonl") if o.get("buyer_ref") in buyers]
+    orders = [o for o in seed_rows(seed_dir / "orders.jsonl") if o.get("buyer_ref") in buyers]
     refs = {str(o["ref"]) for o in orders}
-    lines = [x for x in _rows(seed_dir / "order_lines.jsonl") if x.get("order_ref") in refs]
+    lines = [x for x in seed_rows(seed_dir / "order_lines.jsonl") if x.get("order_ref") in refs]
     seed: dict[str, list[str]] = {"orders": _canonical(orders), "order_lines": _canonical(lines)}
     for key, rows in logistics_rows(seed_dir, DEMO_BUYERS).items():
         seed[key] = _canonical(rows)
@@ -442,7 +375,7 @@ TEMPLATE_SETUP = (
 )
 
 
-def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
+def write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     with path.open("w", encoding="utf-8") as fh:
         for row in rows:
             fh.write(json.dumps(row) + "\n")
@@ -501,7 +434,7 @@ def build_template(ex: Executor, seed_dir: Path, *, template: str = TEMPLATE_DAT
     with tempfile.TemporaryDirectory(prefix="demo-logistics-") as tmp:
         directory = Path(tmp)
         for name, kept in rows.items():
-            _write_jsonl(directory / f"{name}.jsonl", kept)
+            write_jsonl(directory / f"{name}.jsonl", kept)
         store_url = env["LOGISTICS_DATABASE_URL"]
         run_inline("logistics rows", lambda: asyncio.run(_load_logistics(store_url, directory)))
 

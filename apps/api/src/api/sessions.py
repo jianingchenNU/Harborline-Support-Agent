@@ -4,8 +4,9 @@ The login takes the access token once (the check of `api.auth`, unchanged) and g
 session id of 32 random bytes in the cookie `__Host-hl_session`; only its SHA-256 is stored.
 `SessionAuthMiddleware` runs before routing and body validation, outside `PatAuthMiddleware`:
 
-1. a login, and every cookie request that is not GET or HEAD, needs the console's header and origin
-   (`origin_allowed`), else 403 `origin_not_allowed`, before the database is read;
+1. a login (also that of the public demo), and every cookie request that is not GET or HEAD,
+   needs the console's header and origin (`origin_allowed`), else 403 `origin_not_allowed`,
+   before the database is read;
 2. a request with the cookie: no Authorization header, one cookie of the right shape, a session
    that still holds (`check_session`), else the 401 of `api.auth`;
 3. a request without the cookie goes on to `PatAuthMiddleware`.
@@ -52,6 +53,8 @@ SESSION_LIFETIME = timedelta(hours=8)
 IDLE_LIMIT = timedelta(minutes=30)
 TOUCH_INTERVAL = timedelta(seconds=60)  # last_seen_at moves at most this often
 LOGIN_PATH = "/v1/auth/login"
+DEMO_LOGIN_PATH = "/v1/auth/demo"  # the public demo (api.public_demo)
+SIGN_IN_PATHS = (LOGIN_PATH, DEMO_LOGIN_PATH)
 CONSOLE_PATHS = ("/v1/auth", "/v1/tickets", "/v1/approvals", "/v1/live")
 PRIVATE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -208,7 +211,7 @@ class SessionAuthMiddleware:
         cookies = session_cookies(headers)
         by_cookie = bool(cookies) and is_protected(path)
         if (
-            (by_cookie or path == LOGIN_PATH)
+            (by_cookie or path in SIGN_IN_PATHS)
             and scope["method"] not in ("GET", "HEAD")
             and not origin_allowed(headers, self.console_origin)
         ):
@@ -238,7 +241,7 @@ class SessionAuthMiddleware:
 
 
 # --- the three operations -------------------------------------------------------------------------
-class _Route(APIRoute):
+class StrictBodyRoute(APIRoute):
     """A body FastAPI cannot decode (not UTF-8, nested too deeply) is the ordinary 422, not its
     400."""
 
@@ -256,7 +259,51 @@ class _Route(APIRoute):
         return handle
 
 
-async def _person(db: AsyncSession, user: AuthenticatedUser) -> SessionUser:
+class NotThereRoute(StrictBodyRoute):
+    """404 whatever was sent: nothing of the request is read and the handler never runs."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        async def handle(request: Request) -> Response:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+
+        return handle
+
+
+async def open_session(
+    db: AsyncSession,
+    request: Request,
+    user: AuthenticatedUser,
+    *,
+    now: datetime,
+    lifetime: timedelta = SESSION_LIFETIME,
+) -> str:
+    """A new session of this person, not yet committed; returns its secret id. A session whose
+    cookie came with the request ends."""
+    old = session_id(session_cookies(request.headers))
+    if old is not None:
+        digest = token_digest(old)
+        await _end(db, UserSession.session_sha256 == digest, reason="signed_out", now=now)
+    sid = secrets.token_urlsafe(32)
+    await db.execute(
+        insert(UserSession).values(
+            session_sha256=token_digest(sid),
+            user_id=user.user_id,
+            pat_id=user.pat_id,
+            created_at=now,
+            last_seen_at=now,
+            expires_at=now + lifetime,
+        )
+    )
+    return sid
+
+
+def set_session_cookie(response: Response, sid: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE, sid, path="/", secure=True, httponly=True, samesite="strict"
+    )
+
+
+async def person_of(db: AsyncSession, user: AuthenticatedUser) -> SessionUser:
     name = (await db.execute(select(User.name).where(User.id == user.user_id))).scalar_one()
     return SessionUser.model_validate(
         {"user_id": user.user_id, "name": name, "roles": sorted(user.roles)}
@@ -264,14 +311,16 @@ async def _person(db: AsyncSession, user: AuthenticatedUser) -> SessionUser:
 
 
 def build_router(
-    *, session_factory: SessionFactory, clock: Clock, session_clock: Clock
+    *,
+    session_factory: SessionFactory,
+    clock: Clock,
+    session_clock: Clock,
+    token_login: bool = True,
 ) -> APIRouter:
-    router = APIRouter(prefix="/v1", route_class=_Route)
+    """`token_login`: False in the public demo, which has its own sign-in (api.public_demo)."""
+    router = APIRouter(prefix="/v1", route_class=StrictBodyRoute)
 
-    @router.post("/auth/login", **docs("auth_login"))
-    async def login(  # pyright: ignore[reportUnusedFunction]
-        body: LoginBody, request: Request, response: Response
-    ) -> SessionUser:
+    async def login(body: LoginBody, request: Request, response: Response) -> Any:
         media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
         if media_type != "application/json":  # FastAPI also takes application/<x>+json
             raise RequestValidationError([])
@@ -279,28 +328,19 @@ def build_router(
             user = await authenticate(
                 db, f"Bearer {body.access_token.get_secret_value()}", now=clock()
             )
-            person = await _person(db, user)
-            now = session_clock()
-            old = session_id(session_cookies(request.headers))
-            if old is not None:
-                digest = token_digest(old)
-                await _end(db, UserSession.session_sha256 == digest, reason="signed_out", now=now)
-            sid = secrets.token_urlsafe(32)
-            await db.execute(
-                insert(UserSession).values(
-                    session_sha256=token_digest(sid),
-                    user_id=user.user_id,
-                    pat_id=user.pat_id,
-                    created_at=now,
-                    last_seen_at=now,
-                    expires_at=now + SESSION_LIFETIME,
-                )
-            )
+            person = await person_of(db, user)
+            sid = await open_session(db, request, user, now=session_clock())
             await db.commit()
-        response.set_cookie(
-            SESSION_COOKIE, sid, path="/", secure=True, httponly=True, samesite="strict"
-        )
+        set_session_cookie(response, sid)
         return person
+
+    router.add_api_route(
+        "/auth/login",
+        login,
+        methods=["POST"],
+        route_class_override=StrictBodyRoute if token_login else NotThereRoute,
+        **docs("auth_login"),
+    )
 
     @router.post("/auth/logout", **docs("auth_logout"))
     async def logout(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -320,7 +360,7 @@ def build_router(
     @router.get("/auth/me", **docs("auth_me"))
     async def me(request: Request) -> SessionUser:  # pyright: ignore[reportUnusedFunction]
         async with session_factory() as db:
-            return await _person(db, authenticated_user(request))
+            return await person_of(db, authenticated_user(request))
 
     return router
 
@@ -329,11 +369,16 @@ __all__ = [
     "PRIVATE_HEADERS",
     "SESSION_COOKIE",
     "ConsoleSession",
+    "NotThereRoute",
     "SessionAuthMiddleware",
+    "StrictBodyRoute",
     "build_router",
     "check_session",
     "is_console_path",
+    "open_session",
     "origin_allowed",
+    "person_of",
     "session_cookies",
     "session_id",
+    "set_session_cookie",
 ]

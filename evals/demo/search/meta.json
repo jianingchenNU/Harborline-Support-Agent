@@ -1,0 +1,15 @@
+{
+  "built_at": "2026-12-25T04:08:43Z",
+  "counts": {
+    "embeddings": 2,
+    "rerank": 40
+  },
+  "embedding_dim": 1024,
+  "embedding_model": "BAAI/bge-m3",
+  "embedding_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+  "rerank_model": "BAAI/bge-reranker-v2-m3",
+  "rerank_revision": "899034cc25aaef83055f54eedb14cb51a3a0601f",
+  "tei_flags": {},
+  "tei_image": {},
+  "tokens_measured": null
+}

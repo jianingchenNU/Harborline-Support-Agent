@@ -37,18 +37,9 @@ from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from scripts.demo_db import (
-    CONNECT_ROLES,
-    MAINTENANCE_DATABASE,
-    OWNER,
-    REPO,
-    SEARCH_PATHS,
-    TEMPLATE_SETUP,
-    URL_SETTINGS,
-    DockerPsql,
-    database_url,
-    host_urls,
-)
+from scripts.demo_db import REPO, TEMPLATE_SETUP, URL_SETTINGS, DockerPsql, database_url, host_urls
+
+from common.demo_database import CONNECT_ROLES, MAINTENANCE_DATABASE, OWNER, SEARCH_PATHS
 
 ENV_FAMILY = "HARBORLINE_TEST_DB"  # the family of the run; read by tests/fakes/db_isolation.py
 LOG_DIR = REPO / ".check-logs"  # git-ignored

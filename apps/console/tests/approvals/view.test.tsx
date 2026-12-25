@@ -138,6 +138,34 @@ test("an example is labelled on the page", async () => {
   expect(confirmation).not.toHaveTextContent("The agent then carries this out");
 });
 
+test("nested values of an action are readable rows, never JSON", async () => {
+  const payload = {
+    lines: [
+      { sku: "85152", qty_affected: 144 },
+      { sku: "22423", qty: 2, amount: { amount_minor: 1050, currency: "EUR" } },
+      { sku: "21730\u202e", new_qty: 0, options: { gift_wrap: true, colours: ["red", "blue"] } },
+    ],
+    evidence_uris: ["photo-1", "photo-2"],
+    delivery: { city: "Leeds", floor: null },
+  };
+  show(request({ actions: [{ ...creditNote(100), payload } as never], verdicts: [verdict()] }));
+  const actions = await region("Proposed actions");
+  const rows = within(actions)
+    .getAllByRole("listitem")
+    .map((row) => row.textContent);
+  expect(rows).toEqual(
+    expect.arrayContaining([
+      "Article 85152, Quantity 144",
+      "Article 22423, Quantity 2, Amount EUR 10.50",
+      "Article 21730hidden: U+202E, New quantity 0, Options (Gift wrap Yes, Colours (red, blue))",
+      "photo-1",
+      "photo-2",
+    ]),
+  );
+  expect(actions).toHaveTextContent("DeliveryCity Leeds, Floor none");
+  expect(actions.textContent).not.toMatch(/[{}[\]"]/);
+});
+
 test("text from outside stays text, with hidden characters marked", async () => {
   const hostile = "<img src=x onerror=alert(1)>\u202e https://example.com/pay";
   const { container } = show(
