@@ -17,8 +17,8 @@
 11. **At most USD 1.00 for this work:** ledger phase `M10`. The other caps are unchanged.
 
 ### Agent decisions
-1. **Our question counts as answered once an action was proposed for a later mail** (order of the ticket's events). Without this, "Any news?" during a waiting
-   approval would read the old mail again and start a second claim. A mail with two requests still reads the conversation for both.
+1. **`sop_extract` never reads a mail that is settled:** one that led to a proposed action or got another reply than a question. It reads only what came after, and only
+   while our question is open. Without this, "Any news?" during a waiting approval would start a second claim. A mail with two requests still reads the conversation for both.
 2. **A reply stands after the mail it answers,** not where its time would put it: the run clock of a demo may stand still. Holding replies and the pictures
    of earlier mails are not in the conversation; their count for a claim is unchanged.
 3. **The drafter keeps its own earlier-mail context** (customer mails only), because a change would make most recordings useless.
@@ -31,7 +31,11 @@
 9. **The conversation set** (`evals/golden/conversation-*.jsonl`): tuning 2 of 3, then 3 of 3; the three frozen cases ran once, 3 of 3. The first round found the
    fault behind decision 1 (the second request asked again for the quantity) and two faults of the test data. The cases were written by the author of the code.
 10. **Recorded again because the text changed:** the missing answers of `reply-dev`, `reply-m8-test`, `request-*`, `golden-*` and the demo. The golden result in the README
-    stays the first one, 16 of 20.
+    stays the first one, 16 of 20. Unchanged: golden test 19 of 20 (as on 2026-12-25), the request sets and `reply-m8-test`. `reply-dev` 8 of 10 (9 before): in `rp-d07` one
+    model answer was malformed and asked for again; the reply that went out is right.
+11. **Gate review (another agent): not passed at first, one blocking finding.** After a second question of ours about something else, a later mail could start the first
+    claim again; decision 1 is the fix. Also fixed: a scenario step that stored nothing; a mail stopped for suspected injection is no longer given to later runs; the order of mails
+    with the same time; a port named twice.
 
 ### Older tests changed, with the reason
 - `test_classify_pipeline::test_a_second_message_gets_its_own_classification`: the second run reads the buyer's first mail too.

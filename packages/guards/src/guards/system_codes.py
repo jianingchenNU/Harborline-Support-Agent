@@ -42,9 +42,15 @@ def _any_of(codes: Iterable[str]) -> re.Pattern[str]:
 
 _PORT = _any_of(PORT_NAMES)
 _CODE = _any_of((*SYSTEM_CODES, *PORT_NAMES))
-# "Ningbo (CNNGB)" and "CNNGB (Ningbo)" name the port once
+# "Ningbo (CNNGB)", "Ningbo, CNNGB" and "CNNGB (Ningbo)" name the port once
 _NAMED_TWICE = [
-    (re.compile(rf"(?<!\w)(?:{name} ?\({code}\)|{code} ?\({name}\))"), name)
+    (
+        re.compile(
+            rf"(?<!\w)(?:{name} ?\({code}\)|{code} ?\({name}\)"
+            rf"|{name},? {code}(?!\w)|{code},? {name}(?!\w))"
+        ),
+        name,
+    )
     for code, name in PORT_NAMES.items()
 ]
 

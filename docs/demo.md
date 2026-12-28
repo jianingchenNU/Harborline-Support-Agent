@@ -40,7 +40,7 @@ address and the path of a file with one access token for each person:
    `CONSOLE_PORT`. Use `localhost`, not `127.0.0.1`: the sign-in works only there. Paste Sam's token.
 
    You see the list *To do*: every ticket that needs a person and that nobody has taken, and what it
-   waits for. The tickets the agent finished are in *All*.
+   waits for. The tickets the agent finished are in *All*, which the picture shows.
 
    ![The ticket list](img/01-ticket-queue.png)
 

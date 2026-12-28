@@ -11,19 +11,27 @@ own, before the newest mail; `PROMPT` is added to the system message only when t
 conversation, so the requests for a first mail stay as they were. Code decides who is in the
 conversation and whether our question is still open; what a mail means stays with the model.
 
-`question_open` (for `sop_extract` only, whose facts become claims, credit notes and order
-changes): the last reply we sent is a clarifying question, and no mail since then has led to a
-proposed action. The second half keeps "Any news?" from repeating a claim that still waits for
-its approval: until then our question stays the last thing we sent.
+`open_request` (for `sop_extract` only, whose facts become claims, credit notes and order
+changes) is the part our unanswered question belongs to: the last reply we sent is a clarifying
+question, and the part starts after the last mail that is settled, because it led to a proposed
+action or got another reply than a question (a holding reply settles nothing). So a later mail
+never brings back a claim that was already proposed, whatever we asked in between. The mail of
+the run itself settles nothing: with two requests it proposes for the first before it reads the
+second.
+
+A mail that was stopped for suspected injection, and what we replied to it, is left out.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Select, Text, cast, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
+from agent.message_order import MESSAGE_SEQ
 from agent.prompt_files import load_prompt
 from agent.untrusted import UNTRUSTED_EMAIL_TAG, wrap_untrusted
 from common.approvals.models import OutboundMessage, ReplyDraft
@@ -36,7 +44,7 @@ SENT_REPLY_TAG = "untrusted_sent_reply"
 SENT = "sent"
 CLARIFYING = "clarifying_question"
 EVENT_ACTION_PROPOSED = "sop.action_proposed"
-EVENT_SENT = "reply.sent"
+EVENT_INJECTION = "ticket.injection_suspected"
 
 
 @dataclass(frozen=True)
@@ -48,7 +56,7 @@ class EarlierText:
 @dataclass(frozen=True)
 class Conversation:
     messages: tuple[EarlierText, ...] = ()
-    question_open: bool = False
+    open_request: tuple[EarlierText, ...] = ()
 
     @property
     def text(self) -> str:
@@ -81,18 +89,21 @@ async def load_conversation(
 ) -> Conversation:
     if not from_ticket_buyer(message, ticket):
         return NO_CONVERSATION
+    m = aliased(Message, name="m")
+    newest_first = (m.received_at.desc(), text(f"{MESSAGE_SEQ} DESC"), m.id)
     mails = list(
         await session.scalars(
-            select(Message)
+            select(m)
             .where(
-                Message.ticket_id == ticket.id,
-                Message.id != message.id,
-                Message.direction == "inbound",
-                Message.sender_verified.is_(True),
-                Message.buyer_id == ticket.buyer_id,
-                Message.received_at <= message.received_at,
+                m.ticket_id == ticket.id,
+                m.id != message.id,
+                m.direction == "inbound",
+                m.sender_verified.is_(True),
+                m.buyer_id == ticket.buyer_id,
+                m.received_at <= message.received_at,
+                cast(m.id, Text).not_in(_mails_with(ticket, EVENT_INJECTION)),
             )
-            .order_by(Message.received_at.desc(), Message.id)
+            .order_by(*newest_first)
             .limit(MAX_EARLIER_MESSAGES)
         )
     )
@@ -100,7 +111,7 @@ async def load_conversation(
         return NO_CONVERSATION
     mails.reverse()
     # `claimed_at` is the wall clock, so the order holds while the run clock stands still
-    rows = (
+    replies = (
         await session.execute(
             select(OutboundMessage, ReplyDraft.kind, ReplyDraft.body_text)
             .outerjoin(ReplyDraft, ReplyDraft.id == OutboundMessage.draft_id)
@@ -108,49 +119,41 @@ async def load_conversation(
             .order_by(OutboundMessage.claimed_at.nulls_first(), OutboundMessage.id)
         )
     ).all()
+    settled_by_action = await session.scalars(_mails_with(ticket, EVENT_ACTION_PROPOSED))
+    acted: set[str] = {str(x) for x in settled_by_action}
     found: list[EarlierText] = []
+    unsettled: list[EarlierText] = []
+    unsettled_ids: set[UUID] = set()
     for mail in mails:  # a reply stands after the mail it answers
-        found.append(EarlierText(_mail_text(mail)))
-        found += [
-            EarlierText(body[:MAX_EARLIER_CHARS], ours=True)
-            for sent, _, body in rows
-            if sent.message_id == mail.id and sent.status == SENT and body
+        sent = [
+            (kind, body)
+            for out, kind, body in replies
+            if out.message_id == mail.id and out.status == SENT
         ]
-    question_open, ids = False, {m.id for m in mails}
-    if rows:
-        last, kind, _ = rows[-1]
-        # a question to somebody else, or one too far back, is no question to this mail
-        asked = last.status == SENT and kind == CLARIFYING and last.message_id in ids
-        question_open = asked and not await _acted_since(session, ticket, last, message)
-    return Conversation(tuple(found[-MAX_EARLIER_MESSAGES:]), question_open=question_open)
+        part = [EarlierText(_mail_text(mail))]
+        part += [EarlierText(body[:MAX_EARLIER_CHARS], ours=True) for _, body in sent if body]
+        found += part
+        if str(mail.id) in acted or any(kind not in (None, CLARIFYING) for kind, _ in sent):
+            unsettled, unsettled_ids = [], set()
+        else:
+            unsettled += part
+            unsettled_ids.add(mail.id)
+    asked = False
+    if replies:
+        last, kind, _ = replies[-1]
+        asked = last.status == SENT and kind == CLARIFYING and last.message_id in unsettled_ids
+    return Conversation(
+        tuple(found[-MAX_EARLIER_MESSAGES:]),
+        open_request=tuple(unsettled[-MAX_EARLIER_MESSAGES:]) if asked else (),
+    )
 
 
-async def _acted_since(
-    session: AsyncSession, ticket: Ticket, question: OutboundMessage, message: Message
-) -> bool:
-    """An action was proposed on the ticket after our question went out, for another mail than
-    `message` (a mail with two requests proposes for the first before it reads the second). Read
-    from the order of the events, which no clock can change; a question without its event counts
-    as answered."""
-    asked = await session.scalar(
-        select(TicketEvent.id)
-        .where(
-            TicketEvent.ticket_id == ticket.id,
-            TicketEvent.type == EVENT_SENT,
-            TicketEvent.payload["draft_id"].astext == str(question.draft_id),
-        )
-        .order_by(TicketEvent.id)
-        .limit(1)
+def _mails_with(ticket: Ticket, event: str) -> Select[tuple[str]]:
+    """The ids (text) of the ticket's mails that have an event of this type."""
+    message_id = TicketEvent.payload["message_id"].astext
+    return select(message_id).where(
+        TicketEvent.ticket_id == ticket.id, TicketEvent.type == event, message_id.is_not(None)
     )
-    if asked is None:
-        return True
-    proposed = select(TicketEvent.id).where(
-        TicketEvent.ticket_id == ticket.id,
-        TicketEvent.type == EVENT_ACTION_PROPOSED,
-        TicketEvent.id > asked,
-        TicketEvent.payload["message_id"].astext != str(message.id),
-    )
-    return (await session.execute(proposed.limit(1))).first() is not None
 
 
 def with_conversation(newest: str, conversation: Conversation) -> str:

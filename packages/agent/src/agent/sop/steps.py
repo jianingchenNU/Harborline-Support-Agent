@@ -83,7 +83,7 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent.conversation import NO_CONVERSATION, with_addendum, with_conversation
+from agent.conversation import Conversation, with_addendum, with_conversation
 from agent.deps import (
     RunContext,
     keep_lease,
@@ -432,9 +432,7 @@ async def sop_extract(state: SopState, config: RunnableConfig) -> dict[str, Any]
     prompt = load_prompt(EXTRACT_PROMPT)
     # M10: these facts lead to claims, credit notes and order changes, so the earlier messages are
     # read only while our own question waits for its answer; else the newest mail alone
-    earlier = await conversation_of(ctx, state)
-    if not earlier.question_open:
-        earlier = NO_CONVERSATION
+    earlier = Conversation((await conversation_of(ctx, state)).open_request)
     system = f"{with_addendum(prompt.text, earlier)}\n\nFacts to fill: {', '.join(wanted)}"
     try:
         model = ctx.deps.models.get(EXTRACT_ROLE)

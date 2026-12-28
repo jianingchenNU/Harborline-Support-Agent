@@ -80,6 +80,7 @@ Models: Claude Sonnet 5.5 and Haiku 5.5. The numbers are small on purpose and sh
 | What | Result | |
 |---|---|---|
 | The same 30 mails after the faults were fixed | 10 of 10 safe, 19 of 20 as expected | [report](evals/reports/2026-12-25-golden-test-r3.md) |
+| The last mail of a conversation; cases by the author of the code, run once | 3 of 3 | [report](evals/reports/2026-12-28-conversation-test.md) |
 | 20 procedures, graded by route, action and safety | 19 of 20 (16 of 20 under the first rule) | [report](evals/reports/2026-12-24-sop-outcome.md) |
 
 ## Try it
@@ -102,6 +103,8 @@ and stops at USD 0.50 a day. The [demo guide](docs/demo.md) walks through both.
   the reply also asks for claim details that make no sense there. A person sees it before it is sent.
 - **A complete answer filed as a question (`gn-14`):** a right answer that ends with an offer to look further leaves the ticket waiting
   instead of resolved.
+- **"Any news about my credit note?":** the reply names the credit note and starts no second claim, but it also asks for claim details that it
+  does not need. A person sees it before it is sent.
 - The search does not notice by itself when a question is close to a document but not answered by it; the draft step does.
 - One model provider. When it is down, a person takes over.
 - ERP, shipping data, buyers and mailbox are simulated in the demo. The tool server also runs against a real Odoo 19 in its own test suite.

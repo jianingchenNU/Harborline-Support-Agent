@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.message_order import MESSAGE_SEQ
 from agent.nodes.human_review import DEFAULT_REASON, EVENT_REVIEW_REQUESTED
 from agent.nodes.send_gate import EVENT_HELD, holding_reply_facts, verified_address
 from agent.nodes.send_reply import count_replies
@@ -36,12 +37,6 @@ from common.tickets.status import TicketStatus
 
 EVENT_RELEASED = "reply.released"  # written by the API with the decision (`api.replies`)
 
-# The place of the message `m` among those of the same `received_at` (a fixed demo clock)
-MESSAGE_SEQ = (
-    "coalesce((SELECT max(e.id) FROM app.ticket_events e WHERE e.ticket_id = m.ticket_id"
-    " AND ((e.type = 'message.received' AND e.payload ->> 'message_id' = m.id::text)"
-    " OR (e.type = 'reply.sent' AND e.payload ->> 'message_id' = m.message_id))), 0)"
-)
 # A message the worker has not finished counts too: it may be the buyer's. So does the answered
 # message itself: its run may still give a reason that needs a person.
 _NEWER = text(

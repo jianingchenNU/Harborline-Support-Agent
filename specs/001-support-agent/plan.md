@@ -1085,10 +1085,12 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   `prompts/conversation.md` is added to the system message; without a conversation the request is
   byte for byte the one of a first mail.
   - `classify` and `sop_gather` always get it; an identifier may occur in the newest mail or in it.
-  - `sop_extract` gets it only while our question is open: the last reply we sent is a clarifying
-    question (its draft kind) and no action was proposed on the ticket since it went out (the order
-    of the events). Otherwise it reads the newest mail alone: its facts lead to claims, credit notes
+  - `sop_extract` gets a part of it, and only while our question is open: the last reply we sent is
+    a clarifying question (its draft kind). The part starts after the last settled mail: one that led
+    to a proposed action or got another reply than a question. If our question answered a settled
+    mail, or nothing is open, it reads the newest mail alone: its facts lead to claims, credit notes
     and order changes, and an idempotency key contains the message id.
+  - A mail stopped for suspected injection (`ticket.injection_suspected`) is left out.
   - No code reads the meaning of a mail.
   - Translation and image description have no tools. Their output is derived from untrusted
     content and stays untrusted: it is wrapped as untrusted wherever a later model step reads
