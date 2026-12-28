@@ -6477,6 +6477,11 @@
             "title": "Body En",
             "description": "The English working text of the newest part."
           },
+          "translated": {
+            "type": "boolean",
+            "title": "Translated",
+            "description": "`body_en` was made by a model. False for a mail in English: it is a copy."
+          },
           "language": {
             "anyOf": [
               {
@@ -6568,6 +6573,7 @@
           "subject",
           "body_text",
           "body_en",
+          "translated",
           "language",
           "received_at",
           "processed_at",

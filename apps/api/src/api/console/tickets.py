@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.classification import Classification
 from agent.held_reply import MESSAGE_SEQ
+from agent.normalize.language import DEFAULT_LANGUAGE
 from api.approvals.keys import is_overdue, key_states
 from api.console import models as m
 from api.console.citations import Citations
@@ -301,6 +302,8 @@ def _message(
         subject=r.subject,
         body_text=r.body_text,
         body_en=r.body_en,
+        # the rule of `agent.nodes.draft_reply.translated_from`
+        translated=bool(r.body_en) and r.language not in (None, DEFAULT_LANGUAGE),
         language=r.language,
         received_at=r.received_at,
         processed_at=r.processed_at,

@@ -248,6 +248,15 @@ async def test_messages_of_the_same_moment_keep_the_order_of_their_events(env: E
     assert [x["id"] for x in messages] == [str(i) for i in (*ids, reply)]
 
 
+async def test_only_a_mail_in_another_language_was_translated(env: Env) -> None:
+    """M10.9"""
+    sam, ticket = await env.user(["supervisor"]), await add_ticket(env)
+    for minutes, language in enumerate(("en", "de", None)):
+        await add_message(env, ticket, minutes, language=language, body_en="Text")
+    shown = (await env.call(sam, "GET", f"/v1/tickets/{ticket}")).json()["messages"]
+    assert [m["translated"] for m in shown] == [False, True, False]
+
+
 async def test_hostile_text_is_plain_json_data(env: Env) -> None:
     lee = await env.user(["supervisor"])
     ticket = await add_ticket(env)

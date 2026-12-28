@@ -34,6 +34,16 @@ beforeEach(() => {
   route.ticketId = TICKET;
 });
 
+test("the English working text is shown only for a mail that was translated", async () => {
+  const words = "made by a model";
+  const english = message({ body_text: "Hello &amp; bye", body_en: "Hello & bye" });
+  const german = message({ id: "g", body_en: "Three cups are broken.", translated: true });
+  show(detail({ messages: [english, german] }), page);
+  const cards = within(await section("Messages")).getAllByRole("article");
+  expect(cards[0]).not.toHaveTextContent(words);
+  expect(cards[1]).toHaveTextContent(words);
+});
+
 test("text from outside stays text, and hidden characters are visible", async () => {
   const hostile = '<a href="https://evil.example">pay</a><img src=x> \u202Etxt';
   show(
@@ -44,6 +54,7 @@ test("text from outside stays text, and hidden characters are visible", async ()
           subject: hostile,
           body_text: hostile,
           body_en: hostile + " en",
+          translated: true,
           attachments: [
             {
               id: "a",

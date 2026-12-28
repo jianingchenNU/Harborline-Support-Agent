@@ -530,6 +530,9 @@ class TicketMessage(_Model):
     subject: str | None
     body_text: str | None
     body_en: str | None = Field(description="The English working text of the newest part.")
+    translated: StrictBool = Field(
+        description="`body_en` was made by a model. False for a mail in English: it is a copy."
+    )
     language: str | None
     received_at: datetime = Field(description="For an outbound message: when it was sent.")
     processed_at: datetime | None = Field(description="Null while the worker is not done.")

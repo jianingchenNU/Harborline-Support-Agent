@@ -60,7 +60,7 @@ export function MessageCard({
       ) : (
         <p className="text-sm text-muted-foreground">This message has no text.</p>
       )}
-      {message.body_en && message.body_en !== message.body_text && (
+      {message.translated && message.body_en && (
         <details className="text-sm">
           <summary>English working text of the newest part (made by a model)</summary>
           <UntrustedText block text={message.body_en} className="pt-2" />

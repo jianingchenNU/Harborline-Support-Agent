@@ -2151,6 +2151,12 @@ export type TicketMessage = {
      */
     body_en: string | null;
     /**
+     * Translated
+     *
+     * `body_en` was made by a model. False for a mail in English: it is a copy.
+     */
+    translated: boolean;
+    /**
      * Language
      */
     language: string | null;
