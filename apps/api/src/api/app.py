@@ -188,7 +188,7 @@ def create_app(
         if engine is None:  # readiness checks were injected: the intake gets its own engine
             engine = create_engine(settings.database_url.get_secret_value(), hide_parameters=True)
             app.state.intake_engine = engine
-        session_factory = make_session_factory(engine)
+        session_factory = make_session_factory(engine, clock=clock)
     app.state.session_factory = session_factory  # the token purge of the lifespan (§2.6)
     if enqueuer is None:
         # The arq pool is opened on the first enqueue and closed on shutdown (lifespan).

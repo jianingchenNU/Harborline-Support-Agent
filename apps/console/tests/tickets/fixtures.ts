@@ -115,6 +115,7 @@ export function detail(
 ): TicketDetail {
   return {
     ...summary(),
+    read_at: "2026-12-08T10:00:00Z",
     language: "en",
     buyer_id: "1001",
     escalated_to: null,

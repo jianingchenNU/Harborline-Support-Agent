@@ -567,7 +567,7 @@ async def start(
     ctx["wall_clock"] = wall_clock  # the SLA job's claims and rate window, as GraphDeps.wall_clock
     engine = create_engine(settings.database_url.get_secret_value())
     ctx["engine"] = engine
-    session_factory = make_session_factory(engine)
+    session_factory = make_session_factory(engine, clock=clock)
     ctx["session_factory"] = session_factory
     start_tracing(ctx, settings)
     mcp_call_tool = McpHttpToolCaller(settings.mcp_url, settings.mcp_service_token)

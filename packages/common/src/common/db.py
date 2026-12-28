@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from sqlalchemy import MetaData
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.ext.asyncio import create_async_engine as _create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
+from common.time import utcnow
+
 APP_SCHEMA = "app"
+_CLOCK = "clock"
 
 # Deterministic constraint names so Alembic autogenerate/check is stable.
 NAMING_CONVENTION = {
@@ -39,8 +43,18 @@ def create_engine(url: str, *, hide_parameters: bool = False) -> AsyncEngine:
     )
 
 
-def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
-    return async_sessionmaker(engine, expire_on_commit=False)
+def make_session_factory(
+    engine: AsyncEngine, *, clock: Callable[[], datetime] | None = None
+) -> async_sessionmaker[AsyncSession]:
+    """`clock`: the run clock of the process (`common.clock`), for `session_now`."""
+    return async_sessionmaker(engine, expire_on_commit=False, info={_CLOCK: clock})
+
+
+def session_now(session: AsyncSession) -> datetime:
+    """The time a page shows for what this session writes (M10.7): the run clock of its factory,
+    else the real one. Never for the reply limit, which counts `claimed_at` in real time."""
+    clock: Callable[[], datetime] | None = session.info.get(_CLOCK)
+    return (clock or utcnow)()
 
 
 @asynccontextmanager
@@ -57,4 +71,11 @@ async def session_scope(
             raise
 
 
-__all__ = ["APP_SCHEMA", "Base", "create_engine", "make_session_factory", "session_scope"]
+__all__ = [
+    "APP_SCHEMA",
+    "Base",
+    "create_engine",
+    "make_session_factory",
+    "session_now",
+    "session_scope",
+]

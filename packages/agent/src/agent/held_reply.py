@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import func, select, text
@@ -29,6 +29,7 @@ from agent.reply_send import (
 )
 from agent.sop.context import from_ticket_buyer
 from common.approvals.models import ReplyDraft
+from common.db import session_now
 from common.tickets.models import Message, Ticket, TicketEvent
 from common.tickets.service import STATUS_CHANGED
 from common.tickets.status import TicketStatus
@@ -248,6 +249,16 @@ async def _run_reason(session: AsyncSession, ticket_id: UUID, message_id: UUID) 
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
+async def draft_time(session: AsyncSession, ticket_id: UUID) -> datetime:
+    """`created_at` of a new draft: the run clock, but always later than the ticket's other drafts,
+    because the newest one is found by it and the clock of a demo may stand still."""
+    now = session_now(session)
+    newest = await session.scalar(
+        select(func.max(ReplyDraft.created_at)).where(ReplyDraft.ticket_id == ticket_id)
+    )
+    return now if newest is None else max(now, newest + timedelta(microseconds=1))
+
+
 async def newest_draft_id(session: AsyncSession, ticket_id: UUID) -> UUID | None:
     """The order of `api.console.held.HELD_JOIN`."""
     stmt = (
@@ -263,6 +274,7 @@ __all__ = [
     "MESSAGE_SEQ",
     "OpenNeed",
     "ReplyFacts",
+    "draft_time",
     "held_draft",
     "newest_draft_id",
     "other_open_need",

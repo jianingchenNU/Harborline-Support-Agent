@@ -6009,6 +6009,12 @@
             "format": "date-time",
             "title": "Updated At"
           },
+          "read_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Read At",
+            "description": "The service's clock at this answer: the age of something counts to it."
+          },
           "language": {
             "anyOf": [
               {
@@ -6107,6 +6113,7 @@
           "new_message",
           "created_at",
           "updated_at",
+          "read_at",
           "language",
           "buyer_id",
           "escalated_to",

@@ -44,12 +44,12 @@ from common.approvals.models import (
     ReplyDecision,
     ReplyDraft,
 )
+from common.db import session_now
 from common.logging import get_logger
 from common.tickets.actionable import NOT_ACTIONABLE_FLAGS
 from common.tickets.events import append_event
 from common.tickets.models import Message, Ticket
 from common.tickets.status import TicketStatus
-from common.time import utcnow
 
 NAME = "send_gate"
 UNVERIFIED_SENDER = "unverified_sender"
@@ -248,7 +248,9 @@ async def hold_draft(
         type=EVENT_HELD,
         actor=ACTOR,
         payload={"draft_id": str(draft_id), "reason": reason},
-        at=None if decided_at is None else max(utcnow(), decided_at + timedelta(microseconds=1)),
+        at=None
+        if decided_at is None
+        else max(session_now(session), decided_at + timedelta(microseconds=1)),
     )
 
 

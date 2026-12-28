@@ -6,7 +6,7 @@ import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
 import { codeWords, formatAge } from "@/lib/format";
 
-/** One version of a reply. `now`: when the page last read the ticket, for the age. */
+/** One version of a reply. `now`: the service's clock when the ticket was read, for the age. */
 export function DraftCard({ draft, now }: { draft: TicketDraft; now: number }) {
   const age = formatAge(draft.created_at, now);
   return (

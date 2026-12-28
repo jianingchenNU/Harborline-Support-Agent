@@ -390,6 +390,7 @@ async def escalate(state: TicketState, config: RunnableConfig) -> dict[str, Any]
                 id=case_file_id,
                 ticket_id=ticket.id,
                 message_id=message.id,
+                created_at=ctx.deps.clock(),
                 reasons=list(reasons),
                 payload=case_file_payload(
                     state,

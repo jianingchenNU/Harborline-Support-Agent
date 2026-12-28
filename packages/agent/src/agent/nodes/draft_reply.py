@@ -110,6 +110,7 @@ from agent.drafting.version import (
     pass_seq,
     phase_of,
 )
+from agent.held_reply import draft_time
 from agent.llm.failures import failure_reason
 from agent.nodes.classify import build_input, message_input
 from agent.nodes.request_approval import actions_await_request
@@ -806,6 +807,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 commitments=commitments_of(output, rendered.body_text, data),
                 status=READY,
                 author=ACTOR,
+                created_at=await draft_time(session, ticket_id),
                 evidence_snapshot=snapshot,
                 facts=to_json([*facts_of(data, _citations(output)), *claimed]),
             )

@@ -109,8 +109,9 @@ _EXECUTED = text(
     " WHERE ticket_id = :t AND type = 'action.executed' ORDER BY id"
 )
 _CASE_FILES = text(
-    "SELECT id, message_id, created_at, reasons, payload FROM app.case_files"
-    " WHERE ticket_id = :t ORDER BY created_at, id"
+    "SELECT f.id, f.message_id, f.created_at, f.reasons, f.payload FROM app.case_files f"
+    " JOIN app.messages m ON m.id = f.message_id"
+    f" WHERE f.ticket_id = :t ORDER BY f.created_at, {MESSAGE_SEQ}, f.id"
 )
 _EVENTS = text(
     "SELECT id, type, actor, at, payload, policy_version, trace_id FROM app.ticket_events"
@@ -213,6 +214,7 @@ async def ticket_detail(
     sources = await Citations.load(session, [d.citations for d in drafts])
     return m.TicketDetail(
         **_summary(row, now),
+        read_at=now,
         language=ticket.language,
         buyer_id=ticket.buyer_id,
         escalated_to=ticket.escalated_to,  # pyright: ignore[reportArgumentType] - a CHECK

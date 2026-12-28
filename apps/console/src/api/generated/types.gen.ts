@@ -1899,6 +1899,12 @@ export type TicketDetail = {
      */
     updated_at: string;
     /**
+     * Read At
+     *
+     * The service's clock at this answer: the age of something counts to it.
+     */
+    read_at: string;
+    /**
      * Language
      */
     language: string | null;

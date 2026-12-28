@@ -692,6 +692,9 @@ class CaseFiles(_Model):
 
 
 class TicketDetail(TicketSummary):
+    read_at: datetime = Field(
+        description="The service's clock at this answer: the age of something counts to it."
+    )
     language: str | None
     buyer_id: str | None = Field(description="Null until a verified contact wrote.")
     escalated_to: Literal["compliance"] | None
