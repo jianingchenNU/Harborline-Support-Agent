@@ -3,7 +3,7 @@ import { FactList } from "@/components/approvals/fact-value";
 import { Facts } from "@/components/section";
 import { UntrustedText } from "@/components/untrusted-text";
 import { MoneyText } from "@/components/values";
-import { codeWords } from "@/lib/format";
+import { codeWords, plainWords } from "@/lib/format";
 
 /** One line per action: what a decision is about. Used on the page and in every confirmation. */
 export function ActionLine({ action }: { action: ApprovalAction }) {
@@ -87,7 +87,10 @@ function VerdictText({ verdict, edited }: { verdict: Verdict; edited: boolean })
           ["Ask for", verdict.ask_for.length > 0 && <TextList items={verdict.ask_for} />],
           [
             "Policy",
-            <UntrustedText key="p" text={`${verdict.policy_id}, ${verdict.policy_version}`} />,
+            <UntrustedText
+              key="p"
+              text={`${codeWords(verdict.policy_id)}, ${verdict.policy_version}`}
+            />,
           ],
         ].map(([name, value]) => [name as string, value || null] as const)}
       />
@@ -103,7 +106,7 @@ function TextList({ items }: { items: readonly string[] }) {
     <ul>
       {items.map((item, index) => (
         <li key={index}>
-          <UntrustedText text={item} />
+          <UntrustedText text={plainWords(item)} />
         </li>
       ))}
     </ul>

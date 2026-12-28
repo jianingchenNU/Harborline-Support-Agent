@@ -86,10 +86,11 @@ test("shows everything a decision needs", async () => {
   );
   expect(evidence).toHaveTextContent("Our document: Claims / Damage / Proof, version 3");
   expect(evidence).toHaveTextContent("old, version 1 (this passage is not stored now)");
-  expect(evidence).toHaveTextContent("Result of a lookup: tool:s1-c2");
+  expect(evidence).toHaveTextContent("Result of a lookup");
+  expect(evidence).not.toHaveTextContent("tool:");
   const draft = await region("Draft reply");
   expect(draft).toHaveTextContent("We credit EUR 1,150.00.");
-  expect(draft).toHaveTextContent("grounding: no source for a date");
+  expect(draft).toHaveTextContent("Grounding: no source for a date");
   expect(await region("Decisions so far")).toHaveTextContent("Nobody has decided anything yet.");
 });
 

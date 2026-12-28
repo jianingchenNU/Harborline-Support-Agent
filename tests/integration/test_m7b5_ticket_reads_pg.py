@@ -248,6 +248,15 @@ async def test_messages_of_the_same_moment_keep_the_order_of_their_events(env: E
     assert [x["id"] for x in messages] == [str(i) for i in (*ids, reply)]
 
 
+async def test_the_company_of_a_demo_buyer_is_named(env: Env) -> None:
+    """M10.8: any other buyer has no name here, and the page shows the id."""
+    sam = await env.user(["supervisor"])
+    for buyer_id, name in (("B-17873", "Fisher LLC"), ("B-OTHER", None), (None, None)):
+        ticket = await add_ticket(env, buyer_id=buyer_id)
+        shown = (await env.call(sam, "GET", f"/v1/tickets/{ticket}")).json()
+        assert (shown["buyer_id"], shown["buyer_name"]) == (buyer_id, name)
+
+
 async def test_only_a_mail_in_another_language_was_translated(env: Env) -> None:
     """M10.9"""
     sam, ticket = await env.user(["supervisor"]), await add_ticket(env)

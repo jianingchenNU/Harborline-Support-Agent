@@ -305,6 +305,14 @@ reason and the `message_id` of its message. A person ends such a ticket by takin
 | `awaiting_approval`, `escalated` | the status of that name |
 | `mine` (M7b.5) | assignee is the signed-in person, not `closed`; a `resolved` one only with a new message. Those with a new message come first |
 
+Times (M10.7): every time of a ticket, approval or event comes from the run clock (`common.db.session_now`), and
+`read_at` of a ticket is that clock when it was read, for the age of a draft. The window of the reply limit is
+counted on `outbound_messages.claimed_at`, the real clock; no answer has it.
+
+`buyer_name` (M10.8) is the company, or null: no tool gives it with the contact, so the API knows only the buyers
+of the demo (`ERP_ADAPTER=fake`). The console then shows `buyer_id`. It shows codes as words, except in the audit
+trail.
+
 The console shows three lists: `to_do`, `mine` and all tickets. `counts` of every list answer has the number of
 tickets in `to_do` and `mine`, without a filter. `waits_for` of a ticket says what one in `to_do` waits for, the
 first that applies: `compliance` (escalated), `approval`, `specialist`, `held_reply`, `review`; null for any other.

@@ -1,5 +1,6 @@
 import { ApiError } from "@/api/client";
 import { APPROVAL_ERRORS } from "@/lib/error-texts/approvals";
+import { codeWords } from "@/lib/format";
 import type { ErrorTexts } from "@/lib/error-texts/kinds";
 import { TICKET_ERRORS } from "@/lib/error-texts/tickets";
 
@@ -29,5 +30,5 @@ export function errorText(error: unknown): string {
   if (error.status >= 500) return "The service has a problem.";
   if (error.status === 403) return "You may not do this.";
   if (error.status === 404) return "This does not exist.";
-  return `The service refused the request (${error.code}).`;
+  return `The service refused the request (${codeWords(error.code)}).`;
 }

@@ -21,6 +21,7 @@ import { usePolledQuery } from "@/hooks/use-polled-query";
 import { cn } from "@/lib/cn";
 import { codeWords } from "@/lib/format";
 import { labelOf, TICKET_FLAGS } from "@/lib/labels";
+import { reasonText } from "@/lib/reasons";
 import {
   listPage,
   listPath,
@@ -214,9 +215,15 @@ function reasonsOf({ status, status_reason, flags }: TicketSummary): string[] {
   return asked || status_reason === HUMAN ? [HUMAN, ...older] : older;
 }
 
-/** Status, its reasons as the API names it, and the marks for a new message and a held reply. */
-export function TicketStatus({ ticket }: { ticket: TicketSummary }) {
-  const reasons = reasonsOf(ticket);
+/**
+ * Status, its reasons in words, and the marks for a new message and a held reply. A reason is
+ * shown once: not here when a flag beside it says it, or when the page explains it elsewhere
+ * (`except`).
+ */
+export function TicketStatus({ ticket, except }: { ticket: TicketSummary; except?: string }) {
+  const reasons = reasonsOf(ticket).filter(
+    (reason) => reason !== except && !ticket.flags.includes(reason),
+  );
   return (
     <span className="flex flex-wrap items-center gap-1">
       <StatusLabel kind="ticket" value={ticket.status} />
@@ -225,7 +232,7 @@ export function TicketStatus({ ticket }: { ticket: TicketSummary }) {
           <span className={index === 0 ? "sr-only" : undefined}>
             {index === 0 ? "reason: " : "also: "}
           </span>
-          <UntrustedText text={reason} />
+          <UntrustedText text={reasonText(reason)} />
         </span>
       ))}
       {ticket.new_message && <StatusLabel kind="flag" value="new_message" />}

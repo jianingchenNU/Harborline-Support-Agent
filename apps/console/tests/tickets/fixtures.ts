@@ -119,6 +119,7 @@ export function detail(
     ...summary(),
     read_at: "2026-12-08T10:00:00Z",
     language: "en",
+    buyer_name: null,
     buyer_id: "1001",
     escalated_to: null,
     messages: [message()],

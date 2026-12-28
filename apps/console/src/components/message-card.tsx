@@ -6,7 +6,8 @@ import { Facts } from "@/components/section";
 import { StatusLabel } from "@/components/status-label";
 import { UntrustedText } from "@/components/untrusted-text";
 import { MoneyText, TimeText } from "@/components/values";
-import { codeWords, formatSize } from "@/lib/format";
+import { codeWords, formatSize, languageName } from "@/lib/format";
+import { reasonText } from "@/lib/reasons";
 
 /** One message of the thread. Everything in it is text from outside. */
 export function MessageCard({
@@ -40,11 +41,11 @@ export function MessageCard({
         items={[
           ["From", <UntrustedText key="from" text={message.from_addr} />],
           ["To", <UntrustedText key="to" text={message.to_addrs.join(", ")} />],
-          ["Language", message.language && <UntrustedText text={message.language} />],
+          ["Language", message.language && <UntrustedText text={languageName(message.language)} />],
           [
             "Not verified because",
             message.verification_reasons.length > 0 && (
-              <UntrustedText text={message.verification_reasons.join(", ")} />
+              <UntrustedText text={message.verification_reasons.map(reasonText).join(", ")} />
             ),
           ],
           ["Processing", inbound && message.processed_at === null && "Not finished"],
@@ -105,7 +106,7 @@ function Attachments({
               <>
                 {" "}
                 <StatusLabel kind="flag" value="attachment_quarantined" />{" "}
-                <UntrustedText text={item.quarantine_reason ?? ""} />
+                <UntrustedText text={reasonText(item.quarantine_reason ?? "")} />
               </>
             )}
             {photosOf !== undefined && isPhoto(item) ? (

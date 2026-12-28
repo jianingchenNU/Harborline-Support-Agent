@@ -227,6 +227,7 @@ async def ticket_detail(
     roles: frozenset[str],
     now: datetime,
     wall_now: Callable[[], datetime],
+    buyer_names: Mapping[str, str],
 ) -> m.TicketDetail | None:
     params = {"t": ticket_id}
     row = (await session.execute(_ONE, params | _QUEUE_PARAMS)).one_or_none()
@@ -247,6 +248,7 @@ async def ticket_detail(
         read_at=now,
         language=ticket.language,
         buyer_id=ticket.buyer_id,
+        buyer_name=buyer_names.get(ticket.buyer_id or ""),
         escalated_to=ticket.escalated_to,  # pyright: ignore[reportArgumentType] - a CHECK
         messages=[_message(r, ticket.buyer_id, attachments) for r in messages],
         drafts=[_draft(r, names, sources) for r in drafts],

@@ -711,6 +711,9 @@ class TicketDetail(TicketSummary):
     )
     language: str | None
     buyer_id: str | None = Field(description="Null until a verified contact wrote.")
+    buyer_name: str | None = Field(
+        description="The company; null when it is not known here. Known are the buyers of the demo."
+    )
     escalated_to: Literal["compliance"] | None
     messages: list[TicketMessage] = Field(description="Oldest first.")
     drafts: list[TicketDraft] = Field(description="Every version, oldest first.")

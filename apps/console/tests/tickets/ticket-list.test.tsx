@@ -55,10 +55,10 @@ test("a row shows what the API sent, and overdue only when the API says so", asy
   );
   for (const text of [
     "Human review",
-    "autonomy_review",
+    "reason: A person sends the reply",
     "Reply held",
     "Suspected payment fraud",
-    "brand_new_flag",
+    "Brand new flag",
     "High",
     "Damage claim",
     "Nobody",
@@ -79,8 +79,9 @@ test("a buyer who asks for a human comes first, the older reason stays visible",
     }),
   ]);
   const row = (await screen.findAllByRole("row"))[1];
-  expect(row).toHaveTextContent(/reason: human_requested.*also: injection_suspected/);
+  expect(row).toHaveTextContent("Buyer asked for a human");
   expect(row).toHaveTextContent("Suspected injection");
+  expect(row).not.toHaveTextContent(/reason:|also:/); // the flags say it already
 });
 
 test("Mine marks a ticket whose buyer wrote again", async () => {

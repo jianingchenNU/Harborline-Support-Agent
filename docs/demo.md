@@ -56,7 +56,7 @@ address and the path of a file with one access token for each person:
 3. **Approve it, twice.** Step 1 registers the claim, and no money moves. The terminal then asks for
    step 2: the credit note of GBP 469.44. Choose *Approve* both times. *Change the amount* and
    *Reject* work too, but the model's next answer was not recorded for them, so the run then stops in
-   human review with the reason `model_unavailable`.
+   human review with the reason "The model did not answer".
 
 4. **Change the reply and release it.** Open *Tickets*, *To do* and the same ticket. The agent has
    written a reply that states the credit note, and it is held for a person.
@@ -135,7 +135,7 @@ is possible for five days; a new start begins again.
 service checks whether its highest possible price still fits. If not, it makes no call, and the ticket goes
 to a person with the reason `budget_exceeded`. The last cents are therefore not used. The day is a UTC day; the page says
 when the next one starts. The count is in `data/live/ledger.jsonl` and survives a restart. A single request
-has a size limit too (30,000 tokens); a mail that passes it ends with a person (`model_unavailable`).
+has a size limit too (30,000 tokens); a mail that passes it ends with a person ("The model did not answer").
 
 **Look inside:** `make demo-live OBS=1` also starts Langfuse (about 2.3 GB of memory more). *Open trace* in the
 audit trail of a ticket shows the steps, tools, model calls, tokens and cost. Sign in as

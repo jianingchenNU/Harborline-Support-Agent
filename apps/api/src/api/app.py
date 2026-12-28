@@ -252,6 +252,10 @@ def create_app(
             clock=clock,
             wall_clock=utcnow if settings.demo_clock else clock,
             trace_url=settings.langfuse_trace_url,
+            # no tool gives the company with the contact: the names of the seeded demo buyers
+            buyer_names={b.buyer_id: b.name for b in live_demo.BUYERS}
+            if settings.erp_adapter == "fake"
+            else {},
         )
     )
     app.include_router(

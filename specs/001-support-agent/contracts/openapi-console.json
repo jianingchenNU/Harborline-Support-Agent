@@ -6092,6 +6092,18 @@
             "title": "Buyer Id",
             "description": "Null until a verified contact wrote."
           },
+          "buyer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buyer Name",
+            "description": "The company; null when it is not known here. Known are the buyers of the demo."
+          },
           "escalated_to": {
             "anyOf": [
               {
@@ -6171,6 +6183,7 @@
           "read_at",
           "language",
           "buyer_id",
+          "buyer_name",
           "escalated_to",
           "messages",
           "drafts",

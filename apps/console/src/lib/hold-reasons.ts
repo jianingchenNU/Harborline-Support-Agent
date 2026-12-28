@@ -1,4 +1,5 @@
 import type { HeldReply, ReleaseBlock } from "@/api/types";
+import { reasonText } from "@/lib/reasons";
 
 /** The only reasons a person may ever release (m7-plan §3.1); every other one stays held. */
 const RELEASABLE = new Set(["autonomy_review", "decline_review", "reply_rate_limited"]);
@@ -27,7 +28,7 @@ const TEXTS: Readonly<Record<string, string>> = {
 
 export function holdReasonText(reason: unknown): string {
   if (typeof reason !== "string") return "The service gave no reason.";
-  return Object.hasOwn(TEXTS, reason) ? (TEXTS[reason] ?? "") : `The reason is ${reason}.`;
+  return Object.hasOwn(TEXTS, reason) ? (TEXTS[reason] ?? "") : `${reasonText(reason)}.`;
 }
 
 export type ReleaseOffer =

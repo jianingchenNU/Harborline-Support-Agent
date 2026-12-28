@@ -1941,6 +1941,12 @@ export type TicketDetail = {
      */
     buyer_id: string | null;
     /**
+     * Buyer Name
+     *
+     * The company; null when it is not known here. Known are the buyers of the demo.
+     */
+    buyer_name: string | null;
+    /**
      * Escalated To
      */
     escalated_to: 'compliance' | null;

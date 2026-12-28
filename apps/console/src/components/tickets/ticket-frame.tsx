@@ -17,7 +17,7 @@ import { useTicket, useTicketId } from "@/components/tickets/use-ticket";
 import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
 import { cn } from "@/lib/cn";
-import { codeWords } from "@/lib/format";
+import { codeWords, languageName } from "@/lib/format";
 import { ticketPage } from "@/lib/ticket-links";
 
 /** Head of a ticket with its two tabs. Below it: the ticket itself or its audit trail. */
@@ -68,7 +68,7 @@ function Head({ ticket }: { ticket: TicketDetail }) {
   return (
     <div className="grid gap-3">
       <h1 className="text-2xl font-semibold">Ticket HL-#{ticket.ticket_no}</h1>
-      <TicketStatus ticket={ticket} />
+      <TicketStatus ticket={ticket} except={ticket.held_reply?.reason} />
       <FlagLabels flags={ticket.flags} />
       <Facts
         items={[
@@ -77,8 +77,15 @@ function Head({ ticket }: { ticket: TicketDetail }) {
           ["Assigned to", <AssigneeText key="assignee" assignee={ticket.assignee} />],
           ["Escalated to", ticket.escalated_to && codeWords(ticket.escalated_to)],
           ["Due", <DueText key="due" due={ticket.sla_due_at} overdue={ticket.overdue} />],
-          ["Language", ticket.language && <UntrustedText text={ticket.language} />],
-          ["Buyer", ticket.buyer_id ? <UntrustedText text={ticket.buyer_id} /> : "Not identified"],
+          ["Language", ticket.language && <UntrustedText text={languageName(ticket.language)} />],
+          [
+            "Buyer",
+            ticket.buyer_id ? (
+              <UntrustedText text={ticket.buyer_name ?? ticket.buyer_id} />
+            ) : (
+              "Not identified"
+            ),
+          ],
           ["Created", <TimeText key="created" value={ticket.created_at} />],
         ]}
       />
