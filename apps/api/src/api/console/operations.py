@@ -173,7 +173,7 @@ OPERATIONS: dict[str, Operation] = {
             401: ("unauthenticated",),
             403: ("origin_not_allowed", "role_not_permitted", "not_ticket_owner"),
             404: ("not_found",),
-            409: ("ticket_closed", "reply_in_progress"),
+            409: ("ticket_closed", "reply_in_progress", "new_message"),
             422: ("validation_error",),
         },
         description="Only the person who has the ticket. No mail is sent; a later mail of the buyer"

@@ -641,6 +641,12 @@ export type CloseBody = {
      * A note; required with `other`.
      */
     text?: string;
+    /**
+     * Last Message Id
+     *
+     * The newest inbound message the person has seen. With a newer one: 409 `new_message`.
+     */
+    last_message_id?: string | null;
 };
 
 /**
@@ -1016,7 +1022,7 @@ export type ErrorBody = {
     /**
      * Error
      */
-    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'reply_in_progress' | 'no_verified_address' | 'reply_exists' | 'draft_in_progress' | 'too_many_drafts' | 'draft_not_usable' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused' | 'not_in_public_demo' | 'too_many_requests' | 'demo_not_ready';
+    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'reply_in_progress' | 'new_message' | 'no_verified_address' | 'reply_exists' | 'draft_in_progress' | 'too_many_drafts' | 'draft_not_usable' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused' | 'not_in_public_demo' | 'too_many_requests' | 'demo_not_ready';
     /**
      * Status
      *
@@ -1834,6 +1840,20 @@ export type TicketApproval = {
 };
 
 /**
+ * TicketCounts
+ */
+export type TicketCounts = {
+    /**
+     * To Do
+     */
+    to_do: number;
+    /**
+     * Mine
+     */
+    mine: number;
+};
+
+/**
  * TicketDetail
  */
 export type TicketDetail = {
@@ -1891,6 +1911,12 @@ export type TicketDetail = {
      */
     new_message: boolean;
     /**
+     * Waits For
+     *
+     * What a ticket of the queue `to_do` waits for; null for every other ticket.
+     */
+    waits_for: 'compliance' | 'approval' | 'specialist' | 'held_reply' | 'review' | null;
+    /**
      * Created At
      */
     created_at: string;
@@ -1898,6 +1924,12 @@ export type TicketDetail = {
      * Updated At
      */
     updated_at: string;
+    /**
+     * Read At
+     *
+     * The service's clock at this answer: the age of something counts to it.
+     */
+    read_at: string;
     /**
      * Language
      */
@@ -1908,6 +1940,12 @@ export type TicketDetail = {
      * Null until a verified contact wrote.
      */
     buyer_id: string | null;
+    /**
+     * Buyer Name
+     *
+     * The company; null when it is not known here. Known are the buyers of the demo.
+     */
+    buyer_name: string | null;
     /**
      * Escalated To
      */
@@ -2080,6 +2118,10 @@ export type TicketList = {
      * Null on the last page.
      */
     next_cursor: string | null;
+    /**
+     * All tickets of the two queues, without a filter.
+     */
+    counts: TicketCounts;
 };
 
 /**
@@ -2120,6 +2162,12 @@ export type TicketMessage = {
      * The English working text of the newest part.
      */
     body_en: string | null;
+    /**
+     * Translated
+     *
+     * `body_en` was made by a model. False for a mail in English: it is a copy.
+     */
+    translated: boolean;
     /**
      * Language
      */
@@ -2218,6 +2266,12 @@ export type TicketSummary = {
      * A message came after a person took the ticket and after the last reply. False without an assignee.
      */
     new_message: boolean;
+    /**
+     * Waits For
+     *
+     * What a ticket of the queue `to_do` waits for; null for every other ticket.
+     */
+    waits_for: 'compliance' | 'approval' | 'specialist' | 'held_reply' | 'review' | null;
     /**
      * Created At
      */
@@ -2708,7 +2762,7 @@ export type TicketsListData = {
          *
          * Defined in rest-api.md; absent: all tickets.
          */
-        queue?: 'review' | 'specialist' | 'awaiting_approval' | 'escalated' | 'mine' | null;
+        queue?: 'to_do' | 'review' | 'specialist' | 'awaiting_approval' | 'escalated' | 'mine' | null;
         /**
          * Status
          */
@@ -2869,7 +2923,7 @@ export type TicketsCloseErrors = {
      */
     404: ErrorBody;
     /**
-     * The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`
+     * The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`, `new_message`
      */
     409: ErrorBody;
     /**

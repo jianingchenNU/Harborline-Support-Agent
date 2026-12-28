@@ -3,7 +3,7 @@ import { Findings } from "@/components/findings";
 import { Photo } from "@/components/photo";
 import { StatusLabel } from "@/components/status-label";
 import { UntrustedText } from "@/components/untrusted-text";
-import { codeWords } from "@/lib/format";
+import { codeWords, languageName } from "@/lib/format";
 
 /** The buyer's photos of this request, each with the model's description. */
 export function Photos({
@@ -43,7 +43,7 @@ export function DraftText({ draft }: { draft: DraftReply | null }) {
         </strong>
         <StatusLabel kind="draft" value={draft.status} />
         <span>
-          language <UntrustedText text={draft.language} />
+          language <UntrustedText text={languageName(draft.language)} />
         </span>
       </p>
       <p className="font-medium">

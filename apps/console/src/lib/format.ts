@@ -77,7 +77,25 @@ export function count(n: number, unit: string): string {
   return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
-/** "issue_credit_note" → "Issue credit note". For codes of closed sets; others stay as sent. */
+const CODE = /^[a-z]+(?:[_:][a-z]+)+$/; // no digits: a reference stays as it was written
+
+/** A text that may be a code: "claim_window:open" → "Claim window: open"; other text stays. */
+export function plainWords(text: string): string {
+  return CODE.test(text) ? codeWords(text.replaceAll(":", ": ")) : text;
+}
+
+const LANGUAGE_NAMES = new Intl.DisplayNames("en", { type: "language" });
+
+/** "de" → "German"; what is no language code stays as sent. */
+export function languageName(code: string): string {
+  try {
+    return LANGUAGE_NAMES.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** "issue_credit_note" → "Issue credit note". */
 export function codeWords(code: string): string {
   const words = code.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);

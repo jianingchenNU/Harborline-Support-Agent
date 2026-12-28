@@ -95,7 +95,7 @@ await page.getByText("Approved. No key is missing.").waitFor();
 await scene(2, "Approved. The agent carries it out and writes a reply");
 
 await main("Tickets");
-await page.getByRole("link", { name: "Review", exact: true }).click();
+await page.getByRole("link", { name: /^To do/ }).click();
 const ticket = page.getByRole("row").filter({ hasText: DAMAGE }).getByRole("link").first();
 await ticket.waitFor(LONG);
 await ticket.click();

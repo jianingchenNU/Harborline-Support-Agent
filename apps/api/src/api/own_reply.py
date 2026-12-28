@@ -35,12 +35,12 @@ from common.approvals.models import (
     ReplyDecision,
     ReplyDraft,
 )
+from common.db import session_now
 from common.lexicon import LANGUAGES
 from common.money import Money
 from common.tickets.events import append_event
 from common.tickets.models import Message, Ticket
 from common.tickets.status import TicketStatus
-from common.time import utcnow
 
 EVENT_WRITTEN = "reply.written"
 
@@ -153,7 +153,7 @@ async def store_own_reply(
             decision="release",
             hold_reason=OWN_REPLY,
             comment="",
-            at=utcnow(),
+            at=session_now(session),
         )
     )
     payload = {"draft_id": str(draft.id), "message_id": str(message.id)}

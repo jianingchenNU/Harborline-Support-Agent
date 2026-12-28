@@ -891,6 +891,7 @@
               "anyOf": [
                 {
                   "enum": [
+                    "to_do",
                     "review",
                     "specialist",
                     "awaiting_approval",
@@ -1312,10 +1313,11 @@
             }
           },
           "409": {
-            "description": "The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`",
+            "description": "The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`, `new_message`",
             "x-error-codes": [
               "ticket_closed",
-              "reply_in_progress"
+              "reply_in_progress",
+              "new_message"
             ],
             "content": {
               "application/json": {
@@ -3771,6 +3773,19 @@
             "title": "Text",
             "description": "A note; required with `other`.",
             "default": ""
+          },
+          "last_message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message Id",
+            "description": "The newest inbound message the person has seen. With a newer one: 409 `new_message`."
           }
         },
         "additionalProperties": false,
@@ -4424,6 +4439,7 @@
               "newer_message",
               "ticket_closed",
               "reply_in_progress",
+              "new_message",
               "no_verified_address",
               "reply_exists",
               "draft_in_progress",
@@ -5888,6 +5904,25 @@
         "title": "TicketApproval",
         "description": "A summary, also for people who may not open the approval itself."
       },
+      "TicketCounts": {
+        "properties": {
+          "to_do": {
+            "type": "integer",
+            "title": "To Do"
+          },
+          "mine": {
+            "type": "integer",
+            "title": "Mine"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "to_do",
+          "mine"
+        ],
+        "title": "TicketCounts"
+      },
       "TicketDetail": {
         "properties": {
           "id": {
@@ -5999,6 +6034,25 @@
             "title": "New Message",
             "description": "A message came after a person took the ticket and after the last reply. False without an assignee."
           },
+          "waits_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "compliance",
+                  "approval",
+                  "specialist",
+                  "held_reply",
+                  "review"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waits For",
+            "description": "What a ticket of the queue `to_do` waits for; null for every other ticket."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6008,6 +6062,12 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "read_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Read At",
+            "description": "The service's clock at this answer: the age of something counts to it."
           },
           "language": {
             "anyOf": [
@@ -6031,6 +6091,18 @@
             ],
             "title": "Buyer Id",
             "description": "Null until a verified contact wrote."
+          },
+          "buyer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buyer Name",
+            "description": "The company; null when it is not known here. Known are the buyers of the demo."
           },
           "escalated_to": {
             "anyOf": [
@@ -6105,10 +6177,13 @@
           "overdue",
           "has_held_reply",
           "new_message",
+          "waits_for",
           "created_at",
           "updated_at",
+          "read_at",
           "language",
           "buyer_id",
+          "buyer_name",
           "escalated_to",
           "messages",
           "drafts",
@@ -6351,13 +6426,18 @@
             ],
             "title": "Next Cursor",
             "description": "Null on the last page."
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TicketCounts",
+            "description": "All tickets of the two queues, without a filter."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "items",
-          "next_cursor"
+          "next_cursor",
+          "counts"
         ],
         "title": "TicketList"
       },
@@ -6424,6 +6504,11 @@
             ],
             "title": "Body En",
             "description": "The English working text of the newest part."
+          },
+          "translated": {
+            "type": "boolean",
+            "title": "Translated",
+            "description": "`body_en` was made by a model. False for a mail in English: it is a copy."
           },
           "language": {
             "anyOf": [
@@ -6516,6 +6601,7 @@
           "subject",
           "body_text",
           "body_en",
+          "translated",
           "language",
           "received_at",
           "processed_at",
@@ -6638,6 +6724,25 @@
             "title": "New Message",
             "description": "A message came after a person took the ticket and after the last reply. False without an assignee."
           },
+          "waits_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "compliance",
+                  "approval",
+                  "specialist",
+                  "held_reply",
+                  "review"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waits For",
+            "description": "What a ticket of the queue `to_do` waits for; null for every other ticket."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6664,6 +6769,7 @@
           "overdue",
           "has_held_reply",
           "new_message",
+          "waits_for",
           "created_at",
           "updated_at"
         ],

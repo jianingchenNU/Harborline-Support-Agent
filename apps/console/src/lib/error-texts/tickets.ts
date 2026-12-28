@@ -11,6 +11,7 @@ export const TICKET_ERRORS: ErrorTexts = {
   draft_in_progress: "A draft is already being written for this ticket.",
   draft_not_usable:
     "The draft does not belong to this message. Empty the text field and write the reply again.",
+  new_message: "A new message arrived on this ticket.",
   newer_message:
     "The buyer has written again since this reply was drafted, or a message is still being processed.",
   no_verified_address:

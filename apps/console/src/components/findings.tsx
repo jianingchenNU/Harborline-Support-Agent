@@ -1,5 +1,6 @@
 import type { Finding } from "@/api/types";
 import { UntrustedText } from "@/components/untrusted-text";
+import { codeWords } from "@/lib/format";
 
 export function Findings({ findings }: { findings: readonly Finding[] }) {
   if (findings.length === 0) {
@@ -11,7 +12,7 @@ export function Findings({ findings }: { findings: readonly Finding[] }) {
       <ul className="list-disc pl-5">
         {findings.map(({ check, detail, source }, index) => (
           <li key={index}>
-            <UntrustedText text={check} />: <UntrustedText text={detail} />
+            <UntrustedText text={codeWords(check)} />: <UntrustedText text={detail} />
             {source === "guard" && " (found by the model check)"}
           </li>
         ))}

@@ -5,8 +5,9 @@ import { ApiError } from "@/api/client";
 import { EmptyState, ErrorState } from "@/components/states";
 import { FlagLabels, StatusLabel } from "@/components/status-label";
 import { TimeText } from "@/components/values";
-import { formatAge, formatMoney, formatSize, formatTime } from "@/lib/format";
+import { formatAge, formatMoney, formatSize, formatTime, plainWords } from "@/lib/format";
 import { labelOf } from "@/lib/labels";
+import { reasonText } from "@/lib/reasons";
 
 test.each([
   [46944, "GBP", "GBP 469.44"],
@@ -48,9 +49,9 @@ test("a status is words and a sign, not colour alone", () => {
   expect(container).toHaveTextContent("…Human review");
 });
 
-test("an unknown value is shown as it came", () => {
-  expect(labelOf("flag", "new_flag")).toEqual({ text: "new_flag", tone: "neutral" });
-  expect(labelOf("flag", "toString")).toEqual({ text: "toString", tone: "neutral" });
+test("an unknown value is shown as the words of its code", () => {
+  expect(labelOf("flag", "new_flag")).toEqual({ text: "New flag", tone: "neutral" });
+  expect(labelOf("flag", "toString")).toEqual({ text: "ToString", tone: "neutral" });
 });
 
 test("all flags are listed; without flags there is no list", () => {
@@ -76,7 +77,7 @@ test("empty and error states", () => {
   expect(
     screen.getByText("This reply cannot be released. The text failed the output checks."),
   ).toBeInTheDocument();
-  expect(screen.getByText("The service refused the request (teapot).")).toBeInTheDocument();
+  expect(screen.getByText("The service refused the request (Teapot).")).toBeInTheDocument();
   expect(screen.queryByText(/secret detail/)).not.toBeInTheDocument();
 });
 
@@ -98,4 +99,11 @@ test("file sizes", () => {
     "20 kB",
     "2.5 MB",
   ]);
+});
+
+test("codes become words, what a person wrote stays", () => {
+  expect(reasonText("sanctions_hit")).toBe("Sanctions match");
+  expect(reasonText("a_new_reason")).toBe("A new reason");
+  expect(plainWords("claim_window:open")).toBe("Claim window: open");
+  for (const text of ["po_1011", "Ref AB:12", "cups broken"]) expect(plainWords(text)).toBe(text);
 });

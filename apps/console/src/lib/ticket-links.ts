@@ -2,11 +2,8 @@ import type { ApiPath } from "@/api/client";
 import type { TicketQueue } from "@/api/types";
 
 export const QUEUES: readonly { queue: TicketQueue | "all"; name: string }[] = [
+  { queue: "to_do", name: "To do" },
   { queue: "mine", name: "Mine" },
-  { queue: "review", name: "Review" },
-  { queue: "specialist", name: "Specialist" },
-  { queue: "awaiting_approval", name: "Awaiting approval" },
-  { queue: "escalated", name: "Escalated" },
   { queue: "all", name: "All" },
 ];
 
@@ -16,12 +13,12 @@ export interface TicketFilter {
   cursor: string | null;
 }
 
-/** The filter in the page's address; anything unknown falls back to the review queue. */
+/** The filter in the page's address; anything unknown falls back to "To do". */
 export function readFilter(search: { get(name: string): string | null }): TicketFilter {
   const wanted = search.get("queue");
   const flag = search.get("flag");
   return {
-    queue: QUEUES.find(({ queue }) => queue === wanted)?.queue ?? "review",
+    queue: QUEUES.find(({ queue }) => queue === wanted)?.queue ?? "to_do",
     flag: flag !== null && /^[a-z0-9_]{1,64}$/.test(flag) ? flag : null,
     cursor: search.get("cursor") || null,
   };

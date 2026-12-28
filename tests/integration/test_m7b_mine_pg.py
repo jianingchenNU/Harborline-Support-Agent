@@ -71,3 +71,31 @@ async def test_the_next_page_goes_on_after_the_marked_ones(env: Env) -> None:
     ids += [i["id"] for i in rest["items"]]
     assert ids == [str(t) for t in (made[0], *reversed(made[1:]))]
     assert rest["next_cursor"] is None
+
+
+async def test_to_do_holds_what_nobody_has_taken_and_says_what_it_waits_for(env: Env) -> None:
+    """M10.5"""
+    lee = await env.user(["specialist"])
+    waiting = {
+        "escalated": await add_ticket(env, status="escalated", status_reason="sanctions_hit"),
+        "approval": await add_ticket(env, status="awaiting_approval", status_reason=None),
+        "specialist": await add_ticket(env, flags=["human_requested"]),
+        "review": await add_ticket(env),
+        "flag": await add_ticket(env, status="resolved", flags=["unverified_reply"]),
+    }
+    done = await add_ticket(env, status="resolved", status_reason=None)
+    held = await taken(env, lee)
+    page = (await env.call(lee, "GET", "/v1/tickets?queue=to_do")).json()
+    shown = {i["id"]: i["waits_for"] for i in page["items"]}
+    assert {name: shown[str(ticket)] for name, ticket in waiting.items()} == {
+        "escalated": "compliance",
+        "approval": "approval",
+        "specialist": "specialist",
+        "review": "review",
+        "flag": "review",
+    }
+    assert not {str(done), str(held)} & shown.keys()
+    assert page["counts"]["mine"] == 1
+    assert page["counts"]["to_do"] >= len(waiting)
+    one = (await env.call(lee, "GET", f"/v1/tickets/{held}")).json()
+    assert one["waits_for"] is None

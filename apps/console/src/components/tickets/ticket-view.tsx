@@ -16,8 +16,9 @@ export function TicketView() {
 
 function View({ id }: { id: string }) {
   // Loading and errors are shown by the frame around this page (TicketFrame).
-  const { data: ticket, dataUpdatedAt: now } = useTicket(id);
+  const { data: ticket } = useTicket(id);
   if (ticket === undefined) return null;
+  const now = Date.parse(ticket.read_at);
   const others = ticket.drafts.filter(({ id }) => id !== ticket.held_reply?.draft_id);
   return (
     <div className="grid gap-8">

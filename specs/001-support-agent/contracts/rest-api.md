@@ -117,6 +117,7 @@ is sent a second time by itself.
 | `newer_message` | the buyer wrote again after the draft (an own reply: after the page was read) | |
 | `ticket_closed` | the ticket is closed | |
 | `reply_in_progress` | a released reply of the ticket is not sent yet, so it cannot be closed | |
+| `new_message` | a message came in after the one the person had seen (`last_message_id`), so the ticket is not closed | |
 | `no_verified_address` | no message of a verified contact of the buyer, so no address to send to | |
 | `reply_exists` | the `reply_id` is taken: another text, another person, or the worker held it | |
 | `draft_in_progress` | a draft asked for on this ticket is not ready yet | |
@@ -257,7 +258,9 @@ sets to `yes` instead of passing a key on). The message never shows a value.
 and waits up to 25 s; without an answer `model_check` is `not_checked`. The text waits in Valkey for at most a
 minute and is not in the job's arguments. Sending a reply and deciding an approval never wait for it.
 
-**Close (M7b.4).** Only the ticket's assignee, with the same errors as an own reply. The body is `{reason, text}`:
+**Close (M7b.4).** Only the ticket's assignee, with the same errors as an own reply. The body is `{reason, text,
+last_message_id}`; with a newer inbound message than `last_message_id` the answer is `new_message` (M10.10;
+the console always sends it, without it nothing is compared). `reason` is one of
 `answered`, `solved_elsewhere`, `duplicate`, `spam`, `no_answer_needed`, or `other`, which needs a text. The
 ticket becomes `closed` from any status, no mail is sent, and `ticket.closed` names the person. The same
 request again gives the same 200. Refused (`reply_in_progress`) while a released reply has no mail row or its
@@ -296,10 +299,23 @@ reason and the `message_id` of its message. A person ends such a ticket by takin
 
 | Queue | Tickets |
 |---|---|
+| `to_do` (M10.5) | no assignee, and in one of the next three rows: every ticket that needs a person and that nobody has taken |
 | `review` | status `human_review`; also a ticket that is not `closed`, has no assignee and has the flag `unverified_reply`, `cross_account_reference`, `review_requested`, `lookup_unavailable`, `processing_stuck`, `reply_uncertain` or `escalation_signal` (its status stays, so the flag is the only signal) |
 | `specialist` | no assignee, not `resolved` or `closed`, and flag `human_requested` or a notification to `pool:specialist` (kinds `human_requested`, `handoff`) |
 | `awaiting_approval`, `escalated` | the status of that name |
 | `mine` (M7b.5) | assignee is the signed-in person, not `closed`; a `resolved` one only with a new message. Those with a new message come first |
+
+Times (M10.7): every time of a ticket, approval or event comes from the run clock (`common.db.session_now`), and
+`read_at` of a ticket is that clock when it was read, for the age of a draft. The window of the reply limit is
+counted on `outbound_messages.claimed_at`, the real clock; no answer has it.
+
+`buyer_name` (M10.8) is the company, or null: no tool gives it with the contact, so the API knows only the buyers
+of the demo (`ERP_ADAPTER=fake`). The console then shows `buyer_id`. It shows codes as words, except in the audit
+trail.
+
+The console shows three lists: `to_do`, `mine` and all tickets. `counts` of every list answer has the number of
+tickets in `to_do` and `mine`, without a filter. `waits_for` of a ticket says what one in `to_do` waits for, the
+first that applies: `compliance` (escalated), `approval`, `specialist`, `held_reply`, `review`; null for any other.
 
 `new_message` of a ticket (M7b.5): it has an assignee, and a message came in after the newest
 `ticket.taken_over` and after the newest `reply.sent`. The ids of the events are compared, not times.
@@ -331,7 +347,7 @@ which the release, the discard and the worker's check of M7.B6 use too. The firs
 | proposed actions, policy verdict with rule ids | `actions`, `proposed_actions`, `verdicts` |
 | what the approval does | `effect` (M7b.6): one sentence, and whether money moves. "Step 1 of 2" for a claim whose money action follows as a request of its own, "Step 2 of 2" for that request once the claim is registered |
 | evidence | `draft_reply.citations`, `verdicts[].computed`, `photos` |
-| customer excerpt | `GET /tickets/{ticket_id}`: the entry of `messages` whose `id` is the request's `message_id` (`body_text`; `body_en` is the English working text). Every role that may open an approval may open its ticket |
+| customer excerpt | `GET /tickets/{ticket_id}`: the entry of `messages` whose `id` is the request's `message_id` (`body_text`; `body_en` is the English working text, made by a model when `translated` is true, else a copy). Every role that may open an approval may open its ticket |
 | risk reasons | `verdicts[].reasons` and `ticket_flags` (the flags now, not those at the request) |
 | draft reply | `draft_reply` |
 

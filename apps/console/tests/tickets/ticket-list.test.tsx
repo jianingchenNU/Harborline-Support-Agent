@@ -27,7 +27,7 @@ function show(search: string, items: TicketSummary[], next_cursor: string | null
   server.use(
     http.get("/v1/tickets", ({ request }) => {
       asked.push(new URL(request.url).search);
-      return HttpResponse.json({ items, next_cursor });
+      return HttpResponse.json({ items, next_cursor, counts: { to_do: 4, mine: 1 } });
     }),
   );
   return showAs(lee, <TicketList />);
@@ -55,10 +55,10 @@ test("a row shows what the API sent, and overdue only when the API says so", asy
   );
   for (const text of [
     "Human review",
-    "autonomy_review",
+    "reason: A person sends the reply",
     "Reply held",
     "Suspected payment fraud",
-    "brand_new_flag",
+    "Brand new flag",
     "High",
     "Damage claim",
     "Nobody",
@@ -79,11 +79,12 @@ test("a buyer who asks for a human comes first, the older reason stays visible",
     }),
   ]);
   const row = (await screen.findAllByRole("row"))[1];
-  expect(row).toHaveTextContent(/reason: human_requested.*also: injection_suspected/);
+  expect(row).toHaveTextContent("Buyer asked for a human");
   expect(row).toHaveTextContent("Suspected injection");
+  expect(row).not.toHaveTextContent(/reason:|also:/); // the flags say it already
 });
 
-test("Mine is the first tab and marks a ticket whose buyer wrote again", async () => {
+test("Mine marks a ticket whose buyer wrote again", async () => {
   show("queue=mine", [
     summary({ new_message: true }),
     summary({ id: "77777777-7777-4777-8777-777777777777", ticket_no: 7 }),
@@ -92,46 +93,48 @@ test("Mine is the first tab and marks a ticket whose buyer wrote again", async (
   expect(first).toHaveTextContent("New message");
   expect(second).not.toHaveTextContent("New message");
   expect(asked).toEqual(["?queue=mine"]);
-  const queues = screen.getByRole("navigation", { name: "Queues" });
-  expect(within(queues).getAllByRole("link")[0]).toHaveTextContent("Mine");
 });
 
-test("the specialist queue lists a ticket whose buyer asked for a human", async () => {
-  show("queue=specialist", [
-    summary({
-      status_reason: "human_requested",
-      flags: ["human_requested"],
-      has_held_reply: false,
-    }),
+test("three lists; To do comes first and each row says what it waits for", async () => {
+  show("", [
+    summary({ status: "escalated", waits_for: "compliance" }),
+    summary({ id: "7", status: "awaiting_approval", waits_for: "approval" }),
+    summary({ id: "8", status: "resolved", waits_for: null }),
   ]);
-  const row = (await screen.findAllByRole("row"))[1];
-  expect(row).toHaveTextContent("human_requested");
-  expect(row).toHaveTextContent("Buyer asked for a human");
-  expect(asked).toEqual(["?queue=specialist"]);
+  const [, first, second, third] = await screen.findAllByRole("row");
+  expect(first).toHaveTextContent("Compliance to take it");
+  expect(second).toHaveTextContent("An approval");
+  expect(third).toHaveTextContent("Nothing");
+  const lists = within(screen.getByRole("navigation", { name: "Lists" }));
+  expect(lists.getAllByRole("link").map((link) => link.textContent)).toEqual([
+    "To do (4)",
+    "Mine (1)",
+    "All",
+  ]);
 });
 
 test.each([
-  ["", "?queue=review", "Review"],
-  ["queue=escalated&flag=overdue_soon", "?queue=escalated&flag=overdue_soon", "Escalated"],
-  ["queue=all", "", "All"],
-  ["queue=all&cursor=a%2Bb%3D", "?cursor=a%2Bb%3D", "All"],
-  ["queue=nonsense&flag=%3Cb%3E", "?queue=review", "Review"],
-])("the address %j asks for %j", async (search, expected, name) => {
+  ["", "?queue=to_do", "To do", "Nothing needs a person now. The tickets the agent finished"],
+  ["queue=mine&flag=overdue_soon", "?queue=mine&flag=overdue_soon", "Mine", "has this flag"],
+  ["queue=all", "", "All", "There are no tickets yet"],
+  ["queue=all&cursor=a%2Bb%3D", "?cursor=a%2Bb%3D", "All", "No more tickets"],
+  ["queue=nonsense&flag=%3Cb%3E", "?queue=to_do", "To do", "Nothing needs a person now"],
+])("the address %j asks for %j", async (search, expected, name, empty) => {
   show(search, []);
-  await screen.findByText("No tickets in this queue");
+  await screen.findByText(new RegExp(empty));
   expect(asked).toEqual([expected]);
-  const queues = screen.getByRole("navigation", { name: "Queues" });
+  const queues = screen.getByRole("navigation", { name: "Lists" });
   expect(within(queues).getByRole("link", { current: "page" })).toHaveTextContent(name);
 });
 
 test("tabs keep the flag and drop the page; the filter does the reverse", async () => {
-  show("queue=review&flag=bec_suspected&cursor=c2", [summary()]);
-  expect(await screen.findByRole("link", { name: "Escalated" })).toHaveAttribute(
+  show("queue=to_do&flag=bec_suspected&cursor=c2", [summary()]);
+  expect(await screen.findByRole("link", { name: /^Mine/ })).toHaveAttribute(
     "href",
-    "/tickets?queue=escalated&flag=bec_suspected",
+    "/tickets?queue=mine&flag=bec_suspected",
   );
   await userEvent.selectOptions(screen.getByLabelText("Flag"), "Unverified sender");
-  expect(route.push).toHaveBeenCalledWith("/tickets?queue=review&flag=unverified_sender");
+  expect(route.push).toHaveBeenCalledWith("/tickets?queue=to_do&flag=unverified_sender");
 });
 
 test("paging: the next page by its cursor, and back to the first", async () => {
@@ -152,5 +155,5 @@ test("a refused page shows the error and the way back", async () => {
   showAs(lee, <TicketList />);
   expect(await screen.findByRole("alert")).toHaveTextContent("did not accept the input");
   expect(screen.getByRole("link", { name: "First page" })).toBeInTheDocument();
-  expect(screen.queryByText("No tickets in this queue")).not.toBeInTheDocument();
+  expect(screen.queryByText("There are no tickets yet.")).not.toBeInTheDocument();
 });

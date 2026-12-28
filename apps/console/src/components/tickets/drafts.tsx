@@ -4,9 +4,9 @@ import { Findings } from "@/components/findings";
 import { StatusLabel } from "@/components/status-label";
 import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
-import { codeWords, formatAge } from "@/lib/format";
+import { codeWords, formatAge, languageName } from "@/lib/format";
 
-/** One version of a reply. `now`: when the page last read the ticket, for the age. */
+/** One version of a reply. `now`: the service's clock when the ticket was read, for the age. */
 export function DraftCard({ draft, now }: { draft: TicketDraft; now: number }) {
   const age = formatAge(draft.created_at, now);
   return (
@@ -24,7 +24,7 @@ export function DraftCard({ draft, now }: { draft: TicketDraft; now: number }) {
       </p>
       <p className="text-sm text-muted-foreground">
         Written by <ActorText actor={draft.author} />, <TimeText value={draft.created_at} />
-        {age && ` (${age} ago)`}, language <UntrustedText text={draft.language} />
+        {age && ` (${age} ago)`}, language <UntrustedText text={languageName(draft.language)} />
       </p>
       <p className="font-medium">
         <UntrustedText text={draft.subject} />
