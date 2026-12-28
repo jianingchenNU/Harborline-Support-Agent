@@ -1090,7 +1090,8 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
     to a proposed action or got another reply than a question. If our question answered a settled
     mail, or nothing is open, it reads the newest mail alone: its facts lead to claims, credit notes
     and order changes, and an idempotency key contains the message id.
-  - A mail stopped for suspected injection (`ticket.injection_suspected`) is left out.
+  - A mail stopped for suspected injection (its event, or the input guard's rules) is left out, for the
+    drafter too (`earlier_mails`).
   - No code reads the meaning of a mail.
   - Translation and image description have no tools. Their output is derived from untrusted
     content and stays untrusted: it is wrapped as untrusted wherever a later model step reads

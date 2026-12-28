@@ -15,9 +15,9 @@ conversation and whether our question is still open; what a mail means stays wit
 changes) is the part our unanswered question belongs to: the last reply we sent is a clarifying
 question, and the part starts after the last mail that is settled, because it led to a proposed
 action or got another reply than a question (a holding reply settles nothing). So a later mail
-never brings back a claim that was already proposed, whatever we asked in between. The mail of
-the run itself settles nothing: with two requests it proposes for the first before it reads the
-second.
+never brings back a claim that was already proposed, whatever we asked in between, nor when
+mails are handled out of order. The mail of the run itself settles nothing: with two requests it
+proposes for the first before it reads the second.
 
 A mail that was stopped for suspected injection, and what we replied to it, is left out.
 """
@@ -36,6 +36,7 @@ from agent.prompt_files import load_prompt
 from agent.untrusted import UNTRUSTED_EMAIL_TAG, wrap_untrusted
 from common.approvals.models import OutboundMessage, ReplyDraft
 from common.tickets.models import Message, Ticket, TicketEvent
+from guards.injection import detect_injection
 
 PROMPT = "conversation"
 MAX_EARLIER_MESSAGES = 5
@@ -84,32 +85,41 @@ def _mail_text(message: Message) -> str:
     return "\n\n".join(written)[:MAX_EARLIER_CHARS]
 
 
+def _stopped(mail: Message) -> bool:
+    """The input guard's own rules on the mail. A mail that is escalated before `classify` has no
+    `ticket.injection_suspected` event."""
+    return any(detect_injection(x).rules for x in (mail.subject, mail.body_text, mail.body_en) if x)
+
+
+async def earlier_mails(session: AsyncSession, message: Message, ticket: Ticket) -> list[Message]:
+    """The newest `MAX_EARLIER_MESSAGES` mails before `message` from verified contacts of the
+    ticket's buyer, oldest first, without those stopped for suspected injection. The caller has
+    checked that `message` itself is the buyer's (`from_ticket_buyer`)."""
+    m = aliased(Message, name="m")
+    found = await session.scalars(
+        select(m)
+        .where(
+            m.ticket_id == ticket.id,
+            m.id != message.id,
+            m.direction == "inbound",
+            m.sender_verified.is_(True),
+            m.buyer_id == ticket.buyer_id,
+            m.received_at <= message.received_at,
+            cast(m.id, Text).not_in(_mails_with(ticket, EVENT_INJECTION)),
+        )
+        .order_by(m.received_at.desc(), text(f"{MESSAGE_SEQ} DESC"), m.id)
+    )
+    return [mail for mail in found if not _stopped(mail)][:MAX_EARLIER_MESSAGES][::-1]
+
+
 async def load_conversation(
     session: AsyncSession, message: Message, ticket: Ticket
 ) -> Conversation:
     if not from_ticket_buyer(message, ticket):
         return NO_CONVERSATION
-    m = aliased(Message, name="m")
-    newest_first = (m.received_at.desc(), text(f"{MESSAGE_SEQ} DESC"), m.id)
-    mails = list(
-        await session.scalars(
-            select(m)
-            .where(
-                m.ticket_id == ticket.id,
-                m.id != message.id,
-                m.direction == "inbound",
-                m.sender_verified.is_(True),
-                m.buyer_id == ticket.buyer_id,
-                m.received_at <= message.received_at,
-                cast(m.id, Text).not_in(_mails_with(ticket, EVENT_INJECTION)),
-            )
-            .order_by(*newest_first)
-            .limit(MAX_EARLIER_MESSAGES)
-        )
-    )
+    mails = await earlier_mails(session, message, ticket)
     if not mails:
         return NO_CONVERSATION
-    mails.reverse()
     # `claimed_at` is the wall clock, so the order holds while the run clock stands still
     replies = (
         await session.execute(
@@ -138,8 +148,14 @@ async def load_conversation(
         else:
             unsettled += part
             unsettled_ids.add(mail.id)
+    # a mail that came after this one but was handled before it can have settled the request
+    after = select(cast(Message.id, Text)).where(
+        Message.ticket_id == ticket.id, Message.received_at > message.received_at
+    )
+    answered = {str(o.message_id) for o, k, _ in replies if k not in (None, CLARIFYING)}
+    settled_later = not {str(x) for x in await session.scalars(after)}.isdisjoint(acted | answered)
     asked = False
-    if replies:
+    if replies and not settled_later:
         last, kind, _ = replies[-1]
         asked = last.status == SENT and kind == CLARIFYING and last.message_id in unsettled_ids
     return Conversation(

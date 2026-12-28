@@ -33,6 +33,7 @@ def test_the_lists_hold_every_order_status_and_every_port_of_our_data() -> None:
         ("Ningbo (CNNGB) - DKAAR (Aarhus)", "Ningbo - Aarhus"),
         ("Route CNNGB/DEHAM", "Route Ningbo/Hamburg"),
         ("from (Ningbo, CNNGB) by sea", "from (Ningbo) by sea"),
+        ("Shanghai CNSHA-17", "Shanghai CNSHA-17"),
         ("PO-CNNGB-17 and cnngb", "PO-CNNGB-17 and cnngb"),
     ],
 )

@@ -34,7 +34,7 @@
     stays the first one, 16 of 20. Unchanged: golden test 19 of 20 (as on 2026-12-25), the request sets and `reply-m8-test`. `reply-dev` 8 of 10 (9 before): in `rp-d07` one
     model answer was malformed and asked for again; the reply that went out is right.
 11. **Gate review (another agent): not passed at first, one blocking finding.** After a second question of ours about something else, a later mail could start the first
-    claim again; decision 1 is the fix. Also fixed: a scenario step that stored nothing; a mail stopped for suspected injection is no longer given to later runs; the order of mails
+    claim again; decision 1 is the fix. Also fixed: a scenario step that stored nothing; a mail stopped for suspected injection is no longer given to later runs, nor to the drafter; mails handled out of order; the order of mails
     with the same time; a port named twice.
 
 ### Older tests changed, with the reason

@@ -69,6 +69,7 @@ from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.classify import human_content
+from agent.conversation import earlier_mails
 from agent.deps import (
     GraphDeps,
     RunContext,
@@ -81,7 +82,6 @@ from agent.deps import (
 from agent.drafting.checks import uncovered_subtasks, unknown_citations
 from agent.drafting.context import (
     MAX_EARLIER_CHARS,
-    MAX_EARLIER_MESSAGES,
     DraftContextInput,
     EarlierMessage,
     KbBlock,
@@ -377,26 +377,8 @@ async def read_run(ctx: RunContext, state: TicketState) -> Read:
         from_buyer = from_ticket_buyer(message, ticket)
         earlier: list[EarlierMessage] = []
         if from_buyer and ticket.buyer_id is not None:
-            rows = (
-                (
-                    await session.execute(
-                        select(Message)
-                        .where(
-                            Message.ticket_id == ticket.id,
-                            Message.id != message.id,
-                            Message.direction == "inbound",
-                            Message.sender_verified.is_(True),
-                            Message.buyer_id == ticket.buyer_id,
-                            Message.received_at <= message.received_at,
-                        )
-                        .order_by(Message.received_at.desc(), Message.id)
-                        .limit(MAX_EARLIER_MESSAGES)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            earlier = [EarlierMessage(str(m.id), _earlier_text(m)) for m in reversed(rows)]
+            rows = await earlier_mails(session, message, ticket)
+            earlier = [EarlierMessage(str(m.id), _earlier_text(m)) for m in rows]
         drafts = (
             (
                 await session.execute(

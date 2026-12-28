@@ -47,7 +47,7 @@ _NAMED_TWICE = [
     (
         re.compile(
             rf"(?<!\w)(?:{name} ?\({code}\)|{code} ?\({name}\)"
-            rf"|{name},? {code}(?!\w)|{code},? {name}(?!\w))"
+            rf"|{name},? {code}(?![\w-])|{code},? {name}(?![\w-]))"
         ),
         name,
     )
