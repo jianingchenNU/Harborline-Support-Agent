@@ -32,6 +32,7 @@ from agent.drafting.guard_model import (
 )
 from agent.drafting.guard_model import ROLE as GUARD_ROLE
 from agent.drafting.models import DraftOutput
+from agent.drafting.ports import name_ports
 from agent.drafting.render import render_reply, split_signature
 from agent.llm.cassette import CassetteMiss
 from agent.llm.failures import MODEL_UNAVAILABLE, failure_reason
@@ -200,6 +201,7 @@ async def write_draft(
         return DraftResult(failure_reason(err))
     # the language is the code's decision, as in the graph
     output = apply_declines(output.model_copy(update={"language": request.language}))
+    output = name_ports(output)
     rendered = render_reply(
         output,
         ticket_ref="",

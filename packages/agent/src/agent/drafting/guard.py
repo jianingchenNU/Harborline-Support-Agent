@@ -3,9 +3,10 @@
 Order: coverage of every subtask (`uncovered_subtask`), cited ids (`unknown_citation`), the
 commitments of change B (`guards.output.commitment_findings`, B1 of the owner ruling of
 2026-12-22, digits only since M8.0), web addresses and bank details (`common.reply_numbers`),
-internal data, PII of other parties, account data when the recipient is restricted (an
-unverified or look-alike sender), language and glossary; M6.5a: follow-up wording without a handoff
-(`agent.drafting.followup`). Every finding is a `guards.output.Finding`; a detail names a kind, an
+internal data, codes of our systems (`guards.system_codes`, M10.2), PII of other parties, account
+data when the recipient is restricted (an unverified or look-alike sender), language and glossary;
+M6.5a: follow-up wording without a handoff (`agent.drafting.followup`). Every finding is a
+`guards.output.Finding`; a detail names a kind, a code of our own list, an
 intent or an amount in minor units, never the text it found.
 """
 
@@ -38,6 +39,7 @@ from guards.output import (
     pii_findings,
     unreadable_amount_findings,
 )
+from guards.system_codes import system_code_findings
 
 UNCOVERED_SUBTASK = "uncovered_subtask"
 GUARD_FAILED = "guard_failed"  # S4: a code check raised
@@ -124,6 +126,7 @@ def _code_findings(
     if number_evidence is not None:  # on the model's paragraphs
         findings += model_text_findings(output, number_evidence, lang=lang, own_domains=own_domains)
     findings += internal_data_findings(body, supplier_names=supplier_names)
+    findings += system_code_findings(body)
     findings += pii_findings(
         body, recipient=recipient, own_domains=own_domains, allowed=allowed_pii
     )

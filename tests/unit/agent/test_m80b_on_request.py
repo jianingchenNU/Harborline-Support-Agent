@@ -77,3 +77,12 @@ def test_the_signature_of_an_assisted_reply_is_known_in_every_language(language:
     signature = assisted_signature(language)
     assert signature == f"{AI_HELPED[language]}\n{person_signature(language)}"
     assert split_signature(with_signature("Hello.", signature))[0].strip() == "Hello."
+
+
+async def test_a_port_is_named_and_another_code_is_shown_to_the_person() -> None:
+    model = SopScriptModel(responses=[])
+    text = "Your order is SHIPPED and sails from CNNGB."
+    script_drafts(model, draft_payload([paragraph("other", text)]))
+    result = await write_draft(StaticModelRouter({"fast": model, "reasoning": model}), REQUEST)
+    assert result.body_text == "Your order is SHIPPED and sails from Ningbo."
+    assert "system_code" in {f["check"] for f in result.findings}

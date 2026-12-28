@@ -102,6 +102,7 @@ from agent.drafting.models import (
     DraftOutput,
     KbDraftOutput,
 )
+from agent.drafting.ports import name_ports
 from agent.drafting.render import render_reply
 from agent.drafting.version import (
     PHASE_EXECUTED,
@@ -727,6 +728,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
             output.model_dump(exclude={"coverage"}) | {"language": language.code}
         )
     )
+    output = name_ports(output)  # M10.2: a buyer reads no port code
     handoff = output.handoff
     reason_now = state.get("review_reason")
     # the run's reason before any handoff of an earlier pass of this message (the redraft)

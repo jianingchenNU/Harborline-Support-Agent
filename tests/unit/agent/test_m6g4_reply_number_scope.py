@@ -427,8 +427,9 @@ def test_every_recorded_demo_reply_is_clean_in_the_drafter_the_guard_rebuild_and
         handoff=s["handoff"],
     )
     # `declared_vs_extracted` (a stated amount with no declared commitment) is a check of the
-    # commitments, not of the numbers; the three held drafts that raise it stand for the redraft
-    a = [x for x in a if x.check != "declared_vs_extracted"]
+    # commitments, not of the numbers; the three held drafts that raise it stand for the redraft.
+    # `system_code` (M10.2) is no number check either: drafts recorded before it wrote such codes
+    a = [x for x in a if x.check not in ("declared_vs_extracted", "system_code")]
     assert not a, (key, "drafter", [(x.check, detail(x)) for x in a])
     assert not b, (key, "api", [detail(x) for x in b])
 
