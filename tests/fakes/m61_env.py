@@ -646,6 +646,7 @@ async def drive(
     expect: str | tuple[str, ...] = ("processed", "parked"),
     extra_headers: dict[str, str] | None = None,
     reasoning: Any = None,
+    fast: Any = None,
     deps_extra: dict[str, Any] | None = None,
     translated: str | None = None,
     after_deliver: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
@@ -682,7 +683,7 @@ async def drive(
         )
     if after_deliver is not None:  # e.g. store photos on the delivered message
         await after_deliver(ids)
-    fast = FakeChatModel(
+    fast = fast or FakeChatModel(
         responses=[
             # a message not in English is translated by the fast model before it is classified
             *([FakeResponse(structured={"text_en": translated})] if translated else []),

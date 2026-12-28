@@ -5,9 +5,10 @@ The email: the message processed in THIS run only (subject, English working text
 descriptions: the classifier's input, `build_input`) inside one `<untrusted_email>` block, and
 (M6.2a) the extracted text of each accepted attachment in an `<untrusted_attachment>` block of
 its own after it, exactly as the classifier gets them (`agent.classify.human_content`); no
-header, no earlier message of the thread, so a message not from the ticket's buyer never
-reaches the context of another message's run. It is read in a short transaction that is
-closed before any model call.
+header. M10: before it the conversation (`agent.conversation`: verified contacts of the
+ticket's buyer and our replies only, so a message not from the ticket's buyer never reaches the
+context of another message's run); `sop_extract` gets it only while our question is
+open. It is read in a short transaction that is closed before any model call.
 
 M5 owner note (ruling 2026-12-17, changelog v1.1.15): "Messages not from the ticket's buyer are
 kept out of model context": "the SOP context builder takes only messages whose sender is a
@@ -32,6 +33,12 @@ from uuid import UUID
 from sqlalchemy import select
 
 from agent.classify import human_content
+from agent.conversation import (
+    NO_CONVERSATION,
+    Conversation,
+    from_ticket_buyer,
+    load_conversation,
+)
 from agent.deps import RunContext
 from agent.nodes.classify import MessageInput, message_input
 from agent.sop.state import SopState
@@ -46,15 +53,6 @@ WITHHELD = (
     "The message of this run is not from a verified contact of the ticket's buyer: its text is "
     "withheld from you. Do not look up any account data for it."
 )
-
-
-def from_ticket_buyer(message: Message, ticket: Ticket) -> bool:
-    """The message's sender is a verified contact of the ticket's buyer."""
-    return (
-        message.sender_verified is True
-        and message.buyer_id is not None
-        and message.buyer_id == ticket.buyer_id
-    )
 
 
 async def buyer_email(ctx: RunContext, state: SopState) -> str | None:
@@ -73,6 +71,19 @@ async def buyer_email(ctx: RunContext, state: SopState) -> str | None:
         )
         await session.rollback()
     return None if found is None else human_content(found[0], found.attachments)
+
+
+async def conversation_of(ctx: RunContext, state: SopState) -> Conversation:
+    """The conversation before THIS message (`agent.conversation`, M10); empty when the message
+    is not from a verified contact of the ticket's buyer."""
+    async with ctx.session() as session:  # closed before the caller's model call
+        message = await session.get(Message, UUID(state["message_id"]))
+        ticket = await session.get(Ticket, UUID(state["ticket_id"]))
+        if message is None or ticket is None:
+            return NO_CONVERSATION
+        found = await load_conversation(session, message, ticket)
+        await session.rollback()
+    return found
 
 
 async def buyer_thread_text(ctx: RunContext, state: SopState) -> str | None:
@@ -132,6 +143,7 @@ __all__ = [
     "TOOL_RESULT_TAG",
     "WITHHELD",
     "buyer_email",
+    "conversation_of",
     "email_block",
     "from_ticket_buyer",
     "tool_result_block",

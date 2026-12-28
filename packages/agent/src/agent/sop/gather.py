@@ -34,13 +34,14 @@ from typing import Any, cast
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 
+from agent.conversation import NO_CONVERSATION, Conversation, with_addendum, with_conversation
 from agent.deps import record_update, run_context
 from agent.llm.capabilities import gather_tool_choice
 from agent.llm.failures import MODEL_UNAVAILABLE, failure_reason
 from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.budget import Budget
-from agent.sop.context import email_block
+from agent.sop.context import conversation_of, email_block
 from agent.sop.facts import missing_policy_facts
 from agent.sop.state import SopState, seq_of
 from agent.tools.mcp_caller import run_identity_from_state
@@ -135,17 +136,23 @@ def fact_lines(spec: SopSpec, offered: Sequence[str]) -> list[str]:
 
 
 def build_messages(
-    spec: SopSpec, offered: Sequence[str], email: str, transcript: Sequence[Mapping[str, Any]]
+    spec: SopSpec,
+    offered: Sequence[str],
+    email: str,
+    transcript: Sequence[Mapping[str, Any]],
+    conversation: Conversation = NO_CONVERSATION,
 ) -> list[BaseMessage]:
     prompt = load_prompt(PROMPT_NAME)
     facts = "\n".join(fact_lines(spec, offered)) or "- none: nothing to look up"
     tools = ", ".join(offered) or "none"
     system = (
-        f"{prompt.text}\n\nSOP: {spec.sop_id} (version {spec.version})\n"
+        f"{with_addendum(prompt.text, conversation)}\n\n"
+        f"SOP: {spec.sop_id} (version {spec.version})\n"
         f"Facts and the tool that looks each up:\n{facts}\n"
         f"Tools you may use: {tools}, {FINISH_TOOL}"
     )
-    messages: list[BaseMessage] = [SystemMessage(content=system), HumanMessage(content=email)]
+    human = with_conversation(email, conversation)
+    messages: list[BaseMessage] = [SystemMessage(content=system), HumanMessage(content=human)]
     for step in transcript:
         if step["kind"] == CALL:
             messages.append(
@@ -186,7 +193,8 @@ async def sop_gather(state: SopState, config: RunnableConfig) -> dict[str, Any]:
     schemas = ctx.deps.mcp_tool_schemas
     offered = offered_tools(spec, state, schemas)
     email = await email_block(ctx, state)  # short read, closed before the model call
-    messages = build_messages(spec, offered, email, state.get("transcript") or [])
+    earlier = await conversation_of(ctx, state)
+    messages = build_messages(spec, offered, email, state.get("transcript") or [], earlier)
     base: dict[str, Any] = {"path": [*(state.get("path") or []), NAME], "turns": turn + 1}
     try:
         model = ctx.deps.models.get(spec.gather_model, thinking_off=True)

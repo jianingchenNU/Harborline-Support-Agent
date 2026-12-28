@@ -36,15 +36,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
+from agent.conversation import MAX_EARLIER_CHARS, MAX_EARLIER_MESSAGES
 from agent.drafting.glossary import protected_terms
 from agent.sop.context import tool_result_block
 from agent.untrusted import wrap_untrusted
 from policy.sops.registry import TOOL_FACTS
 
-MAX_EARLIER_MESSAGES = 5
 ORDER_AMBIGUOUS = "order_ambiguous"  # M6.5b: SOP result keys (`agent.sop.steps`)
 ORDER_WITHHELD = "order_withheld"
-MAX_EARLIER_CHARS = 4_000
 _EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}$")
 
 

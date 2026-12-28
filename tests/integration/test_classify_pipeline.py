@@ -12,6 +12,7 @@ not extend the 14-day reopen window of a resolved ticket for an automatic reply.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -368,10 +369,11 @@ async def test_a_second_message_gets_its_own_classification(intake: IntakeEnv) -
     assert two.classification["primary"]["intent"] == "delivery_delay_complaint"
     assert (await intake.ticket(first_ids["ticket_id"])).status == "resolved"
     assert len(await events(intake, first_ids["ticket_id"], "message.classified")) == 2
-    # the second run reads only its own text, never the thread
+    # M10: the second run reads the buyer's first mail too, before its own and in its own block
     (call,) = classifier_calls(intake)
-    assert "First-thread-marker" not in " ".join(str(m.content) for m in call)
-    assert "refund the overpayment" in " ".join(str(m.content) for m in call)
+    blocks = re.findall(r"<untrusted_email>(.*?)</untrusted_email>", str(call[-1].content), re.S)
+    assert ["First-thread-marker" in b for b in blocks] == [True, False]
+    assert "refund the overpayment" in blocks[-1]
 
 
 # --- carried from the M3.3 review: update_ticket and `updated_at` ---

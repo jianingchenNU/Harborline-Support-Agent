@@ -83,6 +83,7 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.conversation import NO_CONVERSATION, with_addendum, with_conversation
 from agent.deps import (
     RunContext,
     keep_lease,
@@ -96,7 +97,7 @@ from agent.prompt_files import load_prompt
 from agent.sop.allowlist import allowed_tools
 from agent.sop.auto_total import read_auto_approved_total
 from agent.sop.code_reads import CodeReadFailed, read_tool
-from agent.sop.context import buyer_email, buyer_thread_text
+from agent.sop.context import buyer_email, buyer_thread_text, conversation_of
 from agent.sop.evidence import count_damage_photos
 from agent.sop.facts import (
     CHANGE_LINES,
@@ -429,13 +430,21 @@ async def sop_extract(state: SopState, config: RunnableConfig) -> dict[str, Any]
     if email is None:  # not the buyer's message: no model reads it (M5 owner note)
         return {"path": _path(state, EXTRACT)}
     prompt = load_prompt(EXTRACT_PROMPT)
-    system = f"{prompt.text}\n\nFacts to fill: {', '.join(wanted)}"
+    # M10: these facts lead to claims, credit notes and order changes, so the earlier messages are
+    # read only while our own question waits for its answer; else the newest mail alone
+    earlier = await conversation_of(ctx, state)
+    if not earlier.question_open:
+        earlier = NO_CONVERSATION
+    system = f"{with_addendum(prompt.text, earlier)}\n\nFacts to fill: {', '.join(wanted)}"
     try:
         model = ctx.deps.models.get(EXTRACT_ROLE)
         schema = extraction_schema(wanted)
         structured = model.with_structured_output(schema)
         answer = await structured.ainvoke(
-            [SystemMessage(content=system), HumanMessage(content=email)]
+            [
+                SystemMessage(content=system),
+                HumanMessage(content=with_conversation(email, earlier)),
+            ]
         )
         parsed = schema.model_validate(answer).model_dump(mode="json", exclude_none=True)
         stated = cast(dict[str, object], parsed["facts"])

@@ -25,6 +25,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import ValidationError
 
 from agent.classification import MAX_NOTES_CHARS, Classification, Entities
+from agent.conversation import NO_CONVERSATION, Conversation, with_addendum, with_conversation
 from agent.prompt_files import load_prompt
 from agent.untrusted import wrap_attachment, wrap_untrusted
 from common.identifiers import is_sales_order_ref, is_valid_iso6346
@@ -167,16 +168,19 @@ def build_messages(
     *,
     previous_error: str | None = None,
     attachments: Sequence[tuple[str, str]] = (),
+    conversation: Conversation = NO_CONVERSATION,
 ) -> list[BaseMessage]:
     """System = the prompt file; human = the email text in one untrusted block (and each
-    attachment text in its own), followed on a repair retry by what the schema refused."""
-    human = human_content(email_text, attachments)
+    attachment text in its own), followed on a repair retry by what the schema refused. With a
+    `conversation` (M10) its messages come first and the system message gets the addendum."""
+    human = with_conversation(human_content(email_text, attachments), conversation)
     if previous_error is not None:
         human += (
             "\n\nYour previous answer was rejected by the schema. Answer again with the "
             f"structured output only, correcting this:\n{previous_error}"
         )
-    return [SystemMessage(content=load_prompt(PROMPT_NAME).text), HumanMessage(content=human)]
+    system = with_addendum(load_prompt(PROMPT_NAME).text, conversation)
+    return [SystemMessage(content=system), HumanMessage(content=human)]
 
 
 async def classify_text(
@@ -185,6 +189,7 @@ async def classify_text(
     *,
     before_retry: Callable[[], Awaitable[None]] | None = None,
     attachments: Sequence[tuple[str, str]] = (),
+    conversation: Conversation = NO_CONVERSATION,
 ) -> Classification:
     """At most two model calls. A schema failure is repaired once and then raised as
     `ClassificationSchemaError`; a model that fails is not retried and its error propagates.
@@ -196,7 +201,10 @@ async def classify_text(
         if attempt and before_retry is not None:
             await before_retry()
         messages = build_messages(
-            email_text, previous_error=previous_error, attachments=attachments
+            email_text,
+            previous_error=previous_error,
+            attachments=attachments,
+            conversation=conversation,
         )
         try:
             result: Any = await structured.ainvoke(messages)

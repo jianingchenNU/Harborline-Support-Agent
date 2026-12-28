@@ -17,7 +17,14 @@ from fakes.llm_api import FIXED_NOW, HAIKU, REPO, llm, make_ledger, write_prices
 ledger: Any = llm("ledger")
 
 BIG = 10**12
-PHASE_CAPS = {"M3": 1_000_000, "M4": 1_000_000, "M5": 3_000_000, "M6": 3_000_000, "M8": 1_700_000}
+PHASE_CAPS = {
+    "M3": 1_000_000,
+    "M4": 1_000_000,
+    "M5": 3_000_000,
+    "M6": 3_000_000,
+    "M8": 1_700_000,
+    "M10": 1_000_000,
+}
 INT_FIELDS = (
     "input_tokens",
     "output_tokens",
@@ -429,6 +436,7 @@ PLAN_PHASES = {
     "M5",
     "M6",
     "M8",
+    "M10",
 }  # changelog v1.1.5 split: M3, M4, M5/M6, M8 (+ reserve)
 
 
@@ -454,13 +462,14 @@ def test_m6_0b_every_cap_is_exactly_as_decided() -> None:
         "M5": 3_000_000,
         "M6": 3_000_000,
         "M8": 1_700_000,
+        "M10": 1_000_000,  # owner 2026-12-27
     }
     assert caps.run_micro_usd == 250_000
     assert caps.project_micro_usd == 20_000_000
 
 
 def test_m6_0b_current_phase_is_m6() -> None:
-    assert ledger.CURRENT_PHASE == "M8"
+    assert ledger.CURRENT_PHASE == "M10"
     assert ledger.CURRENT_PHASE in ledger.KNOWN_PHASES
 
 

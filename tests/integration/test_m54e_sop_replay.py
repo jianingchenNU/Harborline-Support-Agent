@@ -96,7 +96,9 @@ def test_no_prompt_file_changed() -> None:
     added = {"draft_reply.md", "guard_output.md", "draft_reply_kb_only.md"}
     # M8.0b (owner-approved m8-plan §3): the addendum for a draft a person asked for
     added |= {"draft_on_request.md"}
-    assert now == {*before, *added}, "no prompt added or removed besides the four above"
+    # M10 (owner 2026-12-27): the addendum for a conversation, never sent with a first mail
+    added |= {"conversation.md"}
+    assert now == {*before, *added}, "no prompt added or removed besides the five above"
 
 
 @pytest.mark.parametrize("suffix", list(SUITES))

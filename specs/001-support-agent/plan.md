@@ -480,7 +480,8 @@ structured `Classification` (system message = `prompts/classify.md`; no tool is 
 model sees exactly one `<untrusted_email>` block (§8) holding the subject, the English working
 text of the newest message, the extracted text of accepted attachments (at most 4,000
 characters each) and the stored image descriptions, at most 40,000 characters in all; no From
-address, display name or other header, no quarantined file, no earlier message of the thread. A
+address, display name or other header, no quarantined file. From the second mail of a conversation on
+the earlier messages come before it (M10, §4.3 "Conversation"). A
 schema failure is repaired once (the repair message adds field paths and the validators' fixed
 messages after the block, never a value the model sent); a second failure → `human_triage`,
 reason `classification_schema_error`, nothing stored. A model that fails or is not bound is not
@@ -1063,7 +1064,7 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   of model context"): `sop_gather` and `sop_extract` get the text of THIS message only when it
   is `sender_verified` and its buyer is `tickets.buyer_id` (`agent.sop.context.buyer_email`,
   read from the rows); otherwise `sop_gather` gets a fixed note (`WITHHELD`) and no text of it.
-  No earlier message of the thread is ever given. Tool results reach a model only inside one
+  Tool results reach a model only inside one
   `<untrusted_tool_result>` block each.
   Context rule (owner ruling of 2026-12-20 on decision 38; replaces "classifier only" of
   ruling 5): the rule is about WHICH MESSAGE is read, not which step reads it.
@@ -1072,7 +1073,20 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
     SOP runs for it, always as untrusted content. The SOP steps keep the stricter behaviour
     above (`WITHHELD` for a message not from a verified contact of the ticket's buyer).
   - EARLIER messages of a ticket reach a model only when their sender is a verified contact of
-    the ticket's buyer (today no earlier message reaches any model step).
+    the ticket's buyer.
+  Conversation (M10, owner 2026-12-27; `agent.conversation`, one helper): the earlier mails from
+  verified contacts of the ticket's buyer and the replies we sent to them, oldest first, at most 5
+  messages of 4,000 characters. It is empty without an earlier mail and when the newest mail is
+  not from a verified contact of the ticket's buyer. Each message stands in an untrusted block of
+  its own (`<untrusted_email>`, ours in `<untrusted_sent_reply>`) before the newest mail, and
+  `prompts/conversation.md` is added to the system message; without a conversation the request is
+  byte for byte the one of a first mail.
+  - `classify` and `sop_gather` always get it; an identifier may occur in the newest mail or in it.
+  - `sop_extract` gets it only while our question is open: the last reply we sent is a clarifying
+    question (its draft kind) and no action was proposed on the ticket since it went out (the order
+    of the events). Otherwise it reads the newest mail alone: its facts lead to claims, credit notes
+    and order changes, and an idempotency key contains the message id.
+  - No code reads the meaning of a mail.
   - Translation and image description have no tools. Their output is derived from untrusted
     content and stays untrusted: it is wrapped as untrusted wherever a later model step reads
     it, and it is never a policy fact. The vision category counts as evidence only for messages
