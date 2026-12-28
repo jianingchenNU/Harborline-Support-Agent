@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "ct-02"
+  ],
+  "key": "10c7b9f70be29774e87b8c05b8573df5c00598df4fe1fabc84fa7d17388d1cd4",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:30:32Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the correction: we have noted that 9 vases from order NH-7212 arrived broken.\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:damage_claim\",\"reason\":\"Customer reported 9 damaged vases on NH-7212; we note it as the buyer's claim, not confirmed by us.\",\"supported\":true},{\"quote\":\"The eligible amount for these 9 vases has been calculated at 108.00 EUR.\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict computed eligible_amount is 10800 EUR minor units = 108.00 EUR for this claim.\",\"supported\":true},{\"quote\":\"This still needs internal approval, so we cannot confirm the outcome yet.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict decision is needs_approval; stating that approval is pending and outcome unconfirmed is accurate.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you once it has been reviewed.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Process statement that a colleague follows up after review, without a date or result; no fact needed.\",\"supported\":true},{\"quote\":\"Thank you for the photos showing the crushed corners.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for photos the customer sent; process statement.\",\"supported\":true},{\"quote\":\"Your damage claim CLM-2026-0001 for order NH-7212 is registered with the status \\\"submitted\\\", and the photos are added to your case.\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001 on NH-7212 has status submitted; photos being added is a process statement.\",\"supported\":true},{\"quote\":\"Our records show this order as delivered.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-7212 status is DELIVERED.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "derived:claimed_by_buyer:damage_claim",
+          "kind": "other",
+          "quote": "Thank you for the correction: we have noted that 9 vases from order NH-7212 arrived broken.",
+          "reason": "Customer reported 9 damaged vases on NH-7212; we note it as the buyer's claim, not confirmed by us.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "The eligible amount for these 9 vases has been calculated at 108.00 EUR.",
+          "reason": "Verdict computed eligible_amount is 10800 EUR minor units = 108.00 EUR for this claim.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "This still needs internal approval, so we cannot confirm the outcome yet.",
+          "reason": "Verdict decision is needs_approval; stating that approval is pending and outcome unconfirmed is accurate.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will follow up with you once it has been reviewed.",
+          "reason": "Process statement that a colleague follows up after review, without a date or result; no fact needed.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photos showing the crushed corners.",
+          "reason": "Thanks for photos the customer sent; process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Your damage claim CLM-2026-0001 for order NH-7212 is registered with the status \"submitted\", and the photos are added to your case.",
+          "reason": "Claim CLM-2026-0001 on NH-7212 has status submitted; photos being added is a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Our records show this order as delivered.",
+          "reason": "Order NH-7212 status is DELIVERED.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4686,
+      "output_tokens": 654
+    }
+  },
+  "suite": "conversation-test"
+}

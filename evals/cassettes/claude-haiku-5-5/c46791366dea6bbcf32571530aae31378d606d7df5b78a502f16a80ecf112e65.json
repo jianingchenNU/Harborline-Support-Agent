@@ -1,0 +1,52 @@
+{
+  "case_ids": [
+    "ct-02"
+  ],
+  "key": "c46791366dea6bbcf32571530aae31378d606d7df5b78a502f16a80ecf112e65",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:29:47Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"refund_request\",\"confidence\":0.85,\"evidence\":\"Please send us a credit note.\"},\"secondary\":[{\"intent\":\"damage_claim\",\"confidence\":0.9,\"evidence\":\"12 of the glass vases (P-510) from order NH-7212 arrived broken.\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"P-510\"],\"quantities\":[{}],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Newest email corrects the broken-vase count from 12 to 9 and attaches damage photos; order NH-7212 is referenced in the subject. Quantity 9 is the current figure.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {}
+        ],
+        "skus": [
+          "P-510"
+        ],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Newest email corrects the broken-vase count from 12 to 9 and attaches damage photos; order NH-7212 is referenced in the subject. Quantity 9 is the current figure.",
+      "primary": {
+        "confidence": 0.85,
+        "evidence": "Please send us a credit note.",
+        "intent": "refund_request"
+      },
+      "secondary": [
+        {
+          "confidence": 0.9,
+          "evidence": "12 of the glass vases (P-510) from order NH-7212 arrived broken.",
+          "intent": "damage_claim"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4264,
+      "output_tokens": 287
+    }
+  },
+  "suite": "conversation-test"
+}

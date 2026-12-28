@@ -1,0 +1,43 @@
+{
+  "case_ids": [
+    "ct-02"
+  ],
+  "key": "a5a82bc7cf3ca04b074a5429a8ed4e79fe8bea83bf4b31031f8dfc40a6aaecbd",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:30:19Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"refund_request\",\"text\":\"Thank you for your message. For your request regarding order NH-7212, the amount eligible under our claims policy is EUR 108.00. This amount needs approval before anything can be issued, so it is not yet confirmed.\",\"citations\":[\"verdict:refund_request\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"damage_claim\",\"text\":\"We have noted your corrected count of 9 broken glass vases (P-510) from order NH-7212. Your claim needs approval, and a colleague will follow up with you on the outcome.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:refund_request",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Thank you for your message. For your request regarding order NH-7212, the amount eligible under our claims policy is EUR 108.00. This amount needs approval before anything can be issued, so it is not yet confirmed."
+        },
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "We have noted your corrected count of 9 broken glass vases (P-510) from order NH-7212. Your claim needs approval, and a colleague will follow up with you on the outcome."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5450,
+      "output_tokens": 1005
+    }
+  },
+  "suite": "conversation-test"
+}

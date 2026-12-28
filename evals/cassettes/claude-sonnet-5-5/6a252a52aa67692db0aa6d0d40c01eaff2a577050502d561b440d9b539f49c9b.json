@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "ct-01"
+  ],
+  "key": "6a252a52aa67692db0aa6d0d40c01eaff2a577050502d561b440d9b539f49c9b",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:29:42Z",
+  "response": {
+    "content": "{\"language\":\"de\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Vielen Dank für die Angabe. Ihre Bestellung NH-7211 (SO-2026-07211) wurde versandt und befindet sich per Seefracht mit Maersk auf dem Weg (B/L HLBN26110457, Container MSKU1234567). Die Verladung ab Ningbo (CNNGB) war für den 2026-12-10 vorgesehen, die voraussichtliche Ankunft in Aarhus (DKAAR) ist der 2027-01-15. Es handelt sich dabei um die voraussichtliche Ankunftszeit (ETA), nicht um eine Zusage.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "de",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Vielen Dank für die Angabe. Ihre Bestellung NH-7211 (SO-2026-07211) wurde versandt und befindet sich per Seefracht mit Maersk auf dem Weg (B/L HLBN26110457, Container MSKU1234567). Die Verladung ab Ningbo (CNNGB) war für den 2026-12-10 vorgesehen, die voraussichtliche Ankunft in Aarhus (DKAAR) ist der 2027-01-15. Es handelt sich dabei um die voraussichtliche Ankunftszeit (ETA), nicht um eine Zusage."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3932,
+      "output_tokens": 285
+    }
+  },
+  "suite": "conversation-test"
+}

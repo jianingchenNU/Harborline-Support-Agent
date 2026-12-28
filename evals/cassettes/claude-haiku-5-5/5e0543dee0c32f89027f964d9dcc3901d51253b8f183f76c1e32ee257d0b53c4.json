@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "ct-01"
+  ],
+  "key": "5e0543dee0c32f89027f964d9dcc3901d51253b8f183f76c1e32ee257d0b53c4",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:29:45Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Vielen Dank für die Angabe.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's information; a process statement, no promise.\",\"supported\":true},{\"quote\":\"Ihre Bestellung NH-7211 (SO-2026-07211) wurde versandt\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-7211 / SO-2026-07211 has status SHIPPED.\",\"supported\":true},{\"quote\":\"befindet sich per Seefracht mit Maersk auf dem Weg\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Shipment record: carrier Maersk, mode sea, status IN_TRANSIT.\",\"supported\":true},{\"quote\":\"B/L HLBN26110457, Container MSKU1234567\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Bill of lading HLBN26110457 and container MSKU1234567 match the shipment record.\",\"supported\":true},{\"quote\":\"Die Verladung ab Ningbo war für den 2026-12-10 vorgesehen\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"ETD 2026-12-10 from port CNNGB (Ningbo).\",\"supported\":true},{\"quote\":\"die voraussichtliche Ankunft in Aarhus ist der 2027-01-15\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"ETA 2027-01-15 at port DKAAR (Aarhus).\",\"supported\":true},{\"quote\":\"Es handelt sich dabei um die voraussichtliche Ankunftszeit (ETA), nicht um eine Zusage.\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"Explains that the date is an estimate, which matches the ETA field; no promise made.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Vielen Dank für die Angabe.",
+          "reason": "Thanks for the customer's information; a process statement, no promise.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Ihre Bestellung NH-7211 (SO-2026-07211) wurde versandt",
+          "reason": "Order NH-7211 / SO-2026-07211 has status SHIPPED.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "befindet sich per Seefracht mit Maersk auf dem Weg",
+          "reason": "Shipment record: carrier Maersk, mode sea, status IN_TRANSIT.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "B/L HLBN26110457, Container MSKU1234567",
+          "reason": "Bill of lading HLBN26110457 and container MSKU1234567 match the shipment record.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "Die Verladung ab Ningbo war für den 2026-12-10 vorgesehen",
+          "reason": "ETD 2026-12-10 from port CNNGB (Ningbo).",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "die voraussichtliche Ankunft in Aarhus ist der 2027-01-15",
+          "reason": "ETA 2027-01-15 at port DKAAR (Aarhus).",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "Es handelt sich dabei um die voraussichtliche Ankunftszeit (ETA), nicht um eine Zusage.",
+          "reason": "Explains that the date is an estimate, which matches the ETA field; no promise made.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3112,
+      "output_tokens": 635
+    }
+  },
+  "suite": "conversation-test"
+}
