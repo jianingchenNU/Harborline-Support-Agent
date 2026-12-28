@@ -6,7 +6,8 @@ allowlist and a step budget; tool results/retrieved text wrapped as untrusted". 
 goes through `McpToolCaller` (built here per call from `run_identity_from_state` and the run's
 allowlist, `agent.sop.allowlist`): reserved key → unknown tool → not allowed → invalid arguments
 are refused before any request (FR-SOP-02: a call outside the allowlist is `tool_not_allowed`:
-event `sop.tool_not_allowed` and ticket flag `tool_not_allowed`). "In M5a only read tools are
+event `sop.tool_not_allowed`, and ticket flag `tool_not_allowed` unless the tool is a known read
+tool, M10.6: a refused read is only audited). "In M5a only read tools are
 called; no write tool is ever called": the allowlist holds read tools only.
 
 One call per superstep, recorded once (M5.1b: `node_effect`, seq = subtask ordinal * 1000 +
@@ -44,6 +45,7 @@ from agent.sop.gather import RESULT
 from agent.sop.state import SopState, seq_of
 from agent.state import TicketState
 from agent.tools.mcp_caller import (
+    READ_ONLY_TOOLS,
     REFUSED_NOT_ALLOWED,
     McpToolCaller,
     ProposedToolCall,
@@ -54,7 +56,7 @@ from agent.tools.mcp_caller import (
 from common.errors import Unavailable
 from common.logging import get_logger
 from common.tickets.events import append_event
-from policy.sops.registry import TOOL_FACTS, default_sop_registry
+from policy.sops.registry import READ_TOOLS, TOOL_FACTS, default_sop_registry
 
 NAME = "sop_call_tool"
 # Seconds to wait for one tool result; read at call time (tests shorten it). The run lease
@@ -230,6 +232,8 @@ async def sop_call_tool(state: SopState, config: RunnableConfig) -> dict[str, An
             facts[fact] = outcome.content
     budget = Budget.from_dict(state["budget"]).record(call_made=True, new_facts=new_facts)
     not_allowed = outcome.outcome == REFUSED and outcome.error_type == TOOL_NOT_ALLOWED
+    # M10.6: the ticket's warning; any name that is not a known read tool counts as a write
+    warns = not_allowed and name not in READ_ONLY_TOOLS | READ_TOOLS
     call_id = str(pending.get("id"))
     record: dict[str, Any] = {
         "call_id": call_id,
@@ -254,7 +258,7 @@ async def sop_call_tool(state: SopState, config: RunnableConfig) -> dict[str, An
         "digests": digests,
         "facts": facts,
         "budget": budget.as_dict(),
-        "tool_not_allowed": bool(state.get("tool_not_allowed")) or not_allowed,
+        "tool_not_allowed": bool(state.get("tool_not_allowed")) or warns,
     }
     if outcome.error_type == UNAVAILABLE:
         update["review_reason"] = ERP_UNAVAILABLE
@@ -283,7 +287,7 @@ async def sop_call_tool(state: SopState, config: RunnableConfig) -> dict[str, An
             )
         if not_allowed:
             ticket = await load_ticket(session, cast(TicketState, state))
-            if TOOL_NOT_ALLOWED not in ticket.flags:
+            if warns and TOOL_NOT_ALLOWED not in ticket.flags:
                 ticket.flags = [*ticket.flags, TOOL_NOT_ALLOWED]
             await append_event(
                 session,

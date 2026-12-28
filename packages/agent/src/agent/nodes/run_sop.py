@@ -9,8 +9,8 @@ review_reason}), its proposals are appended to `proposed_actions`, a review reas
 loop, except `needs_info` while subtasks are left (→ `human_review`; M6.2a:
 `sanctions_hit`, the order's destination screened out by
 `sop_decide`, → `escalate` with that screen as `sanctions_screen` and the run flag), and a
-refused out-of-allowlist call adds the per-run flag `tool_not_allowed` (the ticket flag and
-event were written by `sop_call_tool`).
+refused out-of-allowlist call of a write tool adds the per-run flag `tool_not_allowed` (the
+ticket flag and the event were written by `sop_call_tool`).
 
 Owner rules quoted (changelog v1.1.15, M5.1b): "In M5a only read tools are called; no write
 tool is ever called." Every node writes through `node_effect` (fenced, once); no row lock or

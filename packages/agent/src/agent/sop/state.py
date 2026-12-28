@@ -39,7 +39,7 @@ class SopState(TypedDict, total=False):
     digests: list[str]  # hashes of the successful results so far ("new facts")
     facts: dict[str, Any]  # fact name -> typed tool result, or a statement of the buyer
     budget: Required[dict[str, int]]  # `agent.sop.budget.Budget.as_dict()`
-    tool_not_allowed: bool  # a call outside the allowlist was refused in this run
+    tool_not_allowed: bool  # a write call outside the allowlist was refused in this run
     review_reason: str | None
     verdict: dict[str, Any] | None  # `PolicyVerdict` as JSON; None without a policy
     # The typed policy input facts the verdict was evaluated on, as JSON (M5.4c: the request

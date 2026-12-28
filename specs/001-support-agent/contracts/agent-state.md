@@ -282,7 +282,8 @@ one `{call_id, name, outcome, error_type}` per model-proposed call, sent or refu
 `ok | error | refused`; `error_type` is the MCP error type for `error` (`Unavailable` also for a
 timeout, a transport failure or no transport) and the refusal reason for `refused`
 (`tool_not_allowed` — the caller's `not_allowed` —, `reserved_key`, `unknown_tool`,
-`invalid_arguments`). `facts` maps a fact name to the typed result of the read tool that
+`invalid_arguments`). The ticket and run flag `tool_not_allowed` is set only when the refused tool
+is not a known read tool; a refused read tool leaves only the event (M10.6). `facts` maps a fact name to the typed result of the read tool that
 yields it (`policy.sops.registry.TOOL_FACTS`, e.g. `get_order` → `order`) or to a short
 statement of the buyer for a fact only the buyer can state (`BUYER_FACTS`, read by
 `sop_extract`); an ERP fact never comes from a model. `verdict` is the `PolicyVerdict` as JSON
@@ -297,7 +298,7 @@ part 1 (no SOP declares an action yet).
 transcript (proposals and results as the model saw them, results inside
 `<untrusted_tool_result>` blocks), `pending`, `turns`, `calls`, `digests` (hashes of the
 successful results: "new facts"), `facts`, `budget` (`tool_calls`, `idle_turns` and the SOP's
-limits), `tool_not_allowed`, `review_reason`, `verdict`, `ask_for`, `proposed_actions`. Every
+limits), `tool_not_allowed` (a refused write tool, M10.6), `review_reason`, `verdict`, `ask_for`, `proposed_actions`. Every
 field is replaced by the node that changes it (no reducer), so a node's recorded effect is its
 whole update.
 
