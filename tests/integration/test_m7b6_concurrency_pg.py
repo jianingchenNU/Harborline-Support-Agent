@@ -158,10 +158,10 @@ async def test_the_api_locks_the_ticket_and_then_the_address(env: Env) -> None:
                     text("SELECT 1 FROM app.tickets WHERE id = :t FOR NO KEY UPDATE NOWAIT"),
                     {"t": ticket},
                 )
-        await replies_to(env, address)  # counted only after the lock is there
+        await replies_to(env, address)  # over the limit: no block for a person (M10.3)
         await c.commit()
-    assert answer(await task) == refused("not_releasable", reason="reply_rate_limited")
-    assert await decisions(env, draft) == []
+    assert (await task).status_code == 200
+    assert len(await decisions(env, draft)) == 1
 
 
 # --- the job's locks ------------------------------------------------------------------------------
@@ -182,7 +182,7 @@ async def test_the_job_judges_under_the_ticket_lock(env: Env) -> None:
     assert worker.outbound.sent == [] and await mail_rows(env, draft) == []
 
 
-async def test_the_job_counts_under_the_ticket_and_then_the_address_lock(env: Env) -> None:
+async def test_the_job_claims_under_the_ticket_and_then_the_address_lock(env: Env) -> None:
     lee = await env.user(["specialist"])
     ticket, message, draft = await held_ticket(env)
     address = await address_of(env, message)
@@ -198,13 +198,11 @@ async def test_the_job_counts_under_the_ticket_and_then_the_address_lock(env: En
                     text("SELECT 1 FROM app.tickets WHERE id = :t FOR NO KEY UPDATE NOWAIT"),
                     {"t": ticket},
                 )
-        await replies_to(env, address)
+        assert worker.outbound.sent == [] and await mail_rows(env, draft) == []
+        await replies_to(env, address)  # over the limit: no block for a person (M10.3)
         await c.commit()
     await task
-    assert worker.outbound.sent == [] and await mail_rows(env, draft) == []
-    assert (await events(env, ticket, "draft.held"))[-1]["payload"]["reason"] == (
-        "reply_rate_limited"
-    )
+    assert len(worker.outbound.sent) == 1 and len(await mail_rows(env, draft)) == 1
 
 
 # --- two jobs -------------------------------------------------------------------------------------
@@ -257,8 +255,9 @@ async def test_two_jobs_at_once_are_one_mail(env: Env) -> None:
         assert len(await events(env, ticket, "reply.sent")) == 1
 
 
-async def test_the_rate_limit_holds_across_tickets_of_one_address(env: Env) -> None:
-    """Two releases are accepted while two replies are counted; only one of the jobs may send."""
+async def test_two_releases_to_one_address_both_go_over_the_limit(env: Env) -> None:
+    """Two replies are counted already: the second release is the fourth reply of the day. The
+    limit is for automatic sending (M10.3)."""
     lee = await env.user(["specialist"])
     one = await held_ticket(env)
     two = await held_ticket(env)
@@ -275,11 +274,6 @@ async def test_the_rate_limit_holds_across_tickets_of_one_address(env: Env) -> N
     port = ProbingOutbound()
     workers = [ReleaseWorker(env, outbound=port, holder=f"w{i}") for i in range(2)]
     await asyncio.gather(workers[0].run(one[2]), workers[1].run(two[2]))
-    assert len(port.sent) == 1
-    statuses = sorted([(await draft_row(env, t[2]))["status"] for t in (one, two)])
-    assert statuses == ["held", "released"]
-    held = one if (await draft_row(env, one[2]))["status"] == "held" else two
-    assert (await events(env, held[0], "draft.held"))[-1]["payload"]["reason"] == (
-        "reply_rate_limited"
-    )
+    assert len(port.sent) == 2
+    assert [(await draft_row(env, t[2]))["status"] for t in (one, two)] == ["released"] * 2
     assert address_lock_key(address) == address_lock_key(address.upper())

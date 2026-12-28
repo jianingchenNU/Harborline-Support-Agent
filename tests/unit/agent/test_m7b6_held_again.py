@@ -1,5 +1,5 @@
 """M7.B6: `held_again_reason` names a hold exactly when `release_check` blocks, and a hold it
-newly gives is never releasable unless the fact itself is the rate limit."""
+newly gives is never releasable (M10.3: the rate limit is no block of a release)."""
 
 from __future__ import annotations
 
@@ -46,4 +46,4 @@ def test_a_reason_exactly_when_the_rule_blocks(state: HeldState) -> None:
     if state.hold_reason not in RELEASABLE:
         assert reason in (state.hold_reason, "ticket_changed")
     else:
-        assert reason not in RELEASABLE - {"reply_rate_limited"}
+        assert reason not in RELEASABLE
