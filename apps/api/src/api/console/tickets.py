@@ -91,7 +91,7 @@ _WAITS_FOR = (
     " WHEN t.status = 'human_review' AND held.draft_id IS NOT NULL THEN 'held_reply'"
     " ELSE 'review' END"
 )
-_COUNTS = text(
+_COUNTS = (
     f"SELECT (SELECT count(*) FROM app.tickets t WHERE {_QUEUES['to_do']}) AS to_do,"
     f" (SELECT count(*) FROM app.tickets t WHERE {_QUEUES['mine']}) AS mine"
 )
@@ -161,12 +161,9 @@ async def ticket_list(
 ) -> m.TicketList:
     position = _POSITION_MINE if queue == "mine" else _POSITION
     where: list[str] = []
-    owner = {"me": str(user_id)}
-    params: dict[str, Any] = {"limit": LIST_PAGE + 1, **_QUEUE_PARAMS}
+    params: dict[str, Any] = {"limit": LIST_PAGE + 1, "me": str(user_id), **_QUEUE_PARAMS}
     if queue is not None:
         where.append(_QUEUES[queue])
-    if queue == "mine":
-        params |= owner
     for name, value, condition in (
         ("status", status, "t.status = :status"),
         ("reason", reason, "t.status_reason = :reason"),
@@ -181,15 +178,20 @@ async def ticket_list(
         + (" WHERE " + " AND ".join(where) if where else "")
         + " ORDER BY position DESC LIMIT :limit)"
     )
-    sql = _SUMMARY.format(source=page, position="t.position") + " ORDER BY t.position DESC"
-    rows = (await session.execute(text(sql), params)).all()
+    summaries = _SUMMARY.format(source=page, position="t.position")
+    # one statement, and a row with the counts also when the list is empty
+    sql = (
+        f"SELECT c.to_do, c.mine, s.* FROM ({_COUNTS}) c LEFT JOIN ({summaries}) s ON true"
+        " ORDER BY s.position DESC"
+    )
+    found = (await session.execute(text(sql), params)).all()
+    rows = [r for r in found if r.id is not None]
     items = [m.TicketSummary(**_summary(r, now)) for r in rows[:LIST_PAGE]]
     more = len(rows) > LIST_PAGE
-    counts = (await session.execute(_COUNTS, _QUEUE_PARAMS | owner)).one()
     return m.TicketList(
         items=items,
         next_cursor=str(rows[LIST_PAGE - 1].position) if more else None,
-        counts=m.TicketCounts(to_do=counts.to_do, mine=counts.mine),
+        counts=m.TicketCounts(to_do=found[0].to_do, mine=found[0].mine),
     )
 
 
