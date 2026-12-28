@@ -231,3 +231,17 @@ Approved 2026-12-23 in a smaller form: `m7b-plan.md` (changelog v1.1.25). No mod
 - [ ] ~~ M9.7 (test databases: brought forward to M7.0; enabling the crons in dev stays here) Integration tests use their own database, so the SLA cron and the sweeper can be enabled in dev without touching test rows; until then both stay off by default (owner ruling 2026-12-20, changelog v1.1.20)~~ **Dropped (owner, 2026-12-23):** the demo does not need the crons.
 - [x] M9.8 Production secrets are generated separately from the dev `.env` (owner ruling 2026-12-21, after a local dev role's password was printed into a session; that password is not in the repository and needs no rotation), and no command prints a connection string
 - **Gate:** public demo URL with seeded data; release pipeline tested with a rollback drill.
+
+## M10 — Fixes from the owner's trial
+- [x] M10.1 The agent reads the conversation (`19`); conversation set, 3 tuning and 3 test cases
+- [x] M10.2 No system codes in mails to buyers
+- [x] M10.3 A person may release a reply over the limit
+- [x] M10.4 Escalated tickets are urgent; Cora in the local demos
+- [x] M10.5 Three ticket lists
+- [x] M10.6 A refused read tool is only audited
+- [x] M10.7 One clock on the pages
+- [x] M10.8 Plain words on the pages
+- [x] M10.9 English working text only for a translated mail
+- [x] M10.10 The form for closing locks only on a real change
+- **Rare cases without a test:** two mails of one buyer at the same moment; a conversation of more than five messages that hides the first request; a port that is not in our data.
+- **Gate:** the eight scenarios of `19` pass; one gate review.

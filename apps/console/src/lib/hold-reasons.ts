@@ -7,7 +7,7 @@ const RELEASABLE = new Set(["autonomy_review", "decline_review", "reply_rate_lim
 const TEXTS: Readonly<Record<string, string>> = {
   autonomy_review: "At this autonomy level a person sends the reply.",
   decline_review: "The requested action was rejected, so a person checks the reply.",
-  reply_rate_limited: "This address has had three automatic replies in 24 hours.",
+  reply_rate_limited: "This address has had three automatic replies in 24 hours, so a person decides about this one.",
   injection_suspected: "The buyer's message may try to give the agent instructions.",
   unverified_sender: "The sender is not verified.",
   unverified_recipient: "The address of the recipient is not verified.",

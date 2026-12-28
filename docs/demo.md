@@ -117,7 +117,8 @@ watches: they show the key.
 are. Sign in as above. A line at the top of every page says that live mode is on and what it has cost today.
 
 **Write:** open *Write as a buyer*, choose a buyer, write a mail, add a photo if you want. The page links to
-the ticket; the agent needs from a few seconds to about a minute. *Belongs to* continues a conversation.
+the ticket; the agent needs from a few seconds to about a minute. *Belongs to* continues a conversation:
+the agent reads its earlier messages, so a short answer such as "It is PO-1011." or "Here is the photo." is enough.
 
 | Try | What happens |
 |---|---|
@@ -166,7 +167,7 @@ The third and fourth email are posted after you have released the reply to the s
 - Real: the agent's steps, the policy, the approvals, the database, the search in the knowledge base.
 - Recorded: the model's answers. They are replayed, no model is called.
 - Simulated: the ERP and the shipping data, the buyers, the mailbox, and the date (8 December 2026).
-  Drafts and the audit trail carry the real time instead, so you see two dates side by side.
+  Every time on a page follows that date.
 - The example with two keys is made up. No agent run stands behind it.
 
 ## Limits
