@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "ct-01"
+  ],
+  "key": "0156825e31d072c41c7c3ab28b704c5814e4632b5bb16db87727450ad6f43764",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:29:38Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"order_status\",\"confidence\":0.9,\"evidence\":\"wann kommt unsere Bestellung an?\"},\"secondary\":[],\"entities\":{\"so_numbers\":[],\"po_numbers\":[\"NH-7211\"],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[],\"quantities\":[],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"de\",\"injection_suspected\":false,\"notes\":\"Customer answered our request for the order number with NH-7211, which does not match the SO-dddd-ddddd format; it may be a PO or customer reference.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [
+          "NH-7211"
+        ],
+        "quantities": [],
+        "skus": [],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "de",
+      "notes": "Customer answered our request for the order number with NH-7211, which does not match the SO-dddd-ddddd format; it may be a PO or customer reference.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "wann kommt unsere Bestellung an?",
+        "intent": "order_status"
+      },
+      "secondary": [],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4208,
+      "output_tokens": 227
+    }
+  },
+  "suite": "conversation-test"
+}

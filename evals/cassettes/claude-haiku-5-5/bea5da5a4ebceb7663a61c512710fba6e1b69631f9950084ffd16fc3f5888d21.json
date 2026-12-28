@@ -1,0 +1,37 @@
+{
+  "case_ids": [
+    "demo-1"
+  ],
+  "key": "bea5da5a4ebceb7663a61c512710fba6e1b69631f9950084ffd16fc3f5888d21",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:40:01Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"your order with PO RO-1013 (SO-2026-15047) has shipped\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order RO-1013 / SO-2026-15047 has status SHIPPED in the tool record.\",\"supported\":true},{\"quote\":\"It departed from Ningbo on 13 November 2026.\",\"kind\":\"date\",\"fact\":\"tool:s0-c0\",\"reason\":\"Milestone DEPA at CNNGB is 2026-11-13T11:53:00Z, matching 13 November 2026 and the departure port Ningbo (CNNGB).\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "your order with PO RO-1013 (SO-2026-15047) has shipped",
+          "reason": "Order RO-1013 / SO-2026-15047 has status SHIPPED in the tool record.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "date",
+          "quote": "It departed from Ningbo on 13 November 2026.",
+          "reason": "Milestone DEPA at CNNGB is 2026-11-13T11:53:00Z, matching 13 November 2026 and the departure port Ningbo (CNNGB).",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4388,
+      "output_tokens": 220
+    }
+  },
+  "suite": "demo"
+}

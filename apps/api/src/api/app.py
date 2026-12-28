@@ -188,7 +188,7 @@ def create_app(
         if engine is None:  # readiness checks were injected: the intake gets its own engine
             engine = create_engine(settings.database_url.get_secret_value(), hide_parameters=True)
             app.state.intake_engine = engine
-        session_factory = make_session_factory(engine)
+        session_factory = make_session_factory(engine, clock=clock)
     app.state.session_factory = session_factory  # the token purge of the lifespan (§2.6)
     if enqueuer is None:
         # The arq pool is opened on the first enqueue and closed on shutdown (lifespan).
@@ -252,6 +252,10 @@ def create_app(
             clock=clock,
             wall_clock=utcnow if settings.demo_clock else clock,
             trace_url=settings.langfuse_trace_url,
+            # no tool gives the company with the contact: the names of the seeded demo buyers
+            buyer_names={b.buyer_id: b.name for b in live_demo.BUYERS}
+            if settings.erp_adapter == "fake"
+            else {},
         )
     )
     app.include_router(

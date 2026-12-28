@@ -117,6 +117,7 @@ is sent a second time by itself.
 | `newer_message` | the buyer wrote again after the draft (an own reply: after the page was read) | |
 | `ticket_closed` | the ticket is closed | |
 | `reply_in_progress` | a released reply of the ticket is not sent yet, so it cannot be closed | |
+| `new_message` | a message came in after the one the person had seen (`last_message_id`), so the ticket is not closed | |
 | `no_verified_address` | no message of a verified contact of the buyer, so no address to send to | |
 | `reply_exists` | the `reply_id` is taken: another text, another person, or the worker held it | |
 | `draft_in_progress` | a draft asked for on this ticket is not ready yet | |
@@ -257,7 +258,9 @@ sets to `yes` instead of passing a key on). The message never shows a value.
 and waits up to 25 s; without an answer `model_check` is `not_checked`. The text waits in Valkey for at most a
 minute and is not in the job's arguments. Sending a reply and deciding an approval never wait for it.
 
-**Close (M7b.4).** Only the ticket's assignee, with the same errors as an own reply. The body is `{reason, text}`:
+**Close (M7b.4).** Only the ticket's assignee, with the same errors as an own reply. The body is `{reason, text,
+last_message_id}`; with a newer inbound message than `last_message_id` the answer is `new_message` (M10.10;
+the console always sends it, without it nothing is compared). `reason` is one of
 `answered`, `solved_elsewhere`, `duplicate`, `spam`, `no_answer_needed`, or `other`, which needs a text. The
 ticket becomes `closed` from any status, no mail is sent, and `ticket.closed` names the person. The same
 request again gives the same 200. Refused (`reply_in_progress`) while a released reply has no mail row or its
@@ -296,10 +299,23 @@ reason and the `message_id` of its message. A person ends such a ticket by takin
 
 | Queue | Tickets |
 |---|---|
+| `to_do` (M10.5) | no assignee, and in one of the next three rows: every ticket that needs a person and that nobody has taken |
 | `review` | status `human_review`; also a ticket that is not `closed`, has no assignee and has the flag `unverified_reply`, `cross_account_reference`, `review_requested`, `lookup_unavailable`, `processing_stuck`, `reply_uncertain` or `escalation_signal` (its status stays, so the flag is the only signal) |
 | `specialist` | no assignee, not `resolved` or `closed`, and flag `human_requested` or a notification to `pool:specialist` (kinds `human_requested`, `handoff`) |
 | `awaiting_approval`, `escalated` | the status of that name |
 | `mine` (M7b.5) | assignee is the signed-in person, not `closed`; a `resolved` one only with a new message. Those with a new message come first |
+
+Times (M10.7): every time of a ticket, approval or event comes from the run clock (`common.db.session_now`), and
+`read_at` of a ticket is that clock when it was read, for the age of a draft. The window of the reply limit is
+counted on `outbound_messages.claimed_at`, the real clock; no answer has it.
+
+`buyer_name` (M10.8) is the company, or null: no tool gives it with the contact, so the API knows only the buyers
+of the demo (`ERP_ADAPTER=fake`). The console then shows `buyer_id`. It shows codes as words, except in the audit
+trail.
+
+The console shows three lists: `to_do`, `mine` and all tickets. `counts` of every list answer has the number of
+tickets in `to_do` and `mine`, without a filter. `waits_for` of a ticket says what one in `to_do` waits for, the
+first that applies: `compliance` (escalated), `approval`, `specialist`, `held_reply`, `review`; null for any other.
 
 `new_message` of a ticket (M7b.5): it has an assignee, and a message came in after the newest
 `ticket.taken_over` and after the newest `reply.sent`. The ids of the events are compared, not times.
@@ -322,7 +338,7 @@ which the release, the discard and the worker's check of M7.B6 use too. The firs
 | `not_releasable`, the run's reason | the run that wrote the draft found the ticket in review already, or waiting for another request (the `reason` of the newest `ticket.review_requested` event of the answered message); the same reasons are allowed as in the next row |
 | `not_releasable`, the ticket's own reason | any `status_reason` but those three, `approval_rejected` (comes with a drafted decline) and `action_blocked` (may come without one): a handoff (`conflicting_records`, `missing_data`, `needs_specialist`), an outage, an unknown one |
 | `newer_message` | after the answered message the ticket's buyer wrote again, or a message arrived that the worker has not finished; also while the run of the answered message itself has not ended |
-| `not_releasable`, a present fact | in the order of the send policy: `escalated` (a flag), `human_requested`, `injection_suspected`, `unverified_sender`, `unverified_recipient`, `reply_rate_limited` |
+| `not_releasable`, a present fact | in the order of the send policy: `escalated` (a flag), `human_requested`, `injection_suspected`, `unverified_sender`, `unverified_recipient`. Not `reply_rate_limited`: the limit of three replies in 24 hours is for automatic sending, so a person may release a reply over it (M10.3) |
 
 **What the approval page shows** (FR-HITL-02):
 
@@ -331,7 +347,7 @@ which the release, the discard and the worker's check of M7.B6 use too. The firs
 | proposed actions, policy verdict with rule ids | `actions`, `proposed_actions`, `verdicts` |
 | what the approval does | `effect` (M7b.6): one sentence, and whether money moves. "Step 1 of 2" for a claim whose money action follows as a request of its own, "Step 2 of 2" for that request once the claim is registered |
 | evidence | `draft_reply.citations`, `verdicts[].computed`, `photos` |
-| customer excerpt | `GET /tickets/{ticket_id}`: the entry of `messages` whose `id` is the request's `message_id` (`body_text`; `body_en` is the English working text). Every role that may open an approval may open its ticket |
+| customer excerpt | `GET /tickets/{ticket_id}`: the entry of `messages` whose `id` is the request's `message_id` (`body_text`; `body_en` is the English working text, made by a model when `translated` is true, else a copy). Every role that may open an approval may open its ticket |
 | risk reasons | `verdicts[].reasons` and `ticket_flags` (the flags now, not those at the request) |
 | draft reply | `draft_reply` |
 
@@ -477,7 +493,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `agent.not_actionable` | `revalidate` in rebuild mode finds the ticket not actionable | `message_id`, `round`, `mode` |
 | `action.executed` | every write outcome of `execute_actions` (also failures; closures `consumed`, `voided`, `expired` are visible in `approval_status`) | `approval_id`, `round`, `action_index`, `action_type`, `entity_id`, `idempotency_key`, `jti`, `outcome` (`ok`, `conflict`, `expired`, `token_spent`, `refused`, `unconfirmed`, `refused_locally`), `error_type`, `code`, `result_ids` |
 | `ticket.review_requested` | `human_review` while another message's request of the ticket is pending (flag `review_requested`, status unchanged); also when the ticket is in `human_review` already, for the same or another reason (no flag; status and shown reason unchanged) | `message_id`, `reason` |
-| `ticket.escalated` | `escalate` for a sender who may change the ticket | `message_id`, `to`, `reasons`, `case_file_id`, `watchers`, `open_approvals` |
+| `ticket.escalated` | `escalate` for a sender who may change the ticket | `message_id`, `to`, `reasons`, `case_file_id`, `watchers`, `open_approvals`, `priority`, `sla_due_at` (M10.4: the ticket's values after the escalation) |
 | `ticket.escalation_signal` | `escalate` for an outsider (flag `escalation_signal`, no status change) | `message_id`, `reasons` |
 | `ticket.sanctions_hit` | a sanctions screen hit by name, or (M6.2a) of the order's ship-to country or consignee in `sop_decide` (flag `sanctions_hit`) | `message_id`, `list_version` |
 | `ticket.injection_suspected` | M6.2a: `classify` when the injection heuristic or the classifier fires (flag `injection_suspected`; status `human_review` / `injection_suspected`); actor `system` when the heuristic fired, else `agent` | `message_id`, `rules` (heuristic rule ids), `classifier` (bool) |
@@ -654,17 +670,21 @@ messages not from the ticket's buyer and outages change neither value.
 - A never-triaged ticket in `human_review` for any other reason, or `escalated`: the status
   stays (a human owns it); intent, priority and `sla_due_at` are set; no `ticket.triaged`.
   A ticket in `human_review` / `escalated` that already has an intent keeps its status too.
+- An escalation (M10.4, node `escalate`, code only) by a message that may change the ticket sets
+  `priority` to at least `high` and `sla_due_at` to the receipt time of the message + the
+  FR-SLA-01 business hours of that priority; an earlier `sla_due_at` stays, also at a later first
+  triage. This includes a sanctions match, which is never classified.
 - Resolved and reopened by this message (ticket already has an intent): back to `triaged`,
   `sla_due_at` = candidate (the old due time is stale; the new one may be later).
 - Any other open status: status unchanged, `sla_due_at` = min(current, candidate), the
   candidate when there is none — earlier, never later.
 
-Events of these rules (all actor `agent`; timestamps ISO-8601 UTC or null):
+Events of these rules (actor `agent`; `system` for a priority raised by an escalation; timestamps ISO-8601 UTC or null):
 
 | Event | When | Payload |
 |---|---|---|
 | `ticket.triaged` | at most once per ticket: at the first triage, when the status becomes `triaged` (not when a human-owned status is kept) | `message_id`, `primary_intent`, `urgency`, `priority`, `sla_business_hours`, `sla_due_at`, `subtasks` |
-| `ticket.priority_raised` | an existing priority is raised by a later message (`from` is never null) | `from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to` |
+| `ticket.priority_raised` | an existing priority is raised by a later message or by an escalation (`from` is never null) | `from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to` |
 | `ticket.sla_restarted` | a resolved ticket reopened by the message, not a first triage | `message_id`, `sla_due_at_from`, `sla_due_at_to`, `priority` |
 
 Normaliser event (actor `system`; no file content, no extracted text):

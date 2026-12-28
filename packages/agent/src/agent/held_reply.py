@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.message_order import MESSAGE_SEQ
 from agent.nodes.human_review import DEFAULT_REASON, EVENT_REVIEW_REQUESTED
 from agent.nodes.send_gate import EVENT_HELD, holding_reply_facts, verified_address
 from agent.nodes.send_reply import count_replies
@@ -29,18 +30,13 @@ from agent.reply_send import (
 )
 from agent.sop.context import from_ticket_buyer
 from common.approvals.models import ReplyDraft
+from common.db import session_now
 from common.tickets.models import Message, Ticket, TicketEvent
 from common.tickets.service import STATUS_CHANGED
 from common.tickets.status import TicketStatus
 
 EVENT_RELEASED = "reply.released"  # written by the API with the decision (`api.replies`)
 
-# The place of the message `m` among those of the same `received_at` (a fixed demo clock)
-MESSAGE_SEQ = (
-    "coalesce((SELECT max(e.id) FROM app.ticket_events e WHERE e.ticket_id = m.ticket_id"
-    " AND ((e.type = 'message.received' AND e.payload ->> 'message_id' = m.id::text)"
-    " OR (e.type = 'reply.sent' AND e.payload ->> 'message_id' = m.message_id))), 0)"
-)
 # A message the worker has not finished counts too: it may be the buyer's. So does the answered
 # message itself: its run may still give a reason that needs a person.
 _NEWER = text(
@@ -248,6 +244,16 @@ async def _run_reason(session: AsyncSession, ticket_id: UUID, message_id: UUID) 
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
+async def draft_time(session: AsyncSession, ticket_id: UUID) -> datetime:
+    """`created_at` of a new draft: the run clock, but always later than the ticket's other drafts,
+    because the newest one is found by it and the clock of a demo may stand still."""
+    now = session_now(session)
+    newest = await session.scalar(
+        select(func.max(ReplyDraft.created_at)).where(ReplyDraft.ticket_id == ticket_id)
+    )
+    return now if newest is None else max(now, newest + timedelta(microseconds=1))
+
+
 async def newest_draft_id(session: AsyncSession, ticket_id: UUID) -> UUID | None:
     """The order of `api.console.held.HELD_JOIN`."""
     stmt = (
@@ -263,6 +269,7 @@ __all__ = [
     "MESSAGE_SEQ",
     "OpenNeed",
     "ReplyFacts",
+    "draft_time",
     "held_draft",
     "newest_draft_id",
     "other_open_need",

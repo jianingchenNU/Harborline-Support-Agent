@@ -289,7 +289,7 @@ def test_t8_on_the_restricted_path_nothing_that_was_held_passes(s: str) -> None:
 CLAIM_FACT = {"claim": {"ref": "CLM-2026-00001", "qty_damaged": 2}}
 ORDINARY_CLEAN = [
     "Your order SO-2026-15039 was delivered on 10 December 2026.",
-    "The vessel arrived at DEHAM on 8 December 2026 and the container MSKU1936767 was gated out on 10 December 2026.",
+    "The vessel arrived at Hamburg on 8 December 2026 and the container MSKU1936767 was gated out on 10 December 2026.",
     "Your order covers 40 Oak side table, 120 Regency Cakestand 3 Tier and 15 Set of 6 glass tumblers.",
     "We have received your claim for 2 damaged cartons of order NH-5106 and propose a refund of EUR 96.00.",
     "Damage claims must be reported within 7 days of delivery.",

@@ -4,7 +4,7 @@ import type { Money } from "@/api/types";
 import { Facts } from "@/components/section";
 import { UntrustedText } from "@/components/untrusted-text";
 import { MoneyText } from "@/components/values";
-import { codeWords } from "@/lib/format";
+import { codeWords, plainWords } from "@/lib/format";
 
 /** Every key of a tool call or a verdict; a key this page does not know is shown, not dropped. */
 export function FactList({ values }: { values: Readonly<Record<string, unknown>> }) {
@@ -19,7 +19,7 @@ export function FactList({ values }: { values: Readonly<Record<string, unknown>>
 
 function factText(value: unknown): ReactNode {
   if (value === null || value === undefined) return null;
-  if (typeof value === "string") return value && <UntrustedText block text={value} />;
+  if (typeof value === "string") return value && <UntrustedText block text={plainWords(value)} />;
   if (Array.isArray(value)) {
     if (value.length === 0) return "none";
     return (
@@ -47,7 +47,7 @@ function InlineValue({ value }: { value: unknown }): ReactNode {
   if (value === null || value === undefined || value === "") return "none";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (isMoney(value)) return <MoneyText value={value} />;
-  if (typeof value !== "object") return <UntrustedText text={String(value)} />;
+  if (typeof value !== "object") return <UntrustedText text={plainWords(String(value))} />;
   const parts: (readonly [string | null, unknown])[] = Array.isArray(value)
     ? value.map((item) => [null, item] as const)
     : Object.entries(value).map(([name, item]) => [FIELD_NAMES[name] ?? codeWords(name), item]);

@@ -137,6 +137,8 @@ M62B_ADDED_PROMPT = "packages/agent/src/agent/prompts/guard_output.md"  # M6.2b
 M64_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_reply_kb_only.md"
 # M8.0b (owner-approved m8-plan §3): the addendum for a draft a person asked for
 M80B_ADDED_PROMPT = "packages/agent/src/agent/prompts/draft_on_request.md"
+# M10 (owner 2026-12-27): the addendum for a conversation, never sent with a first mail
+M10_ADDED_PROMPT = "packages/agent/src/agent/prompts/conversation.md"
 
 
 # the one older replay test the lead ordered changed in M6.1: its prompt-dir assertion allows
@@ -151,6 +153,7 @@ M64_CASSETTE_SUITES = (
     "demo",
     "request-",
     "golden-",
+    "conversation-",  # M10
 )  # by the suite field
 
 
@@ -181,7 +184,9 @@ def m64_sanctioned(path: str) -> bool:
         now = full.read_text(encoding="utf-8").splitlines()
         if now[: len(old)] != old:
             return False
-        return all(json.loads(x).get("phase") in ("M6", "M8") for x in now[len(old) :] if x.strip())
+        return all(
+            json.loads(x).get("phase") in ("M6", "M8", "M10") for x in now[len(old) :] if x.strip()
+        )
     return False
 
 
@@ -193,6 +198,7 @@ def pinned_changes(*args: str) -> list[str]:
         and not line.strip().endswith(
             (
                 M61_ADDED_PROMPT, M62B_ADDED_PROMPT, M64_ADDED_PROMPT, M80B_ADDED_PROMPT,
+                M10_ADDED_PROMPT,
                 *M61_SANCTIONED_EDITS,
             )
         )

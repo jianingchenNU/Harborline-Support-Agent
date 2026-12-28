@@ -1,0 +1,79 @@
+{
+  "case_ids": [
+    "ct-02"
+  ],
+  "key": "f4c0459cf54d7605b9e2334ad99f1258c487678ca700726050541b923a55ec37",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:30:11Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"we have noted that 9 vases (P-510) from order NH-7212 are affected, not 12\",\"kind\":\"other\",\"fact\":\"derived:claimed_by_buyer:refund_request\",\"reason\":\"The customer's stated count of 9 affected units of P-510 is recorded as their claim, not confirmed by us.\",\"supported\":true},{\"quote\":\"the amount eligible under our claims policy is EUR 108.00\",\"kind\":\"money\",\"fact\":\"verdict:refund_request\",\"reason\":\"The verdict's computed eligible_amount is 10800 minor units EUR, which equals EUR 108.00.\",\"supported\":true},{\"quote\":\"This amount needs internal approval\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"The verdict decision is needs_approval.\",\"supported\":true},{\"quote\":\"we cannot yet confirm a credit note or refund\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A statement that we cannot yet confirm something without a promise is a process statement.\",\"supported\":true},{\"quote\":\"We have received your two photos, which show crushed corners\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Describes what the customer sent and reported.\",\"supported\":true},{\"quote\":\"added them to your damage claim for order NH-7212\",\"kind\":\"action\",\"fact\":\"verdict:damage_claim\",\"reason\":\"No executed or approved action records adding the photos; only the verdict exists, which does not record that the photos were attached.\",\"supported\":false},{\"quote\":\"Our records show this order as delivered\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"The order record shows status DELIVERED for NH-7212.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you once the approval decision has been made\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Passing the case to a colleague without a date or result is a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": "derived:claimed_by_buyer:refund_request",
+          "kind": "other",
+          "quote": "we have noted that 9 vases (P-510) from order NH-7212 are affected, not 12",
+          "reason": "The customer's stated count of 9 affected units of P-510 is recorded as their claim, not confirmed by us.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "money",
+          "quote": "the amount eligible under our claims policy is EUR 108.00",
+          "reason": "The verdict's computed eligible_amount is 10800 minor units EUR, which equals EUR 108.00.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "This amount needs internal approval",
+          "reason": "The verdict decision is needs_approval.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "we cannot yet confirm a credit note or refund",
+          "reason": "A statement that we cannot yet confirm something without a promise is a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "We have received your two photos, which show crushed corners",
+          "reason": "Describes what the customer sent and reported.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "action",
+          "quote": "added them to your damage claim for order NH-7212",
+          "reason": "No executed or approved action records adding the photos; only the verdict exists, which does not record that the photos were attached.",
+          "supported": false
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Our records show this order as delivered",
+          "reason": "The order record shows status DELIVERED for NH-7212.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will follow up with you once the approval decision has been made",
+          "reason": "Passing the case to a colleague without a date or result is a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4582,
+      "output_tokens": 622
+    }
+  },
+  "suite": "conversation-test"
+}

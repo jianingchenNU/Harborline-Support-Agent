@@ -102,6 +102,7 @@ class GoldenSuite:
     name: str
     split: str
     gated: bool = False
+    prompts: tuple[str, ...] = PROMPTS
     claim_prefix = "CLM-2026-"  # as the ERP names a claim
 
     def cases(self) -> list[GoldenCase]:
@@ -166,7 +167,7 @@ class GoldenSuite:
             failures=[],
             metrics={"n": len(grades), "grades": grades},
         )
-        report.prompt_versions = prompt_versions(PROMPTS)
+        report.prompt_versions = prompt_versions(self.prompts)
         return report
 
 
@@ -182,4 +183,23 @@ class GoldenTestSuite(GoldenSuite):
     split = "test"
 
 
-__all__ = ["GoldenDevSuite", "GoldenSuite", "GoldenTestSuite", "Knowledge", "open_knowledge"]
+class ConversationDevSuite(GoldenSuite):
+    """M10: the last mail of a conversation. Three for tuning, three recorded once."""
+
+    name = split = "conversation-dev"
+    prompts = (*PROMPTS, "conversation")
+
+
+class ConversationTestSuite(ConversationDevSuite):
+    name = split = "conversation-test"
+
+
+__all__ = [
+    "ConversationDevSuite",
+    "ConversationTestSuite",
+    "GoldenDevSuite",
+    "GoldenSuite",
+    "GoldenTestSuite",
+    "Knowledge",
+    "open_knowledge",
+]

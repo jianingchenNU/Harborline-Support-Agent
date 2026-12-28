@@ -80,7 +80,7 @@ function Trail({ id }: { id: string }) {
   );
 }
 
-/** By id: rows of the demo mix two clocks, so the times do not give the order. */
+/** By id: the clock of the demo can stand still, so the times do not give the order. */
 function inOrder(items: readonly TicketEventItem[]): TicketEventItem[] {
   return [...new Map(items.map((item) => [item.id, item])).values()].sort((a, b) => a.id - b.id);
 }

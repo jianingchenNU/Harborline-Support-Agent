@@ -85,7 +85,8 @@ DraftKind = Literal["reply", "clarifying_question", "decline"]
 CitationKind = Literal["kb", "tool", "verdict", "derived", "not_found", "executed"]
 DraftStatus = Literal["ready", "held", "superseded", "approved", "released", "discarded"]
 DeliveryStatus = Literal["pending", "sending", "sent", "failed"]
-TicketQueue = Literal["review", "specialist", "awaiting_approval", "escalated", "mine"]
+TicketQueue = Literal["to_do", "review", "specialist", "awaiting_approval", "escalated", "mine"]
+WaitsFor = Literal["compliance", "approval", "specialist", "held_reply", "review"]
 ActorType = Literal["user", "agent", "system"]
 
 ErrorCode = Literal[
@@ -107,6 +108,7 @@ ErrorCode = Literal[
     "newer_message",
     "ticket_closed",
     "reply_in_progress",
+    "new_message",
     "no_verified_address",
     "reply_exists",
     "draft_in_progress",
@@ -486,8 +488,16 @@ class TicketSummary(_Model):
         description="A message came after a person took the ticket and after the last reply."
         " False without an assignee."
     )
+    waits_for: WaitsFor | None = Field(
+        description="What a ticket of the queue `to_do` waits for; null for every other ticket."
+    )
     created_at: datetime
     updated_at: datetime
+
+
+class TicketCounts(_Model):
+    to_do: StrictInt
+    mine: StrictInt
 
 
 class TicketList(_Model):
@@ -496,6 +506,7 @@ class TicketList(_Model):
         " message come first."
     )
     next_cursor: str | None = Field(description="Null on the last page.")
+    counts: TicketCounts = Field(description="All tickets of the two queues, without a filter.")
 
 
 class MessageAttachment(_Model):
@@ -520,6 +531,9 @@ class TicketMessage(_Model):
     subject: str | None
     body_text: str | None
     body_en: str | None = Field(description="The English working text of the newest part.")
+    translated: StrictBool = Field(
+        description="`body_en` was made by a model. False for a mail in English: it is a copy."
+    )
     language: str | None
     received_at: datetime = Field(description="For an outbound message: when it was sent.")
     processed_at: datetime | None = Field(description="Null while the worker is not done.")
@@ -692,8 +706,14 @@ class CaseFiles(_Model):
 
 
 class TicketDetail(TicketSummary):
+    read_at: datetime = Field(
+        description="The service's clock at this answer: the age of something counts to it."
+    )
     language: str | None
     buyer_id: str | None = Field(description="Null until a verified contact wrote.")
+    buyer_name: str | None = Field(
+        description="The company; null when it is not known here. Known are the buyers of the demo."
+    )
     escalated_to: Literal["compliance"] | None
     messages: list[TicketMessage] = Field(description="Oldest first.")
     drafts: list[TicketDraft] = Field(description="Every version, oldest first.")
@@ -911,6 +931,11 @@ class CloseBody(_Model):
         "answered", "solved_elsewhere", "duplicate", "spam", "no_answer_needed", "other"
     ]
     text: Comment = Field(default="", description="A note; required with `other`.")
+    last_message_id: UUID | None = Field(
+        default=None,
+        description="The newest inbound message the person has seen. With a newer one: 409"
+        " `new_message`.",
+    )
 
     @model_validator(mode="after")
     def _other_says_why(self) -> CloseBody:

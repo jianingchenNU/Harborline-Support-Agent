@@ -53,7 +53,8 @@ from agent.classify import (
     classify_text,
     validate_entities,
 )
-from agent.deps import keep_lease, load_message, record_effect, run_context
+from agent.conversation import load_conversation
+from agent.deps import keep_lease, load_message, load_ticket, record_effect, run_context
 from agent.llm.failures import MODEL_UNAVAILABLE, failure_reason
 from agent.nodes.guard_input import injection_rules
 from agent.prompt_files import load_prompt
@@ -214,6 +215,7 @@ async def classify(state: TicketState, config: RunnableConfig) -> dict[str, Any]
     async with ctx.session() as session:  # closed before the model call
         message = await load_message(session, state)
         found = await message_input(session, message)
+        earlier = await load_conversation(session, message, await load_ticket(session, state))
     model_input, sender_text = found
     rules = injection_rules(state)
 
@@ -224,6 +226,7 @@ async def classify(state: TicketState, config: RunnableConfig) -> dict[str, Any]
             model_input,
             before_retry=lambda: keep_lease(ctx),
             attachments=found.attachments,
+            conversation=earlier,
         )
     except LeaseLost:  # the lease ran out or was taken: not a model failure (gate fix 1, F4)
         raise
@@ -234,7 +237,9 @@ async def classify(state: TicketState, config: RunnableConfig) -> dict[str, Any]
         failed = _failed_update(state, failure_reason(err), type(err).__name__)
         return await record_effect(ctx, NAME, _failed_write(state, failed, rules))
 
-    classification, dropped = validate_entities(result, text=sender_text)
+    # an identifier may stand in the newest mail or in the conversation the model was given
+    readable = f"{sender_text}\n\n{earlier.text}" if earlier.messages else sender_text
+    classification, dropped = validate_entities(result, text=readable)
     stored = classification.model_dump(mode="json")
     model_id = model_id_of(model)
 

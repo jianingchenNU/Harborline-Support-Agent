@@ -53,8 +53,8 @@ export function HeldReplySection({ ticket, now }: { ticket: TicketDetail; now: n
           </p>
           {offer.kind !== "open" && (
             <p id="release-blocked" className="text-sm">
-              <strong>It cannot be released{offer.kind === "blocked" && " now"}.</strong>{" "}
-              {offer.why}
+              <strong>It cannot be released{offer.kind === "blocked" && " now"}.</strong>
+              {offer.why !== holdReasonText(held.reason) && ` ${offer.why}`}
             </p>
           )}
           {draft ? (

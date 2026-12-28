@@ -279,7 +279,7 @@ def test_a_model_missing_from_the_price_table_is_refused_before_any_inner_call(
     ("caps", "reason"),
     [
         (
-            lambda: ledger_mod.Caps(phase_micro_usd={"M3": 1, "M4": 1, "M5": 1, "M6": 1, "M8": 1}),
+            lambda: ledger_mod.Caps(phase_micro_usd=dict.fromkeys(ledger_mod.KNOWN_PHASES, 1)),
             "phase_cap",
         ),
         (lambda: ledger_mod.Caps(project_micro_usd=1), "project_cap"),

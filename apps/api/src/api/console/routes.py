@@ -6,7 +6,7 @@ routing. Nothing is written, and each answer is read from one snapshot of the da
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
@@ -42,9 +42,11 @@ def build_router(
     clock: Callable[[], datetime],
     wall_clock: Callable[[], datetime],
     trace_url: str | None = None,
+    buyer_names: Mapping[str, str] | None = None,
 ) -> APIRouter:
     """`wall_clock`: the clock of the reply rate window; it differs from `clock` only when the
-    API runs on a fixed one."""
+    API runs on a fixed one. `buyer_names`: company by buyer id, as far as this process knows
+    them; the page shows the id of any other."""
     router = APIRouter(prefix="/v1")
 
     async def snapshot(session: AsyncSession) -> None:
@@ -87,7 +89,12 @@ def build_router(
         async with session_factory() as session:
             await snapshot(session)
             found = await tickets.ticket_detail(
-                session, ticket_id, roles=user.roles, now=clock(), wall_now=wall_clock
+                session,
+                ticket_id,
+                roles=user.roles,
+                now=clock(),
+                wall_now=wall_clock,
+                buyer_names=buyer_names or {},
             )
         return found or ApiError(404, "not_found").response()
 

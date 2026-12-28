@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "3e3b6612a12c974a0077e7c2acfc360f07be0ea0c10a2363e5bcb0a5587fd45c",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:25:36Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos. Your damage claim CLM-2026-0001 for order NH-7202 is registered with the status submitted, and it needs internal approval before a decision can be made. To complete it, please confirm the claim lines: the SKU and the number of damaged units for each line.\",\"citations\":[\"tool:s0-c2\",\"tool:s0-c0\",\"verdict:damage_claim\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"No refund or credit note has been issued so far for order NH-7202. Your request for a credit note is covered by the same claim and also needs approval. A colleague will follow up with you once it has been reviewed.\",\"citations\":[\"tool:s1-c0\",\"verdict:damage_claim\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c2",
+            "tool:s0-c0",
+            "verdict:damage_claim"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos. Your damage claim CLM-2026-0001 for order NH-7202 is registered with the status submitted, and it needs internal approval before a decision can be made. To complete it, please confirm the claim lines: the SKU and the number of damaged units for each line."
+        },
+        {
+          "citations": [
+            "tool:s1-c0",
+            "verdict:damage_claim"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "No refund or credit note has been issued so far for order NH-7202. Your request for a credit note is covered by the same claim and also needs approval. A colleague will follow up with you once it has been reviewed."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5260,
+      "output_tokens": 1254
+    }
+  },
+  "suite": "conversation-dev"
+}

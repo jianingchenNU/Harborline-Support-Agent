@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "cc71750f0315bf24733c05c2b9a5f7738cb57c009536d36356d31eb58bac337a",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:25:24Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos of the damaged glass vases (P-510) from order NH-7202. Your claim needs approval by a colleague before a decision can be made. To complete it, please confirm the claim lines: the SKU and the exact quantity that arrived broken.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"We have not made a decision on a refund or credit note yet. It will be reviewed together with your damage claim, and a colleague will follow up with you.\",\"citations\":[\"verdict:damage_claim\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos of the damaged glass vases (P-510) from order NH-7202. Your claim needs approval by a colleague before a decision can be made. To complete it, please confirm the claim lines: the SKU and the exact quantity that arrived broken."
+        },
+        {
+          "citations": [
+            "verdict:damage_claim"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "We have not made a decision on a refund or credit note yet. It will be reviewed together with your damage claim, and a colleague will follow up with you."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5176,
+      "output_tokens": 1063
+    }
+  },
+  "suite": "conversation-dev"
+}

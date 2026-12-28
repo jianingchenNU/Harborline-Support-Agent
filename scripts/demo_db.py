@@ -68,6 +68,7 @@ DEMO_ACCOUNTS = (
     ("demo-sam@harborline.example", "Sam", "supervisor"),
     ("demo-fei@harborline.example", "Fei", "finance"),
     ("demo-lee@harborline.example", "Lee", "specialist"),
+    ("demo-cora@harborline.example", "Cora", "compliance"),
 )
 DEMO_VALKEY_DB = "2"
 

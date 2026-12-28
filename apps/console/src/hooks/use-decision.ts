@@ -11,7 +11,10 @@ export type DecisionState<Result> =
   | { status: "ready" }
   | { status: "sending" }
   | { status: "done"; result: Result }
-  /** Refused and nothing changed (403, 422): the same form may be corrected and sent again. */
+  /**
+   * Refused and nothing changed (403, 422, or our own reply is still going out): the same form may
+   * be corrected and sent again.
+   */
   | { status: "refused"; error: ApiError }
   /**
    * What the person looked at is out of date (409, or a newer version arrived: `error` null), or
@@ -69,7 +72,9 @@ export function useDecision<Input, Result>({
       reloadPaths(client, reload).catch(() => undefined);
     } catch (thrown) {
       const error = thrown instanceof ApiError ? thrown : new ApiError(0, "no_answer");
-      if (error.status === 409 || mayPass(error) || error.code === "unreadable_answer") {
+      if (error.code === "reply_in_progress") {
+        setStored({ status: "refused", error });
+      } else if (error.status === 409 || mayPass(error) || error.code === "unreadable_answer") {
         await reloadAfter(error);
       } else {
         setStored({ status: "refused", error });

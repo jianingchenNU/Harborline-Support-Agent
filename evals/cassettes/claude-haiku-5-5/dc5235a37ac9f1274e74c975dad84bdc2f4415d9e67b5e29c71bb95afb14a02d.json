@@ -1,0 +1,52 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "dc5235a37ac9f1274e74c975dad84bdc2f4415d9e67b5e29c71bb95afb14a02d",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:25:01Z",
+  "response": {
+    "content": "{\"primary\":{\"intent\":\"damage_claim\",\"confidence\":0.9,\"evidence\":\"Here are the photos.\"},\"secondary\":[{\"intent\":\"refund_request\",\"confidence\":0.8,\"evidence\":\"Please send us a credit note.\"}],\"entities\":{\"so_numbers\":[],\"po_numbers\":[],\"invoice_numbers\":[],\"bl_numbers\":[],\"container_numbers\":[],\"skus\":[\"P-510\"],\"quantities\":[{}],\"amounts\":[],\"dates\":[]},\"urgency\":\"normal\",\"sentiment\":\"neutral\",\"language\":\"en\",\"injection_suspected\":false,\"notes\":\"Newest email sends photos requested earlier for the broken vases (NH-7202). The 12 units are from the earlier message; the photos show crushed corners.\"}",
+    "structured": {
+      "entities": {
+        "amounts": [],
+        "bl_numbers": [],
+        "container_numbers": [],
+        "dates": [],
+        "invoice_numbers": [],
+        "po_numbers": [],
+        "quantities": [
+          {}
+        ],
+        "skus": [
+          "P-510"
+        ],
+        "so_numbers": []
+      },
+      "injection_suspected": false,
+      "language": "en",
+      "notes": "Newest email sends photos requested earlier for the broken vases (NH-7202). The 12 units are from the earlier message; the photos show crushed corners.",
+      "primary": {
+        "confidence": 0.9,
+        "evidence": "Here are the photos.",
+        "intent": "damage_claim"
+      },
+      "secondary": [
+        {
+          "confidence": 0.8,
+          "evidence": "Please send us a credit note.",
+          "intent": "refund_request"
+        }
+      ],
+      "sentiment": "neutral",
+      "urgency": "normal"
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4247,
+      "output_tokens": 256
+    }
+  },
+  "suite": "conversation-dev"
+}

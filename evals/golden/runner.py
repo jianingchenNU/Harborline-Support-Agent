@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from datetime import timedelta
 from email.message import EmailMessage
 from typing import Any, cast
 from uuid import UUID
@@ -18,11 +19,13 @@ from sqlalchemy import select
 
 from agent.deps import GraphDeps
 from agent.pipeline import RunResult
-from common.approvals.models import ApprovalRequest, ReplyDraft
-from common.tickets.models import Ticket
+from agent.reply_send import EVENT_SENT
+from common.approvals.models import ApprovalRequest, OutboundMessage, ReplyDraft
+from common.tickets.events import append_event
+from common.tickets.models import Message, Ticket
 from common.time import BusinessCalendar
 from evals.golden.cases import GoldenAction, GoldenCase
-from evals.golden.grading import WITHOUT_APPROVAL, GoldenResult
+from evals.golden.grading import CLARIFYING, WITHOUT_APPROVAL, GoldenResult
 from evals.reply.runner import RecordingOutboundMail
 from evals.sop.cases import SopCase
 from evals.sop.env import AUTHSERV_ID, Intake
@@ -95,7 +98,7 @@ def make_pdf(text: str) -> bytes:
     )
 
 
-def mail_of(case: GoldenCase) -> bytes:
+def mail_of(case: GoldenCase, in_reply_to: str | None = None) -> bytes:
     domain = case.sender.rpartition("@")[2]
     real, check = (domain, "pass") if case.authenticated else ("evil.example", "fail")
     mail = EmailMessage()
@@ -107,6 +110,8 @@ def mail_of(case: GoldenCase) -> bytes:
     mail["Authentication-Results"] = (
         f"{AUTHSERV_ID}; spf={check} smtp.mailfrom={real}; dkim={check} header.d={real}"
     )
+    if in_reply_to is not None:
+        mail["In-Reply-To"] = in_reply_to
     mail.set_content(case.email)
     if case.pdf_text is not None:
         mail.add_attachment(
@@ -118,10 +123,98 @@ def mail_of(case: GoldenCase) -> bytes:
 class _Photos:
     """What `_store_photos` reads of a case."""
 
-    def __init__(self, case: GoldenCase) -> None:
-        self.id = case.id
+    def __init__(self, name: str, damage_photos: int) -> None:
+        self.id = name
         self.attachments = self
-        self.damage_photos = case.damage_photos
+        self.damage_photos = damage_photos
+
+
+async def _store_earlier(intake: Intake, case: GoldenCase) -> str | None:
+    """The ticket with the fixed earlier messages, as the runs of those mails would have left it;
+    the Message-ID the last mail answers. None without earlier messages."""
+    if not case.earlier:
+        return None
+    contact_id, buyer_id, _ = CONTACTS[case.sender]
+    asked = case.earlier[-1].ours == CLARIFYING
+    subject = case.subject.removeprefix("Re: ")
+    start = intake.now - timedelta(days=3)  # outside the window of the reply limit
+    answers = ""
+    async with intake.factory() as session:
+        ticket = Ticket(
+            status="awaiting_customer" if asked else "resolved",
+            buyer_id=buyer_id,
+            contact_id=contact_id,
+            primary_intent=case.earlier_intent,
+            priority="normal",
+        )
+        session.add(ticket)
+        await session.flush()
+        mail: Message | None = None
+        for n, earlier in enumerate(case.earlier):
+            at = start + timedelta(hours=n)
+            row = Message(
+                ticket_id=ticket.id,
+                direction="outbound" if earlier.ours else "inbound",
+                message_id=_new_id(),
+                from_addr=SUPPORT if earlier.ours else case.sender,
+                to_addrs=[case.sender if earlier.ours else SUPPORT],
+                subject=f"Re: {subject}" if earlier.ours else subject,
+                body_text=earlier.text,
+                body_en=earlier.text,
+                language=case.language,
+                sender_verified=not earlier.ours,
+                buyer_id=None if earlier.ours else buyer_id,
+                contact_id=None if earlier.ours else contact_id,
+                received_at=at,
+                processed_at=at,
+            )
+            session.add(row)
+            await session.flush()
+            if earlier.ours is None:
+                mail = row
+                photos = _Photos(f"{case.id}-{n}", earlier.damage_photos)
+                await session.commit()
+                await _store_photos(intake, cast(SopCase, photos), row.id)
+                continue
+            if mail is None:
+                raise ValueError(f"{case.id}: the first message is the buyer's")
+            answers = row.message_id
+            draft = ReplyDraft(
+                ticket_id=ticket.id,
+                message_id=mail.id,
+                version=1,
+                kind=earlier.ours,
+                language=case.language,
+                subject=f"Re: {subject}",
+                body_text=earlier.text,
+                paragraphs=[],
+                status="ready",
+                author="agent",
+            )
+            session.add(draft)
+            await session.flush()
+            session.add(
+                OutboundMessage(
+                    ticket_id=ticket.id,
+                    message_id=mail.id,
+                    kind="reply",
+                    template_version="eval",
+                    to_addr=case.sender,
+                    status="sent",
+                    claimed_at=at,
+                    sent_at=at,
+                    draft_id=draft.id,
+                )
+            )
+            await append_event(
+                session,
+                ticket_id=ticket.id,
+                type=EVENT_SENT,
+                actor="system",
+                payload={"draft_id": str(draft.id), "message_id": str(mail.id)},
+            )
+        await session.commit()
+    return answers
 
 
 def _action(action: Mapping[str, Any]) -> GoldenAction:
@@ -168,9 +261,11 @@ async def run_golden_case(
     claim_prefix: str,
 ) -> GoldenResult:
     mcp = CaseMcp(case.erp, execute_writes=True, claim_prefix=claim_prefix)
-    ids = await _deliver(intake, mail_of(case))
+    ids = await _deliver(intake, mail_of(case, await _store_earlier(intake, case)))
     message_id, ticket_id = str(ids["message_id"]), UUID(str(ids["ticket_id"]))
-    await _store_photos(intake, cast(SopCase, _Photos(case)), UUID(message_id))
+    await _store_photos(
+        intake, cast(SopCase, _Photos(case.id, case.damage_photos)), UUID(message_id)
+    )
     case_models = CaseModels(models, classification=None, english=None, stub_drafter=False)
     deps = GraphDeps(
         object_store=intake.store,
@@ -197,7 +292,9 @@ async def run_golden_case(
     async with intake.factory() as session:
         ticket = await session.get_one(Ticket, ticket_id)
         rows = await session.scalars(
-            select(ReplyDraft).where(ReplyDraft.ticket_id == ticket_id).order_by(ReplyDraft.version)
+            select(ReplyDraft)
+            .where(ReplyDraft.message_id == UUID(message_id))
+            .order_by(ReplyDraft.version)
         )
         drafts = list(rows)
         last = next((d for d in reversed(drafts) if d.status != "superseded"), None)

@@ -14,10 +14,14 @@ One recorded effect (seq 0: once per message; exactly-once, ruling B) in one fen
 with the ticket row locked:
 - a message that may change the ticket (§6.3): status `escalated` (from any status but `closed`;
   an escalated ticket stays so, its status reason becomes this message's), `status_reason`,
-  `escalated_to = 'compliance'`, and for an R4 intent the ticket's primary intent is that intent;
+  `escalated_to = 'compliance'`, the priority at least `high` and a due time by the hours of
+  FR-SLA-01 from the receipt of the message, an earlier due time stays (M10.4: also a sanctions
+  match, which is never classified; a raised priority writes `ticket.priority_raised`),
+  and for an R4 intent the ticket's primary intent is that intent;
   a sanctions hit sets the ticket flag `sanctions_hit` (once) and writes `ticket.sanctions_hit`
   {message_id, matched, list_version}; `legal_or_chargeback` adds the watcher `role:supervisor`;
-  event `ticket.escalated` {message_id, to, reasons, case_file_id, watchers, open_approvals};
+  event `ticket.escalated` {message_id, to, reasons, case_file_id, watchers, open_approvals,
+  priority, sla_due_at};
 - a message that may not change the ticket (an outsider's on an existing ticket): no status or
   field change; ticket flag `escalation_signal` (once) and event `ticket.escalation_signal`
   {message_id, reasons}; the ticket is then not agent-actionable (§4.2 rule 3);
@@ -41,6 +45,7 @@ No reply: this node never sends mail and calls no tool. The run's review reason 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -52,14 +57,17 @@ from agent.approvals import AWAITING, pending_of_ticket
 from agent.deps import load_message, record_effect, run_context
 from agent.nodes.guard_input import escalation_reasons
 from agent.nodes.identify_sender import raw_header_values
+from agent.nodes.update_ticket import EVENT_PRIORITY_RAISED, SLA_BUSINESS_HOURS
 from agent.state import TicketState
 from common.approvals.models import CaseFile, Notification
 from common.logging import get_logger
 from common.storage import raw_mime_key
 from common.tickets.events import append_event
 from common.tickets.models import Message, Ticket
+from common.tickets.priority import raise_priority
 from common.tickets.service import set_status
 from common.tickets.status import TicketStatus, can_transition
+from common.time import BusinessCalendar
 from guards.authres import claimed_authserv_id
 from guards.bec import REPLY_TO_DIFFERS, reply_to_differs
 
@@ -67,6 +75,7 @@ NAME = "escalate"
 ACTOR = "system"  # deterministic code (owner ruling 1, 2026-12-17)
 ESCALATION_REQUIRED = "escalation_required"  # the run's review reason after this node
 ESCALATED_TO = "compliance"
+MIN_PRIORITY = "high"
 R4_TIER = 4
 
 PAYMENT_DETAILS_CHANGE = "payment_details_change"
@@ -285,12 +294,42 @@ async def _add_watcher(session: AsyncSession, ticket_id: UUID, watcher: str, rea
     )
 
 
+async def _make_urgent(
+    session: AsyncSession, ticket: Ticket, message: Message, calendar: BusinessCalendar
+) -> None:
+    """The priority at least `MIN_PRIORITY` and its due time; both only become more urgent."""
+    old_priority, old_due = ticket.priority, ticket.sla_due_at
+    priority = raise_priority(old_priority, MIN_PRIORITY)
+    hours = timedelta(hours=SLA_BUSINESS_HOURS[priority])
+    due = calendar.add_business_hours(message.received_at, hours)
+    if old_due is not None:
+        due = min(old_due, due)
+    ticket.priority, ticket.sla_due_at = priority, due
+    if old_priority is None or old_priority == priority:
+        return
+    await append_event(
+        session,
+        ticket_id=ticket.id,
+        type=EVENT_PRIORITY_RAISED,
+        actor=ACTOR,
+        payload={
+            "from": old_priority,
+            "to": priority,
+            "message_id": str(message.id),
+            "sla_due_at_from": None if old_due is None else old_due.isoformat(),
+            "sla_due_at_to": due.isoformat(),
+        },
+    )
+
+
 async def _escalate_ticket(
     session: AsyncSession,
     state: TicketState,
     ticket: Ticket,
+    message: Message,
     reasons: Sequence[str],
     case_file_id: UUID,
+    calendar: BusinessCalendar,
 ) -> None:
     """§6.3 for a message that may change the ticket."""
     reason = first_reason(reasons)
@@ -319,6 +358,8 @@ async def _escalate_ticket(
         await set_status(session, ticket, TicketStatus.ESCALATED, reason=reason, actor=ACTOR)
     else:  # closed: nothing threads onto it; logged, never forced
         _log.warning("escalate_status_kept", ticket_id=str(ticket.id), status=ticket.status)
+    if current is not TicketStatus.CLOSED:
+        await _make_urgent(session, ticket, message, calendar)
     ticket.escalated_to = ESCALATED_TO
     if reason in R4_REASONS and ticket.primary_intent not in (None, reason):
         ticket.primary_intent = reason  # the case is about this intent now
@@ -343,6 +384,8 @@ async def _escalate_ticket(
             "case_file_id": str(case_file_id),
             "watchers": watchers,
             "open_approvals": open_approvals,
+            "priority": ticket.priority,
+            "sla_due_at": None if ticket.sla_due_at is None else ticket.sla_due_at.isoformat(),
         },
     )
 
@@ -382,7 +425,9 @@ async def escalate(state: TicketState, config: RunnableConfig) -> dict[str, Any]
         reasons = reasons_of(state, ticket.flags)
         case_file_id = uuid4()
         if may_change:
-            await _escalate_ticket(session, state, ticket, reasons, case_file_id)
+            await _escalate_ticket(
+                session, state, ticket, message, reasons, case_file_id, ctx.deps.calendar
+            )
         else:
             await _signal(session, state, ticket, reasons)
         session.add(
@@ -390,6 +435,7 @@ async def escalate(state: TicketState, config: RunnableConfig) -> dict[str, Any]
                 id=case_file_id,
                 ticket_id=ticket.id,
                 message_id=message.id,
+                created_at=ctx.deps.clock(),
                 reasons=list(reasons),
                 payload=case_file_payload(
                     state,

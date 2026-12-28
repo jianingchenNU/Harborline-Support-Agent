@@ -69,6 +69,7 @@ from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.classify import human_content
+from agent.conversation import earlier_mails
 from agent.deps import (
     GraphDeps,
     RunContext,
@@ -81,7 +82,6 @@ from agent.deps import (
 from agent.drafting.checks import uncovered_subtasks, unknown_citations
 from agent.drafting.context import (
     MAX_EARLIER_CHARS,
-    MAX_EARLIER_MESSAGES,
     DraftContextInput,
     EarlierMessage,
     KbBlock,
@@ -102,6 +102,7 @@ from agent.drafting.models import (
     DraftOutput,
     KbDraftOutput,
 )
+from agent.drafting.ports import name_ports
 from agent.drafting.render import render_reply
 from agent.drafting.version import (
     PHASE_EXECUTED,
@@ -110,6 +111,7 @@ from agent.drafting.version import (
     pass_seq,
     phase_of,
 )
+from agent.held_reply import draft_time
 from agent.llm.failures import failure_reason
 from agent.nodes.classify import build_input, message_input
 from agent.nodes.request_approval import actions_await_request
@@ -375,26 +377,8 @@ async def read_run(ctx: RunContext, state: TicketState) -> Read:
         from_buyer = from_ticket_buyer(message, ticket)
         earlier: list[EarlierMessage] = []
         if from_buyer and ticket.buyer_id is not None:
-            rows = (
-                (
-                    await session.execute(
-                        select(Message)
-                        .where(
-                            Message.ticket_id == ticket.id,
-                            Message.id != message.id,
-                            Message.direction == "inbound",
-                            Message.sender_verified.is_(True),
-                            Message.buyer_id == ticket.buyer_id,
-                            Message.received_at <= message.received_at,
-                        )
-                        .order_by(Message.received_at.desc(), Message.id)
-                        .limit(MAX_EARLIER_MESSAGES)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            earlier = [EarlierMessage(str(m.id), _earlier_text(m)) for m in reversed(rows)]
+            rows = await earlier_mails(session, message, ticket)
+            earlier = [EarlierMessage(str(m.id), _earlier_text(m)) for m in rows]
         drafts = (
             (
                 await session.execute(
@@ -727,6 +711,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
             output.model_dump(exclude={"coverage"}) | {"language": language.code}
         )
     )
+    output = name_ports(output)  # M10.2: a buyer reads no port code
     handoff = output.handoff
     reason_now = state.get("review_reason")
     # the run's reason before any handoff of an earlier pass of this message (the redraft)
@@ -806,6 +791,7 @@ async def draft_reply(state: TicketState, config: RunnableConfig) -> dict[str, A
                 commitments=commitments_of(output, rendered.body_text, data),
                 status=READY,
                 author=ACTOR,
+                created_at=await draft_time(session, ticket_id),
                 evidence_snapshot=snapshot,
                 facts=to_json([*facts_of(data, _citations(output)), *claimed]),
             )

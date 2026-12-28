@@ -10,10 +10,13 @@ import { errorText } from "@/lib/error-text";
 export function ConflictNotice<Result>({
   decision: { state, decideAgain, reloadAgain },
   onClose,
+  change,
 }: {
   decision: { state: DecisionState<Result>; decideAgain: () => void; reloadAgain: () => void };
   /** Given when the reload shows that nothing is left to decide: "Close" replaces the choice. */
   onClose?: () => void;
+  /** What changed on the page, in words. */
+  change?: string | null;
 }) {
   if (state.status === "refused") {
     return (
@@ -32,6 +35,7 @@ export function ConflictNotice<Result>({
       </AlertTitle>
       <AlertDescription>
         {state.error && (!unknown || mayPass(state.error)) && <p>{errorText(state.error)}</p>}
+        {!state.error && change && <p>{change}</p>}
         {!unknown && (
           <p>
             {state.error ? "Your decision was not recorded." : "What you entered was not sent."}

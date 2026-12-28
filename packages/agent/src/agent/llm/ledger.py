@@ -54,12 +54,13 @@ LIVE_MAX_INPUT_TOKENS = 30_000  # live use only (owner 2026-12-24)
 
 # The phases with a live-call budget (changelog v1.1.5). Adding one is a code change the owner
 # reviews; nothing on the command line or in the environment names a phase.
-KNOWN_PHASES: frozenset[str] = frozenset({"M3", "M4", "M5", "M6", "M8"})
+KNOWN_PHASES: frozenset[str] = frozenset({"M3", "M4", "M5", "M6", "M8", "M10"})
 
 # The phase of every live call now: eval recording runs (`evals.run` re-exports it) and the
 # runtime live mode (M5.0b). The single source of truth; changing it is a reviewed code change.
-# "M8" since M8.0 (owner 2026-12-23), "M6" from M6.0b, "M5" from M5.0
-CURRENT_PHASE = "M8"
+# "M10" since M10 (owner 2026-12-27), "M8" since M8.0 (owner 2026-12-23), "M6" from M6.0b,
+# "M5" from M5.0
+CURRENT_PHASE = "M10"
 
 RefusalReason = Literal[
     "unknown_model",
@@ -100,6 +101,7 @@ DEFAULT_PHASE_CAPS: Mapping[str, int] = MappingProxyType(
         "M5": 3_000_000,  # USD 3.00 (owner decision at M5 start, task M5.0)
         "M6": 3_000_000,  # USD 3.00 (owner decision 4, 2026-12-20, task M6.0b)
         "M8": 1_700_000,  # USD 1.70 (owner 2026-12-24; 1.00 before)
+        "M10": 1_000_000,  # USD 1.00 (owner 2026-12-27)
     }
 )
 

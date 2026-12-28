@@ -28,7 +28,7 @@ test("a sender who is still unknown: the page says why", async () => {
     HttpResponse.json({ checked: true, can_reply: false, reasons: ["contact_not_found"] }),
   );
   await userEvent.click(await screen.findByRole("button", { name }));
-  expect(await screen.findByText("The address is not a contact in the ERP.")).toBeInTheDocument();
+  expect(await screen.findByText("The address is not a contact in the ERP")).toBeInTheDocument();
   expect(screen.getByRole("button", { name })).toBeEnabled();
 });
 
@@ -45,6 +45,6 @@ test("a sender who is known now: the page says so and reads the ticket again", a
 
 test("only the person who has the ticket can ask for it", async () => {
   show(ticket(unknown, { assignee: null }), <TicketView />);
-  expect(await screen.findByText("contact_not_found")).toBeInTheDocument();
+  expect(await screen.findByText("The address is not a contact in the ERP")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
 });

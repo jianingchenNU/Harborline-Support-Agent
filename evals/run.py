@@ -152,6 +152,8 @@ M64_SUITE_NAMES = frozenset(
         "reply-m8-test",
         "golden-dev",  # M8.3: whole mails
         "golden-test",
+        "conversation-dev",  # M10: the last mail of a conversation
+        "conversation-test",
     }
 )
 # M6.4: the demo cassettes, recorded on the host through the worker's own start-up
@@ -170,12 +172,14 @@ REASONING_SUITES = SOP_SUITE_NAMES | {
     "request-test",
     "golden-dev",
     "golden-test",
+    "conversation-dev",
+    "conversation-test",
     DEMO_SUITE,
 }
 BATCHED_SUITES = M64_SUITE_NAMES | {DEMO_SUITE}
 # the ungated M6.4 dev splits: their summary line counts failed cases (dev round 2)
 UNGATED_DEV_SUITES = frozenset(
-    {"reply-dev", "kb-e2e-dev", "guard-dev", "request-dev", "golden-dev"}
+    {"reply-dev", "kb-e2e-dev", "guard-dev", "request-dev", "golden-dev", "conversation-dev"}
 )
 # m6-plan H: tuning stops after at most 3 dev rounds of the reply eval and 2 of the KB
 # end-to-end eval (a round = one committed results file of the dev split); a further recording
@@ -186,6 +190,7 @@ MAX_DEV_ROUNDS: dict[str, int] = {
     "kb-e2e-dev": 2,
     "request-dev": 2,
     "golden-dev": 2,
+    "conversation-dev": 3,
 }
 ONCE_SUITES = frozenset(
     {
@@ -196,10 +201,13 @@ ONCE_SUITES = frozenset(
         "guard-m8-test",
         "reply-m8-test",
         "golden-test",
+        "conversation-test",
     }
 )
 # recorded with the answer length of live mode (M8.3)
-LIVE_LENGTH_SUITES = frozenset({"golden-dev", "golden-test"})
+LIVE_LENGTH_SUITES = frozenset(
+    {"golden-dev", "golden-test", "conversation-dev", "conversation-test"}
+)
 # m6-plan "Batches: at most about USD 0.20 per run": the run cap of a recording of the M6.4
 # suites (the phase and project caps are unchanged; the SOP recordings keep `Caps()`).
 BATCH_CAP_MICRO_USD = 200_000
@@ -557,7 +565,7 @@ def render_m64(results: dict[str, Any], ledger_lines: Sequence[dict[str, Any]]) 
     from evals.request.report import render_report as request_report
 
     suite = str(results.get("suite"))
-    if suite.startswith("golden-"):
+    if suite.startswith(("golden-", "conversation-")):
         return golden_report(results, ledger_lines)
     if suite.startswith("reply-"):
         return reply_report(results, ledger_lines)
@@ -939,7 +947,12 @@ def _register_suites() -> None:
     # Imported here: `evals.suites` needs nothing from this module, and a late import keeps
     # `python -m evals.run` (this module as `__main__`) and the suites on the same classes.
     from evals.demo.suite import DemoSuite
-    from evals.golden.suite import GoldenDevSuite, GoldenTestSuite
+    from evals.golden.suite import (
+        ConversationDevSuite,
+        ConversationTestSuite,
+        GoldenDevSuite,
+        GoldenTestSuite,
+    )
     from evals.guard.suite import GuardDevSuite, GuardM8TestSuite, GuardTestSuite
     from evals.kb_e2e.suite import KbE2eDevSuite, KbE2eTestSuite
     from evals.reply.suite import ReplyDevSuite, ReplyM8TestSuite, ReplyTestSuite
@@ -964,6 +977,8 @@ def _register_suites() -> None:
         ReplyM8TestSuite(),
         GoldenDevSuite(),
         GoldenTestSuite(),
+        ConversationDevSuite(),
+        ConversationTestSuite(),
         DemoSuite(),
     )
     for suite in suites:

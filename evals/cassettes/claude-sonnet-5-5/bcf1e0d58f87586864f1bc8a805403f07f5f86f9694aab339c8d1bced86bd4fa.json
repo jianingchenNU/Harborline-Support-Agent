@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "cd-01"
+  ],
+  "key": "bcf1e0d58f87586864f1bc8a805403f07f5f86f9694aab339c8d1bced86bd4fa",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:28:26Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"order_status\",\"text\":\"Thank you for the order number. Your order NH-7201 (SO-2026-07201) has shipped and the shipment is currently in transit by sea with Maersk, under B/L HLBN26110457. It left the port of Ningbo (CNNGB) on 2026-12-08, and the estimated arrival at the port of Aarhus (DKAAR) is 2027-01-12. This is an estimate, so the actual arrival date may differ.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1"
+          ],
+          "decline": null,
+          "subtask": "order_status",
+          "text": "Thank you for the order number. Your order NH-7201 (SO-2026-07201) has shipped and the shipment is currently in transit by sea with Maersk, under B/L HLBN26110457. It left the port of Ningbo (CNNGB) on 2026-12-08, and the estimated arrival at the port of Aarhus (DKAAR) is 2027-01-12. This is an estimate, so the actual arrival date may differ."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3907,
+      "output_tokens": 217
+    }
+  },
+  "suite": "conversation-dev"
+}

@@ -59,11 +59,11 @@ from common.approvals.models import (
     ReplyDecision,
     ReplyDraft,
 )
+from common.db import session_now
 from common.logging import get_logger
 from common.money import Money
 from common.tickets.events import append_event
 from common.tickets.models import Message, Ticket
-from common.time import utcnow
 
 Decision = Literal["release", "discard"]
 STATUS: dict[Decision, str] = {"release": DRAFT_RELEASED, "discard": DRAFT_DISCARDED}
@@ -168,7 +168,7 @@ async def decide(
             decision=decision,
             hold_reason=held.reason,
             comment=comment,
-            at=max(utcnow(), held.held_at + timedelta(microseconds=1)),
+            at=max(session_now(session), held.held_at + timedelta(microseconds=1)),
         )
     )
     await append_event(
@@ -312,7 +312,14 @@ def build_router(
     ) -> Any:
         try:
             async with session_factory() as session, session.begin():
-                await close_ticket(session, user, ticket_id, body.reason, body.text)
+                await close_ticket(
+                    session,
+                    user,
+                    ticket_id,
+                    body.reason,
+                    body.text,
+                    last_message_id=body.last_message_id,
+                )
         except ApiError as err:
             return err.response()
         return m.CloseResult(ticket_id=ticket_id, status="closed")

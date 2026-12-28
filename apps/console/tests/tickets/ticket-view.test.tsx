@@ -34,6 +34,16 @@ beforeEach(() => {
   route.ticketId = TICKET;
 });
 
+test("the English working text is shown only for a mail that was translated", async () => {
+  const words = "made by a model";
+  const english = message({ body_text: "Hello &amp; bye", body_en: "Hello & bye" });
+  const german = message({ id: "g", body_en: "Three cups are broken.", translated: true });
+  show(detail({ messages: [english, german] }), page);
+  const cards = within(await section("Messages")).getAllByRole("article");
+  expect(cards[0]).not.toHaveTextContent(words);
+  expect(cards[1]).toHaveTextContent(words);
+});
+
 test("text from outside stays text, and hidden characters are visible", async () => {
   const hostile = '<a href="https://evil.example">pay</a><img src=x> \u202Etxt';
   show(
@@ -44,6 +54,7 @@ test("text from outside stays text, and hidden characters are visible", async ()
           subject: hostile,
           body_text: hostile,
           body_en: hostile + " en",
+          translated: true,
           attachments: [
             {
               id: "a",
@@ -65,7 +76,9 @@ test("text from outside stays text, and hidden characters are visible", async ()
   expect(messages).toHaveTextContent('<a href="https://evil.example">pay</a><img src=x>');
   expect(messages).toHaveTextContent("photohidden: U+202Egpj.exe");
   expect(messages).toHaveTextContent("Description made by a model, may be wrong (damage)");
-  expect(messages).toHaveTextContent("Attachment quarantined content_mismatch");
+  expect(messages).toHaveTextContent(
+    "Attachment quarantined The content is not what the file name says",
+  );
   for (const region of screen.getAllByRole("region")) {
     expect(region.querySelectorAll("a, img, iframe, script")).toHaveLength(0);
   }
@@ -131,11 +144,10 @@ test("a message of someone who is not the ticket's buyer is labelled", async () 
     false,
   ]);
   expect(cards[2]).toHaveTextContent("Unverified sender");
-  expect(cards[2]).toHaveTextContent("dmarc_fail");
+  expect(cards[2]).toHaveTextContent("Dmarc fail");
 });
 
 test("classification, findings, age, actions", async () => {
-  const written = new Date(Date.now() - 3 * 3_600_000 - 60_000).toISOString();
   show(
     detail({
       messages: [
@@ -155,7 +167,7 @@ test("classification, findings, age, actions", async () => {
       ],
       drafts: [
         draft({
-          created_at: written,
+          created_at: "2026-12-08T06:59:00Z", // the age counts to `read_at`, not to this clock
           findings: [{ check: "untraced_number", detail: "The number 12", source: "guard" }],
         }),
       ],
@@ -197,12 +209,12 @@ test("classification, findings, age, actions", async () => {
   expect(messages).toHaveTextContent("GBP 469.44");
   const held = await section("Held reply");
   expect(held).toHaveTextContent("(3 hours ago)");
-  expect(held).toHaveTextContent("untraced_number: The number 12 (found by the model check)");
+  expect(held).toHaveTextContent("Untraced number: The number 12 (found by the model check)");
   const actions = within(await section("Actions")).getAllByRole("listitem");
   expect(actions[0]).toHaveTextContent("✓Done");
-  expect(actions[0]).toHaveTextContent("claim_id77");
-  expect(actions[1]).toHaveTextContent("Not done: conflict");
-  expect(actions[1]).toHaveTextContent("Conflict, version_changed");
+  expect(actions[0]).toHaveTextContent("Claim id77");
+  expect(actions[1]).toHaveTextContent("Not done: Conflict");
+  expect(actions[1]).toHaveTextContent("Conflict, Version changed");
 });
 
 test("the approval is a link only for a role that may open it", async () => {
@@ -275,11 +287,12 @@ test("the case file for the roles that get it", async () => {
   );
   const block = await section("Case file");
   for (const text of [
-    "payment_details_change",
+    "Asks for a change of payment details",
+    "Answers go to another address",
     "other@example.org",
-    "issue_refund R3 SO-1 EUR 2,400.00",
-    "update_contact R4",
-    "P1 3: escalate (r-1)",
+    "Issue refund R3 SO-1 EUR 2,400.00",
+    "Update contact R4",
+    "P1 3: Escalate (r-1)",
   ]) {
     expect(block).toHaveTextContent(text);
   }
@@ -304,9 +317,23 @@ test("every draft names its sources, as text without a link", async () => {
   const held = await section("Held reply");
   const sources = within(held).getByRole("list", { name: "Sources" });
   expect(sources).toHaveTextContent("Our document: <i>Claims</i> / Damage, version 3");
-  expect(sources).toHaveTextContent("Reference without a record: not_found:https://evil.example");
+  expect(sources).toHaveTextContent("Reference without a record: https://evil.example");
   expect(sources.querySelectorAll("a, i")).toHaveLength(0);
   expect(await section("Other drafts")).toHaveTextContent("The draft reply names no source.");
+});
+
+test("the head names the company, and the reason of a held reply is said once", async () => {
+  const held = detail({ buyer_id: "18102", buyer_name: "Fisher LLC" });
+  const { unmount } = show(
+    { ...held, status_reason: "reply_rate_limited" },
+    <TicketFrame>x</TicketFrame>,
+  );
+  expect(await screen.findByText("Fisher LLC")).toBeInTheDocument();
+  expect(screen.queryByText("18102")).not.toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent("reply_rate_limited");
+  unmount();
+  show({ ...held, buyer_name: null }, <TicketFrame>x</TicketFrame>);
+  expect(await screen.findByText("18102")).toBeInTheDocument();
 });
 
 test("fields the console does not know break nothing and are not shown", async () => {

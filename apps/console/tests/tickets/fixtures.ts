@@ -40,6 +40,7 @@ export function summary(over: Partial<TicketSummary> = {}): TicketSummary {
     overdue: false,
     has_held_reply: true,
     new_message: false,
+    waits_for: "held_reply",
     created_at: "2026-12-08T09:00:00Z",
     updated_at: "2026-12-08T09:05:00Z",
     ...over,
@@ -56,6 +57,7 @@ export function message(over: Partial<TicketMessage> = {}): TicketMessage {
     subject: "Broken cups",
     body_text: "Twelve cups arrived broken.",
     body_en: null,
+    translated: false,
     language: "en",
     received_at: "2026-12-08T09:00:00Z",
     processed_at: "2026-12-08T09:05:00Z",
@@ -115,7 +117,9 @@ export function detail(
 ): TicketDetail {
   return {
     ...summary(),
+    read_at: "2026-12-08T10:00:00Z",
     language: "en",
+    buyer_name: null,
     buyer_id: "1001",
     escalated_to: null,
     messages: [message()],

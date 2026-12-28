@@ -1,0 +1,31 @@
+{
+  "case_ids": [
+    "ct-02"
+  ],
+  "key": "5a4cb3fec7841bae5c7f7893435e1be967cb07e461656c0f12a2da6735fb46bf",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:29:53Z",
+  "response": {
+    "content": "{\"facts\":{\"claim_description\":\"Glass vases from order NH-7212 arrived broken; photos show crushed corners. Customer recounted: 9 vases damaged, not 12.\",\"claim_lines\":[{\"sku\":\"P-510\",\"qty_affected\":9}],\"claim_type\":\"damage\",\"requested_resolution\":\"credit note\"}}",
+    "structured": {
+      "facts": {
+        "claim_description": "Glass vases from order NH-7212 arrived broken; photos show crushed corners. Customer recounted: 9 vases damaged, not 12.",
+        "claim_lines": [
+          {
+            "qty_affected": 9,
+            "sku": "P-510"
+          }
+        ],
+        "claim_type": "damage",
+        "requested_resolution": "credit note"
+      }
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 2447,
+      "output_tokens": 113
+    }
+  },
+  "suite": "conversation-test"
+}

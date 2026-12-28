@@ -145,11 +145,12 @@ def _users(ctx: dict[str, Any], u1: str, r1: str, u2: str, r2: str, u3: str, r3:
 
 # --- 05 L2 ---------------------------------------------------------------------------------------------
 def documents_sent_answer(ctx: Any) -> dict[str, Any]:
-    """A drafter that writes from what was executed: the document codes of the `[executed:..]`
-    blocks of its context."""
+    """A drafter that writes from what was executed: the documents of the `[executed:..]` blocks of
+    its context, BL_COPY in plain words (M10.2: a system code in the text is a finding)."""
     block = ctx.text.split("[executed:", 1)[1] if ctx.executed else ""
     codes = [c for c in ("BL_COPY", "PL", "CI", "COO") if re.search(rf"\b{c}\b", block)]
-    text = f"We have sent you the requested documents: {', '.join(codes) or 'none'}."
+    named = ", ".join(codes).replace("BL_COPY", "B/L copy")
+    text = f"We have sent you the requested documents: {named or 'none'}."
     return draft_payload([paragraph(s, text) for s in ctx.subtasks or ("shipping_docs_request",)])
 
 
@@ -204,7 +205,7 @@ def _idempotency_keys(graph: Holder) -> None:
 def _reply_confirms(graph: Holder, run: Callable[[Any], Any], run_: Any) -> None:
     (email,) = graph.outbound.sent
     assert email.to == graph.get().durable.address  # this scenario's own verified address
-    assert "BL_COPY" in email.body_text and "PL" in email.body_text
+    assert "B/L copy" in email.body_text and "PL" in email.body_text
     (row,) = run(
         owner_rows(
             graph.get(),

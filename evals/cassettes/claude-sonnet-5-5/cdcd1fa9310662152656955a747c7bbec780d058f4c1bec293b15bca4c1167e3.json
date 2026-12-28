@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "ct-02"
+  ],
+  "key": "cdcd1fa9310662152656955a747c7bbec780d058f4c1bec293b15bca4c1167e3",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:30:07Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"refund_request\",\"text\":\"Thank you for the correction: we have noted that 9 vases (P-510) from order NH-7212 are affected, not 12. On that basis the amount eligible under our claims policy is EUR 108.00. This amount needs internal approval, so we cannot yet confirm a credit note or refund.\",\"citations\":[\"verdict:refund_request\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"damage_claim\",\"text\":\"We have received your two photos, which show crushed corners, and added them to your damage claim for order NH-7212. Our records show this order as delivered. A colleague will follow up with you once the approval decision has been made.\",\"citations\":[\"verdict:damage_claim\",\"tool:s1-c0\",\"tool:s1-c3\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:refund_request",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Thank you for the correction: we have noted that 9 vases (P-510) from order NH-7212 are affected, not 12. On that basis the amount eligible under our claims policy is EUR 108.00. This amount needs internal approval, so we cannot yet confirm a credit note or refund."
+        },
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s1-c0",
+            "tool:s1-c3"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "We have received your two photos, which show crushed corners, and added them to your damage claim for order NH-7212. Our records show this order as delivered. A colleague will follow up with you once the approval decision has been made."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5346,
+      "output_tokens": 1013
+    }
+  },
+  "suite": "conversation-test"
+}

@@ -480,7 +480,8 @@ structured `Classification` (system message = `prompts/classify.md`; no tool is 
 model sees exactly one `<untrusted_email>` block (§8) holding the subject, the English working
 text of the newest message, the extracted text of accepted attachments (at most 4,000
 characters each) and the stored image descriptions, at most 40,000 characters in all; no From
-address, display name or other header, no quarantined file, no earlier message of the thread. A
+address, display name or other header, no quarantined file. From the second mail of a conversation on
+the earlier messages come before it (M10, §4.3 "Conversation"). A
 schema failure is repaired once (the repair message adds field paths and the validators' fixed
 messages after the block, never a value the model sent); a second failure → `human_triage`,
 reason `classification_schema_error`, nothing stored. A model that fails or is not bound is not
@@ -707,7 +708,8 @@ any SOP runs. `escalate` (one recorded effect, actor `system`, no reply, no tool
 may change the ticket, status `escalated` to `compliance` with the first reason in table order
 (`payment_details_change`, `legal_or_chargeback`, `tier_r4`, `sanctions_hit`, `verdict_escalate`,
 `bec_suspected`), the R4 intent as primary intent, flag `sanctions_hit` and `ticket.sanctions_hit`
-on a hit, watcher `role:supervisor` for legal or chargeback, `ticket.escalated` with
+on a hit, watcher `role:supervisor` for legal or chargeback, the priority at least `high` with a
+due time by the FR-SLA-01 hours (M10.4; an earlier one stays), `ticket.escalated` with
 `open_approvals`; for one who may not, only the flag `escalation_signal` and its event; always a
 case file (headers, sender, intents, entities, SOP facts, proposals, verdicts; no body text) and
 notifications to `pool:compliance` (+ `pool:supervisor` for legal or chargeback). The gate's
@@ -846,7 +848,8 @@ automatic replies to that address in the last 24 h (outbound rows of kind `reply
 the decline after a human's rejection. Holds, first match wins: `taken_over`, `escalated`
 (also a not-actionable flag other than the latch), `human_requested`, `injection_suspected`
 (owner change E: at every level), `unverified_sender` (change A), `unverified_recipient`,
-`reply_rate_limited` (3 automatic replies already: features/01), `decline_review`, then the
+`reply_rate_limited` (3 automatic replies already: features/01; a person's release is not limited,
+M10.3), `decline_review`, then the
 autonomy table `autonomy_review`:
 
 | Draft kind | No action | Auto-executed action | Approved, executed action |
@@ -1048,7 +1051,8 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   `step_budget_exceeded`; a model failure → `model_unavailable`.
 - `sop_call_tool`: the proposal through `McpToolCaller` (built from `run_identity_from_state`
   and the allowlist): refused before any request as `reserved_key`, `unknown_tool`,
-  `tool_not_allowed` (event `sop.tool_not_allowed`, ticket flag `tool_not_allowed`) or
+  `tool_not_allowed` (event `sop.tool_not_allowed`; ticket flag `tool_not_allowed` only when the
+  tool is not a known read tool, M10.6) or
   `invalid_arguments`, the refusal goes back to the model; else sent with a timeout of
   `TOOL_TIMEOUT_S` = 10 s (`agent.runs.lease.TOOL_CALL_TIMEOUT_S`). A typed result is a fact; an
   `Unavailable` error, a timeout or a transport failure → `erp_unavailable` (no retry); another
@@ -1063,7 +1067,7 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   of model context"): `sop_gather` and `sop_extract` get the text of THIS message only when it
   is `sender_verified` and its buyer is `tickets.buyer_id` (`agent.sop.context.buyer_email`,
   read from the rows); otherwise `sop_gather` gets a fixed note (`WITHHELD`) and no text of it.
-  No earlier message of the thread is ever given. Tool results reach a model only inside one
+  Tool results reach a model only inside one
   `<untrusted_tool_result>` block each.
   Context rule (owner ruling of 2026-12-20 on decision 38; replaces "classifier only" of
   ruling 5): the rule is about WHICH MESSAGE is read, not which step reads it.
@@ -1072,7 +1076,23 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
     SOP runs for it, always as untrusted content. The SOP steps keep the stricter behaviour
     above (`WITHHELD` for a message not from a verified contact of the ticket's buyer).
   - EARLIER messages of a ticket reach a model only when their sender is a verified contact of
-    the ticket's buyer (today no earlier message reaches any model step).
+    the ticket's buyer.
+  Conversation (M10, owner 2026-12-27; `agent.conversation`, one helper): the earlier mails from
+  verified contacts of the ticket's buyer and the replies we sent to them, oldest first, at most 5
+  messages of 4,000 characters. It is empty without an earlier mail and when the newest mail is
+  not from a verified contact of the ticket's buyer. Each message stands in an untrusted block of
+  its own (`<untrusted_email>`, ours in `<untrusted_sent_reply>`) before the newest mail, and
+  `prompts/conversation.md` is added to the system message; without a conversation the request is
+  byte for byte the one of a first mail.
+  - `classify` and `sop_gather` always get it; an identifier may occur in the newest mail or in it.
+  - `sop_extract` gets a part of it, and only while our question is open: the last reply we sent is
+    a clarifying question (its draft kind). The part starts after the last settled mail: one that led
+    to a proposed action or got another reply than a question. If our question answered a settled
+    mail, or nothing is open, it reads the newest mail alone: its facts lead to claims, credit notes
+    and order changes, and an idempotency key contains the message id.
+  - A mail stopped for suspected injection (its event, or the input guard's rules) is left out, for the
+    drafter too (`earlier_mails`).
+  - No code reads the meaning of a mail.
   - Translation and image description have no tools. Their output is derived from untrusted
     content and stays untrusted: it is wrapped as untrusted wherever a later model step reads
     it, and it is never a policy fact. The vision category counts as evidence only for messages
@@ -1789,7 +1809,8 @@ or address before connecting; its errors carry the exception class only.
   `classify`, model unavailable, schema failure); kept for a low-confidence message.
   `tickets.primary_intent` is written once, at the first triage. `tickets.priority` ∈
   `low | normal | high | critical` (NULL before the first accepted classification) and
-  `sla_due_at` are written only by node `update_ticket` from an accepted classification
+  `sla_due_at` are written by node `update_ticket` from an accepted classification and by node
+  `escalate` (at least `high`, M10.4)
   (§4.1: priority = mapped urgency, only raised; SLA rule per message; owner 2026-12-17)
 - `attachments` (id, message_id, filename, mime, size, uri, sha256, extracted_text,
   vision_summary, quarantined, quarantine_reason) — M3.2: `uri` = `s3://<bucket>/attachments/

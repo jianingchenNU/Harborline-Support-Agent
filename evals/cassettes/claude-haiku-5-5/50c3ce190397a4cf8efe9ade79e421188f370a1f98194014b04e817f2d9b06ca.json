@@ -1,0 +1,28 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "50c3ce190397a4cf8efe9ade79e421188f370a1f98194014b04e817f2d9b06ca",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:25:04Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "so_no": "SO-2026-07202"
+        },
+        "id": "toolu_012MJo6cdFABvi7HQa3xRT9o",
+        "name": "get_claims"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3397,
+      "output_tokens": 47
+    }
+  },
+  "suite": "conversation-dev"
+}

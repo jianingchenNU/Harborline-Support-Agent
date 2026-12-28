@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -18,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent.drafting.facts import Fact, from_json
 from agent.drafting.render import render_subject, split_signature, with_signature
+from agent.held_reply import draft_time
 from api.approvals.errors import ApiError
 from api.auth import AuthenticatedUser
 from api.person_text import BLOCK, Finding, action_amounts, reply_text_findings
@@ -25,7 +25,6 @@ from common.approvals.models import DECIDED_DRAFT_STATUSES, DraftSuggestion, Rep
 from common.money import Money
 from common.reply_numbers import ReplyEvidence, reply_evidence_from
 from common.tickets.models import Message, Ticket
-from common.time import utcnow
 from policy.reply_amounts import confirmable
 
 REPLY_TEXT_REJECTED = "reply_text_rejected"
@@ -297,13 +296,6 @@ async def store_person_draft(
             row.status = SUPERSEDED
     if latest is not None:
         signature = split_signature(latest.body_text)[1]
-    newest = await session.scalar(
-        select(ReplyDraft.created_at)
-        .where(ReplyDraft.ticket_id == ticket.id)
-        .order_by(ReplyDraft.created_at.desc())
-        .limit(1)
-    )
-    now = utcnow()
     draft = ReplyDraft(
         id=draft_id or uuid4(),
         ticket_id=ticket.id,
@@ -326,8 +318,7 @@ async def store_person_draft(
         evidence_snapshot=next(
             (r.evidence_snapshot for r in reversed(rows) if r.author == "agent"), None
         ),
-        # the ticket's newest draft, whatever the clocks say (`held_reply.newest_draft_id`)
-        created_at=now if newest is None else max(now, newest + timedelta(microseconds=1)),
+        created_at=await draft_time(session, ticket.id),
     )
     session.add(draft)
     await session.flush()

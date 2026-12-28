@@ -326,6 +326,7 @@ def test_the_dev_rounds_are_limited_to_four_and_two(
     the reply eval gets a dev round 4, "the last"; a fifth reply-dev round and a third
     kb-e2e-dev round are still refused. M8.0b adds request-dev with 2 rounds (m8-plan 4)."""
     rounds = {"reply-dev": 4, "kb-e2e-dev": 2, "request-dev": 2, "golden-dev": 2}  # M8.3
+    rounds["conversation-dev"] = 3  # M10
     assert rounds == run.MAX_DEV_ROUNDS
     reporting_mod = reporting()
     for suite, limit in (("reply-dev", 4), ("kb-e2e-dev", 2)):
@@ -351,7 +352,7 @@ def test_a_recording_is_batched_at_twenty_cents(env: Env, suite: str) -> None:
     (kwargs,) = env.ledger_kwargs
     caps = kwargs["caps"]
     assert caps.run_micro_usd == 200_000
-    assert kwargs["phase"] == "M8" == run.CURRENT_PHASE
+    assert kwargs["phase"] == "M10" == run.CURRENT_PHASE
     assert caps.phase_cap("M6") == 3_000_000, "the M6 cap itself is unchanged"
 
 

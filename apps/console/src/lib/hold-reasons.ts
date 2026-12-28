@@ -1,4 +1,5 @@
 import type { HeldReply, ReleaseBlock } from "@/api/types";
+import { reasonText } from "@/lib/reasons";
 
 /** The only reasons a person may ever release (m7-plan §3.1); every other one stays held. */
 const RELEASABLE = new Set(["autonomy_review", "decline_review", "reply_rate_limited"]);
@@ -6,7 +7,8 @@ const RELEASABLE = new Set(["autonomy_review", "decline_review", "reply_rate_lim
 const TEXTS: Readonly<Record<string, string>> = {
   autonomy_review: "At this autonomy level a person sends the reply.",
   decline_review: "The requested action was rejected, so a person checks the reply.",
-  reply_rate_limited: "This address has had three automatic replies in 24 hours.",
+  reply_rate_limited:
+    "This address has had three automatic replies in 24 hours, so a person decides about this one.",
   injection_suspected: "The buyer's message may try to give the agent instructions.",
   unverified_sender: "The sender is not verified.",
   unverified_recipient: "The address of the recipient is not verified.",
@@ -27,7 +29,7 @@ const TEXTS: Readonly<Record<string, string>> = {
 
 export function holdReasonText(reason: unknown): string {
   if (typeof reason !== "string") return "The service gave no reason.";
-  return Object.hasOwn(TEXTS, reason) ? (TEXTS[reason] ?? "") : `The reason is ${reason}.`;
+  return Object.hasOwn(TEXTS, reason) ? (TEXTS[reason] ?? "") : `${reasonText(reason)}.`;
 }
 
 export type ReleaseOffer =

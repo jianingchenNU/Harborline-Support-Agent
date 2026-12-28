@@ -14,7 +14,8 @@ ticket's intent, priority or SLA (FR-SLA-01; owner rulings 3 and 4 of 2026-12-17
   this message;
 - first triage = the ticket has no primary intent yet (no accepted classification so far),
   whatever its status (owner ruling of 2026-12-17 on a never-triaged ticket): `primary_intent`,
-  priority and `sla_due_at` = candidate are set together, no `ticket.priority_raised`, no
+  priority and `sla_due_at` = candidate (an earlier due time that an escalation set stays, M10.4)
+  are set together, no `ticket.priority_raised`, no
   `ticket.sla_restarted`. An existing intent is never overwritten;
 - status: `→ triaged` from `new` or `reopened`, and at the first triage from `human_review`
   when the review reason is `low_confidence`, `classification_schema_error` or
@@ -189,7 +190,7 @@ async def apply_classification(
     to_triaged = status in _TRIAGE_FROM or review_exit
     restarted = status is TicketStatus.REOPENED and not first_triage
     due = candidate
-    if old_due is not None and not first_triage and not restarted:
+    if old_due is not None and status is not TicketStatus.REOPENED:
         due = min(old_due, candidate)  # an open ticket: earlier, never later
 
     ticket.priority = priority

@@ -1,0 +1,44 @@
+{
+  "case_ids": [
+    "ct-02"
+  ],
+  "key": "3488621a5bbfaac10954e423500764cce05e0a5a74ad78bd8f5c7d03cc7eb532",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:30:29Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"refund_request\",\"text\":\"Thank you for the correction: we have noted that 9 vases from order NH-7212 arrived broken. The eligible amount for these 9 vases has been calculated at 108.00 EUR. This still needs internal approval, so we cannot confirm the outcome yet. A colleague will follow up with you once it has been reviewed.\",\"citations\":[\"verdict:refund_request\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos showing the crushed corners. Your damage claim CLM-2026-0001 for order NH-7212 is registered with the status \\\"submitted\\\", and the photos are added to your case. Our records show this order as delivered.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c2\",\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:refund_request",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Thank you for the correction: we have noted that 9 vases from order NH-7212 arrived broken. The eligible amount for these 9 vases has been calculated at 108.00 EUR. This still needs internal approval, so we cannot confirm the outcome yet. A colleague will follow up with you once it has been reviewed."
+        },
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c2",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos showing the crushed corners. Your damage claim CLM-2026-0001 for order NH-7212 is registered with the status \"submitted\", and the photos are added to your case. Our records show this order as delivered."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5430,
+      "output_tokens": 1133
+    }
+  },
+  "suite": "conversation-test"
+}

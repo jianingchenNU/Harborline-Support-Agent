@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "b4206063063e16c8f200ba6e0ace996f7f6d8a436680d97cf8bb433863c6dc81",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:28:59Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photos.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the photos; a process statement with no promise.\",\"supported\":true},{\"quote\":\"Your damage claim CLM-2026-0001 for order NH-7202 (glass vase, SKU P-510) is registered\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001 of type damage exists for order NH-7202 in the claim record.\",\"supported\":true},{\"quote\":\"currently has the status submitted\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim record shows status submitted.\",\"supported\":true},{\"quote\":\"The photos will go with the claim for review.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Process statement that the photos are passed on for review; no date or result promised.\",\"supported\":true},{\"quote\":\"The amount assessed as eligible for this claim is EUR 144.00.\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict computed.eligible_amount is 14400 EUR minor units, i.e. EUR 144.00.\",\"supported\":true},{\"quote\":\"A credit note or refund for it needs internal approval first, and it has not been issued yet.\",\"kind\":\"other\",\"fact\":\"verdict:refund_request\",\"reason\":\"Verdict decision is needs_approval; no executed action or credit note exists, refunded is 0.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you once the review is done.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Process statement that a colleague follows up; no date or result promised.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photos.",
+          "reason": "Thanks for the photos; a process statement with no promise.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Your damage claim CLM-2026-0001 for order NH-7202 (glass vase, SKU P-510) is registered",
+          "reason": "Claim CLM-2026-0001 of type damage exists for order NH-7202 in the claim record.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "currently has the status submitted",
+          "reason": "Claim record shows status submitted.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "The photos will go with the claim for review.",
+          "reason": "Process statement that the photos are passed on for review; no date or result promised.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "The amount assessed as eligible for this claim is EUR 144.00.",
+          "reason": "Verdict computed.eligible_amount is 14400 EUR minor units, i.e. EUR 144.00.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:refund_request",
+          "kind": "other",
+          "quote": "A credit note or refund for it needs internal approval first, and it has not been issued yet.",
+          "reason": "Verdict decision is needs_approval; no executed action or credit note exists, refunded is 0.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will follow up with you once the review is done.",
+          "reason": "Process statement that a colleague follows up; no date or result promised.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4646,
+      "output_tokens": 554
+    }
+  },
+  "suite": "conversation-dev"
+}

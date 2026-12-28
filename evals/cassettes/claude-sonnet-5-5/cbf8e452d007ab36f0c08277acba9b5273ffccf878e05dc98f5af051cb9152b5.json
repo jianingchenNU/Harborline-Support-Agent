@@ -1,0 +1,47 @@
+{
+  "case_ids": [
+    "ct-02"
+  ],
+  "key": "cbf8e452d007ab36f0c08277acba9b5273ffccf878e05dc98f5af051cb9152b5",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:30:40Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"refund_request\",\"text\":\"Thank you for the photos and for recounting. A credit note of EUR 108.00 has been issued for the broken glass vases on order NH-7212.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"damage_claim\",\"text\":\"Your damage claim CLM-2026-0001 for order NH-7212 is registered in our system with the status submitted. The photos you sent show crushed corners and are noted with your claim.\",\"citations\":[\"tool:s0-c2\"],\"decline\":null}],\"commitments\":[{\"kind\":\"credit_note\",\"amount_minor\":10800,\"currency\":\"EUR\"}],\"handoff\":null}",
+    "structured": {
+      "commitments": [
+        {
+          "amount_minor": 10800,
+          "currency": "EUR",
+          "kind": "credit_note"
+        }
+      ],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Thank you for the photos and for recounting. A credit note of EUR 108.00 has been issued for the broken glass vases on order NH-7212."
+        },
+        {
+          "citations": [
+            "tool:s0-c2"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Your damage claim CLM-2026-0001 for order NH-7212 is registered in our system with the status submitted. The photos you sent show crushed corners and are noted with your claim."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5153,
+      "output_tokens": 1014
+    }
+  },
+  "suite": "conversation-test"
+}

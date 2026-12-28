@@ -59,3 +59,18 @@ async def test_a_ticket_with_a_reply_on_its_way_stays_open(env: Env) -> None:
     got = await close(env, lee, ticket, "answered")
     assert answer(got) == (409, {"error": "reply_in_progress"})
     assert (await ticket_of(env, ticket))["status"] == "in_progress"
+
+
+async def test_a_message_the_person_has_not_seen_stops_the_close(env: Env) -> None:
+    """M10.10: a new mail stops it; our own reply does not."""
+    lee = await env.user(["specialist"])
+    ticket = await taken(env, lee)
+    first = await add_message(env, ticket, 0)
+    second = await add_message(env, ticket, 1)
+    await add_message(env, ticket, 2, direction="outbound")
+    path = f"/v1/tickets/{ticket}/close"
+    body = {"reason": "answered", "text": "", "last_message_id": str(first)}
+    assert answer(await env.call(lee, "POST", path, body)) == (409, {"error": "new_message"})
+    assert (await ticket_of(env, ticket))["status"] == "in_progress"
+    got = await env.call(lee, "POST", path, body | {"last_message_id": str(second)})
+    assert answer(got) == (200, {"ticket_id": str(ticket), "status": "closed"})

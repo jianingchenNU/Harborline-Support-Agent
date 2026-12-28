@@ -10,7 +10,9 @@ import { StatusLabel } from "@/components/status-label";
 import { UntrustedText } from "@/components/untrusted-text";
 import { TimeText } from "@/components/values";
 import { codeWords, count, formatMoney } from "@/lib/format";
+import { labelOf } from "@/lib/labels";
 import { AREAS } from "@/lib/navigation";
+import { reasonText } from "@/lib/reasons";
 
 const APPROVAL_ROLES = AREAS.find(({ href }) => href === "/approvals")?.roles ?? [];
 
@@ -58,6 +60,12 @@ export function Approvals({ items }: { items: readonly TicketApproval[] }) {
   );
 }
 
+/** "NotFound" → "Not found", "version_changed" → "Version changed". */
+const errorWords = (code: string): string =>
+  codeWords(
+    code.replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`),
+  );
+
 export function ExecutedActions({ items }: { items: readonly ExecutedAction[] }) {
   if (items.length === 0) return <EmptyState>No action was carried out</EmptyState>;
   return (
@@ -70,7 +78,7 @@ export function ExecutedActions({ items }: { items: readonly ExecutedAction[] })
               <StatusLabel kind="outcome" value="ok" />
             ) : (
               <span>
-                Not done: <UntrustedText text={item.outcome} />
+                Not done: <UntrustedText text={codeWords(item.outcome)} />
               </span>
             )}
             <TimeText value={item.at} />
@@ -82,13 +90,16 @@ export function ExecutedActions({ items }: { items: readonly ExecutedAction[] })
                 "Error",
                 (item.error_type ?? item.code) && (
                   <UntrustedText
-                    text={[item.error_type, item.code].filter((part) => part !== null).join(", ")}
+                    text={[item.error_type, item.code]
+                      .filter((part) => part !== null)
+                      .map(errorWords)
+                      .join(", ")}
                   />
                 ),
               ],
               ...Object.entries(item.result_ids).map(
                 ([name, value]) =>
-                  [name, <UntrustedText key={name} text={String(value)} />] as const,
+                  [codeWords(name), <UntrustedText key={name} text={String(value)} />] as const,
               ),
               ["Approval", item.approval_id === null ? "Not needed" : "Given"],
             ]}
@@ -134,14 +145,14 @@ function CaseFileText({ file }: { file: CaseFile }) {
     <Facts
       items={[
         ["Created", <TimeText key="created" value={file.created_at} />],
-        ["Reasons", list(file.reasons)],
-        ["Flags", list(file.flags)],
-        ["Signals", list(file.signals)],
-        ["About", list(intents)],
+        ["Reasons", list(file.reasons.map(reasonText))],
+        ["Flags", list(file.flags.map((flag) => labelOf("flag", flag).text))],
+        ["Signals", list(file.signals.map(reasonText))],
+        ["About", list(intents.map((intent) => intent && codeWords(intent)))],
         ["Sender", list([sender.from_header])],
         ["Answers go to", list([sender.reply_to])],
         ["Sender verified", sender.verified ? "Yes" : "No"],
-        ["Not verified because", list(sender.verification_reasons)],
+        ["Not verified because", list(sender.verification_reasons.map(reasonText))],
         [
           "References",
           list([
@@ -157,7 +168,7 @@ function CaseFileText({ file }: { file: CaseFile }) {
           list(
             file.proposed_actions.map((action) =>
               [
-                action.action_type,
+                action.action_type && codeWords(action.action_type),
                 action.tier,
                 action.entity_id,
                 action.amount && formatMoney(action.amount),
@@ -172,7 +183,7 @@ function CaseFileText({ file }: { file: CaseFile }) {
           list(
             file.verdicts.map(
               (verdict) =>
-                `${verdict.policy_id ?? "no policy"} ${verdict.policy_version ?? ""}: ${verdict.decision ?? "none"} (${verdict.rule_ids.join(" ")})`,
+                `${codeWords(verdict.policy_id ?? "no policy")} ${verdict.policy_version ?? ""}: ${codeWords(verdict.decision ?? "none")} (${verdict.rule_ids.join(" ")})`,
             ),
           ),
         ],

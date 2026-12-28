@@ -1,3 +1,5 @@
+import { codeWords } from "@/lib/format";
+
 export type Tone = "neutral" | "waiting" | "good" | "warning" | "stop";
 
 type Labels = Readonly<Record<string, readonly [text: string, tone: Tone]>>;
@@ -81,9 +83,9 @@ export const TICKET_FLAGS = Object.keys(LABELS.flag).filter(
 
 export type LabelKind = keyof typeof LABELS;
 
-/** A value this file does not know is shown as the API sent it, never hidden. */
+/** A value this file does not know is shown as the words of its code, never hidden. */
 export function labelOf(kind: LabelKind, value: string): { text: string; tone: Tone } {
   const labels: Labels = LABELS[kind];
   const known = Object.hasOwn(labels, value) ? labels[value] : undefined;
-  return known ? { text: known[0], tone: known[1] } : { text: value, tone: "neutral" };
+  return known ? { text: known[0], tone: known[1] } : { text: codeWords(value), tone: "neutral" };
 }

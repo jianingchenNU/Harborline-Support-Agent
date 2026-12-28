@@ -22,7 +22,6 @@ from fakes.m7b6_env import (
     REPLY_FROM,
     ReleaseWorker,
     address_of,
-    age_replies,
     apply_fact,
     decisions,
     discard,
@@ -243,7 +242,6 @@ async def test_the_job_gives_the_lease_back(env: Env) -> None:
         ("unverified_sender", "unverified_sender"),
         ("other_buyer", "unverified_sender"),
         ("no_address", "unverified_recipient"),
-        ("rate_limit", "reply_rate_limited"),
     ],
 )
 @pytest.mark.parametrize("author", ["agent", "approver"])
@@ -295,13 +293,27 @@ async def test_a_changed_ticket_stops_the_send(env: Env, fact: str) -> None:
     assert (after["status"], after["assignee_id"]) == (before["status"], before["assignee_id"])
 
 
+async def test_a_released_reply_over_the_limit_is_sent(env: Env) -> None:
+    """M10.3: the limit is for automatic sending; the API accepted it below the limit or over it."""
+    _, _, message, draft = await released_ticket(env)
+    await replies_to(env, await address_of(env, message))
+    worker = ReleaseWorker(env)
+    assert await worker.run(draft) == "sent"
+    assert len(worker.outbound.sent) == 1
+
+
 async def test_a_held_again_reply_is_released_again_and_then_sent_once(env: Env) -> None:
     lee, ticket, message, draft = await released_ticket(env)
-    rows = await replies_to(env, await address_of(env, message))
+    await replies_to(env, await address_of(env, message))
+    # as a worker before M10.3 held a released reply over the limit
+    await env.owner_sql("UPDATE app.reply_drafts SET status = 'held' WHERE id = :d", d=draft)
+    await add_event(
+        env, ticket, "draft.held", {"draft_id": str(draft), "reason": "reply_rate_limited"}, 0,
+        at=datetime.now(UTC),
+    )  # fmt: skip
     worker = ReleaseWorker(env)
     await worker.run(draft)
     assert worker.outbound.sent == []
-    await age_replies(env, rows)
     assert (await release(env, lee, ticket, draft)).status_code == 200
     worker.later()
     await worker.run(draft)
@@ -323,14 +335,14 @@ async def test_a_second_hold_is_seen_when_the_worker_clock_is_behind(
     api = Env(signing_keys, clock=lambda: ahead)
     try:
         lee, ticket, message, draft = await released_ticket(api)
-        await apply_fact(api, "rate_limit", ticket, message, draft)
+        await apply_fact(api, "human_flag", ticket, message, draft)
         worker = ReleaseWorker(api)
         worker.now = ahead - behind
         await worker.run(draft)
         assert worker.outbound.sent == []
         shown = await shown_held(api, lee, ticket)
         assert shown is not None, "the second hold is hidden behind the older decision"
-        assert shown["reason"] == "reply_rate_limited"
+        assert shown["reason"] == "human_requested"
         assert (await discard(api, lee, ticket, draft)).status_code == 200
         assert await shown_held(api, lee, ticket) is None
     finally:

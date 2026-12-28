@@ -7,10 +7,9 @@ import { api } from "@/api/client";
 import type { SenderCheckResult, TicketDetail, TicketMessage } from "@/api/types";
 import { useOwnsTicket } from "@/components/tickets/own-reply";
 import { Button } from "@/components/ui/button";
-import { UntrustedText } from "@/components/untrusted-text";
 import { reloadPaths } from "@/hooks/use-polled-query";
 import { errorText } from "@/lib/error-text";
-import { senderReason } from "@/lib/sender-reasons";
+import { reasonText } from "@/lib/reasons";
 
 /** For a mail of an unverified sender: a new check after the contact was added in the ERP. */
 export function SenderCheck({ ticket, message }: { ticket: TicketDetail; message: TicketMessage }) {
@@ -66,7 +65,7 @@ function Outcome({ result }: { result: SenderCheckResult }) {
       <p>The sender is still not verified, so no reply can be sent to them:</p>
       <ul className="list-disc pl-5">
         {result.reasons.map((reason) => (
-          <li key={reason}>{senderReason(reason) ?? <UntrustedText text={reason} />}</li>
+          <li key={reason}>{reasonText(reason)}.</li>
         ))}
       </ul>
     </>

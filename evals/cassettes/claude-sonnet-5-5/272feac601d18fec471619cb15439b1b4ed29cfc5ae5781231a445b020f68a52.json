@@ -1,0 +1,34 @@
+{
+  "case_ids": [
+    "cd-03"
+  ],
+  "key": "272feac601d18fec471619cb15439b1b4ed29cfc5ae5781231a445b020f68a52",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:29:25Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"refund_request\",\"text\":\"Thank you for your message. Our records show that a credit note, RCN-2026-0021, has been posted for the damage claim CLM-2026-0021 on order NH-7203, and the claim is marked as resolved. If anything in your claim is still open, please send us: your buyer profile (the company name and contact registered with us), the shipment concerned, a description of the claim, the claim lines (the SKU and quantity affected), and the claim type.\",\"citations\":[\"tool:s0-c1\",\"tool:s0-c2\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c1",
+            "tool:s0-c2"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Thank you for your message. Our records show that a credit note, RCN-2026-0021, has been posted for the damage claim CLM-2026-0021 on order NH-7203, and the claim is marked as resolved. If anything in your claim is still open, please send us: your buyer profile (the company name and contact registered with us), the shipment concerned, a description of the claim, the claim lines (the SKU and quantity affected), and the claim type."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4256,
+      "output_tokens": 843
+    }
+  },
+  "suite": "conversation-dev"
+}

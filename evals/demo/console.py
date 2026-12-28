@@ -359,7 +359,7 @@ class ConsoleApprover(Waiter):
 class ConsoleRelease(Waiter):
     def __call__(self, message_id: str) -> None:
         self.out(f"The reply is held. Waiting up to {self.minutes} minutes for you to release it.")
-        self.out("  As Sam or Lee: Tickets, Review, open the ticket, Release.")
+        self.out("  As Sam or Lee: Tickets, To do, open the ticket, Release.")
         self.out("  You can change the text there before it is sent, or release it as it is.")
         end = self.until(lambda: self.reader.reply_end(message_id))
         self.out(f"  Held reply: {end or f'no decision within {self.minutes} minutes'}.")
@@ -380,7 +380,7 @@ class ConsoleByHand(Waiter):
         numbers = [f"HL-#{self.reader.handled(m)[0]}" for m in message_ids]
         self.out(f"The agent leaves {' and '.join(numbers)} to a person. Waiting up to")
         self.out(f"{self.minutes} minutes in all for you to answer them.")
-        self.out("  As Lee: Tickets, Review, open the ticket, Take ticket, Write a reply, Send.")
+        self.out("  As Lee: Tickets, To do, open the ticket, Take ticket, Write a reply, Send.")
         self.out("  The tickets you have taken are in the list Mine.")
         self.out("  To skip this: press Ctrl+C. The results so far are above.")
         left = dict(zip(message_ids, numbers, strict=True))
@@ -417,7 +417,7 @@ def introduction(address: str, file: Path, mailbox: str) -> list[str]:
     return [
         "",
         f"The console is ready: open {address} (localhost, not 127.0.0.1: sign-in needs it).",
-        f"Access tokens of Sam, Fei and Lee, for this demo only: {file.absolute()}",
+        f"Access tokens of Sam, Fei, Lee and Cora, for this demo only: {file.absolute()}",
         "Sign in with Sam's. docs/demo.md is the guide.",
         f"The replies arrive in the test mailbox: {mailbox}",
         f"Before you decide: {ONLY_APPROVE}.",
