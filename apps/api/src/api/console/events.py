@@ -69,7 +69,8 @@ _SHOWN = {
     "ticket.created": "ticket_no",
     "ticket.cross_account_reference": "message_id reason sop_id",
     "ticket.closed": "reason text",
-    "ticket.escalated": "message_id to reasons case_file_id watchers open_approvals",
+    "ticket.escalated": "message_id to reasons case_file_id watchers open_approvals"
+    " priority sla_due_at",
     "ticket.escalation_signal": "message_id reasons",
     "ticket.followup_created": "pool document_type reason",
     "ticket.handoff": "message_id reason pool",

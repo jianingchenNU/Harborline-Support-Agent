@@ -417,7 +417,7 @@ def introduction(address: str, file: Path, mailbox: str) -> list[str]:
     return [
         "",
         f"The console is ready: open {address} (localhost, not 127.0.0.1: sign-in needs it).",
-        f"Access tokens of Sam, Fei and Lee, for this demo only: {file.absolute()}",
+        f"Access tokens of Sam, Fei, Lee and Cora, for this demo only: {file.absolute()}",
         "Sign in with Sam's. docs/demo.md is the guide.",
         f"The replies arrive in the test mailbox: {mailbox}",
         f"Before you decide: {ONLY_APPROVE}.",

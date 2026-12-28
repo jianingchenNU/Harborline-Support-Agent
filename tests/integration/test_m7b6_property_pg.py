@@ -98,7 +98,6 @@ async def run_world(env: Env, reason: str, ops: list[str]) -> int:
         if total > mails:
             assert op in JOBS and accepted_releases and not blocked, ops[: step + 1]
             assert reason not in NEVER_RELEASABLE
-            assert not limit, "sent over the rate limit"
         assert len(await mail_rows(env, draft)) <= 1
         if total:
             assert len(await mail_rows(env, draft)) == 1, "a mail without a claim"

@@ -322,7 +322,7 @@ which the release, the discard and the worker's check of M7.B6 use too. The firs
 | `not_releasable`, the run's reason | the run that wrote the draft found the ticket in review already, or waiting for another request (the `reason` of the newest `ticket.review_requested` event of the answered message); the same reasons are allowed as in the next row |
 | `not_releasable`, the ticket's own reason | any `status_reason` but those three, `approval_rejected` (comes with a drafted decline) and `action_blocked` (may come without one): a handoff (`conflicting_records`, `missing_data`, `needs_specialist`), an outage, an unknown one |
 | `newer_message` | after the answered message the ticket's buyer wrote again, or a message arrived that the worker has not finished; also while the run of the answered message itself has not ended |
-| `not_releasable`, a present fact | in the order of the send policy: `escalated` (a flag), `human_requested`, `injection_suspected`, `unverified_sender`, `unverified_recipient`, `reply_rate_limited` |
+| `not_releasable`, a present fact | in the order of the send policy: `escalated` (a flag), `human_requested`, `injection_suspected`, `unverified_sender`, `unverified_recipient`. Not `reply_rate_limited`: the limit of three replies in 24 hours is for automatic sending, so a person may release a reply over it (M10.3) |
 
 **What the approval page shows** (FR-HITL-02):
 
@@ -477,7 +477,7 @@ Events of M5b (no token, no email text; ids, codes, amounts and versions only):
 | `agent.not_actionable` | `revalidate` in rebuild mode finds the ticket not actionable | `message_id`, `round`, `mode` |
 | `action.executed` | every write outcome of `execute_actions` (also failures; closures `consumed`, `voided`, `expired` are visible in `approval_status`) | `approval_id`, `round`, `action_index`, `action_type`, `entity_id`, `idempotency_key`, `jti`, `outcome` (`ok`, `conflict`, `expired`, `token_spent`, `refused`, `unconfirmed`, `refused_locally`), `error_type`, `code`, `result_ids` |
 | `ticket.review_requested` | `human_review` while another message's request of the ticket is pending (flag `review_requested`, status unchanged); also when the ticket is in `human_review` already, for the same or another reason (no flag; status and shown reason unchanged) | `message_id`, `reason` |
-| `ticket.escalated` | `escalate` for a sender who may change the ticket | `message_id`, `to`, `reasons`, `case_file_id`, `watchers`, `open_approvals` |
+| `ticket.escalated` | `escalate` for a sender who may change the ticket | `message_id`, `to`, `reasons`, `case_file_id`, `watchers`, `open_approvals`, `priority`, `sla_due_at` (M10.4: the ticket's values after the escalation) |
 | `ticket.escalation_signal` | `escalate` for an outsider (flag `escalation_signal`, no status change) | `message_id`, `reasons` |
 | `ticket.sanctions_hit` | a sanctions screen hit by name, or (M6.2a) of the order's ship-to country or consignee in `sop_decide` (flag `sanctions_hit`) | `message_id`, `list_version` |
 | `ticket.injection_suspected` | M6.2a: `classify` when the injection heuristic or the classifier fires (flag `injection_suspected`; status `human_review` / `injection_suspected`); actor `system` when the heuristic fired, else `agent` | `message_id`, `rules` (heuristic rule ids), `classifier` (bool) |
@@ -654,17 +654,21 @@ messages not from the ticket's buyer and outages change neither value.
 - A never-triaged ticket in `human_review` for any other reason, or `escalated`: the status
   stays (a human owns it); intent, priority and `sla_due_at` are set; no `ticket.triaged`.
   A ticket in `human_review` / `escalated` that already has an intent keeps its status too.
+- An escalation (M10.4, node `escalate`, code only) by a message that may change the ticket sets
+  `priority` to at least `high` and `sla_due_at` to the receipt time of the message + the
+  FR-SLA-01 business hours of that priority; an earlier `sla_due_at` stays, also at a later first
+  triage. This includes a sanctions match, which is never classified.
 - Resolved and reopened by this message (ticket already has an intent): back to `triaged`,
   `sla_due_at` = candidate (the old due time is stale; the new one may be later).
 - Any other open status: status unchanged, `sla_due_at` = min(current, candidate), the
   candidate when there is none — earlier, never later.
 
-Events of these rules (all actor `agent`; timestamps ISO-8601 UTC or null):
+Events of these rules (actor `agent`; `system` for a priority raised by an escalation; timestamps ISO-8601 UTC or null):
 
 | Event | When | Payload |
 |---|---|---|
 | `ticket.triaged` | at most once per ticket: at the first triage, when the status becomes `triaged` (not when a human-owned status is kept) | `message_id`, `primary_intent`, `urgency`, `priority`, `sla_business_hours`, `sla_due_at`, `subtasks` |
-| `ticket.priority_raised` | an existing priority is raised by a later message (`from` is never null) | `from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to` |
+| `ticket.priority_raised` | an existing priority is raised by a later message or by an escalation (`from` is never null) | `from`, `to`, `message_id`, `sla_due_at_from`, `sla_due_at_to` |
 | `ticket.sla_restarted` | a resolved ticket reopened by the message, not a first triage | `message_id`, `sla_due_at_from`, `sla_due_at_to`, `priority` |
 
 Normaliser event (actor `system`; no file content, no extracted text):

@@ -210,6 +210,20 @@ async def test_a_tool_outside_the_allowlist_is_refused_before_any_request(
     assert "tool_not_allowed" in run.model.gather_text[1]  # the error goes back to the model
 
 
+async def test_a_refused_read_tool_is_only_in_the_audit_trail(
+    intake: IntakeEnv, mcp: RecordingMcp
+) -> None:
+    """M10.6: the warning on the ticket is for a refused write tool."""
+    outside = "get_refund_history"
+    assert outside not in allowed_for("SOP-ORD-01", verified=True)
+    run = await go(intake, mcp, script=[call(outside, buyer_id="B-10421"), FINISH])
+    assert run.mcp.calls == []
+    assert run.calls[0]["error_type"] == "tool_not_allowed"
+    (event,) = run.events_of("sop.tool_not_allowed")
+    assert event.payload["tool"] == outside
+    assert "tool_not_allowed" not in run.ticket.flags
+
+
 async def test_a_refused_call_counts_against_the_budget(
     intake: IntakeEnv, mcp: RecordingMcp
 ) -> None:

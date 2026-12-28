@@ -99,12 +99,20 @@ def test_a_newer_message_blocks_the_release_only() -> None:
         ({"injection_suspected": True}, "injection_suspected"),
         ({"sender_verified": False}, "unverified_sender"),
         ({"recipient_verified": False}, "unverified_recipient"),
-        ({"recent_replies": RATE_LIMIT}, "reply_rate_limited"),
     ],
 )
 def test_a_present_fact_blocks(fact: dict[str, Any], reason: str) -> None:
     wanted = ReleaseCheck("not_releasable", reason, can_discard=True)
     assert release_check(replace(OPEN, facts=replace(FACTS, **fact))) == wanted
+    # also over the limit of automatic replies, and when that was the reason of the hold (M10.3)
+    over = replace(FACTS, **fact, recent_replies=RATE_LIMIT)
+    limited = {"hold_reason": "reply_rate_limited", "ticket_reason": "reply_rate_limited"}
+    assert release_check(replace(OPEN, **limited, facts=over)) == wanted
+
+
+def test_the_limit_of_automatic_replies_does_not_block_a_person() -> None:
+    over = replace(FACTS, recent_replies=RATE_LIMIT)
+    assert release_check(replace(OPEN, facts=over)) == FREE
 
 
 def test_the_first_block_is_the_one_reported() -> None:

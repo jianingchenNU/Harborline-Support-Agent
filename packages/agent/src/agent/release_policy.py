@@ -10,7 +10,8 @@ block that applies:
    the run that wrote the draft; then the ticket's own reason;
 3. `newer_message`: the buyer wrote again, or the run of the answered message has not ended;
 4. `not_releasable`: a present fact forbids it (`agent.send_policy.decide_send` without its
-   autonomy and decline rows: the person's decision replaces exactly those two).
+   autonomy, decline and rate limit rows: the person's decision replaces exactly those three; the
+   limit of replies per day is for automatic sending, M10.3).
 
 Fail closed: only the reasons named here can be released, an unknown one never. A discard sends
 nothing, so it needs only a held reply that certainly did not go out.
@@ -44,9 +45,9 @@ TICKET_CHANGED = "ticket_changed"
 @dataclass(frozen=True, slots=True)
 class HeldState:
     """`mail_status`: of the draft's `outbound_messages` row, None without one. `facts`: read
-    now; their autonomy, draft kind and `human_rejected` do not matter. `run_reason`: why the run
-    that wrote the draft needs a person, when the ticket does not show it (it had a reason
-    already); None without one."""
+    now; their autonomy, draft kind, `human_rejected` and `recent_replies` do not matter.
+    `run_reason`: why the run that wrote the draft needs a person, when the ticket does not show
+    it (it had a reason already); None without one."""
 
     ticket_status: str
     ticket_reason: str | None
@@ -87,8 +88,11 @@ def release_check(state: HeldState) -> ReleaseCheck:
 
 
 def _present_facts(state: HeldState) -> SendDecision:
-    # a holding reply is the one kind without an autonomy row
-    return decide_send(replace(state.facts, draft_kind=HOLDING_REPLY, human_rejected=False))
+    # A holding reply is the one kind without an autonomy row. Without a count the rate limit
+    # neither blocks nor hides a reason after it.
+    return decide_send(
+        replace(state.facts, draft_kind=HOLDING_REPLY, human_rejected=False, recent_replies=0)
+    )
 
 
 def held_again_reason(state: HeldState) -> str | None:

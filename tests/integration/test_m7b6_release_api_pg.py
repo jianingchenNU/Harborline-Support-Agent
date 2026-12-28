@@ -22,7 +22,6 @@ from fakes.m7b6_env import (
     EVENT_DISCARDED,
     EVENT_RELEASED,
     address_of,
-    age_replies,
     answer,
     apply_fact,
     decisions,
@@ -67,7 +66,7 @@ FACTS: dict[str, tuple[str, str | None] | None] = {
     "signal_flag": ("not_releasable", "escalated"),
     "unverified_sender": ("not_releasable", "unverified_sender"),
     "other_buyer": ("not_releasable", "unverified_sender"),
-    "rate_limit": ("not_releasable", "reply_rate_limited"),
+    "rate_limit": None,  # M10.3: the limit is for automatic sending
 }
 # what comes before the hold reason in the check order
 BEFORE_THE_REASON = {"assigned", "in_progress", "escalated_status", "sending_row", "failed_row"}
@@ -132,7 +131,7 @@ async def test_every_hold_reason_against_every_fact(env: Env, fact: str, decisio
     assert failures == []
     accepted = [r for r in REASONS if release_refusal(r, fact) is None]
     if decision == "release":
-        assert accepted == ([r for r in REASONS if r in RELEASABLE] if fact == "none" else [])
+        assert accepted == ([r for r in REASONS if r in RELEASABLE] if FACTS[fact] is None else [])
         assert len(env.enqueuer.releases) == len(accepted)
     else:
         assert env.enqueuer.release_attempts == []
@@ -388,11 +387,7 @@ async def test_a_release_after_a_second_hold_is_a_new_decision_with_every_check(
         env, ticket, "draft.held", {"draft_id": str(draft), "reason": "reply_rate_limited"}, 0,
         at=datetime.now(UTC),
     )  # fmt: skip
-    rows = await replies_to(env, await address_of(env, message))
-    assert answer(await release(env, sam, ticket, draft)) == refused(
-        "not_releasable", reason="reply_rate_limited"
-    )
-    await age_replies(env, rows)
+    await replies_to(env, await address_of(env, message))  # no block for a person (M10.3)
     assert answer(await release(env, sam, ticket, draft)) == released(draft)
     got = [(r["decision"], r["hold_reason"], r["user_id"]) for r in await decisions(env, draft)]
     assert got == [
@@ -449,17 +444,12 @@ async def test_the_decision_is_later_than_its_hold_on_any_clock(
 
 
 # --- the address ----------------------------------------------------------------------------------
-async def test_the_rate_limit_counts_every_ticket_of_one_address(env: Env) -> None:
+async def test_a_person_releases_over_the_limit_of_the_address(env: Env) -> None:
     lee = await env.user(["specialist"])
     ticket, message, draft = await held_ticket(env)
     address = await address_of(env, message)
-    rows = await replies_to(env, address.upper(), 1)
-    rows += await replies_to(env, address, 2)
-    assert answer(await release(env, lee, ticket, draft)) == refused(
-        "not_releasable", reason="reply_rate_limited"
-    )
-    await assert_nothing_written(env, ticket, draft)
-    await age_replies(env, rows[:1])
+    await replies_to(env, address.upper(), 1)
+    await replies_to(env, address, 2)
     assert answer(await release(env, lee, ticket, draft)) == released(draft)
 
 

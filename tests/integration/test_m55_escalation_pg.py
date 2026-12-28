@@ -32,7 +32,8 @@ Interfaces FIXED here (m5b-plan §6 leaves the details open):
   buyer_id}, entities, sop_facts, proposed_actions, verdicts; `app.case_files.reasons` equals
   payload["reasons"]; ONE case file per message;
 - event `ticket.escalated` payload {message_id, to, reasons, case_file_id, watchers,
-  open_approvals}; `ticket.sanctions_hit` {message_id, matched, list_version};
+  open_approvals, priority, sla_due_at (M10.4)};
+  `ticket.sanctions_hit` {message_id, matched, list_version};
   `ticket.escalation_signal` {message_id, reasons}; all actor `system`;
 - notifications: kind `escalation`, recipient `pool:compliance` always, plus `pool:supervisor` for
   legal_or_chargeback; watcher row `role:supervisor` with reason `legal_or_chargeback`.
@@ -50,6 +51,7 @@ import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
 from common.tickets.actionable import agent_actionable
+from common.time import BusinessCalendar
 from fakes import m55_env as m55
 from fakes.classify_env import classification_response
 from fakes.contacts import ANNA, BUYER_A, OTHER_BUYER_CONTACT, FakeContactLookup
@@ -260,6 +262,46 @@ async def test_a_sanctions_hit_escalates_before_any_model_or_tool(intake: Intake
     assert case["payload"]["intents"] is None  # not classified: nothing is made up
     recipients = [n["recipient"] for n in await m55.notifications(intake, ids["ticket_id"])]
     assert recipients == ["pool:compliance"]
+
+
+HIGH_DUE = BusinessCalendar().add_business_hours(FIXED_NOW, timedelta(hours=2))
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (None, ("high", HIGH_DUE)),  # a new ticket, never classified
+        (("normal", FIXED_NOW + timedelta(days=9)), ("high", HIGH_DUE)),
+        (
+            ("critical", FIXED_NOW - timedelta(hours=1)),
+            ("critical", FIXED_NOW - timedelta(hours=1)),
+        ),
+    ],
+    ids=["new", "raised", "more_urgent_already"],
+)
+async def test_an_escalation_makes_the_ticket_urgent(
+    intake: IntakeEnv, before: tuple[str, Any] | None, after: tuple[str, Any]
+) -> None:
+    """M10.4: code sets at least `high` and the due time of FR-SLA-01; an earlier one stays."""
+    ticket = None
+    if before is not None:
+        ticket = await existing(intake, "triaged", priority=before[0], sla_due_at=before[1])
+    ids, _ = await send(intake, "esc-urgent", SANCTIONS_TEXT, ticket=ticket)
+    t = await intake.ticket(ids["ticket_id"])
+    assert (t.status, t.priority, t.sla_due_at) == ("escalated", *after)
+    (event,) = await events(intake, ids["ticket_id"], "ticket.escalated")
+    assert (event.payload["priority"], event.payload["sla_due_at"]) == (
+        after[0],
+        after[1].isoformat(),
+    )
+    raised = await events(intake, ids["ticket_id"], "ticket.priority_raised")
+    changed = before is not None and before[0] != after[0]
+    assert [(e.actor, e.payload["to"]) for e in raised] == ([("system", "high")] if changed else [])
+    # the first classification comes with a later mail: neither value becomes less urgent
+    await send(intake, "esc-urgent-2", "Where is our order with PO NH-4471?", ticket=t)
+    later = await intake.ticket(ids["ticket_id"])
+    assert (later.status, later.priority) == ("escalated", after[0])
+    assert later.sla_due_at <= after[1]
 
 
 async def test_the_screen_result_is_recorded_in_identify_senders_effect_hit_or_not(

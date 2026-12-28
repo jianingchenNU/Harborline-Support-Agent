@@ -34,7 +34,6 @@ from fakes.eml import build_eml
 from fakes.fake_chat_model import FakeResponse
 from fakes.m7b6_env import (
     ReleaseWorker,
-    age_replies,
     answer,
     discard,
     query,
@@ -82,7 +81,6 @@ DRAFT_ACTIONS = ["release", "release_refused", "release_crash", "release_cut", "
 DRAFT_ACTIONS += ["release_unrun", "late_job"]
 ACTIONS = [*APPROVAL_ACTIONS, *DRAFT_ACTIONS, "takeover"]
 # the send policy's limit per address: a matter of time, not of who needs a person
-RATE_LIMITED = {"code": "not_releasable", "reason": "reply_rate_limited"}
 # how often a step is drawn among those possible (default 1): a sequence that only discards and
 # hands off seldom gets to a sent reply
 WEIGHTS = {"clean_l0": 4, "clean_l1": 4, "question_l0": 2, "question_l1": 2, "release": 5}
@@ -491,8 +489,7 @@ class Run:
         ticket, draft, mine, reason, shown = found
         if await self._buyer_wrote_later(ticket, mine):
             return await self._blocked_by_the_later_message(after, ticket, draft, mine)
-        blocked = shown["release_blocked_by"]
-        if blocked is None or blocked == RATE_LIMITED:  # over in a day: proved at the end
+        if shown["release_blocked_by"] is None:
             return None
         return self._not_finishable(after, mine, reason, shown["release_blocked_by"])
 
@@ -501,15 +498,10 @@ class Run:
         found = await self._only_the_held_reply_is_open()
         if found is None:
             return None
-        ticket, draft, mine, reason, shown = found
+        ticket, draft, mine, reason, _ = found
         if await self._buyer_wrote_later(ticket, mine):
             return None  # checked after the last step
         self.seen["released_at_the_end"] = True
-        if shown["release_blocked_by"] == RATE_LIMITED:  # a day passes
-            self.seen["rate_limit_waited_out"] = True
-            sql = "SELECT id FROM app.outbound_messages WHERE ticket_id = ANY(:t)"
-            rows = await query(self.world.api, sql, t=self.tickets)
-            await age_replies(self.world.api, [r["id"] for r in rows])
         response = await release(self.world.api, await self.person(), ticket, draft)
         if response.status_code != 200:
             return self._not_finishable("the end", mine, reason, response.json())

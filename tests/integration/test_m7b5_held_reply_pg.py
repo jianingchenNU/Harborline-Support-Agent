@@ -172,7 +172,7 @@ async def test_without_a_verified_address_there_is_no_recipient(
     assert held["release_blocked_by"]["reason"] in {"unverified_sender", "unverified_recipient"}
 
 
-async def test_three_replies_in_a_day_block_until_there_are_fewer(env: Env) -> None:
+async def test_three_replies_in_a_day_do_not_block_a_person(env: Env) -> None:
     lee = await env.user(["specialist"])
     ticket, message, _ = await held_ticket(env)
     to_addr = (await shown(env, lee, ticket))["to_addr"]
@@ -181,7 +181,7 @@ async def test_three_replies_in_a_day_block_until_there_are_fewer(env: Env) -> N
         old = await add_draft(env, ticket, message, 0, version=version, status="superseded")
         await add_mail(env, ticket, message, old, "sent", to_addr.upper())
     held = await shown(env, lee, ticket)
-    assert held["release_blocked_by"] == block("not_releasable", "reply_rate_limited")
+    assert held["release_blocked_by"] is None  # M10.3: the limit is for automatic sending
 
 
 @pytest.mark.parametrize(
