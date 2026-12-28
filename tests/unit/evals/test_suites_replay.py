@@ -91,6 +91,8 @@ def test_the_registry_holds_exactly_the_five_older_suites_the_six_m6_suites_and_
         "reply-m8-test",
         "golden-dev",  # M8.3
         "golden-test",
+        "conversation-dev",  # M10
+        "conversation-test",
         "demo",
     }
     assert set(suites) == names
@@ -252,6 +254,7 @@ def m64_known() -> dict[str, set[str]]:
         "reply-m8-test": {c["id"] for c in reply_cases("m8-test")},
         "golden-dev": {c.id for c in golden("dev")},
         "golden-test": {c.id for c in golden("test")},
+        **{n: {c.id for c in golden(n)} for n in ("conversation-dev", "conversation-test")},
         "demo": {c["id"] for c in demo_cases()},
     }
 

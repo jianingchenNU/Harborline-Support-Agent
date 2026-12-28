@@ -1,0 +1,43 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "36c513d6a5badd45d09550f439db1203b0274165ac3083468cac69dd031dc1c1",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:28:56Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos. Your damage claim CLM-2026-0001 for order NH-7202 (glass vase, SKU P-510) is registered and currently has the status submitted. The photos will go with the claim for review.\",\"citations\":[\"tool:s0-c2\",\"tool:s0-c0\",\"verdict:damage_claim\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"The amount assessed as eligible for this claim is EUR 144.00. A credit note or refund for it needs internal approval first, and it has not been issued yet. A colleague will follow up with you once the review is done.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c2",
+            "tool:s0-c0",
+            "verdict:damage_claim"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos. Your damage claim CLM-2026-0001 for order NH-7202 (glass vase, SKU P-510) is registered and currently has the status submitted. The photos will go with the claim for review."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "The amount assessed as eligible for this claim is EUR 144.00. A credit note or refund for it needs internal approval first, and it has not been issued yet. A colleague will follow up with you once the review is done."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5414,
+      "output_tokens": 872
+    }
+  },
+  "suite": "conversation-dev"
+}

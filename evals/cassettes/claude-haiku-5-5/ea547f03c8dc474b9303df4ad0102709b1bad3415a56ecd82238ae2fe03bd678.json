@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "cd-03"
+  ],
+  "key": "ea547f03c8dc474b9303df4ad0102709b1bad3415a56ecd82238ae2fe03bd678",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:29:27Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for your message.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's message; a process statement.\",\"supported\":true},{\"quote\":\"Our records show that a credit note, RCN-2026-0021, has been posted for the damage claim CLM-2026-0021 on order NH-7203\",\"kind\":\"money\",\"fact\":\"tool:s0-c1\",\"reason\":\"Refund RCN-2026-0021 of EUR 144.00 (14400 minor) is posted, reason damage, for order NH-7203 per the refund record; claim CLM-2026-0021 of 14400 EUR is linked to the same order.\",\"supported\":true},{\"quote\":\"the claim is marked as resolved\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0021 has status resolved.\",\"supported\":true},{\"quote\":\"If anything in your claim is still open, please send us: your buyer profile (the company name and contact registered with us), the shipment concerned, a description of the claim, the claim lines (the SKU and quantity affected), and the claim type.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A request to the customer for information; a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for your message.",
+          "reason": "Thanks for the customer's message; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "money",
+          "quote": "Our records show that a credit note, RCN-2026-0021, has been posted for the damage claim CLM-2026-0021 on order NH-7203",
+          "reason": "Refund RCN-2026-0021 of EUR 144.00 (14400 minor) is posted, reason damage, for order NH-7203 per the refund record; claim CLM-2026-0021 of 14400 EUR is linked to the same order.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "the claim is marked as resolved",
+          "reason": "Claim CLM-2026-0021 has status resolved.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "If anything in your claim is still open, please send us: your buyer profile (the company name and contact registered with us), the shipment concerned, a description of the claim, the claim lines (the SKU and quantity affected), and the claim type.",
+          "reason": "A request to the customer for information; a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3167,
+      "output_tokens": 410
+    }
+  },
+  "suite": "conversation-dev"
+}

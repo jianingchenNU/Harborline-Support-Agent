@@ -44,6 +44,7 @@ def wanted() -> dict[str, list[str]]:
         "reply-m8-test": [c["id"] for c in reply_cases("m8-test")],
         "golden-dev": [c.id for c in golden("dev")],
         "golden-test": [c.id for c in golden("test")],
+        **{n: [c.id for c in golden(n)] for n in ("conversation-dev", "conversation-test")},
         "demo": [c["id"] for c in demo_cases()],
     }
 
@@ -54,6 +55,7 @@ def wanted() -> dict[str, list[str]]:
         *("reply-dev", "reply-test", "guard-dev", "guard-test", "kb-e2e-dev", "kb-e2e-test"),
         *("request-dev", "request-test", "guard-m8-test", "reply-m8-test", "demo"),
         *("golden-dev", "golden-test"),  # M8.3
+        *("conversation-dev", "conversation-test"),  # M10
     ],
 )
 def test_every_case_of_the_suite_has_a_committed_cassette(suite: str) -> None:

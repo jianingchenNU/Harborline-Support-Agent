@@ -153,6 +153,7 @@ M64_CASSETTE_SUITES = (
     "demo",
     "request-",
     "golden-",
+    "conversation-",  # M10
 )  # by the suite field
 
 
@@ -183,7 +184,9 @@ def m64_sanctioned(path: str) -> bool:
         now = full.read_text(encoding="utf-8").splitlines()
         if now[: len(old)] != old:
             return False
-        return all(json.loads(x).get("phase") in ("M6", "M8") for x in now[len(old) :] if x.strip())
+        return all(
+            json.loads(x).get("phase") in ("M6", "M8", "M10") for x in now[len(old) :] if x.strip()
+        )
     return False
 
 

@@ -1,0 +1,58 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "1def837992487037ae2b3aafad330729971191055e013be4bfddf100554b0873",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:28:39Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photos of the broken glass vases (P-510) from order NH-7202.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks and a statement of what the customer sent; no promise.\",\"supported\":true},{\"quote\":\"We have noted your damage claim, and it needs approval by a colleague before we can confirm the outcome.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Claim is noted and the verdict is needs_approval, so no outcome is confirmed; a process statement.\",\"supported\":true},{\"quote\":\"the eligible amount calculated for this claim is EUR 144.00.\",\"kind\":\"money\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict computed.eligible_amount is 14400 minor units EUR, which equals EUR 144.00 for this claim.\",\"supported\":true},{\"quote\":\"This amount still needs approval, so we cannot confirm it yet.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict decision is needs_approval; stating that we cannot confirm yet is a process statement.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you once the review is complete.\",\"kind\":\"action\",\"fact\":null,\"reason\":\"Promise of a follow-up by a colleague with no date; no fact or approved action states that a colleague will write.\",\"supported\":false}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photos of the broken glass vases (P-510) from order NH-7202.",
+          "reason": "Thanks and a statement of what the customer sent; no promise.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "We have noted your damage claim, and it needs approval by a colleague before we can confirm the outcome.",
+          "reason": "Claim is noted and the verdict is needs_approval, so no outcome is confirmed; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "money",
+          "quote": "the eligible amount calculated for this claim is EUR 144.00.",
+          "reason": "Verdict computed.eligible_amount is 14400 minor units EUR, which equals EUR 144.00 for this claim.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "This amount still needs approval, so we cannot confirm it yet.",
+          "reason": "Verdict decision is needs_approval; stating that we cannot confirm yet is a process statement.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "action",
+          "quote": "A colleague will follow up with you once the review is complete.",
+          "reason": "Promise of a follow-up by a colleague with no date; no fact or approved action states that a colleague will write.",
+          "supported": false
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4555,
+      "output_tokens": 465
+    }
+  },
+  "suite": "conversation-dev"
+}

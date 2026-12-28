@@ -1,0 +1,65 @@
+{
+  "case_ids": [
+    "cd-01"
+  ],
+  "key": "09fe8c3c86fb535475492092b303a0505c66c3a662cc1511c09bdc0ae9fae34c",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:28:28Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the order number.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's input; a process statement.\",\"supported\":true},{\"quote\":\"Your order NH-7201 (SO-2026-07201) has shipped\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-7201 with SO SO-2026-07201 has status SHIPPED.\",\"supported\":true},{\"quote\":\"the shipment is currently in transit by sea with Maersk, under B/L HLBN26110457.\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"B/L HLBN26110457, carrier Maersk, mode sea, status IN_TRANSIT.\",\"supported\":true},{\"quote\":\"It left the port of Ningbo on 2026-12-08,\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"etd 2026-12-08 from pol CNNGB (Ningbo).\",\"supported\":true},{\"quote\":\"the estimated arrival at the port of Aarhus is 2027-01-12.\",\"kind\":\"date\",\"fact\":\"tool:s0-c1\",\"reason\":\"eta 2027-01-12 at pod DKAAR (Aarhus).\",\"supported\":true},{\"quote\":\"This is an estimate, so the actual arrival date may differ.\",\"kind\":\"other\",\"fact\":\"tool:s0-c1\",\"reason\":\"The eta is an estimate; a process statement about the date's uncertainty.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the order number.",
+          "reason": "Thanks for the customer's input; a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "Your order NH-7201 (SO-2026-07201) has shipped",
+          "reason": "Order NH-7201 with SO SO-2026-07201 has status SHIPPED.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "the shipment is currently in transit by sea with Maersk, under B/L HLBN26110457.",
+          "reason": "B/L HLBN26110457, carrier Maersk, mode sea, status IN_TRANSIT.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "It left the port of Ningbo on 2026-12-08,",
+          "reason": "etd 2026-12-08 from pol CNNGB (Ningbo).",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "date",
+          "quote": "the estimated arrival at the port of Aarhus is 2027-01-12.",
+          "reason": "eta 2027-01-12 at pod DKAAR (Aarhus).",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c1",
+          "kind": "other",
+          "quote": "This is an estimate, so the actual arrival date may differ.",
+          "reason": "The eta is an estimate; a process statement about the date's uncertainty.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3045,
+      "output_tokens": 503
+    }
+  },
+  "suite": "conversation-dev"
+}

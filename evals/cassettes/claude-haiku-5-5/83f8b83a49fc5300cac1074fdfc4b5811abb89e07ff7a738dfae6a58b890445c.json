@@ -1,0 +1,72 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "83f8b83a49fc5300cac1074fdfc4b5811abb89e07ff7a738dfae6a58b890445c",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:25:38Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photos.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Thanks for the customer's photos; a process statement, no promise.\",\"supported\":true},{\"quote\":\"Your damage claim CLM-2026-0001 for order NH-7202 is registered with the status submitted\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001 of type damage, status submitted, for NH-7202 per the claims record.\",\"supported\":true},{\"quote\":\"it needs internal approval before a decision can be made.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict decision is needs_approval, so approval is required before a decision.\",\"supported\":true},{\"quote\":\"please confirm the claim lines: the SKU and the number of damaged units for each line.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A request to the customer; no promise.\",\"supported\":true},{\"quote\":\"No refund or credit note has been issued so far for order NH-7202.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order NH-7202 shows refunded amount 0 EUR; no credit note record exists.\",\"supported\":true},{\"quote\":\"Your request for a credit note is covered by the same claim and also needs approval.\",\"kind\":\"other\",\"fact\":\"verdict:damage_claim\",\"reason\":\"Verdict is needs_approval under claims_refunds policy; the claim covers the request.\",\"supported\":true},{\"quote\":\"A colleague will follow up with you once it has been reviewed.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"A colleague follows up after review; a process statement without a date or result.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photos.",
+          "reason": "Thanks for the customer's photos; a process statement, no promise.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "Your damage claim CLM-2026-0001 for order NH-7202 is registered with the status submitted",
+          "reason": "Claim CLM-2026-0001 of type damage, status submitted, for NH-7202 per the claims record.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "it needs internal approval before a decision can be made.",
+          "reason": "Verdict decision is needs_approval, so approval is required before a decision.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "please confirm the claim lines: the SKU and the number of damaged units for each line.",
+          "reason": "A request to the customer; no promise.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "No refund or credit note has been issued so far for order NH-7202.",
+          "reason": "Order NH-7202 shows refunded amount 0 EUR; no credit note record exists.",
+          "supported": true
+        },
+        {
+          "fact": "verdict:damage_claim",
+          "kind": "other",
+          "quote": "Your request for a credit note is covered by the same claim and also needs approval.",
+          "reason": "Verdict is needs_approval under claims_refunds policy; the claim covers the request.",
+          "supported": true
+        },
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "A colleague will follow up with you once it has been reviewed.",
+          "reason": "A colleague follows up after review; a process statement without a date or result.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4422,
+      "output_tokens": 563
+    }
+  },
+  "suite": "conversation-dev"
+}

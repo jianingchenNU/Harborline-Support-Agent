@@ -1,0 +1,42 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "21ad1ea3969add914ed239b9b1c0a7a47cebac105ce7ea5478b902132495e899",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:28:37Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos of the broken glass vases (P-510) from order NH-7202. We have noted your damage claim, and it needs approval by a colleague before we can confirm the outcome.\",\"citations\":[\"verdict:damage_claim\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"For your request for a credit note, the eligible amount calculated for this claim is EUR 144.00. This amount still needs approval, so we cannot confirm it yet. A colleague will follow up with you once the review is complete.\",\"citations\":[\"verdict:refund_request\"],\"decline\":null}],\"commitments\":[],\"handoff\":\"needs_specialist\"}",
+    "structured": {
+      "commitments": [],
+      "handoff": "needs_specialist",
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "verdict:damage_claim",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos of the broken glass vases (P-510) from order NH-7202. We have noted your damage claim, and it needs approval by a colleague before we can confirm the outcome."
+        },
+        {
+          "citations": [
+            "verdict:refund_request"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "For your request for a credit note, the eligible amount calculated for this claim is EUR 144.00. This amount still needs approval, so we cannot confirm it yet. A colleague will follow up with you once the review is complete."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5330,
+      "output_tokens": 907
+    }
+  },
+  "suite": "conversation-dev"
+}

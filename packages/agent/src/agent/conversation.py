@@ -121,13 +121,17 @@ async def load_conversation(
         last, kind, _ = rows[-1]
         # a question to somebody else, or one too far back, is no question to this mail
         asked = last.status == SENT and kind == CLARIFYING and last.message_id in ids
-        question_open = asked and not await _acted_since(session, ticket, last)
+        question_open = asked and not await _acted_since(session, ticket, last, message)
     return Conversation(tuple(found[-MAX_EARLIER_MESSAGES:]), question_open=question_open)
 
 
-async def _acted_since(session: AsyncSession, ticket: Ticket, question: OutboundMessage) -> bool:
-    """An action was proposed on the ticket after our question went out. Read from the order of
-    the events, which no clock can change; a question without its event counts as answered."""
+async def _acted_since(
+    session: AsyncSession, ticket: Ticket, question: OutboundMessage, message: Message
+) -> bool:
+    """An action was proposed on the ticket after our question went out, for another mail than
+    `message` (a mail with two requests proposes for the first before it reads the second). Read
+    from the order of the events, which no clock can change; a question without its event counts
+    as answered."""
     asked = await session.scalar(
         select(TicketEvent.id)
         .where(
@@ -144,6 +148,7 @@ async def _acted_since(session: AsyncSession, ticket: Ticket, question: Outbound
         TicketEvent.ticket_id == ticket.id,
         TicketEvent.type == EVENT_ACTION_PROPOSED,
         TicketEvent.id > asked,
+        TicketEvent.payload["message_id"].astext != str(message.id),
     )
     return (await session.execute(proposed.limit(1))).first() is not None
 

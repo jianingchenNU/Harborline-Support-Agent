@@ -326,6 +326,7 @@ def test_the_dev_rounds_are_limited_to_four_and_two(
     the reply eval gets a dev round 4, "the last"; a fifth reply-dev round and a third
     kb-e2e-dev round are still refused. M8.0b adds request-dev with 2 rounds (m8-plan 4)."""
     rounds = {"reply-dev": 4, "kb-e2e-dev": 2, "request-dev": 2, "golden-dev": 2}  # M8.3
+    rounds["conversation-dev"] = 3  # M10
     assert rounds == run.MAX_DEV_ROUNDS
     reporting_mod = reporting()
     for suite, limit in (("reply-dev", 4), ("kb-e2e-dev", 2)):

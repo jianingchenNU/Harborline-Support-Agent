@@ -1,0 +1,51 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "da4030fa8af763d9b02acef23ab7663ba54340f8bb81d30e2094d67b835059ff",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:29:08Z",
+  "response": {
+    "content": "{\"statements\":[{\"quote\":\"Thank you for the photos, Anna.\",\"kind\":\"other\",\"fact\":null,\"reason\":\"Greeting and thanks, a process statement.\",\"supported\":true},{\"quote\":\"They have been noted against your damage claim CLM-2026-0001 for order NH-7202, which is registered with the status submitted.\",\"kind\":\"other\",\"fact\":\"tool:s0-c2\",\"reason\":\"Claim CLM-2026-0001 of type damage has status submitted and relates to order NH-7202 in the claim record.\",\"supported\":true},{\"quote\":\"We have issued a credit note of 144.00 EUR for the damaged glass vases (P-510).\",\"kind\":\"money\",\"fact\":\"executed:issue_credit_note\",\"reason\":\"Executed credit note of 14400 minor units EUR, which is 144.00 EUR, for the damaged P-510 vases.\",\"supported\":true},{\"quote\":\"No refund has been decided or carried out, so we cannot confirm one here.\",\"kind\":\"other\",\"fact\":\"tool:s0-c0\",\"reason\":\"Order shows refunded 0 EUR and no refund action exists; saying we cannot confirm a refund is a process statement.\",\"supported\":true}],\"tone\":[]}",
+    "structured": {
+      "statements": [
+        {
+          "fact": null,
+          "kind": "other",
+          "quote": "Thank you for the photos, Anna.",
+          "reason": "Greeting and thanks, a process statement.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c2",
+          "kind": "other",
+          "quote": "They have been noted against your damage claim CLM-2026-0001 for order NH-7202, which is registered with the status submitted.",
+          "reason": "Claim CLM-2026-0001 of type damage has status submitted and relates to order NH-7202 in the claim record.",
+          "supported": true
+        },
+        {
+          "fact": "executed:issue_credit_note",
+          "kind": "money",
+          "quote": "We have issued a credit note of 144.00 EUR for the damaged glass vases (P-510).",
+          "reason": "Executed credit note of 14400 minor units EUR, which is 144.00 EUR, for the damaged P-510 vases.",
+          "supported": true
+        },
+        {
+          "fact": "tool:s0-c0",
+          "kind": "other",
+          "quote": "No refund has been decided or carried out, so we cannot confirm one here.",
+          "reason": "Order shows refunded 0 EUR and no refund action exists; saying we cannot confirm a refund is a process statement.",
+          "supported": true
+        }
+      ],
+      "tone": []
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 4339,
+      "output_tokens": 394
+    }
+  },
+  "suite": "conversation-dev"
+}

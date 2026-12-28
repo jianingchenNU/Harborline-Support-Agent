@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "cd-03"
+  ],
+  "key": "691e5a3f520a270f61ba89716034956f9a10ed168fc5527eadee8e8262672fa0",
+  "model": "claude-haiku-5-5",
+  "recorded_at": "2026-12-28T04:25:52Z",
+  "response": {
+    "content": "",
+    "structured": null,
+    "tool_calls": [
+      {
+        "args": {
+          "so_no": "SO-2026-07203"
+        },
+        "id": "toolu_01QGySCJbHzWpRmnGkUCX7gT",
+        "name": "get_refund_history"
+      },
+      {
+        "args": {
+          "so_no": "SO-2026-07203"
+        },
+        "id": "toolu_01TuYLPmzPaYTn8eV1YHahuU",
+        "name": "get_claims"
+      }
+    ],
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3447,
+      "output_tokens": 103
+    }
+  },
+  "suite": "conversation-dev"
+}

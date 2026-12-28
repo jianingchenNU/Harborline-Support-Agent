@@ -10,11 +10,14 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from typing import Any
+from uuid import UUID
 
 import pytest
 from langchain_core.messages import BaseMessage
 from pytest_bdd import given, parsers, scenario, then, when
 
+from agent.conversation import load_conversation
+from common.tickets.models import Message, Ticket
 from fakes.classify_env import classification_response, is_classification_call
 from fakes.console_steps import *  # pyright: ignore[reportWildcardImportFromLibrary]
 from fakes.contacts import ANNA, FakeContactLookup, contacts_for
@@ -308,10 +311,19 @@ def _no_email(talk: Talk) -> None:
 
 
 # --- beside the scenarios ---------------------------------------------------------------------
+async def _question_open(talk: Talk, message_id: Any) -> bool:
+    async with talk.intake.factory() as session:
+        message = await session.get_one(Message, UUID(str(message_id)))
+        ticket = await session.get_one(Ticket, message.ticket_id)
+        return (await load_conversation(session, message, ticket)).question_open
+
+
 def test_news_about_a_claim_that_waits_for_approval_starts_no_second_one(talk: Talk) -> None:
     """Our question is still the last thing we sent, but the photo has answered it."""
     _asked_for_a_photo(talk)
     _answers_with_a_photo(talk, "Here is the photo.")
     _claim_proposed(talk, 20)
+    # a second request of the photo mail still reads the conversation
+    assert talk.run(_question_open(talk, talk.runs[-1].ids["message_id"]))
     _writes(talk, "Any news about my credit note?")
     _nothing_proposed(talk)

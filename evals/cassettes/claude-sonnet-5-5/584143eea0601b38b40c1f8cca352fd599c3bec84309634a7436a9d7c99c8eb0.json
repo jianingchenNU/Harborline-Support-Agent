@@ -1,0 +1,48 @@
+{
+  "case_ids": [
+    "cd-02"
+  ],
+  "key": "584143eea0601b38b40c1f8cca352fd599c3bec84309634a7436a9d7c99c8eb0",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:25:45Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"damage_claim\",\"text\":\"Thank you for the photos of the damaged glass vases from order NH-7202. Your damage claim CLM-2026-0001 is registered with the status \\\"submitted\\\". To complete it, please tell us for each affected line the SKU and the quantity that arrived broken.\",\"citations\":[\"tool:s0-c2\",\"tool:s0-c0\"],\"decline\":null},{\"subtask\":\"refund_request\",\"text\":\"A credit note of 144.00 EUR has been issued for your claim on order NH-7202.\",\"citations\":[\"tool:s0-c0\"],\"decline\":null}],\"commitments\":[{\"kind\":\"credit_note\",\"amount_minor\":14400,\"currency\":\"EUR\"}],\"handoff\":null}",
+    "structured": {
+      "commitments": [
+        {
+          "amount_minor": 14400,
+          "currency": "EUR",
+          "kind": "credit_note"
+        }
+      ],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c2",
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "damage_claim",
+          "text": "Thank you for the photos of the damaged glass vases from order NH-7202. Your damage claim CLM-2026-0001 is registered with the status \"submitted\". To complete it, please tell us for each affected line the SKU and the quantity that arrived broken."
+        },
+        {
+          "citations": [
+            "tool:s0-c0"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "A credit note of 144.00 EUR has been issued for your claim on order NH-7202."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 5146,
+      "output_tokens": 918
+    }
+  },
+  "suite": "conversation-dev"
+}

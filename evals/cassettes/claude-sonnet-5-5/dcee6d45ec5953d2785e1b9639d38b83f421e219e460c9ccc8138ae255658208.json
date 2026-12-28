@@ -1,0 +1,35 @@
+{
+  "case_ids": [
+    "cd-03"
+  ],
+  "key": "dcee6d45ec5953d2785e1b9639d38b83f421e219e460c9ccc8138ae255658208",
+  "model": "claude-sonnet-5-5",
+  "recorded_at": "2026-12-28T04:26:01Z",
+  "response": {
+    "content": "{\"language\":\"en\",\"paragraphs\":[{\"subtask\":\"refund_request\",\"text\":\"Thank you for your message. Order NH-7203 (SO-2026-07203) is shown as delivered, and we have no claim or credit note registered for it yet, so we cannot confirm a credit note at this point. To register your claim, please send us: the buyer profile (the company account the order belongs to), the shipment the damaged goods arrived in, a description of the damage, the affected lines with quantities, and the type of claim you are making.\",\"citations\":[\"tool:s0-c0\",\"tool:s0-c1\",\"tool:s0-c2\"],\"decline\":null}],\"commitments\":[],\"handoff\":null}",
+    "structured": {
+      "commitments": [],
+      "handoff": null,
+      "language": "en",
+      "paragraphs": [
+        {
+          "citations": [
+            "tool:s0-c0",
+            "tool:s0-c1",
+            "tool:s0-c2"
+          ],
+          "decline": null,
+          "subtask": "refund_request",
+          "text": "Thank you for your message. Order NH-7203 (SO-2026-07203) is shown as delivered, and we have no claim or credit note registered for it yet, so we cannot confirm a credit note at this point. To register your claim, please send us: the buyer profile (the company account the order belongs to), the shipment the damaged goods arrived in, a description of the damage, the affected lines with quantities, and the type of claim you are making."
+        }
+      ]
+    },
+    "usage": {
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "input_tokens": 3998,
+      "output_tokens": 620
+    }
+  },
+  "suite": "conversation-dev"
+}
