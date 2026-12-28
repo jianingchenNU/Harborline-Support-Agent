@@ -85,7 +85,8 @@ DraftKind = Literal["reply", "clarifying_question", "decline"]
 CitationKind = Literal["kb", "tool", "verdict", "derived", "not_found", "executed"]
 DraftStatus = Literal["ready", "held", "superseded", "approved", "released", "discarded"]
 DeliveryStatus = Literal["pending", "sending", "sent", "failed"]
-TicketQueue = Literal["review", "specialist", "awaiting_approval", "escalated", "mine"]
+TicketQueue = Literal["to_do", "review", "specialist", "awaiting_approval", "escalated", "mine"]
+WaitsFor = Literal["compliance", "approval", "specialist", "held_reply", "review"]
 ActorType = Literal["user", "agent", "system"]
 
 ErrorCode = Literal[
@@ -486,8 +487,16 @@ class TicketSummary(_Model):
         description="A message came after a person took the ticket and after the last reply."
         " False without an assignee."
     )
+    waits_for: WaitsFor | None = Field(
+        description="What a ticket of the queue `to_do` waits for; null for every other ticket."
+    )
     created_at: datetime
     updated_at: datetime
+
+
+class TicketCounts(_Model):
+    to_do: StrictInt
+    mine: StrictInt
 
 
 class TicketList(_Model):
@@ -496,6 +505,7 @@ class TicketList(_Model):
         " message come first."
     )
     next_cursor: str | None = Field(description="Null on the last page.")
+    counts: TicketCounts = Field(description="All tickets of the two queues, without a filter.")
 
 
 class MessageAttachment(_Model):

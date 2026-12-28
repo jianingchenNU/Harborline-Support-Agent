@@ -1834,6 +1834,20 @@ export type TicketApproval = {
 };
 
 /**
+ * TicketCounts
+ */
+export type TicketCounts = {
+    /**
+     * To Do
+     */
+    to_do: number;
+    /**
+     * Mine
+     */
+    mine: number;
+};
+
+/**
  * TicketDetail
  */
 export type TicketDetail = {
@@ -1890,6 +1904,12 @@ export type TicketDetail = {
      * A message came after a person took the ticket and after the last reply. False without an assignee.
      */
     new_message: boolean;
+    /**
+     * Waits For
+     *
+     * What a ticket of the queue `to_do` waits for; null for every other ticket.
+     */
+    waits_for: 'compliance' | 'approval' | 'specialist' | 'held_reply' | 'review' | null;
     /**
      * Created At
      */
@@ -2086,6 +2106,10 @@ export type TicketList = {
      * Null on the last page.
      */
     next_cursor: string | null;
+    /**
+     * All tickets of the two queues, without a filter.
+     */
+    counts: TicketCounts;
 };
 
 /**
@@ -2224,6 +2248,12 @@ export type TicketSummary = {
      * A message came after a person took the ticket and after the last reply. False without an assignee.
      */
     new_message: boolean;
+    /**
+     * Waits For
+     *
+     * What a ticket of the queue `to_do` waits for; null for every other ticket.
+     */
+    waits_for: 'compliance' | 'approval' | 'specialist' | 'held_reply' | 'review' | null;
     /**
      * Created At
      */
@@ -2714,7 +2744,7 @@ export type TicketsListData = {
          *
          * Defined in rest-api.md; absent: all tickets.
          */
-        queue?: 'review' | 'specialist' | 'awaiting_approval' | 'escalated' | 'mine' | null;
+        queue?: 'to_do' | 'review' | 'specialist' | 'awaiting_approval' | 'escalated' | 'mine' | null;
         /**
          * Status
          */

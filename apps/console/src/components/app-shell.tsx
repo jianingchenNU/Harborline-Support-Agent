@@ -58,7 +58,10 @@ function Header({ user }: { user: SignedInUser }) {
         </Link>
         <nav aria-label="Main" className="flex gap-4 text-sm">
           {areas.map(({ href, name }) => {
-            const here = pathname === href || pathname.startsWith(`${href}/`);
+            const here =
+              pathname === href ||
+              pathname.startsWith(`${href}/`) ||
+              (pathname === "/" && href === "/tickets");
             return (
               <Link
                 key={href}

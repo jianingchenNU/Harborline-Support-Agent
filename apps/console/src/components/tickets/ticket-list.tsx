@@ -35,10 +35,12 @@ const HUMAN = "human_requested";
 /** The ticket list. Queue, flag and page are in the address, so a list can be opened again. */
 export function TicketList() {
   const filter = readFilter(useSearchParams());
+  const { data } = usePolledQuery<TicketListAnswer>(listPath(filter));
+  const counts: Partial<Record<string, number>> = { ...data?.counts };
   return (
     <>
       <h1 className="mb-4 text-2xl font-semibold">Tickets</h1>
-      <nav aria-label="Queues" className="mb-4 flex flex-wrap gap-4 border-b text-sm">
+      <nav aria-label="Lists" className="mb-4 flex flex-wrap gap-4 border-b text-sm">
         {QUEUES.map(({ queue, name }) => {
           const here = queue === filter.queue;
           return (
@@ -51,7 +53,7 @@ export function TicketList() {
                 here && "border-foreground font-semibold",
               )}
             >
-              {name}
+              {counts[queue] === undefined ? name : `${name} (${counts[queue]})`}
             </Link>
           );
         })}
@@ -101,7 +103,7 @@ function Page({ filter }: { filter: TicketFilter }) {
           onRetry={() => void refetch()}
         />
       )}
-      {data?.items.length === 0 && <EmptyState>No tickets in this queue</EmptyState>}
+      {data?.items.length === 0 && <EmptyState>{emptyText(filter)}</EmptyState>}
       {data && data.items.length > 0 && <Rows items={data.items} />}
       <nav aria-label="Pages" className="flex gap-2">
         {filter.cursor !== null && (
@@ -122,12 +124,46 @@ function Page({ filter }: { filter: TicketFilter }) {
   );
 }
 
+function emptyText({ queue, flag, cursor }: TicketFilter): string {
+  if (flag !== null) return "No ticket in this list has this flag.";
+  if (cursor !== null) return "No more tickets.";
+  if (queue === "to_do") {
+    return "Nothing needs a person now. The tickets the agent finished are in All.";
+  }
+  return queue === "mine" ? "You have no tickets." : "There are no tickets yet.";
+}
+
+const WAITS_FOR: Readonly<Record<NonNullable<TicketSummary["waits_for"]>, string>> = {
+  compliance: "Compliance to take it",
+  approval: "An approval",
+  specialist: "A specialist to answer",
+  held_reply: "A decision on the held reply",
+  review: "A person to look at it",
+};
+
+/** What happens next, in words, also for a ticket that needs nobody now. */
+export function waitsFor({ waits_for, status, assignee }: TicketSummary): string {
+  if (waits_for !== null) return WAITS_FOR[waits_for];
+  if (status === "resolved" || status === "closed") return "Nothing";
+  if (status === "awaiting_customer") return "The buyer";
+  return assignee === null ? "The agent" : "The person who has it";
+}
+
 function Rows({ items }: { items: readonly TicketSummary[] }) {
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          {["Ticket", "Status", "Flags", "Priority", "About", "Assigned to", "Due"].map((name) => (
+          {[
+            "Ticket",
+            "Waits for",
+            "Status",
+            "Flags",
+            "Priority",
+            "About",
+            "Assigned to",
+            "Due",
+          ].map((name) => (
             <TableHead key={name} scope="col">
               {name}
             </TableHead>
@@ -142,6 +178,7 @@ function Rows({ items }: { items: readonly TicketSummary[] }) {
                 HL-#{ticket.ticket_no}
               </Link>
             </TableCell>
+            <TableCell className="whitespace-normal">{waitsFor(ticket)}</TableCell>
             <TableCell className="whitespace-normal">
               <TicketStatus ticket={ticket} />
             </TableCell>

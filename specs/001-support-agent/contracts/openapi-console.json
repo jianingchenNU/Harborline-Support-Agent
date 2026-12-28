@@ -891,6 +891,7 @@
               "anyOf": [
                 {
                   "enum": [
+                    "to_do",
                     "review",
                     "specialist",
                     "awaiting_approval",
@@ -5888,6 +5889,25 @@
         "title": "TicketApproval",
         "description": "A summary, also for people who may not open the approval itself."
       },
+      "TicketCounts": {
+        "properties": {
+          "to_do": {
+            "type": "integer",
+            "title": "To Do"
+          },
+          "mine": {
+            "type": "integer",
+            "title": "Mine"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "to_do",
+          "mine"
+        ],
+        "title": "TicketCounts"
+      },
       "TicketDetail": {
         "properties": {
           "id": {
@@ -5998,6 +6018,25 @@
             "type": "boolean",
             "title": "New Message",
             "description": "A message came after a person took the ticket and after the last reply. False without an assignee."
+          },
+          "waits_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "compliance",
+                  "approval",
+                  "specialist",
+                  "held_reply",
+                  "review"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waits For",
+            "description": "What a ticket of the queue `to_do` waits for; null for every other ticket."
           },
           "created_at": {
             "type": "string",
@@ -6111,6 +6150,7 @@
           "overdue",
           "has_held_reply",
           "new_message",
+          "waits_for",
           "created_at",
           "updated_at",
           "read_at",
@@ -6358,13 +6398,18 @@
             ],
             "title": "Next Cursor",
             "description": "Null on the last page."
+          },
+          "counts": {
+            "$ref": "#/components/schemas/TicketCounts",
+            "description": "All tickets of the two queues, without a filter."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "items",
-          "next_cursor"
+          "next_cursor",
+          "counts"
         ],
         "title": "TicketList"
       },
@@ -6645,6 +6690,25 @@
             "title": "New Message",
             "description": "A message came after a person took the ticket and after the last reply. False without an assignee."
           },
+          "waits_for": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "compliance",
+                  "approval",
+                  "specialist",
+                  "held_reply",
+                  "review"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waits For",
+            "description": "What a ticket of the queue `to_do` waits for; null for every other ticket."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6671,6 +6735,7 @@
           "overdue",
           "has_held_reply",
           "new_message",
+          "waits_for",
           "created_at",
           "updated_at"
         ],

@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import StartPage from "@/app/(console)/page";
 import { createQueryClient } from "@/api/query-client";
 import type { SignedInUser } from "@/api/types";
 import { AppShell } from "@/components/app-shell";
@@ -110,18 +109,13 @@ test.each([
   ["admin", ["Tickets"]],
 ] as const)("the navigation of the role %s", async (role, names) => {
   server.use(http.get("/v1/auth/me", () => HttpResponse.json({ ...sam, roles: [role] })));
-  render(
-    <AppShell>
-      <StartPage />
-    </AppShell>,
-    { wrapper: Providers },
-  );
+  render(<AppShell>inner</AppShell>, { wrapper: Providers });
   const navigation = await screen.findByRole("navigation", { name: "Main" });
   const links = Array.from(navigation.querySelectorAll("a"));
   expect(links.map((link) => link.textContent)).toEqual(names);
   expect(links[0]).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("banner")).toHaveTextContent(`Sam (${role})`);
-  expect(screen.getByRole("main").querySelectorAll("a")).toHaveLength(names.length);
+  expect(screen.getByRole("main")).toHaveTextContent("inner");
 });
 
 test("without a session nothing is shown and the sign-in page opens", async () => {

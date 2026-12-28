@@ -296,10 +296,15 @@ reason and the `message_id` of its message. A person ends such a ticket by takin
 
 | Queue | Tickets |
 |---|---|
+| `to_do` (M10.5) | no assignee, and in one of the next three rows: every ticket that needs a person and that nobody has taken |
 | `review` | status `human_review`; also a ticket that is not `closed`, has no assignee and has the flag `unverified_reply`, `cross_account_reference`, `review_requested`, `lookup_unavailable`, `processing_stuck`, `reply_uncertain` or `escalation_signal` (its status stays, so the flag is the only signal) |
 | `specialist` | no assignee, not `resolved` or `closed`, and flag `human_requested` or a notification to `pool:specialist` (kinds `human_requested`, `handoff`) |
 | `awaiting_approval`, `escalated` | the status of that name |
 | `mine` (M7b.5) | assignee is the signed-in person, not `closed`; a `resolved` one only with a new message. Those with a new message come first |
+
+The console shows three lists: `to_do`, `mine` and all tickets. `counts` of every list answer has the number of
+tickets in `to_do` and `mine`, without a filter. `waits_for` of a ticket says what one in `to_do` waits for, the
+first that applies: `compliance` (escalated), `approval`, `specialist`, `held_reply`, `review`; null for any other.
 
 `new_message` of a ticket (M7b.5): it has an assignee, and a message came in after the newest
 `ticket.taken_over` and after the newest `reply.sent`. The ids of the events are compared, not times.

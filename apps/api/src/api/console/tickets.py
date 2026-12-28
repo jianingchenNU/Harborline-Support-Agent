@@ -52,14 +52,26 @@ _NEW_MESSAGE = (
     " coalesce((SELECT max(e.id) FROM app.ticket_events e WHERE e.ticket_id = t.id"
     " AND e.type IN ('ticket.taken_over', 'reply.sent')), 0))"
 )
-# rest-api.md, "Queues"
-_QUEUES: dict[m.TicketQueue, str] = {
-    "review": "(t.status = 'human_review' OR (t.status <> 'closed' AND t.assignee_id IS NULL"
-    " AND t.flags ?| CAST(:review_flags AS text[])))",
-    "specialist": "t.assignee_id IS NULL AND t.status NOT IN ('resolved', 'closed')"
+_REVIEW = (
+    "(t.status = 'human_review' OR (t.status <> 'closed' AND t.assignee_id IS NULL"
+    " AND t.flags ?| CAST(:review_flags AS text[])))"
+)
+_SPECIALIST = (
+    "(t.assignee_id IS NULL AND t.status NOT IN ('resolved', 'closed')"
     " AND (t.flags ? 'human_requested' OR EXISTS (SELECT 1 FROM app.notifications n"
     " WHERE n.ticket_id = t.id AND n.recipient = 'pool:specialist'"
-    " AND n.kind = ANY(CAST(:specialist_kinds AS text[]))))",
+    " AND n.kind = ANY(CAST(:specialist_kinds AS text[])))))"
+)
+_QUEUE_PARAMS = {
+    "review_flags": list(REVIEW_FLAGS),
+    "specialist_kinds": list(SPECIALIST_KINDS),
+}
+# rest-api.md, "Queues"
+_QUEUES: dict[m.TicketQueue, str] = {
+    "to_do": f"(t.assignee_id IS NULL AND (t.status IN ('awaiting_approval', 'escalated')"
+    f" OR {_REVIEW} OR {_SPECIALIST}))",
+    "review": _REVIEW,
+    "specialist": _SPECIALIST,
     "awaiting_approval": "t.status = 'awaiting_approval'",
     "escalated": "t.status = 'escalated'",
     "mine": "t.assignee_id = :me AND t.status <> 'closed'"
@@ -70,10 +82,24 @@ _QUEUES: dict[m.TicketQueue, str] = {
 NEW_FIRST = 2**52
 _POSITION = "t.ticket_no"
 _POSITION_MINE = f"t.ticket_no + CASE WHEN {_NEW_MESSAGE} THEN {NEW_FIRST} ELSE 0 END"
+# What a ticket of `to_do` waits for; the first that applies
+_WAITS_FOR = (
+    f"CASE WHEN NOT {_QUEUES['to_do']} THEN NULL"
+    " WHEN t.status = 'escalated' THEN 'compliance'"
+    " WHEN t.status = 'awaiting_approval' THEN 'approval'"
+    f" WHEN {_SPECIALIST} THEN 'specialist'"
+    " WHEN t.status = 'human_review' AND held.draft_id IS NOT NULL THEN 'held_reply'"
+    " ELSE 'review' END"
+)
+_COUNTS = text(
+    f"SELECT (SELECT count(*) FROM app.tickets t WHERE {_QUEUES['to_do']}) AS to_do,"
+    f" (SELECT count(*) FROM app.tickets t WHERE {_QUEUES['mine']}) AS mine"
+)
 _SUMMARY = (
     "SELECT t.id, t.ticket_no, t.status, t.status_reason, t.flags, t.priority, t.primary_intent,"
     " t.assignee_id, u.name AS assignee_name, t.sla_due_at, t.created_at, t.updated_at,"
     f" held.draft_id IS NOT NULL AS has_held_reply, {_NEW_MESSAGE} AS new_message,"
+    f" {_WAITS_FOR} AS waits_for,"
     " {position} AS position"
     " FROM {source} t LEFT JOIN app.users u ON u.id::text = t.assignee_id" + HELD_JOIN
 )
@@ -135,15 +161,12 @@ async def ticket_list(
 ) -> m.TicketList:
     position = _POSITION_MINE if queue == "mine" else _POSITION
     where: list[str] = []
-    params: dict[str, Any] = {"limit": LIST_PAGE + 1}
+    owner = {"me": str(user_id)}
+    params: dict[str, Any] = {"limit": LIST_PAGE + 1, **_QUEUE_PARAMS}
     if queue is not None:
         where.append(_QUEUES[queue])
-    if queue == "review":
-        params["review_flags"] = list(REVIEW_FLAGS)
     if queue == "mine":
-        params["me"] = str(user_id)
-    if queue == "specialist":
-        params["specialist_kinds"] = list(SPECIALIST_KINDS)
+        params |= owner
     for name, value, condition in (
         ("status", status, "t.status = :status"),
         ("reason", reason, "t.status_reason = :reason"),
@@ -162,8 +185,11 @@ async def ticket_list(
     rows = (await session.execute(text(sql), params)).all()
     items = [m.TicketSummary(**_summary(r, now)) for r in rows[:LIST_PAGE]]
     more = len(rows) > LIST_PAGE
+    counts = (await session.execute(_COUNTS, _QUEUE_PARAMS | owner)).one()
     return m.TicketList(
-        items=items, next_cursor=str(rows[LIST_PAGE - 1].position) if more else None
+        items=items,
+        next_cursor=str(rows[LIST_PAGE - 1].position) if more else None,
+        counts=m.TicketCounts(to_do=counts.to_do, mine=counts.mine),
     )
 
 
@@ -184,6 +210,7 @@ def _summary(r: Row[Any], now: datetime) -> dict[str, Any]:
         "overdue": late,
         "has_held_reply": r.has_held_reply,
         "new_message": r.new_message,
+        "waits_for": r.waits_for,
         "created_at": r.created_at,
         "updated_at": r.updated_at,
     }
@@ -199,7 +226,7 @@ async def ticket_detail(
     wall_now: Callable[[], datetime],
 ) -> m.TicketDetail | None:
     params = {"t": ticket_id}
-    row = (await session.execute(_ONE, params)).one_or_none()
+    row = (await session.execute(_ONE, params | _QUEUE_PARAMS)).one_or_none()
     if row is None:
         return None
     ticket = await session.get_one(Ticket, ticket_id)

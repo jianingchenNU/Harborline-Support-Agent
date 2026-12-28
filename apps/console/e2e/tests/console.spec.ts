@@ -54,7 +54,7 @@ async function openFromList(
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: area }).click();
   if (queue) {
     await page
-      .getByRole("navigation", { name: "Queues" })
+      .getByRole("navigation", { name: "Lists" })
       .getByRole("link", { name: queue })
       .click();
   }
@@ -314,7 +314,7 @@ const THANKS = "Thank you for the photo. It helped us to decide quickly.";
 
 test("the held reply is changed, released with a double click and sent once", async () => {
   const { page } = sam;
-  await openFromList(page, "Tickets", DAMAGE, "Review");
+  await openFromList(page, "Tickets", DAMAGE, "To do");
   const held = section(page, "Held reply");
   await expect(held).toContainText("469.44", AGENT_WORKS);
   damagePage = page.url();
@@ -358,7 +358,7 @@ test("the audit trail names every person", async () => {
 
 test("the text of the hostile email is only text", async () => {
   const { page } = sam;
-  await openFromList(page, "Tickets", HOSTILE, "Review");
+  await openFromList(page, "Tickets", HOSTILE, "To do");
   await expect(page.getByRole("list", { name: "Flags" })).toContainText("Suspected injection");
   const message = page.getByRole("article", { name: "Message received" });
   await expect(message).toContainText(
@@ -369,12 +369,12 @@ test("the text of the hostile email is only text", async () => {
 });
 
 /**
- * Takes a ticket from the list "Review", writes to the buyer and sends that with a double click.
+ * Takes a ticket from the list "To do", writes to the buyer and sends that with a double click.
  * With `image` the text begins with a draft of the AI, and that form is the picture.
  */
 async function answerByHand(ticket: string, address: string, text: string, image?: string) {
   const { page } = lee;
-  await openFromList(page, "Tickets", ticket, "Review");
+  await openFromList(page, "Tickets", ticket, "To do");
   await page.getByRole("button", { name: "Take ticket…" }).click();
   await page.getByRole("button", { name: "Yes, take the ticket" }).click();
   await expect(page.getByText("You have taken this ticket.").first()).toBeVisible();
@@ -413,8 +413,10 @@ test("Lee answers the two emails that the agent left to a person", async () => {
     "Tickets",
   ]);
   await page.getByRole("link", { name: "Tickets" }).first().click();
-  await page.getByRole("link", { name: "Specialist", exact: true }).click();
-  await expect(page.getByText("No tickets in this queue")).toBeVisible();
+  await expect(page.getByRole("link", { name: /^To do \(\d+\)$/ })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 
   await answerByHand(
     HOSTILE,
@@ -426,7 +428,7 @@ test("Lee answers the two emails that the agent left to a person", async () => {
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Tickets" })
     .click();
-  await page.getByRole("link", { name: "Mine", exact: true }).click();
+  await page.getByRole("link", { name: /^Mine/ }).click();
   for (const ticket of [HOSTILE, UNANSWERED])
     await expect(page.getByRole("row").filter({ hasText: ticket })).toContainText(
       "Awaiting customer",
@@ -455,7 +457,7 @@ test("Lee closes an answered ticket with a reason", async () => {
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: "Tickets" })
     .click();
-  await page.getByRole("link", { name: "Mine", exact: true }).click();
+  await page.getByRole("link", { name: /^Mine/ }).click();
   await expect(page.getByRole("link", { name: HOSTILE, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: UNANSWERED, exact: true })).toHaveCount(0);
   expect(await mailsTo(UNANSWERED_SENDER)).toHaveLength(1); // closing sends nothing

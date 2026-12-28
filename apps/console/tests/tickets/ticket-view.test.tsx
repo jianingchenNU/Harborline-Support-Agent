@@ -135,7 +135,6 @@ test("a message of someone who is not the ticket's buyer is labelled", async () 
 });
 
 test("classification, findings, age, actions", async () => {
-  const written = new Date(Date.now() - 3 * 3_600_000 - 60_000).toISOString();
   show(
     detail({
       messages: [
@@ -155,7 +154,7 @@ test("classification, findings, age, actions", async () => {
       ],
       drafts: [
         draft({
-          created_at: written,
+          created_at: "2026-12-08T06:59:00Z", // the age counts to `read_at`, not to this clock
           findings: [{ check: "untraced_number", detail: "The number 12", source: "guard" }],
         }),
       ],
