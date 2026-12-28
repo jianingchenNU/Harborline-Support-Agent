@@ -69,10 +69,11 @@ async def test_the_accounts_have_no_token_until_the_file_is_written(
         ("Sam", ["supervisor"]),
         ("Fei", ["finance"]),
         ("Lee", ["specialist"]),
+        ("Cora", ["compliance"]),
     ]
-    assert await one(env, count) == 3, "none for the account of make demo"
+    assert await one(env, count) == 4, "none for the account of make demo"
     limit = datetime.now(UTC) + timedelta(days=1)
-    assert await one(env, count + " AND p.expires_at <= :limit", limit=limit) == 3
+    assert await one(env, count + " AND p.expires_at <= :limit", limit=limit) == 4
     printed = capfd.readouterr()
     assert "hlpat_" not in printed.out + printed.err
 

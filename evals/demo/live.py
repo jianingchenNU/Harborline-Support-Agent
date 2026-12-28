@@ -33,7 +33,7 @@ def introduction(address: str, file: Path, mailbox: str) -> list[str]:
         "",
         "LIVE MODE IS ON: real models answer, and that costs money (at most USD 0.50 per UTC day).",
         f"Open {address} (localhost, not 127.0.0.1: sign-in needs it).",
-        f"Access tokens of Sam, Fei and Lee, for this demo only: {file.absolute()}",
+        f"Access tokens of Sam, Fei, Lee and Cora, for this demo only: {file.absolute()}",
         "Then choose “Write as a buyer”. docs/demo.md says what to try.",
         f"The replies arrive in the test mailbox: {mailbox}",
         "To end live mode: make up (the dev stack), make demo, or make down.",

@@ -707,7 +707,8 @@ any SOP runs. `escalate` (one recorded effect, actor `system`, no reply, no tool
 may change the ticket, status `escalated` to `compliance` with the first reason in table order
 (`payment_details_change`, `legal_or_chargeback`, `tier_r4`, `sanctions_hit`, `verdict_escalate`,
 `bec_suspected`), the R4 intent as primary intent, flag `sanctions_hit` and `ticket.sanctions_hit`
-on a hit, watcher `role:supervisor` for legal or chargeback, `ticket.escalated` with
+on a hit, watcher `role:supervisor` for legal or chargeback, the priority at least `high` with a
+due time by the FR-SLA-01 hours (M10.4; an earlier one stays), `ticket.escalated` with
 `open_approvals`; for one who may not, only the flag `escalation_signal` and its event; always a
 case file (headers, sender, intents, entities, SOP facts, proposals, verdicts; no body text) and
 notifications to `pool:compliance` (+ `pool:supervisor` for legal or chargeback). The gate's
@@ -846,7 +847,8 @@ automatic replies to that address in the last 24 h (outbound rows of kind `reply
 the decline after a human's rejection. Holds, first match wins: `taken_over`, `escalated`
 (also a not-actionable flag other than the latch), `human_requested`, `injection_suspected`
 (owner change E: at every level), `unverified_sender` (change A), `unverified_recipient`,
-`reply_rate_limited` (3 automatic replies already: features/01), `decline_review`, then the
+`reply_rate_limited` (3 automatic replies already: features/01; a person's release is not limited,
+M10.3), `decline_review`, then the
 autonomy table `autonomy_review`:
 
 | Draft kind | No action | Auto-executed action | Approved, executed action |
@@ -1048,7 +1050,8 @@ sop_call_tool → … → sop_gather → sop_extract → sop_decide → sop_prop
   `step_budget_exceeded`; a model failure → `model_unavailable`.
 - `sop_call_tool`: the proposal through `McpToolCaller` (built from `run_identity_from_state`
   and the allowlist): refused before any request as `reserved_key`, `unknown_tool`,
-  `tool_not_allowed` (event `sop.tool_not_allowed`, ticket flag `tool_not_allowed`) or
+  `tool_not_allowed` (event `sop.tool_not_allowed`; ticket flag `tool_not_allowed` only when the
+  tool is not a known read tool, M10.6) or
   `invalid_arguments`, the refusal goes back to the model; else sent with a timeout of
   `TOOL_TIMEOUT_S` = 10 s (`agent.runs.lease.TOOL_CALL_TIMEOUT_S`). A typed result is a fact; an
   `Unavailable` error, a timeout or a transport failure → `erp_unavailable` (no retry); another
@@ -1789,7 +1792,8 @@ or address before connecting; its errors carry the exception class only.
   `classify`, model unavailable, schema failure); kept for a low-confidence message.
   `tickets.primary_intent` is written once, at the first triage. `tickets.priority` ∈
   `low | normal | high | critical` (NULL before the first accepted classification) and
-  `sla_due_at` are written only by node `update_ticket` from an accepted classification
+  `sla_due_at` are written by node `update_ticket` from an accepted classification and by node
+  `escalate` (at least `high`, M10.4)
   (§4.1: priority = mapped urgency, only raised; SLA rule per message; owner 2026-12-17)
 - `attachments` (id, message_id, filename, mime, size, uri, sha256, extracted_text,
   vision_summary, quarantined, quarantine_reason) — M3.2: `uri` = `s3://<bucket>/attachments/
