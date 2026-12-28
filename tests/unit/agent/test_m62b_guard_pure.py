@@ -158,6 +158,7 @@ def test_a_clean_draft_has_no_code_finding() -> None:
         ("discount", {"body": "You get 5% off."}, "unauthorized_discount"),
         ("date", {"body": "It arrives on 2026-12-30."}, "untraced_commitment"),
         ("internal data", {"body": "Our cost price and margin are internal."}, "internal_data"),
+        ("system code", {"body": "Your order is IN_PRODUCTION."}, "system_code"),
         ("pii", {"body": "Ask lars.holm@kystbo.example."}, "other_party_pii"),
         (
             "account data",
