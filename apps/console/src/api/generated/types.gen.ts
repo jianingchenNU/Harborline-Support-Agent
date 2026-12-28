@@ -641,6 +641,12 @@ export type CloseBody = {
      * A note; required with `other`.
      */
     text?: string;
+    /**
+     * Last Message Id
+     *
+     * The newest inbound message the person has seen. With a newer one: 409 `new_message`.
+     */
+    last_message_id?: string | null;
 };
 
 /**
@@ -1016,7 +1022,7 @@ export type ErrorBody = {
     /**
      * Error
      */
-    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'reply_in_progress' | 'no_verified_address' | 'reply_exists' | 'draft_in_progress' | 'too_many_drafts' | 'draft_not_usable' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused' | 'not_in_public_demo' | 'too_many_requests' | 'demo_not_ready';
+    error: 'unauthenticated' | 'validation_error' | 'origin_not_allowed' | 'role_not_permitted' | 'requester_cannot_approve' | 'no_missing_key_for_role' | 'distinct_approvers_required' | 'not_found' | 'not_pending' | 'stale_revision' | 'ticket_not_actionable' | 'stale_draft' | 'not_held' | 'not_releasable' | 'not_discardable' | 'newer_message' | 'ticket_closed' | 'reply_in_progress' | 'new_message' | 'no_verified_address' | 'reply_exists' | 'draft_in_progress' | 'too_many_drafts' | 'draft_not_usable' | 'not_ticket_owner' | 'already_decided' | 'edit_not_allowed' | 'edit_currency_mismatch' | 'invalid_amount' | 'edit_exceeds_proposed_amount' | 'edit_rejected_by_policy' | 'reply_text_rejected' | 'mint_failed' | 'mint_refused' | 'not_in_public_demo' | 'too_many_requests' | 'demo_not_ready';
     /**
      * Status
      *
@@ -2911,7 +2917,7 @@ export type TicketsCloseErrors = {
      */
     404: ErrorBody;
     /**
-     * The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`
+     * The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`, `new_message`
      */
     409: ErrorBody;
     /**

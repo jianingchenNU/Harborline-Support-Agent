@@ -20,7 +20,7 @@ test.each([
   ["DraftsRelease", 11],
   ["ReplyCheck", 8],
   ["ReplyTarget", 3],
-  ["TicketsClose", 8],
+  ["TicketsClose", 9],
   ["RepliesCreate", 12],
   ["DraftRequestsCreate", 11],
   ["DraftRequestsGet", 5],

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useDecision } from "@/hooks/use-decision";
+import { labelOf } from "@/lib/labels";
 import { ticketPath } from "@/lib/ticket-links";
 
 const REASONS: Readonly<Record<CloseBody["reason"], string>> = {
@@ -46,14 +47,39 @@ export function CloseTicket({ ticket }: { ticket: TicketDetail }) {
   );
 }
 
+/**
+ * What happened since the person opened the form that they must see first; null when nothing did.
+ * Our own reply going out is not such a change: it adds a sent message, and the ticket then waits
+ * for the customer.
+ */
+function changeSince(seen: TicketDetail, ticket: TicketDetail): string | null {
+  const known = new Set(seen.messages.map(({ id }) => id));
+  const added = ticket.messages.filter((m) => m.direction === "inbound" && !known.has(m.id));
+  if (added.some((m) => m.from_ticket_buyer)) return "The buyer wrote again.";
+  if (added.length > 0) return "A new message arrived on this ticket.";
+  if (ticket.assignee?.user_id !== seen.assignee?.user_id) {
+    return ticket.assignee === null
+      ? "Nobody has this ticket any more."
+      : `${ticket.assignee.name ?? "Somebody else"} has this ticket now.`;
+  }
+  if (ticket.status !== seen.status && ticket.status !== "awaiting_customer") {
+    return `Somebody changed the status to “${labelOf("ticket", ticket.status).text}”.`;
+  }
+  return null;
+}
+
+const versionOf = ({ status, assignee, messages }: TicketDetail): string =>
+  `${status} ${assignee?.user_id ?? ""} ${messages.length}`;
+
 function CloseForm({ ticket, onClose }: { ticket: TicketDetail; onClose: () => void }) {
   const id = useId();
   const [reason, setReason] = useState<CloseBody["reason"] | "">("");
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const [seen, setSeen] = useState(ticket);
+  const change = changeSince(seen, ticket);
   const decision = useDecision({
-    // A new message, another status or another owner: look at the ticket again first.
-    version: `${ticket.status} ${ticket.assignee?.user_id ?? ""} ${ticket.messages.length}`,
+    version: versionOf(change === null ? seen : ticket),
     send: (body: CloseBody) => api<CloseResult>("POST", `${ticketPath(ticket.id)}/close`, { body }),
     reload: ["/v1/tickets"],
   });
@@ -77,7 +103,8 @@ function CloseForm({ ticket, onClose }: { ticket: TicketDetail; onClose: () => v
       setProblem("Write the reason.");
     } else {
       setProblem(null);
-      void decision.decide({ reason, text: text.trim() });
+      const last = seen.messages.findLast(({ direction }) => direction === "inbound");
+      void decision.decide({ reason, text: text.trim(), last_message_id: last?.id ?? null });
     }
   }
 
@@ -88,7 +115,16 @@ function CloseForm({ ticket, onClose }: { ticket: TicketDetail; onClose: () => v
         <li>A closed ticket cannot be opened again.</li>
         <li>A later mail of the buyer opens a new ticket, which the agent works on again.</li>
       </ul>
-      <ConflictNotice decision={decision} />
+      <ConflictNotice
+        decision={{
+          ...decision,
+          decideAgain: () => {
+            setSeen(ticket);
+            decision.decideAgain();
+          },
+        }}
+        change={change}
+      />
       <Label htmlFor={`${id}-reason`}>Reason</Label>
       <select
         id={`${id}-reason`}

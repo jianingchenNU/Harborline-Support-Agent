@@ -117,6 +117,7 @@ is sent a second time by itself.
 | `newer_message` | the buyer wrote again after the draft (an own reply: after the page was read) | |
 | `ticket_closed` | the ticket is closed | |
 | `reply_in_progress` | a released reply of the ticket is not sent yet, so it cannot be closed | |
+| `new_message` | a message came in after the one the person had seen (`last_message_id`), so the ticket is not closed | |
 | `no_verified_address` | no message of a verified contact of the buyer, so no address to send to | |
 | `reply_exists` | the `reply_id` is taken: another text, another person, or the worker held it | |
 | `draft_in_progress` | a draft asked for on this ticket is not ready yet | |
@@ -257,7 +258,9 @@ sets to `yes` instead of passing a key on). The message never shows a value.
 and waits up to 25 s; without an answer `model_check` is `not_checked`. The text waits in Valkey for at most a
 minute and is not in the job's arguments. Sending a reply and deciding an approval never wait for it.
 
-**Close (M7b.4).** Only the ticket's assignee, with the same errors as an own reply. The body is `{reason, text}`:
+**Close (M7b.4).** Only the ticket's assignee, with the same errors as an own reply. The body is `{reason, text,
+last_message_id}`; with a newer inbound message than `last_message_id` the answer is `new_message` (M10.10;
+the console always sends it, without it nothing is compared). `reason` is one of
 `answered`, `solved_elsewhere`, `duplicate`, `spam`, `no_answer_needed`, or `other`, which needs a text. The
 ticket becomes `closed` from any status, no mail is sent, and `ticket.closed` names the person. The same
 request again gives the same 200. Refused (`reply_in_progress`) while a released reply has no mail row or its

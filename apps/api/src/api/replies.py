@@ -312,7 +312,14 @@ def build_router(
     ) -> Any:
         try:
             async with session_factory() as session, session.begin():
-                await close_ticket(session, user, ticket_id, body.reason, body.text)
+                await close_ticket(
+                    session,
+                    user,
+                    ticket_id,
+                    body.reason,
+                    body.text,
+                    last_message_id=body.last_message_id,
+                )
         except ApiError as err:
             return err.response()
         return m.CloseResult(ticket_id=ticket_id, status="closed")

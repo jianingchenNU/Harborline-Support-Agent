@@ -108,6 +108,7 @@ ErrorCode = Literal[
     "newer_message",
     "ticket_closed",
     "reply_in_progress",
+    "new_message",
     "no_verified_address",
     "reply_exists",
     "draft_in_progress",
@@ -927,6 +928,11 @@ class CloseBody(_Model):
         "answered", "solved_elsewhere", "duplicate", "spam", "no_answer_needed", "other"
     ]
     text: Comment = Field(default="", description="A note; required with `other`.")
+    last_message_id: UUID | None = Field(
+        default=None,
+        description="The newest inbound message the person has seen. With a newer one: 409"
+        " `new_message`.",
+    )
 
     @model_validator(mode="after")
     def _other_says_why(self) -> CloseBody:

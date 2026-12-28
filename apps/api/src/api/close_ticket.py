@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.held_reply import MESSAGE_SEQ
 from api.approvals.errors import ApiError
 from api.auth import AuthenticatedUser
 from api.own_reply import require_owner
@@ -32,10 +33,23 @@ _ON_ITS_WAY = text(
 )
 
 
+_NEWEST_INBOUND = text(
+    "SELECT m.id FROM app.messages m WHERE m.ticket_id = :t AND m.direction = 'inbound'"  # noqa: S608
+    f" ORDER BY m.received_at DESC, {MESSAGE_SEQ} DESC, m.id DESC LIMIT 1"
+)
+
+
 async def close_ticket(
-    session: AsyncSession, user: AuthenticatedUser, ticket_id: UUID, reason: str, note: str
+    session: AsyncSession,
+    user: AuthenticatedUser,
+    ticket_id: UUID,
+    reason: str,
+    note: str,
+    *,
+    last_message_id: UUID | None = None,
 ) -> None:
-    """Close, or raise `ApiError`; returns also when this person closed it like this before."""
+    """Close, or raise `ApiError`; returns also when this person closed it like this before.
+    `last_message_id`: the newest inbound message the person has seen; None: not checked."""
     ticket = await session.get(Ticket, ticket_id, with_for_update=True, populate_existing=True)
     if ticket is None:
         raise ApiError(404, "not_found")
@@ -52,6 +66,10 @@ async def close_ticket(
         if last is not None and last.actor == actor and last.payload == payload:
             return
         raise ApiError(409, "ticket_closed")
+    if last_message_id is not None:
+        newest = await session.scalar(_NEWEST_INBOUND, {"t": ticket_id})
+        if newest != last_message_id:
+            raise ApiError(409, "new_message")
     if await session.scalar(_ON_ITS_WAY, {"t": ticket_id}):
         raise ApiError(409, "reply_in_progress")
     await set_status(session, ticket, TicketStatus.CLOSED, reason=reason, actor=actor)

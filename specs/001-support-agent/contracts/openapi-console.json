@@ -1313,10 +1313,11 @@
             }
           },
           "409": {
-            "description": "The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`",
+            "description": "The state changed: load it again and decide again: `ticket_closed`, `reply_in_progress`, `new_message`",
             "x-error-codes": [
               "ticket_closed",
-              "reply_in_progress"
+              "reply_in_progress",
+              "new_message"
             ],
             "content": {
               "application/json": {
@@ -3772,6 +3773,19 @@
             "title": "Text",
             "description": "A note; required with `other`.",
             "default": ""
+          },
+          "last_message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message Id",
+            "description": "The newest inbound message the person has seen. With a newer one: 409 `new_message`."
           }
         },
         "additionalProperties": false,
@@ -4425,6 +4439,7 @@
               "newer_message",
               "ticket_closed",
               "reply_in_progress",
+              "new_message",
               "no_verified_address",
               "reply_exists",
               "draft_in_progress",
