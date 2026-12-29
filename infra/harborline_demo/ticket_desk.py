@@ -20,10 +20,7 @@ import transcript
 
 VERSION = "compose-v1"
 LOCKS = [threading.Lock() for _ in range(128)]
-BUYERS = {
-    "B-12931": "rita.porter@robinson-and-sons.example",
-    "B-17873": "kayleigh.smith@fisher-llc.example",
-}
+BUYERS = policy.BUYERS
 POST = {"/takeover", "/draft-requests", "/reply-check", "/replies"}
 POLL = re.compile("/draft-requests/(" + broker.UUID + ")")
 TARGET = (
@@ -77,11 +74,7 @@ def _session(path, sid, workspace):
             "unauthenticated",
             401,
         )
-        db.execute("""CREATE TABLE IF NOT EXISTS compose_checks(
-                   ticket TEXT PRIMARY KEY,sid TEXT NOT NULL,mid TEXT NOT NULL,
-                   user_id TEXT NOT NULL,digest TEXT NOT NULL,expires INTEGER NOT NULL)""")
-        db.execute("DELETE FROM compose_checks WHERE expires<=?", (pair.now(),))
-        yield db
+        yield
 
 
 def _context(token, workspace, user, ticket, *, take=False):
@@ -96,47 +89,17 @@ def _context(token, workspace, user, ticket, *, take=False):
     turns = log["turns"]
     row = broker._request(token, "GET", path)
     require(row.get("id") == ticket and row.get("ticket_no") == log["ticket_no"])
-    require(
-        row["status"] in ("human_review", "awaiting_customer", "in_progress")
-        and row["escalated_to"] is None
-        and row["has_held_reply"] is False
-        and row["held_reply"] is None
-        and row["approvals"] == []
-        and row["executed_actions"] == []
-        and row["flags"] == [],
-        "approval_or_restricted_case_no_manual_email",
-    )
-    contact = BUYERS.get(row["buyer_id"])
-    messages = [m for m in row["messages"] if m["direction"] == "inbound"]
-    require(
-        contact
-        and len(messages) == len(turns)
-        and messages
-        and all(
-            m["id"] == t["message_id"]
-            and m["sender_verified"] is True
-            and m["from_ticket_buyer"] is True
-            and m["from_addr"] == contact
-            and m["processed_at"]
-            for m, t in zip(messages, turns, strict=True)
-        ),
-        "verified_buyer_or_message_has_changed",
-    )
-    require(
-        not (messages[-1].get("classification") or {}).get("injection_suspected"),
-        "suspicious_message_no_manual_email",
-    )
     owner = row["assignee"]
-    if owner is None:
-        require(take and row["status"] != "in_progress", "take_the_ticket_before_writing")
-    else:
+    if owner is not None:
         require(
-            owner.get("user_id") == user
-            and owner.get("name") == "Sam"
-            and row["status"] == "in_progress",
+            owner.get("user_id") == user and owner.get("name") == "Sam",
             "not_ticket_owner",
             403,
         )
+    issue = policy.restriction(row, turns)
+    require(not issue, issue)
+    require(owner is not None or take, "take_the_ticket_before_writing")
+    contact = BUYERS[row["buyer_id"]]
     mid = turns[-1]["message_id"]
     dest = broker._request(token, "GET", path + "/reply-target")
     require(
@@ -144,6 +107,23 @@ def _context(token, workspace, user, ticket, *, take=False):
         "verified_buyer_or_message_has_changed",
     )
     return row, turns, mid
+
+
+def review_status(token, workspace, ticket):
+    """A GET-only check. A ledger slot alone cannot guarantee a valid takeover."""
+    try:
+        row, _, _ = _context(token, workspace, _sam(token), ticket, take=True)
+    except broker.Refused as exc:
+        if exc.answer["error"] in {
+            "verified_buyer_or_message_has_changed",
+            "approval_or_restricted_case_no_manual_email",
+            "suspicious_message_no_manual_email",
+            "not_ticket_owner",
+            "wait_for_message_processing",
+        }:
+            return exc.answer["error"]
+        return "checking_ticket"
+    return "owned" if row["assignee"] else "available"
 
 
 def _draft(data, mid, requested=None):
@@ -219,8 +199,8 @@ def _blocked(result):
 
 
 def _review_key(text, row, turns):
-    # Bind a single-use success to the facts and sender reviewed, not volatile
-    # response fields such as read_at or overdue, nor merely the subject or PO.
+    # Compare the sender and ticket before and after each check. This key cannot
+    # detect a change at the ERP, so it never authorizes a later send.
     context = {
         k: row.get(k)
         for k in (
@@ -290,17 +270,12 @@ def _dispatch(method, target, body, workspace, role, token, ticket, suffix, visi
                     "takeover_changed_refresh_the_ticket",
                 )
                 row, _, _ = _context(token, workspace, user, ticket)
-            return dict(ticket_id=ticket, status=row["status"], assignee_id=user, open_approvals=[])
+            # Project the Gmail work item just like email_truth._summary.
+            return dict(ticket_id=ticket, status="in_progress", assignee_id=user, open_approvals=[])
         if suffix == "/reply-target":
             return dict(message_id=mid, to_addr=TARGET)
         if poll:
-            proposal = _draft(call("GET", target), mid, poll[1])
-            if proposal["status"] == "ready":
-                # The original guard uses the evidence of the latest AI draft.
-                # A new set of facts must not use an older text check.
-                with _session(visitors, sid, workspace) as db:
-                    db.execute("DELETE FROM compose_checks WHERE ticket=?", (ticket,))
-            return proposal
+            return _draft(call("GET", target), mid, poll[1])
         if suffix == "/draft-requests":
             instruction = data.get("instruction", "")
             require(
@@ -312,8 +287,6 @@ def _dispatch(method, target, body, workspace, role, token, ticket, suffix, visi
                 ),
                 "use_a_short_instruction_without_personal_details",
             )
-            with _session(visitors, sid, workspace) as db:
-                db.execute("DELETE FROM compose_checks WHERE ticket=?", (ticket,))
             prompt = (
                 INSTRUCTION + instruction if len(INSTRUCTION + instruction) <= 500 else instruction
             )
@@ -322,17 +295,23 @@ def _dispatch(method, target, body, workspace, role, token, ticket, suffix, visi
         require(isinstance(text, str) and text.strip(), "validation_error")
         text = text.replace("\r\n", "\n").strip()
         key = _review_key(text, row, turns)
-        if suffix == "/reply-check":
-            require(set(data) == {"reply_text"}, "validation_error")
-            with _session(visitors, sid, workspace) as db:
-                db.execute("DELETE FROM compose_checks WHERE ticket=?", (ticket,))
+
+        def check_now():
             result = _check(token, path, text)
             if not _blocked(result):
-                with _session(visitors, sid, workspace) as db:
-                    db.execute(
-                        "INSERT OR REPLACE INTO compose_checks VALUES(?,?,?,?,?,?)",
-                        (ticket, sid, mid, user, key, pair.now() + policy.CHECK_TTL),
-                    )
+                require(_sam(token) == user)
+                fresh, fresh_turns, latest = _context(token, workspace, user, ticket)
+                require(
+                    latest == mid and key == _review_key(text, fresh, fresh_turns),
+                    "ticket_changed_review_the_latest_message",
+                )
+            return result
+
+        if suffix == "/reply-check":
+            require(set(data) == {"reply_text"}, "validation_error")
+            result = check_now()
+            with _session(visitors, sid, workspace):
+                pass
             return result
         # This is the existing React form's explicit 'Send the reply' action.
         require(
@@ -349,27 +328,10 @@ def _dispatch(method, target, body, workspace, role, token, ticket, suffix, visi
             require(uuid(suggestion), "validation_error")
             ref = _draft(call("GET", path + "/draft-requests/" + suggestion), mid, suggestion)
             require(ref.get("status") == "ready" and ref.get("body_text"), "draft_not_ready")
-        with _session(visitors, sid, workspace) as db:
-            checked = (
-                db.execute(
-                    "DELETE FROM compose_checks WHERE ticket=? AND sid=? AND mid=? AND "
-                    "user_id=? AND digest=? AND expires>?",
-                    (ticket, sid, mid, user, key, pair.now()),
-                ).rowcount
-                == 1
-            )
-        # An explicit send is a request to check and deliver exactly this body.
-        # If the preview is stale or never ran, run the same checks inline.
-        if not checked:
-            result = _check(token, path, text)
-            if _blocked(result):
-                raise broker.Refused(422, "reply_text_rejected", findings=result["findings"])
-        require(_sam(token) == user)
-        fresh, fresh_turns, latest = _context(token, workspace, user, ticket)
-        require(
-            latest == mid and key == _review_key(text, fresh, fresh_turns),
-            "ticket_changed_review_the_latest_message",
-        )
+        # A fresh ERP read and model review are required even for identical text.
+        result = check_now()
+        if _blocked(result):
+            raise broker.Refused(422, "reply_text_rejected", findings=result["findings"])
         with _session(visitors, sid, workspace):
             policy.confirm(
                 workspace, ticket, mid, user, data["reply_id"], text, suggestion is not None

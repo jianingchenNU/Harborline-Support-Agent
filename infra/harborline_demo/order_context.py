@@ -1,5 +1,4 @@
 # Match literal CJK punctuation and typographic apostrophes in buyer mail.
-# ruff: noqa: RUF001
 """Bind verified demo questions to new, buyer-scoped reads in the original order SOP.
 
 No mailbox, SMTP, model or ERP access here. The worker proposes reads only.
@@ -12,9 +11,13 @@ from __future__ import annotations
 
 import re
 import runpy
-import unicodedata
+from dataclasses import replace
+from datetime import UTC, datetime
 from datetime import date as _calendar_date
 from uuid import UUID
+
+GUIDANCE = ""
+MANUAL_SOURCES = {}
 
 SAMPLES = {
     "RO-1013": ("B-12931", "rita.porter@robinson-and-sons.example"),
@@ -84,10 +87,18 @@ _CHANGED = re.compile(
 )
 _MID = re.compile(r"<live-([0-9a-f]{40})@harborline\.example>")
 _ETA = re.compile(
-    r"\b(?:eta|arriv\w*|deliver\w*|when (?:can|will|should) (?:i|we) expect)\b"
-    r"|到货|到港|到达|送达|抵达|什么时候到",
+    r"\b(?:eta|arriv\w*|deliver\w*|when (?:to|(?:can|will|should|could) (?:i|we)) expect"
+    r"|when (?:can|will|should|could) (?:i|we) (?:get|receive) it|when is it due"
+    r"|ankunft|ankommen|liefertermin|livraison|llegada|entrega|consegna|aankomst)\b"
+    r"|到货|到貨|到港|到达|到達|送达|送達|抵达|抵達|什么时候到|什麼時候到|何时到|多久能收到",
     re.I,
 )
+
+
+def human_request(text):
+    """Mirror agent.human_request's first non-empty line on the standalone listener."""
+    line = next((line for line in text.splitlines() if line.strip()), "")
+    return line.strip(" \t\r\n\f\v.!?:,;\"'*").lower() == "human"
 
 
 def normalize_followup(text, ref, buyer):
@@ -108,76 +119,152 @@ def normalize_followup(text, ref, buyer):
     refs = {m.upper() for m in _ID.findall(text)}
     if refs - {ref}:
         return None
-    return text if refs else f"Regarding PO {ref}:\n\n{text}"
+    # A context prefix would hide HUMAN from the worker's first-line latch.
+    return text if refs or human_request(text) else f"Regarding PO {ref}:\n\n{text}"
 
 
 def arrival_question(text):
     return bool(_ETA.search(text))
 
 
-# A date may be projected as not firm ONLY when the current draft explicitly
-# qualifies arrival. A dated statement, a quote or the first turn alone is not enough.
-_UNCERTAIN = re.compile(
-    r"\b(?:not (?:yet )?(?:been )?(?:a )?(?:confirmed|guaranteed|firm|fixed|final)"
-    r"|no (?:confirmed|firm|definite|fixed|guaranteed|final)"
-    r"|(?:cannot|can['\u2019]t|unable to) (?:yet )?(?:confirm|guarantee)"
-    r"|(?:do not|don['\u2019]t) (?:yet )?have a (?:confirmed|firm|definite|fixed|final)"
-    r"|unconfirmed|tentative(?:ly)?|provisional(?:ly)?"
-    r"|estimated? (?:date of )?(?:arrival|delivery)|(?:planned|expected) (?:arrival|delivery)"
-    r"|(?:eta|arrival date|delivery date|date) (?:is |remains )?(?:only )?(?:an? )?"
-    r"(?:estimate|plan(?:ned)?|subject to change)"
-    r"|(?:planned|estimated) date (?:only|and may change)|(?:current )?plan shows arrival)\b"
-)
-_CONFLICT = re.compile(
-    r"\?|\b(?:arrived|delivered|received|completed|landed|actual|confirmed|confirm\w*|final"
-    r"|guarantee\w*|promis\w*|fixed|definite|certain|firm|will|shall|wrong|incorrect"
-    r"|other|different|another|cancel\w*|unable|not an? (?:plan|estimate)|"
-    r"(?:not|cannot|could not|unable to) (?:be )?(?:match\w*|find|identif\w*|locate\w*)"
-    r"|no longer|not (?:planned|expected|estimated|tentative|provisional))\b"
-)
+# The view checks the sales order against the buyer and public PO before projection.
+_EVENT_TYPES = {"DEPA": "TRANSPORT", "ARRI": "TRANSPORT", "GTOT": "EQUIPMENT", "DISC": "EQUIPMENT"}
 
 
-def shipping_conflict(body):
-    # Never let a former receipt turn contradictory or pending dispatch into "shipped".
-    plain = " ".join(unicodedata.normalize("NFKC", body).casefold().split())
-    return bool(
-        re.search(
-            r"\b(?:not|never|no|cannot|unable|unsure|unverified|unconfirmed|pending|"
-            r"unshipped|undispatched|awaiting|cancel\w*|mistake\w*|incorrect\w*|wrong|"
-            r"correction|retract\w*|on hold|backorder\w*|hasn['’]t|haven['’]t|isn['’]t|"
-            r"wasn['’]t|didn['’]t|won['’]t|can['’]t|yet to|still at|to be shipped|"
-            r"scheduled to|will ship|will depart)\b|未发货|未發貨|尚未|没有发|取消发货",
-            _UNCERTAIN.sub(" ", plain),
+def _events(rows, *, tracking=False):
+    """Normalize only the milestones needed for delivery, using the MCP wire keys.
+
+    The simulator preserves plans when events actually occur. Identical
+    container events are common, and are one fact for this public summary.
+    """
+    if not isinstance(rows, list) or not rows:
+        return None
+    found = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        code = row.get("eventCode" if tracking else "code")
+        if not isinstance(code, str) or not code:
+            return None
+        if code not in _EVENT_TYPES:
+            continue
+        loc, kind, raw = row.get("location"), row.get("classifier"), row.get("at")
+        if (
+            (tracking and row.get("eventType") != _EVENT_TYPES[code])
+            or not isinstance(loc, str)
+            or not loc.strip()
+            or kind not in ("ACT", "PLN", "EST")
+            or not isinstance(raw, str)
+        ):
+            return None
+        try:
+            at = datetime.fromisoformat(raw)
+            if at.tzinfo is None:
+                return None
+            at = at.astimezone(UTC)
+        except (ValueError, OverflowError):
+            return None
+        found.add((code, kind, loc, at))
+    return found
+
+
+def _shipment_evidence(order, tracking, arrival):
+    """A dispatch is an actual departure. An estimate cannot establish an arrival."""
+    events = _events(order.get("milestones"))
+    if not events:
+        return "erp_missing"
+    # These demo shipments are direct. An ambiguous route is not evidence.
+    origins = {loc for code, _, loc, _ in events if code == "DEPA"}
+    destinations = {loc for code, _, loc, _ in events if code == "ARRI"}
+    if not origins:
+        return "erp_missing"
+    if len(origins) > 1 or len(destinations) > 1 or origins & destinations:
+        return "erp_conflict"
+    departures = {at for code, k, _, at in events if code == "DEPA" and k == "ACT"}
+    if not departures:
+        return "erp_missing"
+    if len(departures) > 1:
+        return "erp_conflict"
+    depart = next(iter(departures))
+    arrived = {at for c, k, _, at in events if c == "ARRI" and k == "ACT"}
+    # GTOT at origin is empty equipment leaving the depot, not delivery.
+    delivered = {
+        at for c, k, loc, at in events if c == "GTOT" and k == "ACT" and loc not in origins
+    }
+    status = order["status"]
+    if (
+        len(arrived) > 1
+        or (arrived and min(arrived) < depart)
+        or any(
+            c in ("DISC", "GTOT")
+            and k == "ACT"
+            and loc not in origins
+            and (loc not in destinations or not arrived or at < min(arrived))
+            for c, k, loc, at in events
         )
-    )
+        or (status == "SHIPPED" and arrived)
+        or (status != "DELIVERED" and delivered)
+    ):
+        return "erp_conflict"
+    if (status != "SHIPPED" and not arrived) or (status == "DELIVERED" and not delivered):
+        return "erp_missing"
+
+    # compute_eta in erp_gateway.tracking prefers actual > estimate > plan.
+    # MCP omits event creation times so validate membership, never infer which
+    # estimate is newest. The email must never promise a date from this list.
+    dates = set()
+    for kind in ("ACT", "EST", "PLN"):
+        dates = {at.date().isoformat() for c, k, _, at in events if c == "ARRI" and k == kind}
+        if dates:
+            break
+    if arrival and not dates:
+        return "erp_missing"
+    if tracking is not None:
+        if not isinstance(tracking, dict):
+            return "erp_missing"
+        pol, pod = tracking.get("pol"), tracking.get("pod")
+        if not isinstance(pol, str) or not isinstance(pod, str) or not pod.strip():
+            return "erp_missing"
+        if pol not in origins or pol == pod or (destinations and pod not in destinations):
+            return "erp_mismatch"
+        if (
+            tracking.get("status") != status
+            or _events(tracking.get("events"), tracking=True) != events
+        ):
+            return "erp_conflict"
+        eta = tracking.get("eta")
+        if (dates and (not isinstance(eta, str) or eta not in dates)) or (
+            not dates and eta is not None
+        ):
+            return "erp_conflict"
+    return None
 
 
-def arrival_only(body):
-    """A previously sent shipping fact may accompany a *pure* ETA caveat only."""
-    plain = " ".join(body.split()).rstrip(".")
-    return bool(
-        re.fullmatch(
-            r"(?:There is no (?:firm|confirmed|fixed) (?:arrival|delivery) date(?: yet)?|"
-            r"We do not have a (?:firm|confirmed|fixed) (?:arrival|delivery) date(?: yet)?|"
-            r"The (?:arrival|delivery) date has not (?:yet )?been confirmed|"
-            r"The current plan shows arrival(?: at [a-z]{2,30})? on "
-            r"[0-3]?[0-9] (?:January|February|March|April|May|June|July|August|September|October|"
-            r"November|December) 20[0-9]{2}, but this is a planned date and may change)",
-            plain,
-            re.I | re.ASCII,
-        )
-    )
+def choose_shipping(facts, ref, *, arrival: bool):
+    """Render only a verified order fact. Drafts, prior replies and buyer claims are not inputs."""
+    if not isinstance(ref, str) or ref not in SAMPLES or not isinstance(arrival, bool):
+        return "", "erp_unsupported"
+    order = facts.get("order") if isinstance(facts, dict) else None
+    if not isinstance(order, dict) or order.get("versioned") is not True:
+        return "", "erp_missing"
+    if order.get("po_no") != ref or order.get("matched") is not True:
+        return "", "erp_mismatch"
+    status = order.get("status")
+    if status not in ("SHIPPED", "ARRIVED", "DELIVERED"):
+        return "", "erp_unsupported"
+    reason = _shipment_evidence(order, facts.get("tracking"), arrival)
+    if reason:
+        return "", reason
 
-
-def unconfirmed_arrival(body):
-    """Check the screened, current English reply, without its signature."""
-    text = " ".join(unicodedata.normalize("NFKC", body).casefold().split())
-    if _CONFLICT.search(_UNCERTAIN.sub(" ", text)):
-        return False
-    return any(
-        _UNCERTAIN.search(s) and re.search(r"\b(?:arriv(?:e|al|ing)|eta|delivery)\b", s)
-        for s in re.split(r"[.!;]", text)
-    )
+    if status == "DELIVERED":
+        body = f"Your sample order {ref} has been delivered."
+    elif status == "ARRIVED":
+        body = f"Your sample order {ref} has arrived at the destination port."
+    else:
+        body = f"Your sample order {ref} has shipped."
+        if arrival:
+            body += " We are still waiting for a firm arrival date."
+    return body, "shipping_summary"
 
 
 def _reference(message, ticket, buyer):
@@ -343,8 +430,51 @@ def _wrap(gather, spec, load):
     return scoped_gather
 
 
+def _classification_prompt(load):
+    """Add guidance in this worker process only. Keep all verdicts and guards intact."""
+    header, _, guidance = GUIDANCE.partition("\n")
+    version = re.fullmatch(r"<!-- version: (demo-mail-\d+) -->", header)
+    if not version or not guidance.strip():
+        raise RuntimeError("missing-mail-guidance")
+
+    def guided(name):
+        original = load(name)
+        if name != "classify":
+            return original
+        return replace(
+            original,
+            version=f"{original.version} + {version[1]}",
+            text=original.text + "\n\n" + guidance.strip(),
+        )
+
+    return guided
+
+
+def _manual():
+    """The listener only imports this file. Load bundled modules inside the worker only."""
+    import sys
+    from types import ModuleType
+
+    names = ("manual_order", "manual_erp", "manual_check")
+    if tuple(MANUAL_SOURCES) != names or any(name in sys.modules for name in names):
+        raise RuntimeError("unexpected-manual-worker-modules")
+    # runpy starts this file as __main__. Give the reader access to the very
+    # same shipment checks used by the listener, without a sys.path dependency.
+    module = ModuleType("order_context")
+    module._shipment_evidence = _shipment_evidence
+    if sys.modules.setdefault("order_context", module)._shipment_evidence is not _shipment_evidence:
+        raise RuntimeError("unexpected-order-validator")
+    for name in names:
+        module = ModuleType(name)
+        sys.modules[name] = module
+        exec(compile(MANUAL_SOURCES[name], name + ".py", "exec"), module.__dict__)  # noqa: S102
+    module.install()
+
+
 def install():
     """Wire one gather node before compilation. Refuse a different graph contract."""
+    from agent import classify as classifier
+    from agent.nodes import classify as classify_node
     from agent.sop import gather, graph
     from common.tickets.models import Message, Ticket
 
@@ -377,6 +507,15 @@ def install():
     ):
         raise RuntimeError("unexpected-order-sop")
     hook = _wrap(gather, spec, _load)
+    if (
+        classifier.load_prompt is not classify_node.load_prompt
+        or classifier.PROMPT_NAME != "classify"
+    ):
+        raise RuntimeError("unexpected-classification-contract")
+    guided = _classification_prompt(classifier.load_prompt)
+    guided("classify")  # Verify compatibility before polling for any mail.
+    _manual()
+    classifier.load_prompt = classify_node.load_prompt = guided
     graph.NODES = tuple((name, hook if name == gather.NAME else node) for name, node in graph.NODES)
 
 

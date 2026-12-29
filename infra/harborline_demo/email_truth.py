@@ -14,6 +14,8 @@ import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid5
 
+import desk_policy
+import pair
 import transcript
 
 _REQUEST = contextvars.ContextVar("mail_view", default=None)
@@ -34,9 +36,11 @@ _LABELS = {
 _PENDING = {"received", "analyzing", "queued", "sending"}
 _ACTUAL = "Harborline Demo"
 _CUSTOMER = "Verified sender (address hidden)"
-_CONTACTS = {
-    "B-12931": "rita.porter@robinson-and-sons.example",
-    "B-17873": "kayleigh.smith@fisher-llc.example",
+_ISSUES = {
+    "approval_or_restricted_case_no_manual_email": "Restricted ticket or pending approval",
+    "verified_buyer_or_message_has_changed": "No matching verified buyer and email history",
+    "wait_for_message_processing": "Checking the latest message. Please refresh shortly",
+    "suspicious_message_no_manual_email": "Message screening did not clear this request",
 }
 
 
@@ -67,6 +71,10 @@ def _times(row, offset, *keys):
 
 
 def _label(state, reason=""):
+    if state == "review" and reason in desk_policy.ERP_HOLDS:
+        return desk_policy.ERP_HOLDS[reason] + ". No reply went to Gmail"
+    if state == "review" and reason == desk_policy.SUPERSEDED:
+        return "Grouped with the latest question. No separate reply"
     if state == "sent" and reason == "gmail_accepted_sam":
         return "Gmail accepted Sam's reply"
     if state == "sending" and reason == "sam_sending":
@@ -90,46 +98,18 @@ def _summary(row, mail, sam):
     reason = mail.get("reason", "")
     protected = row.get("status") in ("escalated", "awaiting_approval", "closed")
     review = state == "review" and not protected
-    assignee = row.get("assignee")
-    can_own = (
-        assignee.get("name") == "Sam" and row.get("status") == "in_progress"
-        if assignee
-        else row.get("status") in ("human_review", "awaiting_customer")
-    )
-    writable = (
+    checking = (
         sam
         and review
         and mail.get("desk_available") is True
         and turns
         and turns[0]["ordinal"] == 1
         and turns[-1]["state"] == "review"
-        and can_own
-        and not flags
-        and not row.get("held_reply")
-        and not row.get("has_held_reply")
-        and not row.get("approvals")
-        and not row.get("executed_actions")
-        and not row.get("escalated_to")
     )
-    if writable and "messages" in row:
-        # The ticket desk rechecks the full upstream record on every action.
-        # Avoid offering actions on a record already known to be ineligible.
-        inbound = [m for m in row["messages"] if m["direction"] == "inbound"]
-        contact = _CONTACTS.get(row.get("buyer_id"))
-        writable = (
-            contact
-            and len(inbound) == len(turns)
-            and all(
-                m["id"] == t["message_id"]
-                and m.get("sender_verified") is True
-                and m.get("from_addr") == contact
-                and m.get("from_ticket_buyer") is True
-                and m.get("processed_at")
-                for m, t in zip(inbound, turns, strict=True)
-            )
-            and not (inbound[-1].get("classification") or {}).get("injection_suspected")
-        )
-    if writable:
+    issue = desk_policy.restriction(row, turns) if checking else ""
+    if issue == "open_ticket_to_check_review":
+        flags.append("Real email · Open ticket to check reply options")
+    elif checking and not issue:
         if row.get("assignee"):
             flags.append("Real email · Check the text is optional")
             flags.append(
@@ -139,8 +119,20 @@ def _summary(row, mail, sam):
             flags.append("Real email · Take ticket to review and reply as Sam")
     else:
         flags.append("Real email · Read only")
-        if review and sam and turns:
-            flags.append("Manual reply unavailable or expired")
+        if state == "review" and sam and turns:
+            if issue:
+                flags.append(_ISSUES[issue])
+            elif protected or reason not in desk_policy.REASONS:
+                flags.append("This review does not allow a manual email")
+            elif (
+                turns[0]["ordinal"] != 1
+                or turns[0]["received"] + desk_policy.TTL <= pair.now() + 10
+            ):
+                flags.append("The four-hour reply window has closed")
+            elif desk_policy.active():
+                flags.append("Only the current email address can receive a manual reply")
+            else:
+                flags.append("Manual replies are temporarily unavailable")
     if not turns:
         flags.append("Email content unavailable")
     elif turns[0]["ordinal"] > 1:
@@ -285,7 +277,7 @@ def _detail(row, mail, turns, sam):
                 result += " · " + (
                     "See Messages for the Gmail reply"
                     if turn["state"] == "sent" and turn["outbound"]
-                    else _label(turn["state"])
+                    else _label(turn["state"], turn.get("reason"))
                 )
         draft["subject"] = result
     for approval in row.get("approvals", []):

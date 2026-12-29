@@ -1,7 +1,7 @@
 """One Gmail consumer for two isolated Harborline workflows.
 
-Private /live/ keeps its original automatic flow. New linked workspaces may
-release one screened, low-risk reply to the originally verified sender.
+Both routes use the current verified ERP snapshot to render a small public summary.
+Linked workspaces support follow-ups and a separate, checked staff reply.
 Only this process has a real delivery path. Recipients, raw messages and credentials never enter the
 public API. Restart discards pending envelopes without retrying SMTP.
 """
@@ -239,7 +239,8 @@ def inbound(text, mid, ref, timestamp):
 
 
 # Correlate all turns with our internal, verified inbound IDs. Only this
-# turn's autonomous final draft can supply the body for real email.
+# turn's checked final draft can supply evidence. No
+# generated prose even leaves the database. Only the matched view is read.
 # A separate credential has SELECT on only the referenced private columns.
 QUERY = """
 SELECT t.status,t.status_reason,m.processed_at,m.classification,
@@ -266,10 +267,12 @@ SELECT t.status,t.status_reason,m.processed_at,m.classification,
               AND r.direction='outbound' AND r.in_reply_to=m.message_id
               AND r.to_addrs=jsonb_build_array(m.from_addr)
               AND r.from_addr='support@harborline.example' AND r.body_text=d.body_text)
-       THEN d.body_text END AS draft
+       THEN TRUE ELSE FALSE END AS draft_checked,
+       v.erp AS erp
 FROM app.messages m JOIN app.tickets t ON t.id=m.ticket_id
 LEFT JOIN app.outbound_messages o ON o.ticket_id=t.id AND o.message_id=m.id
 LEFT JOIN app.reply_drafts d ON d.id=o.draft_id AND d.ticket_id=t.id AND d.message_id=m.id
+LEFT JOIN app.demo_mail_order_v4 v ON v.draft_id=d.id AND v.ticket_id=t.id AND v.message_id=m.id
 WHERE t.id=$1 AND t.ticket_no=$2 AND m.id=$3 AND m.message_id=$4
   AND m.direction='inbound' AND m.from_addr=$6
 LIMIT 2
@@ -308,13 +311,11 @@ class Backend:
         ):
             raise ValueError("listener config")
         # Import only the deterministic guards, not the provider or the graph.
-        from agent.drafting.render import SIGNATURES, split_signature
         from agent.send_policy import SendFacts, decide_send
         from guards.injection import detect_injection
         from guards.output import pii_findings
 
         self.guards = SimpleNamespace(injection=detect_injection, pii=pii_findings)
-        self.signature, self.split = SIGNATURES["en"], split_signature
         self.rate = lambda n: (
             decide_send(SendFacts(autonomy="L1", draft_kind="reply", recent_replies=n)).send
         )
@@ -367,6 +368,7 @@ class Backend:
                 if len(rows) == 1:
                     row = dict(rows[0])
                     row["classification"] = json.loads(row["classification"] or "{}")
+                    row["erp"] = json.loads(row["erp"]) if row["erp"] else None
                     return row
                 return None
         finally:
@@ -397,145 +399,66 @@ def metadata(result):
     )
 
 
-def clear_shipping_fact(body):
-    # The private graph may add a separate caveat about an *arrival* date.
-    # Require a positive statement for this PO, never a question or a hedge.
-    confirmed = False
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", body):
-        if not re.search(r"(?i)\b(?:shipp?\w*|depart\w*|RO-1013)\b", sentence):
-            continue
-        if re.search(
-            r"(?i)\b(?:not|never|no|yet|pending|delayed|expected|will|if|"
-            r"\w+n['\u2019]t|would|might|may|could|other|possibly|unsure)\b|\?",
-            sentence,
-        ):
-            return False
-        if re.search(
-            r"(?i)\bRO-1013\b(?:\s*\(SO-[0-9-]+\))?\s+"
-            r"(?:(?:has (?:been )?|was |is ))?(?:shipped|departed)\b",
-            sentence,
-        ):
-            confirmed = True
-    return confirmed
+def screen(backend, row, text, ref):
+    """A model's choice of phrasing cannot prove an order fact or change the decision.
 
-
-def already_shipped(body):
-    # Accept a positive declaration, never a question, quoted claim, hedge,
-    # reference to another shipment, or correction. Discard all logistics data.
-    normalized = " ".join(body.split())
-    date = (
-        r"(?:[0-3]?[0-9] (?:January|February|March|April|May|June|July|"
-        r"August|September|October|November|December) 20[0-9]{2})"
-    )
-    return (
-        re.fullmatch(
-            r"(?:Yes,[ ]+)?(?:(?:your|the) (?:sample )?order (?:with )?)?"
-            r"(?:PO )?RO-1013(?: \(SO-[0-9-]{1,24}\))? "
-            r"(?:has already (?:been )?|was already )shipped"
-            r"(?: on " + date + r")?[.]?"
-            r"(?: (?:According to our records, )?it (?:left|departed) "
-            r"(?:the port of )?Ningbo on " + date + r"[.])?",
-            normalized,
-            flags=re.I | re.ASCII,
-        )
-        is not None
-    )
-
-
-def screen(backend, row, text, ref, *, prior_shipped=False):
-    c = row["classification"]
-    score = c.get("primary", {})
+    The core's reviewed draft and simulated send are prerequisites only. The
+    address, classification, exact inbound and ERP snapshot belong to this turn.
+    """
+    c = row.get("classification")
+    if not isinstance(c, dict) or not isinstance(c.get("primary"), dict):
+        return "", "policy_hold"
+    score = c["primary"]
     intent, conf = score.get("intent"), score.get("confidence")
     if (
-        not ref
-        or not row["trusted"]
-        or row["status"] not in {"resolved", "awaiting_customer"}
-        or row["delivery"] != "sent"
-        or not row["draft"]
-        or not row["processed_at"]
+        ref not in BUYERS
+        or row.get("trusted") is not True
+        or row.get("autonomous") is not True
+        or row.get("draft_checked") is not True
+        or not row.get("outbound_id")
+        or not row.get("draft_id")
+        or row.get("delivery") != "sent"
+        or not row.get("processed_at")
+        or not isinstance(row.get("inbound_text"), str)
+        or row["inbound_text"].replace("\r\n", "\n").rstrip("\n") != text.rstrip("\n")
+        or set(ai._DEMO_ID.findall(text)) != {ref}
         or c.get("injection_suspected") is not False
         or type(conf) not in (int, float)
-        or not (0.8 <= conf <= 1.0)
+        or not 0.8 <= conf <= 1.0
         or c.get("secondary") != []
-        or c.get("urgency") not in {"low", "normal", "high"}
-        or c.get("entities", {}).get("amounts") != []
-        or intent not in {"order_status", "damage_claim"}
-        or ai._RISK.search(text)
+        or c.get("urgency") not in ("low", "normal")
+        or not isinstance(c.get("entities"), dict)
+        or c["entities"].get("amounts") != []
+        or sensitive(text)
     ):
         return "", "policy_hold"
-    body, signature = backend.split(row["draft"])
-    if signature != backend.signature or len(body) > 2200:
-        return "", "signature_or_length"
-    if (
-        getattr(backend, "linked", False)
-        and ref == "RO-1013"
-        and intent == "order_status"
-        and order_context.shipping_conflict(body)
+
+    outcome = row.get("status"), row.get("status_reason"), row.get("draft_kind")
+    if intent == "order_status" and outcome == ("resolved", None, "reply"):
+        arrival = order_context.arrival_question(text)
+        body, kind = order_context.choose_shipping(row.get("erp"), ref, arrival=arrival)
+    elif intent == "damage_claim" and outcome == (
+        "awaiting_customer",
+        "needs_info",
+        "clarifying_question",
     ):
-        return "", "arrival_needs_evidence" if order_context.arrival_question(
-            text
-        ) else "output_guard"
-    if (
-        getattr(backend, "linked", False)
-        and intent == "order_status"
-        and ref == "RO-1013"
-        and order_context.arrival_question(text)
-    ):
-        # A shipment claim alone does not answer a question about a confirmed ETA.
-        # Require today's screened answer and a matching positive shipping fact.
-        if (
-            row.get("draft_kind") != "reply"
-            or row["status"] != "resolved"
-            or ref not in text
-            or not order_context.unconfirmed_arrival(body)
-            or re.search(
-                (
-                    r"(?i)\b(?:provide|send|share|another|other|"
-                    r"different|cannot match|not (?:yet )?shipped)\b"
-                ),
-                body,
-            )
-            or any(
-                item.upper() != ref for item in re.findall(r"(?i)\b(?!SO-)[A-Z]{2,6}-\d+\b", body)
-            )
-            or ai._CREDENTIAL.search(body)
-            or sensitive(body)
-            or backend.guards.injection(body).suspected
-            or not (
-                clear_shipping_fact(body) or (prior_shipped and order_context.arrival_only(body))
-            )
-        ):
-            return "", "arrival_needs_evidence"
-        summary = (
-            "Your sample order RO-1013 has shipped. We are still waiting for a firm arrival date."
-        )
-        if not ai._safe_reply(backend.guards, summary, text, intent):
-            return "", "output_guard"
-        return summary + ai._FOOTER, "shipping_summary"
-    # Omit the private console's HUMAN reply instructions. Never let details
-    # from shipping records, other customers, or a request for uploads escape.
-    if not re.search(
-        r"(?i)\b(?:rita|porter|kayleigh|smith|robinson|fisher)\b", body
-    ) and ai._safe_reply(backend.guards, body, text, intent):
-        return body.strip() + ai._FOOTER, "ai_text"
-    # Shipping answers often include dates and internal tracking numbers. Send
-    # just a fact also stated in the screened, final answer for this sample.
-    if (
-        intent == "order_status"
-        and ref == "RO-1013"
-        and ref in text
-        and (
-            clear_shipping_fact(body)
-            or (getattr(backend, "linked", False) is True and already_shipped(body))
-        )
-        and not ai._RISK.search(body)
-        and not ai._CREDENTIAL.search(body)
-        and not backend.guards.injection(body).suspected
-    ):
-        reply = "Your sample order RO-1013 has shipped."
-        if ai._safe_reply(backend.guards, reply, text, intent):
-            return reply + ai._FOOTER, "shipping_summary"
-    return "", "output_guard"
+        # No free-form advice, uploads or claim promise. Only a request for
+        # clarification after this turn independently proves actual delivery.
+        facts = row.get("erp")
+        delivery, reason = order_context.choose_shipping(facts, ref, arrival=False)
+        if not delivery:
+            return "", reason
+        if facts["order"]["status"] != "DELIVERED":
+            return "", "erp_conflict"
+        body = "Which item was damaged, and what damage did you notice on the item or packaging?"
+        kind = "ai_text"  # Existing non-shipping receipt code for thread compatibility.
+    else:
+        return "", "policy_hold"
+    if not body:
+        return "", kind
+    if not ai.safe_summary(backend.guards, body, ref):
+        return "", "output_guard"
+    return body + ai._FOOTER, kind
 
 
 EXTRA_HOLD = re.compile(
@@ -556,31 +479,10 @@ def sensitive(raw):
     return bool(ai._RISK.search(normal) or EXTRA_HOLD.search(" ".join(normal.split())))
 
 
-def automatic(backend, row, text, ref, *, prior_shipped=False, turn=1):
-    # The underlying agent must already have sent this exact draft into
-    # the demo outbox. A staff release, high urgency, or mixed intent stops here.
-    c = row["classification"]
-    if (
-        row.get("autonomous") is not True
-        or not row.get("outbound_id")
-        or not row.get("draft_id")
-        or c.get("urgency") not in {"normal", "low"}
-        or (row["status"], row["status_reason"], row.get("draft_kind"))
-        not in {
-            ("resolved", None, "reply"),
-            ("awaiting_customer", "needs_info", "clarifying_question"),
-        }
-        or not isinstance(row.get("inbound_text"), str)
-        or row["inbound_text"].replace("\r\n", "\n").rstrip("\n") != text.rstrip("\n")
-        or sensitive(text)
-    ):
-        return "", "policy_hold"
-    reply, kind = screen(backend, row, text, ref, prior_shipped=prior_shipped)
+def automatic(backend, row, text, ref, *, turn=1):
+    reply, kind = screen(backend, row, text, ref)
     if not reply:
         return "", kind
-    body, _ = backend.split(row["draft"])
-    if sensitive(body):
-        return "", "output_guard"
     # Only the linked transport monitors replies. Never change the classic footer.
     if not reply.endswith(ai._FOOTER):
         return "", "output_guard"
@@ -621,6 +523,24 @@ def claim_automatic(alias, ticket, proposal, kind, draft_id):
         return updated
 
 
+_HUMAN_TERMS = re.compile(
+    r"\b(?:human|manager|supervisor|operator|real (?:agent|person)|speak (?:to|with)|"
+    r"talk (?:to|with))\b|人工(?:客服)?",
+    re.I,
+)
+
+
+def linked_text(guards, mail, raw):
+    """The worker checks the first non-empty line for an explicit HUMAN command."""
+    if not mail.parent_mid and mail.subject.strip():
+        prefix = "Subject: " + mail.subject.strip() + "\n\n"
+        content = raw.removeprefix(prefix).strip()
+        if raw.startswith(prefix) and order_context.human_request(content):
+            command, _, rest = content.partition("\n")
+            raw = command + "\n\n" + prefix + rest
+    return ai._clean(guards, raw)
+
+
 class LinkedMail:
     """One verified envelope with a single automatic submission at most.
 
@@ -628,9 +548,10 @@ class LinkedMail:
     address and Message-ID in the original verified object until completion.
     """
 
-    def __init__(self, mail, backend, prior=None):
+    def __init__(self, mail, backend, prior=None, *, overlapping=False):
         self.alias = mail["alias"]
         self.prior = prior
+        self.overlapping = overlapping
         self.history = prior.history if prior else []
         self.mail = mail
         self.backend = backend
@@ -641,7 +562,6 @@ class LinkedMail:
         self.failure = "input_filter_error"
         self.received = b.now()
         self.turn_id = self.draft_id = self.accepted = ""
-        self.prior_shipped = False
 
     def active(self):
         return (
@@ -677,7 +597,7 @@ class LinkedMail:
         if not self.mid:
             return self.finish("limited", "duplicate_or_rate_limit")
         raw = self.mail.pop("text")
-        self.text = ai._clean(self.backend.guards, raw)
+        self.text = linked_text(self.backend.guards, self.mail, raw)
         if not self.text:
             return self.finish("review", "input_privacy_guard")
         # Keep the customer's sanitized text separate from the model's context.
@@ -689,8 +609,12 @@ class LinkedMail:
         if not received_text:
             return self.finish("review", "input_privacy_guard")
         refs = set(ai._DEMO_ID.findall(self.text))
-        self.hold = sensitive(raw)
-        self.ref = next(iter(refs)) if len(refs) == 1 and not self.hold else None
+        self.hold = self.overlapping or self.mail.inline or sensitive(raw)
+        # A human request holds delivery without making a single known buyer
+        # anonymous. Other risks and mixed references still prevent first-turn
+        # association. Never strip these words from the message sent to the worker.
+        can_bind = len(refs) == 1 and not sensitive(_HUMAN_TERMS.sub(" ", raw))
+        self.ref = next(iter(refs)) if can_bind else None
         if self.ref and not order_context.normalize_followup(
             self.text, self.ref, BUYERS[self.ref][0]
         ):
@@ -703,9 +627,6 @@ class LinkedMail:
             self.text = order_context.normalize_followup(self.text, self.ref, BUYERS[self.ref][0])
             if not self.text:
                 return self.finish("review", "different_order")
-            self.prior_shipped = transcript.shipped(
-                self.alias, self.prior.ticket, len(self.history)
-            )
         self.msg = inbound(self.text, self.mid, self.ref, b.now() + self.backend.offset)
         if self.prior:
             self.msg["In-Reply-To"] = self.msg["References"] = dialog.internal(self.history[-1])
@@ -727,6 +648,7 @@ class LinkedMail:
             received_text,
             self.received,
             self.backend.offset,
+            overlapping=self.overlapping,
         ):
             return self.finish("failed", self.failure)
         self.turn_id = str(self.ticket[2])
@@ -742,17 +664,26 @@ class LinkedMail:
         row = self.backend.read(self.ticket, self.msg, self.ref, self.history)
         if not row:
             return self.finish("review", "ambiguous_ticket")
-        self.detail = metadata(row["classification"])
+        # The worker intentionally skips classification for a HUMAN command.
+        self.detail = metadata(row["classification"] or {})
         self.draft_id = str(row.get("draft_id") or "")
         if row["status_reason"] == "budget_exceeded":
             return self.finish("limited", "budget_exceeded")
-        if row["status"] in {"human_review", "awaiting_approval", "escalated", "closed"}:
+        if row["status"] in {"awaiting_approval", "escalated", "closed"}:
+            return self.finish("review", row["status"])
+        # A ticket may still carry the previous turn's status. Only expose a
+        # takeover after this message has its own sender and processing result.
+        if not row["processed_at"]:
+            if time.monotonic() >= self.analysis_deadline:
+                return self.finish("review", "worker_timeout")
+            return
+        if row["status"] == "human_review":
             return self.finish("review", row["status"])
         if self.hold:
             return self.finish("review", "policy_hold")
         # Processing can commit before the mock outbound worker finishes.
         # Continue polling without generating another draft.
-        if not row["processed_at"] or row["delivery"] in (None, "pending", "queued", "sending"):
+        if row["delivery"] in (None, "pending", "queued", "sending"):
             if time.monotonic() >= self.analysis_deadline:
                 return self.finish("review", "worker_timeout")
             return
@@ -764,7 +695,6 @@ class LinkedMail:
             row,
             self.text,
             self.ref,
-            prior_shipped=self.prior_shipped,
             turn=len(self.history) + 1,
         )
         if not reply:
@@ -779,7 +709,6 @@ class LinkedMail:
                 current,
                 self.text,
                 self.ref,
-                prior_shipped=self.prior_shipped,
                 turn=len(self.history) + 1,
             )
             != (reply, kind)
@@ -835,11 +764,15 @@ def handle(mail, password, backend, linked=None):
         return
     alias = mail["alias"]
     if mail.parent_mid:
-        if not linked or alias in PENDING:
+        if not linked:
             return
-        prior = dialog.resume(mail)
+        pending = PENDING.get(alias)
+        prior = dialog.resume(mail, pending)
         if prior:
-            item = LinkedMail(mail, linked, prior)
+            # The old draft was closed in the same transaction that admitted
+            # this sibling. Commit the new webhook and receipt before record().
+            PENDING.pop(alias, None)
+            item = LinkedMail(mail, linked, prior, overlapping=pending is not None)
             try:
                 item.start()
             except Exception:
@@ -904,7 +837,12 @@ def handle(mail, password, backend, linked=None):
                 return finish("limited", "budget_exceeded")
             if row["status"] in {"human_review", "awaiting_approval", "escalated", "closed"}:
                 return finish("review", row["status"])
-            if row["processed_at"]:
+            if row["processed_at"] and row["delivery"] not in (
+                None,
+                "pending",
+                "queued",
+                "sending",
+            ):
                 break
             if time.monotonic() >= end:
                 return finish("review", "private_worker_timeout")
@@ -918,6 +856,8 @@ def handle(mail, password, backend, linked=None):
         reply, kind = screen(backend, row, text, ref)
         if not reply:
             return finish("review", kind)
+        if backend.read(ticket, msg, ref) != row:
+            return finish("review", "reply_changed")
         if not active() or not b.change(alias, phase, "sending", **detail):
             return finish("failed", "session_closed")
         phase = "sending"
@@ -973,11 +913,23 @@ def step(password, backend, linked=None):
         old.record(v, uid)
         beat()
 
-    position = mailio.poll(
-        password, validity, cursor, take, dialog.accept_alias, dialog.accept_followup
-    )
+    def accept_alias(alias):
+        pending = PENDING.get(alias)
+        return dialog.accept_alias(alias, overlapping=bool(pending and pending.prior))
+
+    position = mailio.poll(password, validity, cursor, take, accept_alias, dialog.accept_followup)
     old.record(*position)
     beat()
+    if PENDING:
+        # SEARCH is bounded. A newer question can be in the next batch or
+        # have arrived while this batch was handed to the internal webhook.
+        current, next_uid = mailio._select(mailio._cached)
+        if current != position[0] or current != validity:
+            for item in list(PENDING.values()):
+                item.finish("failed", "mailbox_changed")
+            return
+        if position[1] < next_uid - 1:
+            return
     advance(password)
     if linked is not None and b.ACTIVE.is_file():
         desk_send.advance(sys.modules[__name__], linked, password)

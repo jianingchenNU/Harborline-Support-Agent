@@ -16,7 +16,23 @@ from uuid import UUID
 
 import pair
 
+SUPERSEDED = "superseded_by_followup"
+BUYERS = {
+    "B-12931": "rita.porter@robinson-and-sons.example",
+    "B-17873": "kayleigh.smith@fisher-llc.example",
+}
+# api.approvals.service.take_over assigns a resolved ticket without changing
+# its status. Only Gmail's own *unanswered review* can use this path.
+UNASSIGNED = {"human_review", "awaiting_customer", "resolved"}
+ASSIGNED = {"in_progress", "resolved"}
+ERP_HOLDS = {
+    "erp_missing": "This message has no complete ERP shipment record",
+    "erp_mismatch": "The ERP order or shipping route does not match this request",
+    "erp_conflict": "The order status and shipment events disagree",
+    "erp_unsupported": "This order status needs a staff check",
+}
 REASONS = {
+    *ERP_HOLDS,
     "human_review",
     "policy_hold",
     "output_guard",
@@ -33,7 +49,6 @@ FAILURES = {
     "sam_output_check_failed",
 }
 TTL = 14400
-CHECK_TTL = 300
 SEND_TTL = 120
 SAMPLE = "Thanks for reaching out. I am reviewing your request. No refund has been approved."
 SIGNATURE = "\n\nHarborline Customer Support"
@@ -186,6 +201,113 @@ def active():
     return pair.DB.with_name("enabled").is_file() and not pair.DB.with_name("desk-paused").exists()
 
 
+def human_request(text):
+    """Mirror agent.human_request for verified messages skipped by the classifier."""
+    first = next((line for line in text.splitlines() if line.strip()), "")
+    return first.strip(" \t\r\n\f\v.!?:,;\"'*").lower() == "human"
+
+
+def _safe_hold(row, latest, contact):
+    # This route never releases the internal draft. Accept only an independently
+    # releasable, unsent draft for this verified message. The core changes its
+    # release block to "not_held" after assigning the ticket.
+    held = row["held_reply"]
+    if row["has_held_reply"] is False:
+        return held is None
+    if not (row["has_held_reply"] is True and held and contact):
+        return False
+    block = held.get("release_blocked_by")
+    return (
+        held.get("reason") in ("autonomy_review", "reply_rate_limited")
+        and held.get("to_addr") == contact
+        and held.get("message_id") == latest
+        and (
+            (not row["assignee"] and row["status"] == "human_review" and block is None)
+            or (
+                row["assignee"]
+                and row["status"] == "in_progress"
+                and block
+                and block.get("code") == "not_held"
+            )
+        )
+        and any(
+            draft["id"] == held.get("draft_id")
+            and draft["message_id"] == latest
+            and draft["status"] == "held"
+            and draft["delivery"] is None
+            for draft in row["drafts"]
+        )
+    )
+
+
+def restriction(row, turns):
+    """One source of truth for ticket badges, the email page and desk actions.
+
+    The authenticated action additionally checks Sam's exact user id and the
+    API reply target. A queue summary lacks message evidence, so it can only
+    direct the user to the full ticket for a decision.
+    """
+    owner = row["assignee"]
+    if (
+        row["status"] not in (ASSIGNED if owner else UNASSIGNED)
+        or (owner and owner.get("name") != "Sam")
+        or row["flags"] not in ([], ["human_requested"])
+    ):
+        return "approval_or_restricted_case_no_manual_email"
+    if "messages" not in row:
+        return "open_ticket_to_check_review"
+    contact = BUYERS.get(row["buyer_id"])
+    if (
+        row["escalated_to"] is not None
+        or row["approvals"] != []
+        or row["executed_actions"] != []
+        or not _safe_hold(row, turns[-1]["message_id"], contact)
+    ):
+        return "approval_or_restricted_case_no_manual_email"
+    inbound = [m for m in row["messages"] if m["direction"] == "inbound"]
+    if not contact or not inbound or len(inbound) != len(turns):
+        return "verified_buyer_or_message_has_changed"
+    for msg, turn in zip(inbound, turns, strict=True):
+        if not msg["processed_at"]:
+            return "wait_for_message_processing"
+        if (
+            msg["id"] != turn["message_id"]
+            or msg["sender_verified"] is not True
+            or msg["from_ticket_buyer"] is not True
+            or msg["from_addr"] != contact
+        ):
+            return "verified_buyer_or_message_has_changed"
+        classification = msg.get("classification")
+        if (
+            classification is None
+            and row["flags"] == ["human_requested"]
+            and human_request(turn["inbound"])
+        ):
+            continue
+        if not classification or classification.get("injection_suspected") is not False:
+            return "suspicious_message_no_manual_email"
+    return ""
+
+
+def prior_turns_ok(turns):
+    # A burst can contain several answers to the same *accepted* parent.
+    # Only a trailing run marked by the listener is eligible for one reply.
+    siblings = False
+    for index, turn in enumerate(turns[:-1]):
+        if index and turn["state"] == "review" and turn["reason"] == SUPERSEDED:
+            if turn["outbound"]:
+                return False
+            siblings = True
+        elif (
+            siblings
+            or turn["state"] != "sent"
+            or not turn["outbound"]
+            or not turn["reason"].startswith("gmail_accepted_thread_")
+        ):
+            return False
+    return True
+
+
 def current(db, workspace, ticket):
     x = pair._last(db, workspace)
     if not x or x["ticket_id"] != ticket or x["state"] != "review" or x["reason"] not in REASONS:
@@ -196,7 +318,7 @@ def current(db, workspace, ticket):
     if (
         not 1 <= len(turns) <= 20
         or any(t["ordinal"] != i for i, t in enumerate(turns, 1))
-        or any(t["state"] != "sent" or not t["outbound"] for t in turns[:-1])
+        or not prior_turns_ok(turns)
         or any(not t["completed"] or not t["received"] for t in turns)
         or turns[0]["received"] + TTL <= pair.now() + 10
         or turns[-1]["state"] != "review"
@@ -314,7 +436,7 @@ def _get(db, key):
         or t["outbound"]
         or t["ordinal"] != o["ordinal"]
         or o["review_reason"] not in REASONS
-        or any(a["state"] != "sent" or not a["outbound"] for a in turns[:-1])
+        or not prior_turns_ok(turns)
     ):
         return None
     footer = render("", o["assisted"])

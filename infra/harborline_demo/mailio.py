@@ -73,7 +73,7 @@ class MailError(RuntimeError):
 class _Verified(dict):
     """Keep the immutable reply headers out of the mutable analysis payload."""
 
-    __slots__ = ("__source", "__untrusted_refs", "__verified_refs")
+    __slots__ = ("__source", "__untrusted_refs", "__verified_refs", "inline")
 
     def __init__(self, alias, sender, text, message_id, subject="", parent_mid="", refs=()):
         if not _safe_subject(subject, bool(parent_mid)) or (
@@ -84,6 +84,7 @@ class _Verified(dict):
         self.__source = ((alias, sender, message_id), subject, parent_mid)
         self.__untrusted_refs = tuple(refs)
         self.__verified_refs = (parent_mid,) if parent_mid else ()
+        self.inline = False
 
     @property
     def original(self):
@@ -303,35 +304,52 @@ def _reply_headers(msg, identity):
     return identity[0], identity[1], topic, parent
 
 
-def _new_text(plain):
-    # Gmail sends plain-text top posts with a folded attribution before its
-    # quoted block. Never resume after that boundary, even for inline replies.
+def _reply_text(plain):
+    """Keep inline questions, but hold ambiguous quote boundaries for review."""
     lines = plain.splitlines()
     fresh = []
+    quoted = inline = False
+    skip = 0
     for pos, line in enumerate(lines):
+        if pos < skip:
+            continue
         stripped = line.strip()
-        if stripped.startswith(">") or re.match(
-            r"(?i)^(?:-{2,}\s*original message\s*-{2,}|from:|发件人[:\uff1a])", stripped
-        ):
+        if stripped.startswith(">"):
+            quoted = True
+            continue
+        # Unmarked Outlook history cannot be distinguished from a new answer.
+        if re.match(r"(?i)^(?:-{2,}\s*original message\s*-{2,}|from:|发件人[:\uff1a])", stripped):
             break
         if re.match(
             r"(?i)^(?:(?:-{2,}\s*)?(?:forwarded message\b|转发的邮件|轉寄的郵件)"
             r"|begin forwarded message:|fwd?\s*:)",
             stripped,
         ):
-            return ""
-        if re.match(r"(?i)^(?:on\s|在|于|\d{4}年|harborline demo\b)", stripped):
+            return "", False
+        attribution = r"(?i)(?:\bwrote\s*:|写道\s*[:\uff1a]|寫道\s*[:\uff1a])\s*$"
+        fragment = stripped[:1024]
+        end = pos + 1
+        if not stripped.endswith(("?", "\uff1f", "!", "\uff01")) and re.match(
+            r"(?i)^(?:on\s|在|于|\d{4}年|harborline demo\b)", stripped
+        ):
             # Do not cut a real question like "On what date did it ship?"
             # merely because the attribution begins a line or two later.
-            fragment = stripped[:1024]
             for folded in lines[pos + 1 : pos + 5]:
-                if not folded.strip() or re.match(r"(?i)^(?:on\s|>)", folded.lstrip()):
+                if (
+                    re.search(attribution, fragment)
+                    or not folded.strip()
+                    or re.match(r"(?i)^(?:on\s|>)", folded.lstrip())
+                ):
                     break
                 fragment += " " + folded[:512]
-            if re.search(r"(?i)(?:\bwrote\s*:|写道\s*[:\uff1a]|寫道\s*[:\uff1a])", fragment):
+                end += 1
+        if re.search(attribution, fragment):
+            while end < len(lines) and not lines[end].strip():
+                end += 1
+            if end == len(lines) or not lines[end].lstrip().startswith(">"):
                 break
-        if re.search(r"(?i)(?:\bwrote\s*:|写道\s*[:\uff1a]|寫道\s*[:\uff1a])\s*$", stripped):
-            break
+            skip = end
+            continue
         if (
             _LOCAL in stripped.lower()
             or "harborline ai demo" in stripped.lower()
@@ -339,9 +357,15 @@ def _new_text(plain):
         ):
             # An unrecognized pasted address or footer could be a partially
             # quoted message. Hold it instead of replaying its previous text.
-            return ""
+            return "", False
+        if quoted and stripped:
+            inline = True
         fresh.append(line)
-    return "\n".join(fresh).strip()
+    return "\n".join(fresh).strip(), inline
+
+
+def _new_text(plain):
+    return _reply_text(plain)[0]
 
 
 def _plain(raw, expected, accept_followup: _Followup | None = None):
@@ -378,8 +402,9 @@ def _plain(raw, expected, accept_followup: _Followup | None = None):
     if not plain or not _safe_subject(decoded_subject, following):
         return None
     subject = decoded_subject.strip()
+    inline = False
     if following:
-        plain = _new_text(plain)
+        plain, inline = _reply_text(plain)
     elif re.match(r"(?i)^re\s*:", subject) or _AUTOMATIC.match(subject):
         return None
     if not plain or len(plain) > 2600:
@@ -391,7 +416,9 @@ def _plain(raw, expected, accept_followup: _Followup | None = None):
     if thread and accept_followup(*thread) is not True:
         return None
     refs = _one(msg, "References").split() if thread else []
-    return _Verified(alias, sender, text, mid, decoded_subject, thread[3] if thread else "", refs)
+    result = _Verified(alias, sender, text, mid, decoded_subject, thread[3] if thread else "", refs)
+    result.inline = inline
+    return result
 
 
 def _imap(password):
