@@ -151,7 +151,8 @@
           <h3 id="deskTitle">Review as Sam</h3>
           <span id="deskTime" class="clock" aria-live="off"></span>
         </div>
-        <p>Open the ticket above and check its badge. <strong>Read only</strong> means sending is unavailable. If eligible, choose <strong>Take ticket</strong> and confirm. You can find it again under <strong>Mine</strong>.</p>
+        <p id="takeHelp">Open the ticket above, choose <strong>Take ticket</strong> and confirm. You can find it again under <strong>Mine</strong>.</p>
+        <p id="ownedHelp" hidden>You have this ticket. Open it above or find it under <strong>Mine</strong>.</p>
         <p>Choose <strong>Write a reply</strong>. Write in the buyer’s language and give as much detail as the question needs. You can also choose <strong>Draft with AI</strong> and edit the result.</p>
         <p>Use the order number and dates supported by this ticket. Keep estimated dates tentative. Leave out personal details, links, approvals and financial commitments.</p>
         <p><strong>Check the text</strong> is optional. Use it to preview issues before sending.</p>
@@ -219,6 +220,14 @@
     login: [1, "Sign in as Sam", "Your session has ended or your role changed. Choose Sam with real email to return to this workspace."]
   };
   const active = new Set(["waiting", "received", "analyzing", "ready", "queued", "sending"]);
+  const reviewNotes = {
+    wait_for_message_processing: "Finishing the message checks. This page will update automatically.",
+    checking_ticket: "Checking the ticket and the verified reply address again.",
+    verified_buyer_or_message_has_changed: "The email does not match a verified buyer and ticket history. For a new test, use one sample order number.",
+    approval_or_restricted_case_no_manual_email: "This ticket has a restriction or approval that prevents a manual email.",
+    suspicious_message_no_manual_email: "Message screening did not clear this request for a manual email.",
+    not_ticket_owner: "Someone else has this ticket."
+  };
   const manualFailures = {
     sam_verification_failed: "The final verification failed.",
     sam_mailbox_check_failed: "The original email could not be verified in Gmail.",
@@ -233,7 +242,7 @@
   const ticketId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
   let current = null, pending = false, timer, deadline = 0, followup = false;
   let lastView = "", reading = null;
-  let linkedTicket = "", deskOpen = false, reviewUntil = 0, skew = 0;
+  let linkedTicket = "", deskOpen = false, deskChecking = false, reviewUntil = 0, skew = 0;
   const exampleSubject=$("subject").textContent;
   const separateText=$("separate").textContent;
   function renderTurns(data) {
@@ -260,6 +269,8 @@
           (item===list.at(-1) && data.reason==="gmail_accepted_sam" && data.state==="sent");
         line("p","receipt",(manual ? "Gmail accepted Sam’s reply · " : "Gmail accepted · ") + stamp(item.completed));
         line("p","sent-body",item.outbound);
+      } else if (item.state==="review" && item.reason==="superseded_by_followup") {
+        line("p","held","Grouped with the latest question · No separate reply");
       } else {
         const status={review:"Held for review · No email sent",limited:"Limit reached · No email sent",
           failed:"Processing failed · No confirmed reply",uncertain:"Gmail acceptance unknown · No automatic retry",
@@ -302,7 +313,7 @@
   copy("copy", "address");
   copy("copyText", "text");
   function controls() {
-    const disabled = pending === "create" || !canStart.has(current);
+    const disabled = pending === "create" || deskChecking || !canStart.has(current);
     if ($("start").disabled !== disabled) $("start").disabled = disabled;
     set("start", pending === "create" ? "Creating address..." :
         current === "idle" ? "Create one-time address" :
@@ -315,7 +326,7 @@
     const ticket = !!id && ticketId.test(id) && Number.isSafeInteger(number) && number > 0;
     if (waiting && (!alias.test(data.address) || !deadline)) throw Error("address");
     const view = JSON.stringify([state, id, number, data.address, data.expires, data.reply, data.reason,
-      data.can_reply, data.desk_available, data.turns]);
+      data.can_reply, data.desk_available, data.desk_status, data.turns]);
     if (view === lastView) {
       clock();
       return;
@@ -331,7 +342,12 @@
     reviewUntil = first && Number.isFinite(first.received) ? (first.received+14400-10)*1000-skew : 0;
     deskOpen = !!(review && data.desk_available===true && reviewUntil>Date.now() &&
       first.ordinal===1 && data.turns.at(-1).state==="review");
+    deskChecking = review && ["checking_ticket","wait_for_message_processing"].includes(data.desk_status);
+    show("takeHelp",data.desk_status!=="owned");
+    show("ownedHelp",data.desk_status==="owned");
     show("deskHelp",deskOpen);
+    set("deskClosed",Object.hasOwn(reviewNotes,data.desk_status) ? reviewNotes[data.desk_status] :
+      "This review is read only. Manual sending is unavailable or has expired.");
     show("deskClosed",review && !deskOpen);
     const archived = ticket && ["review","sent","uncertain","failed","limited"].includes(state) &&
       ((first && first.ordinal>1) || (!turnCount && !data.reply));
@@ -343,12 +359,22 @@
     set("title", title);
     set("detail", state === "limited" && data.reason === "budget_exceeded" ?
         "The shared AI budget is exhausted for this UTC day. No real reply was sent." : detail);
+    const orderHolds = {
+      erp_missing: "There is no complete ERP shipment record for this message.",
+      erp_mismatch: "The ERP order or route does not match this request.",
+      erp_conflict: "The order status and shipment events disagree.",
+      erp_unsupported: "This order status needs a staff check."
+    };
+    if (state==="review" && Object.hasOwn(orderHolds, data.reason))
+      set("detail",orderHolds[data.reason]+" No email was sent.");
     if (state==="review" && data.reason==="arrival_needs_evidence")
       set("detail","The agent could not verify the arrival information. No email was sent. See Drafts for the internal answer.");
     if (state==="review" && data.reason==="output_guard")
       set("detail","The internal draft did not pass the email checks. No email was sent.");
     if (state==="review" && data.reason==="different_order")
       set("detail","A different or unclear order cannot be added to this conversation. No email was sent.");
+    if (review && data.turns?.some(t=>t.reason==="superseded_by_followup"))
+      set("detail","More questions arrived before a reply was sent. Review them together and answer the latest email once.");
     if (state==="sending" && data.reason==="sam_sending")
       set("detail","Sam confirmed the checked reply. Waiting for Gmail to accept it. Please don’t send it again.");
     if (state==="failed" && Object.hasOwn(manualFailures,data.reason)) {
@@ -433,7 +459,7 @@
     if (create) {
       init.headers["Content-Type"] = "application/json";
       const payload={delivery:"safe-new-only"};
-      if (((current==="sent" && deadline>Date.now()) || deskOpen) && linkedTicket)
+      if (((current==="sent" && deadline>Date.now()) || current==="review") && linkedTicket)
         payload.replace_ticket=linkedTicket;
       init.body = JSON.stringify(payload);
     }
@@ -452,8 +478,8 @@
                  data.expires * 1000 - skew : 0;
       notice();
       display(data);
-      if (active.has(data.state) || followup || deskOpen) timer = setTimeout(() => {
-        if (!document.hidden && (active.has(current) || deskOpen || (followup && deadline > Date.now()))) request();
+      if (active.has(data.state) || followup || deskOpen || deskChecking) timer = setTimeout(() => {
+        if (!document.hidden && (active.has(current) || deskOpen || deskChecking || (followup && deadline > Date.now()))) request();
       }, 4000);
     } catch (error) {
       if (reading !== ctl) return;

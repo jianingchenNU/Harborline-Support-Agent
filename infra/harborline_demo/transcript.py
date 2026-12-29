@@ -52,7 +52,7 @@ def recover():
         sweep(db)
 
 
-def begin(alias, ticket, ordinal, subject, inbound, received, offset):
+def begin(alias, ticket, ordinal, subject, inbound, received, offset, *, overlapping=False):
     tid, n, mid = str(ticket[0]), ticket[1], str(ticket[2])
     if (
         str(UUID(tid)) != tid
@@ -78,17 +78,22 @@ def begin(alias, ticket, ordinal, subject, inbound, received, offset):
             return False
         seq = row["seq"]
         if ordinal == 1:
-            if row["ticket_id"] is not None:
+            if overlapping or row["ticket_id"] is not None:
                 return False
         else:
             if (row["ticket_id"], row["ticket_no"]) != (tid, n):
                 return False
             prev = db.execute(
-                "SELECT ordinal,state FROM mail_turns WHERE seq=? AND ticket=? "
+                "SELECT ordinal,state,reason FROM mail_turns WHERE seq=? AND ticket=? "
                 "ORDER BY ordinal DESC LIMIT 1",
                 (seq, tid),
             ).fetchone()
-            if not prev or tuple(prev) != (ordinal - 1, "sent"):
+            if not prev or prev["ordinal"] != ordinal - 1:
+                return False
+            if overlapping:
+                if prev["state"] != "review" or prev["reason"] != desk_policy.SUPERSEDED:
+                    return False
+            elif prev["state"] != "sent":
                 return False
         db.execute(
             """INSERT INTO mail_turns(seq,ticket,ordinal,message_id,subject,inbound,
@@ -189,26 +194,3 @@ def read(workspace, ticket_id):
                 )
             result["turns"].append(item)
         return result
-
-
-def shipped(alias, ticket, ordinal):
-    """A positive finding already released to this same verified thread."""
-    with pair.transaction() as db:
-        r = db.execute(
-            """SELECT t.outbound FROM exchange x JOIN mail_turns t
-                    ON t.seq=x.seq AND t.ticket=x.ticket_id
-                    WHERE x.alias=? AND t.ticket=? AND x.ticket_no=? AND t.ordinal=?
-                    AND t.state='sent' AND x.expires>? AND x.state='received'""",
-            (alias, str(ticket[0]), ticket[1], ordinal, pair.now()),
-        ).fetchone()
-        if not r:
-            return False
-        first = r[0].split("\n", 1)[0]
-        return bool(
-            re.fullmatch(
-                r"(?:Yes, )?(?:your |the )?(?:sample )?order (?:PO )?RO-1013 "
-                r"has (?:already )?shipped[.](?: We are still waiting for a firm arrival date[.])?",
-                first,
-                re.I | re.ASCII,
-            )
-        )

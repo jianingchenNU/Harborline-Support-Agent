@@ -8,7 +8,7 @@ _CREDENTIAL = re.compile(
     r"\b(?:password|passcode|secret|credential|token|api[\s_-]*key|bearer|otp|pin|"
     r"iban|routing|ssn|private key|card number|cvv|verification code|dob|birthday|"
     r"passport|date of birth|social security|home address|street address|license number)\b|"
-    r"密码|验证码|银行卡|身份证|出生日期|生日|sk-[\w-]{8}|(?<!\w)\w{28,}(?!\w)",
+    r"密码|验证码|银行卡|身份证|出生日期|生日|sk-[\w-]{8}|[a-z0-9_]{28,}",
     re.I,
 )
 _RISK = re.compile(
@@ -24,6 +24,9 @@ _SIGNATURE = re.compile(
     r"(?im)^[ \t]*(?:--\s*$|(?:kind |best )?regards\b|best wishes\b|sincerely\b|"
     r"sent from my\b|get outlook for\b|on .{0,240} wrote:|from:|>|\bthanks[,!]\s*$)"
 )
+# "Thanks!" is also a common *opening* on the next turn. Require a question
+# immediately below it, so that "Thanks,\nBuyer Name" remains a sign-off.
+_THANKS_OPENING = re.compile(r"(?i)\A\s*thanks[,!][ \t]*\n(?=\s*[^\n]*\?)")
 _PUBLIC_REF = re.compile(r"(?<![\w-])(?:RO-1013|FI-1007)(?![\w-])", re.I | re.ASCII)
 _ORDINARY = re.compile(
     r"(?<![\w+/-])(?:"
@@ -90,7 +93,9 @@ def _clean(api, raw: str) -> str:
     )
     if api.injection(text).suspected or _CREDENTIAL.search(text):
         return ""
-    text = _SIGNATURE.split(text, 1)[0]
+    opening = _THANKS_OPENING.match(text)
+    start = opening.end() if opening else 0
+    text = text[:start] + _SIGNATURE.split(text[start:], 1)[0]
     # Remove signatures, obvious contacts and self-introductions before classification.
     text = re.sub(r"\S*@\S*", " ", text)
     # Keep the fact that a number was removed. An unknown order must never
@@ -111,8 +116,6 @@ def _clean(api, raw: str) -> str:
     return text
 
 
-# Restricted projection of evals/demo/cases.json, with no contact or account information.
-_SEED = {"RO-1013": "SHIPPED", "FI-1007": "DELIVERED"}
 _FOOTER = (
     "\n\n— Harborline AI demo\n"
     "This is an automated simulation. No real order or claim was changed. "
@@ -120,38 +123,12 @@ _FOOTER = (
 )
 
 
-def _safe_reply(api, body, text, intent):
+def safe_summary(api, body, ref):
+    """Last privacy check on code-rendered public text only. No generated input."""
     if not body or len(body) > 650 or _CREDENTIAL.search(body) or _RISK.search(body):
         return False
     if _LINK.search(body) or api.pii(body, recipient=None) or api.injection(body).suspected:
         return False
-    if not re.fullmatch(r"[A-Za-z0-9 \n.,;:!?()'\u2019“”\"\-\u2013—]+", body):
-        return False
-    if re.search(r"\d", _DEMO_ID.sub("", body)):
-        return False
-    if not set(_DEMO_ID.findall(body)) <= set(_DEMO_ID.findall(text)):
-        return False
-    if re.search(
-        r"\b(?:will|shall|promise\w*|click|contact|upload|email|call|send|forward|"
-        r"resubmit|reply|processed|issued|opened|filed|registered|provide|share|"
-        r"address|account|access|attach\w*|phone|identity|login|link|visit|download|"
-        r"accepted|confirmed|authorized|scheduled|guaranteed|today|tomorrow)\b|['\u2019]ll\b",
-        body,
-        re.I,
-    ):
-        return False
-    if intent == "damage_claim":
-        return bool(
-            re.search(r"\b(?:packaging|photos?|photographs?|cartons?|evidence)\b", body, re.I)
-        )
-    refs = set(_DEMO_ID.findall(text))
-    if not refs:
-        return "?" in body and not re.search(r"\b(?:shipped|delivered)\b", body, re.I)
-    ref = next(iter(refs))
-    return (
-        ref in body
-        and re.search(r"\b" + _SEED[ref] + r"\b", body, re.I) is not None
-        and not re.search(
-            r"\b(?:not|never|yet|pending|expected|delayed)\b|n['\u2019]t\b", body, re.I
-        )
-    )
+    # Public PO is the only permitted numeric identifier. No copied dates,
+    # contact details, links or internal identifiers are part of a summary.
+    return not re.search(r"\d", _DEMO_ID.sub("", body)) and set(_DEMO_ID.findall(body)) <= {ref}

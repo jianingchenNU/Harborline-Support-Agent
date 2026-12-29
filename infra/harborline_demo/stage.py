@@ -7,6 +7,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 HOST = "demo.example"
 MAILBOX = "harborlineexample"
+GUIDANCE = HERE / "prompts/demo_classify.md"
+MANUAL = ("manual_order", "manual_erp", "manual_check")
 FILES = {
     "gateway": (
         "gateway.py",
@@ -43,6 +45,19 @@ FILES = {
 }
 
 
+def render_worker(source: str, guidance: str) -> str:
+    """The worker has one read-only script mount. Bundle only reviewed local modules."""
+    modules = {}
+    for name in MANUAL:
+        modules[name] = (HERE / f"{name}.py").read_text(encoding="utf-8")
+        compile(modules[name], f"{name}.py", "exec")
+    for marker, value in (('GUIDANCE = ""', guidance), ("MANUAL_SOURCES = {}", modules)):
+        if source.count(marker) != 1:
+            raise ValueError("Unexpected worker template")
+        source = source.replace(marker, marker.partition("=")[0] + f"= {value!r}")
+    return source
+
+
 def render(destination: Path, host: str, mailbox: str) -> None:
     labels = host.split(".")
     if (
@@ -57,6 +72,9 @@ def render(destination: Path, host: str, mailbox: str) -> None:
         raise ValueError("Expected the Gmail base name without dots, domain or plus tag")
     if destination.resolve().is_relative_to(HERE):
         raise ValueError("Keep configured files outside the source directory")
+    guidance = GUIDANCE.read_text("utf-8")
+    if not re.fullmatch(r"<!-- version: demo-mail-\d+ -->\n.+", guidance, re.S):
+        raise ValueError("Expected versioned classifier guidance")
     destination.mkdir(mode=0o700, parents=True, exist_ok=False)
     for role, files in FILES.items():
         folder = destination / role
@@ -66,6 +84,8 @@ def render(destination: Path, host: str, mailbox: str) -> None:
             output = source.replace(HOST, host).replace(MAILBOX, mailbox)
             if name == "mailio.py":
                 output = output.replace("MAILBOX_CONFIGURED = False", "MAILBOX_CONFIGURED = True")
+            if name == "order_context.py":
+                output = render_worker(output, guidance)
             if name.endswith(".py"):
                 compile(output, name, "exec")
             (folder / name).write_bytes(output.encode("utf-8"))

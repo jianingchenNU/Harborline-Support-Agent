@@ -116,7 +116,7 @@
     <div>
       <div class="type">Live email demo</div>
       <h1>Email the support agent</h1>
-      <p class="lead">Send a sample order question from Gmail. Watch the AI identify the issue here and check your inbox for its reply.</p>
+      <p class="lead">Send a sample order question from Gmail. Follow the analysis here. Check your inbox if the agent sends a reply.</p>
     </div>
     <svg class="art" viewBox="0 0 210 144" aria-hidden="true" fill="none" stroke="#233634" stroke-width="1.8">
       <circle cx="137" cy="76" r="59" fill="#e9f7f2" stroke="none"/>
@@ -153,7 +153,7 @@
           <span id="clock"></span>
         </div>
       </div>
-      <p class="sub">Send directly from your own Gmail account, separate from this demo mailbox. Use a new message with just text. Forwarded email may be ignored.</p>
+      <p class="sub">Send directly from your own email account, separate from this demo mailbox. Use a new message with just text. Forwarded email may be ignored.</p>
       <p class="address" id="address" dir="ltr"></p>
       <div class="actions">
         <a class="button primary" id="mail">
@@ -202,7 +202,7 @@
   </section>
   <footer>
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 1 1 10 0v3m-5 5v2"/></svg>
-    <p>Use fictional details only. Leave out personal data, links, images and attachments. The original stays in the demo Gmail inbox. Anthropic processes the filtered text. Eligible questions get one automatic reply. Across both email demos, each sender can send up to 30 messages in a rolling 24-hour period. The shared limit is 100 messages in that period. The demo cannot change an order or issue a refund.</p>
+    <p>Use fictional details only. Leave out personal data, links, images and attachments. The original stays in the demo Gmail inbox. The private support console stores filtered text and AI activity with a fictional buyer. Anthropic processes the filtered text. Eligible questions get one automatic reply, which may be shortened. Across both email demos, each sender can send up to 30 messages in a rolling 24-hour period. The shared limit is 100 messages in that period. No real orders or refunds are changed.</p>
   </footer>
 </main>
 <script nonce="__NONCE__">
@@ -219,7 +219,7 @@
     analyzing: ["AI analysis", "Reading your order question", "The agent is identifying the issue and checking whether it can send a reply."],
     sending: ["Sending", "The agent is sending a reply", "Keep this tab open for confirmation."],
     sent: ["Reply sent", "Check your Gmail inbox", "The agent sent the answer below. If you don't see it in a few minutes, check spam."],
-    review: ["Review needed", "No automatic reply", "This message needs a person to review it. Try a new test with a sample question."],
+    review: ["Review needed", "No automatic reply", "This message was held for review. No automatic email was sent."],
     limited: ["Limit reached", "No automatic reply", "The demo has reached a usage limit. Please try again later."],
     failed: ["Test interrupted", "The agent could not finish", "Check your inbox before starting another test."],
     uncertain: ["Delivery unconfirmed", "Check your inbox", "We couldn't confirm whether the email was sent. It won't be sent again automatically."],
@@ -247,7 +247,7 @@
       "&body=" + encodeURIComponent(el("body").textContent);
   }
   const damage = [el("subject").textContent, el("body").textContent];
-  const shipping = ["Shipping update for PO RO-1013", "Hi, has my order for PO RO-1013 shipped yet?"];
+  const shipping = ["Shipping update for PO RO-1013", "Could you confirm whether our order with PO RO-1013 has already shipped? A short answer is enough."];
   for (const id of ["damage", "shipping"]) {
     el(id).onclick = () => {
       const [subject, body] = id === "damage" ? damage : shipping;
@@ -258,6 +258,7 @@
       composeLink();
     };
   }
+  el("shipping").click();
   function copyFrom(button, target) {
     const label = el(button).querySelector("span");
     const initial = label.textContent;

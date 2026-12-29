@@ -412,21 +412,25 @@ class ManualReply(unittest.TestCase):
         self.assert_receipt(text)
         self.assertEqual(self.checks, [text])
 
-    def test_recent_preview_reused_for_unchanged_text(self):
+    def test_recent_preview_is_not_send_authority_even_for_unchanged_text(self):
         self.take()
         self.checked["findings"] = [
             dict(effect="warning", check="wrong_language", detail="Review language.")
         ]
         self.request("/reply-check", {"reply_text": TEXT})
         self.assert_receipt(TEXT)
-        self.assertEqual(self.checks, [TEXT])
+        self.assertEqual(self.checks, [TEXT, TEXT])
 
-    def test_stale_preview_rechecked(self):
+    def test_erp_changed_after_successful_preview_without_ticket_edit(self):
         self.take()
         self.request("/reply-check", {"reply_text": TEXT})
-        self.now += desk_policy.CHECK_TTL + 1
-        self.submit()
+        self.checked["model_findings"] = [
+            dict(check="unsupported_claim", detail="The order record has changed.")
+        ]
+        self.request("/replies", self.confirm, status=422)
         self.assertEqual(self.checks, [TEXT, TEXT])
+        self.assertIsNone(desk_policy.next_order())
+        self.assertFalse(self.smtp.sent)
 
     def test_changed_evidence_rechecked(self):
         self.take()

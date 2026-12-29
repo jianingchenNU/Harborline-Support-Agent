@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import bridge as b
+import desk_policy
 import listener as old
 import mailio
 import pair
@@ -80,22 +81,28 @@ def remember(mail, parent, ticket, ref, history):
         return True
 
 
-def _active(db, alias):
+def _active(db, alias, *, overlapping=False):
     return db.execute(
         """SELECT x.ticket_id,x.ticket_no,x.expires FROM exchange x
-         WHERE x.alias=? AND x.expires>? AND x.state='sent' AND x.reason IN (?,?)
+         WHERE x.alias=? AND x.expires>? AND x.state=? AND x.reason IN (?,?)
          AND x.seq=(SELECT max(seq) FROM exchange WHERE owner=x.owner)""",
-        (alias, b.now(), OPEN + "ai_text", OPEN + "shipping_summary"),
+        (
+            alias,
+            b.now(),
+            "analyzing" if overlapping else "sent",
+            "" if overlapping else OPEN + "ai_text",
+            "" if overlapping else OPEN + "shipping_summary",
+        ),
     ).fetchone()
 
 
-def accept_alias(alias):
+def accept_alias(alias, *, overlapping=False):
     if b.waiting(alias):
         return True
     if not b.ACTIVE.is_file() or not pair.DB.with_name("enabled").is_file():
         return False
     with pair.transaction() as db:
-        return bool(_active(db, alias))
+        return bool(_active(db, alias, overlapping=overlapping))
 
 
 def _load(db, alias, sender, topic, parent):
@@ -143,7 +150,47 @@ def accept_followup(alias, sender, topic, parent):
         return _load(db, alias, sender, topic, parent) is not None
 
 
-def resume(mail):
+def _supersede(db, mail, pending, saved):
+    # Both messages refer to the same *last accepted Gmail reply*. A pending
+    # draft is never treated as sent. Keep the internal inbound chain linear.
+    if (
+        pending.phase != "analyzing"
+        or not pending.prior
+        or not mailio.verified(pending.mail)
+        or pending.mail.parent_mid != mail.parent_mid
+        or pending.alias != mail["alias"]
+        or pending.ticket[:2] != saved.ticket
+        or pending.history[: len(saved.history)] != saved.history
+        or len(pending.history) + 1 >= 20
+    ):
+        return False
+    held = db.execute(
+        """UPDATE paired.mail_turns SET state='review',reason=?,completed=?
+           WHERE seq=(SELECT seq FROM paired.exchange WHERE alias=?) AND ticket=?
+             AND ordinal=? AND message_id=? AND state='analyzing' AND completed=0
+             AND outbound=''""",
+        (
+            desk_policy.SUPERSEDED,
+            b.now(),
+            pending.alias,
+            str(saved.ticket[0]),
+            len(pending.history) + 1,
+            pending.turn_id,
+        ),
+    ).rowcount
+    if (
+        held != 1
+        or db.execute(
+            "UPDATE claims SET result='review' WHERE mid=? AND result='reserved'", (pending.mid,)
+        ).rowcount
+        != 1
+    ):
+        return False
+    saved.history = [*pending.history, pending.mid]
+    return True
+
+
+def resume(mail, pending=None):
     # Recheck the complete envelope after IMAP body retrieval. Serialize this
     # transition with address creation, deduplication and both status views.
     if not mailio.verified(mail) or not mail.parent_mid:
@@ -164,7 +211,7 @@ def resume(mail):
         db.execute("BEGIN IMMEDIATE")
         if not b.ACTIVE.is_file() or not pair.DB.with_name("enabled").is_file():
             return None
-        current = _active(db, alias)
+        current = _active(db, alias, overlapping=pending is not None)
         if not current:
             return None
         saved = _load(
@@ -184,11 +231,16 @@ def resume(mail):
         mid = hmac.new(key, ("id:" + mail["message_id"]).encode(), "sha256").hexdigest()
         if db.execute("SELECT 1 FROM claims WHERE mid=?", (mid,)).fetchone():
             return None
+        state = "sent"
+        if pending is not None:
+            if not _supersede(db, mail, pending, saved):
+                return None
+            state = "analyzing"
         if (
             db.execute(
                 """UPDATE bridge.sessions SET state='received',reply='' WHERE alias=?
-                         AND state='sent' AND expires=? AND expires>?""",
-                (alias, saved.expires, b.now()),
+                         AND state=? AND expires=? AND expires>?""",
+                (alias, state, saved.expires, b.now()),
             ).rowcount
             != 1
         ):
@@ -196,8 +248,8 @@ def resume(mail):
         if (
             db.execute(
                 """UPDATE paired.exchange SET state='received',reply='',reason='',approval='',
-                         approved_hash='' WHERE alias=? AND state='sent' AND expires>?""",
-                (alias, b.now()),
+                         approved_hash='' WHERE alias=? AND state=? AND expires>?""",
+                (alias, state, b.now()),
             ).rowcount
             != 1
         ):

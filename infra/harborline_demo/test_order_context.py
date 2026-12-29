@@ -87,40 +87,6 @@ class Followup(unittest.TestCase):
         for question in ("Has it shipped?", "When did it depart?", "Was this by sea?"):
             self.assertFalse(oc.arrival_question(question), question)
 
-    def test_uncertainty_must_be_supported(self):
-        for draft in (
-            "Your order RO-1013 has shipped. "
-            "The planned arrival on 15 December 2026 is not yet confirmed.",
-            "The current plan shows arrival at Felixstowe on 15 December 2026, "
-            "but this is a planned date and may change.",
-            "The arrival date has not yet been confirmed.",
-            "There is no confirmed delivery date yet.",
-            "We do not have a firm arrival date.",
-            "The ETA is an estimate only.",
-            "I cannot confirm the arrival date yet.",
-        ):
-            self.assertTrue(oc.unconfirmed_arrival(draft), draft)
-
-    def test_no_unsupported_or_conflicting_summary(self):
-        for draft in (
-            "The arrival date is confirmed.",
-            "The arrival date was 15 December.",
-            "Could you send the order number for an estimated arrival date?",
-            "We could not match the order. No confirmed arrival date yet.",
-            "Arrival was initially planned. It arrived yesterday.",
-            "Estimated arrival tomorrow. Delivery has since been confirmed.",
-            "Estimated arrival tomorrow. The order was delivered.",
-            "This is the final delivery date. The earlier estimate was wrong.",
-            "The arrival date is not an estimate.",
-            "The shipment has an estimated weight. Arrival is tomorrow.",
-            "There is no firm departure date. Arrival is tomorrow.",
-            "The planned departure was yesterday. Arrival date is fixed.",
-            "We are still waiting for an order number.",
-            "Your order has shipped.",
-            "The ETA is tentative but we promise it will arrive this week.",
-        ):
-            self.assertFalse(oc.unconfirmed_arrival(draft), draft)
-
     def test_scope(self):
         current, previous, ticket = context()
         self.assertEqual(oc._scope(current, previous, ticket, BUYER), PO)
@@ -167,9 +133,25 @@ class Followup(unittest.TestCase):
         # order database and the other customers out of this source snapshot.
         pairs = {"FI-1007": ("B-17873", "SO-2026-14903"), "RO-1013": ("B-12931", "SO-2026-15047")}
         self.assertEqual(set(oc.SAMPLES), set(pairs))
+        source = Path(oc.__file__).read_text("utf8")
+        if oc.MANUAL_SOURCES:
+            # Only the explicit manual identity allowlist may contain sales IDs.
+            # The automatic gather node must always learn them via get_order.
+            import ast
+
+            binding = oc.MANUAL_SOURCES["manual_order"]
+            (assignment,) = [
+                n
+                for n in ast.parse(binding).body
+                if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "ORDERS"
+            ]
+            expected = {po: (so, buyer, oc.SAMPLES[po][1]) for po, (buyer, so) in pairs.items()}
+            self.assertEqual(ast.literal_eval(assignment.value), expected)
+            source = source.replace(repr(binding), "", 1)
+            source += binding.replace(ast.get_source_segment(binding, assignment), "", 1)
         for po, (buyer, so) in pairs.items():
             self.assertEqual(oc.SAMPLES[po][0], buyer)
-            self.assertNotIn(so, Path(oc.__file__).read_text("utf8"))
+            self.assertNotIn(so, source)
 
 
 class Gather(unittest.IsolatedAsyncioTestCase):

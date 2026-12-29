@@ -239,7 +239,21 @@ def route(method, target, body, h):
                     "GET", "/v1/auth/me", b"", role, set(), TOKENS[role], lambda _: False
                 )
                 check(status == 200, 503, "demo_not_ready")
-            return mailgate.api(method, target, workspace, body, HOST, h["x-harborline-client"])
+            else:
+                # A status refresh can check the upstream ticket. Let other
+                # visitors use the workspace database during those GETs.
+                db.commit()
+            return mailgate.api(
+                method,
+                target,
+                workspace,
+                body,
+                HOST,
+                h["x-harborline-client"],
+                review_status=lambda ticket: ticket_desk.review_status(
+                    TOKENS[role], workspace, ticket
+                ),
+            )
         if not get:
             quota(db, now, ip + "/actions", 60, 30)
             if path == "/v1/live/mails":

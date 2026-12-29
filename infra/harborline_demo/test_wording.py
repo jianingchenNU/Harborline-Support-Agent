@@ -7,6 +7,7 @@ import unittest
 from types import SimpleNamespace as NS
 
 import mail_service as app
+from test_order_facts import WAITING, evidence
 
 
 class Wording(unittest.TestCase):
@@ -35,6 +36,27 @@ class Wording(unittest.TestCase):
         self.assertFalse(self.clean("Please let a human review my password."))
         self.assertTrue(self.app.ai._RISK.search("human"))
         self.assertTrue(self.app.ai._RISK.search("人工客服"))
+
+    def test_human_first_line_stays_first_for_worker_latch(self):
+        for raw in ("HUMAN", "\n  human! \nPlease take over.", "**Human**"):
+            self.assertEqual(self.followup(raw), self.clean(raw))
+        self.assertIsNone(self.followup("HUMAN\nCheck FI-1007 instead."))
+        self.assertIn("RO-1013", self.followup("Please ask a human."))
+
+    def test_greeting_does_not_discard_the_question(self):
+        for raw in (
+            "Thanks!\nWhen should I expect it to arrive?",
+            "Thanks,\n\nDo you have a confirmed delivery date?",
+            "Thanks!\n请问什么时候到货?",
+            "我想再确认一下请问这批货物预计什么时候可以送达我们的目的港呢?",
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(self.clean(raw), raw)
+                self.assertIn("RO-1013", self.followup(raw))
+        self.assertEqual(self.clean("ETA?\nThanks,\nBuyer Name"), "ETA?")
+        self.assertEqual(self.clean("Thanks,\nBuyer Name"), "")
+        self.assertFalse(self.clean("编号" + "a3" * 16 + "请查收"))
+        self.assertFalse(self.clean("Thanks!\nCan I share a password?"))
 
     def test_public_dates_and_units_preserved(self):
         for text in (
@@ -131,65 +153,135 @@ class Wording(unittest.TestCase):
         ):
             self.assertTrue(risk(text), text)
 
-    def auto(self, draft, prior=True):
-        text = "Regarding PO RO-1013:\n\nDo you have a confirmed arrival date?"
-        backend = NS(
-            linked=True, guards=self.guards, signature="test", split=lambda body: (body, "test")
-        )
+    def auto(
+        self,
+        draft=None,
+        *,
+        question="When should I expect it to arrive?",
+        ref="RO-1013",
+        intent="order_status",
+        linked=True,
+        **changes,
+    ):
+        text = "Regarding PO " + ref + ":\n\n" + question
+        backend = NS(linked=linked, guards=self.guards)
         row = dict(
             autonomous=True,
             trusted=True,
-            status="resolved",
-            status_reason=None,
             processed_at=True,
             delivery="sent",
+            status="resolved",
+            status_reason=None,
+            draft_kind="reply",
             draft_id="draft",
             outbound_id="out",
             inbound_text=text,
-            draft_kind="reply",
-            draft=draft,
+            draft_checked=True,
+            erp=evidence(),
             classification=dict(
-                primary=dict(intent="order_status", confidence=0.98),
+                primary=dict(intent=intent, confidence=0.98),
                 secondary=[],
                 urgency="normal",
                 injection_suspected=False,
                 entities={"amounts": []},
             ),
         )
-        return self.app.automatic(backend, row, text, "RO-1013", prior_shipped=prior)
+        if draft is not None:
+            row["draft"] = draft
+        row.update(changes)
+        if linked:
+            return self.app.automatic(backend, row, text, ref, turn=2)
+        return self.app.screen(backend, row, text, ref)
 
-    def test_prior_claim_cannot_override_current_evidence(self):
-        for line in (
-            "The shipment has not departed.",
-            "It hasn't shipped.",
-            "Departure pending.",
-            "It is awaiting dispatch.",
-            "We cancelled this shipment.",
-            "The order is unshipped.",
-            "The cargo is still at the warehouse.",
-            "Your previous update was incorrect.",
-        ):
-            for prefix in ("", "RO-1013 has shipped. "):
-                draft = prefix + "The estimated arrival is 15 January 2030. " + line
-                self.assertFalse(self.auto(draft)[0], draft)
-        self.assertFalse(self.auto("There is no confirmed arrival date yet.", prior=False)[0])
-        self.assertFalse(self.auto("The ETA is tentative. We will issue a refund.")[0])
+    def test_no_draft_text_needed_and_no_generated_prose_can_escape(self):
+        # V2 and V3.1 made different decisions for equivalent English phrasing.
+        # Even nonsensical drafts cannot change the verified facts or the reply.
+        for linked in (False, True):
+            for draft in (
+                None,
+                "",
+                "We do not have a confirmed arrival date yet.",
+                "We don't have a confirmed arrival date yet.",
+                "日期尚未确定。",
+                "It was cancelled. Contact private@example.test to get a refund.",
+                "Your shipment will arrive tomorrow.",
+                "x" * 5000,
+            ):
+                body, kind = self.auto(draft, linked=linked)
+                self.assertEqual(kind, "shipping_summary")
+                self.assertEqual(body.split("\n\n")[0], WAITING)
+                self.assertNotIn("private@", body)
 
-    def test_compatible_eta_continuation(self):
-        for draft, prior in (
-            ("There is no confirmed arrival date yet.", True),
-            (
-                "The current plan shows arrival at Felixstowe on 15 December 2030, "
-                "but this is a planned date and may change.",
-                True,
-            ),
-            (
-                "Your order RO-1013 has shipped. The planned arrival on "
-                "15 December 2030 is not yet confirmed.",
-                False,
-            ),
+    def test_missing_mismatched_and_failed_results_never_use_convincing_prose(self):
+        bad = evidence()
+        bad["order"]["matched"] = False
+        for facts, code in (
+            (None, "erp_missing"),
+            ({}, "erp_missing"),
+            (bad, "erp_mismatch"),
+            (evidence(status="CANCELLED"), "erp_unsupported"),
         ):
-            reply, kind = self.auto(draft, prior)
-            self.assertEqual(kind, "shipping_summary", draft)
-            self.assertIn("waiting for a firm arrival date", reply)
-            self.assertNotIn("2030", reply)
+            self.assertEqual(self.auto(WAITING, erp=facts), ("", code))
+
+    def test_input_and_core_holds_precede_structured_summary(self):
+        for change in (
+            dict(trusted=False),
+            dict(autonomous=False),
+            dict(processed_at=None),
+            dict(delivery="pending"),
+            dict(draft_checked=False),
+            dict(draft_id=None),
+            dict(status="human_review"),
+            dict(status="awaiting_approval"),
+            dict(outbound_id=None),
+            dict(
+                status="awaiting_customer",
+                status_reason="needs_info",
+                draft_kind="clarifying_question",
+            ),
+            dict(inbound_text="Someone else's message"),
+            dict(question="HUMAN"),
+            dict(question="I want a refund."),
+            dict(question="请转人工客服"),
+        ):
+            self.assertFalse(self.auto(WAITING, **change)[0], change)
+
+    def test_cannot_upgrade_a_classification_verdict(self):
+        for values in (
+            dict(injection_suspected=True),
+            dict(secondary=["damage_claim"]),
+            dict(primary=dict(intent="order_status", confidence=0.79)),
+            dict(urgency="high"),
+            dict(entities={"amounts": [10]}),
+        ):
+            c = dict(
+                primary=dict(intent="order_status", confidence=0.95),
+                injection_suspected=False,
+                secondary=[],
+                urgency="normal",
+                entities={"amounts": []},
+            )
+            c.update(values)
+            self.assertFalse(self.auto(classification=c)[0])
+
+    def test_verified_damage_question_does_not_authorize_a_claim(self):
+        params = dict(
+            intent="damage_claim",
+            ref="FI-1007",
+            question="What if an item is damaged?",
+            erp=evidence(status="DELIVERED", fisher=True),
+            status="awaiting_customer",
+            status_reason="needs_info",
+            draft_kind="clarifying_question",
+        )
+        result, kind = self.auto("Your refund was approved.", **params)
+        self.assertIn("packaging", result)
+        self.assertNotIn("approved", result)
+        self.assertEqual(kind, "ai_text")
+        self.assertFalse(self.auto(**{**params, "erp": None})[0])
+        self.assertFalse(self.auto(**{**params, "question": "Can you refund my order?"})[0])
+
+    def test_draft_query_links_only_same_message_and_never_selects_ai_prose(self):
+        self.assertIn("v.draft_id=d.id AND v.ticket_id=t.id AND v.message_id=m.id", app.QUERY)
+        self.assertNotIn("THEN d.body_text", app.QUERY)
+        self.assertNotIn("d.facts", app.QUERY)

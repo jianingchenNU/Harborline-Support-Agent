@@ -66,6 +66,7 @@ def _snapshot(app, o):
     now = app.pair.now()
     _need(len(turns) == o["ordinal"] and turns[-1]["message_id"] == o["message_id"])
     _need(o["expires"] <= turns[0]["received"] + app.transcript.TTL)
+    _need(policy.prior_turns_ok(turns))
     for index, turn in enumerate(turns, 1):
         _need(
             turn["ordinal"] == index
@@ -79,12 +80,7 @@ def _snapshot(app, o):
                 and not turn["outbound"]
             )
         else:
-            _need(
-                turn["state"] == "sent"
-                and turn["outbound"]
-                and turn["completed"]
-                and turn["reason"].startswith("gmail_accepted_thread_")
-            )
+            _need(turn["completed"])
     return turns
 
 
@@ -104,10 +100,13 @@ async def _messages(linked, o):
             select_inbound = """SELECT m.id,m.message_id,m.in_reply_to,m.body_text,
                    m.from_addr,m.buyer_id,m.processed_at IS NOT NULL AS done,
                    (m.sender_verified AND m.buyer_id=t.buyer_id) AS verified,
-                   m.classification->>'injection_suspected' AS injection
+                   m.classification->>'injection_suspected' AS injection,
+                   (t.flags='["human_requested"]'::jsonb AND m.classification IS NULL)
+                       AS human_requested
                 FROM app.tickets t JOIN app.messages m ON m.ticket_id=t.id
-                WHERE t.id=$1 AND t.ticket_no=$2 AND t.status='in_progress'
-                  AND t.flags='[]'::jsonb AND t.escalated_to IS NULL
+                WHERE t.id=$1 AND t.ticket_no=$2 AND t.status IN ('in_progress','resolved')
+                  AND t.flags IN ('[]'::jsonb,'["human_requested"]'::jsonb)
+                  AND t.escalated_to IS NULL
                   AND m.direction='inbound'"""
             rows = await con.fetch(select_inbound + staff_clause + " LIMIT 21", *args)
             return [dict(r) for r in rows]
@@ -127,7 +126,15 @@ def _ticket(app, linked, o, turns):
         _need(
             msg["done"] is True
             and msg["verified"] is True
-            and msg["injection"] == "false"
+            and (
+                msg["injection"] == "false"
+                or (
+                    msg["injection"] is None
+                    and msg.get("human_requested") is True
+                    and policy.human_request(turn["inbound"])
+                    and policy.human_request(msg["body_text"])
+                )
+            )
             and msg["in_reply_to"] == parent
         )
         actual = (msg["buyer_id"], msg["from_addr"])
@@ -185,7 +192,7 @@ def _claims(app, o, turns, records, client):
             ).fetchone()
         _need(
             claim
-            and claim[1] == ("review" if index + 1 == len(turns) else "sent")
+            and claim[1] == ("sent" if turn["state"] == "sent" else "review")
             and turn["received"] <= claim[0] <= min(turn["received"] + 15, app.pair.now())
         )
         inbox.append(dict(identity=ident, thread=thread, topic=topic, mid=mid, sender=sender))
@@ -204,7 +211,7 @@ def _claims(app, o, turns, records, client):
 def _content(app, linked, mail, turn, record):
     subject = app.ai._clean(linked.guards, mail.subject) if mail.subject else ""
     raw = mail["text"]
-    full = app.ai._clean(linked.guards, raw)
+    full = app.linked_text(linked.guards, mail, raw)
     content = (
         raw if mail.parent_mid else raw.removeprefix("Subject: " + mail.subject.strip() + "\n\n")
     )
@@ -251,10 +258,14 @@ def _chain(app, o, client, mail, inbox, turns):
         _active(app, o)
         _, sender, mid = item["identity"]
         _need(m._ID.fullmatch(mid))
+        if pos:
+            _need(chain and item["thread"][3] == chain[-1])
         ids = _search(m, client, "HEADER", "In-Reply-To", '"' + mid + '"')
-        if pos + 1 == len(inbox):
+        if pos + 1 == len(inbox) or turns[pos]["reason"] == policy.SUPERSEDED:
+            # No sibling may have received a separate answer. Its successor
+            # must reference the same verified parent, never the sibling.
             _need(not ids)
-            break
+            continue
         (uid,) = ids
         raw = m._fetch(client, uid, False)
         _need(raw)

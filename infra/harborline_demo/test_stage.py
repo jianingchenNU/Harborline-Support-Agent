@@ -4,7 +4,9 @@
 # ruff: noqa: PT009, PT027
 import tempfile
 import unittest
+from dataclasses import make_dataclass
 from pathlib import Path
+from runpy import run_path
 from unittest.mock import patch
 
 import mailio
@@ -49,3 +51,17 @@ class Staging(unittest.TestCase):
             with self.assertRaises(ValueError):
                 stage.render(self.dest, host, mailbox)
         self.assertFalse(self.dest.exists())
+
+    def test_interactive_classifier_guidance_preserves_the_original_prompt(self):
+        stage.render(self.dest, "support.example", "testaccount")
+        worker = run_path(str(self.dest / "worker/order_context.py"))
+        prompt = make_dataclass("Prompt", ["name", "version", "text"], frozen=True)
+        baseline = prompt("classify", "3", "Keep all existing checks.")
+        load = worker["_classification_prompt"](lambda _: baseline)
+        guided = load("classify")
+        self.assertTrue(guided.text.startswith(baseline.text))
+        self.assertIn("one sentence", guided.text)
+        self.assertIn("injection_suspected", guided.text)
+        self.assertIn("demo-mail", guided.version)
+        self.assertIs(load("other"), baseline)
+        self.assertEqual(baseline.text, "Keep all existing checks.")

@@ -43,6 +43,8 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       - run: uv sync --frozen
+      - name: Check the interactive email demo offline
+        run: uv run --frozen python -B -m unittest discover -s infra/harborline_demo -p 'test_*.py'
       # The throwaway .env also holds APP_WORKER_DB_PASSWORD (pg-bootstrap creates role
       # app_worker and schema lg_checkpoints with it) and CHECKPOINT_DATABASE_URL (the tests and
       # scripts/checkpoints_setup.py read it through common.config). Values are never printed.

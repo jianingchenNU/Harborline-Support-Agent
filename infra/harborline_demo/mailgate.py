@@ -99,7 +99,7 @@ def strict_object(pairs):
     return d
 
 
-def api(method, target, workspace, body, host, remote):
+def api(method, target, workspace, body, host, remote, *, review_status=None):
     if method == "GET" and target == BASE + "/status":
         view = pair.status(workspace)
         view["desk_available"] = False
@@ -115,6 +115,10 @@ def api(method, target, workspace, body, host, remote):
             if not log or (log["state"] != view["state"] and view["state"] != "expired"):
                 return result({"error": "refresh"}, 409)
             view["desk_available"] = log["desk_available"]
+            if log["desk_available"] and review_status:
+                check = review_status(view["ticket_id"])
+                view["desk_status"] = check
+                view["desk_available"] = check in ("available", "owned")
             view["turns"] = [
                 {
                     key: t[key]
@@ -124,6 +128,7 @@ def api(method, target, workspace, body, host, remote):
                         "subject",
                         "inbound",
                         "state",
+                        "reason",
                         "completed",
                         "outbound",
                     )
