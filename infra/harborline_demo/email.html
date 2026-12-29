@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Real email | Harborline Support Agent</title>
+  <style nonce="__NONCE__">
+    :root { color-scheme: light; --ink: #171717; --line: #e1e4e3; --muted: #555c59; --green: #0b5c4a; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: #fff; color: var(--ink); font: 400 .9375rem/1.55 ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    h1, h2, h3, p, ol, blockquote { margin: 0; }
+    h1, h2, h3, strong { font-weight: 600; }
+    h1 { font-size: 1.625rem; line-height: 1.24; letter-spacing: -.025em; }
+    h2 { font-size: 1.2rem; line-height: 1.36; letter-spacing: -.018em; text-wrap: pretty; }
+    h3 { font-size: .9375rem; }
+    a, button { color: inherit; font: inherit; cursor: pointer; text-underline-offset: .22em; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+    svg { flex: none; stroke-linecap: round; stroke-linejoin: round; }
+    .bar { border-bottom: 1px solid var(--line); }
+    header, .row, .brand, nav, .actions, footer { display: flex; gap: .75rem; align-items: center; }
+    header, .row { justify-content: space-between; flex-wrap: wrap; }
+    header { max-width: 72rem; margin: auto; min-height: 4rem; padding: .65rem 1.5rem; }
+    .brand { font-size: 1rem; font-weight: 600; letter-spacing: -.015em; gap: .5rem; }
+    nav { gap: 1.35rem; font-size: .875rem; }
+    nav a, .button { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.5rem; }
+    main { width: min(calc(100% - 3rem), 42rem); margin: clamp(2rem, 6vh, 4rem) auto 2.25rem; }
+    .user { background: #f4f5f4; padding: .25rem .625rem; color: #434744; font-size: .8125rem; border-radius: .375rem; }
+    ol { display: flex; list-style: none; padding: 0; margin: 1.4rem 0 1rem; align-items: center; gap: .7rem; }
+    li { display: flex; gap: .45rem; align-items: center; font-size: .875rem; color: var(--muted); white-space: nowrap; }
+    li:not(:last-child) { flex: 1; }
+    li:not(:last-child)::after { content: ""; height: 1px; background: var(--line); flex: 1; margin-left: .25rem; }
+    li span { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; background: #f2f3f3; border-radius: 50%; font-size: .8125rem; }
+    li[aria-current] { color: var(--green); font-weight: 600; }
+    li[aria-current] span { color: white; background: var(--green); }
+    .panel { border: 1px solid var(--line); border-radius: .7rem; box-shadow: 0 1px 3px #00000008; padding: 1.5rem; }
+    .sub { color: var(--muted); margin-top: .5rem; text-wrap: pretty; }
+    .small, footer { font-size: .84375rem; color: var(--muted); }
+    .clock { color: var(--green); font-variant-numeric: tabular-nums; font-size: .85rem; }
+    .actions { flex-wrap: wrap; margin-top: 1.125rem; }
+    .button { padding: .6rem 1rem; border: 1px solid #d4d4d4; border-radius: .4rem; background: white; text-decoration: none; justify-content: center; font-weight: 500; font-size: .875rem; }
+    .button:hover { background: #f4f5f4; }
+    .primary { background: var(--green); color: white; border-color: transparent; }
+    .primary:hover { background: #07493b; }
+    .button:disabled { cursor: default; color: #626864; background: #eef1ef; border-color: #e2e6e3; }
+    #address { user-select: all; color: #114b3e; background: #f1f9f6; border-radius: .375rem; padding: .85rem .875rem; margin-top: 1rem; font: 500 .925rem/1.55 ui-monospace, monospace; overflow-wrap: anywhere; }
+    .callout { margin-top: 1.125rem; padding: 1rem 1.15rem; background: #f6f7f6; border-radius: .5rem; }
+    #followup { background: #eff8f4; color: #135849; }
+    #followup p { margin-top: .375rem; font-size: .9rem; }
+    #thread { margin: 1.25rem 0; border-top: 1px solid #d7e3de; padding-top: 1rem; }
+    #deskHelp { background: #eff8f4; border-left: 3px solid var(--green); font-size: .9rem; }
+    #deskHelp h3 { color: #0b5c4a; }
+    #deskHelp p { margin-top: .55rem; }
+    #deskHelp .clock { font-size: .8rem; }
+    #thread h3 { font-size: 1rem; margin-bottom: .35rem; }
+    .turn { border-inline-start: 2px solid #d7e3de; padding-inline-start: 1rem; margin: 1.1rem 0; }
+    .turn h4 { font-size: .9rem; margin: 0; color:#163f35; overflow-wrap:anywhere; }
+    .turn p { white-space:pre-wrap; overflow-wrap:anywhere; unicode-bidi:plaintext; font-size:.925rem; margin:.45rem 0; }
+    .turn .receipt { color:#136452; font-size:.82rem; font-weight:650; }
+    .turn .held { color:#8d4e10; font-size:.85rem; font-weight:650; }
+    .turn .sent-body { background:#f1f7f4; border-radius:.4rem; padding:.85rem; }
+    #separate { margin-top: 1.125rem; }
+    #separate:not([hidden]) + #startBox { margin-top: .625rem; }
+    #separate:not([hidden]) + #startBox .primary { background: white; color: var(--green); border-color: #a3b9b0; }
+    #separate:not([hidden]) + #startBox .primary:hover { background: #f2f8f5; }
+    #text, #reply { margin-top: .45rem; user-select: all; overflow-wrap: anywhere; white-space: pre-wrap; }
+    #text { font-size: .9rem; }
+    .link { font-size: .8375rem; color: var(--green); background: transparent; border: 0; text-decoration: underline; padding: .25rem 0; }
+    #alert { background: #fff6ec; color: #834218; border-radius: .375rem; padding: .75rem 1rem; font-size: .875rem; margin-top: .9rem; }
+    footer { gap: .625rem; align-items: flex-start; margin-top: 1.125rem; text-wrap: pretty; }
+    footer svg { margin-top: .125rem; }
+    @media (max-width: 36rem) {
+      header { padding: .6rem 1rem; min-height: 3.5rem; gap: .25rem; }
+      .brand { font-size: .9375rem; }
+      nav { font-size: .8125rem; gap: .75rem; }
+      main { width: calc(100% - 2rem); margin-top: 1.5rem; }
+      h1 { font-size: 1.4rem; }
+      h2 { font-size: 1.125rem; }
+      ol { gap: .35rem; margin-top: 1rem; }
+      li { gap: .3rem; font-size: .78125rem; }
+      li span { width: 1.25rem; height: 1.25rem; font-size: .75rem; }
+      .panel { padding: 1rem; }
+      .actions { gap: .5rem; }
+      .button { flex: 1 0 auto; min-height: 2.75rem; padding-inline: .75rem; }
+      .callout { padding: .875rem; }
+      .row { gap: .375rem; }
+      #address { font-size: .85rem; }
+      .user { font-size: .75rem; }
+    }
+    @media (max-width: 24rem) { header svg { display: none; } .brand { font-size: .875rem; } }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <header>
+      <p class="brand">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M12 3v11H4L12 3Zm4 4 4.5 7H16V7ZM2 17h20l-3 4H6l-4-4Z"/>
+        </svg>
+        Harborline Console
+      </p>
+      <nav aria-label="Workspace">
+        <a href="/tickets" target="_blank" rel="noopener noreferrer">Tickets
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 19 19 5M6 5h13v13"/></svg>
+        </a>
+        <a href="/experience/">Switch roles</a>
+      </nav>
+    </header>
+  </div>
+  <main>
+    <div class="row">
+      <h1>Real email</h1>
+      <span class="user">Sam · Supervisor</span>
+    </div>
+    <ol aria-label="Progress">
+      <li id="stage1" aria-current="step"><span>1</span>Email</li>
+      <li id="stage2"><span>2</span>AI analysis</li>
+      <li id="stage3"><span>3</span>Delivery</li>
+    </ol>
+    <section class="panel" aria-labelledby="title">
+      <noscript>Enable JavaScript to create a test address and follow your ticket.</noscript>
+      <div class="row">
+        <h2 id="title" role="status">Checking your workspace…</h2>
+        <span class="clock" id="clock" aria-live="off" hidden></span>
+      </div>
+      <p class="sub" id="detail"></p>
+      <div id="welcome" hidden>
+        <p class="small sub">Keep the address private. You have 30 minutes to continue by email. If a message needs review, open the ticket to see whether Sam can reply.</p>
+      </div>
+      <div id="compose" hidden>
+        <p id="address" dir="ltr"></p>
+        <div class="actions">
+          <a class="button primary" id="mail">Open email app
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></svg>
+          </a>
+          <button class="button" id="copy">Copy address</button>
+        </div>
+        <p class="small sub">Use a new plain text email without a signature, attachments, links or CCs. Keep this address private. Eligible questions get an automatic reply to the verified sender.</p>
+        <p class="small sub" id="trouble" hidden>Still waiting? Check the full address, including the plus sign. Forwarded messages and messages that fail sender checks are ignored.</p>
+      </div>
+      <div id="ticket" hidden>
+        <div class="actions">
+          <a id="open" class="button" target="_blank" rel="noopener noreferrer"></a>
+          <a id="audit" class="button" target="_blank" rel="noopener noreferrer">Audit trail</a>
+        </div>
+        <p class="small sub">Messages shows the reply accepted by Gmail. Drafts shows the AI’s internal work before the outgoing email checks.</p>
+      </div>
+      <section id="deskHelp" class="callout" aria-labelledby="deskTitle" hidden>
+        <div class="row">
+          <h3 id="deskTitle">Review as Sam</h3>
+          <span id="deskTime" class="clock" aria-live="off"></span>
+        </div>
+        <p>Open the ticket above and check its badge. <strong>Read only</strong> means sending is unavailable. If eligible, choose <strong>Take ticket</strong> and confirm. You can find it again under <strong>Mine</strong>.</p>
+        <p>Choose <strong>Write a reply</strong>. Write in the buyer’s language and give as much detail as the question needs. You can also choose <strong>Draft with AI</strong> and edit the result.</p>
+        <p>Use the order number and dates supported by this ticket. Keep estimated dates tentative. Leave out personal details, links, approvals and financial commitments.</p>
+        <p><strong>Check the text</strong> is optional. Use it to preview issues before sending.</p>
+        <p><strong>Send the reply</strong> confirms one real email. Harborline verifies the ticket and recipient, then checks your exact text unless a recent check still covers it. Edits trigger a fresh check. Resolve any issues before trying again.</p>
+        <p>Messages shows the email Gmail accepted, including the support signature, demo notice and any AI disclosure.</p>
+      </section>
+      <p id="deskClosed" class="small sub" hidden>This review is read only. Manual sending is unavailable or has expired.</p>
+      <p id="archive" class="small sub" hidden>Some earlier email records are unavailable. Only verified replies appear here.</p>
+      <section id="thread" hidden aria-labelledby="threadTitle">
+        <h3 id="threadTitle">Email conversation</h3>
+        <p class="small sub">Incoming text is filtered for privacy. Gmail acceptance does not guarantee inbox placement.</p>
+        <div id="turns"></div>
+      </section>
+      <div id="preview" class="callout" hidden>
+        <h3>Latest reply to the verified sender</h3>
+        <blockquote id="reply" dir="auto"></blockquote>
+      </div>
+      <div id="followup" class="callout" hidden>
+        <h3>Continue on this ticket</h3>
+        <p>In your inbox, choose <strong>Reply</strong> on the latest Harborline email. Use the same mailbox and keep the subject. Write your question above the quoted text, without a signature or attachments.</p>
+        <p>The timer covers the whole conversation. Each message counts toward your limit and gets its own safety check.</p>
+      </div>
+      <p id="closed" class="small sub" hidden>This address is closed to further replies.</p>
+      <p id="separate" class="small" hidden>Creating another address closes this conversation and starts a different ticket. To continue here, reply from your inbox.</p>
+      <div class="actions" id="startBox" hidden>
+        <button class="button primary" id="start">Create one-time address</button>
+      </div>
+      <div class="actions" id="signIn" hidden><a class="button primary" href="/experience/">Sign in as Sam</a></div>
+      <div id="alert" hidden role="alert"></div>
+    </section>
+    <aside class="callout" id="sample" aria-label="Example email" hidden>
+      <div class="row">
+        <h3 id="subject">Shipping update for PO RO-1013</h3>
+        <button class="link" id="copyText">Copy message</button>
+      </div>
+      <p id="text">Could you confirm whether our order with PO RO-1013 has already shipped? A short answer is enough.</p>
+    </aside>
+    <footer>
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+        <path d="M12 3c2 2 5 3 8 3v6c0 4.1-3 7-8 9-5-2-8-4.9-8-9V6c3 0 6-1 8-3Z"/><path d="m8.5 12 2.5 2.5 5-5"/>
+      </svg>
+      <p>Use fictional details only. The demo Gmail account keeps the emails. Anthropic processes filtered text. This workspace shows a filtered conversation for up to two hours. Each sender can test up to 10 messages in 24 hours across both email demos.</p>
+    </footer>
+  </main>
+<script nonce="__NONCE__">
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const show = (id, visible) => { if ($(id).hidden !== !visible) $(id).hidden = !visible; };
+  const set = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
+  const states = {
+    idle: [1, "Start with a one-time address", "Send a sample order question from your inbox. As Sam, you can follow the AI analysis. Only low-risk questions that pass the safety checks get an automatic email reply."],
+    waiting: [1, "Waiting for your email", "Send the example below from your own mailbox to this address."],
+    received: [2, "Email received", "The demo is checking your latest message."],
+    analyzing: [2, "The AI is checking your order", "Open the ticket to follow the analysis. If the question and reply pass the safety checks, Gmail will send one reply automatically."],
+    ready: [2, "Earlier email test", "This test started before automatic replies were enabled. You can still review the ticket. Start a new test when the address expires."],
+    queued: [3, "Earlier email test", "This page is checking the result of an earlier test. Check your inbox before you try again."],
+    sending: [3, "Sending with Gmail", "The reply passed the safety checks. Gmail is processing the email to the verified sender."],
+    sent: [3, "Gmail accepted the reply", "Check the inbox you sent from. If the reply doesn’t arrive in a few minutes, check spam."],
+    review: [2, "Manual review needed", "This request needs a person to review it. No automatic email was sent."],
+    limited: [2, "Demo limit reached", "This message was a duplicate or a usage limit was reached. No real reply was sent."],
+    uncertain: [3, "Delivery unconfirmed", "Check your inbox before starting another test. The service will not retry this delivery automatically."],
+    failed: [2, "The test stopped", "Check the ticket if one is available. Check your inbox before trying again."],
+    expired: [1, "This address has expired", "If you sent a question, check your inbox first. Use a new address to start another test."],
+    login: [1, "Sign in as Sam", "Your session has ended or your role changed. Choose Sam with real email to return to this workspace."]
+  };
+  const active = new Set(["waiting", "received", "analyzing", "ready", "queued", "sending"]);
+  const manualFailures = {
+    sam_verification_failed: "The final verification failed.",
+    sam_mailbox_check_failed: "The original email could not be verified in Gmail.",
+    sam_thread_check_failed: "The reply could not be matched to the original conversation.",
+    sam_transport_failed: "The service could not confirm Gmail submission.",
+    sam_ticket_check_failed: "The ticket or its owner could not be verified.",
+    sam_claim_failed: "The service could not reserve a single delivery.",
+    sam_output_check_failed: "The reply failed the final outgoing email check."
+  };
+  const canStart = new Set(["idle", "review", "limited", "failed", "uncertain", "sent", "expired"]);
+  const alias = /^harborlineexample\+hl[a-f0-9]{24}@gmail\.com$/;
+  const ticketId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+  let current = null, pending = false, timer, deadline = 0, followup = false;
+  let lastView = "", reading = null;
+  let linkedTicket = "", deskOpen = false, reviewUntil = 0, skew = 0;
+  const exampleSubject=$("subject").textContent;
+  const separateText=$("separate").textContent;
+  function renderTurns(data) {
+    const list = Array.isArray(data.turns) ? data.turns : [];
+    show("thread", list.length>0);
+    $("turns").replaceChildren();
+    set("threadTitle", "HL-#" + data.ticket_no + " · Email conversation");
+    const stamp = s => new Date(s*1000).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"});
+    for (const item of list) {
+      const turn=document.createElement("article");
+      turn.className="turn";
+      function line(tag,cls,value) {
+        const el=document.createElement(tag);
+        el.className=cls;
+        el.dir="auto";
+        el.textContent=value;
+        turn.append(el);
+      }
+      line("h4","",item.ordinal + " · " + (item.subject || "(No subject)"));
+      line("p","sub","Buyer · " + stamp(item.received));
+      line("p","",item.inbound);
+      if (item.state==="sent" && item.outbound && item.completed) {
+        const manual = item.reason==="gmail_accepted_sam" ||
+          (item===list.at(-1) && data.reason==="gmail_accepted_sam" && data.state==="sent");
+        line("p","receipt",(manual ? "Gmail accepted Sam’s reply · " : "Gmail accepted · ") + stamp(item.completed));
+        line("p","sent-body",item.outbound);
+      } else {
+        const status={review:"Held for review · No email sent",limited:"Limit reached · No email sent",
+          failed:"Processing failed · No confirmed reply",uncertain:"Gmail acceptance unknown · No automatic retry",
+          sending:"Submitting to Gmail",analyzing:"Checking this message"};
+        line("p","held",status[item.state] || "No verified Gmail receipt");
+      }
+      $("turns").append(turn);
+    }
+    return list.length;
+  }
+  function notice(text = "") {
+    set("alert", text);
+    show("alert", !!text);
+  }
+  function link(address) {
+    set("address", address);
+    if (!address) return $("mail").removeAttribute("href");
+    $("mail").href = "mailto:" + address + "?subject=" + encodeURIComponent($("subject").textContent)
+                    + "&body=" + encodeURIComponent($("text").textContent);
+  }
+  function copy(button, source) {
+    const original = $(button).textContent;
+    let reset;
+    $(button).onclick = async () => {
+      try {
+        await navigator.clipboard.writeText($(source).textContent);
+        set(button, "Copied");
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents($(source));
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        set(button, "Select and copy");
+      }
+      clearTimeout(reset);
+      reset = setTimeout(() => set(button, original), 1800);
+    };
+  }
+  copy("copy", "address");
+  copy("copyText", "text");
+  function controls() {
+    const disabled = pending === "create" || !canStart.has(current);
+    if ($("start").disabled !== disabled) $("start").disabled = disabled;
+    set("start", pending === "create" ? "Creating address..." :
+        current === "idle" ? "Create one-time address" :
+        followup || deskOpen ? "Start a separate question" : "Create another address");
+  }
+  function display(data) {
+    const {state, ticket_id: id, ticket_no: number} = data;
+    const [stage, title, detail] = states[state];
+    const waiting = state === "waiting";
+    const ticket = !!id && ticketId.test(id) && Number.isSafeInteger(number) && number > 0;
+    if (waiting && (!alias.test(data.address) || !deadline)) throw Error("address");
+    const view = JSON.stringify([state, id, number, data.address, data.expires, data.reply, data.reason,
+      data.can_reply, data.desk_available, data.turns]);
+    if (view === lastView) {
+      clock();
+      return;
+    }
+    lastView = view;
+    current = state;
+    linkedTicket = ticket ? id : "";
+    const turnCount=renderTurns(data);
+    const samSent = state === "sent" && data.reason === "gmail_accepted_sam";
+    followup = state === "sent" && !samSent && ticket && data.can_reply === true && deadline > Date.now();
+    const review = state==="review" && ticket;
+    const first = turnCount && data.turns[0];
+    reviewUntil = first && Number.isFinite(first.received) ? (first.received+7200)*1000-skew : 0;
+    deskOpen = !!(review && data.desk_available===true && reviewUntil>Date.now() &&
+      first.ordinal===1 && data.turns.at(-1).state==="review");
+    show("deskHelp",deskOpen);
+    show("deskClosed",review && !deskOpen);
+    const archived = ticket && ["review","sent","uncertain","failed","limited"].includes(state) &&
+      ((first && first.ordinal>1) || (!turnCount && !data.reply));
+    show("archive",!!archived);
+    [1,2,3].forEach(i => {
+      if (i === stage) $("stage" + i).setAttribute("aria-current", "step");
+      else $("stage" + i).removeAttribute("aria-current");
+    });
+    set("title", title);
+    set("detail", state === "limited" && data.reason === "budget_exceeded" ?
+        "The shared AI budget is exhausted for this UTC day. No real reply was sent." : detail);
+    if (state==="review" && data.reason==="arrival_needs_evidence")
+      set("detail","The agent could not verify the arrival information. No email was sent. See Drafts for the internal answer.");
+    if (state==="review" && data.reason==="output_guard")
+      set("detail","The internal draft did not pass the email checks. No email was sent.");
+    if (state==="review" && data.reason==="different_order")
+      set("detail","A different or unclear order cannot be added to this conversation. No email was sent.");
+    if (state==="sending" && data.reason==="sam_sending")
+      set("detail","Sam confirmed the checked reply. Waiting for Gmail to accept it. Please don’t send it again.");
+    if (state==="failed" && Object.hasOwn(manualFailures,data.reason)) {
+      set("title","Sam’s reply was not confirmed");
+      set("detail",manualFailures[data.reason]+" Check the original inbox. This reply will not be retried automatically.");
+    }
+    if (samSent)
+      set("detail","Gmail accepted Sam’s reply to the verified sender. If it doesn’t arrive, check spam.");
+    set("subject",exampleSubject + (waiting && /^[A-P]{6}$/.test(data.sample_tag || "") ? " (demo "+data.sample_tag+")" : ""));
+    show("welcome", state === "idle");
+    show("sample", waiting || state === "idle");
+    show("compose", waiting);
+    link(waiting ? data.address : "");
+    show("ticket", ticket);
+    set("open", ticket ? "Open HL-#" + number : "");
+    $("open").classList.toggle("primary",deskOpen);
+    if (ticket) {
+      $("open").href = "/tickets/" + id;
+      $("audit").href = "/tickets/" + id + "/audit";
+    } else {
+      $("open").removeAttribute("href");
+      $("audit").removeAttribute("href");
+    }
+    const preview = !turnCount && state==="sent" && typeof data.reply === "string" &&
+                    data.reply.length > 0 && (samSent || data.reply.length <= 4000);
+    show("preview", preview);
+    set("reply", preview ? data.reply : "");
+    show("followup", followup);
+    set("separate",deskOpen ? "Creating another address closes Sam’s reply window for this ticket." : separateText);
+    show("separate", followup || deskOpen);
+    if (followup || deskOpen) $("start").setAttribute("aria-describedby","separate");
+    else $("start").removeAttribute("aria-describedby");
+    show("closed", state === "sent" && !followup);
+    show("startBox", canStart.has(state));
+    show("signIn", state === "login");
+    clock();
+    controls();
+  }
+  function clock() {
+    const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    if (deskOpen) {
+      const left=Math.max(0,Math.ceil((reviewUntil-Date.now())/1000));
+      set("deskTime", Math.floor(left/60)+":"+String(left%60).padStart(2,"0")+" left to reply");
+      if (left===0) {
+        deskOpen=false;
+        show("deskHelp",false);
+        show("deskClosed",true);
+        show("separate",false);
+        $("start").removeAttribute("aria-describedby");
+        $("open").classList.remove("primary");
+        controls();
+      }
+    }
+    if (followup && seconds === 0) {
+      followup = false;
+      show("followup", false);
+      show("separate", false);
+      $("start").removeAttribute("aria-describedby");
+      show("closed", true);
+      controls();
+    }
+    const enabled = followup || ["waiting","received","analyzing","ready"].includes(current);
+    show("clock", enabled && !!deadline);
+    set("clock", seconds ? Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0") + " left" : "Time up");
+    show("trouble", current === "waiting" && seconds < 1710);
+    if (enabled && seconds === 0) {
+      link("");
+      show("compose", false);
+      controls();
+    }
+  }
+  async function request(create = false) {
+    if (pending === "create" || (!create && pending) || (create && !canStart.has(current))) return;
+    if (create && reading) reading.abort();
+    clearTimeout(timer);
+    const ctl = new AbortController();
+    reading = ctl;
+    const cancel = setTimeout(() => ctl.abort(), 12000);
+    const init = {method: create ? "POST" : "GET", signal: ctl.signal,
+                  credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error",
+                  headers: {"X-Harborline-Console":"1", "Accept":"application/json"}};
+    if (create) {
+      init.headers["Content-Type"] = "application/json";
+      const payload={delivery:"safe-new-only"};
+      if (((current==="sent" && deadline>Date.now()) || deskOpen) && linkedTicket)
+        payload.replace_ticket=linkedTicket;
+      init.body = JSON.stringify(payload);
+    }
+    pending = create ? "create" : "status";
+    controls();
+    try {
+      const response = await fetch(create ? "/experience/email/create" : "/experience/email/status", init);
+      if (reading !== ctl) return;
+      if (!response.ok) throw response;
+      const data = await response.json();
+      if (reading !== ctl) return;
+      if (!Object.hasOwn(states, data.state) || data.state === "login") throw Error("state");
+      const server = Date.parse(response.headers.get("Date"));
+      skew = Number.isFinite(server) ? server-Date.now() : 0;
+      deadline = Number.isFinite(data.expires) && data.expires > 0 ?
+                 data.expires * 1000 - skew : 0;
+      notice();
+      display(data);
+      if (active.has(data.state) || followup || deskOpen) timer = setTimeout(() => {
+        if (!document.hidden && (active.has(current) || deskOpen || (followup && deadline > Date.now()))) request();
+      }, 4000);
+    } catch (error) {
+      if (reading !== ctl) return;
+      if (error.status === 401 || error.status === 403) {
+        deadline = 0;
+        notice();
+        display({state:"login"});
+        return;
+      }
+      const seconds = error.status === 429 ? 30 : error.status === 409 ? 1 : 6;
+      notice((error.status === 429 ? "Too many requests." : error.status === 409 ?
+              "This test has changed." : "We couldn't reach the email service.") +
+             " Checking status again in " + seconds + (seconds === 1 ? " second." : " seconds."));
+      timer = setTimeout(() => { if (!document.hidden) request(); }, seconds * 1000);
+    } finally {
+      clearTimeout(cancel);
+      if (reading === ctl) {
+        reading = null;
+        pending = false;
+        controls();
+      }
+    }
+  }
+  $("start").onclick = () => {
+    if (deskOpen && !window.confirm("Close Sam’s reply window for this ticket and create another address?")) return;
+    if (followup && !window.confirm("Close the current email conversation and start a new ticket? To stay on this ticket, cancel and reply in your inbox.")) return;
+    request(true);
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) request();
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) request();
+  });
+  setInterval(clock, 1000);
+  request();
+})();
+</script>
+</body>
+</html>

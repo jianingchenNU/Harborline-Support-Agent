@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Live demo | Harborline Support Agent</title>
+  <style nonce="__NONCE__">
+    :root { color-scheme: light; --line: #e5e5e5; --soft: #f5f5f5; --muted: #555; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: #0a0a0a;
+      background: #fff;
+      font: 400 1rem/1.5 ui-sans-serif, system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, p, blockquote { margin: 0; }
+    h1, h2, strong { font-weight: 600; }
+    h1 { font-size: 1.625rem; letter-spacing: -.025em; line-height: 1.25; }
+    h2 { font-size: 1.125rem; letter-spacing: -.015em; }
+    svg { flex: none; stroke-linecap: round; stroke-linejoin: round; }
+    a, button { color: inherit; font: inherit; cursor: pointer; text-underline-offset: .22em; }
+    a:focus-visible, button:focus-visible { outline: 2px solid #525252; outline-offset: 3px; }
+    .bar { border-bottom: 1px solid var(--line); }
+    header, .brand, a, .person, .primary, .note { display: flex; align-items: center; gap: .5rem; }
+    header {
+      max-width: 72rem; margin: auto; min-height: 4rem; padding: .65rem 1.5rem;
+      justify-content: space-between; flex-wrap: wrap;
+    }
+    .brand { font-weight: 600; letter-spacing: -.015em; }
+    a { font-size: .875rem; min-height: 2.25rem; }
+    .finish { display: inline; font-size: inherit; color: #171717; }
+    main {
+      max-width: 45rem; margin: auto; padding: clamp(2rem, 6vh, 4rem) 1.5rem 2.5rem;
+      display: grid; gap: 1.5rem;
+    }
+    .lead, .hint, .description, aside, footer { font-size: .875rem; color: var(--muted); }
+    .lead { margin-top: .625rem; font-size: .9375rem; line-height: 1.6; text-wrap: pretty; }
+    .lead strong, aside strong { color: #171717; }
+    .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    form {
+      display: flex; flex-direction: column; padding: 1.25rem 1.25rem .625rem;
+      border: 1px solid var(--line); border-radius: .625rem;
+      box-shadow: 0 1px 2px #00000008;
+    }
+    .person { gap: .75rem; }
+    .person span {
+      font-size: .8125rem; font-weight: 500; color: #404040;
+      background: var(--soft); border-radius: .3125rem; padding: .125rem .5rem;
+    }
+    .description { margin: .625rem 0 1.25rem; flex: 1; text-wrap: pretty; }
+    button { border: none; border-radius: .375rem; background: white; min-height: 2.625rem; font-size: .875rem; }
+    .primary { background: #171717; color: #fafafa; font-weight: 500; justify-content: center; }
+    .primary:hover { background: #303030; }
+    .real { background: #f1f9f6; border-color: #bddbd0; padding-bottom: 1.25rem; }
+    .real .person { gap: .5rem; color: #135849; }
+    .real .primary { background: #0b5c4a; align-self: flex-start; padding: .55rem 1rem; }
+    .real .primary:hover { background: #07493b; }
+    .real .description { color: #34554b; margin-top: .5rem; margin-bottom: 1rem; }
+    .simulated { margin-bottom: .875rem; }
+    .simulated p { color: var(--muted); font-size: .875rem; margin-top: .25rem; }
+    .choices .primary { background: #fff; color: #171717; border: 1px solid #d4d4d4; }
+    .choices .primary:hover { background: var(--soft); }
+    .desk { color: #525252; margin-top: .25rem; }
+    .desk:hover { text-decoration: underline; color: #171717; }
+    .hint { text-align: center; margin-top: .875rem; }
+    aside { border-radius: .5rem; padding: 1rem 1.25rem; background: var(--soft); }
+    blockquote { margin-top: .375rem; color: #262626; user-select: all; }
+    .note { align-items: flex-start; gap: .625rem; text-wrap: pretty; }
+    .note svg { margin-top: .125rem; }
+    @media (max-width: 36rem) {
+      header { padding: .5rem 1.125rem; min-height: 3.5rem; }
+      main { padding: 1.75rem 1.125rem; gap: 1.25rem; }
+      h1 { font-size: 1.5rem; }
+      .choices { grid-template-columns: minmax(0, 1fr); gap: .875rem; }
+      form { padding: 1rem 1rem .375rem; }
+      .real { padding-bottom: 1rem; }
+      .real .primary { align-self: stretch; }
+      .description { margin: .375rem 0 1rem; }
+      button { min-height: 2.75rem; }
+      .brand { font-size: .9375rem; }
+      a { font-size: .8125rem; }
+      aside { padding: .875rem 1rem; }
+    }
+    @media (max-width: 23rem) { header svg { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <header>
+      <p class="brand">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M12 3v11H4L12 3Zm4 4 4.5 7H16V7ZM2 17h20l-3 4H6l-4-4Z"/>
+        </svg>
+        Harborline Console
+      </p>
+      <a href="/experience/recorded" title="Clear workspace access on this browser and open the recorded demo">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/>
+        </svg>
+        Recorded demo
+      </a>
+    </header>
+  </div>
+  <main id="experience">
+    <div>
+      <h1>Try the support workflow</h1>
+      <p class="lead">Create a ticket and follow the AI's decisions in <strong>Audit trail</strong>.</p>
+    </div>
+    <form class="real" method="post" action="/experience/start" aria-labelledby="real">
+      <input type="hidden" name="role" value="sam">
+      <input type="hidden" name="next" value="email">
+      <div class="person">
+        <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/>
+        </svg>
+        <h2 id="real">Use your own email</h2>
+      </div>
+      <p class="description">Send a question from your inbox and follow it as Sam. Low-risk questions can get an automatic reply. On eligible reviews, take the ticket and write in the buyer’s language or edit an AI draft. <strong>Send the reply</strong> confirms one real email to the verified sender after checks pass.</p>
+      <button class="primary" type="submit">
+        Continue as Sam with real email
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M4 12h16m-6-6 6 6-6 6"/>
+        </svg>
+      </button>
+    </form>
+    <section aria-label="Sign in to the console">
+      <div class="simulated">
+        <h2>Simulated inbox</h2>
+        <p>Messages created in <strong>Write as a buyer</strong> stay in the demo. Your workspace also lists any real email tickets from this session.</p>
+      </div>
+      <div class="choices">
+        <form method="post" action="/experience/start" aria-labelledby="sam">
+          <input type="hidden" name="role" value="sam">
+          <div class="person"><h2 id="sam">Sam</h2><span>Supervisor</span></div>
+          <p class="description">Review damage claims and release replies that need approval.</p>
+          <button class="primary" type="submit">
+            Continue as Sam
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M4 12h16m-6-6 6 6-6 6"/>
+            </svg>
+          </button>
+          <button class="desk" type="submit" name="next" value="desk" aria-label="Open workspace as Sam">Open workspace</button>
+        </form>
+        <form method="post" action="/experience/start" aria-labelledby="fei">
+          <input type="hidden" name="role" value="fei">
+          <div class="person"><h2 id="fei">Fei</h2><span>Finance</span></div>
+          <p class="description">Review larger amounts that need a second approval from finance.</p>
+          <button class="primary" type="submit">
+            Continue as Fei
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M4 12h16m-6-6 6 6-6 6"/>
+            </svg>
+          </button>
+          <button class="desk" type="submit" name="next" value="desk" aria-label="Open workspace as Fei">Open workspace</button>
+        </form>
+      </div>
+      <p class="hint">Sign out to switch roles. Your workspace stays available in this browser for two hours.<br>
+        Finished? <a class="finish" href="/experience/recorded">Clear access and open the recorded demo</a>.
+      </p>
+    </section>
+    <footer class="note">
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+        <path d="M12 3c2 2 5 3 8 3v6c0 4.1-3 7-8 9-5-2-8-4.9-8-9V6c3 0 6-1 8-3Z"/><path d="m8.5 12 2.5 2.5 5-5"/>
+      </svg>
+      <p>Use fictional details and plain text only. Anthropic processes the text. When you use real email, the original message stays in the demo Gmail inbox.</p>
+    </footer>
+  </main>
+</body>
+</html>

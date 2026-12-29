@@ -1,0 +1,50 @@
+# Site snippet for the interactive origin. Replace its generic body limit.
+	# The gateway verifies the interactive session before accepting a longer reply.
+	@composeReply {
+		method POST
+		path_regexp composeReplyPath ^/v1/tickets/[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}/(reply-check|replies)$
+		header Origin https://demo.example
+		header X-Harborline-Console 1
+		header_regexp composeReplyCookie Cookie (^|;[[:blank:]]*)__Host-hl_interactive=[A-Za-z0-9_-]{43}([[:blank:]]*;|$)
+	}
+	@composeOther {
+		not {
+			method POST
+			path_regexp composeOtherPath ^/v1/tickets/[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}/(reply-check|replies)$
+			header Origin https://demo.example
+			header X-Harborline-Console 1
+			header_regexp composeOtherCookie Cookie (^|;[[:blank:]]*)__Host-hl_interactive=[A-Za-z0-9_-]{43}([[:blank:]]*;|$)
+		}
+	}
+	request_body @composeReply {
+		max_size 128KB
+	}
+	request_body @composeOther {
+		max_size 4KB
+	}
+
+    @live path /live /live/*
+    handle @live {
+        reverse_proxy harborline-live-web:8080 {
+            header_up -Cookie
+            header_up X-Harborline-Client {remote_host}
+        }
+    }
+
+    @interactive_entry path /experience /experience/*
+    handle @interactive_entry {
+        reverse_proxy harborline-interactive:8080 {
+            header_up -Authorization
+            header_up X-Harborline-Client {remote_host}
+        }
+    }
+    @interactive_visitor {
+        path /v1 /v1/* /sign-in /sign-in/
+        header Cookie *__Host-hl_interactive=*
+    }
+    handle @interactive_visitor {
+        reverse_proxy harborline-interactive:8080 {
+            header_up -Authorization
+            header_up X-Harborline-Client {remote_host}
+        }
+    }
