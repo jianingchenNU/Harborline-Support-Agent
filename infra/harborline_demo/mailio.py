@@ -289,11 +289,11 @@ def _reply_headers(msg, identity):
         return None
     if "References" in msg:
         raw = _one(msg, "References")
-        if not raw or not raw.isascii() or len(raw) > 4096:
+        if not raw or not raw.isascii() or len(raw) > 8192:
             return None
         refs = raw.split()
         if (
-            not 1 <= len(refs) <= 32
+            not 1 <= len(refs) <= 40
             or refs[-1] != parent
             or identity[2] in refs
             or len(set(refs)) != len(refs)

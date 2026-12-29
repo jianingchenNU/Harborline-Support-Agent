@@ -118,7 +118,7 @@ def register(workspace, alias, expires):
     if (
         not ALIAS.fullmatch(alias)
         or type(expires) is not int
-        or not now() + 30 < expires <= now() + 1810
+        or not now() + 30 < expires <= now() + 7210
     ):
         raise Conflict
     with transaction() as db:

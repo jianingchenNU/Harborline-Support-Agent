@@ -42,7 +42,7 @@ def _active(app, o):
 def _snapshot(app, o):
     _active(app, o)
     _need(app.pair.ALIAS.fullmatch(o["alias"]) and re.fullmatch("[a-f0-9]{64}", o["owner"]))
-    _need(type(o["ordinal"]) is int and 1 <= o["ordinal"] <= 10)
+    _need(type(o["ordinal"]) is int and 1 <= o["ordinal"] <= 20)
     _need(type(o["ticket_no"]) is int and o["ticket_no"] > 0)
     for key in ("ticket", "message_id", "user_id", "reply_id"):
         _need(str(UUID(o[key])) == o[key])
@@ -59,7 +59,7 @@ def _snapshot(app, o):
             for r in db.execute(
                 """SELECT ordinal,message_id,subject,inbound,
             received,state,reason,outbound,completed FROM mail_turns
-            WHERE seq=? AND ticket=? ORDER BY ordinal LIMIT 11""",
+            WHERE seq=? AND ticket=? ORDER BY ordinal LIMIT 21""",
                 (row[0], o["ticket"]),
             )
         ]
@@ -109,7 +109,7 @@ async def _messages(linked, o):
                 WHERE t.id=$1 AND t.ticket_no=$2 AND t.status='in_progress'
                   AND t.flags='[]'::jsonb AND t.escalated_to IS NULL
                   AND m.direction='inbound'"""
-            rows = await con.fetch(select_inbound + staff_clause + " LIMIT 11", *args)
+            rows = await con.fetch(select_inbound + staff_clause + " LIMIT 21", *args)
             return [dict(r) for r in rows]
     finally:
         await con.close(timeout=2)
@@ -140,7 +140,7 @@ def _ticket(app, linked, o, turns):
 
 def _search(m, client, *args):
     data = m._request(client, "SEARCH", None, *args)
-    _need(len(data) == 1 and type(data[0]) is bytes and len(data[0]) <= 128)
+    _need(len(data) == 1 and type(data[0]) is bytes and len(data[0]) <= 256)
     parts = data[0].split()
     _need(all(uid.isdigit() and 0 < int(uid) < 2**32 for uid in parts))
     ids = sorted(int(uid) for uid in parts)

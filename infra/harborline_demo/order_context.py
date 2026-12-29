@@ -1,3 +1,5 @@
+# Match literal CJK punctuation and typographic apostrophes in buyer mail.
+# ruff: noqa: RUF001
 """Bind verified demo questions to new, buyer-scoped reads in the original order SOP.
 
 No mailbox, SMTP, model or ERP access here. The worker proposes reads only.
@@ -11,16 +13,73 @@ from __future__ import annotations
 import re
 import runpy
 import unicodedata
+from datetime import date as _calendar_date
 from uuid import UUID
 
 SAMPLES = {
     "RO-1013": ("B-12931", "rita.porter@robinson-and-sons.example"),
     "FI-1007": ("B-17873", "kayleigh.smith@fisher-llc.example"),
 }
-_ID = re.compile(r"\b(?:RO-1013|FI-1007)\b", re.I | re.ASCII)
+_PUBLIC_REF = re.compile(r"(?<![\w-])(?:RO-1013|FI-1007)(?![\w-])", re.I | re.ASCII)
+_ORDINARY = re.compile(
+    r"(?<![\w+/-])(?:"
+    r"(?P<ref>RO-1013|FI-1007)|"
+    r"(?P<iso>20[0-9]{2}-[0-9]{2}-[0-9]{2})|"
+    r"(?P<cn>20[0-9]{2}年[0-9]{1,2}月[0-9]{1,2}日)|"
+    r"(?P<count>[1-9][0-9]{0,2}[ \t]*"
+    r"(?:(?:business[ \t]+)?(?:days?|hours?|weeks?)|cartons?|box(?:es)?|pieces?|items?|units?|"
+    r"packages?|pallets?|天|小时|小時|周|週|个工作日|個工作日|箱|件|包|个|個))"
+    r")(?![\w+/-])",
+    re.I | re.ASCII,
+)
+_NUMBER_LABEL = re.compile(
+    r"(?:\b(?:p\.?o\.?|s\.?o\.?|order|tracking|ref(?:erence)?|account|invoice|id|number|"
+    r"phone|mobile|tel|code|pin|dob|birthday)|订单|訂單|单号|單號|编号|追踪号|電話|电话|生日)"
+    r"(?:[ \t]+(?:number|id|no\.?))?[ \t]*(?:[:#=-][ \t]*)?$",
+    re.I | re.ASCII,
+)
+
+
+def _ordinary_spans(text):
+    """Only public references, calendar dates and small quantities with explicit units."""
+    for match in _ORDINARY.finditer(text):
+        if match["ref"]:
+            yield match
+            continue
+        prefix = text[: match.start()]
+        if (
+            _NUMBER_LABEL.search(prefix)
+            or re.search(r"[0-9][ \t().+-]*$", _PUBLIC_REF.sub(" ", prefix))
+            or re.match(r"[ \t().+-]*[0-9]", text[match.end() :])
+        ):
+            continue
+        if match["iso"] or match["cn"]:
+            try:
+                _calendar_date(*map(int, re.findall(r"[0-9]+", match[0])))
+            except ValueError:
+                continue
+        yield match
+
+
+def _map_other_numbers(text, transform):
+    """Work on original spans, without ever putting redacted input back into the text."""
+    parts = []
+    start = 0
+    for match in _ordinary_spans(text):
+        parts.append(transform(text[start : match.start()]))
+        parts.append(match[0].upper() if match["ref"] else match[0])
+        start = match.end()
+    parts.append(transform(text[start:]))
+    return "".join(parts)
+
+
+_ID = _PUBLIC_REF
 _CHANGED = re.compile(
     r"\[number\]|\b(?:other|different|another|separate|new)\s+"
-    r"(?:(?:purchase|sales)\s+)?(?:po|order|shipment)\b|另一(?:笔|个|单)|其他订单",
+    r"(?:(?:purchase|sales)\s+)?(?:po|order|shipment)\b|另一(?:笔|个|单|份|张|張|個)|"
+    r"(?:(?<!更)新的?|別的|别的|不同的?|其他|换个|換個)(?:订单|訂單|单号|單號)|"
+    r"(?:订单|訂單|单号|單號)(?:改成|改为|换成|換成)|换单|換單|"
+    r"\b(?:switch|change)(?: to)? (?:the |a )?(?:po|order)(?: number)?\b",
     re.I,
 )
 _MID = re.compile(r"<live-([0-9a-f]{40})@harborline\.example>")
@@ -43,7 +102,7 @@ def normalize_followup(text, ref, buyer):
         or ref not in SAMPLES
         or SAMPLES[ref][0] != buyer
         or _CHANGED.search(text)
-        or re.search(r"\d", _ID.sub("", text))
+        or "[number]" in _map_other_numbers(text, lambda s: re.sub(r"\d", "[number]", s))
     ):
         return None
     refs = {m.upper() for m in _ID.findall(text)}
@@ -76,6 +135,38 @@ _CONFLICT = re.compile(
     r"(?:not|cannot|could not|unable to) (?:be )?(?:match\w*|find|identif\w*|locate\w*)"
     r"|no longer|not (?:planned|expected|estimated|tentative|provisional))\b"
 )
+
+
+def shipping_conflict(body):
+    # Never let a former receipt turn contradictory or pending dispatch into "shipped".
+    plain = " ".join(unicodedata.normalize("NFKC", body).casefold().split())
+    return bool(
+        re.search(
+            r"\b(?:not|never|no|cannot|unable|unsure|unverified|unconfirmed|pending|"
+            r"unshipped|undispatched|awaiting|cancel\w*|mistake\w*|incorrect\w*|wrong|"
+            r"correction|retract\w*|on hold|backorder\w*|hasn['’]t|haven['’]t|isn['’]t|"
+            r"wasn['’]t|didn['’]t|won['’]t|can['’]t|yet to|still at|to be shipped|"
+            r"scheduled to|will ship|will depart)\b|未发货|未發貨|尚未|没有发|取消发货",
+            _UNCERTAIN.sub(" ", plain),
+        )
+    )
+
+
+def arrival_only(body):
+    """A previously sent shipping fact may accompany a *pure* ETA caveat only."""
+    plain = " ".join(body.split()).rstrip(".")
+    return bool(
+        re.fullmatch(
+            r"(?:There is no (?:firm|confirmed|fixed) (?:arrival|delivery) date(?: yet)?|"
+            r"We do not have a (?:firm|confirmed|fixed) (?:arrival|delivery) date(?: yet)?|"
+            r"The (?:arrival|delivery) date has not (?:yet )?been confirmed|"
+            r"The current plan shows arrival(?: at [a-z]{2,30})? on "
+            r"[0-3]?[0-9] (?:January|February|March|April|May|June|July|August|September|October|"
+            r"November|December) 20[0-9]{2}, but this is a planned date and may change)",
+            plain,
+            re.I | re.ASCII,
+        )
+    )
 
 
 def unconfirmed_arrival(body):

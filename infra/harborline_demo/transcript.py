@@ -11,7 +11,7 @@ from uuid import UUID
 import desk_policy
 import pair
 
-TTL = 7200
+TTL = 14400
 TERMINAL = {"sent", "uncertain", "failed", "review", "limited"}
 
 
@@ -59,7 +59,7 @@ def begin(alias, ticket, ordinal, subject, inbound, received, offset):
         or str(UUID(mid)) != mid
         or type(n) is not int
         or n < 1
-        or not 1 <= ordinal <= 10
+        or not 1 <= ordinal <= 20
         or type(offset) is not int
         or len(subject) > 240
         or len(inbound) > 3000

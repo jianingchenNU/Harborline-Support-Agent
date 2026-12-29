@@ -11,9 +11,9 @@ from pathlib import Path
 HOST = "demo.example"
 ORIGIN = "https://" + HOST
 DB = Path("/bridge/status.sqlite")
-LIFETIME = 1800
+LIFETIME = 7200
 ACTIVE = Path("/switch/enabled")
-MAX_PER_DAY = 24
+MAX_PER_DAY = 100
 
 
 def now():
@@ -84,7 +84,8 @@ def create(ip):
         seed = db.execute("SELECT secret FROM seed WHERE id=1").fetchone()[0]
         client = hmac.new(seed, ip.encode(), "sha256").hexdigest()
         if (
-            db.execute("SELECT count(*) FROM sessions WHERE client=?", (client,)).fetchone()[0] >= 6
+            db.execute("SELECT count(*) FROM sessions WHERE client=?", (client,)).fetchone()[0]
+            >= 24
             or db.execute("SELECT count(*) FROM sessions").fetchone()[0] >= 160
         ):
             return 429, {}

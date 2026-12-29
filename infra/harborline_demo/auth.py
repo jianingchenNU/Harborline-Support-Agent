@@ -10,6 +10,8 @@ import re
 import sys
 from urllib.parse import urlsplit
 
+from common.clock import ENV_NAME as FIXED_CLOCK_ENV
+
 ORIGIN = "https://demo.example"
 MARKER = (
     "harborline-interactive-v1-16d71355a07c97409c973dc6a0d068d483c530aa19b8f59740a9b42988e12bf0"
@@ -33,7 +35,7 @@ def settings(env):
             and env.get("CONSOLE_ORIGIN") == ORIGIN
             and env.get("PUBLIC_DEMO") == "false"
             and not env.get("HARBORLINE_PUBLIC_DEMO_STATE")
-            and not env.get("HARBORLINE_FIXED_NOW")
+            and not env.get(FIXED_CLOCK_ENV)
             and re.fullmatch(r"-?[0-9]{1,10}", env["SERVICE_OFFSET"])
             and url.scheme == "postgresql+asyncpg"
             and url.username == "app"

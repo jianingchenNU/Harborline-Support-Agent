@@ -26,7 +26,7 @@ import ticket_desk
 HOST = "demo.example"
 SITE = "https://" + HOST
 COOKIE = "__Host-hl_interactive"
-MAX_AGE = 7200
+MAX_AGE = 14400
 DB = Path("/state/visitors.sqlite")
 KEYS = Path("/tokens.json")
 PAGE = Path("/extra/entry.html")
@@ -228,7 +228,7 @@ def route(method, target, body, h):
             return 204, JSON, b"", [rotate(db, workspace, "", expires)]
         check(path == "/v1/auth/me" or not path.startswith("/v1/auth/"), 404, "not_found")
         check(get or not body or kind == JSON, 415, "invalid_request")
-        quota(db, now, ip + "/total", 60, 240)
+        quota(db, now, ip + "/total", 60, 600)
         if mail_api:
             check(role == "sam")
             if not get:
@@ -243,9 +243,9 @@ def route(method, target, body, h):
         if not get:
             quota(db, now, ip + "/actions", 60, 30)
             if path == "/v1/live/mails":
-                quota(db, now, ip + "/mail", 3600, 6)
+                quota(db, now, ip + "/mail", 3600, 30)
             if path.endswith(("/draft-requests", "/reply-check", "/decision", "/replies")):
-                quota(db, now, ip + "/ai", 3600, 24)
+                quota(db, now, ip + "/ai", 3600, 120)
         owned = {
             r[0] for r in db.execute("SELECT ticket FROM tickets WHERE workspace=?", (workspace,))
         }

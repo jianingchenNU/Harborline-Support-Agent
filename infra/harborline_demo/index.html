@@ -142,7 +142,7 @@
     <noscript>Enable JavaScript to create a test address and see the result.</noscript>
     <div id="welcome" hidden>
       <h2>Get a one-time email address</h2>
-      <p class="sub">It accepts one test message for 30 minutes. Keep this tab open to follow the reply.</p>
+      <p class="sub">It accepts one test message for two hours. Keep this tab open to follow the reply.</p>
     </div>
     <div class="status" id="progress" hidden><span class="dot"></span><span id="phase" role="status">Checking your test…</span></div>
     <div id="compose" hidden>
@@ -202,7 +202,7 @@
   </section>
   <footer>
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 1 1 10 0v3m-5 5v2"/></svg>
-    <p>Use fictional details only. Leave out personal data, links, images and attachments. The original stays in the demo Gmail inbox. Anthropic processes the filtered text. Eligible questions get one automatic reply. The demo cannot change an order or issue a refund.</p>
+    <p>Use fictional details only. Leave out personal data, links, images and attachments. The original stays in the demo Gmail inbox. Anthropic processes the filtered text. Eligible questions get one automatic reply. Across both email demos, each sender can send up to 30 messages in a rolling 24-hour period. The shared limit is 100 messages in that period. The demo cannot change an order or issue a refund.</p>
   </footer>
 </main>
 <script nonce="__NONCE__">
@@ -333,7 +333,7 @@
   function tick() {
     const seconds = Math.ceil((deadline - Date.now()) / 1000);
     if (seconds <= 0) return closeTest();
-    show("troubleshoot", seconds <= 1710);
+    show("troubleshoot", seconds <= 7110);
     write("clock", Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") + " left");
   }
   async function update(create) {

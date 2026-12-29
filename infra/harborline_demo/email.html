@@ -126,7 +126,7 @@
       </div>
       <p class="sub" id="detail"></p>
       <div id="welcome" hidden>
-        <p class="small sub">Keep the address private. You have 30 minutes to continue by email. If a message needs review, open the ticket to see whether Sam can reply.</p>
+        <p class="small sub">Keep the address private. The address accepts up to 20 messages within two hours of creation. If a message needs review, open the ticket to see whether Sam can reply.</p>
       </div>
       <div id="compose" hidden>
         <p id="address" dir="ltr"></p>
@@ -172,7 +172,7 @@
       <div id="followup" class="callout" hidden>
         <h3>Continue on this ticket</h3>
         <p>In your inbox, choose <strong>Reply</strong> on the latest Harborline email. Use the same mailbox and keep the subject. Write your question above the quoted text, without a signature or attachments.</p>
-        <p>The timer covers the whole conversation. Each message counts toward your limit and gets its own safety check.</p>
+        <p>The two-hour timer covers all 20 messages. Wait for each reply before sending the next question.</p>
       </div>
       <p id="closed" class="small sub" hidden>This address is closed to further replies.</p>
       <p id="separate" class="small" hidden>Creating another address closes this conversation and starts a different ticket. To continue here, reply from your inbox.</p>
@@ -193,7 +193,7 @@
       <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
         <path d="M12 3c2 2 5 3 8 3v6c0 4.1-3 7-8 9-5-2-8-4.9-8-9V6c3 0 6-1 8-3Z"/><path d="m8.5 12 2.5 2.5 5-5"/>
       </svg>
-      <p>Use fictional details only. The demo Gmail account keeps the emails. Anthropic processes filtered text. This workspace shows a filtered conversation for up to two hours. Each sender can test up to 10 messages in 24 hours across both email demos.</p>
+      <p>Use fictional details only. The demo Gmail account keeps the emails. Anthropic processes filtered text. This workspace shows filtered messages for up to four hours. Sam can reply on eligible tickets for up to four hours from the first message. Across both email demos, each sender can send up to 30 messages in a rolling 24-hour period. The shared limit is 100 messages in that period.</p>
     </footer>
   </main>
 <script nonce="__NONCE__">
@@ -328,7 +328,7 @@
     followup = state === "sent" && !samSent && ticket && data.can_reply === true && deadline > Date.now();
     const review = state==="review" && ticket;
     const first = turnCount && data.turns[0];
-    reviewUntil = first && Number.isFinite(first.received) ? (first.received+7200)*1000-skew : 0;
+    reviewUntil = first && Number.isFinite(first.received) ? (first.received+14400-10)*1000-skew : 0;
     deskOpen = !!(review && data.desk_available===true && reviewUntil>Date.now() &&
       first.ordinal===1 && data.turns.at(-1).state==="review");
     show("deskHelp",deskOpen);
@@ -413,7 +413,7 @@
     const enabled = followup || ["waiting","received","analyzing","ready"].includes(current);
     show("clock", enabled && !!deadline);
     set("clock", seconds ? Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0") + " left" : "Time up");
-    show("trouble", current === "waiting" && seconds < 1710);
+    show("trouble", current === "waiting" && seconds < 7110);
     if (enabled && seconds === 0) {
       link("");
       show("compose", false);

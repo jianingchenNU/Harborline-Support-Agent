@@ -59,7 +59,7 @@ SUPPORT = "support@harborline.example"
 RETENTION = 7 * 86400
 LINK_CONFIG = Path("/run/paired.json")
 PENDING = {}
-SENDER_LIMIT = 10
+SENDER_LIMIT = 30
 
 
 def configure_rate():
@@ -70,15 +70,15 @@ def configure_rate():
     if (
         send_policy.RATE_LIMIT not in (3, SENDER_LIMIT)
         or dt.timedelta(hours=24) != send_policy.RATE_WINDOW
-        or b.MAX_PER_DAY != 24
+        or b.MAX_PER_DAY != 100
     ):
         raise RuntimeError("unexpected policy")
     send_policy.RATE_LIMIT = SENDER_LIMIT
     for n, verified, allowed in (
         (0, True, True),
         (3, True, True),
-        (9, True, True),
-        (10, True, False),
+        (SENDER_LIMIT - 1, True, True),
+        (SENDER_LIMIT, True, False),
         (0, False, False),
     ):
         facts = send_policy.SendFacts(
@@ -468,6 +468,15 @@ def screen(backend, row, text, ref, *, prior_shipped=False):
         return "", "signature_or_length"
     if (
         getattr(backend, "linked", False)
+        and ref == "RO-1013"
+        and intent == "order_status"
+        and order_context.shipping_conflict(body)
+    ):
+        return "", "arrival_needs_evidence" if order_context.arrival_question(
+            text
+        ) else "output_guard"
+    if (
+        getattr(backend, "linked", False)
         and intent == "order_status"
         and ref == "RO-1013"
         and order_context.arrival_question(text)
@@ -480,8 +489,10 @@ def screen(backend, row, text, ref, *, prior_shipped=False):
             or ref not in text
             or not order_context.unconfirmed_arrival(body)
             or re.search(
-                r"(?i)\b(?:provide|send|share|another|other|different|"
-                r"cannot match|not (?:yet )?shipped)\b",
+                (
+                    r"(?i)\b(?:provide|send|share|another|other|"
+                    r"different|cannot match|not (?:yet )?shipped)\b"
+                ),
                 body,
             )
             or any(
@@ -490,7 +501,9 @@ def screen(backend, row, text, ref, *, prior_shipped=False):
             or ai._CREDENTIAL.search(body)
             or sensitive(body)
             or backend.guards.injection(body).suspected
-            or not (clear_shipping_fact(body) or prior_shipped)
+            or not (
+                clear_shipping_fact(body) or (prior_shipped and order_context.arrival_only(body))
+            )
         ):
             return "", "arrival_needs_evidence"
         summary = (
@@ -543,7 +556,7 @@ def sensitive(raw):
     return bool(ai._RISK.search(normal) or EXTRA_HOLD.search(" ".join(normal.split())))
 
 
-def automatic(backend, row, text, ref, *, prior_shipped=False):
+def automatic(backend, row, text, ref, *, prior_shipped=False, turn=1):
     # The underlying agent must already have sent this exact draft into
     # the demo outbox. A staff release, high urgency, or mixed intent stops here.
     c = row["classification"]
@@ -571,10 +584,15 @@ def automatic(backend, row, text, ref, *, prior_shipped=False):
     # Only the linked transport monitors replies. Never change the classic footer.
     if not reply.endswith(ai._FOOTER):
         return "", "output_guard"
+    continuation = (
+        "This conversation has reached its 20-message limit and is now closed. "
+        if turn >= 20
+        else "To continue, reply to the latest email within two hours of creating the address. "
+    )
     footer = (
         "\n\n— Harborline AI demo\nThis is a simulation. No real order or claim was changed. "
-        "For a follow-up, reply to the latest email during your 30-minute demo session. "
-        "Please do not send personal details or attachments."
+        + continuation
+        + "Please do not send personal details or attachments."
     )
     return reply.removesuffix(ai._FOOTER) + footer, kind
 
@@ -673,6 +691,11 @@ class LinkedMail:
         refs = set(ai._DEMO_ID.findall(self.text))
         self.hold = sensitive(raw)
         self.ref = next(iter(refs)) if len(refs) == 1 and not self.hold else None
+        if self.ref and not order_context.normalize_followup(
+            self.text, self.ref, BUYERS[self.ref][0]
+        ):
+            self.hold = True
+            self.ref = None
         if self.prior:
             if refs - {self.prior.ref}:
                 return self.finish("review", "different_order")
@@ -737,7 +760,12 @@ class LinkedMail:
             return self.finish("failed", "internal_delivery_failed")
         self.failure = "output_filter_error"
         reply, kind = automatic(
-            self.backend, row, self.text, self.ref, prior_shipped=self.prior_shipped
+            self.backend,
+            row,
+            self.text,
+            self.ref,
+            prior_shipped=self.prior_shipped,
+            turn=len(self.history) + 1,
         )
         if not reply:
             return self.finish("review", kind)
@@ -747,7 +775,12 @@ class LinkedMail:
             not current
             or current != row
             or automatic(
-                self.backend, current, self.text, self.ref, prior_shipped=self.prior_shipped
+                self.backend,
+                current,
+                self.text,
+                self.ref,
+                prior_shipped=self.prior_shipped,
+                turn=len(self.history) + 1,
             )
             != (reply, kind)
         ):
@@ -984,7 +1017,10 @@ def run():
     if sys.argv[1:] == ["check"]:
         backend.check()
         linked.check()
-        if not all(item.rate(9) and not item.rate(10) for item in (backend, linked)):
+        if not all(
+            item.rate(SENDER_LIMIT - 1) and not item.rate(SENDER_LIMIT)
+            for item in (backend, linked)
+        ):
             raise RuntimeError("sender limit")
         print("PER_SENDER_24H=" + str(SENDER_LIMIT))
         print("AUTO_REPLY=safe-new-only")

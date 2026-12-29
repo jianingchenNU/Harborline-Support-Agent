@@ -178,7 +178,7 @@ def register(workspace, alias, expires, expected, replacing=None):
     if (
         not pair.ALIAS.fullmatch(alias)
         or type(expires) is not int
-        or not pair.now() + 30 < expires <= pair.now() + 1810
+        or not pair.now() + 30 < expires <= pair.now() + 7210
     ):
         raise pair.Conflict
     with pair.transaction() as db:

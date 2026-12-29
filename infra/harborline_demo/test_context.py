@@ -58,7 +58,7 @@ class MailContext(TestCase):
         self.agent = SimpleNamespace(
             linked=True,
             offset=0,
-            rate=lambda n: n < 10,
+            rate=lambda n: n < app.SENDER_LIMIT,
             guards=SimpleNamespace(
                 pii=lambda *a, **kw: [], injection=lambda _: SimpleNamespace(suspected=False)
             ),
@@ -146,48 +146,43 @@ class MailContext(TestCase):
         texts = [t["inbound"] for t in self.log()["turns"]]
         self.assertEqual(texts, ["Has RO-1013 shipped?", "Has it shipped?"])
 
-    def test_gap_iso_date_removed_as_phone_number(self):
-        # Recognize valid dates before redacting phone numbers.
-        self.poll("Will RO-1013 arrive by 2030-01-15?")
-        truncated = "Will RO-1013 arrive by ?"
-        self.assertEqual(self.log()["turns"][-1]["inbound"], truncated)
-        self.assertEqual(self.agent.ingest.call_args.args[0].get_content().strip(), truncated)
+    def test_date_preserved_in_ticket_and_receipt(self):
+        question = "Will RO-1013 arrive by 2030-01-15?"
+        self.poll(question)
+        self.assertEqual(self.log()["turns"][-1]["inbound"], question)
+        self.assertEqual(self.agent.ingest.call_args.args[0].get_content().strip(), question)
 
-    def test_gap_duration_misidentified_as_another_order(self):
-        # A duration should neither change the order nor terminate the conversation.
+    def test_duration_does_not_change_order(self):
         self.poll("What if it is 2 days late?")
-        log = self.log()
-        self.assertEqual((log["state"], log["reason"]), ("review", "different_order"))
-        self.assertEqual(len(log["turns"]), 1)
-        self.assertFalse(log["desk_available"])
+        self.assertEqual(len(self.log()["turns"]), 2)
+        self.assertIn("2 days", self.agent.ingest.call_args.args[0].get_content().strip())
 
-    def test_gap_prior_reply_overrides_conflicting_current_draft(self):
-        # A conflicting shipping fact should stop automatic delivery.
+    def test_conflicting_draft_is_not_delivered(self):
         self.draft = "The estimated arrival is 15 January 2030. The shipment has not departed."
         self.poll(ASK)
-        self.assertEqual(self.smtp.send_message.call_count, 2)
-        sent = self.smtp.send_message.call_args.args[0]
-        self.assertTrue(sent.get_content().startswith(SHIPPED))
+        self.assertEqual(self.smtp.send_message.call_count, 1)
 
-    def test_gap_redacted_reference_inherits_previous_order(self):
-        # The redactor consumes the long identifier before the order switch check.
-        question = "Can you check PO AB-12345678?"
-        sanitized = app.ai._clean(self.agent.guards, question)
-        self.assertEqual(sanitized, "Can you check PO AB- ?")
-        bound = app.order_context.normalize_followup(sanitized, "RO-1013", "B-12931")
-        self.assertTrue(bound.startswith("Regarding PO RO-1013:"))
+    def test_private_number_does_not_inherit_order(self):
+        sanitized = app.ai._clean(self.agent.guards, "Can you check PO AB-12345678?")
+        self.assertNotIn("12345678", sanitized)
+        self.assertIsNone(app.order_context.normalize_followup(sanitized, "RO-1013", "B-12931"))
+
+    def test_human_request_visible_for_review(self):
+        self.poll("Please let a human review this.")
+        log = self.log()
+        self.assertEqual(len(log["turns"]), 2)
+        self.assertTrue(log["desk_available"])
+        self.assertEqual(self.smtp.send_message.call_count, 1)
+
+    def test_twenty_messages_same_conversation(self):
+        for turn in range(2, 21):
+            self.poll("Has it shipped?")
+            self.assertEqual(self.smtp.send_message.call_count, turn)
+            self.parent = self.smtp.send_message.call_args.args[0]["Message-ID"]
+        self.assertIn("now closed", self.log()["turns"][-1]["outbound"])
+        self.poll("Is it late?")
+        self.assertEqual(self.smtp.send_message.call_count, 20)
 
     def test_gap_inline_text_is_cut_after_a_quote(self):
         raw = "When will it arrive?\n> Our earlier message\nCan a supervisor review the refund?"
         self.assertEqual(io._new_text(raw), "When will it arrive?")
-
-    def test_gap_human_request_filtered_before_review(self):
-        self.poll("Please let a human review this.")
-        log = self.log()
-        self.assertEqual(log["reason"], "input_privacy_guard")
-        self.assertFalse(log["desk_available"])
-        self.assertEqual(len(log["turns"]), 1)
-
-    def test_gap_valid_shipment_verb_flagged_by_financial_check(self):
-        self.assertIn("refund", app.policy.risk("Your order has been sent."))
-        self.assertFalse(app.policy.risk("Your order has shipped."))

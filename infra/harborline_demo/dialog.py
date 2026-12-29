@@ -47,7 +47,7 @@ def remember(mail, parent, ticket, ref, history):
                           AND state='sending' AND expires>?""",
             (mail["alias"], str(ticket[0]), ticket[1], b.now()),
         ).fetchone()
-        if not row or len(history) >= 10:
+        if not row or len(history) >= 20:
             return False
         expires = row["expires"]
     with old.private() as db:
@@ -108,7 +108,7 @@ def _load(db, alias, sender, topic, parent):
     history = json.loads(row["history"])
     if (
         not isinstance(history, list)
-        or not 1 <= len(history) < 10
+        or not 1 <= len(history) < 20
         or len(set(history)) != len(history)
         or any(not re.fullmatch(r"[0-9a-f]{64}", v) for v in history)
     ):

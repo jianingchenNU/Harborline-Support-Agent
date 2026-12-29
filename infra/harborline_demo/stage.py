@@ -35,6 +35,9 @@ FILES = {
     ),
     "live": ("web.py", "bridge.py", "index.html"),
     "worker": ("demo_worker.py", "order_context.py"),
+    "api": ("demo_api.py",),
+    "private-worker": ("private_worker.py",),
+    "private-api": ("private_api.py",),
     "auth": ("auth.py",),
     "proxy": ("routes.caddy",),
 }

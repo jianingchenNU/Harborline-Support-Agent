@@ -1,26 +1,48 @@
-"""Isolated interactive worker. Validate demo caps before installing the order hook."""
-
-import os
-import pathlib
-import runpy
+"""Launch the interactive worker after verifying the isolated demo settings."""
 
 
 def main():
+    import os
+    import pathlib
+    import runpy
+    from urllib.parse import urlsplit
+
     try:
         os.environ["ANTHROPIC_API_KEY"] = pathlib.Path("/run/interactive/model").read_text("ascii")
     except OSError:
         raise SystemExit(41) from None
-    from agent.llm.ledger import CURRENT_PHASE, Ledger, live_caps
+    import agent.llm.ledger as budget
+    from agent.llm.ledger import CURRENT_PHASE, Ledger
     from agent.llm.prices import PriceTable
     from common.config import get_settings
 
     s = get_settings()
-    caps = live_caps(s.budget_micro_usd_per_ticket)
+    db = urlsplit(os.environ["DATABASE_URL"])
     if not (
         s.live_demo
-        and s.runtime_live_models
-        and caps.day_micro_usd == 500000
-        and caps.case_micro_usd == 500000
+        and s.runtime_live_models is True
+        and db.hostname == "interactive-postgres"
+        and db.port == 5432
+        and db.username == "app_worker"
+        and db.path == "/harborline_demo"
+        and s.erp_adapter == "fake"
+        and s.model_mode == "live"
+        and not s.public_demo
+        and s.runtime_ledger_path == pathlib.Path("/srv/harborline/live/ledger.jsonl")
+        and s.runtime_ledger_path.is_file()
+        and s.budget_micro_usd_per_ticket == 2000000
+        and budget.LIVE_DAY_MICRO_USD == 500000
+    ):
+        raise SystemExit(42)
+    budget.LIVE_DAY_MICRO_USD = 10000000
+    caps = budget.live_caps(s.budget_micro_usd_per_ticket)
+    if not (
+        caps.day_micro_usd == 10000000
+        and caps.case_micro_usd == 2000000
+        and caps.project_micro_usd == 20000000
+        and caps.run_micro_usd == 20000000
+        and caps.phase_cap(budget.CURRENT_PHASE) == 20000000
+        and caps.input_tokens == 30000
     ):
         raise SystemExit(42)
     try:
@@ -30,18 +52,21 @@ def main():
     except Exception:
         raise SystemExit(44) from None
     try:
-        Ledger(
-            s.runtime_ledger_path,
-            prices,
-            phase=CURRENT_PHASE,
-            run_id="startup-read-only",
-            caps=caps,
-            baseline=[s.eval_ledger_path],
-        ).project_total()
+        import fcntl
+
+        with s.runtime_ledger_path.open("rb") as ledger_lock:
+            fcntl.flock(ledger_lock, fcntl.LOCK_SH)
+            Ledger(
+                s.runtime_ledger_path,
+                prices,
+                phase=CURRENT_PHASE,
+                run_id="startup-read-only",
+                caps=caps,
+                baseline=[s.eval_ledger_path],
+            ).project_total()
     except Exception:
         raise SystemExit(43) from None
     from datetime import timedelta
-    from urllib.parse import urlsplit
 
     import agent.send_policy as demo_policy
 
@@ -72,18 +97,17 @@ def main():
 
     if demo_decision(3).reason != "reply_rate_limited":
         raise SystemExit(46)
-    demo_policy.RATE_LIMIT = 10
+    demo_policy.RATE_LIMIT = 100
     if not (
-        demo_decision(9).send
-        and not demo_decision(10).send
-        and demo_decision(10).reason == "reply_rate_limited"
-        and not demo_decision(9, injection_suspected=True).send
-        and not demo_decision(9, sender_verified=False).send
-        and not demo_decision(9, recipient_verified=False).send
-        and not demo_decision(9, human_latch=True).send
+        demo_decision(99).send
+        and not demo_decision(100).send
+        and demo_decision(100).reason == "reply_rate_limited"
+        and not demo_decision(99, injection_suspected=True).send
+        and not demo_decision(99, sender_verified=False).send
+        and not demo_decision(99, recipient_verified=False).send
+        and not demo_decision(99, human_latch=True).send
     ):
         raise SystemExit(47)
-
     runpy.run_path("/order_context.py", run_name="__main__")
 
 

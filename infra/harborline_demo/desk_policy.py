@@ -1,3 +1,5 @@
+# Match literal CJK punctuation and typographic apostrophes in buyer mail.
+# ruff: noqa: RUF001
 """Short-lived manual delivery ledger. No Gmail address, key, or raw mail.
 
 Only the console can insert a confirmed order. Only the listener may consume it.
@@ -30,7 +32,7 @@ FAILURES = {
     "sam_claim_failed",
     "sam_output_check_failed",
 }
-TTL = 7200
+TTL = 14400
 CHECK_TTL = 300
 SEND_TTL = 120
 SAMPLE = "Thanks for reaching out. I am reviewing your request. No refund has been approved."
@@ -97,6 +99,23 @@ _NON_EN = re.compile(
 )
 
 
+_SENT_LOGISTICS = re.compile(
+    r"\b(?:(?:the |your |our )?(?:order|parcel|package|shipment|shipping documents?|goods)"
+    r"(?: (?:po )?(?:ro-1013|fi-1007))? (?:(?:has|have) (?:already )?been|"
+    r"was|were) (?:already )?sent|"
+    r"(?:we have|i have|we've|i've) (?:already )?sent (?:you )?(?:the |your )?"
+    r"(?:shipping confirmation|order confirmation|shipment update|tracking update|"
+    r"shipping documents?|parcel|package|order|shipment))\b"
+)
+_REVIEW_ONLY = re.compile(
+    r"(?:您好[,，。!！]\s*)?(?:我们|我方|客服|我们这边)?(?:"
+    r"(?:已经|已)?(?:收到|收悉)(?:您的|你的|您提交的|这份|该)?退款(?:申请|请求|咨询)|"
+    r"(?:目前|现)?(?:正在|在)(?:核实|审查|审核|复核|评估)(?:您的|该|这份)?退款(?:申请|请求)|"
+    r"(?:您的|该|这份)?退款(?:申请|请求)(?:目前|仍)?(?:正在|尚在|还在)?(?:复核中|审核中|审查中|待复核|待审核))"
+    r"(?:\s*[,，。]\s*(?:我们)?(?:仍在|正在)(?:复核|审核|评估|审查)中?)?"
+)
+
+
 def risk(text):
     if not isinstance(text, str) or not text.strip():
         return "Write a reply before sending."
@@ -111,7 +130,7 @@ def risk(text):
         for c in text
     ):
         return "Remove hidden control characters from the reply."
-    plain = unicodedata.normalize("NFKC", text).casefold().replace("\u2019", "'")
+    plain = unicodedata.normalize("NFKC", text).casefold().replace("’", "'")
     if _LINK.search(plain):
         return "Remove links, email addresses and mail headers. The verified recipient is fixed."
     value = " ".join(plain.split())
@@ -119,15 +138,15 @@ def risk(text):
         return "Remove payment instructions, credentials or sensitive personal details."
     if _AMOUNT.search(value):
         return "The demo cannot approve or quote a financial amount or discount."
-    for clause in re.split(
-        r"[\n.!?。\uff01\uff1f\uff1b;\uff0c,]|\b(?:but|however|although|and then)\b", value
-    ):
+    for clause in re.split(r"[\n.!?。！？；;，,]|\b(?:but|however|although|and then)\b", value):
         if not clause:
             continue
         en = _NEG.sub(" ", clause)
         en = re.sub(
-            r"\bno (?:refund|credit|payment|compensation) has been (?:approved|"
-            r"issued|authorized|processed)\b",
+            (
+                r"\bno (?:refund|credit|payment|compensation) has been "
+                r"(?:approved|issued|authorized|processed)\b"
+            ),
             " ",
             en,
         )
@@ -138,11 +157,17 @@ def risk(text):
             " ",
             clause,
         )
-        if _POSITIVE.search(en) or (_MONEY.search(en) and _COMMIT.search(en)) or _NON_EN.search(cn):
+        if (
+            _POSITIVE.search(_SENT_LOGISTICS.sub(" ", en))
+            or (_MONEY.search(en) and _COMMIT.search(en))
+            or (_NON_EN.search(cn) and not _REVIEW_ONLY.fullmatch(value.rstrip("。.!！")))
+        ):
             return "Remove any promise or approval of a refund, credit, payment or discount."
         if re.search(
-            r"\b(?:we|i) (?:guarantee|promise) (?:the |your |that |"
-            r"an? )?(?:order|delivery|shipment|arrival|it)\b",
+            (
+                r"\b(?:we|i) (?:guarantee|promise) "
+                r"(?:the |your |that |an? )?(?:order|delivery|shipment|arrival|it)\b"
+            ),
             en,
         ):
             return "Use documented shipping estimates without making delivery guarantees."
@@ -169,7 +194,7 @@ def current(db, workspace, ticket):
         "SELECT * FROM mail_turns WHERE seq=? AND ticket=? ORDER BY ordinal", (x["seq"], ticket)
     ).fetchall()
     if (
-        not 1 <= len(turns) <= 10
+        not 1 <= len(turns) <= 20
         or any(t["ordinal"] != i for i, t in enumerate(turns, 1))
         or any(t["state"] != "sent" or not t["outbound"] for t in turns[:-1])
         or any(not t["completed"] or not t["received"] for t in turns)

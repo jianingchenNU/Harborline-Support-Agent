@@ -1,8 +1,7 @@
 # Harborline interactive mail demo
 
 This directory contains the optional Gmail integration for the interactive demo.
-It was developed against the application images built from
-[`c2bad6e`](https://github.com/jianingchenNU/Harborline-Support-Agent/commit/c2bad6ed88ec2d85cab0cbba5b88b5094278797e).
+It targets the application images built from commit `c2bad6e`.
 The recorded demo and its default launch commands stay unchanged. The order data,
 ERP and staff identities are simulated. A configured installation can deliver real email.
 
@@ -27,6 +26,24 @@ ERP and staff identities are simulated. A configured installation can deliver re
    this ledger for Messages and labels internal drafts separately. SMTP acceptance
    cannot prove inbox placement. An uncertain submission is never retried automatically.
    Sam's confirmed reply ends the demo conversation.
+
+## Interview configuration
+
+- A workspace lasts four hours. Each connected email address accepts up to 20
+  messages within two hours. Wait for a reply before continuing that thread.
+  The separate `/live/` page issues a single-use address valid for two hours.
+- Both inboxes share 30 messages per real sender and 100 total per rolling 24 hours.
+  The worker's independent limit is 100 replies per simulated buyer per 24 hours.
+  Each client can hold 24 unexpired addresses. The gateway allows 30 simulated
+  messages and 120 AI actions per network per hour.
+- The two APIs and workers require `BUDGET_USD_PER_TICKET=2.00`. Both stacks share
+  the existing live ledger. At the project's built-in rates, the caps are $2 per
+  ticket, $10 per UTC day and $20 for the project including the evaluation baseline.
+  Only the daily limit resets at midnight UTC. Reaching any cap can stop new calls.
+  Keep the same ledger and baseline across restarts. The figures are estimates.
+- Unambiguous order numbers, dates and durations survive input screening. Ambiguous
+  references cannot borrow an earlier order. Conflicting shipping evidence blocks
+  an automatic summary. A request for a person goes to review.
 
 ## Offline checks
 
@@ -67,7 +84,9 @@ An existing isolated demo stack must supply the following dependencies.
 | Gateway | Mount the gateway directory at `/extra`, run `gateway:app` on internal port 8080 and supply `/state`, `/tokens.json` and `/pair`. Only this service holds the two role tokens. |
 | Address issuer | Serve `web:app` on the internal live network with `/bridge` and the read-only switch. |
 | Listener | Run one `mail_service.py` with the private and interactive demo backends, separate read-only listener DSNs, webhook secrets, clock offsets, `/run/keys/live.json`, `/run/paired.json`, `/data`, `/bridge` and `/switch`. |
-| Worker | Run `demo_worker.py` with `/order_context.py`, the model secret mounted at `/run/interactive/model`, shared cost ledger, fake ERP, Mailpit and the dedicated interactive database. Keep the existing demo clock offset. |
+| Interactive stack | Run `demo_api.py` and `demo_worker.py` on their respective images. Mount `/order_context.py` for the worker and its model secret at `/run/interactive/model`. Keep the demo clock offset. |
+| Private stack | Use `private_api.py` and `private_worker.py` with the separate private database. The private worker reads its key at `/run/private/model`. |
+| Both stacks | Use the existing shared `/srv/harborline/live/ledger.jsonl`, fake ERP and Mailpit. Keep the API model key unset. Expose only the authenticated gateway, never the API ports. |
 | Role provisioning | `auth.py` checks the marked interactive database and accepts two role-token digests on standard input. Provisioning can revoke existing demo tokens. Run status checks before any change. |
 | Proxy | Insert `routes.caddy` in the interactive site's block before the default handlers, replacing the generic body cap. The larger cap applies only to the two reply routes with matching headers. The gateway still authenticates every request. |
 
@@ -83,12 +102,6 @@ a missing live database on restart.
 - Two quick replies to one parent can advance the inbox cursor past the second
   message. Inline text below quoted lines can also be lost. Persist pending mail
   before advancing the cursor and hold ambiguous threads for review.
-- Input redaction can remove dates and order references or mistake durations for a
-  new order. The word “human” can trigger the credential filter. Classify the type of
-  identifier before redaction and keep ambiguous orders out of automatic replies.
-- A previous shipping summary can override a contradictory current draft.
-  Trust fresh scoped facts for shipping state. Use prior replies only to establish
-  what the buyer was actually told.
 - The core classifier reads internal sent drafts, while the buyer may receive a
   shorter version. The on-demand drafter receives the latest message and retrieved
   facts. These paths do not share the console's complete Gmail receipt history.
@@ -99,4 +112,3 @@ a missing live database on restart.
   Display the business date alongside the estimate before treating it as current.
 - The listener counts reservations per real sender. The worker also limits replies
   per simulated buyer. Multiple visitors can therefore share the inner allowance.
-  A manual sentence such as “Your order has been sent.” may trip the financial filter.
