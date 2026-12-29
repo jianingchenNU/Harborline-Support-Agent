@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="same-origin">
+<title>Live email demo | Harborline Support Agent</title>
+<style nonce="__NONCE__">
+  :root {
+    color-scheme: light;
+    --ink: #181a1b;
+    --sub: #545a5e;
+    --edge: #dedfe0;
+    --sea: #056756;
+    --surf: #e9f7f2;
+    --paper: #f8f9f9;
+    font: 100%/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: white;
+    -webkit-font-smoothing: antialiased;
+  }
+  * { box-sizing: border-box }
+  [hidden] { display: none !important }
+  body, h1, h2, p { margin: 0 }
+  a { color: inherit; text-underline-offset: 3px }
+  :focus-visible { outline: 3px solid #088b70; outline-offset: 3px }
+  svg { display: block; flex-shrink: 0; stroke-linecap: round; stroke-linejoin: round }
+  .icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7 }
+  .row, .brand, .type, .actions, .button, .clock, .status { display: flex; align-items: center; gap: 9px }
+  .row { flex-wrap: wrap; justify-content: space-between }
+  .sub { color: var(--sub); font-size: .9rem }
+  header { border-bottom: 1px solid var(--edge) }
+  nav { max-width: 1080px; margin: auto; padding: 17px 28px }
+  .brand { font-size: 1.08rem; font-weight: 650; letter-spacing: -.03em }
+  nav a { font-size: .875rem; display: inline-flex; align-items: center; gap: 5px; text-decoration: none }
+  nav a:hover { text-decoration: underline }
+  nav a svg { width: 16px; height: 16px }
+  main { width: min(100% - 44px, 706px); margin: clamp(28px, 6vh, 78px) auto 36px }
+  .intro { display: grid; grid-template-columns: minmax(0, 1fr) 29%; align-items: center; gap: 12px; margin-bottom: 26px }
+  .art { width: 100%; height: auto }
+  .type { color: var(--sea); font-size: .78rem; font-weight: 680; letter-spacing: .085em; text-transform: uppercase }
+  .type::before, .dot { content: ""; width: 7px; height: 7px; background: currentColor; border-radius: 50% }
+  h1 { margin: 8px 0 10px; font-size: clamp(1.8rem, 4vw, 2.3rem); font-weight: 640; line-height: 1.15; letter-spacing: -.045em }
+  .lead { color: var(--sub); text-wrap: pretty }
+  h2 { font-weight: 630; font-size: 1.1rem; line-height: 1.36; letter-spacing: -.018em }
+  .panel { padding: 23px 24px; border: 1px solid var(--edge); border-radius: 13px; box-shadow: 0 2px 4px #10282007 }
+  .panel p.sub { margin-top: 7px }
+  .actions { flex-wrap: wrap; margin-top: 19px }
+  button, .button { color: inherit; font: inherit; font-size: .9rem; font-weight: 550; cursor: pointer; text-decoration: none }
+  button { background: transparent; border: none }
+  .button { min-height: 42px; padding: 9px 16px; border: 1px solid var(--edge); border-radius: 7px; background: white; justify-content: center }
+  .button:hover { background: var(--paper); border-color: #b2b6b5 }
+  .primary { background: var(--ink); border-color: var(--ink); color: white }
+  .primary:hover { background: #333737; border-color: #333737 }
+  button:disabled { opacity: .6; cursor: wait }
+  .clock { font-variant-numeric: tabular-nums; font-size: .825rem; color: var(--sub); gap: 5px }
+  .clock svg { width: 16px; height: 16px }
+  .address, .reply { overflow-wrap: anywhere; padding: 13px 15px; background: var(--paper); border-radius: 7px; margin: 14px 0 0 }
+  .address { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: .94rem; user-select: all; -webkit-user-select: all }
+  .status { color: var(--sea); margin-bottom: 12px; font-size: .85rem; font-weight: 600 }
+  .dot { width: 8px; height: 8px; margin: 0 4px; box-shadow: 0 0 0 4px var(--surf) }
+  .hold { color: #955107 }
+  .hold .dot { box-shadow: 0 0 0 4px #fff4db }
+  .reply { white-space: pre-wrap; font-size: .95rem }
+  .analysis { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 16px 0 0; padding: 14px 0 2px; border-top: 1px solid var(--edge) }
+  .analysis dt { font-size: .8rem; color: var(--sub) }
+  .analysis dd { margin: 2px 0 0; font-size: .95rem; font-weight: 600; text-transform: capitalize; overflow-wrap: anywhere }
+  .error { color: #9b3b19; font-size: .91rem; margin-top: 14px }
+  .examples { margin-top: 28px }
+  .examples h2 { font-size: .97rem }
+  .choices { display: inline-flex; padding: 3px; border-radius: 8px; background: #f1f2f2 }
+  .choices button { font-size: .83rem; color: var(--sub); border-radius: 5px; padding: 6px 11px }
+  .choices button[aria-pressed="true"] { color: var(--ink); background: white; box-shadow: 0 1px 3px #10191824 }
+  .sample { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin-top: 13px; padding: 16px 19px; border-radius: 9px; background: var(--paper); font-size: .92rem }
+  .sample strong { align-self: center; font-weight: 600 }
+  .sample p { grid-column: 1 / -1; color: var(--sub) }
+  .plain { color: var(--sea); padding: 5px 0 5px 8px; font-size: .835rem; white-space: nowrap }
+  .plain:hover { text-decoration: underline }
+  footer { display: flex; align-items: flex-start; gap: 9px; padding-top: 21px; color: var(--sub); font-size: .82rem; text-wrap: pretty }
+  footer svg { margin-top: 1px }
+  @media (max-width: 595px) {
+    nav { padding: 14px 18px }
+    nav a { font-size: .8rem }
+    .brand { font-size: 1rem; gap: 7px }
+    main { width: calc(100% - 36px); margin-top: 28px }
+    .intro { display: block; margin-bottom: 20px }
+    .art { display: none }
+    .lead { font-size: .955rem }
+    .panel { padding: 18px 16px }
+    .actions .button { flex: 1 0 auto; min-height: 45px; padding-inline: 10px }
+    .examples { margin-top: 23px }
+    .sample { padding: 13px 14px }
+    .choices button { padding: 8px 10px }
+  }
+</style>
+</head>
+<body>
+<header>
+  <nav class="row" aria-label="Harborline">
+    <div class="brand">
+      <svg viewBox="0 0 30 30" width="29" height="29" aria-hidden="true">
+        <rect width="30" height="30" rx="8" fill="#181a1b"/>
+        <path d="M8.5 8v9m13-9v9M6 15c3 0 5-3 9 0s6 0 9 0M6 20c3 0 5-3 9 0s6 0 9 0" stroke="white" stroke-width="2" fill="none"/>
+      </svg>
+      Harborline
+    </div>
+    <a href="/sign-in" target="_blank" rel="noopener noreferrer">
+      Recorded demo
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+    </a>
+  </nav>
+</header>
+<main>
+  <div class="intro">
+    <div>
+      <div class="type">Live email demo</div>
+      <h1>Email the support agent</h1>
+      <p class="lead">Send a sample order question from Gmail. Watch the AI identify the issue here and check your inbox for its reply.</p>
+    </div>
+    <svg class="art" viewBox="0 0 210 144" aria-hidden="true" fill="none" stroke="#233634" stroke-width="1.8">
+      <circle cx="137" cy="76" r="59" fill="#e9f7f2" stroke="none"/>
+      <path d="M125 119h67m-89 7h41m11 0h23m-88 6h26m-63-13h59m-78-7h33m-15 14h15"/>
+      <path d="m137 110 8-54h15l7 54Z" fill="white"/>
+      <path d="m143 72 18-6 2 11-22 7Zm-3 22 24-7 2 11-28 8Z" fill="#08705e" stroke="none"/>
+      <path d="M137 110h30m-30-1 8-53h15l7 53m-26-53h23v-5h-23Zm4-5V37h15v14Z" fill="none"/>
+      <path d="m142 37 10.5-9L163 37Zm10.5-9v-5" fill="#233634"/>
+      <path d="M150 47v-6h5v6Z" fill="#f6c34a" stroke="#dcaa31"/>
+      <path d="m166 44 14-1m-45-1-17-3m18 8-10 1" stroke="#08705e"/>
+      <path d="m111 119 11-9 9 1 6-6 9 4 6-2 9 4 10-6 6 2 8 12Z" fill="#a2daca"/>
+      <path d="M22 89c14 42 68 26 57-1-8-18-32 6-6 14 32 10 47-34 61-38" stroke="#007462" stroke-dasharray="3 5"/>
+      <g transform="rotate(-15 46 62)">
+        <rect x="19" y="39" width="58" height="40" rx="5" fill="white"/>
+        <path d="m21 76 20-18m14 0 20 18M21 42l24 20a5 5 0 0 0 6 0l24-20"/>
+        <path d="M12 49H3m9 9H7"/>
+      </g>
+      <path d="M81 20q5-1 8 4 4-6 9-5M104 10q4 0 6 3 3-4 6-3M180 73q3 0 6 3 3-4 6-3"/>
+    </svg>
+  </div>
+
+  <section class="panel" aria-label="Email test">
+    <noscript>Enable JavaScript to create a test address and see the result.</noscript>
+    <div id="welcome" hidden>
+      <h2>Get a one-time email address</h2>
+      <p class="sub">It accepts one test message for two hours. Keep this tab open to follow the reply.</p>
+    </div>
+    <div class="status" id="progress" hidden><span class="dot"></span><span id="phase" role="status">Checking your test…</span></div>
+    <div id="compose" hidden>
+      <div class="row">
+        <h2>Send your test email</h2>
+        <div class="clock">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>
+          <span id="clock"></span>
+        </div>
+      </div>
+      <p class="sub">Send directly from your own Gmail account, separate from this demo mailbox. Use a new message with just text. Forwarded email may be ignored.</p>
+      <p class="address" id="address" dir="ltr"></p>
+      <div class="actions">
+        <a class="button primary" id="mail">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></svg>
+          Open email app
+        </a>
+        <button class="button" id="copy">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/></svg>
+          <span>Copy address</span>
+        </button>
+      </div>
+      <p class="sub">Your email app will open with the example below. You choose when to send it.</p>
+      <p class="sub" id="troubleshoot" hidden>Already sent it? Check the full address, including the plus sign. Use a new message without CCs, images or attachments. Forwarded messages and messages that fail sender verification are ignored.</p>
+    </div>
+    <div id="result" hidden>
+      <h2 id="headline"></h2>
+      <p class="sub" id="detail"></p>
+      <dl class="analysis" id="analysis" hidden>
+        <div id="intentBox"><dt>AI classification</dt><dd id="intent"></dd></div>
+        <div id="urgencyBox"><dt>Urgency</dt><dd id="urgency"></dd></div>
+        <div id="confidenceBox"><dt>Confidence</dt><dd id="confidence"></dd></div>
+      </dl>
+      <p class="reply" dir="auto" id="reply" hidden></p>
+    </div>
+    <div class="actions" id="startBox" hidden>
+      <button class="button primary" id="start">
+        <span id="action">Create test address</span>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+      </button>
+    </div>
+    <p class="error" role="alert" id="problem" hidden></p>
+  </section>
+  <section class="examples" id="examples" aria-label="Sample messages">
+    <div class="row">
+      <h2>Example email</h2>
+      <div class="choices" role="group" aria-label="Choose an example">
+        <button id="damage" aria-pressed="true">Damaged item</button>
+        <button id="shipping" aria-pressed="false">Order status</button>
+      </div>
+    </div>
+    <div class="sample">
+      <strong id="subject">Damaged order · PO FI-1007</strong>
+      <button class="plain" id="copyMessage"><span>Copy text</span></button>
+      <p id="body">Hi, an item from PO FI-1007 arrived damaged. What should I do next?</p>
+    </div>
+  </section>
+  <footer>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 1 1 10 0v3m-5 5v2"/></svg>
+    <p>Use fictional details only. Leave out personal data, links, images and attachments. The original stays in the demo Gmail inbox. Anthropic processes the filtered text. Eligible questions get one automatic reply. Across both email demos, each sender can send up to 30 messages in a rolling 24-hour period. The shared limit is 100 messages in that period. The demo cannot change an order or issue a refund.</p>
+  </footer>
+</main>
+<script nonce="__NONCE__">
+(() => {
+  "use strict";
+  const el = id => document.getElementById(id);
+  const show = (id, visible) => { el(id).hidden = !visible; };
+  const write = (id, text) => {
+    if (el(id).textContent !== text) el(id).textContent = text;
+  };
+  const storeKey = "harborline.live.token";
+  const info = {
+    received: ["Email received", "Your test is in the queue", "The support agent will check your message next."],
+    analyzing: ["AI analysis", "Reading your order question", "The agent is identifying the issue and checking whether it can send a reply."],
+    sending: ["Sending", "The agent is sending a reply", "Keep this tab open for confirmation."],
+    sent: ["Reply sent", "Check your Gmail inbox", "The agent sent the answer below. If you don't see it in a few minutes, check spam."],
+    review: ["Review needed", "No automatic reply", "This message needs a person to review it. Try a new test with a sample question."],
+    limited: ["Limit reached", "No automatic reply", "The demo has reached a usage limit. Please try again later."],
+    failed: ["Test interrupted", "The agent could not finish", "Check your inbox before starting another test."],
+    uncertain: ["Delivery unconfirmed", "Check your inbox", "We couldn't confirm whether the email was sent. It won't be sent again automatically."],
+    expired: ["Test closed", "This session has ended", "Create a new address for another test. If you already sent an email, check your inbox for a reply."]
+  };
+  const active = new Set(["waiting", "received", "analyzing", "sending"]);
+  let token = "", deadline = 0, pollTimer, clockTimer, generation = 0, pending = false;
+  try { token = sessionStorage.getItem(storeKey) || ""; } catch {}
+  function remember(value) {
+    token = value;
+    try {
+      if (value) sessionStorage.setItem(storeKey, value);
+      else sessionStorage.removeItem(storeKey);
+    } catch {} // An in-memory session still works in a storage-restricted tab.
+  }
+  function notice(message = "") {
+    write("problem", message);
+    show("problem", !!message);
+  }
+  function composeLink() {
+    const address = el("address").textContent;
+    if (!address) return;
+    el("mail").href = "mailto:" + address +
+      "?subject=" + encodeURIComponent(el("subject").textContent) +
+      "&body=" + encodeURIComponent(el("body").textContent);
+  }
+  const damage = [el("subject").textContent, el("body").textContent];
+  const shipping = ["Shipping update for PO RO-1013", "Hi, has my order for PO RO-1013 shipped yet?"];
+  for (const id of ["damage", "shipping"]) {
+    el(id).onclick = () => {
+      const [subject, body] = id === "damage" ? damage : shipping;
+      el("damage").setAttribute("aria-pressed", String(id === "damage"));
+      el("shipping").setAttribute("aria-pressed", String(id === "shipping"));
+      write("subject", subject);
+      write("body", body);
+      composeLink();
+    };
+  }
+  function copyFrom(button, target) {
+    const label = el(button).querySelector("span");
+    const initial = label.textContent;
+    let timer;
+    el(button).onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(el(target).textContent);
+        label.textContent = "Copied";
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(el(target));
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        label.textContent = "Select and copy";
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => { label.textContent = initial; }, 2200);
+    };
+  }
+  copyFrom("copy", "address");
+  copyFrom("copyMessage", "body");
+
+  function render(data) {
+    const state = data.state;
+    const waiting = state === "waiting";
+    const done = !active.has(state);
+    const sent = state === "sent";
+    show("welcome", false);
+    show("progress", true);
+    show("compose", waiting);
+    show("result", !waiting);
+    show("examples", waiting || done);
+    show("startBox", done);
+    el("progress").classList.toggle("hold", done && !sent);
+    write("action", "Start a new test");
+    write("address", waiting ? data.address : "");
+    el("mail").removeAttribute("href");
+    if (waiting) {
+      write("phase", "Waiting for your email");
+      composeLink();
+    } else {
+      const [phase, title, detail] = info[state];
+      write("phase", phase);
+      write("headline", title);
+      write("detail", detail);
+      if (state === "analyzing" && data.intent) {
+        write("headline", "Checking the reply");
+        write("detail", "The agent has classified your question. It will send a reply only if it passes review.");
+      }
+    }
+    const confidence = Number.isFinite(data.confidence) ? Math.round(data.confidence * 100) + "%" : "";
+    for (const key of ["intent", "urgency", "confidence"]) {
+      const value = key === "confidence" ? confidence : String(data[key] || "").replaceAll("_", " ");
+      write(key, value);
+      show(key + "Box", !!value);
+    }
+    show("analysis", !!(data.intent || data.urgency || confidence));
+    write("reply", sent ? data.reply || "" : "");
+    show("reply", sent && !!data.reply);
+  }
+  function closeTest() {
+    generation++;
+    clearTimeout(pollTimer);
+    clearInterval(clockTimer);
+    remember("");
+    deadline = 0;
+    pending = false;
+    el("start").disabled = false;
+    notice();
+    render({state:"expired"});
+  }
+  function tick() {
+    const seconds = Math.ceil((deadline - Date.now()) / 1000);
+    if (seconds <= 0) return closeTest();
+    show("troubleshoot", seconds <= 7110);
+    write("clock", Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") + " left");
+  }
+  async function update(create) {
+    if (pending) return;
+    pending = true;
+    const turn = ++generation;
+    clearTimeout(pollTimer);
+    const ctl = new AbortController();
+    const cancel = setTimeout(() => ctl.abort(), 12000);
+    if (create) {
+      // A new address is created only on an explicit click, never on a retry.
+      clearInterval(clockTimer);
+      el("start").disabled = true;
+      write("action", "Creating address…");
+      notice();
+    }
+    try {
+      const response = await fetch(create ? "/live/session" : "/live/status", {
+        method: create ? "POST" : "GET",
+        headers: create ? {} : {Authorization: "Bearer " + token},
+        mode: "same-origin", credentials: "omit", cache: "no-store", redirect: "error",
+        signal: ctl.signal
+      });
+      if (turn !== generation) return;
+      if (!create && [401, 410].includes(response.status)) return closeTest();
+      if (!response.ok) throw response;
+      const data = await response.json();
+      if (turn !== generation) return;
+      if (data.state === "expired") return closeTest();
+      if ((!Object.hasOwn(info, data.state) && data.state !== "waiting") ||
+          (data.state === "waiting" && !/^harborlineexample\+hl[a-f0-9]{24}@gmail\.com$/.test(data.address)) ||
+          (create && (!data.token || typeof data.token !== "string")) || !Number.isFinite(data.expires)) {
+        throw new Error("Invalid response");
+      }
+      if (create) remember(data.token);
+      const serverTime = Date.parse(response.headers.get("Date"));
+      deadline = data.expires * 1000 - (Number.isFinite(serverTime) ? serverTime - Date.now() : 0);
+      notice();
+      render(data);
+      clearInterval(clockTimer);
+      clockTimer = setInterval(tick, 1000);
+      if (active.has(data.state)) pollTimer = setTimeout(() => update(false), 4000);
+      tick();
+    } catch (error) {
+      if (turn !== generation) return;
+      const problem = error.status === 429 ? "Too many requests." :
+        error.status === 503 ? "The email demo is temporarily unavailable." :
+        error.status === 403 ? "Open this page directly in your browser." :
+        "Couldn’t reach the email demo.";
+      if (create) {
+        notice(problem + " Please try again later.");
+        write("action", "Try again");
+        if (deadline) clockTimer = setInterval(tick, 1000);
+      } else {
+        const retry = Number(error.headers?.get("Retry-After")) || (error.status === 429 ? 30 : 8);
+        const delay = Math.min(300, Math.max(4, retry));
+        notice(problem + " Checking again in " + delay + " seconds.");
+        pollTimer = setTimeout(() => update(false), delay * 1000);
+      }
+    } finally {
+      clearTimeout(cancel);
+      if (turn === generation) {
+        pending = false;
+        el("start").disabled = false;
+      }
+    }
+  }
+  el("start").onclick = () => update(true);
+  if (token) {
+    show("progress", true);
+    show("examples", false);
+    update(false);
+  } else {
+    show("welcome", true);
+    show("startBox", true);
+  }
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && token) update(false);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && token) {
+      if (deadline) tick();
+      if (token && el("startBox").hidden) update(false);
+    }
+  });
+})();
+</script>
+</body>
+</html>
