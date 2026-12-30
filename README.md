@@ -2,6 +2,8 @@
 
 An AI agent that answers the support mail of a B2B exporter, and asks a person before it touches money.
 
+**[Try the live demo](https://v2202612494642590706.goodsrv.de/experience)**: write to it from your own inbox or a simulated one. One click signs you in.
+
 Harborline is a fictional company that sells home and giftware to wholesale buyers in many countries. Its buyers write emails: *where is
 my order, 144 pieces arrived broken, please cancel, what are your payment terms*. The agent reads such a mail and its photos, works out who
 wrote it, looks up the order, applies the company's written policy, proposes an action and drafts the reply in the buyer's language.
@@ -85,6 +87,23 @@ Models: Claude Sonnet 5.5 and Haiku 5.5. The numbers are small on purpose and sh
 
 ## Try it
 
+### Online
+
+<https://v2202612494642590706.goodsrv.de/experience>, nothing to install. Real models answer in the first two.
+
+| Choose | What happens |
+|---|---|
+| **Continue as Sam with real email** | You get a temporary address. Write to it from your own mailbox and follow the ticket. A simple question about an order can get an automatic reply. For others you take the ticket as Sam, write the answer or edit the AI's draft, and send one real email. |
+| **Simulated inbox** (Sam or Fei) | Write as a buyer, for example to change or cancel an order, then decide the approval. Fei is finance, the second person for large amounts. No real email is sent. |
+| **Recorded demo** | Four recorded emails with recorded answers. This is the place for the damage claim with photos: the other two take text only. |
+
+- For real email, code writes the automatic replies as fixed text from the current order data; the model's draft stays in the console. Refunds,
+  credit notes and order changes are off there. The simulated inbox and the recorded demo have the approvals.
+- A workspace lasts four hours. There are limits per visitor and a budget for the models, so the demo can stop answering for a while.
+- Use made-up details. Anthropic processes the text, and real emails stay in the demo's Gmail inbox.
+
+### On your computer
+
 You need Linux or WSL2 with Docker, `make`, `uv` and about 16 GB of memory. The first start takes a while: it builds the images and loads two
 search models.
 
@@ -95,7 +114,7 @@ make demo-ui       # four recorded emails; you approve and release in the browse
 
 No key and no cost: the model's answers are recorded. `make demo-live` lets you write your own mails with real models; it needs an API key
 and stops at USD 0.50 a day. The [demo guide](docs/demo.md) walks through both.
-`make demo-public` runs the public version on your computer: one-click sign-in, a new start every hour ([how it works](docs/deploy.md)).
+`make demo-public` runs the recorded online demo on your computer: one-click sign-in, a new start every hour ([how it works](docs/deploy.md)).
 
 ## Known limits
 
@@ -107,7 +126,8 @@ and stops at USD 0.50 a day. The [demo guide](docs/demo.md) walks through both.
   does not need. A person sees it before it is sent.
 - The search does not notice by itself when a question is close to a document but not answered by it; the draft step does.
 - One model provider. When it is down, a person takes over.
-- ERP, shipping data, buyers and mailbox are simulated in the demo. The tool server also runs against a real Odoo 19 in its own test suite.
+- ERP, shipping data and buyers are simulated in every demo. Only the online demo has a real mailbox. The tool server also runs against a real
+  Odoo 19 in its own test suite.
 
 ## Not built
 
@@ -121,8 +141,6 @@ Dropped on 2026-12-23 to finish a smaller thing well. The scenarios stay in the 
 - `11` "Autonomy changes are audited": the autonomy level of a procedure is set in its file, not in the console.
 - `11` "GDPR erasure redacts a contact's messages".
 
-The public demo is built and runs locally. It is not on a server yet: [m9-plan.md](specs/001-support-agent/m9-plan.md).
-
 ## In this repository
 
 | Where | What |
@@ -131,6 +149,7 @@ The public demo is built and runs locally. It is not on a server yet: [m9-plan.m
 | [`specs/001-support-agent/`](specs/001-support-agent) | Requirements, architecture, contracts, tasks, changelog |
 | `packages/`, `apps/`, `services/` | The agent, the API, the worker, the console, the tool server |
 | [`evals/`](evals) | Cases, recorded answers, results, reports and the cost ledger |
+| [`infra/harborline_demo/`](infra/harborline_demo) | The real mailbox and the visitor workspaces of the online demo |
 | [`docs/development.md`](docs/development.md) | Set-up (start with `make hooks`), tests, Odoo, seed data |
 
 The code has the [MIT licence](LICENSE). Data and third-party parts keep their own licences: `evals/bitext` is CDLA-Sharing-1.0, the
